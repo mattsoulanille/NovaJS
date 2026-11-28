@@ -181,14 +181,15 @@ describe('commButtonSlots', () => {
             .toEqual(['greetings', 'tribute', 'close']);
     });
 
-    it('turns the planet\'s middle row into Offer Bribe when a shut port '
-        + 'will bargain', () => {
-            // hail_planet.png is a FRIENDLY Earth, so it shows the tribute
-            // seam; a port refusing clearance puts its price in the same slot,
-            // the way a hostile ship's slot becomes Beg For Mercy. Close
-            // Channel still lands on the reference's third row.
+    it('puts Offer Bribe in the planet\'s TOP row when a port refuses',
+        () => {
+            // hail_planet.png is a FRIENDLY Earth: Greetings on top. A port
+            // refusing clearance shows "Offer Bribe / Demand Tribute / Close
+            // Channel" (reference "Refusing stellar hails, hostilehail", and
+            // wave 23's refusing planet and station), Close Channel still on
+            // the third row.
             expect(commButtonSlots('planet', { bribe: { amount: 3000 } }))
-                .toEqual(['greetings', 'bribe', 'close']);
+                .toEqual(['bribe', 'tribute', 'close']);
         });
 });
 

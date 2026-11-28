@@ -44,16 +44,21 @@ const LINES: TributeLines = {
 
 describe('the stellar comm\'s tribute row', () => {
     it('reads Demand Tribute in the middle row, Release once dominated, '
-        + 'with a bribe moving to the top then', () => {
+        + 'with a bribe in the TOP row either way', () => {
             const demand = { kind: 'demand' as const };
             const release = { kind: 'release' as const };
             expect(commButtonSlots('planet', { tribute: demand }))
                 .toEqual(['greetings', 'tribute', 'close']);
             expect(commButtonSlots('planet', { tribute: release }))
                 .toEqual(['greetings', 'release', 'close']);
-            // K5: a port offering a bribe has it in the middle row ...
+            // Every refusing stellar measured: "Offer Bribe / Demand
+            // Tribute / Close Channel" (hostilehail; wave 23; K5's 07-p-t) ...
             expect(commButtonSlots('planet', { tribute: demand, bribe: {} }))
-                .toEqual(['greetings', 'bribe', 'close']);
+                .toEqual(['bribe', 'tribute', 'close']);
+            // ... and a port that will not be bought offers it too.
+            expect(commButtonSlots('planet',
+                { tribute: demand, mercyRefused: 'You wish.' }))
+                .toEqual(['bribe', 'tribute', 'close']);
             // ... wave 39: "Offer Bribe / Release / Close Channel".
             expect(commButtonSlots('planet', { tribute: release, bribe: {} }))
                 .toEqual(['bribe', 'release', 'close']);

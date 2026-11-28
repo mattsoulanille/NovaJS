@@ -70,7 +70,7 @@ import {
     NO_NEED_RESPONSE_COUNT,
     NO_NEED_RESPONSE_FALLBACK,
     NO_NEED_RESPONSE_FIRST_INDEX,
-    planetTakesBribes,
+    planetTakesBribes, stellarCommStatus,
     shipAnswersHails,
     shipHailResponse,
     shipTakesBribes,
@@ -1212,6 +1212,21 @@ describe('planetTakesBribes', () => {
         expect(planetTakesBribes(withFlags({ largerBribes: true }))).toBe(true);
         expect(planetTakesBribes(govt())).toBe(false);
         expect(planetTakesBribes(undefined)).toBe(false);
+    });
+
+    it('lets an INDEPENDENT port (no govt) take bribes (hostilehail: Kit R17 '
+        + 'Closed Port asked "Pay us 3,000 credits.")', () => {
+        expect(planetTakesBribes(undefined, true)).toBe(true);
+    });
+});
+
+describe('stellarCommStatus (hostilehail; _PlanetCommDialogUpdate)', () => {
+    it('is Forbidden at a record of 0 or above, Hostile below, none when '
+        + 'the port is open', () => {
+        expect(stellarCommStatus(true, 0)).toBe('forbidden');
+        expect(stellarCommStatus(true, 120)).toBe('forbidden');
+        expect(stellarCommStatus(true, -1)).toBe('hostile');
+        expect(stellarCommStatus(false, -500)).toBeUndefined();
     });
 });
 

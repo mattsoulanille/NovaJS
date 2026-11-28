@@ -9,7 +9,7 @@ import { Subscription } from 'rxjs';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import {
     ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource, GovtComponent,
-    SoundEvent, isPort, landable, displayName, SystemIdResource,
+    SoundEvent, isPort, displayName, SystemIdResource,
 } from '../nova_plugin/core/index.js';
 import {
     DisabledComponent, SourceComponent, FuelComponent, OutfitsStateComponent, ShipDataComponent,
@@ -19,15 +19,16 @@ import { escortParent, EscortAction } from '../nova_plugin/escorts/index.js';
 import {
     assistGrantedText, ASSIST_GRANTED_FALLBACK, busyResponseText,
     BUSY_RESPONSE_FALLBACK, assistIsFree, canRequestAssistance, channelOpenText,
-    CLEARED_TO_DOCK_INDEX, CLEARED_TO_LAND_INDEX, DOCKING_DENIED_INDEX, genericGreetings,
-    greetingText, HAIL_RESPONSE_TABLE, hashString, hostileResponseText, LANDING_DENIED_INDEX,
+    genericGreetings,
+    greetingText, HAIL_RESPONSE_TABLE, hashString, hostileResponseText,
     mercyAcceptedText, mercyLoweredText, mercyRefusedText, MISC_STRING_TABLE, miscString, noNeedResponseText,
     NO_NEED_RESPONSE_FALLBACK, NO_RESPONSE_FALLBACK, NO_RESPONSE_INDEX, planetTakesBribes,
     shipNoResponseText, assistWillingness, assistRefusedText, justAnEscortText,
     assistForPayText, assistPaidText, rudeGreetingText,
     shipHailResponse, shipIsFighting, shipTakesBribes, stellarBribeOfferText,
     stellarBribeRefusedText, stellarChannelOpenText, STELLAR_RESPONSE_TABLE,
-    STELLAR_STATUS_FORBIDDEN_INDEX, STELLAR_STATUS_HOSTILE_INDEX, planetDisposition,
+    STELLAR_STATUS_FORBIDDEN_INDEX, STELLAR_STATUS_HOSTILE_INDEX, stellarCommStatus,
+    recordIn, statusGovtOf,
     STELLAR_STATUS_DOMINATED_INDEX, CombatRatingComponent,
     alliedEitherWay,
     shipDisposition, LegalRecordsComponent, loadLocalLaw, underFireRefusalText,
@@ -75,7 +76,8 @@ import { MenuControls } from '../spaceport/menu_controls.js';
 import {
     EscortManagement, EscortPressAction, escortReadout, HailContext,
     HailDialog, HOSTILE_STATUS_LINE, queuedDealKind,
-    STELLAR_STATUS_DOMINATED_WORD, TributePressAnswer,
+    STELLAR_STATUS_DOMINATED_WORD, STELLAR_STATUS_FORBIDDEN_WORD,
+    TributePressAnswer,
 } from '../spaceport/hail_dialog.js';
 import {
     escortDailyFee, escortSellValue, escortUpgradeCost,
@@ -247,16 +249,21 @@ export function gateRefusesHail(planetData: Pick<PlanetData, 'gate'>):
  * The player's landing clearance at a stellar in this world: the SAME
  * verdict the landing gate and the radar blip read (planet_plugin's
  * stellarClearanceFor), off the player's delta-synced components.
+ * `forComm` judges it the way the original's COMM does: as if no bribe had
+ * been paid and with no travel-permit test (see the planet branch of
+ * computeContext).
  */
 function playerStellarClearance(world: World, player: Entity,
     gameData: SimulationGameDataInterface, planetData: PlanetData,
-    planetId: string): StellarClearance {
+    planetId: string, forComm = false): StellarClearance {
+    const ignoreBribes = forComm;
     return stellarClearanceFor({
-        planetData, gameData,
+        planetData, gameData, ignoreTravelPermit: forComm,
         records: player.components.get(LegalRecordsComponent),
         shipData: player.components.get(ShipDataComponent),
         outfits: player.components.get(OutfitsStateComponent),
-        bribes: player.components.get(StellarBribesComponent),
+        bribes: ignoreBribes
+            ? undefined : player.components.get(StellarBribesComponent),
         ranks: player.components.get(ActiveRanksComponent),
         missions: player.components.get(MissionsComponent),
         dominated: player.components.get(DominatedComponent),
@@ -531,6 +538,12 @@ export interface PlanetBribeLines {
     planetId: string;
     /** The asking price before any counter (hail.ts's planetBribePrice). */
     price: number;
+    /**
+     * "We'll let you slip by the security barrier if you pay us." (STR#
+     * 3002 40-44): what the port says in the well as Offer Bribe opens
+     * its price popup (reference "R7 bribe price, wave 22"; K5, wave 39).
+     */
+    offer: string;
     /** "No deal, cheapskate." (STR# 3002 30-34), on a withdrawal. */
     withdrawn: string;
     /** "You wish." / ... (STR# 3002 45-49), every later offer that visit. */
@@ -552,6 +565,7 @@ export function planetBribeOffer(lines: PlanetBribeLines,
         amount, canAfford: credits >= amount && amount > 0,
         purpose: 'landing',
         demand: payMeText(lines.miscStrings, amount, 'us'),
+        offer: lines.offer,
         withdrawn: lines.withdrawn,
         refused: lines.refused,
     };
@@ -1377,12 +1391,6 @@ export async function computeContext(world: World,
             && (!isPort(planetData.flags) || gateRefusesHail(planetData))) {
             return undefined;
         }
-        // Always true past that gate (a port is landable by definition), but
-        // still read off the SAME landable() predicate the radar blip and the
-        // landing gate use, so planetDisposition below can never drift from
-        // them.
-        const isLandable = planetData ? landable(planetData) : true;
-
         // THE SAME clearance verdict the landing gate and the radar blip use
         // (stellar_clearance.ts), read off the same delta-synced components
         // the simulation reads, so the dialog can never offer a bribe for a
@@ -1393,17 +1401,42 @@ export async function computeContext(world: World,
                 ? playerStellarClearance(world, player.entity, gameData,
                     planetData, planetId)
                 : { cleared: true as const };
-        // A port that is refusing you and whose government bargains (gövt
-        // 0x4000 / 0x8000) offers the deal in the middle button slot, the way
-        // a hostile ship offers Beg For Mercy. Price and affordability are the
-        // same pure functions the simulation re-derives in applyHail, so the
-        // dialog never shows a number the sim would disagree with.
-        // The price is hail.ts's planetBribePrice (reference "R7 bribe
-        // price, wave 22"), demanded as "Pay us N credits.".
+        // What the COMM shows, though, is the MinStatus refusal alone
+        // (reference "Refusing stellar hails, hostilehail"; the original's
+        // _DoPlanetCommDialog sets its refusing flag from spöb MinStatus
+        // and the player's record, less a govt blessing, and nothing
+        // else). It takes no account of a paid bribe: a port paid off a
+        // moment ago ("hh-menin, you're cleared to land. Commence final
+        // approach.") answered the next hail exactly as before, "What do
+        // you want?", "Status: Forbidden", Offer Bribe. Nor of a travel
+        // permit: a port refusing only for that opens like an open one.
+        // The landing gate keeps both.
+        const commClearance: StellarClearance =
+            planetData && planetId !== undefined
+                ? playerStellarClearance(world, player.entity, gameData,
+                    planetData, planetId, true)
+                : clearance;
+        // A port that is refusing you offers Offer Bribe in the TOP button
+        // row, where Greetings sits on an open port's comm (reference
+        // "Refusing stellar hails, hostilehail": every refusing stellar
+        // measured, whatever its govt's bribe flags). Whether the bribe is
+        // TAKEN is the govt's: one that bargains (gövt 0x4000 / 0x8000) names
+        // a price, with the same pure functions the simulation re-derives in
+        // applyHail, so the dialog never shows a number the sim would
+        // disagree with (hail.ts's planetBribePrice, reference "R7 bribe
+        // price, wave 22", demanded as "Pay us N credits."); one that does
+        // not answers the press from STR# 3002 45-49 ("We don't take kindly
+        // to insults.": Polaris's P'ar Aed and Wild Geese's Spacedock VI,
+        // hostilehail).
         const stellarStrings = await loadStrings(displayAssets,
             STELLAR_RESPONSE_TABLE);
         const miscStrings = await loadStrings(displayAssets, MISC_STRING_TABLE);
-        const bargains = !clearance.cleared && planetTakesBribes(govt);
+        const refusing = !commClearance.cleared;
+        // A price only while the port is really refusing: one already paid
+        // off answers a second Offer Bribe with a refusal (GUESS: not
+        // pressed on the original after a payment).
+        const bargains = refusing && !clearance.cleared
+            && planetTakesBribes(govt, !planetData?.govt);
         // An ordinary planet sometimes turns Offer Bribe down flat (hail.ts's
         // planetRefusesBribe; reference "R7 bribe price above 1M, wave 27":
         // "Yeah, right." at 2M, "You wish." at 100M), drawn once per system
@@ -1425,71 +1458,88 @@ export async function computeContext(world: World,
             player.entity.components.get(SystemVisitComponent));
         const canBribe = bargains && !refuses;
         const seed = hashString(planetTargetUuid);
-        // A line per hail of the day, like the original's eleven (all five
-        // lines of the group): seeded by the planet and the clock.
+        // A line per HAIL, like the original's (hostilehail: four hails of
+        // P'ar Aed in a row answered "What?", "What do you want?", "What?",
+        // "What do you want?"; wave 28's eleven bribe refusals used all
+        // five lines of their group): seeded by the planet and the clock,
+        // never Math.random, so every peer draws the same line.
+        const hailClock = `${planetTargetUuid}:${world.resources
+            .get(SimulationTimeResource)?.time ?? 0}`;
         const refusedLine = stellarBribeDeclinedText(stellarStrings,
-            hashString(`${planetTargetUuid}:${world.resources
-                .get(SimulationTimeResource)?.time ?? 0}`));
+            hashString(hailClock));
         const planetBribe: PlanetBribeLines | undefined =
             canBribe && planetId !== undefined
                 ? {
                     planetId,
                     price: planetBribePrice(planetTargetUuid, player.uuid,
                         credits, !!govt?.flags.largerBribes),
+                    offer: stellarBribeOfferText(stellarStrings,
+                        hashString(`${hailClock}:offer`)),
                     withdrawn: stellarBribeRefusedText(stellarStrings, seed),
                     refused: refusedLine,
                     miscStrings,
                 }
                 : undefined;
-        const mercyRefused = refuses ? refusedLine : undefined;
+        const mercyRefused = refusing && !canBribe ? refusedLine : undefined;
         const bribe = planetBribe
             ? planetBribeOffer(planetBribe, haggle, credits)
             : undefined;
-        // "Channel open to Earth." — the reference's own opening line
-        // (hail/hail_planet.png), from STR# 3002's channel-open group with the
-        // stellar's name appended to the group's trailing space.
-        const opening =
-            `${stellarChannelOpenText(stellarStrings, seed)}${name}.`;
-        const answer = clearance.cleared
-            ? miscString(miscStrings,
-                isStation ? CLEARED_TO_DOCK_INDEX : CLEARED_TO_LAND_INDEX,
-                isStation ? 'You are cleared to dock.'
-                    : 'You are cleared to land.')
-            : bargains
-                ? stellarBribeOfferText(stellarStrings, seed)
-                // A shut port that won't be bought says so in its own words
-                // (STR# 3002 30-34) after traffic control's flat refusal.
-                : `${miscString(miscStrings,
-                    isStation ? DOCKING_DENIED_INDEX : LANDING_DENIED_INDEX,
-                    isStation ? 'Docking request denied.'
-                        : 'Landing request denied.')} `
-                + `${stellarBribeRefusedText(stellarStrings, seed)}`;
+        // The channel's ONE opening line, nothing after it. An open port:
+        // "Channel open to Earth." (hail/hail_planet.png), from STR# 3002's
+        // channel-open group with the stellar's name appended to the group's
+        // trailing space, and no "You are cleared to land." (Gladius
+        // Shipyards and Kit Hail Jupiter read the same one line after a
+        // cleared `l`: waves 23 and 28). A REFUSING port answers the way a
+        // hostile ship does, from STR# 3000 10-14 ("What is it?" / "What do
+        // you want?" / "What?"), with no "Landing request denied." and no
+        // bribe line (reference "Refusing stellar hails, hostilehail": every
+        // refusal measured, planets and stations, bribing govts or not,
+        // before or after a refused `l`; waves 22 / 23 likewise). Either
+        // line is drawn afresh per hail: six hails of one open port in a row
+        // used four of the five channel-open lines (Kit Map Permit Port,
+        // hostilehail).
+        const shipStrings = await loadStrings(displayAssets,
+            HAIL_RESPONSE_TABLE);
+        const openSeed = hashString(`${hailClock}:open`);
+        const opening = refusing
+            ? hostileResponseText(shipStrings, openSeed)
+            : `${stellarChannelOpenText(stellarStrings, openSeed)}${name}.`;
+        // An open port answers Greetings from the stock GENERIC group (STR#
+        // 3000 45-49), never its govt's greeting STR#: Earth said "Hello
+        // there." (not one of the Federation's STR# 7000 lines) and Kit Map
+        // Permit Port "Hello there." / "Hi there." (hostilehail; Kit Port's
+        // "Hi there.", K5 wave 39). A refusing port has no Greetings row.
+        const greeting = refusing ? undefined : greetingText({
+            genericGreetings: genericGreetings(shipStrings),
+            talkative: true, seed: hashString(`${hailClock}:greet`),
+        }) || undefined;
 
         // The lower well names the stellar, then gives its class in grey
         // (STR# 1100 by spöb Type: hail/hail_planet.png's "Earth" /
         // "[Earth/Luna System]" — the stellar's type caption, NOT its
         // system, which for Earth is Sol), and — when it is refusing you —
-        // states WHY in the original's own vocabulary: "Forbidden" (STR# 2002
-        // index 172) for a shut port or a missing travel permit, "Hostile"
-        // (173) for a legal record below its MinStatus. identityRuns paints a
-        // "Status:" line red, exactly as it does for a hostile ship.
-        // `isLandable` is always true here (the non-port case returned
-        // above); it is still threaded through the SAME planetDisposition the
-        // radar blip reads so the two can never drift apart.
-        //
-        // MEASURED (reference "Stellar hail graphic, wave 23"): a refusing
-        // planet and a refusing station both print "Status: Hostile" in red
-        // on a third line, under the class caption, with no "(System)" line.
-        // The 'forbidden' wording is still unmeasured.
-        const status = planetDisposition(clearance, isLandable);
+        // a "Status:" line on a third line, with no "(System)" line
+        // (reference "Stellar hail graphic, wave 23"): "Forbidden" (STR#
+        // 2002 index 172, orange) at a record of 0 or above, "Hostile" (173,
+        // red) below it, whatever the refusal (hail.ts stellarCommStatus;
+        // reference "Refusing stellar hails, hostilehail"). The record is
+        // the one the port judges: the pilot's in this system.
+        const systemId = world.resources.get(SystemIdResource);
+        const record = recordIn(
+            player.entity.components.get(LegalRecordsComponent) ?? new Map(),
+            systemId, gameData.data.Govt.getCached(statusGovtOf(systemId
+                ? gameData.data.System.getCached(systemId)?.govt
+                : undefined)));
+        const status = stellarCommStatus(refusing, record);
         const identity = [name, planetData?.typeDescription ?? '']
             .filter(line => line !== '');
-        const clearanceStatus = status !== 'neutral' && status !== 'unlandable'
+        const clearanceStatus = status !== undefined
             ? `Status: ${miscString(miscStrings,
                 status === 'hostile'
                     ? STELLAR_STATUS_HOSTILE_INDEX
                     : STELLAR_STATUS_FORBIDDEN_INDEX,
-                status === 'hostile' ? 'Hostile' : 'Forbidden')}`
+                status === 'hostile' ? 'Hostile'
+                    : STELLAR_STATUS_FORBIDDEN_WORD)}`
             : undefined;
         // DEMAND TRIBUTE (#353): every stellar that opens a channel takes a
         // demand (Matthew's ruling: "Any planet that can be hailed and
@@ -1524,7 +1574,8 @@ export async function computeContext(world: World,
         return {
             context: {
                 variant: 'planet', heading, image: null, stellarSprite,
-                body: `${opening}\n${answer}`, bribe,
+                body: opening, bribe,
+                ...(greeting !== undefined ? { greeting } : {}),
                 ...(mercyRefused !== undefined ? { mercyRefused } : {}),
                 ...(tributeLines ? {
                     tribute: { kind: dominated ? 'release' : 'demand' },

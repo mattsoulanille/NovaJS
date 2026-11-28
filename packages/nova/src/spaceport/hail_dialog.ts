@@ -139,7 +139,9 @@ export interface HailContext {
          * right, I'll give you some help, but it'll cost you."), shown in
          * the comm's well behind the haggle popup (hail/beg_mercy.png).
          * Help offers, and a ship's mercy price, where it is the ship's
-         * mood line (reference "R7 bribe price, wave 22").
+         * mood line (reference "R7 bribe price, wave 22"); a planet's
+         * bribe, where it is the port's STR# 3002 40-44 line ("We'll let
+         * you slip by the security barrier if you pay us.", K5, wave 39).
          */
         offer?: string,
         /**
@@ -180,9 +182,11 @@ export interface HailContext {
      * `bribe`, which is the plea a ship answers with a price. A PLANET's
      * Offer Bribe uses it the same way when the port turns the bribe down
      * flat (hail.ts's planetBribeRefused: "Yeah, right.", STR# 3002 45-49,
-     * reference "R7 bribe price above 1M, wave 27"), and for the rest of
+     * reference "R7 bribe price above 1M, wave 27"), for the rest of
      * the system visit once Lower Price has made it withdraw (reference
-     * "R7 planet bribe withdrawal, wave 29").
+     * "R7 planet bribe withdrawal, wave 29"), and ALWAYS at a refusing port
+     * whose govt takes no bribes ("We don't take kindly to insults.":
+     * reference "Refusing stellar hails, hostilehail").
      */
     mercyRefused?: string;
     /**
@@ -509,6 +513,15 @@ export const COMM_HOSTILE_COLOR = 0xdd0806;
 export const COMM_DOMINATED_COLOR = 0x1fb714;
 /** STR# 2002 index 171, "Dominated" (the stellar status word). */
 export const STELLAR_STATUS_DOMINATED_WORD = 'Dominated';
+/**
+ * A refusing stellar's "Forbidden" (STR# 2002 index 172) is ORANGE, not the
+ * hostile red: 0xff6600, sampled off the original's P'ar Aed and Spacedock
+ * VI comms beside a "Hostile" at 0xdd0806 (reference "Refusing stellar
+ * hails, hostilehail"; K5, wave 39's Kit Port).
+ */
+export const COMM_FORBIDDEN_COLOR = 0xff6600;
+/** STR# 2002 index 172, "Forbidden" (the stellar status word). */
+export const STELLAR_STATUS_FORBIDDEN_WORD = 'Forbidden';
 
 /**
  * The escort readout's QUEUED-DEAL lines are their own shade — 0xc0c0c0,
@@ -594,7 +607,9 @@ export function identityRuns(block: string): CommTextRun[][] {
                 text: value,
                 color: !status ? COMM_VALUE_COLOR
                     : value === STELLAR_STATUS_DOMINATED_WORD
-                        ? COMM_DOMINATED_COLOR : COMM_HOSTILE_COLOR,
+                        ? COMM_DOMINATED_COLOR
+                        : value === STELLAR_STATUS_FORBIDDEN_WORD
+                            ? COMM_FORBIDDEN_COLOR : COMM_HOSTILE_COLOR,
             },
         ];
     });
@@ -833,8 +848,10 @@ export function hailPress(state: HailPage, press: HailPress,
             // A price for HELP is reached through Request Assistance only.
             // The ship's words as it names its price (its mood line) go in
             // the well behind the popup, which says only the demand
-            // (hail/beg_mercy.png; see haggleText). A planet's bribe has no
-            // such line and leaves the well as it was.
+            // (hail/beg_mercy.png; see haggleText). A planet's Offer Bribe
+            // puts its STR# 3002 40-44 line there the same way ("We'll let
+            // you slip by the security barrier if you pay us.": K5, wave 39;
+            // "R7 bribe price, wave 22").
             if (context.bribe && context.bribe.purpose !== 'assist') {
                 const offer = context.bribe.offer;
                 return { phase: 'haggle', context: offer === undefined

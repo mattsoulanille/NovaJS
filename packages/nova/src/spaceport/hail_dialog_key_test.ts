@@ -212,6 +212,30 @@ describe('the hail dialog\'s letter keys (g greets, r assists / begs, ' +
                 .toContain('They demand 5,000 credits to let you land.');
         });
 
+    it('a refusing port that takes bribes keeps BOTH Offer Bribe (top, o) '
+        + 'and Demand Tribute (middle, t) above Close Channel', async () => {
+            // Matthew's Harbor (2026-11-28): "I can't demand tribute". The
+            // original: Offer Bribe / Demand Tribute / Close Channel at every
+            // refusing port (reference "Refusing stellar hails,
+            // hostilehail": Menin, Spacedock VI, P'ar Aed; waves 22 / 23).
+            await open({ ...PORT_BRIBE, tribute: { kind: 'demand' } });
+            const labels = drawnText(dialog).filter(text =>
+                ['Greetings', 'Offer Bribe', 'Demand Tribute',
+                    'Close Channel'].includes(text));
+            expect(labels)
+                .toEqual(['Offer Bribe', 'Demand Tribute', 'Close Channel']);
+            const tribute = dialog['keyedButtons'].tribute;
+            expect(tribute).toBeDefined();
+            const demanded = jasmine.createSpy('Demand Tribute');
+            tribute!.click.subscribe(demanded);
+            controls.next({ action: 'tradeCenter', state: 'start' });
+            await settle();
+            expect(demanded).toHaveBeenCalledTimes(1);
+            await press('outfitter');
+            expect(drawnText(dialog))
+                .toContain('They demand 5,000 credits to let you land.');
+        });
+
     it('o is ignored by an Offer Bribe drawn greyed', async () => {
         await open(PORT_BRIBE);
         // No context greys Offer Bribe today; grey the drawn button itself,

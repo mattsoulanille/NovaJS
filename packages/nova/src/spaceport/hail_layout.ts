@@ -236,23 +236,24 @@ export type CommButton =
  * bottom and never drew Greetings at all.)
  *
  * PLANET (8512): hail_planet.png shows Greetings / Demand Tribute / Close
- * Channel — and that reference is a FRIENDLY Earth, i.e. the case where the
- * middle row has nothing better to offer. The planet column has the SAME
- * three-row shape as the ship column, with the middle row an OFFER SLOT: when
- * the port is refusing this pilot clearance and its government bargains, the
- * slot becomes "Offer Bribe" (the original's own label — STR# 150 index 23,
- * beside "Demand Tribute" at 44), exactly the way a hostile ship's slot
- * becomes "Beg For Mercy" (reference "Hail dialog keys (K5), wave 39": a
- * refused demand turned the MIDDLE row into Offer Bribe). Otherwise it is
- * Demand Tribute (#353): live when the channel offers it (`tribute`), greyed
- * otherwise, and greying rather than omitting keeps Close Channel on the
- * reference's third row instead of sliding it up.
+ * Channel — a FRIENDLY Earth. A port that refuses this pilot clearance puts
+ * "Offer Bribe" (the original's own label, STR# 150 index 23) in the TOP
+ * row, in Greetings' place, and keeps Demand Tribute in the middle: "Offer
+ * Bribe / Demand Tribute / Close Channel" on every refusing stellar measured
+ * (reference "Stellar hail graphic, wave 23"; "Refusing stellar hails,
+ * hostilehail": planets and stations, govts that take bribes and govts that
+ * do not, which answer the press with a refusal), and on the planet a
+ * refused demand had just turned against the pilot (K5, wave 39's
+ * 07-p-t.png; R18, wave 38: "Offer Bribe replaces Greetings"). The middle
+ * row is Demand Tribute (#353): live when the channel offers it
+ * (`tribute`), greyed otherwise, and greying rather than omitting keeps
+ * Close Channel on the reference's third row instead of sliding it up.
  *
  * A stellar the pilot has DOMINATED (`tribute.kind` 'release') reads Release
  * in the middle row, and an Offer Bribe it still makes takes the TOP row
- * from Greetings (reference "Tribute (R18), wave 38 / 39": "Offer Bribe /
- * Release / Close Channel" while the dominated planet was hostile,
- * "Greetings / Release / Close Channel" otherwise).
+ * from Greetings the same way (reference "Tribute (R18), wave 38 / 39":
+ * "Offer Bribe / Release / Close Channel" while the dominated planet was
+ * hostile, "Greetings / Release / Close Channel" otherwise).
  */
 export function commButtonSlots(variant: 'ship' | 'planet' | 'escort',
     context: {
@@ -265,10 +266,9 @@ export function commButtonSlots(variant: 'ship' | 'planet' | 'escort',
         // offers it, and answers the press with the refusal.
         const offersBribe = !!context.bribe
             || context.mercyRefused !== undefined;
-        if (context.tribute?.kind === 'release') {
-            return [offersBribe ? 'bribe' : 'greetings', 'release', 'close'];
-        }
-        return ['greetings', offersBribe ? 'bribe' : 'tribute', 'close'];
+        return [offersBribe ? 'bribe' : 'greetings',
+            context.tribute?.kind === 'release' ? 'release' : 'tribute',
+            'close'];
     }
     // ANOTHER PLAYER's ship (#332): the same three rows a ship comm has,
     // the offer slot chosen by that ship's IFF like any other ship's.

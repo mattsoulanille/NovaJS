@@ -1509,6 +1509,20 @@ describe('computeContext: hailing a STELLAR', () => {
         stellar[45] = 'Yeah, right.';
         stellar[40] =
             "We'll let you slip by the security barrier if you pay us.";
+        // STR# 3000 10-14: what a REFUSING port opens with, as a hostile
+        // ship does (reference "Refusing stellar hails, hostilehail").
+        const ship: string[] = [];
+        ship[10] = 'What is it you want?';
+        ship[11] = 'What do you want?';
+        ship[12] = 'What is it?';
+        ship[13] = 'What is it?';
+        ship[14] = 'What?';
+        // 45-49: an open port's Greetings answer.
+        ship[45] = 'Nice to meet you.';
+        ship[46] = 'Hello there.';
+        ship[47] = 'Greetings.';
+        ship[48] = 'Hi there.';
+        ship[49] = 'Howdy.';
         const misc: string[] = [];
         misc[81] = 'Docking request denied.';
         misc[82] = 'Landing request denied.';
@@ -1522,7 +1536,8 @@ describe('computeContext: hailing a STELLAR', () => {
                     get: async (id: string) =>
                         id === STELLAR_RESPONSE_TABLE ? { strings: stellar }
                             : id === MISC_STRING_TABLE ? { strings: misc }
-                                : { strings: [] },
+                                : id === HAIL_RESPONSE_TABLE
+                                    ? { strings: ship } : { strings: [] },
                 },
             },
         } as unknown as DisplayAssetDataInterface;
@@ -1535,13 +1550,21 @@ describe('computeContext: hailing a STELLAR', () => {
                 stellarAssets());
 
             expect(result?.context.variant).toBe('planet');
-            // "Channel open to Earth." is the reference's own opening line.
+            // "Channel open to Earth." is the reference's own opening line,
+            // and the ONLY line: no "You are cleared to land." (waves 23 /
+            // 28: Gladius Shipyards, Kit Hail Jupiter after a cleared `l`).
             expect(result?.context.body)
-                .toBe('Communications channel open to Earth.\n'
-                    + 'You are cleared to land.');
+                .toBe('Communications channel open to Earth.');
             // A friendly port names itself and carries no Status line.
             expect(result?.context.heading).toBe('Earth');
             expect(result?.context.bribe).toBeUndefined();
+            // Greetings answers from the GENERIC group (STR# 3000 45-49),
+            // not the govt's own greetings: Earth said "Hello there."
+            // (hostilehail).
+            expect(['Nice to meet you.', 'Hello there.', 'Greetings.',
+                'Hi there.', 'Howdy.']).toContain(result!.context.greeting!);
+            expect(commButtonSlots('planet', result!.context))
+                .toEqual(['greetings', 'tribute', 'close']);
         });
 
     it('shows the stellar\'s own sprite, not its landscape PICT',
@@ -1592,10 +1615,13 @@ describe('computeContext: hailing a STELLAR', () => {
             const result = await computeContext(world, gameData,
                 stellarAssets());
 
-            // STR# 3002 index 40 — the bribe offer, not a flat refusal.
-            expect(result?.context.body).toContain(
-                "We'll let you slip by the security barrier if you pay us.");
-            // STR# 2002 index 173, painted red by identityRuns.
+            // The channel opens the way a hostile ship's does (STR# 3000
+            // 10-14), with no bribe line and no "Landing request denied."
+            // (reference "Refusing stellar hails, hostilehail").
+            expect(['What is it you want?', 'What do you want?',
+                'What is it?', 'What?']).toContain(result!.context.body);
+            // STR# 2002 index 173 at a negative record, painted red by
+            // identityRuns.
             expect(result?.context.heading).toBe('Earth\nStatus: Hostile');
             // A plain (0x4000) govt's planet asks 3,000, here also a third
             // of 10,000 (reference "R7 bribe price, wave 22"), in its own
@@ -1603,11 +1629,17 @@ describe('computeContext: hailing a STELLAR', () => {
             // Lower Price's two answers ride along (reference "R7 planet
             // bribe, wave 28"): the withdrawal (STR# 3002 30-34) and the
             // refusal of every later offer (45-49).
+            // Offer Bribe puts STR# 3002 40-44 in the well behind the popup
+            // (K5, wave 39).
             expect(result?.context.bribe).toEqual({
                 amount: 3000, canAfford: true, purpose: 'landing',
                 demand: 'Pay us 3,000 credits.',
+                offer:
+                    "We'll let you slip by the security barrier if you pay us.",
                 withdrawn: 'Yeah, you wish.', refused: 'Yeah, right.',
             });
+            expect(commButtonSlots('planet', result!.context))
+                .toEqual(['bribe', 'tribute', 'close']);
             expect(result?.replies.planetBribe?.planetId).toBe('nova:128');
             expect(result?.replies.planetBribe?.price).toBe(3000);
         });
@@ -1630,7 +1662,7 @@ describe('computeContext: hailing a STELLAR', () => {
             // STR# 3002 45-49 ("Yeah, right." here).
             expect(result?.context.mercyRefused).toBe('Yeah, right.');
             expect(commButtonSlots('planet', result!.context))
-                .toEqual(['greetings', 'bribe', 'close']);
+                .toEqual(['bribe', 'tribute', 'close']);
 
             // The next day, still in the system (a landing elsewhere and
             // a take-off moved the date): still refused.
@@ -1708,15 +1740,12 @@ describe('computeContext: hailing a STELLAR', () => {
             });
             const result = await computeContext(refused.world,
                 refused.gameData, stellarAssets());
-            // The opening is the bargaining port's; the press answers
-            // from STR# 3002 45-49 ("Yeah, right.", reference "R7 planet
-            // bribe, wave 28").
-            expect(result?.context.body).toContain(
-                "We'll let you slip by the security barrier if you pay us.");
+            // The press answers from STR# 3002 45-49 ("Yeah, right.",
+            // reference "R7 planet bribe, wave 28").
             expect(result?.context.bribe).toBeUndefined();
             expect(result?.context.mercyRefused).toBe('Yeah, right.');
             expect(commButtonSlots('planet', result!.context))
-                .toEqual(['greetings', 'bribe', 'close']);
+                .toEqual(['bribe', 'tribute', 'close']);
 
             // A landing in the system a day later is the same visit: still
             // refused (reference "R7 planet bribe withdrawal, wave 30",
@@ -1741,34 +1770,73 @@ describe('computeContext: hailing a STELLAR', () => {
             expect(offer?.context.mercyRefused).toBeUndefined();
         });
 
-    it('refuses flatly when the port will not be bought', async () => {
-        const { world, gameData } = planetWorld({
-            minStatus: 0, record: -1, planetsTakeBribes: false,
-        });
-        const result = await computeContext(world, gameData, stellarAssets());
-
-        // STR# 2002 index 82 followed by STR# 3002 index 30.
-        expect(result?.context.body).toContain('Landing request denied.');
-        expect(result?.context.body).toContain('Yeah, you wish.');
-        expect(result?.context.bribe).toBeUndefined();
-    });
-
-    it('reports a shut port as Forbidden and uses the STATION wording',
-        async () => {
+    it('offers Offer Bribe even when the port will not be bought, and '
+        + 'answers it with a refusal (Polaris and Wild Geese ports, '
+        + 'hostilehail)', async () => {
             const { world, gameData } = planetWorld({
-                minStatus: 32767, isStation: true,
+                minStatus: 5, record: 0, planetsTakeBribes: false,
             });
             const result = await computeContext(world, gameData,
                 stellarAssets());
 
+            // No "Landing request denied.", no "Yeah, you wish.": one
+            // hostile-ship line (STR# 3000 10-14).
+            expect(['What is it you want?', 'What do you want?',
+                'What is it?', 'What?']).toContain(result!.context.body);
+            expect(result?.context.bribe).toBeUndefined();
+            // STR# 3002 45-49 ("We don't take kindly to insults." there).
+            expect(result?.context.mercyRefused).toBe('Yeah, right.');
+            expect(commButtonSlots('planet', result!.context))
+                .toEqual(['bribe', 'tribute', 'close']);
+            // A record of 0: Forbidden (orange), not Hostile.
             expect(result?.context.heading).toBe('Earth\nStatus: Forbidden');
-            expect(result?.context.body).toContain('Docking request denied.');
         });
 
-    it('clears a station with the docking wording', async () => {
-        const { world, gameData } = planetWorld({ isStation: true });
-        const result = await computeContext(world, gameData, stellarAssets());
-        expect(result?.context.body).toContain('You are cleared to dock.');
+    it('reports a shut port as Forbidden at a clean record and Hostile at '
+        + 'a negative one, planet or station alike', async () => {
+            const shut = planetWorld({ minStatus: 32767, isStation: true });
+            const result = await computeContext(shut.world, shut.gameData,
+                stellarAssets());
+            expect(result?.context.heading).toBe('Earth\nStatus: Forbidden');
+            expect(['What is it you want?', 'What do you want?',
+                'What is it?', 'What?']).toContain(result!.context.body);
+
+            const wanted = planetWorld({ minStatus: 32767, record: -1 });
+            const hostile = await computeContext(wanted.world,
+                wanted.gameData, stellarAssets());
+            expect(hostile?.context.heading).toBe('Earth\nStatus: Hostile');
+        });
+
+    it('opens a cleared station\'s channel on the one channel-open line',
+        async () => {
+            const { world, gameData } = planetWorld({ isStation: true });
+            const result = await computeContext(world, gameData,
+                stellarAssets());
+            expect(result?.context.body)
+                .toBe('Communications channel open to Earth.');
+            expect(result?.context.heading).toBe('Earth');
+        });
+
+    it('draws the refusing opening per hail, deterministically', async () => {
+        // The original answered four hails of one port in a row "What?",
+        // "What do you want?", "What?", "What do you want?" (hostilehail):
+        // a line per hail, seeded by the planet and the sim clock.
+        const seen = new Set<string>();
+        for (let t = 0; t < 40; t++) {
+            const { world, gameData } = planetWorld({
+                minStatus: 5, record: 0,
+            });
+            world.resources.set(SimulationTimeResource, {
+                time: t * 1000, delta_ms: 16, delta_s: 0.016, frame: t,
+            });
+            const first = await computeContext(world, gameData,
+                stellarAssets());
+            const again = await computeContext(world, gameData,
+                stellarAssets());
+            expect(again?.context.body).toBe(first!.context.body);
+            seen.add(first!.context.body);
+        }
+        expect(seen.size).toBeGreaterThan(1);
     });
 
     it('judges a paid bribe against the MIRRORED SIM CLOCK, not this '
@@ -1792,9 +1860,13 @@ describe('computeContext: hailing a STELLAR', () => {
             const result = await computeContext(world, gameData,
                 stellarAssets());
 
-            expect(result?.context.body).toContain('You are cleared to land.');
+            // Paid off: no price. The COMM still reads the refusal (a
+            // hostile-ship line, the Status, Offer Bribe), as Menin's did a
+            // moment after its bribe (hostilehail); a second Offer Bribe is
+            // refused (GUESS).
             expect(result?.context.bribe).toBeUndefined();
-            expect(result?.context.heading).toBe('Earth');
+            expect(result?.context.mercyRefused).toBe('Yeah, right.');
+            expect(result?.context.heading).toBe('Earth\nStatus: Hostile');
 
             // And once the sim clock passes the expiry, the deal is back.
             world.resources.set(SimulationTimeResource, {
@@ -1836,8 +1908,7 @@ describe('computeContext: hailing a STELLAR', () => {
             const { world, gameData } = planetWorld();
             const result = await computeContext(world, gameData);
             expect(result?.context.body)
-                .toBe('Communications channel open to Earth.\n'
-                    + 'You are cleared to land.');
+                .toBe('Communications channel open to Earth.');
         });
 
     describe('hailTargetIsDisabled (a hulk answers nothing)', () => {
@@ -3027,7 +3098,7 @@ describe('a NEUTRAL ship\'s answers (reference H1 waves 16 and 17)', () => {
                             .toBe('No deal, cheapskate.');
                         expect(next.context.bribe).toBeUndefined();
                         expect(commButtonSlots('planet', next.context))
-                            .toEqual(['greetings', 'bribe', 'close']);
+                            .toEqual(['bribe', 'tribute', 'close']);
                         const offered = hailPress(next, { kind: 'beg' }) as
                             HailPage;
                         expect(offered.phase).toBe('main');

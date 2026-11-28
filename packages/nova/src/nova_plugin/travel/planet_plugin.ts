@@ -778,6 +778,10 @@ export function stellarClearanceFor(opts: {
      */
     systemId: string | undefined,
     now: number,
+    /** Skip the gövt Require travel-permit test (see
+     * {@link stellarClearanceWith}): the star map's dot and the stellar
+     * comm, never the landing gate. */
+    ignoreTravelPermit?: boolean,
 }): StellarClearance {
     const lookupGovt = (id: string) =>
         opts.govts?.get(id) ?? opts.gameData.data.Govt.getCached(id);
@@ -839,7 +843,9 @@ export function stellarClearanceWith(opts: {
     now: number,
     /** Skip the gövt Require travel-permit test (the star map's dot
      * colour, which a permit refusal does not change: reference "Map dot
-     * colours, wave 27"). The landing gate never sets it. */
+     * colours, wave 27"; and the stellar comm, whose refusal is the
+     * MinStatus test alone: "Refusing stellar hails, hostilehail"). The
+     * landing gate never sets it. */
     ignoreTravelPermit?: boolean,
 }): StellarClearance {
     const { lookups } = opts;

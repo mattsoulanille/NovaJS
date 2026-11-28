@@ -377,7 +377,7 @@ function planetBribeTerms(world: World, player: Entity, playerUuid: string,
         return undefined;
     }
     const govt = lookupGovt(world, planetData.govt ?? undefined);
-    if (!planetTakesBribes(govt)) {
+    if (!planetTakesBribes(govt, !planetData.govt)) {
         return undefined;
     }
     const credits = player.components.get(CreditsComponent);

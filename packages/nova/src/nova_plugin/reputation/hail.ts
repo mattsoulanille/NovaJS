@@ -1698,9 +1698,23 @@ export function assistIsFree(govt: GovtData | undefined,
         || !!govt?.flags2.roadsideAssistance;
 }
 
-/** Whether a hailed planet's government will take a bribe (hostile planets). */
-export function planetTakesBribes(govt: GovtData | undefined): boolean {
-    return !!govt && (govt.flags.planetsTakeBribes || govt.flags.largerBribes);
+/**
+ * Whether a refusing port will name a price for Offer Bribe at all
+ * (before the visit's refusal draw, {@link planetRefusesBribe}): its govt
+ * has gövt 0x4000 or 0x8000, or it has NO govt. MEASURED (reference
+ * "Refusing stellar hails, hostilehail"): the independent Kit R17 Closed
+ * Port asked "Pay us 3,000 credits." (K5, wave 39's independent Kit Port
+ * likewise) while Polaris's P'ar Aed (gövt flags 0x0010) and Wild Geese's
+ * Spacedock VI (0x0012) answered "We don't take kindly to insults."; and
+ * the original's _DoPlanetCommDialog (title roll-in disassembly, 0x96c5a)
+ * sets its willing flag for a roll over 30 when the spöb govt is -1 or
+ * has 0x4000, and always for 0x8000. `independent` is the spöb's own
+ * "no govt" (PlanetData.govt null), never a govt that has not loaded.
+ */
+export function planetTakesBribes(govt: GovtData | undefined,
+    independent = false): boolean {
+    return independent || (!!govt
+        && (govt.flags.planetsTakeBribes || govt.flags.largerBribes));
 }
 
 /**
@@ -1719,23 +1733,27 @@ export function planetTakesBribes(govt: GovtData | undefined): boolean {
  *           us." / "We'll let you defeat spaceport security if you pay us." /
  *           "You want in?  You'd better grease the hand that feeds you
  *           buddy." / "Pay us and we'll look the other way if you want to
- *           visit our spaceport."
+ *           visit our spaceport." — MEASURED as the line in the well while
+ *           Offer Bribe's price popup is up (K5, wave 39; "R7 bribe price,
+ *           wave 22"); a refusing port's channel itself opens on STR# 3000
+ *           10-14, never on this group (reference "Refusing stellar hails,
+ *           hostilehail").
  *   [30-34] bribe refused: "Yeah, you wish." / "No way. Leave immediately." /
  *           "No deal, cheapskate." / "Your greed has been noted. Go away." /
  *           "Apparently you don't want to port here after all." — MEASURED
  *           as the answer to a Lower Price that WITHDRAWS the planet's
  *           bribe (reference "R7 bribe price, wave 22": "Your greed has
  *           been noted. Go away."; "R7 planet bribe, wave 28": "No deal,
- *           cheapskate."); NovaJS also says it after a shut port's flat
- *           "Landing request denied." when its govt takes no bribes
- *           (unmeasured).
+ *           cheapskate."). Never part of a channel's opening (hostilehail).
  *   [45-49] bribe declined: "Yeah, right." / "You wish." / "Are you trying
  *           to insult us?" / "We don't take kindly to insults." / "Stop
  *           being an insulting little ferret." — MEASURED as a planet's
  *           answer to Offer Bribe when it will not name a price: the fresh
  *           refusal (wave 27 "Yeah, right.", wave 22 "You wish.") and every
  *           offer after a withdrawal (wave 28: all five lines, eleven
- *           offers).
+ *           offers); and EVERY Offer Bribe at a refusing port whose govt
+ *           takes no bribes (hostilehail: "We don't take kindly to
+ *           insults." at Polaris's P'ar Aed and Wild Geese's Spacedock VI).
  *
  * The tribute groups ([5-9] laughed off, [10-14] the defence fleet, 25 /
  * 26 accepted by a planet / station, 35 / 36 released) are
@@ -1769,9 +1787,9 @@ export function stellarBribeOfferText(strings: readonly string[] | undefined,
         STELLAR_BRIBE_OFFER_FALLBACK, seed);
 }
 
-/** A port that won't be bought (STR# 3002 indices 30-34); also what a
- * planet says when Lower Price withdraws its bribe ("No deal,
- * cheapskate.", reference "R7 planet bribe, wave 28"). */
+/** What a planet says when Lower Price withdraws its bribe (STR# 3002
+ * indices 30-34, "No deal, cheapskate.", reference "R7 planet bribe, wave
+ * 28"). */
 export function stellarBribeRefusedText(strings: readonly string[] | undefined,
     seed = 0): string {
     return responseText(strings, STELLAR_BRIBE_REFUSED_FIRST_INDEX,
@@ -1789,6 +1807,26 @@ export function stellarBribeDeclinedText(
     strings: readonly string[] | undefined, seed = 0): string {
     return responseText(strings, STELLAR_BRIBE_DECLINED_FIRST_INDEX,
         STELLAR_BRIBE_DECLINED_FALLBACK, seed);
+}
+
+/**
+ * The "Status:" word a stellar's comm shows under its class caption, or
+ * undefined for none. MEASURED (reference "Refusing stellar hails,
+ * hostilehail"): a port that refuses the pilot says **Forbidden** (orange)
+ * while his record in the system is 0 or above, whatever the refusal is
+ * (MinStatus at P'ar Aed, Menin and Spacedock VI, MinStatus 32767 at Kit R17
+ * Closed Port, a travel permit at Kit Map Permit Port), and **Hostile** (red)
+ * once the record is negative (Earth at -500, P'ar Aed after a refused
+ * tribute demand, wave 22 / 23's ports at -50 and -500): the star map's
+ * orange / red split (starmap.ts refusingSystems, "Map dot colours, wave
+ * 24"). An open port shows no Status line.
+ */
+export function stellarCommStatus(refusing: boolean, record: number):
+    'forbidden' | 'hostile' | undefined {
+    if (!refusing) {
+        return undefined;
+    }
+    return record < 0 ? 'hostile' : 'forbidden';
 }
 
 /**
