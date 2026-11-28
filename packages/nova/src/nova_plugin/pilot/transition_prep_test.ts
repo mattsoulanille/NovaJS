@@ -1,18 +1,22 @@
 import 'jasmine';
 import { Entity } from 'nova_ecs/entity';
 import { AggressionComponent } from '../combat/index.js';
-import { BoardedComponent } from '../ship/index.js';
-import { NpcComponent } from '../npc/index.js';
+import { BoardedComponent, DisabledComponent } from '../ship/index.js';
+import { FormationComponent, NpcComponent } from '../npc/index.js';
 import {
-    PlanetTargetComponent, StellarHaggleComponent, SystemVisitComponent,
+    JumpComponent, PlanetTargetComponent, StellarHaggleComponent,
+    SystemVisitComponent,
 } from '../travel/index.js';
+import { SentHailComponent } from '../encounters/index.js';
 import {
     TargetComponent, WeaponsState, WeaponsStateComponent,
 } from '../ship/index.js';
 import {
+    CARRIED_CLOCK_LAPSED_MS, CarriedClockComponent,
     clearPlayerTargetsForTransition, clearStaleReferences,
     forgetShotTimesForTransition, nextSystemVisit,
-    prepareCarriedEntitiesForFreshWorld,
+    prepareCarriedEntitiesForFreshWorld, rebaseCarriedClock,
+    stampCarriedClock,
 } from './transition_prep.js';
 
 /**
@@ -89,6 +93,27 @@ describe('carried-entity preparation for a fresh world', () => {
             clearStaleReferences(escort, new Set(['player']));
             expect(escort.components.get(NpcComponent)).toBe(brain);
         });
+
+        it('drops the plunder dock timer with the board run it belonged '
+            + 'to', () => {
+                const escort = new Entity('escort');
+                escort.components.set(NpcComponent, {
+                    aiType: 3, mode: 'board', boardTarget: 'npc:4',
+                    boardUntil: 61_000,
+                });
+                clearStaleReferences(escort, new Set(['player']));
+                const npc = escort.components.get(NpcComponent)!;
+                expect(npc.boardTarget).toBeUndefined();
+                expect(npc.boardUntil).toBeUndefined();
+                // A run INTO the batch keeps its timer (rebased later).
+                const kept = new Entity('kept');
+                kept.components.set(NpcComponent, {
+                    aiType: 3, boardTarget: 'npc:4', boardUntil: 61_000,
+                });
+                clearStaleReferences(kept, new Set(['player', 'npc:4']));
+                expect(kept.components.get(NpcComponent)!.boardUntil)
+                    .toBe(61_000);
+            });
 
         it('resets the plunder record: a jump is a life-segment boundary, '
             + 'and a stale boarder would otherwise ride a restored prize '
@@ -212,6 +237,186 @@ describe('carried-entity preparation for a fresh world', () => {
                 // Junk or the very top wraps rather than going astray.
                 expect(nextSystemVisit(Number.NaN)).toBe(1);
                 expect(nextSystemVisit(Number.MAX_SAFE_INTEGER)).toBe(0);
+            });
+    });
+
+    /**
+     * Every world's clock starts at zero when its room does: the carried
+     * timers keep their REMAINING DURATION across the crossing (THE
+     * CARRIED CLOCK in transition_prep.ts). The old system here read
+     * 600 s when the fleet left; the new one reads 2 s as it goes in.
+     */
+    describe('the carried clock', () => {
+        const LEFT_AT = 600_000;
+        const NOW = 2_000;
+
+        function capturedPrize() {
+            const escort = new Entity('prize');
+            escort.components.set(NpcComponent, {
+                aiType: 3, mode: 'attack', aggressor: 'player-uuid',
+                // Deadlines still ahead of the old clock...
+                until: LEFT_AT + 4_000,
+                nextDecision: LEFT_AT + 250,
+                departAt: LEFT_AT + 90_000,
+                // ...and moments behind it.
+                aggressorSince: LEFT_AT - 12_000,
+                damageLoad: 0.4, damageLoadAt: LEFT_AT - 1_000,
+                retreatSince: LEFT_AT - 3_000,
+                distressAt: LEFT_AT - 20_000,
+            });
+            escort.components.set(DisabledComponent,
+                { repairAt: LEFT_AT + 30_000 });
+            return escort;
+        }
+
+        it('stamps the player and every escort with the clock of the '
+            + 'world left, at the gate', () => {
+                const player = new Entity('player');
+                const escort = capturedPrize();
+                prepareCarriedEntitiesForFreshWorld(player, 'player-uuid',
+                    [{ uuid: 'prize-uuid', entity: escort }], LEFT_AT);
+                expect(player.components.get(CarriedClockComponent))
+                    .toEqual({ leftAt: LEFT_AT });
+                expect(escort.components.get(CarriedClockComponent))
+                    .toEqual({ leftAt: LEFT_AT });
+                // The gate itself moves no timer: only the simulation
+                // knows the new clock.
+                expect(escort.components.get(NpcComponent)!.until)
+                    .toBe(LEFT_AT + 4_000);
+            });
+
+        it('keeps the first stamp on a batch prepared again (a held or '
+            + 'failed transition): its timers are still on that clock',
+            () => {
+                const escort = capturedPrize();
+                stampCarriedClock(escort, LEFT_AT);
+                stampCarriedClock(escort, 9_999_999);
+                stampCarriedClock(escort, undefined);
+                expect(escort.components.get(CarriedClockComponent))
+                    .toEqual({ leftAt: LEFT_AT });
+                // With no world left, an unstamped entity's clock is
+                // unknown.
+                const restored = new Entity('restored');
+                prepareCarriedEntitiesForFreshWorld(new Entity('p'), 'p', [
+                    { uuid: 'restored', entity: restored }]);
+                expect(restored.components.get(CarriedClockComponent))
+                    .toEqual({});
+            });
+
+        it('carries every timer\'s remaining duration onto the new clock, '
+            + 'and drops the marker', () => {
+                const escort = capturedPrize();
+                const before = escort.components.get(NpcComponent)!;
+                const beforeDisabled =
+                    escort.components.get(DisabledComponent)!;
+                stampCarriedClock(escort, LEFT_AT);
+                rebaseCarriedClock(escort, NOW);
+                expect(escort.components.get(NpcComponent)).toEqual({
+                    aiType: 3, mode: 'attack', aggressor: 'player-uuid',
+                    until: NOW + 4_000,
+                    nextDecision: NOW + 250,
+                    departAt: NOW + 90_000,
+                    aggressorSince: NOW - 12_000,
+                    damageLoad: 0.4, damageLoadAt: NOW - 1_000,
+                    retreatSince: NOW - 3_000,
+                    distressAt: NOW - 20_000,
+                });
+                expect(escort.components.get(DisabledComponent))
+                    .toEqual({ repairAt: NOW + 30_000 });
+                expect(escort.components.has(CarriedClockComponent))
+                    .toBeFalse();
+                // Set, never mutated.
+                expect(before.until).toBe(LEFT_AT + 4_000);
+                expect(beforeDisabled.repairAt).toBe(LEFT_AT + 30_000);
+            });
+
+        it('carries the player\'s last hail to another player as old as it '
+            + 'was: an hour-old hail is not replayed in the system entered',
+            () => {
+                const player = new Entity('player');
+                player.components.set(SentHailComponent, {
+                    to: 'other-player', message: 'greetings', seq: 3,
+                    at: LEFT_AT - 3_600_000,
+                });
+                stampCarriedClock(player, LEFT_AT);
+                rebaseCarriedClock(player, NOW);
+                expect(player.components.get(SentHailComponent)).toEqual({
+                    to: 'other-player', message: 'greetings', seq: 3,
+                    at: NOW - 3_600_000,
+                });
+            });
+
+        it('rebases the other carried stamps too', () => {
+            const ship = new Entity('ship');
+            ship.components.set(FormationComponent,
+                { leader: 'player-uuid', slot: 0, dockAt: LEFT_AT + 500 });
+            ship.components.set(JumpComponent, {
+                stage: 'arriving', direction: 0, to: 'nova:129',
+                stageStart: LEFT_AT - 200, departAt: LEFT_AT,
+            });
+            ship.components.set(PlanetTargetComponent, {
+                target: undefined, cleared: 'nova:128',
+                clearedUntil: LEFT_AT + 7_000,
+            });
+            stampCarriedClock(ship, LEFT_AT);
+            rebaseCarriedClock(ship, NOW);
+            expect(ship.components.get(FormationComponent)!.dockAt)
+                .toBe(NOW + 500);
+            expect(ship.components.get(JumpComponent)!.stageStart)
+                .toBe(NOW - 200);
+            expect(ship.components.get(JumpComponent)!.departAt).toBe(NOW);
+            expect(ship.components.get(PlanetTargetComponent)!.clearedUntil)
+                .toBe(NOW + 7_000);
+        });
+
+        it('leaves "never" and "at once" sentinels meaning what they did',
+            () => {
+                const ship = new Entity('ship');
+                ship.components.set(NpcComponent,
+                    { aiType: 1, departAt: 1e15 });
+                ship.components.set(DisabledComponent, { repairAt: null });
+                stampCarriedClock(ship, LEFT_AT);
+                rebaseCarriedClock(ship, NOW);
+                // MISSION_SHIP_NO_DEPART_MS: never.
+                expect(ship.components.get(NpcComponent)!.departAt)
+                    .toBe(1e15);
+                // No repair system: never.
+                expect(ship.components.get(DisabledComponent))
+                    .toEqual({ repairAt: null });
+                // departAt 0 ("leave at once", mission_accept.ts) is still
+                // in the past on the new clock.
+                const leaving = new Entity('leaving');
+                leaving.components.set(NpcComponent,
+                    { aiType: 1, departAt: 0 });
+                stampCarriedClock(leaving, LEFT_AT);
+                rebaseCarriedClock(leaving, NOW);
+                expect(leaving.components.get(NpcComponent)!.departAt)
+                    .toBeLessThanOrEqual(NOW);
+            });
+
+        it('treats every timer on an unknown clock (a restored save) as '
+            + 'long lapsed', () => {
+                const escort = capturedPrize();
+                stampCarriedClock(escort, undefined);
+                rebaseCarriedClock(escort, NOW);
+                const npc = escort.components.get(NpcComponent)!;
+                const lapsed = NOW - CARRIED_CLOCK_LAPSED_MS;
+                expect(npc.until).toBe(lapsed);
+                expect(npc.departAt).toBe(lapsed);
+                expect(npc.distressAt).toBe(lapsed);
+                expect(npc.damageLoadAt).toBe(lapsed);
+                expect(escort.components.get(DisabledComponent))
+                    .toEqual({ repairAt: lapsed });
+                expect(escort.components.has(CarriedClockComponent))
+                    .toBeFalse();
+            });
+
+        it('leaves an entity that crossed no clock exactly as it is (a '
+            + 'lift-off, a hire)', () => {
+                const escort = capturedPrize();
+                const npc = escort.components.get(NpcComponent);
+                rebaseCarriedClock(escort, NOW);
+                expect(escort.components.get(NpcComponent)).toBe(npc);
             });
     });
 });

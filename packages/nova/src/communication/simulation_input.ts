@@ -4,6 +4,7 @@ import { Entity } from "nova_ecs/entity";
 import { CommunicatorResource, MultiplayerData } from "nova_ecs/plugins/multiplayer_plugin";
 import { EncodedEntity, formatIoTsErrors, SerializerResource } from "nova_ecs/plugins/serializer_plugin";
 import { Resource } from "nova_ecs/resource";
+import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { World } from "nova_ecs/world";
 import { warnThrottled } from "../common/log_throttle.js";
 import { applyPeerDeparture } from "./peer_departure.js";
@@ -35,6 +36,7 @@ import {
     applyRefuseMission, RefusedMission, RefusedMissionType, SetStringEffects,
 } from "../nova_plugin/missions/index.js";
 import { applyJettisonCargo } from "../nova_plugin/ship/index.js";
+import { rebaseCarriedClock } from "../nova_plugin/pilot/index.js";
 import {
     applyEscortAction, applyRefundFighter, EscortAction, EscortActionType,
     FighterRefund, FighterRefundType,
@@ -753,6 +755,13 @@ function applySimulationInput(world: World, input: SimulationInput,
                 }
                 break;
             }
+            // A ship carried from another world brings timers stamped
+            // on that world's clock: they go onto this one here, at the
+            // tick it goes in (pilot/transition_prep.ts, THE CARRIED
+            // CLOCK). On the record's private copy, so a re-application
+            // rebases the same stamps to the same times.
+            rebaseCarriedClock(decoded.right,
+                world.resources.get(TimeResource)?.time ?? 0);
             deriveEntityComponents(world, decoded.right);
             world.entities.set(input.uuid, decoded.right);
             break;

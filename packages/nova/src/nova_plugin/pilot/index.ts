@@ -15,10 +15,11 @@ export * from './transition_prep.js';
 
 import { Domain, domainPlugin } from '../core/index.js';
 import { DebugCheatPlugin } from './debug_cheat_plugin.js';
+import { CarriedClockPlugin } from './transition_prep.js';
 
 export const PilotDomain: Domain = {
     name: 'pilot',
-    dependsOn: ['combat', 'core', 'escorts', 'ncb', 'npc', 'player', 'reputation', 'ship', 'travel'],
-    plugins: [DebugCheatPlugin],
+    dependsOn: ['combat', 'core', 'encounters', 'escorts', 'ncb', 'npc', 'player', 'reputation', 'ship', 'travel'],
+    plugins: [DebugCheatPlugin, CarriedClockPlugin],
 };
 export const PilotDomainPlugin = domainPlugin(PilotDomain);

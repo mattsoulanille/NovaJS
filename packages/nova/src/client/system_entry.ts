@@ -43,6 +43,7 @@ import { GateArrivalAnticipationEvent } from '../display/gate_animation_plugin.j
 import { setArrivalRoute } from '../display/status_message_plugin.js';
 import { PixiAppResource } from '../display/pixi_app_resource.js';
 import { DisplayRoot } from '../display/stage_resource.js';
+import { SimulationTimeResource } from '../display/simulation_time.js';
 import { RoomSpeedResource } from '../display/speed_indicator_plugin.js';
 import {
     ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource, SystemIdResource,
@@ -248,6 +249,13 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // system off the state each frame — never steps a world on its way
     // out or starts a frame against a closing bridge.
     const origin = liveSystem(state.state);
+    // The clock the carried entities' timers are on: the departed world's
+    // sim time, read off its display mirror before the teardown below
+    // (THE CARRIED CLOCK, pilot/transition_prep.ts). None when there is
+    // no world being left (the startup entry, a recovery after the
+    // origin was torn down): the gate stamps an unknown clock then, and
+    // an entity stamped on an earlier attempt keeps that stamp.
+    const leftAt = origin?.world.resources.get(SimulationTimeResource)?.time;
     state.apply(s => beginTransit(s, plan));
     if (origin) {
         await teardownLiveSystem(runtime, origin);
@@ -340,7 +348,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // out-of-batch references. Run HERE rather than back in jumpTo
     // because the batch is only final now: a restored save's escorts were
     // pushed onto it just above. See prepareCarriedEntitiesForFreshWorld.
-    prepareCarriedEntitiesForFreshWorld(entity, uuid, jumpEscorts);
+    prepareCarriedEntitiesForFreshWorld(entity, uuid, jumpEscorts, leftAt);
 
     const worker = new Worker('/simulation_bridge_browser_worker_bundle.js', {
         type: 'module',

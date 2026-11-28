@@ -16,6 +16,11 @@ import {
     applyInputRecords, InputRecordType, InputRefusal, InputRefusalResource,
     SimulationInput, SimulationInputType,
 } from './simulation_input.js';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
+import { NpcComponent, NpcState } from '../nova_plugin/npc/index.js';
+import {
+    CarriedClockComponent, CarriedClockType,
+} from '../nova_plugin/pilot/index.js';
 
 /**
  * ============================================================================
@@ -537,5 +542,68 @@ describe('malformed inputs', () => {
                     inputs: [{ kind: 'acceptMission', accepted: { ...accepted, ...bad } }],
                 }))).withContext(JSON.stringify(bad)).toBeTrue();
             }
+        });
+});
+
+/**
+ * THE CARRIED CLOCK (pilot/transition_prep.ts): an addEntity record of a
+ * ship carried from another world rebases its timers onto this world's
+ * clock as it is applied, the same way on every peer and every
+ * re-application.
+ */
+describe('a carried entity\'s insertion', () => {
+    function worldAt(time: number) {
+        const { world, serializer } = makeWorld();
+        serializer.addComponent(NpcComponent, NpcState);
+        serializer.addComponent(CarriedClockComponent, CarriedClockType);
+        world.resources.set(TimeResource,
+            { time, delta_ms: 0, delta_s: 0, frame: 0 });
+        return { world, serializer };
+    }
+
+    it('keeps each timer\'s remaining duration and leaves no marker in the '
+        + 'world', () => {
+            const { world, serializer } = worldAt(2_000);
+            const carried = new Entity('carried escort')
+                .addComponent(MultiplayerData, { owner: 'a' })
+                .addComponent(NpcComponent, {
+                    aiType: 2, until: 604_000, distressAt: 580_000,
+                })
+                .addComponent(CarriedClockComponent, { leftAt: 600_000 });
+            const record = {
+                peerId: 'a', tick: 9, inputs: [{
+                    kind: 'addEntity' as const, uuid: 'carried',
+                    entity: serializer.encode(carried),
+                }],
+            };
+            const frozen = JSON.stringify(record);
+            applyInputRecords(world, [record]);
+            const inserted = world.entities.get('carried')!;
+            expect(inserted.components.get(NpcComponent))
+                .toEqual({ aiType: 2, until: 6_000, distressAt: -18_000 });
+            expect(inserted.components.has(CarriedClockComponent))
+                .toBeFalse();
+            // The record says the same thing afterwards: a resimulation
+            // (or the archive) applying it again rebases the same stamps.
+            expect(JSON.stringify(record)).toBe(frozen);
+            const again = worldAt(2_000);
+            applyInputRecords(again.world, [record]);
+            expect(again.world.entities.get('carried')!
+                .components.get(NpcComponent))
+                .toEqual(inserted.components.get(NpcComponent));
+        });
+
+    it('leaves an insertion with no marker (a lift-off into the same world) '
+        + 'as it was', () => {
+            const { world, serializer } = worldAt(2_000);
+            apply(world, 'a', [{
+                kind: 'addEntity', uuid: 'lifted',
+                entity: serializer.encode(new Entity('lifted')
+                    .addComponent(MultiplayerData, { owner: 'a' })
+                    .addComponent(NpcComponent,
+                        { aiType: 2, until: 604_000 })),
+            }]);
+            expect(world.entities.get('lifted')!.components.get(NpcComponent))
+                .toEqual({ aiType: 2, until: 604_000 });
         });
 });

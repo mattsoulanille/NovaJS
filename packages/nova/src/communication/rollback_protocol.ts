@@ -1324,6 +1324,22 @@ export const STATE_HASH_INTERVAL = 60;
 //    No component, field, input or message kind changes: the derived wire
 //    schema fingerprint is unchanged (510067b4be456582), so only the build
 //    stamp keeps the builds on either side of it apart.
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): the carried clock (pilot/transition_prep.ts).
+//    One new serializer-registered component, CarriedClock (`{leftAt?}`:
+//    the old world's sim time when a carried ship left it), stamped by
+//    the client on the player and every escort crossing into a fresh
+//    world, so it rides the addEntity record. Sim-rule change alongside:
+//    applying an addEntity whose entity carries it moves every carried
+//    sim-time stamp (NpcState until/nextDecision/aggressorSince/departAt/
+//    boardUntil/damageLoadAt/retreatSince/distressAt, Disabled repairAt,
+//    SentHail at, and the rest of CARRIED_CLOCK_FIELDS) onto the world's
+//    clock, keeping each timer's remaining duration (an unknown clock: all
+//    lapsed), and drops the marker before the entity enters the world,
+//    so no snapshot or delta ever holds it. No input or message kind
+//    changes. The derived wire schema fingerprint changes
+//    (510067b4be456582 -> 92c0d87c96099dc4), and the join gate keeps
+//    older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 
