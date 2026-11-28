@@ -148,6 +148,26 @@ export function longestReachOfStates(
 }
 
 /**
+ * The SHORTEST reach among a ship's mounted weapons, read from its SYNCED
+ * weapon states (WeaponState.reach), or undefined when it mounts none with
+ * a bounded reach (no weapons, or bays only). Weapons with a zero count are
+ * not aboard. The distance a standoff hull holds (npc_steering.ts
+ * standoffHoldDistance): from there every gun it carries connects.
+ */
+export function shortestReachOfStates(
+    weapons: Iterable<readonly [string, { count: number, reach?: number }]>):
+    number | undefined {
+    let shortest: number | undefined;
+    for (const [, state] of weapons) {
+        if (state.count > 0 && state.reach !== undefined
+            && (shortest === undefined || state.reach < shortest)) {
+            shortest = state.reach;
+        }
+    }
+    return shortest;
+}
+
+/**
  * The synced-state form of suicideWeaponInReach: the fire trigger for a
  * suicide weapon from WeaponState.suicideReach (copied from the data at
  * derivation), so the decision never reads getCached — a cold cache on

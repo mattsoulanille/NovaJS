@@ -40,7 +40,10 @@ import {
 } from './npc_cloak.js';
 import { NpcComponent, NpcState } from './npc_component.js';
 import { outOfAmmo } from './npc_out_of_ammo.js';
-import { STANDOFF_HULL_DISTANCE } from './npc_steering.js';
+import {
+    STANDOFF_HULL_DISTANCE, STANDOFF_MIN_REACH, STANDOFF_REACH_FRACTION,
+    standoffHoldDistance,
+} from './npc_steering.js';
 
 /**
  * ============================================================================
@@ -82,6 +85,12 @@ const BURNER = 'test:burner';
 const RATING_BURNER = 'test:rating-burner';
 const CONTROL = 'test:control';
 const STANDOFF = 'test:standoff';
+const STANDOFF_SHORT = 'test:standoff-short';
+const STANDOFF_POD = 'test:standoff-pod';
+const SHORT_GUN = 'test:short-gun';
+const SHORT_GUN_OUTFIT = 'test:short-gun-outfit';
+const POD_TURRET = 'test:pod-turret';
+const POD_TURRET_OUTFIT = 'test:pod-turret-outfit';
 const CLOAKER = 'test:cloaker';
 const CLOAKER_NO_DEVICE = 'test:cloaker-no-device';
 const TARGET_HULL = 'test:target';
@@ -128,6 +137,17 @@ async function hullWorld() {
         { ammoType: ['energy', 1] }));
     gameData.data.Outfit.map.set(GUN_OUTFIT,
         outfit(GUN_OUTFIT, { weapons: { [GUN]: 1 } }));
+    // The reference rig's 150 px fixed gun, and the stock Krypt Pod's
+    // Nanites turret (wëap 163: 375 px/s for 0.5 s, 187.5 px).
+    gameData.data.Weapon.map.set(SHORT_GUN, weapon(SHORT_GUN,
+        { shotDuration: 500, physics: { ...getDefaultProjectileWeaponData().physics, speed: 300 } }));
+    gameData.data.Outfit.map.set(SHORT_GUN_OUTFIT,
+        outfit(SHORT_GUN_OUTFIT, { weapons: { [SHORT_GUN]: 1 } }));
+    gameData.data.Weapon.map.set(POD_TURRET, weapon(POD_TURRET,
+        { shotDuration: 500, physics: { ...getDefaultProjectileWeaponData().physics, speed: 375 },
+            guidance: 'turret' } as Partial<WeaponData>));
+    gameData.data.Outfit.map.set(POD_TURRET_OUTFIT,
+        outfit(POD_TURRET_OUTFIT, { weapons: { [POD_TURRET]: 1 } }));
     gameData.data.Outfit.map.set(MISSILE_OUTFIT,
         outfit(MISSILE_OUTFIT, { weapons: { [MISSILE]: 1 } }));
     gameData.data.Outfit.map.set(MISSILES,
@@ -152,6 +172,10 @@ async function hullWorld() {
             { [GUN_OUTFIT]: 1 }),
         hull(CONTROL, {}, { [GUN_OUTFIT]: 1 }),
         hull(STANDOFF, { prefersStandoff: true }, { [GUN_OUTFIT]: 1 }),
+        hull(STANDOFF_SHORT, { prefersStandoff: true },
+            { [SHORT_GUN_OUTFIT]: 1 }),
+        hull(STANDOFF_POD, { prefersStandoff: true },
+            { [POD_TURRET_OUTFIT]: 1 }),
         hull(CLOAKER, flyingAround, { [CLOAK]: 1 }),
         hull(CLOAKER_NO_DEVICE, flyingAround, {}),
         hull(TARGET_HULL, {}, {}, {
@@ -520,6 +544,62 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 expect(Math.max(...speeds)).toBeLessThan(0.5 * SPEED);
                 expect(closest).toBeGreaterThan(STANDOFF_HULL_DISTANCE - 75);
                 expect(controlClosest).toBeLessThan(300);
+            });
+
+        it('holds the nearer of 500 px and 0.9 x its SHORTEST gun reach; '
+            + 'under 160 px it does not stand off (reference "Standoff '
+            + 'attacks, 2026-11-28")', () => {
+                const gun = (reach: number) => [`w${reach}`,
+                    { count: 1, reach }] as const;
+                // A 1,200 px gun (the kit long gun: held 490-515 px).
+                expect(standoffHoldDistance(new Map([gun(1200)])))
+                    .toBe(STANDOFF_HULL_DISTANCE);
+                // The stock Krypt Pod's 187.5 px Nanites (held 166 px).
+                expect(standoffHoldDistance(new Map([gun(187.5)])))
+                    .toBeCloseTo(STANDOFF_REACH_FRACTION * 187.5, 6);
+                // The Phoenix (Frunch'ek): chaingun 360, missiles 1,210,
+                // railgun 2,200 (held 360-400 px): its SHORTEST.
+                expect(standoffHoldDistance(new Map([gun(2200), gun(360),
+                    gun(1210)]))).toBeCloseTo(STANDOFF_REACH_FRACTION * 360, 6);
+                // The kit 150 px gun: no standoff (attack passes).
+                expect(standoffHoldDistance(new Map([gun(150)])))
+                    .toBeUndefined();
+                expect(STANDOFF_MIN_REACH).toBeGreaterThan(150);
+                // A weapon not aboard (count 0) or with no bounded reach (a
+                // bay) does not count; unarmed holds the cap (GUESS).
+                expect(standoffHoldDistance(new Map<string,
+                    { count: number, reach?: number }>([gun(1200),
+                    ['gone', { count: 0, reach: 100 }],
+                    ['bay', { count: 1 }]]))).toBe(STANDOFF_HULL_DISTANCE);
+                expect(standoffHoldDistance(new Map()))
+                    .toBe(STANDOFF_HULL_DISTANCE);
+                expect(standoffHoldDistance(undefined))
+                    .toBe(STANDOFF_HULL_DISTANCE);
+            });
+
+        it('a Krypt Pod-like hull (one 187 px turret) holds about 170 px '
+            + 'out; one with a 150 px gun makes passes like the control',
+            async () => {
+                const { world, addShip } = await hullWorld();
+                await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+                await addShip('pod', STANDOFF_POD, -1200, 0, US,
+                    { aiType: 3 });
+                await addShip('short', STANDOFF_SHORT, 1200, 0, US,
+                    { aiType: 3 });
+                runFor(world, 40);
+                const pod: number[] = [];
+                const short: number[] = [];
+                runFor(world, 20, () => {
+                    pod.push(range(world, 'pod'));
+                    short.push(range(world, 'short'));
+                });
+                const hold = STANDOFF_REACH_FRACTION * 187.5;
+                expect(Math.min(...pod)).withContext(`${Math.min(...pod)}-${Math.max(...pod)}`).toBeGreaterThan(hold - 60);
+                expect(Math.max(...pod)).toBeLessThan(hold + 60);
+                expect(npcOf(world, 'short')?.mode).toBe('attack');
+                // Passes: through the target and back out.
+                expect(Math.min(...short)).toBeLessThan(100);
+                expect(Math.max(...short)).toBeGreaterThan(200);
             });
 
         it('backs off to its distance when the target comes to it',

@@ -40,7 +40,9 @@ import {
 import {
     RETREAT_STANDOFF_HOLD_SPEED, RETREAT_STANDOFF_MAX, RETREAT_STANDOFF_MIN,
 } from './npc_retreat.js';
-import { TargetComponent, WeaponsStateComponent } from '../ship/index.js';
+import {
+    shortestReachOfStates, TargetComponent, WeaponsStateComponent,
+} from '../ship/index.js';
 import { updateNpcCloak } from './npc_cloak.js';
 import { GATE_ENTER_RADIUS, GATE_ENTER_SPEED } from './npc_hypergate.js';
 
@@ -87,20 +89,58 @@ export const ARRIVE_APPROACH_SPEED_FRACTION = 0.9;
 /** Attackers stop thrusting toward their target inside this range. */
 const ATTACK_STANDOFF = 250;
 /**
- * A STANDOFF hull's attack distance (shïp Flags2 0x0002, "Ship prefers
- * standoff attacks"; ShipAIFlags.prefersStandoff): it holds still this
- * many px from its target and never closes. MEASURED (reference "W1 / C1 /
- * H1 wave 16" and "W1 / C1 / contraband / the shipyard prompt, wave 17"):
- * the Tab-targeted 0x0002 hull's radar blip sat still about 14 radar px
- * (about 450 px) from the player from 40 s to 120 s while the other hulls
- * circled, and in wave 16 two still contacts sat about 500 px out for
- * five minutes; none came on screen in three runs.
+ * A STANDOFF hull's farthest attack distance (shïp Flags2 0x0002, "Ship
+ * prefers standoff attacks"; ShipAIFlags.prefersStandoff): it backs off to
+ * standoffHoldDistance px from its target and holds still there, nose on
+ * it, firing; this is the cap, for a hull whose every gun reaches farther.
+ * MEASURED (reference "Standoff attacks, 2026-11-28"): a kit hull with a
+ * 1,200 px gun backed straight off from the player it was fighting to 490-
+ * 515 px and sat there for two minutes, shooting; waves 16 / 17's hull with
+ * a 900 px turret sat 450-500 px out.
  */
-export const STANDOFF_HULL_DISTANCE = 450;
+export const STANDOFF_HULL_DISTANCE = 500;
 /** ...within this many px either side of it (steerStandoff's band). A
  * steering tuning value, not a measurement: the band the retreat
  * stand-off holds (60 px) at the same hold speed. */
 export const STANDOFF_HULL_BAND = 30;
+/**
+ * A standoff hull whose SHORTEST gun reaches less than STANDOFF_HULL_DISTANCE
+ * holds this fraction of that reach instead, so every gun it carries still
+ * connects. MEASURED (reference "Standoff attacks, 2026-11-28"): the stock
+ * Krypt Pod (its one Nanites turret reaches 187 px) crept in to 166 px and
+ * held there (0.89); the stock Phoenix (Frunch'ek Class), whose Hail
+ * Chaingun reaches 360 px beside a 2,200 px railgun and 1,200 px missiles,
+ * held 360-400 px (the radar's 33 px grain).
+ */
+export const STANDOFF_REACH_FRACTION = 0.9;
+/**
+ * ...but a hull whose shortest gun reaches less than this does not stand
+ * off at all: it makes ordinary attack passes. MEASURED (same reference):
+ * the kit hull with only a 150 px fixed gun flew straight through the
+ * player and out to about 400 px, again and again, firing once a pass.
+ */
+export const STANDOFF_MIN_REACH = 160;
+
+/**
+ * How far from its target a standoff hull (shïp Flags2 0x0002) holds, from
+ * its SYNCED weapon states (WeaponState.reach, so every peer agrees):
+ * STANDOFF_HULL_DISTANCE, or STANDOFF_REACH_FRACTION of its shortest reach
+ * when that is nearer; undefined when its shortest reach is under
+ * STANDOFF_MIN_REACH (it attacks like any other hull). A hull with no
+ * bounded reach (unarmed, bays only) holds STANDOFF_HULL_DISTANCE (GUESS).
+ */
+export function standoffHoldDistance(
+    weapons: Iterable<readonly [string, { count: number, reach?: number }]>
+        | undefined): number | undefined {
+    const reach = weapons ? shortestReachOfStates(weapons) : undefined;
+    if (reach === undefined) {
+        return STANDOFF_HULL_DISTANCE;
+    }
+    if (reach < STANDOFF_MIN_REACH) {
+        return undefined;
+    }
+    return Math.min(STANDOFF_HULL_DISTANCE, STANDOFF_REACH_FRACTION * reach);
+}
 /** An orbiting ship (steerOrbit) that is this far off its circle steers
  * 45° off the tangent toward it; nearer, proportionally less. Fitted: a
  * gentle return (a fighter-speed hull covers it in about a second) that
@@ -368,7 +408,7 @@ export function steerOrbit(movement: MovementState, physics: {
  * brakes rather than sailing through the band. With the two ships on top
  * of each other the escape heading is the ship's own facing. By default
  * the gövt 0x0010 retreat's band (npc_retreat.ts, RETREAT_STANDOFF_MIN-
- * MAX); a standoff hull (Flags2 0x0002) holds STANDOFF_HULL_DISTANCE.
+ * MAX); a standoff hull (Flags2 0x0002) holds standoffHoldDistance.
  */
 export function steerStandoff(movement: MovementState, physics: ArrivePhysics,
     targetUuid: string, enemy: Position, min = RETREAT_STANDOFF_MIN,
@@ -718,14 +758,16 @@ export const NpcSteeringSystem = new System({
                         time.delta_s);
                     break;
                 }
-                if (entity.components.get(ShipDataComponent)
-                    ?.aiFlags.prefersStandoff) {
-                    // A standoff hull (Flags2 0x0002) holds still about
-                    // 450 px out and never closes (W1 waves 16-17).
+                const hold = entity.components.get(ShipDataComponent)
+                    ?.aiFlags.prefersStandoff
+                    ? standoffHoldDistance(weapons) : undefined;
+                if (hold !== undefined) {
+                    // A standoff hull (Flags2 0x0002) backs off to its
+                    // hold distance and sits there, nose on its target
+                    // (reference "Standoff attacks, 2026-11-28").
                     steerStandoff(movement, steering, target.target!,
                         Position.fromVectorLike(other.position),
-                        STANDOFF_HULL_DISTANCE - STANDOFF_HULL_BAND,
-                        STANDOFF_HULL_DISTANCE + STANDOFF_HULL_BAND,
+                        hold - STANDOFF_HULL_BAND, hold + STANDOFF_HULL_BAND,
                         time.delta_s);
                     break;
                 }
