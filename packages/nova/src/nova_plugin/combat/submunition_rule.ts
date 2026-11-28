@@ -68,3 +68,27 @@ export function submunitionFires(
             return sub.subIfExpire;
     }
 }
+
+/**
+ * How many children a shot of `weapon` spawns at most when it ends as
+ * `end`: the counts of every submunition entry submunitionFires lets
+ * fire, before any cap, budget or SubLimit trims them. A property of the
+ * weapon's data, so the same on every peer. The family budget
+ * (core/engine_limits.ts ShotFamilyBudget) charges nothing for a shot
+ * whose burst is a single child: that child only takes the dying shot's
+ * place.
+ */
+export function burstSize(
+    weapon: Pick<WeaponData, 'type'> & {
+        proxRadius?: number,
+        submunitions?: readonly Pick<SubmunitionType, 'count' | 'subIfExpire'>[],
+    },
+    end: ShotEnd): number {
+    let size = 0;
+    for (const sub of weapon.submunitions ?? []) {
+        if (submunitionFires(weapon, sub, end)) {
+            size += Math.max(sub.count, 0);
+        }
+    }
+    return size;
+}

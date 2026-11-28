@@ -52,7 +52,7 @@ import { ShipComponent, ShipDataComponent, ShipDataProvider } from '../ship/inde
 import { TargetComponent } from '../ship/index.js';
 import { WeaponsStateComponent } from '../ship/index.js';
 import { aimsTurretsAccurately } from '../player/index.js';
-import { ShotEnd, submunitionFires } from './submunition_rule.js';
+import { burstSize, ShotEnd, submunitionFires } from './submunition_rule.js';
 import { engineLimitsOf, ShotFamilyBudget, splitFamilyBudget } from '../core/index.js';
 
 // Re-exported so the ~40 existing importers of these three keep working.
@@ -719,6 +719,17 @@ export abstract class WeaponEntry {
         let budget = budgeted
             ? sourceEntity.components.get(ShotFamilyBudget) ?? familyBudget
             : Infinity;
+        // A shot whose burst is ONE child (its data allows no more on
+        // this end) is only being replaced: it dies as the child spawns
+        // (every caller deletes it right after), so the family does not
+        // grow and the child is free, inheriting the whole share. The
+        // self-replacing chains plug-ins build walls and fields from
+        // (Alternate Missles' Hex wall: one copy of itself a frame,
+        // SubLimit 375, 24 at once) would otherwise burn the budget one
+        // spawn a frame and vanish after a handful of generations. Any
+        // burst of two or more pays for every child, so growth still
+        // stops at the budget (engine_limits.ts).
+        const replacement = burstSize(this.data, end) === 1;
 
         const subs: Entity[] = [];
         for (const sub of this.data.submunitions) {
@@ -771,7 +782,8 @@ export abstract class WeaponEntry {
             // a burst weapon firing N shots over N frames must still be
             // heard N times, and each of those is a separate fire call.
             let soundPlayed = false;
-            for (let i = 0; i < sub.count && budget > 0; i++) {
+            for (let i = 0; i < sub.count && (replacement || budget > 0);
+                i++) {
                 const angle = angles[i] || new Angle(0);
                 const subEntity = subWeapon.fire(position ?? movement.position,
                     movement.rotation.add(angle), owner.owner,
@@ -779,7 +791,9 @@ export abstract class WeaponEntry {
                     /* silent */ soundPlayed, undefined,
                     /* submunition */ true);
                 if (subEntity) {
-                    budget--;
+                    if (!replacement) {
+                        budget--;
+                    }
                     // Keyed off an actual spawn, so a first child that
                     // fails to spawn does not swallow the burst's sound.
                     soundPlayed = true;

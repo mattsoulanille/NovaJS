@@ -25,6 +25,7 @@ import {
     roomRulesOf,
 } from '../core/index.js';
 import { BeamDataComponent } from './beam_plugin.js';
+import { burstSize } from './submunition_rule.js';
 import {
     ENGINE_LIMITS, MAX_SHOTS, ShotFamilyBudget, spawnAllowed,
     splitFamilyBudget,
@@ -51,6 +52,12 @@ const SPLITTER = 'test:splitter';
 const LEAF = 'test:leaf';
 const BEAM = 'test:beam';
 const BEAM_BURST = 'test:beam burst';
+const GROW = 'test:grow';
+const RELAY = 'test:relay';
+const TRAP = 'test:hex trap missile';
+const SPREAD = 'test:hex spread';
+const DRAW = 'test:hex wall draw';
+const WALL = 'test:hex wall';
 
 const SHOT_LIFE_MS = 100;
 const LONG_LIFE_MS = 2000;
@@ -236,6 +243,26 @@ describe('engine limits', () => {
                 expect(shares.reduce((a, b) => a + b, 0)).toEqual(remaining);
             }
         });
+
+        it('size a burst by the entries that fire on that end', () => {
+            // The Hex Trap Missile: no subs on expiry (Flags2 0x0020),
+            // 6 on its proximity fuse; a Hex wall: one copy of itself.
+            const missile = {
+                ...weapon(TRAP, [{ ...sub(SPREAD, 6), subIfExpire: false }]),
+                proxRadius: 50,
+            };
+            expect(burstSize(missile, 'expired')).toEqual(0);
+            expect(burstSize(missile, 'proximity')).toEqual(6);
+            expect(burstSize(missile, 'directHit')).toEqual(6);
+            const wall = { ...weapon(WALL, [sub(WALL, 1, 375)]),
+                proxRadius: 0 };
+            expect(burstSize(wall, 'expired')).toEqual(1);
+            // ProxRadius 0: a direct hit subs nothing.
+            expect(burstSize(wall, 'directHit')).toEqual(0);
+            // Two single entries are a burst of two.
+            expect(burstSize(weapon(DRAW, [sub(WALL, 1), sub(LEAF, 1)]),
+                'expired')).toEqual(2);
+        });
     });
 
     describe('under the original rule (Max Shots On Screen 128)', () => {
@@ -361,6 +388,23 @@ describe('engine limits', () => {
                 expect(count(LEAF)).toEqual(72);
             });
 
+        it('stops growth that passes through a single-child link', async () => {
+            // GROW splits into 2 RELAYs, each RELAY into 1 GROW: the
+            // RELAY is free (it only replaces itself), GROW's pair pays.
+            const { world, fire } = await makeTestWorld([
+                weapon(GROW, [sub(RELAY, 2)]),
+                weapon(RELAY, [sub(GROW, 1)]),
+            ], 'novajs');
+            fire(GROW);
+            const { count } = await census(world, 200);
+            // Every unit of the budget buys one RELAY; each RELAY's GROW
+            // comes free, and the last GROWs, with nothing left, end
+            // the family.
+            expect(count(RELAY)).toEqual(NOVAJS.familyBudget);
+            expect(count(GROW)).toEqual(1 + NOVAJS.familyBudget);
+            expect(liveShots(world)).toEqual(0);
+        });
+
         it('refuses beam submunitions at the beam soft cap and a ship\'s '
             + 'beams at the hard cap', async () => {
                 const { world, fire } = await makeTestWorld([
@@ -380,6 +424,57 @@ describe('engine limits', () => {
                 expect(liveBeams(world)).toEqual(NOVAJS.beams.hard);
             });
     });
+
+    describe('a Hex-Trap-shaped weapon (Alternate Missles wëap 292-295)',
+        () => {
+            // The trap: a missile bursts into 6 spreads (starburst), each
+            // into 2 wall draws, each into 2 walls; a wall lives a frame
+            // and subs ONE copy of itself, SubLimit WALL_LIMIT, so 24
+            // walls stand for WALL_LIMIT generations (the first counts:
+            // it was spawned as a WALL). 24 * 60 = 1,440 walls in all,
+            // far past the NovaJS family budget, but never more than 24
+            // alive.
+            const WALL_LIMIT = 60;
+            const ONE_FRAME_MS = 34;
+            const trap = () => [
+                weapon(TRAP, [{ ...sub(SPREAD, 6), theta: -60 }]),
+                weapon(SPREAD, [{ ...sub(DRAW, 2), theta: -240 }]),
+                weapon(DRAW, [{ ...sub(WALL, 2), theta: -360 }]),
+                weapon(WALL, [sub(WALL, 1, WALL_LIMIT)], ONE_FRAME_MS),
+            ];
+            for (const rule of ['novajs', 'original'] as const) {
+                it(`stands every wall for its whole SubLimit (${rule})`,
+                    async () => {
+                        const { world, fire } = await makeTestWorld(trap(),
+                            rule);
+                        expect(fire(TRAP)).toBeDefined();
+                        const walls = new Set<string>();
+                        let peak = 0;
+                        for (let step = 1; step <= 400; step++) {
+                            await stepWorld(world, 1);
+                            let alive = 0;
+                            for (const [uuid, entity] of world.entities) {
+                                if (entity.components.get(ProjectileComponent)
+                                    ?.id === WALL) {
+                                    walls.add(uuid);
+                                    alive++;
+                                }
+                            }
+                            peak = Math.max(peak, alive);
+                            if (step === 100) {
+                                // Well into the walls' life, all 24
+                                // stand.
+                                expect(alive).toEqual(24);
+                            }
+                        }
+                        expect(peak).toEqual(24);
+                        // Every generation of every wall appeared, and
+                        // then the chains ended at their SubLimit.
+                        expect(walls.size).toEqual(24 * WALL_LIMIT);
+                        expect(liveShots(world)).toEqual(0);
+                    });
+            }
+        });
 
     describe('a refused directly fired shot', () => {
         const HELD = 'test:held beam';

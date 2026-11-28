@@ -45,6 +45,14 @@ import { LimitsRule, roomRulesOf } from './room_rules.js';
  *  - a FAMILY BUDGET: all descendants of one directly fired shot, every
  *    generation, share this many spawns (ShotFamilyBudget below), so a
  *    self-replicating weapon stops growing however high its SubLimit.
+ *    What it bounds is GROWTH: a shot whose burst is a single child is
+ *    only replaced (it dies as the child spawns), so that child costs
+ *    nothing. Plug-ins build walls and fields from such chains: the
+ *    Alternate Missles "Hex Trap Missile" ends in 24 "Hex wall" shots
+ *    that each live one frame and sub one copy of themselves, SubLimit
+ *    375 (a 12.5 s wall, 9,018 spawns in all, never more than 24
+ *    alive), and Gravitron's torpedo in 40 such chains of 60. Charged a
+ *    spawn a generation they vanished after a handful of frames.
  *
  * The numbers come from measurement (docs/novajs_enhancements.md, "Room
  * rules"): the sim step and the browser frame with that many alive.
@@ -152,9 +160,17 @@ export function spawnAllowed(alive: number, caps: SpawnCaps,
  * none and has the whole budget. When a shot subs, each child spawned
  * spends one, and what is left is split evenly among the children it
  * spawned (the first ones take the remainder), so a family can never
- * spawn more than the budget in all, whatever its shape, and no shared
- * counter is needed: every shot carries its own share, synced like any
- * other component. A child refused by the soft cap spends nothing.
+ * grow past the budget, whatever its shape, and no shared counter is
+ * needed: every shot carries its own share, synced like any other
+ * component. A child refused by the soft cap spends nothing, and
+ * neither does the child of a shot whose burst is that one child
+ * (submunition_rule.ts burstSize): it inherits the whole share, even an
+ * empty one, since replacing a dying shot does not grow the family. A
+ * chain like that holds one slot at a time, and its length is the
+ * data's: a weapon replacing itself stops at its SubLimit; a chain of
+ * different weapons ends where the data does (a cycle of single-child
+ * weapons, A into B into A, which SubLimit never sees, would run on as
+ * one shot, as it did before the budget existed).
  * Unused under a rule with no budget (Infinity), where nothing sets it.
  */
 export const ShotFamilyBudget = new Component<number>('ShotFamilyBudget');

@@ -88,7 +88,13 @@ fighter in the bay). A pilot's own ship (and the escorts it brings in) is
 never refused. The family budget is split evenly among each shot's
 children, so it bounds a family of any shape: one DVrger missile (109
 projectiles) fits, the synthetic "5 copies of itself, SubLimit 9999" cheat
-weapon stops at 256 descendants.
+weapon stops at 256 descendants. It bounds growth, not lifetime: a shot
+whose burst is a single child only hands its place on, so that child
+costs nothing. Plug-in walls and fields are built from such chains
+(Alternate Missles' Hex Trap Missile: 24 one-frame "Hex wall"s that each
+replace themselves for SubLimit 375 generations, 9,018 spawns but 24
+alive; Gravitron's Graviton Torpedo: 40 chains of 60), and charging a
+spawn per generation made them vanish within a few frames.
 
 The numbers come from these measurements (2026-11-28, the MacBook under
 heavy load from other agents (load average 12-30 on 10 cores), so absolute
