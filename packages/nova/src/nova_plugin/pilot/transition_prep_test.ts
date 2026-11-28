@@ -6,9 +6,12 @@ import { NpcComponent } from '../npc/index.js';
 import {
     PlanetTargetComponent, StellarHaggleComponent, SystemVisitComponent,
 } from '../travel/index.js';
-import { TargetComponent } from '../ship/index.js';
 import {
-    clearPlayerTargetsForTransition, clearStaleReferences, nextSystemVisit,
+    TargetComponent, WeaponsState, WeaponsStateComponent,
+} from '../ship/index.js';
+import {
+    clearPlayerTargetsForTransition, clearStaleReferences,
+    forgetShotTimesForTransition, nextSystemVisit,
     prepareCarriedEntitiesForFreshWorld,
 } from './transition_prep.js';
 
@@ -127,6 +130,52 @@ describe('carried-entity preparation for a fresh world', () => {
                 expect(fighter.components.get(NpcComponent)?.aggressor)
                     .toBe('carrier-uuid');
             });
+
+        it('forgets every carried ship\'s last-shot times: they are on the '
+            + 'clock of the world left (the Summer Bloom PD loop)', () => {
+                const PD = 'Advanced Vell-os Beams:380';
+                const GUN = 'nova:146';
+                const player = new Entity('player');
+                const before: WeaponsState = new Map([
+                    [PD, { count: 1, firing: false, lastFired: 60400,
+                        fireGroup: 'pointDefense' }],
+                    [GUN, { count: 2, firing: true, target: 'npc:1' }],
+                ]);
+                player.components.set(WeaponsStateComponent, before);
+                const escort = new Entity('escort');
+                escort.components.set(WeaponsStateComponent, new Map([
+                    [PD, { count: 1, firing: false, lastFired: 9000 }]]));
+                prepareCarriedEntitiesForFreshWorld(player, 'player-uuid', [
+                    { uuid: 'escort-uuid', entity: escort },
+                ]);
+                const after = player.components.get(WeaponsStateComponent)!;
+                expect(after.get(PD))
+                    .toEqual({ count: 1, firing: false,
+                        fireGroup: 'pointDefense' });
+                expect('lastFired' in after.get(PD)!).toBeFalse();
+                // Everything else on the weapon is untouched.
+                expect(after.get(GUN))
+                    .toEqual({ count: 2, firing: true, target: 'npc:1' });
+                expect(escort.components.get(WeaponsStateComponent)!.get(PD))
+                    .toEqual({ count: 1, firing: false });
+                // Set, never mutated: a snapshot holding the old map keeps
+                // its stamp.
+                expect(after).not.toBe(before);
+                expect(before.get(PD)!.lastFired).toBe(60400);
+            });
+
+        it('leaves a ship whose weapons never fired as it was', () => {
+            const player = new Entity('player');
+            const weapons: WeaponsState = new Map([
+                ['nova:146', { count: 1, firing: false }]]);
+            player.components.set(WeaponsStateComponent, weapons);
+            forgetShotTimesForTransition(player);
+            expect(player.components.get(WeaponsStateComponent))
+                .toBe(weapons);
+            const bare = new Entity('bare');
+            forgetShotTimesForTransition(bare);
+            expect(bare.components.has(WeaponsStateComponent)).toBeFalse();
+        });
 
         it('ends the system visit\'s planet bribe haggles: a withdrawal '
             + 'lasts until the pilot leaves the system (reference "R7 '

@@ -6,7 +6,9 @@ import {
     endPlanetBribes, PlanetTargetComponent, StellarHaggleComponent,
     SystemVisitComponent,
 } from '../travel/index.js';
-import { TargetComponent } from '../ship/index.js';
+import {
+    TargetComponent, WeaponsState, WeaponsStateComponent,
+} from '../ship/index.js';
 
 /**
  * ============================================================================
@@ -106,11 +108,60 @@ export function nextSystemVisit(visit: number | undefined): number {
 }
 
 /**
+ * Forgets when each of `entity`'s weapons last fired (WeaponState
+ * `lastFired`): that is a time on the CLOCK OF THE WORLD LEFT, and every
+ * world keeps its own — a room's simulation clock starts at zero when the
+ * room does, so the system entered is usually younger than the one left.
+ *
+ * The bug it was (Matthew, multiplayer: a player "bought summer bloom
+ * point defense, and it seems to be constantly playing the firing sound
+ * for them (but not right when they first bought it). Also, when they
+ * entered a system I was in, I heard the sound, too"): the Summer Bloom
+ * PD beam (Advanced Vell-os Beams wëap 380) loops its sound (snd 233), and
+ * the display wants a point-defense weapon's loop while `simTime -
+ * lastFired` is inside its loop window (display/looping_sounds.ts). In
+ * the headless reproduction its last real shot was stamped 60.4 s on
+ * Sol's clock; carried into Tichel, where an observer's room read 21.3 s,
+ * that difference was NEGATIVE — "inside the window" — and both clients
+ * looped snd 233 with no beam until Tichel's clock passed the stamp. Then
+ * the owner jumped on, alone, into an empty system (clock 0.4 s), and it
+ * rang again: after every jump into a younger system, until the PD next
+ * fired. No shot, no beam, just the loop.
+ *
+ * Nothing in the simulation reads the field (the reload clock is the
+ * per-weapon local state, which is rebuilt in the new world anyway); it
+ * says "a shot really left at this time", and no shot has left in a world
+ * that has not started yet. Set, never mutated: the map may be shared
+ * with a snapshot (snapshot_policies clones it per weapon).
+ */
+export function forgetShotTimesForTransition(entity: Entity): void {
+    const weapons = entity.components.get(WeaponsStateComponent);
+    if (!weapons) {
+        return;
+    }
+    let changed = false;
+    const next: WeaponsState = new Map();
+    for (const [id, state] of weapons) {
+        if (state.lastFired === undefined) {
+            next.set(id, state);
+            continue;
+        }
+        const { lastFired: _, ...rest } = state;
+        next.set(id, rest);
+        changed = true;
+    }
+    if (changed) {
+        entity.components.set(WeaponsStateComponent, next);
+    }
+}
+
+/**
  * THE GATE for everything crossing into a fresh world: the aggression
  * tables (aggression.ts), the player's reticles, the player's
  * scanned-this-visit marker (npc/contraband_target.ts), the player's
  * planet bribe haggles (travel/planet_plugin.ts's StellarHaggle) and
- * system-visit ordinal (its SystemVisit), and every escort's out-of-batch
+ * system-visit ordinal (its SystemVisit), every carried ship's last-shot
+ * times (forgetShotTimesForTransition), and every escort's out-of-batch
  * references.
  */
 export function prepareCarriedEntitiesForFreshWorld(player: Entity,
@@ -137,8 +188,10 @@ export function prepareCarriedEntitiesForFreshWorld(player: Entity,
     // the crossing ends it like the withdrawal). Set, never mutated.
     player.components.set(SystemVisitComponent,
         nextSystemVisit(player.components.get(SystemVisitComponent)));
+    forgetShotTimesForTransition(player);
     const live = new Set<string>([playerUuid, ...batch.map(e => e.uuid)]);
     for (const escort of batch) {
         clearStaleReferences(escort.entity, live);
+        forgetShotTimesForTransition(escort.entity);
     }
 }
