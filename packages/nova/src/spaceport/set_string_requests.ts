@@ -1,6 +1,7 @@
+import { NovaDataType } from 'novadatainterface/nova_data_interface';
 import type { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import type { MissionMachineryContext } from '../nova_plugin/missions/index.js';
-import { statusQuoteLine } from './status_quote.js';
+import { existingAssetIds, statusQuoteLine } from './status_quote.js';
 
 /**
  * ============================================================================
@@ -110,15 +111,16 @@ export async function pickShipName(displayAssets: DisplayAssetDataInterface,
 
 /**
  * The global snd id a `Pxxx` plays: `nova:xxx` when stock has it, else the
- * running plug-in's own (arpia's P5000-P5002 are its own sounds). Loaded
- * on the way, so the one-shot that plays it finds it cached. Undefined
- * when neither exists.
+ * running plug-in's own (arpia's P5000-P5002 are its own sounds), asking
+ * only for ids the data defines (existingAssetIds). Loaded on the way, so
+ * the one-shot that plays it finds it cached. Undefined when neither
+ * exists.
  */
 export async function resolveSetStringSound(
     displayAssets: DisplayAssetDataInterface,
     sound: { soundId: number, prefix: string }): Promise<string | undefined> {
-    for (const id of [`nova:${sound.soundId}`,
-        `${sound.prefix}:${sound.soundId}`]) {
+    for (const id of await existingAssetIds(displayAssets,
+        NovaDataType.SoundFile, sound.soundId, sound.prefix)) {
         try {
             await displayAssets.data.Sound.get(id);
             return id;

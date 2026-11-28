@@ -80,7 +80,7 @@ import "./window_hooks.js";
 
 const simulationGameData = new SimulationGameData();
 const gateDestinationResolver = new GateDestinationResolver(simulationGameData);
-const displayAssetData = new DisplayAssetData();
+const displayAssetData = new DisplayAssetData(simulationGameData.ids);
 window.simulationGameData = simulationGameData;
 window.displayAssetData = displayAssetData;
 window.PIXI = PIXI;

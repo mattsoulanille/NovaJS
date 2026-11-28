@@ -13,7 +13,7 @@ import { SimulationGameData } from './simulation_game_data.js';
  */
 export class GameData implements GameDataInterface {
     readonly simulation = new SimulationGameData();
-    readonly display_assets = new DisplayAssetData();
+    readonly display_assets = new DisplayAssetData(this.simulation.ids);
 
     public readonly data: NovaDataInterface & {
         Sound: Gettable<sound.Sound>,

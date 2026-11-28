@@ -13,6 +13,7 @@ import { StringTableData } from 'novadatainterface/string_table_data';
 import { DescriptionData } from 'novadatainterface/description_data';
 import { InterfaceColorsData } from 'novadatainterface/interface_colors_data';
 import { NebulaData } from 'novadatainterface/nebula_data';
+import { NovaIDs } from 'novadatainterface/nova_ids';
 import { TargetCornersData } from 'novadatainterface/target_corners_data';
 import * as PIXI from 'pixi.js';
 import * as sound from '@pixi/sound';
@@ -36,8 +37,21 @@ export type DisplayAssetDataResources = Pick<NovaDataInterface,
     Sound: Gettable<sound.Sound>,
 };
 
+/** The served id lists a display-asset lookup can consult before it asks
+ * for an id (status_quote.ts existingAssetIds). */
+export type DisplayAssetIds =
+    Pick<NovaIDs, NovaDataType.StringTable | NovaDataType.SoundFile>;
+
 export interface DisplayAssetDataInterface {
     readonly data: DisplayAssetDataResources;
+    /**
+     * Which STR# and snd ids the data defines, when known: a set string's
+     * bare number resolves stock-first, then under its plug-in's prefix,
+     * and with these the lookup asks only for an id that exists instead of
+     * trying stock and catching the 404 (arpia's `Q25089`). Absent, the
+     * lookups try both ids as before.
+     */
+    readonly ids?: Promise<DisplayAssetIds>;
     textureFromPict(id: string): PIXI.Texture;
     spriteFromPict(id: string): PIXI.Sprite;
     textureFromPictAsync(id: string, priority?: number): Promise<PIXI.Texture>;
@@ -49,7 +63,9 @@ export interface DisplayAssetDataInterface {
 export class DisplayAssetData implements DisplayAssetDataInterface {
     public readonly data: DisplayAssetDataResources;
 
-    constructor() {
+    /** @param ids the server's id lists (SimulationGameData.ids), for
+     * {@link DisplayAssetDataInterface.ids}. */
+    constructor(public readonly ids?: Promise<DisplayAssetIds>) {
         this.data = {
             Pict: this.addStructuredGettable<PictData>(NovaDataType.Pict),
             PictImage: this.addBinaryGettable<PictImageData>(NovaDataType.PictImage, '.png'),
