@@ -77,14 +77,18 @@ describe('QuantityDialog', () => {
         expect(await answer).toBeUndefined();
     });
 
-    it('names its Aqua buttons for headless driving', () => {
+    it('names its Aqua buttons for headless driving', async () => {
         const dialog = new QuantityDialog(new Subject<ControlEvent>());
-        void dialog.show({ verb: 'Bet', initial: 10, max: 100 });
+        const answer = dialog.show({ verb: 'Bet', initial: 10, max: 100 });
         expect(dialog.container.getChildByName('Button:Cancel', true))
             .toBeTruthy();
         expect(dialog.container.getChildByName('Button:Bet', true))
             .toBeTruthy();
         dialog.cancel();
+        // show() gives the keyboard and text entry back in its finally,
+        // a microtask after cancel(): wait for it, so the dialog is not
+        // still focused when the next spec starts.
+        await answer;
     });
 });
 
