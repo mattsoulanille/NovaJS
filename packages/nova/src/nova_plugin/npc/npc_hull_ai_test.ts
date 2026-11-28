@@ -59,7 +59,9 @@ import {
  *    while attacking (npc_cloak.ts).
  * And "W1 / C1 / contraband / the shipyard prompt, wave 17": the Flags2
  * 0x0002 (standoff) hull, Tab-targeted, held still about 450 px from the
- * player for 80 s (npc_steering.ts STANDOFF_HULL_DISTANCE).
+ * player for 80 s; revised by "Standoff attacks (shïp Flags2 0x0002)"
+ * (2026-11-28): about 500 px, or 0.9 of the SHORTEST gun's reach when
+ * nearer, none for a 150 px gun (npc_steering.ts standoffHoldDistance).
  * ============================================================================
  */
 
@@ -515,7 +517,7 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 .get(MovementStateComponent)!.position.length;
         }
 
-        it('holds still about 450 px from its target and never closes (W1 '
+        it('holds still about 500 px from its target and never closes (W1 '
             + 'wave 17); the control closes in', async () => {
                 const { world, addShip } = await hullWorld();
                 await addShip('enemy', TARGET_HULL, 0, 0, THEM);
