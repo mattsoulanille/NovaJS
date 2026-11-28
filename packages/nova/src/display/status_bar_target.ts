@@ -27,7 +27,9 @@ import {
 import { StatusBarResource } from "./status_bar_resource.js";
 import { targetIdentity } from "./target_identity.js";
 import {
-    TARGET_DISABLED_TEXT, TARGET_WAITING_TEXT, targetReadout,
+    SHOW_ARMOR_FLAGS, TARGET_DISABLED_TEXT, TARGET_NO_SHIELDS_TEXT,
+    TARGET_SHIELDS_DOWN_TEXT, TARGET_WAITING_TEXT, TargetHealthFlags,
+    TargetReadout, targetReadout,
 } from "./target_readout.js";
 import { DrawStatusBarSecondaryWeapon } from "./status_bar_weapon.js";
 
@@ -72,9 +74,22 @@ export const TARGET_PICT_MATRIX: readonly number[] = [
     0, 0, 0, 1, 0,
 ];
 
+/** The bright one-word status a readout puts in the Disabled slot, if any. */
+function statusText(readout: TargetReadout): string | undefined {
+    switch (readout.kind) {
+        case 'disabled': return TARGET_DISABLED_TEXT;
+        case 'waiting': return TARGET_WAITING_TEXT;
+        case 'shieldsDown': return TARGET_SHIELDS_DOWN_TEXT;
+        case 'noShields': return TARGET_NO_SHIELDS_TEXT;
+        default: return undefined;
+    }
+}
+
 /**
  * The target pane: the locked ship's name, class subtitle and government,
- * its shield / armor / Disabled readout, and its sprite rendered red —
+ * its shield / armor / Shields Down / No Shields / Disabled readout (none
+ * for a shïp Flags 0x0200 hull, target_readout.ts), and its sprite
+ * rendered red —
  * or a dim "No Target".
  */
 export class TargetPane {
@@ -169,7 +184,9 @@ export class TargetPane {
         this.container.addChild(percent);
 
         // Replaces the whole shield/armor readout while the target is
-        // disabled (bright text, per the original game's target pane).
+        // disabled or waiting, or (without shïp Flags 0x0100) has no
+        // shield left ("Shields Down") or none at all ("No Shields"):
+        // bright text, per the original game's target pane.
         const disabled = new PIXI.Text(TARGET_DISABLED_TEXT, fonts.bright);
         disabled.anchor.y = 1;
         disabled.position.x = 6;
@@ -338,7 +355,8 @@ export class TargetPane {
         shipGraphic?: AnimationGraphic,
         disabled: boolean | 'waiting' = false,
         subtitle = "", government = "", targetPict: string | null = null,
-        liveView = true) {
+        liveView = true, healthFlags: TargetHealthFlags = SHOW_ARMOR_FLAGS,
+        shieldMax?: number) {
         // Mid-reload (an ïntf swap) the texts are destroyed and `texts`
         // is unset until build() has awaited the new PICT. The other
         // draw methods already wait it out; this one dereferenced
@@ -358,14 +376,13 @@ export class TargetPane {
         texts.govt.text = government;
         texts.govt.visible = government.length > 0;
 
-        const readout = targetReadout(disabled, shield, armor);
-        // "Disabled" and a waiting rescue ship's "Waiting" share the slot
-        // (target_readout.ts).
-        texts.disabled.visible = readout.kind === 'disabled'
-            || readout.kind === 'waiting';
-        const status = readout.kind === 'waiting'
-            ? TARGET_WAITING_TEXT : TARGET_DISABLED_TEXT;
-        if (texts.disabled.text !== status) {
+        const readout = targetReadout(disabled, shield, armor, healthFlags,
+            shieldMax);
+        // "Disabled", a waiting rescue ship's "Waiting", "Shields Down"
+        // and "No Shields" share the slot (target_readout.ts).
+        const status = statusText(readout);
+        texts.disabled.visible = status !== undefined;
+        if (status !== undefined && texts.disabled.text !== status) {
             texts.disabled.text = status;
         }
         texts.shield.visible = readout.kind === 'shield';
@@ -539,7 +556,10 @@ export const DrawStatusBarTarget = new System({
                     : hold?.reason === 'rescue' ? 'waiting' : false,
                 identity.subtitle, government,
                 shipData.targetPict ?? null,
-                enhancementEnabled('enhLiveTargetView'));
+                enhancementEnabled('enhLiveTargetView'),
+                // shïp Flags 0x0100 / 0x0200: "Armor: N%", "Shields
+                // Down" / "No Shields" or nothing once the shield is gone.
+                shipData, shield?.max);
         } else {
             // The target exists but the query missed — e.g. a just-replicated
             // ship whose ShipDataComponent isn't in the display world yet. Clear

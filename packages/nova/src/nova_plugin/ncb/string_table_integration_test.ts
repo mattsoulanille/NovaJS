@@ -46,6 +46,8 @@ import {
 } from '../../spaceport/starmap_properties.js';
 import {
     TARGET_DISABLED_INDEX, TARGET_DISABLED_TEXT, TARGET_WAITING_INDEX,
+    TARGET_SHIELDS_DOWN_INDEX, TARGET_SHIELDS_DOWN_TEXT,
+    TARGET_NO_SHIELDS_INDEX, TARGET_NO_SHIELDS_TEXT,
     TARGET_WAITING_TEXT,
 } from '../../display/target_readout.js';
 
@@ -103,6 +105,19 @@ describe('StringTable against real Nova data', () => {
             expect(table.strings[337]).toBe('Selected System:');
             expect(table.strings[338]).toBe('Destination System:');
             expect(table.strings[TARGET_WAITING_INDEX + 1]).toBe('No Target');
+        });
+
+    it('sources the target pane\'s "Shields Down" / "No Shields" (14 / '
+        + '13; shïp Flags 0x0100 unset) from STR# 2002', async () => {
+            const gameData = await getIntegrationGameData();
+            const table = await gameData.data.StringTable.get('nova:2002');
+            expect(table.strings[TARGET_SHIELDS_DOWN_INDEX])
+                .toBe(TARGET_SHIELDS_DOWN_TEXT);
+            expect(table.strings[TARGET_NO_SHIELDS_INDEX])
+                .toBe(TARGET_NO_SHIELDS_TEXT);
+            // The neighbours: "Shield:" (12) and "Armor:" (15).
+            expect(table.strings[12]).toBe('Shield:');
+            expect(table.strings[15]).toBe('Armor:');
         });
 
     it('sources the arrival lines (jump / hypergate / wormhole) from '
