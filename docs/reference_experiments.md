@@ -27769,6 +27769,78 @@ offers and `25-bbs.png`, `runs/20261128-015140-bw_rest` run 4 with P1
 `01-c00-a.png`, M2 `03-c01-a.png` and B1 `17-bbs-row4.png`; `plugins/`,
 `scen/`, `pilotspecs/`).
 
+### Offer scroll arrows and the grown dialog (2026-11-28): the offer frame grows with its text up to 22 lines (all shown, NO scroll arrows); 23 lines and up get the full 317 px dialog showing 22 lines, and its scroll arrows sit where the stock No / Yes offer has them, drawn OVER a grown accept button; nothing moves the buttons clear
+
+**Question** (Matthew's friend, in play; the hub's FIX_OFFER_ARROWS_404):
+ARPIA's mïsn 923 "Pirate Hunt V" bar offer at Sirius Prime showed
+NovaJS's scroll arrows on top of its long accept button "Yep. I'm on
+them.", although the text looked complete. Where does the original put
+the arrows when a grown button reaches them, and does it show them for
+this text at all?
+
+**Data.** The text (ARPIA2 dësc 4795) is 22 lines in both games' wrap:
+NovaJS's 21-line window hid its last line ("Half an hour later, you are
+all set to go...") behind a blank paragraph break, which is why it looked
+complete. The tiled offer dialog is DLOG 1016, 441 x 317; its DITL
+(the app's Nova-DF resource fork, a data resource) puts the text pane
+(item 3) at y 9..276 (267 px), the accept at 225..324 and refuse at
+117..216 (y 285..310), and the scroll arrows (items 9 / 10) at x 340..363
+and 373..396, y 287..310: in the button row, right of a 100 px accept.
+
+**Rig.** Run-only plug-ins (never the kit;
+`evidence/20261128-offerarrows/plugins/offerarrows{,2,3}.mjs`)
+overriding stock mïsn 877 / 910 / 911 / 702 at Earth (spöb 128), AvailLoc
+3, inert, refusable, each with ARPIA's offer text (its `{G "she" "he"}`
+kept) and labels: A1 the text verbatim (22 lines); A2 without its last
+paragraph (20 lines); A3 plus two paragraphs (26); A4 verbatim with blank
+labels (No / Yes); A5 / A6 verbatim plus one / two lines (23 / 24). The
+btnwidth Earth pilot (`btnwidth/pilotspecs/novaref-bw-earth`); each
+landing: window shot, `Down*12`, shot, Return (accept), shot, Return.
+Three runs (oa_all asked A4 and A2, oa_rest A1, oa_grow A5; A3 and A6
+were never asked, as btnwidth's visits also asked only some offers).
+
+**Results** (window shots, frame left edge at x=196; a frame's rows from
+its first top-piece row to its last bottom-piece row):
+
+| offer | lines | frame rows | height | text shown | arrows |
+|---|---|---|---|---|---|
+| A2 | 20 | 147..452 | 306 | all | none |
+| A4 (No / Yes) | 22 | 140..469 | 330 | all 22 | none |
+| A1 (ARPIA's own) | 22 | 140..469 | 330 | all 22; the accept's red face runs to frame x 408, under where the arrows would be | none |
+| A5 | 23 | 144..460 | 317 | first 22 (ink rows 156..416); `Down*12` scrolled the 23rd in (21 px) | up grey / down red, then red / grey; drawn over the accept, its label reads "Yep. I'm on" ... "m." |
+| kont-probe reference | - | 382..698 | 317 | 21 lines of ink | as A5, beside No / Yes |
+
+So the frame keeps growing past the kont-probe's 317 px while the text is
+shorter than the 267 px pane: 22 lines (264 px) give the tallest frame,
+330 px, everything shown and no arrows. At 23 lines (276 px) the dialog
+is its DLOG size, 317, shows 22 lines and scrolls; the arrows are at the
+DITL's x (centres 351 / 384 from the frame, NovaJS's POPUP_SCROLL_X) in
+the button row whatever the buttons' width, and they are drawn on top of
+a grown accept button. No arrows were seen on any offer that did not
+scroll (A1, A2, A4). The 20 / 22-line heights are 1 px under the stock
+references' rule (lines x 12 + 67, e.g. 151 px for 7 lines on
+2_sigma_1_accept.png): not explained.
+
+**NovaJS before** (main 05989378, `popup_layout.ts` tiledPopupLayout):
+the strip stopped growing at 268 px (21 visible lines) for any text over
+21 lines, so the 22-line ARPIA offer scrolled one line and showed its
+arrows over the grown accept button (the friend's screenshot, and the
+fix agent's headless `novajs_before_arpia_bar.png`). Where the dialog does scroll (23+ lines), NovaJS's
+arrows over a grown accept button match the original.
+
+**Applied** (fix branch): tiledPopupLayout grows the strip while
+lines x 12 < POPUP_TEXT_PANE_HEIGHT (267), so 22 lines take a 282 px
+strip with no scroll; longer text gets the 268 px strip with
+POPUP_FULL_VISIBLE_LINES = 22 (was 21). Arrow placement and draw order
+unchanged. Not measured: the scroll range (A5 scrolled 21 px for one
+hidden line; NovaJS scrolls whole lines), and the desc + pict frame
+(DITL 1020 has the same arrow x, accept from 221).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-offerarrows/`
+(`runs/20261128-124524-oa_all` A4 = c00, A2 = c01;
+`runs/20261128-133055-oa_rest` A1 = c00; `runs/20261128-133350-oa_grow`
+A5 = c00, `01-c00-a.png` / `02-c00-b.png`; `plugins/`, `scen/`).
+
 ### y / n in a mission offer (K11): NOT MEASURED, the rig is ready (2026-11-28)
 
 **Question (FEATURE_YN_KEYS).** Matthew: "`y` and `n` should apply to

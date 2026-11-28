@@ -177,4 +177,69 @@ describe('OfferPopup text scrolling (wave 12)', () => {
             popup.onWheel(notch(1000));
             expect(scroll().offset).toBe(3 * POPUP_LINE_HEIGHT);
         });
+
+    /*
+     * Reference "Offer scroll arrows and the grown dialog, 2026-11-28":
+     * ARPIA's "Pirate Hunt V" (22 lines, "Yep. I'm on them." / "In fact,
+     * let's forget about it.") shows every line in a grown frame with NO
+     * scroll arrows; one more line gives the full-size dialog, which
+     * scrolls, and its arrows sit where the stock No / Yes offer has them,
+     * drawn OVER the grown accept button ("Yep. I'm on" ... "m.").
+     */
+    describe('scroll arrows and a grown offer button', () => {
+        const ARPIA = {
+            accept: 'Yep. I\'m on them.',
+            refuse: 'In fact, let\'s forget about it.',
+            fitTo: ['Yep. I\'m on them.', 'In fact, let\'s forget about it.'],
+        };
+
+        function named(root: PIXI.Container, name: string) {
+            const found: PIXI.DisplayObject[] = [];
+            (function walk(node: PIXI.DisplayObject) {
+                if (node.name === name) {
+                    found.push(node);
+                }
+                for (const child of (node as PIXI.Container).children ?? []) {
+                    walk(child);
+                }
+            })(root);
+            return found;
+        }
+
+        function show(lines: number) {
+            const popup = new OfferPopup(displayAssets(),
+                new Subject<ControlEvent>());
+            raised.push(popup);
+            const text = Array.from({ length: lines },
+                (_, i) => `Line ${i + 1}`).join('\n');
+            void popup.show(text, ARPIA);
+            return popup.container;
+        }
+
+        it('shows no arrows when 22 lines fit the grown frame', () => {
+            const root = show(22);
+            expect(named(root, 'ScrollArrow:up')).toEqual([]);
+            expect(named(root, 'ScrollArrow:down')).toEqual([]);
+        });
+
+        it('draws the arrows over the accept button at 23 lines', () => {
+            const root = show(23);
+            const [up] = named(root, 'ScrollArrow:up');
+            const [accept] = named(root, `Button:${ARPIA.accept}`);
+            expect(up).toBeDefined();
+            expect(accept).toBeDefined();
+            // The accept button runs under the arrows...
+            const box = accept.getBounds();
+            expect(box.x + box.width).toBeGreaterThan(up.x);
+            // ...and the arrows come later in the display order, on top.
+            const order = (node: PIXI.DisplayObject) => {
+                let top = node;
+                while (top.parent && top.parent !== root) {
+                    top = top.parent;
+                }
+                return root.children.indexOf(top);
+            };
+            expect(order(up)).toBeGreaterThan(order(accept));
+        });
+    });
 });

@@ -41,17 +41,41 @@ describe('tiledPopupLayout', () => {
     it('stops growing at the original ceiling and scrolls instead', () => {
         const capped = tiledPopupLayout(30);
         expect(capped.middleHeight).toBe(POPUP_MIDDLE_MAX);
-        // The kont-probe offer shows 21 lines at the ceiling.
-        expect(capped.visibleLines).toBe(21);
-        expect(capped.windowHeight).toBe(21 * POPUP_LINE_HEIGHT);
-        expect(capped.maxScroll).toBe(9 * POPUP_LINE_HEIGHT);
+        // 317 px in all, the kont-probe offer's frame (rows 382..698).
+        expect(capped.totalHeight).toBe(317);
+        // 22 whole lines of the 267 px pane.
+        expect(capped.visibleLines).toBe(22);
+        expect(capped.windowHeight).toBe(22 * POPUP_LINE_HEIGHT);
+        expect(capped.maxScroll).toBe(8 * POPUP_LINE_HEIGHT);
     });
 
+    // Reference "Offer scroll arrows and the grown dialog, 2026-11-28":
+    // ARPIA's "Pirate Hunt V" offer text (22 lines; the friend's bug) and
+    // its 20- and 23-line variants, at Earth.
+    it('grows past the ceiling while the text is shorter than the '
+        + 'original\'s text pane', () => {
+            // 20 lines (frame rows 147..452: 306, 1 px under the rule).
+            expect(tiledPopupLayout(20).totalHeight).toBe(307);
+            // 22 lines (rows 140..469: 330, likewise): every line shown,
+            // no scroll arrows.
+            const tallest = tiledPopupLayout(22);
+            expect(tallest.totalHeight).toBe(331);
+            expect(tallest.middleHeight).toBe(282);
+            expect(tallest.visibleLines).toBe(22);
+            expect(tallest.maxScroll).toBe(0);
+            // 23 lines (276 px) reach the 267 px pane: the dialog's own
+            // size (rows 144..460), the first 22 lines shown, scrolling.
+            const scrolling = tiledPopupLayout(23);
+            expect(scrolling.totalHeight).toBe(317);
+            expect(scrolling.visibleLines).toBe(22);
+            expect(scrolling.maxScroll).toBeGreaterThan(0);
+        });
+
     it('shows every line when the text fits', () => {
-        for (const lines of [1, 3, 8, 15, 21]) {
+        for (const lines of [1, 3, 8, 15, 21, 22]) {
             const layout = tiledPopupLayout(lines);
             expect(layout.visibleLines)
-                .toBeGreaterThanOrEqual(Math.min(lines, 21));
+                .toBeGreaterThanOrEqual(lines);
             expect(layout.maxScroll).toBe(0);
         }
     });

@@ -30,12 +30,35 @@ export const POPUP_TEXT_TOP = 11;
 /**
  * The middle strip's height: one 12px line per line of text plus 18px of
  * slack, but never less than four lines' worth (3_sigma_1_pick_up_cargo.png
- * holds two lines in a 66px strip) and never more than the original's
- * ceiling (the kont-probe offer paginates at 268px = 21 visible lines).
+ * holds two lines in a 66px strip). The frame grows with the text for as
+ * long as the text is shorter than the original's text pane,
+ * POPUP_TEXT_PANE_HEIGHT; text that tall or taller gets the dialog's own
+ * size instead, a POPUP_MIDDLE_MAX strip (317 px in all: the kont-probe
+ * offer, and reference "Offer scroll arrows and the grown dialog,
+ * 2026-11-28" at 23 lines), showing POPUP_FULL_VISIBLE_LINES and scrolling
+ * the rest. So the frame is TALLEST just below that: 22 lines (264 px)
+ * take a 282 px strip, every line shown and no scroll arrows (the same
+ * reference: 20 lines measured 306 px tall and 22 lines 330 px, each 1 px
+ * under this rule's 307 / 331, where the stock references match it to
+ * the pixel; not resolved).
  */
 export const POPUP_MIDDLE_PADDING = 18;
 export const POPUP_MIDDLE_MIN = 66;
 export const POPUP_MIDDLE_MAX = 268;
+/**
+ * The height of the original's offer text pane: DITL 1016 (the tiled offer
+ * dialog, DLOG 1016, 441 x 317) item 3 spans y 9..276. Text at least this
+ * tall does not grow the frame (tiledPopupLayout).
+ */
+export const POPUP_TEXT_PANE_HEIGHT = 267;
+/**
+ * Lines the full-size dialog shows before it scrolls: 22, the whole lines
+ * of the 267 px pane (reference "Offer scroll arrows and the grown
+ * dialog": a 23-line offer shows its first 22, ink rows 156..416, the 23rd
+ * only after scrolling). The kont-probe offer's 21 lines of ink fit this
+ * when its 22nd line is blank (not checked).
+ */
+export const POPUP_FULL_VISIBLE_LINES = 22;
 /** The original's leading: Geneva 9's 12px line pitch. */
 export const POPUP_LINE_HEIGHT = 12;
 
@@ -207,16 +230,20 @@ export interface TiledPopupLayout {
 }
 
 /**
- * The original grows the frame a line at a time between a four-line floor and
- * a 21-line ceiling, then paginates the rest with the scroll arrows.
+ * The original grows the frame a line at a time from a four-line floor
+ * while the text is shorter than its text pane (POPUP_TEXT_PANE_HEIGHT: up
+ * to 22 lines, all shown), and gives longer text the dialog's own
+ * 268 px strip, showing POPUP_FULL_VISIBLE_LINES and paginating the rest
+ * with the scroll arrows.
  */
 export function tiledPopupLayout(lineCount: number): TiledPopupLayout {
-    const middleHeight = Math.min(POPUP_MIDDLE_MAX, Math.max(POPUP_MIDDLE_MIN,
-        lineCount * POPUP_LINE_HEIGHT + POPUP_MIDDLE_PADDING));
-    // The window ends a little short of the strip: with the frame at its
-    // ceiling the original still shows only 21 lines in a 268px strip.
-    const visibleLines = Math.max(1, Math.floor(
-        (middleHeight - POPUP_MIDDLE_PADDING + 2) / POPUP_LINE_HEIGHT));
+    const textHeight = lineCount * POPUP_LINE_HEIGHT;
+    const full = textHeight >= POPUP_TEXT_PANE_HEIGHT;
+    const middleHeight = full ? POPUP_MIDDLE_MAX
+        : Math.max(POPUP_MIDDLE_MIN, textHeight + POPUP_MIDDLE_PADDING);
+    const visibleLines = full ? POPUP_FULL_VISIBLE_LINES : Math.max(1,
+        Math.floor((middleHeight - POPUP_MIDDLE_PADDING + 2)
+            / POPUP_LINE_HEIGHT));
     const windowHeight = visibleLines * POPUP_LINE_HEIGHT;
     return {
         middleHeight,
