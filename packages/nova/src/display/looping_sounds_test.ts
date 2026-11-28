@@ -101,6 +101,28 @@ describe('wantedWeaponLoops', () => {
             })).size).toEqual(1);
     });
 
+    /**
+     * The Summer Bloom PD report: a ship whose point-defense beam last
+     * fired at 60.4 s on an older system's clock jumped into a system
+     * whose clock read 21.3 s. A shot stamped in the future is not a shot that
+     * just left: no loop, for the owner or for anyone mirroring the ship.
+     */
+    it('never loops on a shot stamped later than now (another clock)',
+        () => {
+            const lookup = data({
+                [PULSE_LASER]: weapon({ guidance: 'pointDefenseBeam' }),
+            });
+            const state = [weapons([[PULSE_LASER,
+                { firing: false, lastFired: 60400 }]])];
+            expect(wantedWeaponLoops(state, [], 21300, lookup).size)
+                .toEqual(0);
+            expect(wantedWeaponLoops(state, [], 60399, lookup).size)
+                .toEqual(0);
+            // The tick it really fired on is still a shot.
+            expect(wantedWeaponLoops(state, [], 60400, lookup).size)
+                .toEqual(1);
+        });
+
     it('wants one loop per sound however many ships fire it', () => {
         const ships = [1, 2, 3].map(() => weapons([[PULSE_LASER,
             { firing: true, lastFired: 1000 }]]));

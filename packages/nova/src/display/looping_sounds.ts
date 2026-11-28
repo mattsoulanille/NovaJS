@@ -75,7 +75,8 @@ export type LoopingBeam = Pick<WeaponData, 'sound' | 'loopSound'>;
  *    trigger / AI intent — point defense fires without it) AND actually
  *    emitted a shot within its loop window (`lastFired`, stamped only
  *    when a shot really spawned, so a turret with no target or a weapon
- *    out of ammo is silent), or
+ *    out of ammo is silent; a stamp later than `simTime` is not a shot
+ *    of this clock's and wants nothing), or
  *  - the weapon of a beam that still exists (a beam keeps firing for its
  *    duration after the trigger is released; its sound keeps looping as
  *    long as it is drawn).
@@ -107,8 +108,16 @@ export function wantedWeaponLoops(
             if (!state.firing && !pointDefense) {
                 continue;
             }
-            if (simTime - state.lastFired
-                <= weaponLoopWindowMs(weapon, state.count)) {
+            // A shot stamped LATER than now came from another clock (a
+            // ship carried in from an older system: see pilot/
+            // transition_prep.ts's forgetShotTimesForTransition, which
+            // drops those stamps at the crossing). It is not a shot that
+            // just left, and a negative age must never read as "inside
+            // the window": that kept the Summer Bloom PD's loop ringing
+            // with nothing firing until the new clock caught up.
+            const since = simTime - state.lastFired;
+            if (since >= 0
+                && since <= weaponLoopWindowMs(weapon, state.count)) {
                 wanted.add(weapon.sound);
             }
         }
