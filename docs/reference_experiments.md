@@ -29891,6 +29891,225 @@ purchase (`Outfitter.leaveIfAsked`). Finding 4 (Buy greyed until the
 outfitter is reopened) is not reproduced.
 
 
+### Refusing stellar hails, hostilehail: a port that refuses the pilot opens on a hostile ship's line ("What is it?" / "What do you want?" / "What?", STR# 3000 10-14) and NOTHING else, with "Status: Forbidden" (orange) at a record of 0 or above and "Hostile" (red) below, and Offer Bribe / Demand Tribute / Close Channel whatever its govt; an open port says one channel-open line and answers Greetings from the generic group (2026-11-28)
+
+**Question** (Matthew, `img/hostile_planet_hail_1128.png`: NovaJS's hail of
+P'ar Aed, "Hailing frequencies open to P'ar Aed. Landing request denied.
+No deal, cheapskate.", Status: Hostile, Greetings / Demand Tribute / Close
+Channel: "I think this landing text is wrong"; then the hub's
+`img/station_bribe_no_tribute_1128.webp`: Harbor, "Channel open to Harbor. /
+Pay us and we'll look the other way ...", Greetings / Offer Bribe / Close
+Channel: "I can't demand tribute"). What does a refusing stellar's comm say,
+opening and answers, per refusal kind; which buttons; what `l` prints;
+does it change after a refused `l`, a paid bribe or Demand Tribute?
+
+**Already in the set.** Wave 22's `bribe_plain_1m/04-hail.png` (Kit Bribe
+Plain Port, record -50) and wave 23's `map_wanted/03-hail.png` (record -500)
+open on "What is it?" / "What do you want?" alone, "Status: Hostile", Offer
+Bribe / Demand Tribute / Close Channel; wave 28's `prefuse_2m/03-pbribe1.png`
+and K5's `15-p-o.png` put the STR# 3002 40-44 offer line in the well only
+when Offer Bribe opens its price popup. Open ports (wave 23's Gladius
+Shipyards after a cleared `l`, wave 28's Kit Hail Jupiter, hail_planet.png)
+show the channel-open line alone, never "You are cleared to land." K5
+(wave 39) has Kit Port answer Greetings "Hi there." and, after a refused
+demand, "Status: Forbidden" in orange with Offer Bribe in the TOP row.
+
+**Rig.** Stock data (plus the shared kit for the 32767 and permit ports; no
+new kit ids), pilots from the base Shuttle with one record set
+(`evidence/20261128-hostilehail/tools/gen.mjs`): Enter Ship ON the stellar,
+`l` (selects it: `y` with nothing selected hails nothing), `y` and `g`,
+four more hails, `y` `o` (Offer Bribe) then Return (Accept Price if a popup,
+1M credits), `y`, `y` `t` (Demand Tribute, combat rating 0), `y` `g`, `l`;
+window shots of every step (`runs/<label>/sheet.png`, `lines.png`).
+
+| label | stellar (govt, gövt flags) | MinStatus / record | opening (each hail) | Status | buttons | `g` | `o` | `l` |
+|---|---|---|---|---|---|---|---|---|
+| `paed` | P'ar Aed, planet (Polaris, 0x0010) | 5 / 0 | "What is it?", "What?", "What do you want?", "What?", "What do you want?" | **Forbidden** (#ff6600) | **Offer Bribe / Demand Tribute / Close Channel** | nothing (no Greetings row) | not pressed (the rerun was not reached) | "Landing request denied." |
+| `sd6` | Spacedock VI, station (Wild Geese, 0x0012) | 2 / 0 | "What is it you want?", "What?", "What is it you want?", "What is it?", "What is it?" | Forbidden | the same | nothing | **"We don't take kindly to insults."** | "Docking request denied." |
+| `menin` | Menin, planet (Federation, 0xe2b0) | 5 / 0 | "What is it?" x3, "What?", "What do you want?" x2 | Forbidden | the same | nothing | "Pay us and we'll look the other way if you want to visit our spaceport." + **"Pay us 4,000 credits."**; Return paid it: "hh-menin, you're cleared to land. Commence final approach." | "Landing request denied." |
+| `closed` | Kit R17 Closed Port (no govt) | 32767 / 0 | "What?", "What is it?", "What is it you want?", "What?", "What is it?" | Forbidden | the same | nothing | "You want in?  You'd better grease the hand that feeds you buddy." + **"Pay us 3,000 credits."**; paid: "hh-closed, you're cleared to land. ..." | "Landing request denied." |
+| `earth_crime` | Earth (Federation) | 0 / -500 | "What is it?" (twice; the Shuttle was then shot down) | **Hostile** (#dd0806) | the same | nothing | - | "Landing request denied." |
+| `earth_ok` | Earth | 0 / 0 (cleared) | "Communications interlink established with Earth.", "Ready with hailing channel to Earth.", "Communications channel open to Earth.", "Channel open to Earth." x3 | none | Greetings / Demand Tribute / Close Channel | **"Hello there."** | nothing | "You are cleared to land. Welcome to Earth." |
+| `permit` | Kit Map Permit Port (gövt 298, Require 0x1) with the stock Shuttle | -32767 / 0 (cleared: the Shuttle contributes the bit) | four of the five channel-open lines in six hails | none | Greetings / ... | "Hello there.", "Hi there." | nothing | "Cleared to land, hh-permit. Welcome to Kit Map Permit Port." |
+
+**After a paid bribe** (`menin`, `closed`): the channel closes on Return with
+the clearance on the status line, and a hail a few seconds later reads
+exactly as before: "What do you want?", "Status: Forbidden", Offer Bribe.
+**After a refused `l`** nothing changes (every opening above came after
+it). **Demand Tribute** at rating 0 laughs (STR# 3002 5-9) and the open
+channel turns to the refusing look at once: Offer Bribe on top, and the
+Status by the record after the laugh's penalty ("Hostile" at Earth, P'ar
+Aed, Menin and Kit Map Permit Port; K5's independent Kit Port stayed
+"Forbidden", its record unchanged). A FRESH hail after it goes by the
+ordinary rules: Earth (record now negative, MinStatus 0) "What do you
+want?" / Hostile; Kit Map Permit Port (MinStatus -32767, record -100)
+"Ready with hailing channel to Kit Map Permit Port." / no Status /
+Greetings, though its govt is now hostile.
+
+**The original's code** (the symbol-carrying i386 executable of the
+title roll-in note, `evidence/20261127-titleroll/bin/dis.txt`):
+`_DoPlanetCommDialog` (0x96949) sets a REFUSING flag from spöb MinStatus
+alone: 32767 refuses, -32767 never does, otherwise the player's record in
+the current system below MinStatus; a govt blessing
+(`_PlayerBlessedByGovt`, and a govt byte at +0x83) clears it. Nothing reads
+a paid bribe or the travel permit there. The opening is `LoadResponse(2)`
+(STR# 3000's third group of five, 10-14) for a refusing, undominated port,
+else STR# 3002 index Rand(5) + the stellar's name + "." (an uninhabited one
+`LoadResponse(1)`). The bribe WILLINGNESS is a per-visit Rand(100) roll:
+willing when the roll is over 30 and the spöb has no govt or its govt has
+0x4000, and always with 0x8000 (so 31 in 100 refuse; NovaJS's
+PLANET_BRIBE_REFUSAL_ONE_IN is 1 in 4); a govt with neither flag never
+names a price. `_PlanetCommDialogUpdate` (0x90a98) draws "Status:" (STR#
+2002 #196, 1-based) and, for a refusing port, **bold** "Forbidden" (#173,
+in an RGB colour: #ff6600 on screen) when the record in the current system
+is >= 0, else "Hostile" (#174) in `redColor`; "Uninhabited" (#170) for an
+uninhabited stellar, "Dominated" / "Owned" (#172 / #171) for a dominated
+one.
+
+**Findings.**
+1. **A refusing port's channel opens on ONE line from STR# 3000 10-14**,
+   the hostile ship group, drawn afresh each hail: no "Landing request
+   denied.", no STR# 3002 30-34, no bribe line (planets and stations,
+   bribing govts or not, at 0 and at -500, before or after a refused `l`).
+2. **Status: Forbidden (orange #ff6600) at a record of 0 or above, Hostile
+   (red #dd0806) below it**, whatever the refusal (MinStatus, MinStatus
+   32767); the star map's orange / red split.
+3. **Buttons: Offer Bribe / Demand Tribute / Close Channel** at every
+   refusing port; an open one Greetings / Demand Tribute / Close Channel.
+   Demand Tribute is never replaced by the bribe (Matthew's Harbor). A
+   dominated stellar keeps the shape with Release in the middle row
+   ("Greetings / Release / Close Channel", "Offer Bribe / Release / Close
+   Channel" while it was hostile: waves 38 / 39). Keys (K5, wave 39, and
+   this wave's presses): `o` Offer Bribe, `t` / `d` Demand Tribute, `g`
+   Greetings (nothing at a refusing port), Return Close Channel or Accept
+   Price.
+4. **Offer Bribe names a price** ("Pay us N credits.", the STR# 3002 40-44
+   line in the well) **when the port has no govt or a 0x4000 / 0x8000 one**
+   (Federation's Menin, the independent Kit R17 Closed Port); **a govt with
+   neither answers from STR# 3002 45-49** ("We don't take kindly to
+   insults.": Wild Geese's Spacedock VI; Polaris's P'ar Aed by the
+   code, its own Offer Bribe not pressed).
+5. **The comm ignores a paid bribe and the travel permit**: a paid-off port
+   answers the next hail as before (measured); a port refusing only for a
+   travel permit opens like an open one (the code; the Kit Lancer rerun of
+   wave 27's permit refusal was not reached: the `permit` row above had
+   the Shuttle, which carries the bit, so it was simply cleared).
+6. **An open port opens on one STR# 3002 0-4 line, drawn afresh each hail,
+   and answers Greetings from the GENERIC group, STR# 3000 45-49** ("Hello
+   there.", "Hi there."), not the govt's STR# 7000+ greetings (Earth).
+7. `l` at a refusing port: "Landing request denied." / "Docking request
+   denied." (STR# 2002 82 / 81), as NovaJS already prints.
+8. There is no separate "NCB-closed" port in the comm: the refusing flag is
+   MinStatus (with 32767 for "never") and the govt blessing, nothing else.
+
+**NovaJS (main de6db8b9).** `N/display/hail_dialog_plugin.ts:1451-1466`
+opened every port on STR# 3002 0-4 plus a second line ("You are cleared to
+land.", the bribe offer, or "Landing request denied." + STR# 3002 30-34);
+the Status word was "Hostile" for any MinStatus refusal and "Forbidden" for
+32767 / permit, in red; `N/spaceport/hail_layout.ts:263-272` put Offer
+Bribe in the MIDDLE row, replacing Demand Tribute; a govt without the
+bribe flags (and any independent port) had no Offer Bribe at all; the
+comm's refusal read the paid bribe and the permit; Greetings on a planet
+restored the opening line.
+
+Confidence: high for 1-4 and 6-7 (eleven runs, every hail of them, and
+the code); medium for the permit half of 5 (the code alone).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-hostilehail/runs/<label>/`
+(`sheet.png`, `lines.png`, `2*/NN-*.png`, `recording.mp4`); `tools/gen.mjs`,
+`tools/sheet.sh`, `tools/colours.sh`. `kane_crime`, `paed_m5` and
+`earth_crime` lost their ship within seconds of Enter Ship (hostile
+warships; the Leviathan of `kane_crime` came with empty bars), so their
+later shots are the title screen; the open-port-with-a-hostile-govt case
+is covered by `permit`'s hail after the laugh and by the code.
+
+**Applied (hostilehail, d68f1e9e, `N/display/hail_dialog_plugin.ts`,
+`N/spaceport/hail_layout.ts`, `N/spaceport/hail_dialog.ts`,
+`N/nova_plugin/reputation/hail.ts`, `N/nova_plugin/travel/planet_plugin.ts`,
+`N/nova_plugin/encounters/hail_plugin.ts`).**
+- The planet comm opens on ONE line: STR# 3000 10-14 at a refusing port,
+  STR# 3002 0-4 + name at an open one, both seeded per hail by the planet
+  and the sim clock (`hashString`, no Math.random).
+- "Refusing" for the comm is the clearance judged with no bribe and no
+  travel permit (`playerStellarClearance(..., forComm)`,
+  `stellarClearanceFor`'s new `ignoreTravelPermit`); the landing gate still
+  reads both. Mission destinations, ränk 0x0200 and domination still clear
+  it (the code's blessing; GUESS for the mission destination).
+- Status: `stellarCommStatus` (hail.ts): Forbidden at a record >= 0 in the
+  current system, Hostile below; Forbidden is drawn #ff6600
+  (`COMM_FORBIDDEN_COLOR`, hail_dialog.ts identityRuns).
+- Buttons: `commButtonSlots('planet')` = [Offer Bribe if offered, else
+  Greetings; Demand Tribute (or Release); Close Channel]. Every refusing
+  port offers Offer Bribe: a price where the govt bargains, else its STR#
+  3002 45-49 refusal (`mercyRefused`). Keys as K5: `o` Offer Bribe, `t` /
+  `d` Demand Tribute, `g` Greetings.
+- `planetTakesBribes(govt, independent)`: a port with no govt takes bribes
+  (dialog and applyHail alike).
+- Offer Bribe puts the STR# 3002 40-44 line in the well behind the popup
+  (`PlanetBribeLines.offer`).
+- A paid-off port's comm keeps the refusing look; a second Offer Bribe is
+  answered with the 45-49 refusal (GUESS: not pressed on the original).
+- An open port's Greetings answers from STR# 3000 45-49.
+- Not changed: the refusal rate (1 in 4 against the code's 31 in 100;
+  the pooled measurement, 7 in 27, fits either); the in-channel turn after
+  a refused demand (the original moves Offer Bribe to the top row and sets
+  the Status at once; NovaJS's channel keeps its rows and says Hostile,
+  and only the next hail follows the rules above); the bold Status face.
+
+**Not reached** (another agent's queue held the lock for the last 40 min):
+`permit_lancer` (wave 27's Kit Lancer at Kit Map Permit Port), a rerun of
+`paed` with Offer Bribe, and `sd1` (Spacedock I, a bribing station at
+record 0). Scenarios and pilots are in `scen/` and
+`~/.local/share/novaref/pilots/hostilehail/`; `tools/queue.sh <label>` runs
+them.
+
+### A përs of a non-talkative govt (Jack Folstam), hostilehail: Greetings answers "No response." (STR# 3000 5-9), never his CommQuote; read from the original's code, not hailed on seal (2026-11-28)
+
+**Question** (hub, Matthew's `img/pers_no_greetings_1128.webp`: NovaJS's
+hail of Jack Folstam "(Bounty Hunter)" reads only "Communications
+interlink established." with Greetings / Request Assistance / Close
+Channel: "This dude doesn't seem to have a 'greetings' text").
+
+**Data.** përs 131-133 Jack Folstam: CommQuote 1 (STR# 7100 #1, "You are
+something of a hard man to follow, Captain."), HailQuote 1, gövt 149 Guild
+of Bounty Hunters, **Flags2 0x0027** (0x0001: "the request assistance /
+beg for mercy button is disabled and the govt is not talkative"), STR#
+7021 (its greetings) absent. Stock data has only one përs without either
+quote.
+
+**The original's code** (`evidence/20261127-titleroll/bin/dis.txt`):
+`_DoCommDialog` (0x956d5) keeps the hailed ship's govt Flags2 0x0001 in a
+local (0x9580c) and 0x0008 (own or inherited through the hull's
+attributes govt) in another. The channel opens on `LoadResponse(0)`
+(STR# 3000 0-4) and, for a 0x0001 govt, nothing replaces it. `_LoadAdvice`
+(0x91a03) lays the Greetings answer by: the govt's STR# 7000+ (traders
+index rand + 1, warships + 6), STR# 3000 45-49 when that line is "*" or
+under three characters, and a përs CommQuote (plug-in STR# 15000+ first,
+else STR# 7100) over either. The Greetings press (0x966bd): a disabled
+ship or a 0x0001 govt -> `LoadResponse(1)` (**STR# 3000 5-9, "No
+response."**); a threat to the player, or a ship that does not like him
+-> `LoadResponse(13)`; otherwise the laid advice. So Jack, in the stock
+data, opens on a channel-open line and answers Greetings "No response."
+(as K5, wave 39 measured for 0x0001 ships), with no Request Assistance
+row (K5). The 0x0008 local gates another press (0x960d6), not Greetings.
+
+**NovaJS (main de6db8b9).** A non-talkative govt got no Greetings answer
+(the channel-open line stayed: `N/display/hail_dialog_plugin.ts`
+greetingText's `talkative`), which is what the screenshot shows after a
+press. Its Request Assistance row cannot come from the stock gövt 149
+(`canRequestAssistance` hides it for 0x0001), so that session's Guild
+govt was likely a plug-in's: NOT reproduced here.
+
+**Applied (hostilehail, 753f7c74):** a 0x0001 govt answers Greetings with STR# 3000
+5-9 (`shipNoResponseText`), a përs CommQuote included. Not changed: Flags2
+0x0008 still gives no Greetings answer in NovaJS (the code above says it
+does not gate Greetings; unmeasured), and the "threat / dislikes" branch's
+group 13 (STR# 3000 65-69) against NovaJS's rude 10-14 (ruling #297).
+
+Confidence: medium-high (the code, and K5's two 0x0001 ships); Jack
+himself was not hailed on the original (a person has to be placed by a
+run-only plug-in, and the rig was out of this brief's time).
+
 ## Pending
 
 | id | question | status |
