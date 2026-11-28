@@ -352,7 +352,9 @@ way.
   `ditto`/bsdtar, never with a plain copy that drops the fork.
 - Title-screen keys verified so far: `o` Open Pilot, `e` Enter Ship, `p` Set
   Prefs (Escape cancels), `a` About (click Okay at content (315,406) to close
-  it). `n` (New Pilot) and `q` (Quit) are probably the same pattern but have
+  it). `n` opens New Pilot (a native sheet). Escape does NOT cancel that
+  sheet: it types a glyph into Full Name. Click Cancel at content
+  (443, 389) instead (with no pilot loaded, 2026-11-28). `q` (Quit) has
   not been tested.
 - In space, the first `l` targets the nearest planet and requests landing
   ("Landing request received, <ship>. Begin initial approach."). A

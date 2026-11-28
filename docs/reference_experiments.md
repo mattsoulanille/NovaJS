@@ -29890,6 +29890,54 @@ outfitter closes it at once, so the spaceport departs straight from the
 purchase (`Outfitter.leaveIfAsked`). Finding 4 (Buy greyed until the
 outfitter is reopened) is not reproduced.
 
+### New Pilot default names: a fresh random full name and an independent random nickname from STR# 128 on EVERY opening (2026-11-28)
+
+**Question** (Matthew: "New Pilot always shows the same 'Shane Merrol'
+default name"). Where does the original's default come from: a fixed
+string, a list, the Mac's user name, or the last pilot?
+
+**Data.** Stock `Nova Data 5.ndat` holds STR# 128 "Default Names", nine
+strings in three runs of three: full names `Shane Merrol`, `Cade
+Connelly`, `Goroth Obarskyr` (1-3); nicknames `Hunter`, `Hawkeye`,
+`Maverick` (4-6); and `Ring of Glory`, `Snowy Owl`, `Cardinal Virtue`
+(7-9, ship-like names; not seen in this dialog). The EVN Bible does not
+document the table.
+
+**Rig** (stock data, no plug-in, no pilot loaded: `Last Pilot` parked,
+`"pilot": {"open": false}`). Title screen `n` opens the native sheet;
+it is cancelled by clicking Cancel at content (443, 389). **Escape does
+NOT cancel it**: it types a glyph into Full Name (`np_probe`, shots 03 /
+04), so a later `n` types into the field too.
+
+**Findings** (`np_probe` 1 opening, `np_repeat` 6 openings in ONE
+launch, plus the reference shot `title_screen/new_pilot.png` taken with
+Matthew's pilot loaded):
+
+| opening | Full Name | Nickname |
+|---|---|---|
+| reference shot | Shane Merrol | Hawkeye |
+| np_probe 1 | Goroth Obarskyr | Maverick |
+| np_repeat 1-6 | Cade Connelly / Goroth Obarskyr / Shane Merrol / Goroth Obarskyr / Goroth Obarskyr / Cade Connelly | Hunter / Hunter / Maverick / Hunter / Maverick / Hunter |
+
+1. The defaults are drawn again on every opening, within one launch.
+2. The full name comes from entries 1-3 and the nickname from 4-6,
+   independently (Shane Merrol with Hawkeye and with Maverick). Every
+   entry of both runs showed up.
+3. Not the last pilot's name and not the Mac's user name: the reference
+   shot had `Matt` loaded; the rig had no pilot loaded.
+4. Gender is always Male, Strict Play unchecked, the Full Name text
+   selected.
+
+**NovaJS** used to hard-code "Shane Merrol" / "Hawkeye"
+(`N/title/title_dialogs.ts`). **Implemented:** `N/title/default_pilot_names.ts`
+(`pickDefaultPilotNames`, STR# `nova:128` through the display assets, so a
+plug-in's STR# 128 replaces it; the UI's own `Math.random`), called by
+`N/title/title_flow.ts` on every New Pilot opening. Whether the original
+draws uniformly is not measured (7 samples).
+
+Evidence: `~/.local/share/novaref/evidence/20261128-pilotname/`
+(`runs/*-np_probe`, `runs/*-np_repeat`, `np_repeat_fields.png`).
+
 
 ### Refusing stellar hails, hostilehail: a port that refuses the pilot opens on a hostile ship's line ("What is it?" / "What do you want?" / "What?", STR# 3000 10-14) and NOTHING else, with "Status: Forbidden" (orange) at a record of 0 or above and "Hostile" (red) below, and Offer Bribe / Demand Tribute / Close Channel whatever its govt; an open port says one channel-open line and answers Greetings from the generic group (2026-11-28)
 
