@@ -11,7 +11,7 @@ import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { Random } from 'nova_ecs/plugins/random_plugin';
 import { World } from 'nova_ecs/world';
 import {
-    applyRoomRules, ENGINE_LIMITS, IdFactory, LimitsRule,
+    applyRoomRules, DEFAULT_ROOM_RULES, ENGINE_LIMITS, IdFactory, LimitsRule,
 } from '../core/index.js';
 import { BayFighterComponent } from '../escorts/index.js';
 import {
@@ -74,7 +74,7 @@ async function makeTestWorld(rule: LimitsRule) {
 
     const world = await makeSystem('test:system', gameData, undefined,
         { npcs: false });
-    applyRoomRules(world, { limits: rule });
+    applyRoomRules(world, { ...DEFAULT_ROOM_RULES, limits: rule });
     const carrier = makeShip(carrierData);
     carrier.components.set(MovementStateComponent, {
         accelerating: 0,

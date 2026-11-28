@@ -58,7 +58,7 @@ import { WeaponEntries } from '../dist/src/nova_plugin/combat/fire_weapon_plugin
 import { ProjectileComponent } from '../dist/src/nova_plugin/core/projectile_data.js';
 import { TargetComponent } from '../dist/src/nova_plugin/ship/target_component.js';
 import { ArmorComponent, ShieldComponent } from '../dist/src/nova_plugin/ship/health_plugin.js';
-import { applyRoomRules } from '../dist/src/nova_plugin/core/room_rules.js';
+import { applyRoomRules, DEFAULT_ROOM_RULES } from '../dist/src/nova_plugin/core/room_rules.js';
 import { ENGINE_LIMITS } from '../dist/src/nova_plugin/core/engine_limits.js';
 import { BeamDataComponent } from '../dist/src/nova_plugin/combat/beam_plugin.js';
 
@@ -175,7 +175,7 @@ async function main() {
             await gameData.data.Weapon.get(REPLICATOR_BASE));
     }
     const world = await makeSystem(SYSTEM_ID, gameData, undefined, { npcs: false });
-    applyRoomRules(world, { limits: RULE });
+    applyRoomRules(world, { ...DEFAULT_ROOM_RULES, limits: RULE });
 
     const shipData = await gameData.data.Ship.get(SHIP_ID);
     const ship = makeShip(shipData);

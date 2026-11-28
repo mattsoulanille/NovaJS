@@ -169,7 +169,11 @@ import { ShipComponent, ShipPhysicsComponent } from '../ship/index.js';
  *    moving and no hyperdrive spins up — and is anyway forced: at sweep
  *    time there is no destination, so there is no heading to turn onto.
  *    Escorts leave with the player at the gate instead of each flying down
- *    to it, which is why gates need no landing orders.
+ *    to it, which is why gates need no landing orders. The wormhole exit
+ *    window (room rule `wormholes`, travel/gate_transit_plugin.ts) is the
+ *    in-fiction reason they come out where the player does, but it is not
+ *    the mechanism: the carry is the same under either rule, and needs no
+ *    exit at sweep time.
  *  - A "multi-jump" (ModType 32) is ONE jump to the last of its hops
  *    (jump_plugin.ts resolveJumpHops), so the flock follows it exactly as
  *    it follows any jump: it copies the leader's `to`, warps out with it,

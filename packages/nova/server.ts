@@ -187,8 +187,10 @@ async function startGame() {
     world.resources.set(RoomSeedResource,
         parseRoomSeedSetting(process.env.NOVA_ROOM_SEED));
     // The room rules every room of this server runs (room_rules.ts).
-    const roomRules = parseRoomRules(settings.roomRules,
-        process.env.NOVA_ROOM_LIMITS);
+    const roomRules = parseRoomRules(settings.roomRules, {
+        limits: process.env.NOVA_ROOM_LIMITS,
+        wormholes: process.env.NOVA_ROOM_WORMHOLES,
+    });
     console.log(`room rules: ${JSON.stringify(roomRules)}`);
     world.resources.set(RoomRulesResource, roomRules);
     await world.addPlugin(NovaPlugin);

@@ -2,6 +2,7 @@
   "port": 8000,
   "relativeDataPath": "../Nova_Data",
   "roomRules": {
-    "limits": "novajs"
+    "limits": "novajs",
+    "wormholes": "novajs"
   }
 }

@@ -1251,6 +1251,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    changes. The derived wire schema fingerprint changes
 //    (5228b7f1a5a94f40 -> fcce7ad2bfc8f5bf), and the join gate keeps older and
 //    newer builds apart.
+//    Also under 8, no further bump (maintainer's standing ruling for
 //    schema-only changes): the set operator `Txxx` (rename the player's
 //    ship) in flight. The in-flight set-string effects
 //    (missions/mission_accept.ts SET_STRING_EFFECT_PROPS — carried by the
@@ -1287,6 +1288,23 @@ export const STATE_HASH_INTERVAL = 60;
 //    name. No component, field, input or message kind changes: the derived
 //    wire schema fingerprint is unchanged (0bacfbdb2cbfd802), so only the
 //    build stamp keeps the builds on either side of it apart.
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): the wormhole exit window (Matthew: "a
+//    specific wormhole goes to the same destination for like 7
+//    seconds"). The room rules gain a second rule, `wormholes:
+//    'original' | 'novajs'` (core/room_rules.ts), so the `roomRules`
+//    input's `rules` and the RoomRules component name it too (required:
+//    the relay always writes the server's full rules). One new
+//    serializer-registered component, WormholeWindow (`{destinationSpob,
+//    randomDraw, until}`, travel/gate_transit_plugin.ts), on a wormhole's
+//    planet entity. Sim-rule change alongside: under 'novajs', the
+//    default, an entry into a wormhole within WORMHOLE_WINDOW_MS (7 s of
+//    sim time) of the last one takes that entry's exit and draw, and
+//    every entry restarts the window; 'original' draws every entry
+//    afresh as before. The draw itself is taken on every entry either
+//    way. No message kind changes. The derived wire schema fingerprint
+//    changes (0bacfbdb2cbfd802 -> 510067b4be456582), and the join gate
+//    keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

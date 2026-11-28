@@ -55,7 +55,7 @@ import { makeNpc } from '../dist/src/nova_plugin/npc/npc_plugin.js';
 import { makeSystem } from '../dist/src/nova_plugin/make_system.js';
 import { GovtComponent } from '../dist/src/nova_plugin/core/govt_component.js';
 import { ProjectileDataComponent } from '../dist/src/nova_plugin/core/projectile_data.js';
-import { applyRoomRules } from '../dist/src/nova_plugin/core/room_rules.js';
+import { applyRoomRules, DEFAULT_ROOM_RULES } from '../dist/src/nova_plugin/core/room_rules.js';
 import { ENGINE_LIMITS } from '../dist/src/nova_plugin/core/engine_limits.js';
 import { WeaponEntries } from '../dist/src/nova_plugin/combat/fire_weapon_plugin.js';
 import { SimulationBridgeHost } from '../dist/src/communication/simulation_bridge_host.js';
@@ -195,7 +195,7 @@ async function main() {
     const world = await makeSystem(SYSTEM_ID, gameData, 'worker');
     // The room's `limits` rule (combat/engine_limits.ts): the original's
     // 128 projectiles or NovaJS's caps.
-    applyRoomRules(world, { limits: RULE });
+    applyRoomRules(world, { ...DEFAULT_ROOM_RULES, limits: RULE });
 
     const factions = [[], []];
     for (let i = 0; i < BRAWLERS; i++) {

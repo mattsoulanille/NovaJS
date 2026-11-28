@@ -45,7 +45,8 @@ export const RoomSeedResource = new Resource<() => number | undefined>('RoomSeed
 /**
  * The rules the server opens every room with (core/room_rules.ts):
  * server.ts reads them from settings/server.json `roomRules` and the
- * NOVA_ROOM_LIMITS override. Unset, rooms run DEFAULT_ROOM_RULES.
+ * NOVA_ROOM_LIMITS / NOVA_ROOM_WORMHOLES overrides. Unset, rooms run
+ * DEFAULT_ROOM_RULES.
  */
 export const RoomRulesResource = new Resource<RoomRules>('RoomRulesSetting');
 

@@ -35,6 +35,15 @@ import { World } from 'nova_ecs/world';
  *    Matthew's higher limits, the default ("firing a weapon and having
  *    the projectiles never appear" was one of the things he wanted to
  *    change in the rewrite).
+ *  - `wormholes`: whether a wormhole keeps its exit for a moment after a
+ *    ship goes through (travel/gate_transit_plugin.ts, WORMHOLE_WINDOW_MS).
+ *    'original' draws every entry's exit afresh, as the original does;
+ *    'novajs', the default, holds the exit an entry drew for 7 s of sim
+ *    time, restarted by every entry, so a follower close behind arrives
+ *    where the leader did (Matthew: "a specific wormhole goes to the same
+ *    destination for like 7 seconds ... to explain why escorts follow
+ *    you successfully, and to let multiplayer ships follow you if
+ *    they're quick").
  */
 
 export const LimitsRuleType = t.union([
@@ -43,14 +52,22 @@ export const LimitsRuleType = t.union([
 ]);
 export type LimitsRule = t.TypeOf<typeof LimitsRuleType>;
 
+export const WormholesRuleType = t.union([
+    t.literal('original'),
+    t.literal('novajs'),
+]);
+export type WormholesRule = t.TypeOf<typeof WormholesRuleType>;
+
 export const RoomRulesType = t.strict({
     limits: LimitsRuleType,
+    wormholes: WormholesRuleType,
 });
 export type RoomRules = t.TypeOf<typeof RoomRulesType>;
 
 /** What a room runs when nothing says otherwise. */
 export const DEFAULT_ROOM_RULES: Readonly<RoomRules> = Object.freeze({
     limits: 'novajs',
+    wormholes: 'novajs',
 });
 
 export const RoomRulesComponent = new Component<RoomRules>('RoomRules');
@@ -71,7 +88,9 @@ export function roomRulesOf(
  * idempotent under rollback.
  */
 export function applyRoomRules(world: World, rules: RoomRules) {
-    const copy: RoomRules = { limits: rules.limits };
+    const copy: RoomRules = {
+        limits: rules.limits, wormholes: rules.wormholes,
+    };
     const existing = world.entities.get(ROOM_RULES_UUID);
     if (existing) {
         existing.components.set(RoomRulesComponent, copy);
@@ -82,28 +101,54 @@ export function applyRoomRules(world: World, rules: RoomRules) {
         .addComponent(RoomRulesComponent, copy));
 }
 
+/** The environment overrides of the room rules (server.ts). */
+export interface RoomRulesOverrides {
+    /** NOVA_ROOM_LIMITS */
+    limits?: string;
+    /** NOVA_ROOM_WORMHOLES */
+    wormholes?: string;
+}
+
+/** One environment override: unset or empty means none; anything else
+ * must name a value of the rule, or this throws. */
+function parseOverride<A>(type: t.Type<A, A, unknown>, name: string,
+    value: string | undefined): A | undefined {
+    if (value === undefined || value === '') {
+        return undefined;
+    }
+    const decoded = type.decode(value);
+    if (isLeft(decoded)) {
+        throw new Error(`${name} must be 'original' or 'novajs', `
+            + `not '${value}'`);
+    }
+    return decoded.right;
+}
+
 /**
  * Parses the server's room rules (server.json `roomRules`, merged over
  * the defaults). A missing or malformed value falls back to the default
- * for that rule; `overrideLimits` (NOVA_ROOM_LIMITS) wins when set.
- * Throws on an override that names no rule, so a typo in a deployment's
- * environment fails loudly instead of silently running the default.
+ * for that rule (each rule read on its own, so one bad rule does not
+ * reset another); an environment override (NOVA_ROOM_LIMITS,
+ * NOVA_ROOM_WORMHOLES) wins when set. Throws on an override that names
+ * no value of its rule, so a typo in a deployment's environment fails
+ * loudly instead of silently running the default.
  */
 export function parseRoomRules(settings: unknown,
-    overrideLimits?: string): RoomRules {
+    overrides: RoomRulesOverrides = {}): RoomRules {
     const rules: RoomRules = { ...DEFAULT_ROOM_RULES };
-    const partial = t.partial({ limits: LimitsRuleType }).decode(settings);
-    if (!isLeft(partial) && partial.right.limits !== undefined) {
-        rules.limits = partial.right.limits;
+    const limits = t.partial({ limits: LimitsRuleType }).decode(settings);
+    if (!isLeft(limits) && limits.right.limits !== undefined) {
+        rules.limits = limits.right.limits;
     }
-    if (overrideLimits !== undefined && overrideLimits !== '') {
-        const decoded = LimitsRuleType.decode(overrideLimits);
-        if (isLeft(decoded)) {
-            throw new Error(`NOVA_ROOM_LIMITS must be 'original' or `
-                + `'novajs', not '${overrideLimits}'`);
-        }
-        rules.limits = decoded.right;
+    const wormholes = t.partial({ wormholes: WormholesRuleType })
+        .decode(settings);
+    if (!isLeft(wormholes) && wormholes.right.wormholes !== undefined) {
+        rules.wormholes = wormholes.right.wormholes;
     }
+    rules.limits = parseOverride(LimitsRuleType, 'NOVA_ROOM_LIMITS',
+        overrides.limits) ?? rules.limits;
+    rules.wormholes = parseOverride(WormholesRuleType, 'NOVA_ROOM_WORMHOLES',
+        overrides.wormholes) ?? rules.wormholes;
     return rules;
 }
 

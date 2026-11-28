@@ -21,7 +21,7 @@ import { makeShip, WeaponsStateComponent } from '../ship/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { makeSystem } from '../make_system.js';
 import {
-    applyRoomRules, deriveEntityComponents, LimitsRule, ProjectileComponent,
+    applyRoomRules, DEFAULT_ROOM_RULES, deriveEntityComponents, LimitsRule, ProjectileComponent,
     roomRulesOf,
 } from '../core/index.js';
 import { BeamDataComponent } from './beam_plugin.js';
@@ -113,7 +113,7 @@ async function makeTestWorld(weapons: WeaponData[], rule: LimitsRule) {
     gameData.data.Ship.map.set(SHIP_ID, shipData);
 
     const world = await makeSystem('test:system', gameData);
-    applyRoomRules(world, { limits: rule });
+    applyRoomRules(world, { ...DEFAULT_ROOM_RULES, limits: rule });
     const ship = makeShip(shipData);
     await completeEntity(world, ship);
     ship.components.set(MovementStateComponent, {

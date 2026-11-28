@@ -15,7 +15,8 @@ import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { isIffHostile } from '../combat/index.js';
 import {
-    applyRoomRules, ENGINE_LIMITS, SimulationGameDataResource, SystemIdResource,
+    applyRoomRules, DEFAULT_ROOM_RULES, ENGINE_LIMITS, SimulationGameDataResource,
+    SystemIdResource,
 } from '../core/index.js';
 import { makeSystem } from '../make_system.js';
 import {
@@ -389,7 +390,7 @@ describe('Demand Tribute in the sim', () => {
             + 'fighters (MEASURED: six came out past 55 fighters)',
             async () => {
                 const { world, gameData, addPlayer } = await build(8);
-                applyRoomRules(world, { limits: 'original' });
+                applyRoomRules(world, { ...DEFAULT_ROOM_RULES, limits: 'original' });
                 await addPlayer('a', PEER_A, 12_800);
                 await fill(world, gameData, 'npc');
                 expect(ships(world)).toBe(
@@ -403,7 +404,7 @@ describe('Demand Tribute in the sim', () => {
         it('launches no defender at 64 ships, and one as soon as a ship '
             + 'leaves', async () => {
                 const { world, gameData, addPlayer } = await build(8);
-                applyRoomRules(world, { limits: 'original' });
+                applyRoomRules(world, { ...DEFAULT_ROOM_RULES, limits: 'original' });
                 await addPlayer('a', PEER_A, 12_800);
                 const fillers = await fill(world, gameData, 'defender');
                 expect(ships(world)).toBe(ENGINE_LIMITS.original.ships.total);

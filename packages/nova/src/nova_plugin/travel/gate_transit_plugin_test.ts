@@ -30,6 +30,20 @@ import {
     EscortLanded, EscortLandedEvent,
 } from "../escorts/index.js";
 import { ControlledByComponent } from "../player/index.js";
+import { applyRoomRules, DEFAULT_ROOM_RULES } from "../core/index.js";
+import { makeNpc } from "../npc/index.js";
+import { PlanetDataComponent } from "./planet_plugin.js";
+import { SIMULATION_STEP_MS } from "../make_system.js";
+import { TimeResource } from "nova_ecs/plugins/time_plugin";
+import { Angle } from "nova_ecs/datatypes/angle";
+import { Position } from "nova_ecs/datatypes/position";
+import { Vector } from "nova_ecs/datatypes/vector";
+import { SerializerResource } from "nova_ecs/plugins/serializer_plugin";
+import { hashWorld } from "nova_ecs/plugins/world_hash";
+import { isRight } from "fp-ts/lib/Either.js";
+import {
+    GateArrival, WORMHOLE_WINDOW_MS, WormholeWindowComponent, wormholeExit,
+} from "./gate_transit_plugin.js";
 
 // The synthetic hypergate pair: Kestrel Gate (in Kestrel Drift, emergence
 // angle 90° from CustSndID) links to Vael Gate (in Vael Hollow, 270°), and
@@ -334,13 +348,17 @@ describe('escorts following a gate', () => {
             expect(world.entities.has(SHIP_UUID)).toBeTrue();
         }, 30_000);
 
-    it('hands the flock over before the wormhole carries the player away',
+    for (const wormholes of ['novajs', 'original'] as const) {
+    it('hands the flock over before the wormhole carries the player away '
+        + `(wormholes rule '${wormholes}')`,
         async () => {
             // The ordering guarantee: EscortFollowGateSystem is ordered
             // before GateDepartureSystem, so the client has collected the
             // batch by the time it follows the transit and tears the origin
-            // system down.
+            // system down. The escorts ride with the pilot whatever the
+            // wormholes rule: the exit window is not how they follow.
             const { world, addEscort } = await makeGateHarness(WORMHOLE_SYSTEM);
+            applyRoomRules(world, { ...DEFAULT_ROOM_RULES, wormholes });
             await addEscort('escort a');
             world.step();
 
@@ -358,6 +376,7 @@ describe('escorts following a gate', () => {
             expect(world.entities.has('escort a')).toBeFalse();
             expect(world.entities.has(SHIP_UUID)).toBeFalse();
         }, 30_000);
+    }
 
     it('leaves the flock alone at an ordinary planet', async () => {
         const { world, addEscort } = await makeGateHarness(SYSTEM_A);
@@ -500,4 +519,263 @@ describe('GateDestinationResolver stacked systems', () => {
         expect(await resolver.systemOf('nova:1415', new Set([323])))
             .toEqual('nova:604');
     }, 60_000);
+});
+
+describe('wormhole exit window (room rule `wormholes`)', () => {
+    const WORMHOLE_UUID = `planet ${WORMHOLE_SPOB}`;
+    /** Ticks in one window: an entry this many ticks after the last one
+     * is past it. */
+    const WINDOW_TICKS = Math.ceil(WORMHOLE_WINDOW_MS / SIMULATION_STEP_MS);
+
+    /** A ship in the harness world, at a fixed place (makeShip's is
+     * random): a pilot, or an NPC. */
+    async function addShip(world: World,
+        gameData: SimulationGameDataInterface, uuid: string,
+        kind: 'pilot' | 'npc', index: number) {
+        const ids = await gameData.ids;
+        const shipData = await gameData.data.Ship.get([...ids.Ship].sort()[0]!);
+        const ship = kind === 'npc' ? makeNpc(shipData) : makeShip(shipData);
+        if (kind === 'pilot') {
+            ship.components.set(PlayerShipSelector, undefined);
+            ship.components.set(ControlledByComponent, { peerId: uuid });
+        }
+        const movement = ship.components.get(MovementStateComponent)!;
+        ship.components.set(MovementStateComponent, {
+            ...movement,
+            position: new Position(300 + 100 * index, -200),
+            rotation: new Angle(0),
+            velocity: new Vector(0, 0),
+        });
+        await completeEntity(world, ship);
+        world.entities.set(uuid, ship);
+    }
+
+    /** `uuid` goes into the wormhole: its arrival and the sim time of
+     * the entry. */
+    function enter(world: World, uuid: string) {
+        let transit: GateTransit | undefined;
+        let time = NaN;
+        const subscription = world.events.get(GateTransitEvent).subscribe(
+            ({ data }) => {
+                if (data.uuid === uuid) {
+                    transit = data;
+                    time = world.resources.get(TimeResource)!.time;
+                }
+            });
+        world.emit(LandEvent, { id: WORMHOLE_SPOB, uuid: WORMHOLE_UUID },
+            [uuid]);
+        stepUntil(world, () => transit !== undefined);
+        subscription.unsubscribe();
+        const arrival = transit!.entity.components.get(GateArrivalComponent)!;
+        // The event and the component agree on the exit.
+        expect(transit!.destinationSpob).toEqual(
+            arrival.destinationSpob ?? null);
+        return { arrival, time };
+    }
+
+    function step(world: World, ticks: number) {
+        for (let i = 0; i < ticks; i++) {
+            world.step();
+        }
+    }
+
+    function exitOf(arrival: GateArrival) {
+        return {
+            destinationSpob: arrival.destinationSpob ?? null,
+            randomDraw: arrival.randomDraw,
+        };
+    }
+
+    /** A deterministic world (no traffic, ships at fixed places) holding
+     * the pilot SHIP_UUID and `others`, under `wormholes` (else no rules
+     * record: the defaults). */
+    async function harness(wormholes?: 'novajs' | 'original',
+        others: Array<[string, 'pilot' | 'npc']> = [['pilot b', 'pilot']]) {
+        const gameData = await getSyntheticGameData();
+        const world = await makeSystem(WORMHOLE_SYSTEM, gameData, 'worker',
+            { npcs: false });
+        if (wormholes) {
+            applyRoomRules(world, { ...DEFAULT_ROOM_RULES, wormholes });
+        }
+        const ships: Array<[string, 'pilot' | 'npc']> =
+            [[SHIP_UUID, 'pilot'], ...others];
+        for (const [index, [uuid, kind]] of ships.entries()) {
+            await addShip(world, gameData, uuid, kind, index);
+        }
+        world.step();
+        return { world, gameData };
+    }
+
+    /** Gives Ossory Rift (link-less in the scenario) eight linked exits,
+     * so an entry's draw shows in the exit itself. */
+    function linkWormhole(world: World) {
+        const destinations = Array.from({ length: 8 },
+            (_, i) => `test:exit ${i}`);
+        const planet = world.entities.get(WORMHOLE_UUID)!;
+        const data = planet.components.get(PlanetDataComponent)!;
+        planet.components.set(PlanetDataComponent, {
+            ...data, gate: { ...data.gate!, destinations },
+        });
+        return destinations;
+    }
+
+    it('is a 7 s window and the default rule', () => {
+        expect(WORMHOLE_WINDOW_MS).toBe(7000);
+        expect(DEFAULT_ROOM_RULES.wormholes).toBe('novajs');
+    });
+
+    it('holds an open window\'s exit and draws once it lapses (pure)', () => {
+        const window = { destinationSpob: 'b', randomDraw: 0.4, until: 7000 };
+        const links = ['a', 'b', 'c', 'd'];
+        expect(wormholeExit(links, window, 6999.9, 0.9))
+            .toEqual({ destinationSpob: 'b', randomDraw: 0.4 });
+        // Expired exactly at `until`: a fresh draw.
+        expect(wormholeExit(links, window, 7000, 0.9))
+            .toEqual({ destinationSpob: 'd', randomDraw: 0.9 });
+        expect(wormholeExit(links, undefined, 0, 0.3))
+            .toEqual({ destinationSpob: 'b', randomDraw: 0.3 });
+        // Link-less: null, the draw carried for the browser to resolve.
+        expect(wormholeExit([], undefined, 0, 0.3))
+            .toEqual({ destinationSpob: null, randomDraw: 0.3 });
+        expect(wormholeExit([], { destinationSpob: null, randomDraw: 0.6,
+            until: 100 }, 50, 0.3))
+            .toEqual({ destinationSpob: null, randomDraw: 0.6 });
+    });
+
+    it('gives a second pilot entering within 7 s the first one\'s exit',
+        async () => {
+            const { world } = await harness();
+            const first = enter(world, SHIP_UUID);
+            step(world, WINDOW_TICKS - 30);
+            const second = enter(world, 'pilot b');
+            expect(second.time - first.time).toBeLessThan(WORMHOLE_WINDOW_MS);
+            expect(exitOf(second.arrival)).toEqual(exitOf(first.arrival));
+            // The second entry restarted the window.
+            expect(world.entities.get(WORMHOLE_UUID)!.components
+                .get(WormholeWindowComponent)).toEqual({
+                    ...exitOf(first.arrival),
+                    until: second.time + WORMHOLE_WINDOW_MS,
+                });
+        }, 60_000);
+
+    it('gives an NPC entering behind a pilot the pilot\'s exit', async () => {
+        // The window is the wormhole's, not a pilot's: anything the sim
+        // carries through it within the window takes the same exit.
+        const { world } = await harness(undefined, [['npc c', 'npc']]);
+        const pilot = enter(world, SHIP_UUID);
+        step(world, 60);
+        const npc = enter(world, 'npc c');
+        expect(exitOf(npc.arrival)).toEqual(exitOf(pilot.arrival));
+    }, 60_000);
+
+    it('keeps a quick chain together: each entry restarts the 7 s',
+        async () => {
+            const { world } = await harness(undefined,
+                [['pilot b', 'pilot'], ['pilot c', 'pilot']]);
+            const first = enter(world, SHIP_UUID);
+            const gap = Math.ceil(5000 / SIMULATION_STEP_MS);
+            step(world, gap);
+            const second = enter(world, 'pilot b');
+            step(world, gap);
+            const third = enter(world, 'pilot c');
+            // Over 7 s after the first entry, but inside the window the
+            // second one restarted.
+            expect(third.time - first.time)
+                .toBeGreaterThan(WORMHOLE_WINDOW_MS);
+            expect(exitOf(second.arrival)).toEqual(exitOf(first.arrival));
+            expect(exitOf(third.arrival)).toEqual(exitOf(first.arrival));
+        }, 60_000);
+
+    it('draws afresh once 7 s have passed since the last entry',
+        async () => {
+            const { world } = await harness();
+            const destinations = linkWormhole(world);
+            const first = enter(world, SHIP_UUID);
+            step(world, WINDOW_TICKS + 1);
+            const second = enter(world, 'pilot b');
+            expect(second.time - first.time)
+                .toBeGreaterThanOrEqual(WORMHOLE_WINDOW_MS);
+            expect(second.arrival.randomDraw)
+                .not.toEqual(first.arrival.randomDraw);
+            // The fresh draw picks the exit, as any entry's does.
+            expect(second.arrival.destinationSpob).toEqual(destinations[
+                Math.floor(second.arrival.randomDraw * destinations.length)]);
+            expect(world.entities.get(WORMHOLE_UUID)!.components
+                .get(WormholeWindowComponent)!.until)
+                .toEqual(second.time + WORMHOLE_WINDOW_MS);
+        }, 60_000);
+
+    it('holds a linked wormhole\'s chosen exit', async () => {
+        const { world } = await harness();
+        const destinations = linkWormhole(world);
+        const first = enter(world, SHIP_UUID);
+        step(world, 120);
+        const second = enter(world, 'pilot b');
+        expect(destinations).toContain(first.arrival.destinationSpob!);
+        expect(second.arrival.destinationSpob)
+            .toEqual(first.arrival.destinationSpob);
+    }, 60_000);
+
+    it("draws every entry independently under the 'original' rule",
+        async () => {
+            const { world } = await harness('original');
+            const destinations = linkWormhole(world);
+            const first = enter(world, SHIP_UUID);
+            step(world, 60);
+            const second = enter(world, 'pilot b');
+            expect(second.arrival.randomDraw)
+                .not.toEqual(first.arrival.randomDraw);
+            for (const { arrival } of [first, second]) {
+                expect(arrival.destinationSpob).toEqual(destinations[
+                    Math.floor(arrival.randomDraw * destinations.length)]);
+            }
+            // Nothing is held.
+            expect(world.entities.get(WORMHOLE_UUID)!.components
+                .has(WormholeWindowComponent)).toBeFalse();
+        }, 60_000);
+
+    it('draws the same random numbers under either rule', async () => {
+        // The draw happens on every entry, held window or not, so the
+        // rule never shifts the room's random stream: the first entry of
+        // each world, and the second's fresh draw past the window, match.
+        const draws: number[][] = [];
+        for (const rule of ['novajs', 'original'] as const) {
+            const { world } = await harness(rule);
+            const first = enter(world, SHIP_UUID);
+            step(world, WINDOW_TICKS + 1);
+            const second = enter(world, 'pilot b');
+            draws.push([first.arrival.randomDraw, second.arrival.randomDraw]);
+        }
+        expect(draws[0]).toEqual(draws[1]);
+    }, 60_000);
+
+    it('is the same on two peers, and a baseline carries the window',
+        async () => {
+            // Two worlds of one room run the same entries on the same
+            // ticks: the same exits, the same window, the same hash.
+            const peers = [await harness(), await harness()];
+            const results = peers.map(({ world }) => {
+                const first = enter(world, SHIP_UUID);
+                step(world, 90);
+                const second = enter(world, 'pilot b');
+                return { first, second };
+            });
+            expect(results[1]).toEqual(results[0]);
+            expect(exitOf(results[0].second.arrival))
+                .toEqual(exitOf(results[0].first.arrival));
+            expect(hashWorld(peers[1].world).hash)
+                .toEqual(hashWorld(peers[0].world).hash);
+
+            // The window is serializer-registered state on the wormhole's
+            // entity, so it crosses the wire in a baseline.
+            const world = peers[0].world;
+            const serializer = world.resources.get(SerializerResource)!;
+            const wormhole = world.entities.get(WORMHOLE_UUID)!;
+            const decoded = serializer.decode(serializer.encode(wormhole));
+            expect(isRight(decoded)).toBeTrue();
+            if (isRight(decoded)) {
+                expect(decoded.right.components.get(WormholeWindowComponent))
+                    .toEqual(wormhole.components.get(WormholeWindowComponent));
+            }
+        }, 120_000);
 });

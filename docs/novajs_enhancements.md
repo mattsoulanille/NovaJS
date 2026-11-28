@@ -44,6 +44,7 @@ a player can turn it off.
 | An OWNED escort (provenance "captured": a prize kept with "Use As Escort", the hull the pilot left for a prize with "Use As My Ship", a stored ship sent along from the hangar, or the pilot's old hull left behind in a hangar swap) that lands with the player is rearmed back up to the ammo it had aboard when it became an escort, never past it (and, like every restock, only as far as the hull's free mass allows), at the same lift-offs where a hired escort is rearmed to its ship class's stock loadout (Matthew 2026-11-27). Fuel and hull repair are the same for both. Ammo outfits the snapshot does not name are left alone, and an upgrade swaps in the new class's stock loadout as the new target. Escorts made from the player's own ships, and ship storage itself, are NovaJS additions, so this is a rule for a NovaJS feature. Escorts saved before the rule take their counts at load as the target. | Matthew 2026-11-24: "refill their ammo stores to whatever the player left the ship with when they swapped it to an escort", "at the same events as we refill normal hired escorts" (`spaceport/escort_restock.ts`, `player/player_escort.ts` OWNED ESCORT AMMO) | sim (it decides what the escort carries at lift-off) | room rule |
 | The per-day BuyRandom / HireRandom roll is off: anything with a nonzero chance is offered every day. | Matthew 2026-08-14: "disabled for now" (`spaceport/day_roll.ts` BUY_RANDOM_DAY_ROLL_ENABLED) | sim (a shop's stock is shared by everyone docked there) | room rule |
 | Higher engine limits: a system holds up to 256 submunitions and 512 projectiles in all (a ship's own shots get the top 256), 128 beam submunitions and 256 beams, and 110 ships besides the pilots' (128 in all for a planet's defenders); every descendant of one directly fired shot shares a budget of 256 spawns, and a refused beam keeps its weapon ready. The original holds 128 projectiles and 64 beams, whatever fired them, a refused shot or beam costing its weapon's reload (beams measured, wave 60; projectiles confirmed by Matthew 2026-11-28), and 55 ships besides the player (64 in all for defenders) (Max Shots / Beams On Screen, Max Ships In System; measured, waves 58 and 60). | Matthew 2026-11-27: "I'd like to raise this limit if possible ... (firing a weapon and having the projectiles never appear...)", with a guard against cheat weapons that "sub into 5 copies of self" (`core/engine_limits.ts`, `ship/ship_cap.ts`); reference "The shot cap, wave 58" and the beam and ship cap sections after it | sim | room rule `limits`: `novajs` (default) or `original` (see "Room rules") |
+| A wormhole holds the exit an entry drew for 7 s of simulation time, restarted by every entry, so another pilot (or anything else that goes through it) close behind comes out at the same exit. The original draws every entry's exit on its own. | Matthew 2026-11-28: "a specific wormhole goes to the same destination for like 7 seconds ... to explain why escorts follow you successfully, and to let multiplayer ships follow you if they're quick" (`travel/gate_transit_plugin.ts` WORMHOLE_WINDOW_MS, wormholeExit) | sim | room rule `wormholes`: `novajs` (default) or `original` (see "Room rules") |
 
 No longer departures (they were listed as deliberate non-fidelity, but now
 match the original): **one plunder per hulk** (the original does the same,
@@ -69,6 +70,36 @@ per server today: every room of a server runs the same ones.
 | Rule | Values | Override |
 |---|---|---|
 | `limits`: the engine's population limits (`core/engine_limits.ts` ENGINE_LIMITS, `ship/ship_cap.ts`) | `novajs` (default), `original` | `NOVA_ROOM_LIMITS` |
+| `wormholes`: whether a wormhole holds its exit for a moment after a ship goes through (`travel/gate_transit_plugin.ts` WORMHOLE_WINDOW_MS) | `novajs` (default), `original` | `NOVA_ROOM_WORMHOLES` |
+
+### `wormholes`
+
+Matthew 2026-11-28: "Let's make entering wormholes temporally localized,
+in the sense that a specific wormhole goes to the same destination for
+like 7 seconds. ... The idea is to explain why escorts follow you
+successfully, and to let multiplayer ships follow you if they're quick."
+
+Under `novajs` an entry into a wormhole draws its exit as before (one of
+the wormhole's links, or for a link-less "random" wormhole a draw the
+browser turns into another link-less wormhole), and the wormhole then
+holds that exit for 7 s of simulation time. Anyone who enters the same
+wormhole before then, another pilot or anything else the simulation
+carries through it, comes out where the first ship did (the same exit,
+and the same emergence heading where that exit's is random), and each
+such entry restarts the 7 s, so a quick chain of followers arrives
+together. The window is the wormhole's own state from the last entry, not
+a clock shared by all wormholes, so a follower a moment behind never
+misses because a bucket boundary fell between the two. Past the 7 s the
+next entry draws afresh. Under `original` every entry draws on its own,
+as on the original. Hypergates are not affected: the pilot picks their
+destination.
+
+Escorts are not what the window carries: under both rules a pilot's
+escorts go through a gate with the pilot, swept on the pilot's entry
+(`escorts/player_escort_plugin.ts` EscortFollowGateSystem), so they arrive
+with the pilot whatever the rule. NPCs do not enter wormholes in NovaJS
+today (traders and warships leave them out of their stops), so in play the
+window joins pilots.
 
 ### `limits`
 

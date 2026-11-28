@@ -11,6 +11,7 @@ import { MovementStateComponent, teleport } from 'nova_ecs/plugins/movement_plug
 import { Optional } from 'nova_ecs/optional';
 import { EncodedEntity, Serializer, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { RandomResource } from 'nova_ecs/plugins/random_plugin';
+import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { Query } from 'nova_ecs/query';
 import { System } from 'nova_ecs/system';
 import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
@@ -18,7 +19,7 @@ import { deImmerify } from '../../util/deimmerify.js';
 import { JumpRouteProvider, WARP_OUT_SOUND } from './jump_plugin.js';
 import { LandEvent, PlanetComponent, PlanetDataComponent } from './planet_plugin.js';
 import { getShipMovementPhysics, ShipPhysicsComponent } from '../ship/index.js';
-import { PlayerSoundEvent } from '../core/index.js';
+import { PlayerSoundEvent, roomRulesOf } from '../core/index.js';
 
 /**
  * Hypergate / wormhole transit. Landing on a stellar whose spöb has the
@@ -33,7 +34,10 @@ import { PlayerSoundEvent } from '../core/index.js';
  *   {@link GateTransitEvent} (mirroring FinishJumpEvent: it carries the whole
  *   serialized entity across the worker/room boundary). The browser resolves
  *   the exit spöb to its system and calls the same `jumpTo` room switch the
- *   jump sequence uses.
+ *   jump sequence uses. Under the `wormholes: 'novajs'` room rule a
+ *   wormhole holds the exit an entry drew for WORMHOLE_WINDOW_MS of sim
+ *   time (restarted by each entry), so a ship close behind another comes
+ *   out where it did; 'original' draws every entry afresh.
  *
  * - HYPERGATE: landing docks the ship like a spaceport landing (the browser
  *   removes it through the dock machinery) and opens the hypergate map
@@ -96,6 +100,63 @@ export interface GateTransit {
     destinationSpob: string | null,
 }
 export const GateTransitEvent = new EcsEvent<GateTransit>('GateTransitEvent');
+
+/**
+ * How long a wormhole keeps the exit an entry drew, in ms of SIM time,
+ * under the `wormholes: 'novajs'` room rule (core/room_rules.ts). Matthew:
+ * "a specific wormhole goes to the same destination for like 7 seconds".
+ */
+export const WORMHOLE_WINDOW_MS = 7000;
+
+/**
+ * The exit a wormhole is holding (room rule `wormholes: 'novajs'`): what
+ * the last entry drew, and the sim time (TimeResource.time) until which
+ * the next entry gets the same. `destinationSpob` and `randomDraw` are
+ * exactly the GateArrival fields that entry carried, so a follower's
+ * arrival is the leader's: the same linked exit, or, through a link-less
+ * wormhole, the same draw the browser resolves to the same random exit
+ * (GateDestinationResolver.randomWormholeExit) and the same emergence
+ * heading where the exit's angle is random.
+ *
+ * Lives on the WORMHOLE's planet entity, serializer-registered, so it is
+ * ordinary synced sim state: every peer writes it on the tick the entry
+ * happens, a baseline carries it to a joiner, and a rollback restores it.
+ * Each entry REPLACES it (never edits it in place). A lapsed window is not
+ * pruned, only not honoured (the StellarBribes pattern), so no system has
+ * to run on a clock to keep it right.
+ */
+export const WormholeWindowType = t.type({
+    destinationSpob: t.union([t.string, t.null]),
+    randomDraw: t.number,
+    until: t.number,
+});
+export type WormholeWindow = t.TypeOf<typeof WormholeWindowType>;
+export const WormholeWindowComponent =
+    new Component<WormholeWindow>('WormholeWindow');
+
+/**
+ * Which exit an entry into a wormhole with `destinations` takes at sim
+ * time `now`. A window still open (`now` before its `until`) gives its
+ * exit; otherwise the entry draws: a wormhole with links one of them by
+ * `draw`, a link-less one null (a random other link-less wormhole, which
+ * the browser resolves from `draw`). Pass no window under the 'original'
+ * rule, where every entry draws.
+ */
+export function wormholeExit(destinations: readonly string[],
+    window: WormholeWindow | undefined, now: number, draw: number)
+    : { destinationSpob: string | null, randomDraw: number } {
+    if (window && now < window.until) {
+        return {
+            destinationSpob: window.destinationSpob,
+            randomDraw: window.randomDraw,
+        };
+    }
+    return {
+        destinationSpob: destinations.length === 0 ? null
+            : destinations[Math.floor(draw * destinations.length)],
+        randomDraw: draw,
+    };
+}
 
 const EncodedGateTransitEvent = t.type({
     entity: EncodedEntity,
@@ -162,9 +223,9 @@ registerSimulationBridgeEvent({ event: GateTransitEvent });
 export const GateDepartureSystem = new System({
     name: 'GateDepartureSystem',
     events: [LandEvent],
-    args: [LandEvent, GetEntity, UUID, Entities, RandomResource,
+    args: [LandEvent, GetEntity, UUID, Entities, RandomResource, TimeResource,
         new Query([PlanetComponent, PlanetDataComponent] as const), Emit] as const,
-    step(landed, entity, uuid, entities, random, planets, emit) {
+    step(landed, entity, uuid, entities, random, time, planets, emit) {
         // Find the landed planet's data to read its gate info.
         let gate = undefined;
         for (const [planet, planetData] of planets) {
@@ -183,11 +244,25 @@ export const GateDepartureSystem = new System({
         // of them; a link-less wormhole exits at a random other link-less
         // wormhole, resolved by the browser (which has the full list) from
         // randomDraw. The draw comes from the replicated RandomResource, so
-        // every peer picks the same exit.
-        const randomDraw = random.next();
-        const destinationSpob = gate.destinations.length === 0
-            ? null
-            : gate.destinations[Math.floor(randomDraw * gate.destinations.length)];
+        // every peer picks the same exit. It is drawn on every entry, held
+        // window or not, so the rule never shifts the room's random stream.
+        //
+        // Under the 'novajs' wormholes rule an entry inside the window the
+        // last one opened takes that entry's exit, and every entry (re)opens
+        // the window for WORMHOLE_WINDOW_MS of sim time (wormholeExit,
+        // WormholeWindowComponent). The window lives on the wormhole's own
+        // entity, which LandEvent names.
+        const draw = random.next();
+        const wormhole = entities.get(landed.uuid);
+        const held = roomRulesOf(entities).wormholes === 'novajs'
+            ? wormhole : undefined;
+        const { destinationSpob, randomDraw } = wormholeExit(
+            gate.destinations, held?.components.get(WormholeWindowComponent),
+            time.time, draw);
+        held?.components.set(WormholeWindowComponent, {
+            destinationSpob, randomDraw,
+            until: time.time + WORMHOLE_WINDOW_MS,
+        });
 
         entity.components.set(GateArrivalComponent, {
             destinationSpob,
@@ -200,6 +275,10 @@ export const GateDepartureSystem = new System({
         emit(GateTransitEvent,
             { entity, uuid, fromSpob: landed.id, destinationSpob }, [uuid]);
     },
+    // Determinism rule 4: the window is stamped and judged by
+    // TimeResource. LandEvent's emitter already runs after TimeSystem;
+    // the explicit edge keeps it so.
+    after: [TimeSystem],
 });
 
 /**
@@ -279,6 +358,7 @@ export const GateTransitPlugin: Plugin = {
     build(world) {
         const serializer = world.resources.get(SerializerResource);
         serializer?.addComponent(GateArrivalComponent, GateArrivalType);
+        serializer?.addComponent(WormholeWindowComponent, WormholeWindowType);
         if (serializer) {
             serializer.addEvent(GateTransitEvent, GateTransitEventType(serializer));
         }

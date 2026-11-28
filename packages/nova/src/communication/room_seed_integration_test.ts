@@ -333,21 +333,30 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
 
         it("carries the room's rules beside the seed, the server's alone",
             async () => {
+                const ORIGINAL: RoomRules =
+                    { limits: 'original', wormholes: 'original' };
                 const server = new MockCommunicator('server');
                 const relay = new RollbackRelay(server, { autoClock: false,
-                    roomSeed: 5, roomRules: { limits: 'original' } });
+                    roomSeed: 5, roomRules: ORIGINAL });
                 expect(relay.inputLog).toEqual([{ peerId: 'server', tick: 1,
                     inputs: [{ kind: 'roomSeed', seed: 5 },
-                        { kind: 'roomRules', rules: { limits: 'original' } }],
+                        { kind: 'roomRules', rules: ORIGINAL }],
                 }]);
                 relay.close();
                 // On the wire it is a strict record like any other.
                 const decoded = InputRecordType.decode(
                     { tick: 1, inputs: [{ kind: 'roomRules',
-                        rules: { limits: 'novajs', extra: 1 } }] });
+                        rules: { limits: 'novajs', wormholes: 'novajs',
+                            extra: 1 } }] });
                 expect(isRight(decoded)).toBeTrue();
                 expect(isLeft(InputRecordType.decode({ tick: 1, inputs: [
-                    { kind: 'roomRules', rules: { limits: 'lots' } }] })))
+                    { kind: 'roomRules', rules: { limits: 'lots',
+                        wormholes: 'novajs' } }] })))
+                    .toBeTrue();
+                // A record names every rule: one without `wormholes` is
+                // malformed.
+                expect(isLeft(InputRecordType.decode({ tick: 1, inputs: [
+                    { kind: 'roomRules', rules: { limits: 'novajs' } }] })))
                     .toBeTrue();
 
                 const gameData = await getSyntheticGameData();
@@ -357,25 +366,43 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
                     new MockCommunicator('a'));
                 expect(roomRulesOf(world.entities)).toEqual(DEFAULT_ROOM_RULES);
                 applyInputRecords(world, [{ peerId: 'a', tick: 1,
-                    inputs: [{ kind: 'roomRules',
-                        rules: { limits: 'original' } }] }]);
-                expect(roomRulesOf(world.entities).limits).toBe('novajs');
+                    inputs: [{ kind: 'roomRules', rules: ORIGINAL }] }]);
+                expect(roomRulesOf(world.entities)).toEqual(DEFAULT_ROOM_RULES);
                 applyInputRecords(world, [{ peerId: 'server', tick: 1,
-                    inputs: [{ kind: 'roomRules',
-                        rules: { limits: 'original' } }] }]);
-                expect(roomRulesOf(world.entities).limits).toBe('original');
+                    inputs: [{ kind: 'roomRules', rules: ORIGINAL }] }]);
+                expect(roomRulesOf(world.entities)).toEqual(ORIGINAL);
             }, 120_000);
 
-        it("reads the server's rules leniently, the override strictly",
+        it("reads the server's rules leniently, the overrides strictly",
             () => {
                 expect(parseRoomRules(undefined)).toEqual(DEFAULT_ROOM_RULES);
-                expect(parseRoomRules({ limits: 'original' }).limits)
-                    .toBe('original');
+                expect(DEFAULT_ROOM_RULES).toEqual(
+                    { limits: 'novajs', wormholes: 'novajs' });
+                expect(parseRoomRules({ limits: 'original' })).toEqual(
+                    { ...DEFAULT_ROOM_RULES, limits: 'original' });
+                expect(parseRoomRules({ wormholes: 'original' })).toEqual(
+                    { ...DEFAULT_ROOM_RULES, wormholes: 'original' });
                 expect(parseRoomRules({ limits: 'huge' })).toEqual(
                     DEFAULT_ROOM_RULES);
-                expect(parseRoomRules({ limits: 'novajs' }, 'original').limits)
-                    .toBe('original');
-                expect(() => parseRoomRules({}, 'orignal')).toThrow();
+                // One malformed rule does not reset the other.
+                expect(parseRoomRules({ limits: 'huge',
+                    wormholes: 'original' })).toEqual(
+                    { ...DEFAULT_ROOM_RULES, wormholes: 'original' });
+                expect(parseRoomRules({ limits: 'original',
+                    wormholes: 'sometimes' })).toEqual(
+                    { ...DEFAULT_ROOM_RULES, limits: 'original' });
+                expect(parseRoomRules({ limits: 'novajs' },
+                    { limits: 'original' }).limits).toBe('original');
+                expect(parseRoomRules({ wormholes: 'novajs' },
+                    { wormholes: 'original' }).wormholes).toBe('original');
+                // An empty override is no override.
+                expect(parseRoomRules({ wormholes: 'original' },
+                    { limits: '', wormholes: '' })).toEqual(
+                    { ...DEFAULT_ROOM_RULES, wormholes: 'original' });
+                expect(() => parseRoomRules({}, { limits: 'orignal' }))
+                    .toThrowError(/NOVA_ROOM_LIMITS/);
+                expect(() => parseRoomRules({}, { wormholes: 'orignal' }))
+                    .toThrowError(/NOVA_ROOM_WORMHOLES/);
             });
 
         it('is fresh per room on the server unless NOVA_ROOM_SEED pins it',
@@ -685,26 +712,27 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
 
         it("runs the room's rules in every world: the peers, the archive "
             + 'and a late joiner restored from a baseline', async () => {
-                // The original's limits (core/room_rules.ts), not the
-                // default, so a world that missed the record would show.
-                await openRoom(VAEL, 9, vaelData(), { limits: 'original' });
+                // The original's rules (core/room_rules.ts), not the
+                // defaults, so a world that missed the record would show.
+                const ORIGINAL: RoomRules =
+                    { limits: 'original', wormholes: 'original' };
+                await openRoom(VAEL, 9, vaelData(), ORIGINAL);
                 const a = await join('a');
                 await enter(a, [], [STORY_BIT]);
                 await run([a], 180);
-                expect(roomRulesOf(a.world.entities).limits)
-                    .toBe('original');
+                expect(roomRulesOf(a.world.entities)).toEqual(ORIGINAL);
                 expect(archive.latest).toBeDefined();
                 if (frame(a.world) > relay.tick) {
                     relay.advanceTicks(frame(a.world) - relay.tick);
                     await archive.update();
                 }
-                expect(roomRulesOf(archive.archiveWorld!.entities).limits)
-                    .toBe('original');
+                expect(roomRulesOf(archive.archiveWorld!.entities))
+                    .toEqual(ORIGINAL);
                 const c = await join('c');
                 while (frame(a.world) < frame(c.world)) {
                     a.host.step();
                 }
-                expect(roomRulesOf(c.world.entities).limits).toBe('original');
+                expect(roomRulesOf(c.world.entities)).toEqual(ORIGINAL);
                 expect(hash(c.world)).toBe(hash(a.world));
                 expect(desyncs).toBe(0);
             }, 300_000);
