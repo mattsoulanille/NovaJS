@@ -1214,9 +1214,7 @@ export async function computeContext(world: World,
         // govt's greeting STR#, else the stock generic group (STR# 3000
         // 45-49 — "Greetings." is what the govt-less Terrapin on
         // greetings.png says), all picked deterministically by the target's
-        // uuid so the line is stable per encounter and across peers. A
-        // non-talkative govt yields '' and gets no Greetings answer at all,
-        // leaving the channel-open line in place.
+        // uuid so the line is stable per encounter and across peers.
         //
         // RUDE, NOT HOSTILE (ruling #297): a ship whose GOVERNMENT is
         // unfriendly to the player but which is not IFF-hostile — a pirate
@@ -1226,9 +1224,21 @@ export async function computeContext(world: World,
         // want?") instead of its government's friendly greetings, seeded
         // like every other line. A përs still speaks their own CommQuote, and
         // a non-talkative govt still says nothing.
+        //
+        // A NON-TALKATIVE govt (gövt Flags2 0x0001) answers Greetings
+        // "No response." (STR# 3000 5-9), a përs's CommQuote included: K5,
+        // wave 39 measured it on 0x0001 ships, and the original's
+        // _DoCommDialog (title roll-in disassembly, 0x966bd) takes that
+        // branch on the govt's Flags2 0x0001 before it ever reads the
+        // CommQuote that _LoadAdvice put by (Jack Folstam: CommQuote 1, but
+        // the Guild of Bounty Hunters is Flags2 0x0027; hostilehail).
         const rude = disposition === 'hostile' && response.talkative
             && !pers?.commQuote?.trim();
-        const greeting = (rude ? rudeGreetingText(shipStrings, shipSeed)
+        // (Flags2 0x0008 is not that branch in the original's code: it is
+        // still "no Greetings answer" here, GUESS, not re-measured.)
+        const greeting = (govt?.flags2.noAssistOrMercy
+            ? shipNoResponseText(shipStrings, shipSeed)
+            : rude ? rudeGreetingText(shipStrings, shipSeed)
             : greetingText({
                 persCommQuote: pers?.commQuote,
                 govtGreetings: govt?.commGreetings,

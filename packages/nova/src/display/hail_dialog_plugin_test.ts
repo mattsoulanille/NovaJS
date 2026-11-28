@@ -1167,6 +1167,27 @@ describe('computeContext: a ship hail OPENS with the channel-open group', () => 
             expect(CHANNEL_OPEN_GROUP).toContain(result!.context.body);
             expect(result!.context.greeting).toBeUndefined();
         });
+
+    it('answers Greetings "No response." for a Flags2 0x0001 govt, a '
+        + 'përs CommQuote included (Jack Folstam; K5, wave 39)', async () => {
+            const { world, gameData } = makeWorld(target => {
+                target.components.set(GovtComponent, { id: 'test:guild' });
+                target.components.set(NpcComponent, { aiType: 3 });
+            });
+            const guild = {
+                ...gameData.data.Govt.defaultValue!, id: 'test:guild',
+            };
+            guild.flags2 = { ...guild.flags2, noAssistOrMercy: true };
+            gameData.data.Govt.map.set('test:guild', guild);
+
+            const result = await computeContext(world, gameData, commAssets());
+            // The channel still opens on the channel-open line ...
+            expect(CHANNEL_OPEN_GROUP).toContain(result!.context.body);
+            // ... and Greetings gets the ship table's no-response line
+            // (STR# 3000 5-9), never a greeting.
+            expect(result!.context.greeting).toBe('No response.');
+            expect(result!.context.assist).toBeUndefined();
+        });
 });
 
 
