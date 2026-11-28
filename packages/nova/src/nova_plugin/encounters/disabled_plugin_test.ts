@@ -669,6 +669,115 @@ describe('ship disabling in a live world', () => {
         expect(told).toEqual([]);
     }, 120_000);
 
+    it('never repairs a ship in its explosion, even when its repair outfit '
+        + 'comes due mid-explosion (Matthew\'s playtest: "Propulsion systems '
+        + 'repaired." on a wreck), player and NPC alike', async () => {
+        const { DamagedEvent, DeathEvent, ExplodingComponent } =
+            await import('../ship/index.js');
+        const lethal = {
+            shield: 1e6, armor: 1e6, ionization: 0,
+            ionizationColor: 0xffffff, passThroughShield: 0, knockback: 0,
+        };
+        for (const controlled of [true, false]) {
+            const { world, ship } = await shipWorld(SHUTTLE, {
+                stock: true, controlled, extraOutfits: { 'nova:437': 1 },
+            });
+            const told: string[] = [];
+            const deaths: string[] = [];
+            world.addSystem(new System({
+                name: 'CountShipRepaired',
+                events: [ShipRepairedEvent],
+                args: [UUID] as const,
+                step(uuid) {
+                    told.push(uuid);
+                },
+            }));
+            world.addSystem(new System({
+                name: 'CountDeaths',
+                events: [DeathEvent],
+                args: [UUID] as const,
+                step(uuid) {
+                    deaths.push(uuid);
+                },
+            }));
+            const time = world.resources.get(TimeResource)!;
+            const movement = ship.components.get(MovementStateComponent)!;
+            damageToFraction(ship, 0.2);
+            world.step();
+            const repairAt = ship.components.get(DisabledComponent)!.repairAt!;
+            // Adrift until just before the Repair Droids come due...
+            while (time.time < repairAt - 200) {
+                world.step();
+            }
+            expect(ship.components.has(DisabledComponent)).toBeTrue();
+            // ...then finished off. The shuttle burns for 850 ms, so the
+            // repair time falls inside its explosion.
+            world.emit(DamagedEvent, { damage: lethal, damager: 'nobody' },
+                [SHIP]);
+            let sawRepairTimeWhileDying = false;
+            for (let i = 0; i < 10 * 60 && deaths.length === 0; i++) {
+                holdControls(world, ship, { accelerate: true, turnLeft: true });
+                world.step();
+                if (deaths.length > 0) {
+                    break;
+                }
+                expect(ship.components.has(ExplodingComponent))
+                    .withContext(`tick ${i}`).toBeTrue();
+                sawRepairTimeWhileDying ||= time.time >= repairAt;
+                // Still a disabled wreck: no repair, no thrust, no turning,
+                // and the armor stays at zero.
+                expect(ship.components.has(DisabledComponent))
+                    .withContext(`tick ${i}`).toBeTrue();
+                expect(armorOf(ship).current).withContext(`tick ${i}`)
+                    .toBe(0);
+                expect(movement.accelerating).toBe(0);
+                expect(movement.turning).toBe(0);
+            }
+            expect(sawRepairTimeWhileDying).toBeTrue();
+            expect(deaths).toEqual([SHIP]);
+            expect(told).toEqual([]);
+            if (controlled) {
+                // The respawn is what ends the disable: full armor, back
+                // online on the next tick, and still no repair line.
+                world.step();
+                expect(armorOf(ship).current).toBe(armorOf(ship).max);
+                expect(ship.components.has(DisabledComponent)).toBeFalse();
+                expect(told).toEqual([]);
+            }
+        }
+    }, 120_000);
+
+    it('a dying ship regenerates nothing, disabled or not (a stellar\'s '
+        + 'defence ship is never disabled)', async () => {
+        const { DamagedEvent, ExplodingComponent } =
+            await import('../ship/index.js');
+        const { StellarDefenderComponent } = await import('../ship/index.js');
+        // The Heron Warden recharges its armor (5) as well as its shield.
+        const { world, ship } = await shipWorld(SYNTHETIC.ships.warden);
+        ship.components.set(StellarDefenderComponent, { planet: 'nowhere' });
+        const fuel = ship.components.get(FuelComponent)!;
+        fuel.current = fuel.max / 2;
+        world.emit(DamagedEvent, {
+            damage: {
+                shield: 1e6, armor: 1e6, ionization: 0,
+                ionizationColor: 0xffffff, passThroughShield: 0,
+                knockback: 0,
+            }, damager: 'nobody',
+        }, [SHIP]);
+        world.step();
+        expect(ship.components.has(ExplodingComponent)).toBeTrue();
+        const shield = ship.components.get(ShieldComponent)!;
+        const levels = () => [shield.current, armorOf(ship).current,
+            fuel.current];
+        const atDeath = levels();
+        for (let i = 0; i < 30
+            && ship.components.has(ExplodingComponent); i++) {
+            world.step();
+            expect(ship.components.has(DisabledComponent)).toBeFalse();
+            expect(levels()).withContext(`tick ${i}`).toEqual(atDeath);
+        }
+    }, 120_000);
+
     it('leaves NPCs with no repair outfit stranded', async () => {
         const { world, ship } = await shipWorld(SKIFF);
         damageToFraction(ship, 0.2);

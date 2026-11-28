@@ -1275,6 +1275,18 @@ export const STATE_HASH_INTERVAL = 60;
 //    or message kind changes: the derived wire schema fingerprint is
 //    unchanged (0bacfbdb2cbfd802), so only the build stamp keeps the
 //    builds on either side of it apart.
+//    Also under 8, no further bump, and NO schema change: a dying ship
+//    gets nothing back (ship/exploding_component.ts). Sim-rule changes
+//    only: while a ship carries ExplodingComponent, ShipDisableSystem
+//    takes neither exit (no self-repair at its rolled repairAt, no
+//    outside-repair lift), the shield/armor/fuel recharges are suspended
+//    (a defence ship, never disabled, no longer regenerates in its
+//    explosion), a hail assist arriving at a wreck ends its errand
+//    without repairing it, and the boarding gate treats a wreck as no
+//    target. ExplodingComponent moved to a leaf module under the same
+//    name. No component, field, input or message kind changes: the derived
+//    wire schema fingerprint is unchanged (0bacfbdb2cbfd802), so only the
+//    build stamp keeps the builds on either side of it apart.
 
 export const PROTOCOL_VERSION = 8;
 

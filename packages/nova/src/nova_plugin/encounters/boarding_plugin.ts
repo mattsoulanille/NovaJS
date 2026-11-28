@@ -45,7 +45,7 @@ import {
     BayFighterComponent, CollectableEscortComponent, refundFighterToBay,
     ReturnComponent, ReturnWhenTargetRemovedComponent,
 } from '../escorts/index.js';
-import { DisabledComponent, isBelowDisableThreshold, repairedArmor } from '../ship/index.js';
+import { DisabledComponent, ExplodingComponent, isBelowDisableThreshold, repairedArmor } from '../ship/index.js';
 import { EscortCommandComponent } from '../player/index.js';
 import { cappedEscortCount, MAX_ESCORTS } from '../escorts/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
@@ -594,7 +594,13 @@ const BoardingGateSystem = new System({
             return;
         }
         const reason = boardingBlockedReason({
-            hasTarget: !!targetEntity && !!targetShipData && !!targetMovement,
+            // A DYING ship is nothing to board (untargetable everywhere,
+            // and never repaired, plundered or captured in its
+            // explosion). DropExplodingTargetSystem clears the lock, but
+            // only at the next step; a board pressed in the tick between
+            // the kill and that step still names the wreck.
+            hasTarget: !!targetEntity && !!targetShipData && !!targetMovement
+                && !targetEntity.components.has(ExplodingComponent),
             targetDisabled: !!targetEntity?.components.has(DisabledComponent)
                 || waitingRescue,
             targetCrew: targetShipData?.crew ?? 0,

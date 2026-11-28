@@ -13,7 +13,7 @@ import { World } from 'nova_ecs/world';
 import { AggressionComponent, AGGRESSION_WINDOW_MS } from '../combat/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { EscortCommandComponent, PlayerEscortComponent } from '../player/index.js';
-import { DamagedEvent } from '../ship/index.js';
+import { DamagedEvent, ExplodingComponent } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { SourceComponent } from '../combat/index.js';
 import { completeEntity } from '../spawn/index.js';
@@ -777,6 +777,31 @@ describe('applyHail: request assistance', () => {
                     .toBe(p.components.get(FuelComponent)!.max);
             }
             // The helper releases back to normal AI once done.
+            expect(target(world).components.has(AssistingComponent))
+                .toBeFalse();
+        });
+
+    it('does not repair a client that was destroyed while help was on the '
+        + 'way: the errand ends, the wreck stays a wreck', async () => {
+            const { world, addShip } = await makeWorld();
+            const p = player(world);
+            p.components.set(DisabledComponent, { repairAt: null });
+            const armor = p.components.get(ArmorComponent)!;
+            armor.current = 1;
+            await addShip('target', 150, 0, ship => {
+                ship.components.set(GovtComponent, { id: 'test:meek' });
+                ship.components.set(NpcComponent, { aiType: 3 });
+            });
+            applyHail(world, PEER,
+                { kind: 'requestAssistance', target: 'target' });
+            // Finished off before the helper (alongside) can act: the
+            // death sequence is under way.
+            armor.current = 0;
+            p.components.set(ExplodingComponent,
+                world.resources.get(TimeResource)!.time + 10_000);
+            world.step();
+            expect(armor.current).toBe(0);
+            expect(p.components.has(DisabledComponent)).toBeTrue();
             expect(target(world).components.has(AssistingComponent))
                 .toBeFalse();
         });

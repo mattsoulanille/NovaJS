@@ -11,6 +11,7 @@ import { Angle, Vector } from 'nova_ecs/datatypes/vector';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Entity } from 'nova_ecs/entity';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { Random, RandomResource } from 'nova_ecs/plugins/random_plugin';
 import {
     restoreWorld, snapshotWorld, SnapshotPoliciesResource,
@@ -248,6 +249,25 @@ describe('boarding in a live world', () => {
         const boarding = boarder.components.get(BoardingComponent);
         expect(boarding?.target).toEqual(TARGET);
         expect(target.components.has(BoardedComponent)).toBeTrue();
+    });
+
+    it('will not board a wreck in its explosion, even on the tick before '
+        + 'its target lock is dropped', async () => {
+        const { world, boarder, target } = await boardingWorld();
+        const blocked: string[] = [];
+        world.events.get(BoardingBlockedEvent).subscribe(
+            ({ data }) => blocked.push(data.reason));
+        target.components.get(ArmorComponent)!.current = 0;
+        target.components.set(ExplodingComponent,
+            world.resources.get(TimeResource)!.time + 10_000);
+        // Still locked on: DropExplodingTargetSystem has not stepped yet.
+        expect(boarder.components.get(TargetComponent)!.target)
+            .toEqual(TARGET);
+        press(world, BOARDER, 'board');
+        expect(boarder.components.has(BoardingComponent)).toBeFalse();
+        expect(target.components.has(BoardedComponent)).toBeFalse();
+        expect(target.components.get(ArmorComponent)!.current).toBe(0);
+        expect(blocked.length).toBe(1);
     });
 
     it('rejects a perpendicular boarder (axis gate)', async () => {

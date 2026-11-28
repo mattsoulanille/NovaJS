@@ -23,6 +23,7 @@ import { Position } from 'nova_ecs/datatypes/position';
 import { Component } from 'nova_ecs/component';
 import { GetEntity } from 'nova_ecs/arg_types';
 import { Stat } from '../core/index.js';
+import { ExplodingComponent } from './exploding_component.js';
 
 // const DamageQuery = new Query([Optional(ShieldComponent), Optional(ArmorComponent),
 // Optional(IonizationComponent), Optional(IonizationColorComponent),
@@ -161,7 +162,9 @@ export function disableOnlyArmorFloor(maxArmor: number): number {
     return Math.min(DISABLE_ONLY_ARMOR_FLOOR, maxArmor / 2);
 }
 
-export const ExplodingComponent = new Component<number>('ShipExplodingComponent');
+// The component lives in a leaf module so health_plugin can read it
+// without importing this one (see exploding_component.ts).
+export { ExplodingComponent };
 
 /**
  * Whether a ship's armor is full — the tell that it is NOT in a death
@@ -200,7 +203,8 @@ export const ExplodingComponent = new Component<number>('ShipExplodingComponent'
  * runs after the weapons that zero them, so a hulk's armor is typically
  * a hair *above* zero (one tick of recharge, ~0.01) by the time its
  * ZeroArmorEvent is handled — it then freezes there, since the hulk is
- * below its disable threshold and disabled ships regenerate nothing.
+ * below its disable threshold and neither disabled nor dying ships
+ * regenerate anything.
  * Treating "above zero" as alive would make every one of those ships
  * immortal. Full armor is unreachable that way: only a respawn
  * (PlayerDeathSystem refills to max) or an outside repair gets there.

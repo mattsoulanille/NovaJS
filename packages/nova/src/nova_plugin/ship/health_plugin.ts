@@ -7,6 +7,7 @@ import { SerializerResource } from "nova_ecs/plugins/serializer_plugin";
 import { TimeResource, TimeSystem } from "nova_ecs/plugins/time_plugin";
 import { System } from "nova_ecs/system";
 import { DisabledComponent } from './disabled_component.js';
+import { ExplodingComponent } from './exploding_component.js';
 import { applyStatDelta, getStatDelta, HitboxHullProvider, PartialStat, stat, Stat } from "../core/index.js";
 
 
@@ -44,6 +45,12 @@ export const FUEL_PER_JUMP = 100;
 // outfit-driven regeneration alike (solar panels etc. fold into the
 // Stat's recharge rate). Ionization is NOT suspended: its
 // "recharge" is the deionization decay, which keeps draining.
+//
+// The same three are suspended while the ship is DYING (ExplodingComponent,
+// its death sequence): a wreck regains nothing, whether or not it is
+// disabled. Most wrecks are disabled anyway (zero armor is under every
+// threshold), but a stellar's defence ship never is (#353) and used to
+// regenerate through its own explosion.
 const disableSuspendedStats = new Set<Component<Stat>>(
     [ShieldComponent, ArmorComponent, FuelComponent]);
 
@@ -60,9 +67,10 @@ function rechargeSystem(statComponent: Component<Stat>, after: System[]) {
     return new System({
         name: `${statComponent.name}Recharge`,
         args: [statComponent, TimeResource,
-            Optional(DisabledComponent)] as const,
-        step(stat, time, disabled) {
-            if (disabled && disableSuspendedStats.has(statComponent)) {
+            Optional(DisabledComponent), Optional(ExplodingComponent)] as const,
+        step(stat, time, disabled, exploding) {
+            if ((disabled || exploding !== undefined)
+                && disableSuspendedStats.has(statComponent)) {
                 // No recharge, but still clamp to [min, max]: damage
                 // subtraction (DamageSystem) is unbounded and normally
                 // relies on this step's clamping.

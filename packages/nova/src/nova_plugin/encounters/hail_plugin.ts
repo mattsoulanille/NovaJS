@@ -23,7 +23,7 @@ import {
     MercyHaggleComponent, MercyHaggleType, NpcFireControlSystem,
 } from '../npc/index.js';
 import { NpcRespawnSystem } from '../spawn/index.js';
-import { ArmorComponent, FuelComponent, ShieldComponent } from '../ship/index.js';
+import { ArmorComponent, ExplodingComponent, FuelComponent, ShieldComponent } from '../ship/index.js';
 import { escortParent } from '../escorts/index.js';
 import {
     assistIsFree,
@@ -993,6 +993,14 @@ export const AssistBehaviorSystem = new System({
                 fuel.current = Math.min(fuel.max,
                     fuel.current + assisting.fuel);
             }
+            entity.components.delete(AssistingComponent);
+            return;
+        }
+        // A client that was destroyed while help was on the way is not
+        // repaired in its explosion (a dying ship gets nothing back; see
+        // exploding_component.ts): the errand is over. Its death ends the
+        // disable anyway, the respawn refilling a player's armor.
+        if (client.components.has(ExplodingComponent)) {
             entity.components.delete(AssistingComponent);
             return;
         }

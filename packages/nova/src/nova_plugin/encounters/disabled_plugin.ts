@@ -20,7 +20,7 @@ import { FollowAI } from '../npc/index.js';
 import { deriveRepair, DisabledComponent, DisabledState, disabledCoastSpeed, isBelowDisableThreshold, repairedArmor, RepairComponent, rollRepairTime } from '../ship/index.js';
 import { registerEntityDeriver } from '../core/index.js';
 import { SimulationGameDataResource } from '../core/index.js';
-import { ArmorComponent, ShieldComponent } from '../ship/index.js';
+import { ArmorComponent, ExplodingComponent, ShieldComponent } from '../ship/index.js';
 import { FormationSystem, NpcAfterburnerSystem, NpcSteeringSystem } from '../npc/index.js';
 import { OutfitsStateComponent } from '../ship/index.js';
 import { ProvideFromCache } from '../core/index.js';
@@ -93,7 +93,8 @@ registerSimulationBridgeEvent({ event: ShipDisabledEvent });
  * verbatim; reference
  * "Wave-37 leftovers, wave 38", A10: printed at the repair, both runs).
  * Not emitted for an outside repair (a hail assist, a capture, a death's
- * refill), nor for an NPC. Display only: never mutates the simulation.
+ * refill), nor for an NPC, nor while the ship is dying (no repair happens
+ * then at all). Display only: never mutates the simulation.
  */
 export const ShipRepairedEvent =
     new EcsEvent<Record<string, never>>('ShipRepairedEvent');
@@ -125,15 +126,17 @@ const RepairProvider = ProvideFromCache({
  * the threshold — repairedArmor), or any outside cause that lifts armor
  * back above the threshold. Removing the component resumes every gated
  * system at once. A player death/respawn (armor restored to max) exits
- * the same way.
+ * the same way. Neither exit is taken while the ship is DYING
+ * (ExplodingComponent): a wreck stays disabled until its death is handled.
  */
 export const ShipDisableSystem = new System({
     name: 'ShipDisableSystem',
     args: [ArmorComponent, ShipDataComponent, RepairComponent, TimeResource,
         RandomResource, Optional(ControlledByComponent),
-        Optional(CloakActiveComponent), GetEntity, UUID, Emit] as const,
+        Optional(CloakActiveComponent), Optional(ExplodingComponent),
+        GetEntity, UUID, Emit] as const,
     step(armor, shipData, repair, time, random, controlledBy, cloakActive,
-        entity, uuid, emit) {
+        exploding, entity, uuid, emit) {
         const disabled = entity.components.get(DisabledComponent);
         const fraction = shipData.disableArmorFraction;
 
@@ -176,6 +179,22 @@ export const ShipDisableSystem = new System({
         // assistance) must delete DisabledComponent itself — writing
         // armor can never lift a hulk (review note L3).
         if (disabled.hulk) {
+            return;
+        }
+
+        // A DYING ship never comes back online: not by its repair outfit,
+        // not by armor written back above the threshold (a hail assist
+        // arriving alongside the wreck), nothing. Its repair time may
+        // well fall inside the explosion — a ship disabled 10 s earlier
+        // and finished off just before its Repair Droids came due —
+        // and before this gate that repair landed mid-explosion: armor
+        // to 34%, thrust, turning, fire and recharge back on for the
+        // rest of the death sequence, and "Propulsion systems repaired."
+        // on a player's status line (Matthew's playtest). The death ends
+        // it: an NPC is removed, and a player's respawn refill (armor to
+        // max, after ExplodingClearedSystem) lifts the disable through
+        // the outside-repair exit below on the next tick.
+        if (exploding !== undefined) {
             return;
         }
 
