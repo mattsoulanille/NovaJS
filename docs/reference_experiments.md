@@ -30110,6 +30110,61 @@ Confidence: medium-high (the code, and K5's two 0x0001 ships); Jack
 himself was not hailed on the original (a person has to be placed by a
 run-only plug-in, and the rig was out of this brief's time).
 
+### Target pane health readout, shïp Flags 0x0100 / 0x0200 (targethealth): with neither bit the pane reads "Shield: N%" and then "Shields Down" (never the armor), or "No Shields" for a shieldless hull; 0x0100 reads "Armor: N%" once the shield is gone; 0x0200 shows NO readout at all, not even "Disabled"; the player's own bars are unaffected (2026-11-28)
+
+**Question** (Matthew: "Some ships, like polaris and krypt pods, aren't
+supposed to show you how much armor or shields + armor they have"). EVN
+Bible shïp Flags 0x0100 "Show % armor on target display instead of
+'Shields Down'" and 0x0200 "Don't show armor or shield state on status
+display". What exactly does the target pane read for each, from full
+health to disabled, and does anything else (the player's own bars) change?
+
+**Stock data.** 225 of the 288 stock hulls set 0x0100 (every human
+class). Neither bit: the Polaris (Arachnid, Cambrian, Manta, Scarab,
+Striker and their variants), the Wraiths, Hyperioid, RAGE Gunboat, Vell-os,
+Sprite, Zephyr. 0x0200: only the Krypt Pod (176, Flags 0x0250) and the
+Ravens 164 / 310 (0x025c; the other Ravens 263-265, 272, 323-325, 330,
+406, 411 have neither). None sets both. Strings: STR# 2002 #12 "Shield:",
+#13 "No Shields", #14 "Shields Down", #15 "Armor:", #346 "Disabled".
+
+**Rig** (run-only plug-in `scripts/novaref/kits/th_targethealth.mjs`,
+pilots/scenarios from `evidence/20261128-targethealth/tools/gen.mjs`; no
+shared-kit ids). Stock shïp 161 Manta (0x8050), 176 Krypt Pod (0x0250),
+167 Viper (0x8120) and 182 Sprite (Flags 0) overridden for the run only:
+immobile, unarmed, Shield 100 (the Sprite 0) / Armor 100, no recharge;
+their Flags, names and art stay stock. düde 555-558 (AI 1, kit gövt 363)
+and kit mïsn 1023 / 1083 / 1052 + mïsn 997 (bit 9355, run-only, as ncbops
+used it) put one on Kit Sub Mark, 150 px north of Kit Sub Port. wëap 347
+TH Gun: a primary turret, 10 shield damage (10 % a hit); 10 armor damage in
+the first five runs, 7 from krypt3 on (a 0x0010 hull went from 10 % armor
+straight to destroyed at 10 a hit). The player (a Shuttle, or the stock
+Raven 164 for the Krypt Pod runs) lands, accepts, leaves, Tabs to the
+target and fires single shots, a window shot after the ones that matter.
+
+| run | target (Flags) | the readout under the name, in order | disabled |
+|---|---|---|---|
+| viper | Viper (0x0100) | Shield: 100 % / 90 / 50 / 10, then **Armor: 90 %** / 80 / 70 / 40 (never "Shields Down") | **Disabled** at hit 16 (grey brackets); destroyed by hit 19 ("No Target") |
+| manta, manta2, manta3 | Manta (neither; disabled at 10 %) | Shield: 100 % / 90 / 50 (30) / 20 / 10, then **Shields Down** from the next hit to the end (9, 13 and 16 more hits, +5 s): the armor is never shown | never reached: no grey brackets in any run, though 16 hits of 7 would be 112 armor. The panel cannot say whether those hits landed (the turret visibly misses the thin hull; unexplained, not chased) |
+| sprite | Sprite (neither), Shield 0 | **No Shields** from the first frame through six armor hits | **Disabled** at hit 10 (grey brackets) |
+| krypt, krypt2, krypt3 | Krypt Pod (0x0200; disabled at 10 %) | **nothing**: the name and "alien" only, at full health, with the shield falling, the shield gone and the armor falling | krypt3: grey brackets from hit 26 and 5 s later, the line **still empty**; krypt2: destroyed at hit 22 |
+
+"Shields Down", "No Shields" and "Disabled" are bright text at the
+label's left edge (where "Shield:" sits); "Shield:" / "Armor:" are dim with
+a bright value. **The player's own bars:** flying the 0x0200 Raven, the
+shield, armor and fuel bars are drawn as usual (every krypt shot). Not
+measured: a hail or escort dialog (NovaJS shows a ship's health nowhere
+else), "Waiting" on a 0x0200 rescue ship, a hull with both bits.
+
+Evidence: `~/.local/share/novaref/evidence/20261128-targethealth/runs/<run>/*/`
+(`NN-hNN.png`: the shot after hit NN; `recording.mp4`).
+
+**Implemented:** `ShipData.targetShowsArmor` / `hideTargetHealth`
+(`novaparse/src/parsers/ship_parse.ts`); `N/display/target_readout.ts`
+(`targetReadout`: 0x0200 -> nothing, Disabled included; neither bit ->
+"Shields Down", or "No Shields" for a max-0 shield; 0x0100 -> "Armor: N%"),
+drawn by `N/display/status_bar_target.ts`. NovaJS used to read "Armor: N%"
+for every hull. "Waiting" is hidden on a 0x0200 hull too (a GUESS).
+
 ## Pending
 
 | id | question | status |
