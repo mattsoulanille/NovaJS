@@ -18,6 +18,7 @@ import {
     formatScale, MAX_SCALE, MIN_SCALE, SCALE_STEP,
 } from '../display/display_scale.js';
 import { bindingLabel } from './key_labels.js';
+import type { DefaultPilotNames } from './default_pilot_names.js';
 import { makeDescTextContext, playerGender, resolveConditionalBlocks }
     from '../nova_plugin/ncb/index.js';
 import {
@@ -182,8 +183,12 @@ function field(labelText: string): { row: HTMLDivElement, label: HTMLDivElement 
 }
 
 /** "Create a new pilot" — name, nickname, gender, strict play. Resolves
- * the entered profile, or null on Cancel. */
-export function showNewPilotDialog(): Promise<PilotProfile | null> {
+ * the entered profile, or null on Cancel. `defaults` pre-fills the name
+ * fields (the original draws them from STR# 128 on every opening:
+ * default_pilot_names.ts). */
+export function showNewPilotDialog(
+    defaults: DefaultPilotNames = { name: '', nickname: '' }):
+    Promise<PilotProfile | null> {
     return new Promise((resolve) => {
         const modal = makeModal('new-pilot-dialog');
         const title = document.createElement('div');
@@ -196,7 +201,7 @@ export function showNewPilotDialog(): Promise<PilotProfile | null> {
         const nameField = field('Full Name:');
         const nameInput = document.createElement('input');
         nameInput.type = 'text';
-        nameInput.value = 'Shane Merrol';
+        nameInput.value = defaults.name;
         nameInput.dataset.testid = 'new-pilot-name';
         nameInput.style.flex = '1';
         nameField.row.appendChild(nameInput);
@@ -205,7 +210,7 @@ export function showNewPilotDialog(): Promise<PilotProfile | null> {
         const nickField = field('Nickname:');
         const nickInput = document.createElement('input');
         nickInput.type = 'text';
-        nickInput.value = 'Hawkeye';
+        nickInput.value = defaults.nickname;
         nickInput.dataset.testid = 'new-pilot-nickname';
         nickInput.style.flex = '1';
         nickField.row.appendChild(nickInput);

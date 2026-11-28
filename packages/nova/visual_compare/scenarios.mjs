@@ -859,7 +859,9 @@ export const scenarios = [
         title: 'Title — New Pilot dialog (HTML modal)',
         description: 'The New Pilot dialog (novaTitle action "newPilot"). Both '
             + 'the original (a native Aqua sheet) and ours (HTML modal) carry '
-            + 'the same fields — Full Name "Shane Merrol", Nickname "Hawkeye", '
+            + 'the same fields — Full Name, Nickname (both drawn at random '
+            + 'from STR# 128 on every opening; the setup pins the '
+            + 'reference shot\'s "Shane Merrol" / "Hawkeye"), '
             + 'Gender, Strict Play, Cancel/OK. Structure matches closely; '
             + 'placement (centered vs the sheet position) and native-vs-HTML '
             + 'rendering differ — CONTENT.',
@@ -869,6 +871,18 @@ export const scenarios = [
         setup: async (page, driver) => {
             await driver.fireTitleAction(page, 'newPilot');
             await driver.waitForTestId(page, 'new-pilot-dialog');
+            // The names are a random draw; pin the reference's pair.
+            await page.evaluate(() => {
+                const set = (id, value) => {
+                    const input = document.querySelector(
+                        `[data-testid="${id}"]`);
+                    if (input) input.value = value;
+                };
+                set('new-pilot-name', 'Shane Merrol');
+                set('new-pilot-nickname', 'Hawkeye');
+                document.querySelector('[data-testid="new-pilot-name"]')
+                    ?.select();
+            });
             await driver.sleep(400);
         },
         references: [

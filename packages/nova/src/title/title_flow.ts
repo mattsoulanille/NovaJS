@@ -37,6 +37,9 @@ import { OfferPopup } from '../spaceport/offer_popup.js';
 import { formatMapDate } from '../spaceport/route.js';
 import { loadPilotProfile, savePilotProfile } from './client_prefs.js';
 import {
+    DEFAULT_NAMES_STRING_TABLE, DefaultPilotNames, pickDefaultPilotNames,
+} from './default_pilot_names.js';
+import {
     loadOriginalPilotWeaponry, looksLikeOriginalPilot, OriginalPilotContext,
 } from './original_pilot_import.js';
 import {
@@ -558,6 +561,18 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         }
     };
 
+    // A fresh draw from STR# 128 on every opening, as the original does.
+    const newPilotDefaults = async (): Promise<DefaultPilotNames> => {
+        let strings: readonly string[] | undefined;
+        try {
+            strings = (await displayAssetData.data.StringTable
+                .get(DEFAULT_NAMES_STRING_TABLE))?.strings;
+        } catch {
+            strings = undefined;
+        }
+        return pickDefaultPilotNames(strings);
+    };
+
     showTitle();
     title.action.subscribe(async (action) => {
         if (!canEnterGame(state.state)) {
@@ -569,7 +584,8 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                 break;
             case 'newPilot':
                 await withDialog('newPilot', async () => {
-                    const profile = await showNewPilotDialog();
+                    const profile = await showNewPilotDialog(
+                        await newPilotDefaults());
                     if (!profile) {
                         return false;
                     }
