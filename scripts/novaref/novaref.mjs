@@ -216,6 +216,9 @@ function helper(args, { front = null } = {}) {
  *   wait 500 | wait:500  pause
  *   down:Up / up:Up      press / release without the other half (long holds)
  *   text:"hello"         type literal text (file dialogs, pilot names)
+ *   click:318,302        a left click at EV Nova CONTENT coordinates (as
+ *                        `click x y --win`), so a click can follow a key by
+ *                        a few ms in one step (title roll-in remeasure)
  *   hold:120 / gap:100   change default hold / inter-key gap from here on
  */
 export function parseKeys(seq, { hold, gap }) {
@@ -245,6 +248,8 @@ export function parseKeys(seq, { hold, gap }) {
             steps.push({ hold_default: Number(mm[1]) });
         } else if ((mm = /^gap:(\d+)$/i.exec(tok))) {
             steps.push({ gap: Number(mm[1]) });
+        } else if ((mm = /^click:(-?\d+),(-?\d+)$/i.exec(tok))) {
+            steps.push({ click: [Number(mm[1]), Number(mm[2])], win: true });
         } else if ((mm = /^(down|up):(.+)$/i.exec(tok))) {
             steps.push({ [mm[1].toLowerCase()]: mm[2] });
         } else if ((mm = /^(.+?)(?:@(\d+))?(?:\*(\d+))?$/.exec(tok))) {
@@ -375,7 +380,8 @@ async function cmdKeys(args) {
     const gap = Number(takeOpt(args, "--gap") ?? cfg.keyGapMs);
     const seq = args.join(" ");
     if (!seq.trim()) throw new NovarefError('usage: novaref keys "<sequence>"');
-    const steps = parseKeys(seq, { hold, gap });
+    const steps = parseKeys(seq, { hold, gap }).map((st) => (st.click
+        ? { click: toScreen(st.click, st.win) } : st));
     const res = helper(["keys", JSON.stringify(steps)], { front: anyApp ? null : cfg.bundleId });
     return { ok: true, cmd: "keys", events: res.events, sequence: seq, t_host: res.t_host, events_t: res.events_t };
 }

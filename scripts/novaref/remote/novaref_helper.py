@@ -21,6 +21,7 @@ Subcommands:
                              {"k": "Return", "mods": [...], "hold": ms}
                              {"down": "Up"} / {"up": "Up"}
                              {"text": "abc"} / {"wait": ms}
+                             {"click": [x, y]} (screen points)
                              global options: {"gap": ms} between steps
   click x y [button] [count] [hold_ms]
   drag x1 y1 x2 y2 [steps] [ms]
@@ -214,7 +215,10 @@ def cmd_keys(spec):
         if 'wait' in st:
             sleep_ms(st['wait'])
             continue
-        if 'text' in st:
+        if 'click' in st:
+            do_click(float(st['click'][0]), float(st['click'][1]))
+            posted += 1
+        elif 'text' in st:
             stamp('text', st['text'][:40])
             type_text(st['text'], min(hold, 30), min(gap, 30))
             posted += len(st['text'])
@@ -265,6 +269,14 @@ def cmd_click(x, y, button='left', count=1, hold_ms=60, mods=''):
     """Click; `mods` ("shift", "ctrl+opt", ...) holds those modifier keys
     down as real key events around the click and sets their flags on the
     mouse events, so a polling game sees them too."""
+    do_click(x, y, button, count, hold_ms, mods)
+    out({'ok': True, 'cmd': 'click', 'x': x, 'y': y, 'button': button,
+         'count': count, 'mods': mods})
+
+
+def do_click(x, y, button='left', count=1, hold_ms=60, mods=''):
+    """Posts a click (see cmd_click); also a `keys` step, {"click": [x, y]}
+    in screen points, so a click can follow a key by a few ms."""
     down_t, up_t, _, btn = BUTTONS[button]
     flags = 0
     mod_codes = []
@@ -297,8 +309,6 @@ def cmd_click(x, y, button='left', count=1, hold_ms=60, mods=''):
         sleep_ms(60)
     for mc in reversed(mod_codes):
         post_key(mc, False, 0)
-    out({'ok': True, 'cmd': 'click', 'x': x, 'y': y, 'button': button,
-         'count': count, 'mods': mods})
 
 
 def cmd_wheel(x, y, dy, count=1, gap_ms=100):

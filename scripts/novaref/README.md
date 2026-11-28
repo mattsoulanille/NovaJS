@@ -95,6 +95,12 @@ Tokens are separated by whitespace.
   `CGEventKeyboardSetUnicodeString`, so text is limited to ASCII.
 - `hold:120` and `gap:100` change the default hold time and the gap between
   keys from that point on.
+- `click:318,302` is a left click at EV Nova CONTENT coordinates (the frame
+  of `click x y --win` and of a `--window` shot), posted inside the same
+  step, so it can follow a key by a few ms (`Escape wait 150 click:400,60`:
+  a click during the title's 0.37 s roll-in, which a separate `click` step
+  through the terrapin jump reaches about 1.2 s late). It is stamped like
+  any click.
 
 Events are posted at `kCGHIDEventTap` from a `kCGEventSourceStateHIDSystemState`
 source. That updates the HID key state the game polls, not just the event

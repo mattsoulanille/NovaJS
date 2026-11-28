@@ -14,6 +14,7 @@ import { changeFrames, frameDiffs } from "../analysis/panel_hits.mjs";
 import { largestBlob } from "../analysis/blob_offset.mjs";
 import { blobs, leadFrame } from "../analysis/fleet_groups.mjs";
 import { checkIdLimit } from "../plugin_make.mjs";
+import { parseKeys } from "../novaref.mjs";
 
 const tmpLock = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "novaref-lock-")), "lock");
 const deadPid = () => {
@@ -533,4 +534,9 @@ test("acquireLock never leaves a temp file behind", async () => {
     assert.deepEqual(fs.readdirSync(path.dirname(lockPath)), ["lock"]);
     assert.equal(JSON.parse(fs.readFileSync(lockPath, "utf8")).owner, "t");
     got.release();
+});
+
+test("parseKeys: click:x,y is a content-coordinate click inside a keys step", () => {
+    const steps = parseKeys("Escape wait 120 click:318,302 a", { hold: 80, gap: 60 });
+    assert.deepEqual(steps.slice(2), [{ k: "Escape" }, { wait: 120 }, { click: [318, 302], win: true }, { k: "a" }]);
 });
