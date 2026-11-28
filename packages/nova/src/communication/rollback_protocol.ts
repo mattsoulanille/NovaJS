@@ -1351,7 +1351,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    weapon is a fixed gun under 300 px or a turret under 160 px (it
 //    attacks like any other hull). No input or message kind changes. The
 //    derived wire schema fingerprint changes (92c0d87c96099dc4 ->
-//    NEWFPXXXXXXXXXXX), and the join gate keeps older and newer builds
+//    0a228911221214e6), and the join gate keeps older and newer builds
 //    apart.
 
 export const PROTOCOL_VERSION = 8;
