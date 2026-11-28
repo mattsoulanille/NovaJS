@@ -540,6 +540,23 @@ export interface ShipData extends SpaceObjectData {
      * leave it out (the last two a GUESS).
      */
     untargetable: boolean;
+    /**
+     * shïp Flags 0x0100 (EVN Bible ~:2522): "Show % armor on target
+     * display instead of 'Shields Down'". Once the target's shield is
+     * gone, the target pane reads "Armor: N%" for this class; without the
+     * flag it reads "Shields Down" (STR# 2002 #14). 225 of the 288 stock
+     * hulls set it (the human classes); the Polaris, Wraith, Vell-os and a
+     * few other classes do not; none sets both bits.
+     */
+    targetShowsArmor: boolean;
+    /**
+     * shïp Flags 0x0200 (EVN Bible ~:2524): "Don't show armor or shield
+     * state on status display". The target pane leaves the whole
+     * shield/armor readout out for this class, "Disabled" included
+     * (stock: the Krypt Pod 176 and the Ravens 164 / 310). The player's
+     * own bars still show when the player flies one.
+     */
+    hideTargetHealth: boolean;
 };
 
 export function getDefaultShipData(): ShipData {
@@ -598,5 +615,7 @@ export function getDefaultShipData(): ShipData {
         aiFlags: getDefaultShipAIFlags(),
         podCount: 0,
         untargetable: false,
+        targetShowsArmor: false,
+        hideTargetHealth: false,
     }
 }

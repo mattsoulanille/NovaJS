@@ -608,6 +608,11 @@ export async function ShipParse(ship: ShipResource,
         podCount: ship.podCount,
         // shïp Flags2 0x0004 "Can't be targeted" (A13 wave 41).
         untargetable: Boolean(ship.flags2N & 0x0004),
+        // shïp Flags 0x0100 / 0x0200: what the target pane shows of this
+        // class's shield and armor (see ShipData.targetShowsArmor /
+        // hideTargetHealth).
+        targetShowsArmor: Boolean(ship.flagsN & 0x0100),
+        hideTargetHealth: Boolean(ship.flagsN & 0x0200),
         ...base
     }
 }

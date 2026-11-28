@@ -106,6 +106,19 @@ describe("ShipParse", () => {
         expect((await parse({ flags2N: 0x0008 })).untargetable).toBe(false);
     });
 
+    it("reads Flags 0x0100 / 0x0200, the target pane's health readout "
+        + "(EVN Bible ~:2522-2524)", async () => {
+            const armor = await parse({ flagsN: 0x0120 });  // the Shuttle's
+            expect(armor.targetShowsArmor).toBe(true);
+            expect(armor.hideTargetHealth).toBe(false);
+            const hidden = await parse({ flagsN: 0x0250 });  // the Krypt Pod's
+            expect(hidden.targetShowsArmor).toBe(false);
+            expect(hidden.hideTargetHealth).toBe(true);
+            const neither = await parse({ flagsN: 0x8050 });  // the Manta's
+            expect(neither.targetShowsArmor).toBe(false);
+            expect(neither.hideTargetHealth).toBe(false);
+        });
+
     it("reads Flags 0x0400 as hit by planet-type weapons alone (E4 wave 41)",
         async () => {
             expect((await parse({ flagsN: 0x0400 })).vulnerableTo)
