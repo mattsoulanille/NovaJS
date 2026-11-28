@@ -188,10 +188,10 @@ describe('engine limits', () => {
                 expect(ORIGINAL.beams).toEqual(jasmine.objectContaining(
                     { soft: 64, hard: 64 }));
                 expect(ORIGINAL.familyBudget).toEqual(Infinity);
-                // Wave 60: a refused beam costs its reload; the shot cap
-                // could not tell (GUESS: it does not).
+                // Wave 60: a refused beam costs its reload; Matthew
+                // confirmed a refused projectile does too (2026-11-28).
                 expect(ORIGINAL.beams.refusalReloads).toBeTrue();
-                expect(ORIGINAL.shots.refusalReloads).toBeFalse();
+                expect(ORIGINAL.shots.refusalReloads).toBeTrue();
                 // Wave 60: 55 ships besides the player hold bay launches
                 // and NPCs; the defenders got past them (GUESS: to 64).
                 expect(ORIGINAL.ships).toEqual({ others: 55, total: 64 });

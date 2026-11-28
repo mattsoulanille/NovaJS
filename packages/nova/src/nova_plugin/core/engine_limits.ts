@@ -25,9 +25,10 @@ import { LimitsRule, roomRulesOf } from './room_rules.js';
  * table refuses the NEW beam and never cuts an old one; and a refused beam
  * COSTS ITS WEAPON'S RELOAD (a 20 s probe tapped against a full table fired
  * only a whole number of reloads after its first refused tap, not at the
- * first free slot), hence `refusalReloads`. For projectiles the shot cap's
- * rig could not tell (its gun was held continuously), so they keep the
- * cheaper reading: GUESS, a refused shot keeps its weapon ready.
+ * first free slot), hence `refusalReloads`. A refused projectile costs its
+ * reload too: the shot cap's rig could not tell (its gun was held
+ * continuously), but Matthew confirmed it from play on the original
+ * (2026-11-28: "It does").
  *
  * NOVAJS (room rule 'novajs', the default). Matthew: "I'd like to raise
  * this limit if possible ... firing a weapon and having the projectiles
@@ -113,7 +114,7 @@ export interface ShipCaps {
  */
 export const ENGINE_LIMITS: Readonly<Record<LimitsRule, EngineLimits>> = {
     original: {
-        shots: { soft: 128, hard: 128, refusalReloads: false },
+        shots: { soft: 128, hard: 128, refusalReloads: true },
         beams: { soft: 64, hard: 64, refusalReloads: true },
         familyBudget: Infinity,
         ships: { others: 55, total: 64 },
