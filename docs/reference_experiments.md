@@ -30285,6 +30285,127 @@ Evidence: `~/.local/share/novaref/evidence/20261128-targethealth/runs/<run>/*/`
 drawn by `N/display/status_bar_target.ts`. NovaJS used to read "Armor: N%"
 for every hull. "Waiting" is hidden on a 0x0200 hull too (a GUESS).
 
+### Standoff attacks (shïp Flags2 0x0002), NOVAREF_OWNER=standoff: a standoff hull that is shot backs straight off to a hold distance and sits there still, firing; the hold is about 500 px for a long gun, but about its SHORTEST gun's reach when that is nearer (Krypt Pod 166 px, Phoenix Frunch'ek about 375 px); with only a 150 px fixed gun it does not stand off at all; when the player closes in it backs away (2026-11-28)
+
+**Question** (Matthew): "I'm not really seeing any NPCs do standoff attacks.
+Krypt pods should do this when not swarming, and Frunch'ek phoenixes should
+do it." Waves 16 / 17 had seen a 0x0002 kit hull (a 900 px Kit Raider Gun
+turret) sit still about 450-500 px from a PASSIVE player, read off the
+radar; nobody had watched a standoff ship FIGHT.
+
+**The stock hulls** (parsed from Matthew's data, main checkout,
+plug-ins included): shïp 176 **Krypt Pod** (Flags2 0x0001 swarm + 0x0002
+standoff + 0x0010 always-afterburner; inertialess, Speed 270, one oütf 229
+Nanites: wëap 163, a TURRET of 375 px/s for 0.5 s, 187 px, whose expiry
+fires a guided wëap 229 nanite, 300 px/s for 7.5 s); its düdes 146 / 190 are
+AI 4 of gövt 140 / 163 "Krypt" (the K-0xx systems). shïp 306 **Phoenix
+(Frunch'ek Class)** (0x0001 + 0x0002 + 0x0080): wëap 155 Hail Chaingun (360
+px, burst 10, 35 rounds), wëap 156 100mm Fixed Railgun (2,200 px), wëap 135
+Radar Missiles (1,210 px, 30), in the Auroran AI 3 / AI 4 düdes 139 / 140 /
+154. Both are plain `nova:` ids (no plug-in namespacing in the way) and both
+parse `prefersStandoff: true`, `swarms: true`.
+
+**NovaJS before (main 05989378, headless, port 8467).** Both DID stand
+off, at the flat 450 px (`STANDOFF_HULL_DISTANCE`): three Krypt Pods in
+K-004 (nova:435) provoked by a Raven held 440 / 441 / 459 px (p10 / 50 /
+90), all three on the same spot, firing nanites that expire at 187 px; a
+Frunch'ek in Tiria (nova:267) held 395 / 439 / 484 px. At 450 px both sit
+at or past the edge of a 1280 x 800 view, which is "not seeing" them.
+
+**Rig** (no kit ids: run-only plug-ins over kit resources, file names
+sorting after `testkit`). Wave 3's `ai_retal`: mïsn 979 (bit 9020) puts düde
+632, the AI 3 yellow AI Subject Disc (shïp 760, 24 px, Speed 300 = 135 px/s,
+Turn 30, 1000 / 1000) of the neutral gövt 363, on Kit Port; pilot
+`novaref-standoff` (= scourge's `scourge_ai3`: Kit Lancer Heavy, inertialess,
+30,000 shield, no recharge, the 1-damage Kit Tickler turret). The plug-in
+(`plugins/standoff.mjs`) overrides shïp 760's Flags2 and its one weapon
+(new wëap 351-357, all 1 damage; reach = Speed x Duration / 100), düde
+632's ship for the stock hulls, mïsn 979's ShipCount for several. Every run
+(`scen/<v>.json`): land, accept, Leave, Tab, record; a Kit Tickler shot every
+10 s for 120 s (the player sits on the port, so screen offsets are world
+offsets); then the player flies at the subject in 10 legs
+(`tools/standoff_close.mjs`: locate, turn, 700 ms of thrust, brake), then
+50 s more of tickles. Distances: the disc's centroid on screen, else the
+radar (33 px a radar pixel), every 0.2 s (`tools/track.mjs`, stock hulls by
+their target brackets); shots from bolt tracks (`tools/bolts.mjs`) and max
+projections of the recording (`tools/maxproj.mjs`); the close-in from the
+loop's own before / after offsets (`tools/legs.py`). Summaries
+`runs/<v>.summary.txt`.
+
+| run | Flags2 | weapon (reach) | after the first tickle | distance from the player, 20-135 s | fires | player closes in |
+|---|---|---|---|---|---|---|
+| `so_long` | 0x0002 | fixed gun (1,200 px) | flew straight away from the player, 6.8-13 s, and stopped | **490-515 px, still** for two minutes | a bolt every 1.8 s (reload 1 s), at the player | (radar, inconclusive) |
+| `so_mid` | 0x0002 | fixed gun (700 px) | the same | **450-510 px, still** | a steady stream at the player (max projection) | backed away each leg (+60 to +300 px) |
+| `so_missile` | 0x0002 | guided missile (1,200 px) | the same | **430-470 px, still** | a missile every 3.3 s (reload 2 s) | backed away every leg (+20 to +400 px) |
+| `so_short` | 0x0002 | fixed gun (150 px) | attack passes | **40 / 210 / 400 px** (p10/50/90): straight through the player and out to about 400 px, turn, back | about once a pass | passes |
+| `ctl_long` | none | fixed gun (1,200 px) | attack passes | **38 / 170 / 246 px**, never past 260 | a bolt every 1.8 s | followed the player |
+| `krypt1` | stock Krypt Pod | Nanites turret (187 px) | flew 154 -> 790 px straight off in 4 s, then crept back in at about 5 px/s | crept 790 -> 166 px (12-128 s), then **held 166 px still** | nanites; the player's ARMOR fell (they pass shields) | backed away every leg (+170 to +325 px) |
+| `phoenix1` | stock Phoenix (Frunch'ek) | chaingun 360, missiles 1,210, railgun 2,200 | flew straight off, 8-11 s | **360-400 px, still** (radar), 11-40 s; then flew off and LEFT the system by 58 s (its target panel "No Target", no blip) | missiles and railgun | (gone) |
+| `sw_long4` | 0x0001 (swarm), 4 discs | fixed gun (1,200 px) | all four attacked | nearest disc **16 / 50 / 114 px**; every disc inside about 260 px (p90 250), 4-5 of them on screen at once | throughout | (passes) |
+| `swso_long4` | 0x0003 (swarm + standoff), 4 discs | fixed gun (1,200 px) | two flew straight off together to about 1,200 px, came back and PASSED through the player in a line (32-40 s) | from 42 s: two **held still 430-460 px** south of the player, 130 px apart; a third sat still about 1,110 px off | from the hold | (radar) |
+| `krypt5` | stock Krypt Pod, ShipCount 5 | Nanites | only ONE pod was ever seen; it fled out to 1,000-2,600 px by 30 s and off the radar | - | - | - |
+| `ctl_short` | none | fixed gun (150 px) | attack passes | **33 / 165 / 249 px**, never past 270 | once a pass | followed |
+
+**Findings.**
+1. **A standoff hull that is shot backs straight off and holds still**,
+   nose on its attacker, firing its guns from there (`so_long`,
+   `so_mid`, `so_missile`, `krypt1`, `phoenix1`); the control without the
+   flag (same hull, same 1,200 px gun) made attack passes inside 260 px.
+2. **The hold distance is about 500 px, or nearer when the SHORTEST gun
+   reaches less**: 490-515 (1,200 px gun), 450-510 (700), 430-470 (1,200
+   px missile), 166 (the Krypt Pod's 187 px Nanites: 0.89 of the reach),
+   360-400 (the Phoenix: its Hail Chaingun reaches 360 px beside a 2,200 px
+   railgun; the radar's grain is 33 px). Waves 16 / 17's 900 px turret:
+   450-500. So not "the weapon's range": the long guns all stopped near
+   500, and the Phoenix stopped near its SHORTEST gun, not its longest.
+3. **A hull whose only gun is very short does not stand off**: `so_short`
+   (150 px) flew attack passes like a hull without the flag, only wider: out to about 400 px (p90 396) where the flagless `ctl_short` turned at about 250 px (p90 249). Where
+   the cut-off lies between 150 and 187 px, and whether it is a turret /
+   fixed-gun difference, is not settled (rigs `so_gun250`, a fixed 250 px gun, and `so_turret150`, a 150 px turret, are built in `plugins/standoff.mjs` but were starved of the lock).
+4. **When the target closes in, the standoff hull backs away** to keep its
+   distance (every close-in leg of `so_mid`, `so_missile`, `krypt1`); it
+   does not come to meet it, as the control does.
+5. Side finding (one run): the Krypt Pod first OVERSHOT to about 790 px and
+   then crept in at about 5 px/s for two minutes before holding at 166 px;
+   the disc hulls went straight to their hold and stopped.
+6. Side finding (one run): the Phoenix (Frunch'ek), Flags2 0x0080, left
+   after about 30 s of fire with its 2,200 px railgun (unlimited ammo)
+   still aboard: by then it could have spent its 30 Radar Missiles (reload
+   1 s) and 35 chaingun rounds. NovaJS's out-of-ammo rule (wave 15) leaves
+   only when EVERY weapon is dry. Not followed up.
+7. **Swarming (0x0001) alone is a close attack**: four swarm discs with the
+   long gun stayed inside about 260 px, the nearest one 50 px from the
+   player at the median (the single control: 170 px), 4-5 on screen at
+   once. **With 0x0002 as well, the standoff wins once they hold**: the
+   swarm + standoff discs held still about 450 px out like single standoff
+   hulls, spread out (not clustered), after an early pass through the
+   player. Matthew's "Krypt pods should do this when not swarming" fits a
+   swarm-then-standoff reading, but one run of each cannot say what makes a
+   0x0003 hull switch (the early pass may only be the not-yet-provoked discs
+   joining in). `krypt5` was lost: only one pod appeared, and it fled.
+
+**NovaJS (after this wave).** `standoffHoldDistance` (`N/nova_plugin/npc/npc_steering.ts`)
+from the hull's SYNCED weapon states (`shortestReachOfStates`,
+`N/nova_plugin/ship/weapon_range.ts`): `STANDOFF_HULL_DISTANCE` 500, or
+`STANDOFF_REACH_FRACTION` 0.9 of the shortest reach when that is nearer;
+under `STANDOFF_MIN_REACH` 160 px no standoff (ordinary attack). An unarmed
+or bays-only standoff hull holds 500 (GUESS). The steering is still
+`steerStandoff` (back off on the line, brake into a +/- 30 px band, turn to
+face). Headless after (port 8467): the three Krypt Pods held 160 / 178 /
+182 px around the player (p10 / 50 / 90), on screen, and killed a Raven in
+seconds; the Frunch'ek held 272 / 335 / 555 px (it held about 330 px, the
+555 is the player running in). Specs: `npc_hull_ai_test.ts` "standoff".
+Not modelled: the Krypt Pod's overshoot and slow creep (finding 5), the
+Phoenix leaving early (6). Swarming (0x0001) is still not read: NovaJS's one attack approach already stays close (finding 7), and the 0x0003 switch is not understood.
+
+Confidence: high for findings 1, 2 (five hulls, one run each, all
+consistent) and 4; medium for 3 (one run) and 7 (one run each); finding 3's cut-off (160 px in NovaJS) is a GUESS between the two measured hulls.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-standoff/`
+(`runs/<v>/<ts>-standoff_<v>/recording.mp4` and shots, `runs/<v>.summary.txt`,
+`runs/<v>/<v>_track.json` / `_bolts.json`; NovaJS headless before / after
+under `browser/`).
+
 ## Pending
 
 | id | question | status |
