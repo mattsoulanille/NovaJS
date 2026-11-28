@@ -1340,6 +1340,19 @@ export const STATE_HASH_INTERVAL = 60;
 //    changes. The derived wire schema fingerprint changes
 //    (510067b4be456582 -> 92c0d87c96099dc4), and the join gate keeps
 //    older and newer builds apart.
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): standoff attacks (reference "Standoff attacks
+//    (shïp Flags2 0x0002)"). WeaponState gains the optional field
+//    `turreted` (the weapon aims itself: wëap Guidance 3 / 4 / 7 / 8),
+//    copied from the data when the weapon states derive, like `reach`.
+//    Sim-rule changes alongside (npc/npc_steering.ts
+//    standoffHoldDistance): a standoff hull holds 500 px, or 0.9 of its
+//    shortest weapon's reach when nearer, and none at all when that
+//    weapon is a fixed gun under 300 px or a turret under 160 px (it
+//    attacks like any other hull). No input or message kind changes. The
+//    derived wire schema fingerprint changes (92c0d87c96099dc4 ->
+//    NEWFPXXXXXXXXXXX), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 8;
 

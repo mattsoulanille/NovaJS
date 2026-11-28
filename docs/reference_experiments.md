@@ -30345,6 +30345,8 @@ loop's own before / after offsets (`tools/legs.py`). Summaries
 | `swso_long4` | 0x0003 (swarm + standoff), 4 discs | fixed gun (1,200 px) | two flew straight off together to about 1,200 px, came back and PASSED through the player in a line (32-40 s) | from 42 s: two **held still 430-460 px** south of the player, 130 px apart; a third sat still about 1,110 px off | from the hold | (radar) |
 | `krypt5` | stock Krypt Pod, ShipCount 5 | Nanites | only ONE pod was ever seen; it fled out to 1,000-2,600 px by 30 s and off the radar | - | - | - |
 | `ctl_short` | none | fixed gun (150 px) | attack passes | **33 / 165 / 249 px**, never past 270 | once a pass | followed |
+| `so_gun250` | 0x0002 | fixed gun (250 px) | attack passes | **46 / 223 / 397 px**: passes out to about 400 px, like `so_short` | about once a pass | passes |
+| `so_turret150` | 0x0002 | TURRET (150 px) | attack passes | **44 / 219 / 397 px**: passes out to about 400 px, like the short fixed guns | about once a pass | passes |
 
 **Findings.**
 1. **A standoff hull that is shot backs straight off and holds still**,
@@ -30358,10 +30360,17 @@ loop's own before / after offsets (`tools/legs.py`). Summaries
    railgun; the radar's grain is 33 px). Waves 16 / 17's 900 px turret:
    450-500. So not "the weapon's range": the long guns all stopped near
    500, and the Phoenix stopped near its SHORTEST gun, not its longest.
-3. **A hull whose only gun is very short does not stand off**: `so_short`
-   (150 px) flew attack passes like a hull without the flag, only wider: out to about 400 px (p90 396) where the flagless `ctl_short` turned at about 250 px (p90 249). Where
-   the cut-off lies between 150 and 187 px, and whether it is a turret /
-   fixed-gun difference, is not settled (rigs `so_gun250`, a fixed 250 px gun, and `so_turret150`, a 150 px turret, are built in `plugins/standoff.mjs` but were starved of the lock).
+3. **A hull whose only gun is a short FIXED gun does not stand off**:
+   `so_short` (150 px) and `so_gun250` (250 px) flew attack passes like a
+   hull without the flag, only wider: out to about 400 px (p90 396-397)
+   where the flagless `ctl_short` turned at about 250 px (p90 249). The
+   Krypt Pod's 187 px TURRET did stand off, and so did the Phoenix, whose
+   shortest weapon is its 360 px quadrant-turret chaingun. So a fixed gun
+   needs somewhere between 250 and 360 px of reach to stand off, and a
+   turret less, but not much less: the kit's 150 px TURRET (`so_turret150`)
+   made passes too. So a turret stands off from somewhere between 150 and
+   187 px. That the turret is what lets the Krypt Pod hold at 166 px rests
+   on that one stock hull (inertialess, a swarm hull too): medium-low.
 4. **When the target closes in, the standoff hull backs away** to keep its
    distance (every close-in leg of `so_mid`, `so_missile`, `krypt1`); it
    does not come to meet it, as the control does.
@@ -30388,7 +30397,10 @@ loop's own before / after offsets (`tools/legs.py`). Summaries
 from the hull's SYNCED weapon states (`shortestReachOfStates`,
 `N/nova_plugin/ship/weapon_range.ts`): `STANDOFF_HULL_DISTANCE` 500, or
 `STANDOFF_REACH_FRACTION` 0.9 of the shortest reach when that is nearer;
-under `STANDOFF_MIN_REACH` 160 px no standoff (ordinary attack). An unarmed
+no standoff (ordinary attack) when that shortest weapon is a fixed gun under
+`STANDOFF_MIN_REACH` 300 px (GUESS, the middle of 250-360) or a turret under
+`STANDOFF_MIN_TURRET_REACH` 160 px (GUESS, between 150 and 187); WeaponState gains `turreted` (schema
+fingerprint 0bacfbdb2cbfd802 -> de1cd2dfe286fcd8, still protocol 8). An unarmed
 or bays-only standoff hull holds 500 (GUESS). The steering is still
 `steerStandoff` (back off on the line, brake into a +/- 30 px band, turn to
 face). Headless after (port 8467): the three Krypt Pods held 160 / 178 /
@@ -30399,7 +30411,7 @@ Not modelled: the Krypt Pod's overshoot and slow creep (finding 5), the
 Phoenix leaving early (6). Swarming (0x0001) is still not read: NovaJS's one attack approach already stays close (finding 7), and the 0x0003 switch is not understood.
 
 Confidence: high for findings 1, 2 (five hulls, one run each, all
-consistent) and 4; medium for 3 (one run) and 7 (one run each); finding 3's cut-off (160 px in NovaJS) is a GUESS between the two measured hulls.
+consistent) and 4; medium for 3 (three short-weapon runs, one Krypt Pod) and 7 (one run each); the 300 / 160 px cut-offs are GUESSES inside the measured brackets.
 
 **Evidence:** `~/.local/share/novaref/evidence/20261128-standoff/`
 (`runs/<v>/<ts>-standoff_<v>/recording.mp4` and shots, `runs/<v>.summary.txt`,

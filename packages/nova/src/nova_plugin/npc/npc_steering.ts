@@ -40,9 +40,7 @@ import {
 import {
     RETREAT_STANDOFF_HOLD_SPEED, RETREAT_STANDOFF_MAX, RETREAT_STANDOFF_MIN,
 } from './npc_retreat.js';
-import {
-    shortestReachOfStates, TargetComponent, WeaponsStateComponent,
-} from '../ship/index.js';
+import { TargetComponent, WeaponsStateComponent } from '../ship/index.js';
 import { updateNpcCloak } from './npc_cloak.js';
 import { GATE_ENTER_RADIUS, GATE_ENTER_SPEED } from './npc_hypergate.js';
 
@@ -93,7 +91,7 @@ const ATTACK_STANDOFF = 250;
  * prefers standoff attacks"; ShipAIFlags.prefersStandoff): it backs off to
  * standoffHoldDistance px from its target and holds still there, nose on
  * it, firing; this is the cap, for a hull whose every gun reaches farther.
- * MEASURED (reference "Standoff attacks, 2026-11-28"): a kit hull with a
+ * MEASURED (reference "Standoff attacks (shïp Flags2 0x0002)", 2026-11-28): a kit hull with a
  * 1,200 px gun backed straight off from the player it was fighting to 490-
  * 515 px and sat there for two minutes, shooting; waves 16 / 17's hull with
  * a 900 px turret sat 450-500 px out.
@@ -106,7 +104,8 @@ export const STANDOFF_HULL_BAND = 30;
 /**
  * A standoff hull whose SHORTEST gun reaches less than STANDOFF_HULL_DISTANCE
  * holds this fraction of that reach instead, so every gun it carries still
- * connects. MEASURED (reference "Standoff attacks, 2026-11-28"): the stock
+ * connects. MEASURED (reference "Standoff attacks (shïp Flags2 0x0002)",
+ * 2026-11-28): the stock
  * Krypt Pod (its one Nanites turret reaches 187 px) crept in to 166 px and
  * held there (0.89); the stock Phoenix (Frunch'ek Class), whose Hail
  * Chaingun reaches 360 px beside a 2,200 px railgun and 1,200 px missiles,
@@ -114,29 +113,56 @@ export const STANDOFF_HULL_BAND = 30;
  */
 export const STANDOFF_REACH_FRACTION = 0.9;
 /**
- * ...but a hull whose shortest gun reaches less than this does not stand
- * off at all: it makes ordinary attack passes. MEASURED (same reference):
- * the kit hull with only a 150 px fixed gun flew straight through the
- * player and out to about 400 px, again and again, firing once a pass.
+ * ...but a hull whose shortest gun is a FIXED gun (not a turret) reaching
+ * less than this does not stand off at all: it makes ordinary attack
+ * passes. MEASURED (same reference): kit hulls whose only gun was a fixed
+ * 150 px or 250 px gun flew straight through the player and out to about
+ * 400 px, again and again, firing once a pass, where the Phoenix's
+ * shortest, its 360 px Hail Chaingun (a quadrant turret, but held at 360-400
+ * px like a gun), stood off. Between 250 and 360 px: GUESS, the middle.
  */
-export const STANDOFF_MIN_REACH = 160;
+export const STANDOFF_MIN_REACH = 300;
+/**
+ * ...and for a TURRET (wëap Guidance 3 / 4 / 7 / 8: it needs no nose on
+ * its target), this. MEASURED: the stock Krypt Pod, whose one weapon is
+ * a 187 px Nanites turret, held 166 px, where a kit hull whose only weapon
+ * was a 150 px turret made passes like the short fixed guns. Between 150
+ * and 187 px: GUESS. The split from STANDOFF_MIN_REACH rests on the one
+ * Krypt Pod (an inertialess swarm hull besides): GUESS that the turret is
+ * what lets it stand off that close.
+ */
+export const STANDOFF_MIN_TURRET_REACH = 160;
+
+/** One weapon's synced fields standoffHoldDistance reads. */
+type StandoffWeapon = { count: number, reach?: number, turreted?: boolean };
 
 /**
  * How far from its target a standoff hull (shïp Flags2 0x0002) holds, from
- * its SYNCED weapon states (WeaponState.reach, so every peer agrees):
- * STANDOFF_HULL_DISTANCE, or STANDOFF_REACH_FRACTION of its shortest reach
- * when that is nearer; undefined when its shortest reach is under
- * STANDOFF_MIN_REACH (it attacks like any other hull). A hull with no
- * bounded reach (unarmed, bays only) holds STANDOFF_HULL_DISTANCE (GUESS).
+ * its SYNCED weapon states (WeaponState.reach / turreted, so every peer
+ * agrees): STANDOFF_HULL_DISTANCE, or STANDOFF_REACH_FRACTION of its
+ * shortest reach when that is nearer; undefined when that shortest-reaching
+ * weapon reaches under STANDOFF_MIN_REACH (a fixed gun) or
+ * STANDOFF_MIN_TURRET_REACH (a turret): it attacks like any other hull. A
+ * hull with no bounded reach (unarmed, bays only) holds
+ * STANDOFF_HULL_DISTANCE (GUESS).
  */
 export function standoffHoldDistance(
-    weapons: Iterable<readonly [string, { count: number, reach?: number }]>
-        | undefined): number | undefined {
-    const reach = weapons ? shortestReachOfStates(weapons) : undefined;
-    if (reach === undefined) {
+    weapons: Iterable<readonly [string, StandoffWeapon]> | undefined):
+    number | undefined {
+    let shortest: StandoffWeapon | undefined;
+    for (const [, state] of weapons ?? []) {
+        if (state.count > 0 && state.reach !== undefined
+            && (shortest === undefined || state.reach < shortest.reach!
+                || (state.reach === shortest.reach && !state.turreted))) {
+            shortest = state;
+        }
+    }
+    if (shortest === undefined) {
         return STANDOFF_HULL_DISTANCE;
     }
-    if (reach < STANDOFF_MIN_REACH) {
+    const reach = shortest.reach!;
+    if (reach < (shortest.turreted
+        ? STANDOFF_MIN_TURRET_REACH : STANDOFF_MIN_REACH)) {
         return undefined;
     }
     return Math.min(STANDOFF_HULL_DISTANCE, STANDOFF_REACH_FRACTION * reach);
@@ -764,7 +790,7 @@ export const NpcSteeringSystem = new System({
                 if (hold !== undefined) {
                     // A standoff hull (Flags2 0x0002) backs off to its
                     // hold distance and sits there, nose on its target
-                    // (reference "Standoff attacks, 2026-11-28").
+                    // (reference "Standoff attacks (shïp Flags2 0x0002)").
                     steerStandoff(movement, steering, target.target!,
                         Position.fromVectorLike(other.position),
                         hold - STANDOFF_HULL_BAND, hold + STANDOFF_HULL_BAND,

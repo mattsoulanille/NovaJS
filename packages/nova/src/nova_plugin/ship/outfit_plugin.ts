@@ -156,6 +156,12 @@ function deriveWeaponsState(outfits: OutfitsState,
                     if (Number.isFinite(reach)) {
                         weaponState.reach = reach;
                     }
+                    if (weapon.guidance === 'turret'
+                        || weapon.guidance === 'beamTurret'
+                        || weapon.guidance === 'frontQuadrant'
+                        || weapon.guidance === 'rearQuadrant') {
+                        weaponState.turreted = true;
+                    }
                     if (weapon.destroyShipWhenFiring) {
                         weaponState.suicideReach = weaponReach(weapon);
                     }

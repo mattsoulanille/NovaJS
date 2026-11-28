@@ -37,6 +37,16 @@ const WeaponState = t.intersection([t.type({
      */
     reach: t.number,
     /**
+     * Whether the weapon aims itself (a turret, a beam turret or a
+     * quadrant turret: wëap Guidance 3 / 4 / 7 / 8), copied from its game
+     * data when the state is derived, for the same reason as reach: a
+     * standoff hull's brain decides by it (npc_steering.ts
+     * standoffHoldDistance: a turret needs no nose on the target, so a
+     * short one still stands off where a short fixed gun makes passes).
+     * Absent for a weapon that does not.
+     */
+    turreted: t.boolean,
+    /**
      * Simulation time of the last shot this weapon ACTUALLY emitted, set
      * by WeaponsSystem on the same branch that stamps the local
      * `lastFired` reload clock — i.e. only when `fireFromEntity` really
