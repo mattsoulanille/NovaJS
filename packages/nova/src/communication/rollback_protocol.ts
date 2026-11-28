@@ -1305,6 +1305,14 @@ export const STATE_HASH_INTERVAL = 60;
 //    way. No message kind changes. The derived wire schema fingerprint
 //    changes (0bacfbdb2cbfd802 -> 510067b4be456582), and the join gate
 //    keeps older and newer builds apart.
+//    Also under 8, no further bump, and NO schema change: a departed
+//    peer's `removePeer` is stamped just after its last logged record
+//    when that is past the relay's next tick (rollback_relay.ts
+//    departureTick, at most DEPARTURE_MAX_DEFER_TICKS out). A peer runs
+//    PACING_LEAD_TICKS ahead of the relay, so a client that left on the
+//    heels of its own last input (a wormhole entry is the `land` press)
+//    was removed before that press everywhere else. Relay-only: the
+//    record's shape is unchanged (fingerprint 510067b4be456582).
 
 export const PROTOCOL_VERSION = 8;
 

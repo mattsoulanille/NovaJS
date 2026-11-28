@@ -3,7 +3,9 @@ import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
 import { requestCatchUp } from './rollback_messages.js';
-import { DesyncInfo, RollbackRelay } from './rollback_relay.js';
+import {
+    DEPARTURE_MAX_DEFER_TICKS, departureTick, DesyncInfo, RollbackRelay,
+} from './rollback_relay.js';
 import { canonicalDesyncHash, PROTOCOL_VERSION, RollbackProtocolMessage, unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { SimulationInput } from './simulation_input.js';
 import { liveWireFingerprint } from './wire_schemas.js';
@@ -61,6 +63,38 @@ describe('RollbackRelay', () => {
             record: { peerId: 'a', tick: 5, inputs: CONTROL },
         }]);
         expect(relay.inputLog.length).toBe(1);
+    });
+
+    it('removes a departed peer after its last records, not before them',
+        () => {
+            // A peer stamps its records a few ticks AHEAD of the relay
+            // clock (room_clock.ts PACING_LEAD_TICKS) and may leave on the
+            // heels of its last one (a wormhole entry: the client follows
+            // its own transit away at once). Its removal comes after.
+            relay.advanceTicks(10);
+            peerA.sendMessage(wrapRollbackMessage({
+                kind: 'inputs',
+                record: { peerId: 'a', tick: 14, inputs: CONTROL },
+            }) as never, 'server');
+            server.peers.current.next(new Set(['server', 'b']));
+            const removals = relay.inputLog.filter(r =>
+                r.inputs.some(i => i.kind === 'removePeer'));
+            expect(removals.map(r => r.tick)).toEqual([15]);
+            // B, which sent nothing, leaves at the relay's next tick as
+            // before.
+            server.peers.current.next(new Set(['server']));
+            expect(relay.inputLog.filter(r =>
+                r.inputs.some(i => i.kind === 'removePeer'))
+                .map(r => r.tick)).toEqual([15, 11]);
+        });
+
+    it('defers a removal by at most DEPARTURE_MAX_DEFER_TICKS', () => {
+        expect(departureTick(10, undefined)).toBe(11);
+        expect(departureTick(10, 3)).toBe(11);
+        expect(departureTick(10, 11)).toBe(12);
+        expect(departureTick(10, 14)).toBe(15);
+        expect(departureTick(10, 10_000))
+            .toBe(11 + DEPARTURE_MAX_DEFER_TICKS);
     });
 
     it('stamps the sender and clamps inputs out of the past', () => {

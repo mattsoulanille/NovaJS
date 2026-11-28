@@ -139,6 +139,37 @@ export function mintRoomSeed(): number {
     return globalThis.crypto.getRandomValues(new Uint32Array(1))[0]!;
 }
 
+/**
+ * How far past the relay's clock a departed peer's removal may be put off
+ * to come after its last records. A peer stamps its records about
+ * PACING_LEAD_TICKS (room_clock.ts) ahead of the relay's clock, so a
+ * client that leaves on the heels of its own last input (a wormhole: the
+ * entry is the `land` press, and the client follows its own transit to
+ * the next system at once) used to be removed at the relay's next tick,
+ * BEFORE that press: every other world removed the ship as a disconnect,
+ * the entry never happened there, and the room's random stream and the
+ * wormhole's exit window (gate_transit_plugin.ts) never saw it. One
+ * second covers any honest lead; a record stamped farther out is
+ * outlived by the removal, as every record was before.
+ */
+export const DEPARTURE_MAX_DEFER_TICKS = 60;
+
+/**
+ * The tick a departed peer's `removePeer` is stamped at: the relay's next
+ * tick, or just after the peer's last logged record when that is later
+ * (at most DEPARTURE_MAX_DEFER_TICKS past the clock), so every input it
+ * sent before leaving is applied while its ship still exists.
+ */
+export function departureTick(relayTick: number,
+    lastRecordTick: number | undefined): number {
+    const next = relayTick + 1;
+    if (lastRecordTick === undefined) {
+        return next;
+    }
+    return Math.max(next,
+        Math.min(lastRecordTick + 1, relayTick + 1 + DEPARTURE_MAX_DEFER_TICKS));
+}
+
 export class RollbackRelay {
     tick = 0;
     private log: InputRecord[] = [];
@@ -170,6 +201,9 @@ export class RollbackRelay {
     private peerProtocols = new Map<string, number>();
     /** System-order hashes peers declared at join (#155). */
     private peerSystemOrders = new Map<string, string>();
+    /** The latest tick each peer's input records were logged at, so its
+     * removePeer comes after them (DEPARTURE_MAX_DEFER_TICKS). */
+    private lastRecordTicks = new Map<string, number>();
     /**
      * The room's reference system order: the FIRST hash any member
      * declared since the room last emptied. The relay has no world of
@@ -331,9 +365,11 @@ export class RollbackRelay {
             this.syncWallClock();
             const record: InputRecord = {
                 peerId: this.room.uuid,
-                tick: this.tick + 1,
+                tick: departureTick(this.tick,
+                    this.lastRecordTicks.get(peerId)),
                 inputs: [{ kind: 'removePeer', peerId }],
             };
+            this.lastRecordTicks.delete(peerId);
             this.log.push(record);
             this.room.sendMessage(
                 wrapRollbackMessage({ kind: 'inputs', record }));
@@ -894,6 +930,8 @@ export class RollbackRelay {
                     inputs: message.record.inputs,
                 };
                 this.log.push(record);
+                this.lastRecordTicks.set(source, Math.max(record.tick,
+                    this.lastRecordTicks.get(source) ?? record.tick));
                 const others = this.otherPeers(source);
                 if (others.size > 0) {
                     this.room.sendMessage(
