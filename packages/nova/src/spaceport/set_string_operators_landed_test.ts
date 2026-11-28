@@ -55,8 +55,22 @@ import { OpenStarmapOptions } from './starmap.js';
  */
 describe('landed set-string operators (T / P / M / N / Q)', () => {
     beforeAll(() => installHeadlessPixi());
+    /** Every spaceport land() opened, torn down after its spec. */
+    const landed: Spaceport[] = [];
     afterEach(() => {
         resetOfferRolls();
+        // Tear each spaceport down as its display world would
+        // (Spaceport.dismiss releases its controls for good). Draining the
+        // focus stack alone is not enough: a spec that ends with the
+        // spaceport still showing (Pxxx answers the completion popup and
+        // returns) leaves show()'s chain running, and its rebindControls()
+        // lands after this hook, leaving the spaceport focused under
+        // whatever spec runs next (jasmine seed 82354: Menu.dismiss and
+        // the hail dialog's 'y' handler, which stands down while any menu
+        // holds the keyboard).
+        for (const spaceport of landed.splice(0)) {
+            spaceport.dismiss();
+        }
         while (MenuControls.focused) {
             MenuControls.focused.unbind();
         }
@@ -200,6 +214,7 @@ describe('landed set-string operators (T / P / M / N / Q)', () => {
         const spaceport = new Spaceport(displayAssets(),
             data as unknown as SimulationGameDataInterface, PLANET,
             controlEvents, openStarmap);
+        landed.push(spaceport);
         await spaceport.buildPromise;
         spaceport.setDockedShip(new DockedShip(entity, () => { }));
         const sounds: string[] = [];
