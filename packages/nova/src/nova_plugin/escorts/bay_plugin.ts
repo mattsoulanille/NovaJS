@@ -10,7 +10,10 @@ import { Entity } from 'nova_ecs/entity';
 import { EcsEvent } from 'nova_ecs/events';
 import { Plugin } from 'nova_ecs/plugin';
 import { DeltaResource } from 'nova_ecs/plugins/delta_plugin';
-import { MovementStateComponent, MovementSystem } from 'nova_ecs/plugins/movement_plugin';
+import {
+    MovementPhysics, MovementPhysicsComponent, MovementState,
+    MovementStateComponent, MovementSystem, MovementType,
+} from 'nova_ecs/plugins/movement_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { markerType, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
@@ -799,11 +802,92 @@ export function startReturnHome(entity: Entity) {
     }
 }
 
+/**
+ * A returning fighter's nose is held this far (as a fraction of its top
+ * speed) toward its carrier on top of its velocity error (steerHome), so
+ * once the error has shrunk to nothing the nose settles on the carrier
+ * rather than on floating-point residue. Fitted, the arrival's own figure
+ * (npc_steering's ARRIVE_GOAL_PULL_FRACTION, not imported: the return
+ * path keeps clear of the NPC steering module).
+ */
+export const HOME_PULL_FRACTION = 0.25;
+/** A returning inertial fighter thrusts only while its nose is within
+ * this many radians of where it wants it (steerHome). Fitted, the
+ * arrival's cruise figure: farther off, the burn would mostly add drift. */
+export const HOME_THRUST_ALIGNMENT = 0.6;
+
+/**
+ * Flies an INERTIAL bay fighter home into its carrier (`home`, `homeUuid`)
+ * so that it docks on contact instead of orbiting it.
+ *
+ * WHY NOT "NOSE ON THE CARRIER, FULL THRUST": that is a central force. A
+ * fighter with any velocity across the line home keeps it, and thrusting
+ * at the carrier only bends it round: at the speed cap the path settles
+ * into a circle of radius speed^2 / acceleration, which for every stock
+ * inertial fighter is 330-440 px (Fed Viper 236 px/s, 153 px/s^2: 365 px;
+ * Firebird 352; Manta 364), far outside any carrier's hull. A fighter
+ * ordered home mid-turn, or sent back after a pass, circled its carrier
+ * for good (Matthew's screenshot, 2026-11-28: an Aurora Carrier's wing
+ * "orbiting instead"; measured headless: crossing 150 px out at top
+ * speed, never closer than 136-149 px in 40 s, carrier still or under
+ * way). The original's fighters fly back and vanish into the carrier
+ * within about 5-10 s (reference "The escort carrier's `d`", see
+ * EscortCommandPropagationSystem).
+ *
+ * WHAT IT DOES INSTEAD: the velocity it wants is the CARRIER's velocity
+ * plus as much speed straight at the carrier as its cap leaves (so it
+ * leads a carrier under way rather than chasing where it was), and it
+ * burns along the error between that and its own velocity, which cancels
+ * the drift across the line home (the arrival's #316 cure, npc_steering's
+ * steerArrive). It never slows down: docking is the collision with the
+ * carrier's hull (CollectableEscortAI), at any speed. On course the error
+ * is a sliver whose direction is noise, so the nose is pulled toward the
+ * carrier as well (HOME_PULL_FRACTION); it thrusts only while roughly
+ * aligned (HOME_THRUST_ALIGNMENT).
+ *
+ * Deterministic: reads only synced movement state and effective physics;
+ * no PRNG, no clock (MovementSystem integrates).
+ */
+export function steerHome(movement: MovementState,
+    physics: Pick<MovementPhysics, 'maxVelocity'>, home: MovementState,
+    homeUuid: string) {
+    movement.turnBack = false;
+    const toHome = home.position.subtract(movement.position);
+    const distance = toHome.length;
+    const topSpeed = physics.maxVelocity;
+    if (!(distance > 1e-9) || !(topSpeed > 0)) {
+        movement.turnTo = homeUuid;
+        movement.accelerating = 1;
+        return;
+    }
+    const direction = toHome.normalize();
+    const homeVelocity = Vector.fromVectorLike(home.velocity);
+    // The closing speed s that puts |homeVelocity + direction * s| on the
+    // fighter's cap: the positive root of s^2 + 2 s (v.d) + |v|^2 = top^2.
+    // A carrier faster than the fighter leaves none: it matches what it
+    // can and the pull still points it home.
+    const along = homeVelocity.dot(direction);
+    const discriminant = along * along - homeVelocity.lengthSquared
+        + topSpeed * topSpeed;
+    const closing = discriminant > 0
+        ? Math.max(0, Math.sqrt(discriminant) - along) : 0;
+    const desired = homeVelocity.add(direction.scale(closing));
+    const error = desired.subtract(Vector.fromVectorLike(movement.velocity));
+    const pull = HOME_PULL_FRACTION * topSpeed;
+    const aim = error.add(direction.scale(pull));
+    const heading = aim.length > pull / 2 ? aim.angle : toHome.angle;
+    movement.turnTo = heading;
+    const misalignment = movement.rotation.distanceTo(heading).angle;
+    movement.accelerating =
+        Math.abs(misalignment) < HOME_THRUST_ALIGNMENT ? 1 : 0;
+}
+
 export const ReturnAI = new System({
     name: 'ReturnToBase',
     args: [OwnerComponent, MovementStateComponent, ReturnComponent,
-        Optional(EscortLandingComponent), GetEntity, Entities] as const,
-    step(owner, movementState, _return, landing, entity, entities) {
+        Optional(EscortLandingComponent), Optional(MovementPhysicsComponent),
+        GetEntity, Entities] as const,
+    step(owner, movementState, _return, landing, physics, entity, entities) {
         if (landing) {
             // Landing with the player wins over flying home to the bay
             // (player_escort_plugin steers this ship).
@@ -815,7 +899,20 @@ export const ReturnAI = new System({
         // both levels of a nested wing at the player's ship on "return
         // to ship" (Matthew's report, 2026-11-27). The owner stays the
         // fallback when no home is in the world, as before.
-        movementState.turnTo = fighterHome(entity, entities) ?? owner.owner;
+        const homeUuid = fighterHome(entity, entities) ?? owner.owner;
+        const home = entities.get(homeUuid)?.components
+            .get(MovementStateComponent);
+        if (home && physics
+            && physics.movementType !== MovementType.INERTIALESS) {
+            steerHome(movementState, physics, home, homeUuid);
+            return;
+        }
+        // An INERTIALESS fighter (or one with nothing to read) holds its
+        // nose on the carrier at full thrust: its velocity follows the
+        // nose, so the range only closes and it rams home (pinned in
+        // inertialess_steering_test's "Inertialess bay fighters").
+        movementState.turnBack = false;
+        movementState.turnTo = homeUuid;
         movementState.accelerating = 1;
     },
     // #237 pins: after TargetPlugin's index provider (the pair no longer

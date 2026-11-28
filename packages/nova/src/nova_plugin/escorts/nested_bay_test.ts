@@ -185,6 +185,27 @@ function recall(entity: Entity) {
     entity.components.set(EscortCommandComponent, { command: 'returnToBay' });
 }
 
+/**
+ * How far (radians) the fighter's nose is being turned off the bearing to
+ * `home`. ReturnAI steers an inertial fighter by its velocity error
+ * (steerHome), so turnTo is a heading rather than the home's uuid; a
+ * fighter at rest, or flying straight at home, is pointed straight at it.
+ */
+function offBearing(world: World, fighter: Entity, home: string): number {
+    const turnTo = fighter.components.get(MovementStateComponent)!.turnTo;
+    if (typeof turnTo === 'string') {
+        return turnTo === home ? 0 : Math.PI;
+    }
+    if (!turnTo) {
+        return Math.PI;
+    }
+    const from = fighter.components.get(MovementStateComponent)!.position;
+    const to = world.entities.get(home)!.components
+        .get(MovementStateComponent)!.position;
+    return Math.abs(Angle.fromAngleLike(turnTo)
+        .distanceTo(to.subtract(from).angle).angle);
+}
+
 function dock(world: World, fighter: string, withShip: string) {
     world.emit(CollisionEvent, { other: withShip, initiator: true },
         [fighter]);
@@ -206,10 +227,8 @@ describe('nested bays: return to ship', () => {
         // Both fly home, each to its OWN carrier.
         expect(tender.components.has(ReturnComponent)).toBeTrue();
         expect(dart.components.has(ReturnComponent)).toBeTrue();
-        expect(tender.components.get(MovementStateComponent)!.turnTo)
-            .toBe(PLAYER);
-        expect(dart.components.get(MovementStateComponent)!.turnTo)
-            .toBe(tenderUuid);
+        expect(offBearing(world, tender, PLAYER)).toBeLessThan(0.05);
+        expect(offBearing(world, dart, tenderUuid)).toBeLessThan(0.05);
         expect(fighterHome(dart, world.entities)).toBe(tenderUuid);
 
         // Contact with the player is not the Dart's docking.
@@ -297,8 +316,7 @@ describe('nested bays: return to ship', () => {
         // The Dart now flies to the player's ship...
         await step(world, 1);
         expect(fighterHome(dart, world.entities)).toBe(PLAYER);
-        expect(dart.components.get(MovementStateComponent)!.turnTo)
-            .toBe(PLAYER);
+        expect(offBearing(world, dart, PLAYER)).toBeLessThan(0.05);
         // ...and docks there, credited neither to the player's own Dart
         // bay nor to anything else.
         dock(world, dartUuid, PLAYER);
@@ -369,8 +387,7 @@ describe('nested bays: return to ship', () => {
         recall(dart);
         await step(world, 2);
         expect(fighterHome(dart, world.entities)).toBe(PLAYER);
-        expect(dart.components.get(MovementStateComponent)!.turnTo)
-            .toBe(PLAYER);
+        expect(offBearing(world, dart, PLAYER)).toBeLessThan(0.05);
         dock(world, dartUuid, PLAYER);
         await step(world, 1);
         expect(world.entities.has(dartUuid)).toBeFalse();

@@ -1313,6 +1313,17 @@ export const STATE_HASH_INTERVAL = 60;
 //    heels of its own last input (a wormhole entry is the `land` press)
 //    was removed before that press everywhere else. Relay-only: the
 //    record's shape is unchanged (fingerprint 510067b4be456582).
+//    Also under 8, no further bump, and NO schema change: bay fighters
+//    ordered home dock instead of orbiting their carrier (Matthew's
+//    screenshot, 2026-11-28). Sim-rule change only (escorts/bay_plugin.ts
+//    steerHome): ReturnAI flies an INERTIAL fighter at its carrier's
+//    velocity plus what its cap leaves straight at it, burning along the
+//    velocity error, where it used to hold the nose on the carrier at
+//    full thrust (a circle of speed^2 / acceleration, 330-440 px for
+//    every stock fighter); an inertialess fighter is steered as before.
+//    No component, field, input or message kind changes: the derived wire
+//    schema fingerprint is unchanged (510067b4be456582), so only the build
+//    stamp keeps the builds on either side of it apart.
 
 export const PROTOCOL_VERSION = 8;
 
