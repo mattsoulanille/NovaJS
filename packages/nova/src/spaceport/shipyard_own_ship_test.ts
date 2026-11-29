@@ -359,6 +359,37 @@ describe('Buy Ship on the class you fly', () => {
                 await shown;
             });
 
+        it('the keyboard\'s buy with Option held (Option+B) is the '
+            + 'buy-and-keep quoted, and without it the trade-in', async () => {
+                const kept = await open(player(), 2);
+                option(true);
+                const keeping = kept.shipyard.buyShip();
+                await settle();
+                kept.shipyard.namePrompt.alert.type('Kept');
+                kept.shipyard.namePrompt.alert.confirm();
+                await keeping;
+                expect(kept.purchased[0].components.get(CreditsComponent)!
+                    .credits).toBe(1_000_000 - 40_000);
+                expect(kept.purchased[0].components.get(StoredShipsComponent)
+                    ?.length).toBe(1);
+                kept.shipyard.dismiss();
+                await kept.shown;
+
+                option(false);
+                const traded = await open(player(), 2);
+                const trading = traded.shipyard.buyShip();
+                await settle();
+                traded.shipyard.namePrompt.alert.type('Traded');
+                traded.shipyard.namePrompt.alert.confirm();
+                await trading;
+                expect(traded.purchased[0].components.get(CreditsComponent)!
+                    .credits).toBe(1_000_000 - 37_500);
+                expect(traded.purchased[0].components
+                    .get(StoredShipsComponent)?.length ?? 0).toBe(0);
+                traded.shipyard.dismiss();
+                await traded.shown;
+            });
+
         it('with ship storage OFF, Option changes nothing', async () => {
             overrideEnhancements({ enhShipStorage: false });
             const { shipyard, shown, buy, status, quote } =

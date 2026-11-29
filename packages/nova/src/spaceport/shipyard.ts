@@ -757,16 +757,18 @@ export class Shipyard extends Menu<Entity> {
      * KEEPS: full price, no trade-in, the current hull put into storage
      * under its own name (ship_storage.ts buyAndKeep), through the same
      * name prompt, whose Cancel buys nothing here too. The keyboard's buy
-     * is always the ordinary trade-in. The class the player already flies
-     * is bought ONLY that way (canBuyShip refuses it; the button is live
-     * just while Option is held), so a click whose Option was let go
-     * before the release buys nothing.
+     * (`b`, matched by key code, so Option+B reaches it) is a buy-and-keep
+     * while Option is held too (modifier_keys.ts), as the price pane then
+     * quotes (refreshTradeState); otherwise the ordinary trade-in. The
+     * class the player already flies is bought ONLY that way (canBuyShip
+     * refuses it; the button is live just while Option is held), so a
+     * click whose Option was let go before the release buys nothing.
      */
     async buyShip(click?: ButtonClick): Promise<void> {
         if (this.naming) {
             return;
         }
-        const keep = (click?.option ?? false)
+        const keep = (click ? click.option : isOptionHeld())
             && enhancementEnabled('enhShipStorage');
         const newShip = this.itemGrid?.selection;
         if (!newShip || !this.purchaseCheck(newShip, keep)) {
