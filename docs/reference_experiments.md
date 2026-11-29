@@ -30532,6 +30532,126 @@ and `.summary.txt`; `tools/round2_plugins.py`, `tools/mkscen2.py`,
 `fastqueue.sh` (a queue that watches the lock file every 50 ms: the stock
 1 s poll lost the lock to chained queues for 90 minutes).
 
+### The hyperspace white flash, NOVAREF_OWNER=jumpflash: ONE white frame of the space view between the last frame of the old system and the first of the new, a hard cut in and out with no ramp; on screen 16.7 ms (one 60 Hz refresh) in 19 of 20 jumps into empty systems and 16.7 or 33.3 ms (9 / 11) into stock systems with traffic, never longer; the status bar is never whitened; a hypergate transit flashes the same; a wormhole transit has NO white at all (2026-11-28)
+
+**Question** (Matthew, 2026-11-28): "can we measure how long the white
+flash between jumps is in original nova?" NovaJS's 'flash' mode
+(`N/display/jump_fade_plugin.ts`) clears the white over 150 ms
+(`FLASH_DECAY_MS`), its comment citing "a single literal frame of white"
+with no source. Earlier waves saw one white frame at 30 fps, but not every
+time (wave 44 `jc_b3` caught it at two of three arrivals), so the white is
+shorter than a 30 fps frame and those recordings could not time it.
+
+**Rig.** Capture at 60 fps, the display's own refresh rate
+(`record start --fps 60 --window`: 832 x 604, a fixed 16.67 ms frame
+interval, no dropped frames in any run; about 5% of frames repeat the one
+before, as expected from the game's 56 fps on a 60 Hz screen, so every
+refresh the game drew is in the file). The Kit Lancer (shïp 703, fuel
+3,000), one keys step tapping `\` and `j` every 0.68 s for 60 s, so the
+ship jumps again at each arrival (`j` is ignored mid-jump, wave 44): about
+ten jumps a run, 6.25 s apart.
+- `jf_chain` x 2: back and forth along wave 44's empty Kit Chain (sÿst
+  1469-1472; no stellars, no traffic) from the Kit Chain Start
+  decoration.
+- `jf_sol`: from Earth (5 s of thrust out of the zone first), Sol <-> Wolf
+  359 (stock, traffic).
+- `jf_worm` x 2: Enter Ship on the stock wormhole spöb 465 (sÿst 130), `l`
+  (one press transits, wave 25), then thrust 4 s and the same `\ j` taps
+  through stock systems (five jumps each).
+- `jf_gate`: wave 24's `w24_gate_a1` rig (on Kit Gate A1, `l` `l`, three
+  zoom-outs, Kit Gate A2, Done).
+Per frame (`tools/flashes.mjs`): the play area's (x 0-639) mean luma and
+the share of its pixels at 240 or more, and the HUD columns' (x 660-820)
+mean; `tools/stalls.mjs`: the pixels that changed from the frame before,
+to see whether the game drew anything new on each refresh (a load
+hitch shows as repeated frames).
+
+| arrivals | white refreshes: 1 (16.7 ms) / 2 (33.3 ms) / more |
+|---|---|
+| empty kit systems (`jf_chain` x 2) | **19 / 1 / 0** |
+| stock systems with traffic (`jf_sol`, the `jf_worm` jumps) | **9 / 11 / 0** |
+| hypergate Kit Gate A1 -> A2 (`jf_gate`) | 1 / 0 / 0 |
+| wormhole spöb 465 -> Sol, -> Enlightenment (`jf_worm` x 2) | **no white frame at all** |
+
+**Findings.**
+1. **The flash is one white frame**: the last frame of the old system
+   (the ship at the centre, the star field moving normally, the game
+   drawing a new picture on every refresh up to it: no hitch before), then
+   the white, then the first frame of the new system (the ship at the
+   centre, the new star field). **A hard cut both ways**: every frame is
+   either the scene (play-area mean 0.3-1.3) or white (254.4, 99.7% of the
+   pixels): no frame in between, no fade in or out.
+2. **How long**: 16.7 ms on screen in 19 of 20 jumps into empty systems;
+   the one 33.3 ms is the rate at which any frame of a 56 fps game is held
+   for two 60 Hz refreshes (about 7%). Into stock systems it was 33.3 ms
+   in 11 of 20 (far above 7%): **the white frame lasts longer when the new
+   system has more to load**, about 25 ms on average against about 18 ms,
+   but never past two refreshes. So the white frame is the game's own
+   frame (about 18 ms at 56 fps) plus at most a few ms of loading, and
+   **does not stretch with the load the way a "white until loaded" screen
+   would**.
+3. Every arrival's FIRST frame of the new system stayed up for two
+   refreshes (the next refresh repeats it: 39 of 40 jumps), so the
+   arrival costs about one extra frame there, not on the white.
+4. **Only the space view whitens**: the HUD columns kept their normal luma
+   on every white frame (21.5-22.4, as on the frames around them); their
+   nav panel changes ("Nav System Off", the next hop) one or two frames
+   AFTER the white. The status line ("Arriving in ...") first shows on
+   the first or second frame of the new system. (The window is no taller
+   than the bar, so the original says nothing about space below a short
+   bar.)
+5. **A hypergate transit flashes the same**: Done, the map closes, the
+   ship sits on the open gate for about 0.18 s (11 frames), one white
+   refresh, then the ship at Kit Gate A2. One run (a second was queued,
+   then withdrawn behind the hub's priority queue: see Pending).
+6. **A wormhole transit has no white**: both runs cut straight from the
+   ship on the origin wormhole to the ship on the exit wormhole, with
+   "Passing through a wormhole into the <system> system ..." on the first
+   new frame. The last origin frame was held 50 and 83 ms before the cut
+   (3 and 5 repeated refreshes: the load, shown as a frozen frame, not a
+   white one).
+
+**NovaJS (main e60f2595, with 218e313d's status-bar stand-in).** 'flash'
+mode: white from the departure through the destination's load (always
+several drawn frames: a worker, a room, the assets; 6-8 frames and about
+1 s headless), then a 150 ms fade: **mismatch** with findings 1-2 (the
+fade). The bar's hole (218e313d) **matches** finding 4. A hypergate
+transit (the gate map's pick, `N/client/transit.ts` `leaveGateMap`) drew
+no white at all: **mismatch** with 5. A wormhole draws none: **matches**
+6. Not changed: NovaJS cannot show the destination in one frame, so the
+white still covers the load (as the 2026-07 design did), and finding 3's
+extra frame is not modelled.
+
+**Applied 2026-11-28 (e8039c18).** The fade is gone: the destination's first
+JumpFadeSystem step (the first frame with the arriving ship) clears the
+white outright; a departing world that steps once more before its
+teardown keeps it, and one the ship stands in again for 250 ms of steps
+(a failed gate transit put back at its gate, `transit_recovery.ts`
+'gate') clears it. The departure's white-out is now `whiteOutDeparture`,
+called on a jump's FinishJumpEvent as before and by `leaveGateMap` when a
+gate pick goes ahead; wormholes stay without. The 150 ms decay was an
+agent's choice in 1b10d3ad (2026-07-07, "one 16ms frame after a
+multi-hundred-ms loading gap reads as a glitch"), not a ruling, so it was
+dropped rather than kept behind an enhancement toggle; the 'fade' mode
+(settings.json `jumpVisual`) is unchanged. Specs:
+`N/display/jump_fade_plugin_test.ts` "the jump flash". Headless
+(`packages/nova/scripts/jump_flash_browser.mjs`, port 8517, Sol -> Wolf
+359): white on 6 and 8 drawn frames (1.02 and 0.94 s of load), 0 frames
+of partial alpha, the bar's 194 px hole on every white frame, cleared on
+the first Wolf 359 frame, no console errors. A hypergate was not driven
+headless: every stock gate refuses a fresh pilot (MinStatus 32767
+without the network's rank).
+
+Confidence: high for 1, 2, 4 and 6 (40 jumps, two wormholes, every one
+consistent); medium for 5 (one gate transit) and for "longer with load"
+in 2 (9 / 11 against 19 / 1 is clear, but the ms in between are below the
+recording's resolution).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-jumpflash/`
+(`runs/<ts>-jf_{chain,sol,worm,gate}/recording.mp4` at 60 fps with
+`luma.csv` per frame, `scen/`, `pilotspecs/`, `tools/flashes.mjs`,
+`tools/stalls.mjs`).
+
 ## Pending
 
 | id | question | status |
@@ -30589,6 +30709,7 @@ and `.summary.txt`; `tools/round2_plugins.py`, `tools/mkscen2.py`,
 | Wave 51 leftovers | E6: the saturation hold (floor at q 0.7 or strictly below at 2/3: a saturated Turn-95 hull tells them apart), the saturated thrust's 0.30 vs 1/3, a Turn-35 / 55 hull uncharged. E10: whether the ~1 s beam is the NPC's or the turret's (a player Count-30 turret beam, an NPC fixed beam). KB: the thrusting excess on a second inertialess hull (Accel 100-300), the tractor's range edge (425-500 px), a moving inertialess hull under it, the brake between the beamer's Mass and 300 t. T: leads in the front / side blind sectors. CD: wave 46's parked craft. A13: the spells' cause. R18: surviving guards. Kit: next free sÿst 1494, spöb 1216-1399 (and 518-999), shïp NONE (retire an old kit hull), düde 607 / 328 / 552, wëap 331, oütf 519 (and 630 / 631), gövt 283 and below, bits 9336 (avoid the stock bits 9011-9015, 9111, 9200-9208, 9215-9216, 9333-9334, 9500-9501, 9666, 9812, 9995, 9998-9999), rlëD 1113; mïsn 967 (then retire another old kit mission: wave 14's 1082-1084); përs: override a stock one (kits/w48_pers225.mjs). | **Wave 52** (the "... wave 52" sections above): E6B (the uncharged turn is max(1, floor(Turn / 10)) whole degrees a frame on every hull: Turn 7 / 9 / 15 turn 1, 35 three, 55 five, 95 nine; a saturated Turn 95 turns 2, so the hold is q 0.7 with floor: NovaJS's base turn is continuous, mismatch), NK (the hub's added item: an NPC's kill satisfies a destroy goal and the ReturnStel landing completes it; an NPC's disable earns a disable goal's ShipDone and its kill fails it: NovaJS matches, the ARPIA report is not a bug), E10 (only an NPC's TURRETED beam lives Count / 30 s; the NPC fixed and the player turret beams Count / 56: NovaJS mismatch for NPC turret beams), MJ (ModVal counts hops; the arrival is opposite the departure heading; a held j chains whole multi-jumps a day each; an unexplored drawn system is passed and stays unexplored; passed systems' mission ships are not observed: NovaJS mismatch on the hop count, the arrival side and the explored mark), TR (a still hull is held at 450 / 475 / 490 px, so the pull edge is beyond 490: NovaJS 450; a shot that starts pulling pulls to its end: NovaJS decides per unit). Not reached: CD, A13, R18, the thrusting excess, T's front / side sectors, the E6 thrust's 0.30 vs 1/3. Left: see "Wave 52 leftovers". |
 | Wave 52 leftovers | MJ: a "blocked" system on the route, the arrival law for a departure that is not eastward, a passed level-1 (visited, not landed) system. TR: the pull edge in (490, 500] on the axis and the diagonal vs the axis, a moving inertialess hull under a tractor, the brake between the beamer's Mass and 300 t, a player turret tractor (0.54 s by E10). E6: an ionized Turn-7 / 9 hull, Turn 1-6 uncharged, the saturated thrust's 0.30 vs 1/3. E10: a point-defence beam's clock, damage per unit on each clock. NK: an NPC that stops at the disable. KB: the thrusting excess on a second inertialess hull (Accel 100-300). T: leads in the front / side blind sectors. CD: wave 46's parked craft. A13: the spells' cause. R18: surviving guards. Kit: THE RESOURCE NAME LIST IS FULL (64 KB: short names, or retire old resources to free names); next free sÿst 1513 (check 1514+), spöb 1292-1399 (and 518-999), shïp NONE (retire the rest of wave 40's E11 yard, 615-625), düde 555+, wëap 334, oütf 522 (and 630 / 631), gövt 283 and below, bits 9351 (not a stock bit), rlëD 1113; mïsn 997 (retired, unused), then retire another old kit mission; përs: override a stock one (kits/w48_pers225.mjs). | open |
 | Wave 53 leftovers | NB: whether the nebula rect's left / right / bottom edges are strict like the top (y > YPos measured twice); when exactly OnExplore runs (it ran by a landing with the map never opened); a nëbu with 4-7 or unsorted PICTs | open |
+| Jump flash leftovers | A second (and third) hypergate transit at 60 fps (`jf_gate`, one run so far: one white refresh); a jump into a much heavier system (a big stock fleet battle) to see whether the white ever reaches three refreshes; whether a wormhole's frozen last origin frame (50-83 ms) grows with the destination's load | Open (2026-11-28, `20261128-jumpflash/scen/jf_gate.json` and `jf_worm.json` are ready to rerun) |
 
 ## Catalogue
 
