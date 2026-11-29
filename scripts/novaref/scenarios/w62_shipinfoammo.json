@@ -1,0 +1,25 @@
+{
+ "name": "w62_shipinfoammo",
+ "_comment": "BUG_SHIPINFO_AMMO (2026-11-28): the shipyard Info sheet's Standard Weapons line for four run-only hulls (kits/w62_shipinfoammo.mjs) at Kit Hire Special Port (pilot w25_hire_special): per-weapon ammo wording, fighter bays, 0 loads, a shared supply, DefaultItems. Each grid cell of row 1, Info (331,442), shot, Return closes the sheet.",
+ "pilot": { "as": "novaref-scenario" },
+ "plugins": ["../kits/testkit.mjs", "../kits/w62_shipinfoammo.mjs"],
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "keys": "l wait 1500 l wait 9000" },
+  { "shot": "spaceport", "window": true },
+  { "keys": "s wait 2500" },
+  { "move": true },
+  { "shot": "shipyard", "window": true },
+  { "repeat": 1, "steps": [
+   { "click": [84, 175], "win": true }, { "wait": 700 }, { "click": [331, 442], "win": true }, { "move": true }, { "wait": 1500 },
+   { "shot": "info1", "window": true }, { "keys": "Return wait 1200" }, { "shot": "closed1", "window": true },
+   { "click": [168, 175], "win": true }, { "wait": 700 }, { "click": [331, 442], "win": true }, { "move": true }, { "wait": 1500 },
+   { "shot": "info2", "window": true }, { "keys": "Return wait 1200" }, { "shot": "closed2", "window": true },
+   { "click": [252, 175], "win": true }, { "wait": 700 }, { "click": [331, 442], "win": true }, { "move": true }, { "wait": 1500 },
+   { "shot": "info3", "window": true }, { "keys": "Return wait 1200" }, { "shot": "closed3", "window": true },
+   { "click": [336, 175], "win": true }, { "wait": 700 }, { "click": [331, 442], "win": true }, { "move": true }, { "wait": 1500 },
+   { "shot": "info4", "window": true }, { "keys": "Return wait 1200" }, { "shot": "closed4", "window": true }
+  ] }
+ ]
+}

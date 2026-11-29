@@ -31361,6 +31361,62 @@ from `log.jsonl`), `runs/<run>.track.txt` / `.fuel.txt`, `plugins/`,
 `pilots/`, `scen/`, `tools/` (track.mjs, fuelbar.mjs, summary.py,
 brakefit.py, decelbins.py, multijump.mjs, aimjump.mjs, all.sh)).
 
+### Ship-info Standard Weapons line, NOVAREF_OWNER=shipinfoammo: one entry per stock weapon in wëap id order, each with its OWN AmmoLoad ("+ 80 ammo"), a fighter bay listed as its fighters ("3 Vipers", the bay itself not named), DefaultItems not listed (2026-11-28)
+
+**Question** (BUG_SHIPINFO_AMMO; Matthew: "Has 83 sigma vipers?"). NovaJS
+printed the Sigma Expansion Echo Carrier (wëap 129 x1 / -1, 139 x1 / 80,
+370 Sigma Viper Bay x1 / 3) as "1 Medium Blaster, 1 Raven Rocket Turret,
+1 Sigma Viper Bay + 83 ammo": every load summed and pinned to the end. The
+reference captures show only one ammo weapon (ida_frigate_info.png: "2
+Medium Blaster Turrets, 1 Raven Rocket Turret + 100 ammo").
+
+**Rig.** Run-only plug-in `kits/w62_shipinfoammo.mjs`: kit shïp 513-516
+overridden as Shuttle clones with TechLevel 9100 / BuyRandom 100, so they
+are the only hulls at Kit Hire Special Port (pilot `w25_hire_special`).
+Scenario `w62_shipinfoammo.json`: `s`, each cell of row 1, Info (331,
+442), shot, Return.
+
+| hull (slots WeapType x WeapCount / AmmoLoad, in slot order) | Standard Weapons, as shown (one entry a line) |
+|---|---|
+| SIA Echo: 129 x1 / -1, 139 x1 / 80, 149 Viper Bay x1 / 3 | 1 Medium Blaster / 1 Raven Rocket Turret + 80 ammo / 3 Vipers |
+| SIA Multi: 128 x2 / -1, 134 x2 / 20, 155 x1 / 100, 138 x1 / 0; block 2: 149 Viper Bay x2 / 4, 150 Anaconda Bay x1 / 0 | 2 Light Blasters / 2 IR Missile Launchers + 20 ammo / 1 Raven Rocket Pod / 4 Vipers / 0 Anaconda / 1 Hail Chaingun + 100 ammo |
+| SIA Shared: 138 x1 / 30, 139 x1 / 50 (one supply), 129 x1 / 5 | 1 Medium Blaster + 5 ammo / 1 Raven Rocket Pod + 30 ammo / 1 Raven Rocket Turret + 50 ammo |
+| SIA Items: 129 x1 / -1; DefaultItems oütf 134 x1, 135 x7, 143 x5 | 1 Medium Blaster |
+
+**Findings.**
+1. Order is ascending weapon id, not slot order (128, 134, 138, 149, 150,
+   155; 129, 138, 139). The weapons' oütf ids sort the same way in every
+   case here, so "wëap id" vs "oütf id" is not separated (NovaJS sorts by
+   wëap id, the id the pilot file keeps weapons by).
+2. Each weapon carries its own AmmoLoad as " + N ammo" (STR# 2002 #242):
+   the load as written, not times WeapCount (2 IR launchers + 20); on a
+   weapon that burns no ammo too (Medium Blaster + 5); two weapons on one
+   supply keep their own loads (Pod + 30, Turret + 50). A load of 0 or
+   -1 shows nothing.
+3. A fighter bay is listed as "<AmmoLoad> <fighter oütf name>" with an
+   "s" past one, and the bay's WeapCount is dropped: Viper Bay x1 / 3 ->
+   "3 Vipers", x2 / 4 -> "4 Vipers", Anaconda Bay / 0 -> "0 Anaconda".
+   The name is the oütf that feeds the bay ("Viper", oütf 158), not the
+   fighter shïp ("Fed Viper", shïp 144).
+4. DefaultItems are not listed at all, weapons or ammo.
+5. Side finding: a hull with no info picture gets a different, compact
+   sheet ("No Picture Available" in the shipyard; no picture well, the
+   name strip at the top, the weapons one per line, indented). NovaJS
+   shows the full sheet with the browse picture instead. Not changed
+   here.
+
+**NovaJS:** fixed on this branch: ShipData.stockWeapons keeps the shïp's
+slots (wëap, outfit, count, AmmoLoad, a bay's fighter outfit) and
+`standardWeaponsLine` (`N/spaceport/ship_info.ts`) builds the line as
+above, joined with ", " on the picture sheet. The Echo Carrier now reads
+"1 Medium Blaster, 1 Raven Rocket Turret + 80 ammo, 3 Sigma Vipers".
+GUESSES: two slots of one wëap merge (counts and loads summed); a bay's
+AmmoLoad of -1 reads "0".
+
+**Evidence:**
+`~/.local/share/novaref/evidence/20261128-shipinfoammo/a/20261128-224331-w62_shipinfoammo/`
+(`03-info1.png` .. `09-info4.png`).
+
 ## Pending
 
 | id | question | status |
