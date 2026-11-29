@@ -56,8 +56,7 @@ export function missionMarksOf(missionId: string, markable: MarkableMission,
         }
     };
     if (!mission.flags.hideDestArrows) {
-        const leg = markable.travelPlanet && !markable.travelDone
-            ? markable.travelPlanet : markable.returnPlanet;
+        const leg = currentLeg(markable);
         if (leg) {
             add(systemOfStellar(leg), 'destination');
         }
@@ -99,22 +98,33 @@ export function missionMapMarks(missions: Iterable<ActiveMission>,
 }
 
 /**
- * The GREEN marks of the one mission selected in a list (a Mission BBS
+ * The current leg's stellar: the travel stellar until the travel stop is
+ * done, then the return stellar (null with neither).
+ */
+function currentLeg(markable: MarkableMission): string | null {
+    return markable.travelPlanet && !markable.travelDone
+        ? markable.travelPlanet : markable.returnPlanet;
+}
+
+/**
+ * The GREEN mark of the one mission selected in a list (a Mission BBS
  * listing, or a row of the `i` active-missions dialog) for the map opened
  * over that list. MEASURED (reference "Mission list -> map
- * (missionmap)"): only a mïsn with Flags 0x0100 ("Show green arrow on map
- * in initial briefing") gets any; a stock 0x0100 job (Ferry Passengers)
- * was green, and kit jobs without the flag got nothing, in the BBS and in
- * the `i` dialog alike. The green covers what
- * the mission's orange would ({@link missionMarksOf}), and the map then
- * draws the selected mission's own orange marks no more (starmap.ts).
+ * (missionmap)", two rounds, BBS and `i` alike):
+ *  - only a mïsn with Flags 0x0100 ("Show green arrow on map in initial
+ *    briefing") gets one; a flagless selection marks nothing;
+ *  - it is on the CURRENT leg's system (a pickup job not yet at its
+ *    pickup: the pickup's system, not the return's), like the orange;
+ *  - Flags 0x0002 does NOT hide it (0x0102 was green on its return's
+ *    system), and it never covers the ShipSyst (0x0300 was green on the
+ *    return only; the ShipSyst kept its orange).
  */
 export function selectedMissionMarks(missionId: string,
     markable: MarkableMission, mission: MissionData | undefined,
     systemOfStellar: (planetId: string) => string | undefined):
     MissionMapMark[] {
-    if (!mission?.flags.showGreenArrowInBriefing) {
-        return [];
-    }
-    return missionMarksOf(missionId, markable, mission, systemOfStellar);
+    const leg = currentLeg(markable);
+    const systemId = mission?.flags.showGreenArrowInBriefing && leg
+        ? systemOfStellar(leg) : undefined;
+    return systemId ? [{ systemId, kind: 'destination', missionId }] : [];
 }

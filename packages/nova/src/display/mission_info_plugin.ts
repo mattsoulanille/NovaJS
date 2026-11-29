@@ -225,6 +225,7 @@ export const MissionInfoPlugin: Plugin = {
             await openStarmap({
                 viewedMarks: selected
                     ? missionInfoMapMarks(universe, selected, bits) : [],
+                viewedAreActive: true,
             });
             playUiSound(world, { id: BEEP_MAP_CLOSE });
         };

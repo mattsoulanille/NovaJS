@@ -1977,9 +1977,23 @@ describe('missionMapMarks', () => {
                 systemOf)).toEqual([]);
             mission.flags = { ...mission.flags,
                 showGreenArrowInBriefing: true };
+            // The current leg: the travel stop, then the return.
             expect(selectedMissionMarks('nova:200', legs, mission, systemOf))
                 .toEqual([{ systemId: 'nova:400', kind: 'destination',
                     missionId: 'nova:200' }]);
+            expect(selectedMissionMarks('nova:200',
+                { ...legs, travelDone: true }, mission, systemOf))
+                .toEqual([{ systemId: 'nova:401', kind: 'destination',
+                    missionId: 'nova:200' }]);
+            // 0x0002 does not hide the green, and the ShipSyst (0x0200)
+            // never turns green.
+            mission.flags = { ...mission.flags, hideDestArrows: true,
+                showArrowForShipSyst: true };
+            expect(selectedMissionMarks('nova:200', {
+                travelPlanet: null, returnPlanet: 'nova:301',
+                shipObjective: { systemId: 'nova:500' },
+            }, mission, systemOf)).toEqual([{ systemId: 'nova:401',
+                kind: 'destination', missionId: 'nova:200' }]);
         });
 
     it('suppresses destination marks under hideDestArrows', () => {

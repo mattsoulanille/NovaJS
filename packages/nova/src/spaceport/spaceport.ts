@@ -588,6 +588,9 @@ export class Spaceport extends Menu<Entity> {
     private openDockedMap(viewedMarks?: MissionMapMark[]) {
         return this.openStarmap?.({
             viewedMarks,
+            // Only the `i` dialog passes green marks here: an active
+            // mission's (orangeMarksBeside).
+            viewedAreActive: viewedMarks !== undefined,
             date: this.playerComponent(GameDateComponent),
             missionMarks: this.activeMissionMarks(),
             playerBits: this.playerComponent(ControlBitsComponent),

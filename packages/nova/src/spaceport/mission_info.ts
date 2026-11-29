@@ -45,14 +45,14 @@ export type MissionInfoOpenMap =
     (selected: [string, ActiveMission] | undefined) => Promise<unknown>;
 
 /**
- * The green marks the map opened from the dialog shows for the selected
- * mission (selectedMissionMarks): its current destination (and its
- * special ships' system under 0x0200) when its mïsn has Flags 0x0100,
- * nothing otherwise, resolved with the player's control bits (a stacked
- * copy picks the visible system). MEASURED (reference "Mission list ->
- * map (missionmap)"): `m` in the `i` dialog opens the map over it, in
- * flight and docked, with the selected Ferry Passengers job's arrow green
- * where its orange was; a flagless job's selection changes nothing.
+ * The green mark the map opened from the dialog shows for the selected
+ * mission (selectedMissionMarks): its current leg's system when its mïsn
+ * has Flags 0x0100, nothing otherwise, resolved with the player's control
+ * bits (a stacked copy picks the visible system). MEASURED (reference
+ * "Mission list -> map (missionmap)"): `m` in the `i` dialog opens the
+ * map over it, in flight and docked, the selected 0x0100 job's system
+ * green instead of orange (orangeMarksBeside); a flagless job's selection
+ * changes nothing.
  */
 export function missionInfoMapMarks(universe: MissionUniverse,
     [missionId, active]: [string, ActiveMission],

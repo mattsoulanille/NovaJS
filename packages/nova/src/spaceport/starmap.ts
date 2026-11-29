@@ -186,6 +186,12 @@ export interface OpenStarmapOptions {
      */
     viewedMarks?: MissionMapMark[];
     /**
+     * The green marks are an ACTIVE mission's (the `i` dialog's
+     * selection): their systems are drawn green instead of orange
+     * (orangeMarksBeside). False for a Mission BBS listing.
+     */
+    viewedAreActive?: boolean;
+    /**
      * Overrides the plugin's active-mission marks (orange) for this open.
      * Landed screens must pass these: the docked entity — and with it the
      * Missions component — is out of the display world, so the plugin's own
@@ -569,11 +575,12 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         const viewedMarks = this.openOptions.viewedMarks ?? [];
         const missionMarks = orangeMarksBeside(
             this.openOptions.missionMarks ?? this.getMissionMarks(),
-            viewedMarks);
+            viewedMarks, this.openOptions.viewedAreActive ?? false);
         const marksKey = [
             ...missionMarks.map(m => `${m.systemId}:${m.kind}`).sort(),
             '#viewed',
             ...viewedMarks.map(m => m.systemId).sort(),
+            this.openOptions.viewedAreActive ? 'active' : 'listing',
         ].join('|');
         // Discovery moves while the map is CLOSED (entering a system,
         // landing, buying a map outfit), and it decides which dots exist at

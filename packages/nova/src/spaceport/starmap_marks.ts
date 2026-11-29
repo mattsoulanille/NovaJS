@@ -17,18 +17,24 @@ export const MISSION_MARK_ACTIVE_CICN = 'nova:15000';
 export const MISSION_MARK_VIEWED_CICN = 'nova:15001';
 
 /**
- * The orange marks drawn beside the green ones: every active mission's,
- * except the green missions' own. A selected mission's marks turn green
- * rather than gaining a green beside the orange: MEASURED (reference
- * "Mission list -> map (missionmap)"), the map opened over the `i` dialog
- * with an active Ferry Passengers job selected had its orange arrow gone
- * and a green one in its place. Another mission's orange on the same
- * system stays (mission_bbs/notes.txt: both marks may share a system).
+ * The orange marks drawn beside the green ones. MEASURED (reference
+ * "Mission list -> map (missionmap)"): when the green is an ACTIVE
+ * mission's (the map opened over the `i` dialog), its system is drawn
+ * green INSTEAD of orange: no orange at all there, not even another
+ * mission's (a flagless job to the same Spica lost its orange too), while
+ * the selected mission's other orange arrows (its ShipSyst's) stay. A
+ * Mission BBS listing is not active, and its green sits beside whatever
+ * orange the system has (mission_bbs/notes.txt: both marks may share a
+ * system).
  */
 export function orangeMarksBeside(missionMarks: readonly MissionMapMark[],
-    viewedMarks: readonly MissionMapMark[]): MissionMapMark[] {
-    const green = new Set(viewedMarks.map(m => m.missionId));
-    return missionMarks.filter(m => !green.has(m.missionId));
+    viewedMarks: readonly MissionMapMark[],
+    viewedAreActive: boolean): MissionMapMark[] {
+    if (!viewedAreActive) {
+        return [...missionMarks];
+    }
+    const green = new Set(viewedMarks.map(m => m.systemId));
+    return missionMarks.filter(m => !green.has(m.systemId));
 }
 
 /** The original game's mission-mark icons (cicn 15000 orange / 15001
