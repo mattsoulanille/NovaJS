@@ -91,6 +91,12 @@ export interface PilotEdits {
      * (reference "Tribute (R18), wave 39").
      */
     stellarShipCount?: { [id: string]: number };
+    /**
+     * ränk resource id -> held (AltPlayerFileDataStruct rankActive, 128
+     * shorts at 0x5dde; 1 active, 0 not). Lets a rig start with a rank
+     * (e.g. a PriceMod) without playing the string that grants it.
+     */
+    ranks?: { [id: string]: boolean };
 }
 
 /** Absolute offsets in the decrypted Mac PlayerFileDataStruct. */
@@ -105,7 +111,7 @@ export const PLAYER_OFFSETS = {
 } as const;
 
 /** Absolute offsets in the decrypted AltPlayerFileDataStruct. */
-export const GLOBALS_OFFSETS = { strictPlay: 0x0002, gender: 0x0004, stellarShipCount: 0x0006, priceFlux: 0x3588, nickname: 0x5d98 } as const;
+export const GLOBALS_OFFSETS = { strictPlay: 0x0002, gender: 0x0004, stellarShipCount: 0x0006, priceFlux: 0x3588, nickname: 0x5d98, rankActive: 0x5dde } as const;
 
 const MISSION_OBJECTIVES_SIZE = 20;
 
@@ -226,6 +232,9 @@ export function editMacPilot(pilot: DecryptedMacPilot, edits: PilotEdits): Decry
     if (e.gender !== undefined) g.setInt16(GLOBALS_OFFSETS.gender, e.gender === "male" ? 1 : 0);
     for (const [id, n] of Object.entries(e.stellarShipCount ?? {})) {
         g.setInt16(GLOBALS_OFFSETS.stellarShipCount + 2 * index(id, "spöb", 2048), n);
+    }
+    for (const [id, on] of Object.entries(e.ranks ?? {})) {
+        g.setInt16(GLOBALS_OFFSETS.rankActive + 2 * index(id, "ränk", 128), on ? 1 : 0);
     }
     if (e.priceFlux) {
         if (e.priceFlux.length !== 4) throw new Error("priceFlux needs 4 values");

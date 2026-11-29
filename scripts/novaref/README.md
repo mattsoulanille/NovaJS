@@ -468,7 +468,8 @@ novaref pilot-make scripts/novaref/pilots/probe_a.json
   system), clearLegal, explored/exploreAll, missionBits/clearMissionBits,
   clearMissions, escorts, fighters, rating, nickname, shipName, strictPlay,
   gender ("male" / "female", wave 54),
-  dominated, priceFlux, and stellarShipCount (spöb id -> defence ships
+  dominated, priceFlux, ranks (ränk id -> held, AltPlayerFileDataStruct
+  rankActive; hirefee 2026-11-28), and stellarShipCount (spöb id -> defence ships
   left). Ids are resource ids, not indexes.
 - **Defence fleets** (wave 39): the pilot file keeps every stellar's
   defence ships LEFT. The base pilot predates the kit, so it holds 0 for

@@ -63,6 +63,7 @@ describe("pilot_write", () => {
             dominated: { 2000: true },
             priceFlux: [3, -2, 1, 0],
             stellarShipCount: { 2000: 6, 128: 600 },
+            ranks: { 138: true, 255: true },
         });
         const parsed = reparse(buildMacPilotFork(edited));
         const p = parsed.player;
@@ -96,6 +97,8 @@ describe("pilot_write", () => {
         expect(parsed.globals.priceFlux).toEqual([3, -2, 1, 0]);
         expect(parsed.globals.stellarShipCount[2000 - 128]).toBe(6);
         expect(parsed.globals.stellarShipCount[0]).toBe(600);
+        expect(parsed.globals.rankActive[138 - 128]).toBe(1);
+        expect(parsed.globals.rankActive[255 - 128]).toBe(1);
         // Untouched fields keep the base's values.
         expect(parsed.globals.shipColor).toEqual(SYNTHETIC.shipColor);
     });
@@ -112,5 +115,6 @@ describe("pilot_write", () => {
         expect(() => editMacPilot(base, { ship: 127 })).toThrowError(/out of range/);
         expect(() => editMacPilot(base, { outfits: { 640: 1 } })).toThrowError(/out of range/);
         expect(() => editMacPilot(base, { missionBits: { 10000: true } })).toThrowError(/out of range/);
+        expect(() => editMacPilot(base, { ranks: { 256: true } })).toThrowError(/out of range/);
     });
 });
