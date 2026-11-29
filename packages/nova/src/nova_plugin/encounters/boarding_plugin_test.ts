@@ -55,7 +55,7 @@ import {
 import { CollisionHitterComponent } from '../core/index.js';
 import { HurtboxHullComponent } from '../core/index.js';
 import { isBelowDisableThreshold, REPAIR_MARGIN_FRACTION } from '../ship/index.js';
-import { CargoComponent } from '../ship/index.js';
+import { CargoComponent, ShipPhysicsComponent } from '../ship/index.js';
 import {
     CollisionEvent, CollisionVulnerabilityComponent,
 } from '../core/index.js';
@@ -701,6 +701,75 @@ describe('boarding in a live world', () => {
         press(world, BOARDER, 'plunderCargo');
         expect(boarder.components.get(CargoComponent)!.get('cargo:0'))
             .toEqual(2);
+    });
+
+    // Matthew (2026-11-29): "Stuff you collect, like cargo from piracy ...
+    // is allowed to magically teleport to the rest of your fleet." The
+    // booty joins the fleet's pool at once, escorts first, sized by the
+    // FLEET's room (ship/fleet_holds.ts addToFlightFleet).
+    describe('with a cargo escort along', () => {
+        async function addCargoEscort(world: World,
+            cargo: [string, number][] = []) {
+            const gameData = await getSyntheticGameData();
+            // The synthetic Mote: InherentAI 1, a 5 t hold.
+            const escort = makeShip(
+                (await gameData.data.Ship.get(SYNTHETIC.ships.mote))!);
+            escort.components.set(MovementStateComponent, {
+                position: new Position(0, 3_000), velocity: new Vector(0, 0),
+                rotation: new Angle(0), turning: 0, turnBack: false,
+                accelerating: 0,
+            });
+            escort.components.set(PlayerEscortComponent, {
+                player: BOARDER, parent: BOARDER, provenance: 'hired',
+                deal: NO_DEAL,
+            });
+            await completeEntity(world, escort);
+            escort.components.set(CargoComponent, new Map(cargo));
+            world.entities.set('cargo escort', escort);
+            return escort;
+        }
+
+        function noTrip(world: World) {
+            const random = new Random();
+            random.next = () => 0.99;
+            world.resources.set(RandomResource, random);
+        }
+
+        it('puts the booty in the escort\'s room first', async () => {
+            const { world, boarder } = await boardingWorld({
+                cargo: new Map([['cargo:0', 2]]),
+            });
+            const escort = await addCargoEscort(world);
+            press(world, BOARDER, 'board');
+            noTrip(world);
+            press(world, BOARDER, 'plunderCargo');
+            expect(escort.components.get(CargoComponent)!.get('cargo:0'))
+                .toBe(2);
+            expect(boarder.components.get(CargoComponent)!.has('cargo:0'))
+                .toBeFalse();
+        });
+
+        it('takes booty with the player\'s own hold full, into the fleet\'s '
+            + 'room', async () => {
+                const { world, boarder, target } = await boardingWorld({
+                    cargo: new Map([['cargo:3', 9]]),
+                });
+                const capacity = boarder.components
+                    .get(ShipPhysicsComponent)!.freeCargo;
+                boarder.components.set(CargoComponent,
+                    new Map([['cargo:1', capacity]]));
+                const escort = await addCargoEscort(world, [['cargo:0', 1]]);
+                press(world, BOARDER, 'board');
+                noTrip(world);
+                press(world, BOARDER, 'plunderCargo');
+                // The Mote's 4 free tons; the rest stays on the hulk.
+                expect(escort.components.get(CargoComponent)!.get('cargo:3'))
+                    .toBe(4);
+                expect(target.components.get(CargoComponent)!.get('cargo:3'))
+                    .toBe(5);
+                expect(boarder.components.get(CargoComponent)!.get('cargo:1'))
+                    .toBe(capacity);
+            });
     });
 
     /** Runs the whole capture flow and takes the prize as an escort.

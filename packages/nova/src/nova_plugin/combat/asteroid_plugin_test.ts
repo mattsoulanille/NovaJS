@@ -30,7 +30,8 @@ import { IdFactory, IdFactoryResource } from '../core/index.js';
 import { OutfitsStateComponent } from '../ship/index.js';
 import { ProjectileDataComponent } from '../core/index.js';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
-import { ShipPhysicsComponent } from '../ship/index.js';
+import { ShipDataComponent, ShipPhysicsComponent } from '../ship/index.js';
+import { NO_DEAL, PlayerEscortComponent } from '../player/index.js';
 
 function stubGettable<T>(items: Record<string, T>) {
     return {
@@ -592,4 +593,51 @@ describe('ScoopSystem', () => {
         expect(cargo.get('cargo:4')).toBeUndefined();
         expect(cargo.get('junk:x')).toBe(5);
     });
+
+    // Matthew (2026-11-29): cargo "from asteroid mining, is allowed to
+    // magically teleport to the rest of your fleet" — the box joins the
+    // pool at once, escorts first, as an exchange buy does (ship/
+    // fleet_holds.ts addToFlightFleet).
+    function makeCargoEscort(freeCargo: number,
+        cargo: Map<string, number> = new Map()) {
+        return new Entity('escort')
+            .addComponent(CargoComponent, cargo)
+            .addComponent(ShipDataComponent,
+                { ...getDefaultShipData(), inherentAI: 1 })
+            .addComponent(ShipPhysicsComponent, {
+                ...getDefaultShipData().physics, freeCargo,
+            })
+            .addComponent(PlayerEscortComponent, {
+                player: 'scooper', parent: 'scooper', provenance: 'hired',
+                deal: NO_DEAL,
+            });
+    }
+
+    it('scoops into a cargo escort\'s room first, like an exchange buy',
+        async () => {
+            const world = await scoopWorld({ scoop: scoopOutfit });
+            world.entities.set('scooper', makeScoopShip('scoop', 10));
+            world.entities.set('escort', makeCargoEscort(5));
+            world.entities.set('box', makeDebrisEntity('cargo:4'));
+            collide(world);
+            expect(world.entities.has('box')).toBeFalse();
+            expect(world.entities.get('escort')!.components
+                .get(CargoComponent)!.get('cargo:4')).toBe(1);
+            expect(world.entities.get('scooper')!.components
+                .get(CargoComponent)!.size).toBe(0);
+        });
+
+    it('scoops with the player\'s own hold full while an escort has room',
+        async () => {
+            const world = await scoopWorld({ scoop: scoopOutfit });
+            world.entities.set('scooper',
+                makeScoopShip('scoop', 5, new Map([['junk:x', 5]])));
+            world.entities.set('escort',
+                makeCargoEscort(5, new Map([['cargo:4', 2]])));
+            world.entities.set('box', makeDebrisEntity('cargo:4'));
+            collide(world);
+            expect(world.entities.has('box')).toBeFalse();
+            expect(world.entities.get('escort')!.components
+                .get(CargoComponent)!.get('cargo:4')).toBe(3);
+        });
 });

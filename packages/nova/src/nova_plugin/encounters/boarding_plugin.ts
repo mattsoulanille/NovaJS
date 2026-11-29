@@ -35,7 +35,9 @@ import {
     spendRescueBoard,
 } from './rescue_board.js';
 import { MissionShipComponent } from '../player/index.js';
-import { CargoComponent, cargoUsed } from '../ship/index.js';
+import {
+    addToFlightFleet, CargoComponent, cargoUsed, flightFleet, flightFleetFree,
+} from '../ship/index.js';
 import { CollisionHitterComponent } from '../core/index.js';
 import { HurtboxHullComponent } from '../core/index.js';
 import { OutfitsState, OutfitsStateComponent, refreshShipPhysics } from '../ship/index.js';
@@ -1828,9 +1830,17 @@ const BoardingActionSystem = new System({
             markBootyTaken(target, uuid, 'cargoTaken');
             const targetCargo = target.components.get(CargoComponent);
             if (targetCargo) {
-                const free = physics.freeCargo - cargoUsed(cargo);
-                for (const [key, tons] of planCargoPlunder(targetCargo, free)) {
-                    cargo.set(key, (cargo.get(key) ?? 0) + tons);
+                // The booty joins the FLEET's pool at once, escorts first,
+                // like an exchange buy (ship/fleet_holds.ts; Matthew
+                // 2026-11-29: collected cargo "is allowed to magically
+                // teleport to the rest of your fleet"): the room is the
+                // fleet's, the player's own hold last.
+                const fleet = flightFleet(entities, id => entities.get(id),
+                    uuid) ?? { ship: { capacity: physics.freeCargo, cargo },
+                        escorts: [] };
+                const free = flightFleetFree(fleet);
+                for (const [key, planned] of planCargoPlunder(targetCargo, free)) {
+                    const tons = addToFlightFleet(fleet, key, planned);
                     const left = (targetCargo.get(key) ?? 0) - tons;
                     if (left > 0) {
                         targetCargo.set(key, left);

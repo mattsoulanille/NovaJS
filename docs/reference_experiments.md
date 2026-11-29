@@ -33117,13 +33117,15 @@ in escorts (6: mismatch).
 - `N/spaceport/player_info.ts` + `display/player_info_plugin.ts`: the
   fleet Cargo page (finding 6), Jettison shown for goods anywhere in the
   fleet. The empty line is drawn left-aligned (the original centres it).
-- Not changed: booty (`boarding_plugin.ts`) and scooped debris
-  (`asteroid_plugin.ts`) still go into the player's own hold, sized by its
-  own room, as fleet_cargo.ts's "fleet space is for goods bought at an
-  exchange" note has it; the next landing's stow moves them into escort
-  room. Whether the original's booty uses the fleet's room in flight is
-  unmeasured. A sold captured escort (`escort_deals.ts`) still leaves with
-  its whole hold (finding 4 measured a release only).
+- Collected in flight (Matthew's ruling 2026-11-29: "Stuff you collect,
+  like cargo from piracy and from asteroid mining, is allowed to
+  magically teleport to the rest of your fleet."): booty
+  (`boarding_plugin.ts`) and scooped debris (`asteroid_plugin.ts`) join
+  the pool at once, escorts first, sized by the fleet's room
+  (`ship/fleet_holds.ts` addToFlightFleet; specs in
+  `boarding_plugin_test.ts`, `asteroid_plugin_test.ts`). A sold captured
+  escort (`escort_deals.ts`) still leaves with its whole hold (finding 4
+  measured a release only).
 - Specs: `ship/fleet_pool_test.ts`, `spaceport/fleet_cargo_test.ts`
   (cf_a click by click, the re-stow, mission room, the landing stow, the
   docked jettison), `escorts/fleet_cargo_members_test.ts` (cf_a and cf_c

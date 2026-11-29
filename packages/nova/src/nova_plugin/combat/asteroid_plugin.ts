@@ -23,7 +23,9 @@ import { registerSimulationBridgeEvent } from '../../communication/simulation_br
 import { AnimationComponent, TumbleAnimation, TumbleAnimationComponent } from '../core/index.js';
 import { BeamDataComponent } from './beam_plugin.js';
 import { BlastDamageComponent } from '../ship/index.js';
-import { CargoComponent, cargoUsed } from '../ship/index.js';
+import {
+    addToFlightFleet, CargoComponent, flightFleet,
+} from '../ship/index.js';
 import { loadWithRetries } from '../core/index.js';
 import { CollisionEvent, CollisionHitterComponent, CollisionVulnerabilityComponent } from '../core/index.js';
 import { CompositeHull, HitboxHullComponent, HurtboxHullComponent, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
@@ -635,14 +637,15 @@ export const AsteroidDamageSystem = new System({
 
 /**
  * Scoops debris a ship runs over into its cargo hold, if the ship
- * carries a mining scoop outfit (ModType 31) and has cargo space free.
+ * carries a mining scoop outfit (ModType 31) and has cargo space free (a
+ * player's: its fleet's, see below).
  */
 const ScoopSystem = new System({
     name: 'ScoopSystem',
     events: [CollisionEvent],
     args: [CollisionEvent, Entities, CargoComponent, OutfitsStateComponent,
-        ShipPhysicsComponent, SimulationGameDataResource] as const,
-    step(collision, entities, cargo, outfits, physics, gameData) {
+        ShipPhysicsComponent, SimulationGameDataResource, UUID] as const,
+    step(collision, entities, cargo, outfits, physics, gameData, uuid) {
         const other = entities.get(collision.other);
         const debris = other?.components.get(DebrisComponent);
         if (!debris) {
@@ -660,10 +663,16 @@ const ScoopSystem = new System({
         if (!hasScoop) {
             return;
         }
-        if (cargoUsed(cargo) + 1 > physics.freeCargo) {
+        // A player's scoop fills the FLEET's pool at once, escorts first,
+        // like an exchange buy (ship/fleet_holds.ts; Matthew 2026-11-29:
+        // cargo "from asteroid mining, is allowed to magically teleport to
+        // the rest of your fleet"). A ship with no cargo escorts — every
+        // NPC miner — is its own hold alone.
+        const fleet = flightFleet(entities, id => entities.get(id), uuid)
+            ?? { ship: { capacity: physics.freeCargo, cargo }, escorts: [] };
+        if (addToFlightFleet(fleet, debris.commodity, 1) < 1) {
             return;
         }
-        cargo.set(debris.commodity, (cargo.get(debris.commodity) ?? 0) + 1);
         entities.delete(collision.other);
     },
     // #237 pin (shared: *): among the CollisionEvent handlers, after

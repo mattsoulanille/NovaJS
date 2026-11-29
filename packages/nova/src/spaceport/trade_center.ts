@@ -354,7 +354,7 @@ export class TradeCenter extends Menu<Entity> {
             }
             // The pool's shape (fleet_cargo.ts stowFleetCargo): goods the
             // player's hold carries while an escort has room — a hire's
-            // empty hold, cargo plundered in flight — move into the
+            // empty hold, an escort upgraded to a bigger one — move into the
             // escorts before the first readout, so "Free cargo space in
             // your ship" is the original's from the start. Inside the
             // visit's savepoint: a rollback undoes it with the rest.

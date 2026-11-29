@@ -4,8 +4,8 @@ import { MissionShipComponent, PlayerEscortComponent } from '../player/index.js'
 import { BayFighterComponent } from './bay_fighter_component.js';
 import { CargoComponent } from './cargo_plugin.js';
 import {
-    isMissionCargoKey, leavePool, poolGoods, PoolHold,
-    removeFromPool,
+    addToPool, isMissionCargoKey, leavePool, poolGoods, poolHoldFree,
+    PoolHold, removeFromPool,
 } from './fleet_pool.js';
 import { ShipDataComponent, ShipPhysicsComponent } from './ship_plugin.js';
 import { SourceComponent } from './weapon_components.js';
@@ -21,11 +21,12 @@ import { SourceComponent } from './weapon_components.js';
  * landed side (the exchange's working copies of the same holds) is
  * spaceport/fleet_cargo.ts.
  *
- * Booty (boarding_plugin's plunder) and scooped debris (asteroid_plugin's
- * ScoopSystem) still go into the player's OWN hold, as fleet_cargo.ts's
- * "what fleet cargo is not part of" has it; the landing's stow
- * (fleet_cargo.ts stowLandedFleet) moves them into escort room at the next
- * touch-down.
+ * Goods COLLECTED in flight join the pool at once, escorts first, exactly
+ * like an exchange buy ({@link addToFlightFleet}): booty from a boarding
+ * (boarding_plugin's plunder) and scooped debris (asteroid_plugin's
+ * ScoopSystem). Matthew (2026-11-29): "Stuff you collect, like cargo from
+ * piracy and from asteroid mining, is allowed to magically teleport to the
+ * rest of your fleet." Mission cargo still goes to the player's own hold.
  *
  * WHO CARRIES: the Bible's shïp InherentAI note — "only ships with inherent
  * AI of 1 or 2 can be used to carry cargo when they are the player's
@@ -205,4 +206,29 @@ export function removeFromFlightFleet(fleet: FlightFleet, key: string,
         return taken;
     }
     return removeFromPool(fleet.ship, fleet.escorts, key, tons);
+}
+
+/** Free tons across a fleet in flight (the player's own hold included). */
+export function flightFleetFree(fleet: FlightFleet): number {
+    return [fleet.ship, ...fleet.escorts]
+        .reduce((free, hold) => free + poolHoldFree(hold), 0);
+}
+
+/**
+ * Goods COLLECTED in flight (booty, scooped debris) coming aboard `fleet`:
+ * trade goods join the pool escorts first, the player's own hold last
+ * (fleet_pool.ts addToPool, as an exchange buy); mission cargo goes to the
+ * player's own hold. Returns the tons that fit.
+ */
+export function addToFlightFleet(fleet: FlightFleet, key: string,
+    tons: number): number {
+    if (isMissionCargoKey(key)) {
+        const into = Math.min(Math.max(0, Math.floor(tons)),
+            poolHoldFree(fleet.ship));
+        if (into > 0) {
+            fleet.ship.cargo.set(key, (fleet.ship.cargo.get(key) ?? 0) + into);
+        }
+        return into;
+    }
+    return addToPool(fleet.ship, fleet.escorts, key, tons);
 }

@@ -59,31 +59,33 @@ import {
  * only store in your ship's cargo."
  *
  * ---------------------------------------------------------------------------
- * WHAT FLEET CARGO IS *NOT* PART OF (Matthew's rule)
+ * WHAT GOES INTO THE FLEET'S SPACE, AND WHAT DOES NOT
  * ---------------------------------------------------------------------------
- * Fleet space is for goods bought at an exchange, and nothing else:
+ * Trade goods bought at an exchange, and goods COLLECTED in flight. Matthew
+ * (2026-11-29): "Stuff you collect, like cargo from piracy and from
+ * asteroid mining, is allowed to magically teleport to the rest of your
+ * fleet." So:
  *
+ *  - BOOTY and SCOOPED DEBRIS join the pool the moment they are taken,
+ *    escorts first, exactly like an exchange buy, sized by the FLEET's free
+ *    space (ship/fleet_holds.ts addToFlightFleet, from boarding_plugin's
+ *    plunderCargo and asteroid_plugin's ScoopSystem).
+ *  - A PIRATE boarding the disabled player takes from the whole pool
+ *    (ship/fleet_holds.ts, npc_plunder_board.ts): with the escorts filled
+ *    first, the player's own hold rarely carries the goods.
  *  - MISSION CARGO goes on the player's ship only. It lives under
  *    'mission:*' keys, which are never TradeGood keys, and this module
  *    refuses to write one into an escort hold even if handed one
  *    ({@link isMissionCargoKey}). Mission acceptance therefore keeps
  *    testing the player's own free space (mission_logic /
- *    MissionSession, which read the docked entity).
+ *    MissionSession, which read the docked entity) — which is why the
+ *    escorts fill first.
  *  - THE OUTFITTER never sees it. `outfitter_rules.freeMass` / `freeCargo`
  *    read only the docked ship's hull and installed outfits, so a mass
  *    expansion, a retool, or any freeCargo outfit is judged against the
  *    player's ship alone. Nothing here is wired into that context, and
  *    {@link shipFreeSpace} exists so callers that must stay ship-local
  *    have an obvious spelling for it.
- *  - PLUNDER / SCOOP put their goods in the player's OWN hold: they act on
- *    a ship in the SIMULATION (asteroid_plugin's ScoopSystem,
- *    boarding_plugin's plunderCargo), sized by its own free space. The
- *    next landing's stow ({@link stowLandedFleet}) moves them into escort
- *    room. (Unmeasured: whether the original's booty uses the fleet's
- *    room in flight.)
- *  - A PIRATE boarding the disabled player takes from the whole pool
- *    (ship/fleet_holds.ts, npc_plunder_board.ts): with the escorts filled
- *    first, the player's own hold rarely carries the goods.
  *
  * ---------------------------------------------------------------------------
  * WHERE THE CARGO PHYSICALLY LIVES
@@ -278,7 +280,7 @@ function shipPoolHold(state: FleetCargoState): PoolHold {
  * stowPool): trade goods in the escorts' holds as far as they go, the
  * player's own hold keeping only the overflow and its mission cargo. Run
  * by the exchange when it checks the holds out (a hire's empty hold, or
- * goods plundered in flight, may have left the player's hold carrying what
+ * an escort upgraded to a bigger hold, may leave the player's hold carrying what
  * an escort has room for) and after every sale.
  */
 export function stowFleetCargo(state: FleetCargoState): void {
