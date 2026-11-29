@@ -18,7 +18,7 @@ import { PlayerSoundEvent } from "../core/index.js";
 import { Entity } from "nova_ecs/entity";
 import { DisabledComponent } from "../ship/index.js";
 import { Angle } from "nova_ecs/datatypes/angle";
-import { HyperspaceArrivalComponent, jumpStageDelays, JUMP_BRAKE_MS, JUMP_BURN_ANGLE, JUMP_CLOCK_MS, JUMP_MIN_BURN_MS, NPC_DEPARTURE_DEPART_DELAY_MS, NPC_DEPARTURE_SPINUP_DELAY_MS } from "./jump_plugin.js";
+import { HyperspaceArrivalComponent, jumpBrakeDeceleration, jumpStageDelays, JUMP_BRAKE_MIN_DECEL, JUMP_BRAKE_TIME_S, JUMP_BURN_ANGLE, JUMP_STOPPED_SPEED, JUMP_CLOCK_MS, JUMP_MIN_BURN_MS, NPC_DEPARTURE_DEPART_DELAY_MS, NPC_DEPARTURE_SPINUP_DELAY_MS } from "./jump_plugin.js";
 import { ShipPhysics } from "novadatainterface/ship_data";
 import { PlanetTargetComponent } from "./planet_plugin.js";
 import { ControlledByComponent } from "../player/index.js";
@@ -156,7 +156,11 @@ describe('jump sequence', () => {
 
         stepUntil(world, () => jump.stage !== 'stopping');
         expect(jump.stage).toEqual('aligning');
-        expect(movement.velocity.length).toEqual(0);
+        // Down to the stop speed (the jump brake), not yet at rest: the
+        // brake runs on while the ship turns and holds.
+        const switchSpeed = movement.velocity.length;
+        expect(switchSpeed).toBeLessThanOrEqual(JUMP_STOPPED_SPEED);
+        expect(switchSpeed).toBeGreaterThan(0);
 
         stepUntil(world, () => jump.stage !== 'aligning');
         expect(jump.stage).toEqual('spinup');
@@ -169,7 +173,7 @@ describe('jump sequence', () => {
             ticksFor(JUMP_SPINUP_DELAY_MS) - 1);
         expect(jump.departAt! - jump.stageStart!)
             .toBeLessThanOrEqual(JUMP_DEPART_DELAY_MS);
-        expect(movement.velocity.length).toEqual(0);
+        expect(movement.velocity.length).toBeLessThan(switchSpeed);
 
         expect(jump.stage).toEqual('accelerating');
         // Partway through departure the ship exceeds its normal
@@ -950,11 +954,15 @@ describe('jump phases (U8, waves 38-39)', () => {
         return { ticks, stages, burnTicks };
     }
 
-    it('pins the measured clock: 4.8 s from rest, a 0.9 s brake from top '
-        + 'speed, 0.4 s still at least, a 3.4 s burn, half a second at '
-        + 'the latest', () => {
+    it('pins the measured clock: 4.8 s from 60 px/s, a brake that stops '
+        + 'a ship in 3.2 s (30 px/s² at least), 0.4 s still at least, a '
+        + '3.4 s burn, half a second at the latest', () => {
             expect(JUMP_CLOCK_MS).toBe(4800);
-            expect(JUMP_BRAKE_MS).toBe(900);
+            expect(JUMP_STOPPED_SPEED).toBe(60);
+            expect(JUMP_BRAKE_TIME_S).toBe(3.2);
+            expect(JUMP_BRAKE_MIN_DECEL).toBe(30);
+            expect(jumpBrakeDeceleration(171)).toBeCloseTo(171 / 3.2, 6);
+            expect(jumpBrakeDeceleration(44)).toBe(30);
             expect(JUMP_SPINUP_DELAY_MS).toBe(400);
             expect(JUMP_DEPART_DELAY_MS).toBe(3400);
             expect(JUMP_MIN_BURN_MS).toBe(500);
@@ -1038,24 +1046,121 @@ describe('jump phases (U8, waves 38-39)', () => {
             expect(alignedBeforeDeparture).toBeTrue();
         }, 30_000);
 
-    it('from top speed: the same clock after a 0.9 s brake, however weak '
-        + 'the hull\'s own thrust', async () => {
+    /** A ship cruising at `speed` at right angles to the jump heading,
+     * facing along its velocity. */
+    async function cruisingSideways(physics: Partial<ShipPhysics>,
+        speed: number) {
+        const harness = await restingFacingDestination(physics);
+        const movement = harness.ship.components.get(MovementStateComponent)!;
+        const course = new Angle(harness.expectedDirection + Math.PI / 2);
+        movement.velocity = course.getUnitVector().scale(speed);
+        movement.rotation = course;
+        movement.targetSpeed = speed;
+        return { ...harness, course };
+    }
+
+    it('from cruise, an inertial hull brakes along its own velocity with '
+        + 'no thrust, swings round to face retrograde, then turns for the '
+        + 'destination once down to 60 px/s, and departs 4.8 s after that, '
+        + 'however weak its own thrust (reference "The jump brake from '
+        + 'cruise")', async () => {
             for (const acceleration of [1, 2000]) {
-                const { world, ship, expectedDirection } =
-                    await restingFacingDestination({ acceleration });
-                const physics = ship.components.get(ShipPhysicsComponent)!;
+                const ctx = `acceleration ${acceleration}`;
+                const { world, ship, expectedDirection, course } =
+                    await cruisingSideways(
+                        { acceleration, speed: 200, turnRate: 3 }, 200);
                 const movement = ship.components.get(MovementStateComponent)!;
-                // Cruising straight away from the destination.
-                movement.velocity = new Angle(expectedDirection + Math.PI)
-                    .getUnitVector().scale(physics.speed);
-                const { ticks, stages } = timeJump(world, ship);
-                expect(stages[0]).toBe('stopping');
-                const expected = ticksFor(JUMP_BRAKE_MS + JUMP_CLOCK_MS);
-                expect(ticks).withContext(`acceleration ${acceleration}`)
-                    .toBeGreaterThanOrEqual(expected - 3);
-                expect(ticks).withContext(`acceleration ${acceleration}`)
-                    .toBeLessThanOrEqual(expected + 3);
+                const retrograde = course.add(Math.PI);
+                let finished = false;
+                world.events.get(FinishJumpEvent)
+                    .subscribe(() => { finished = true; });
+                pressHyperjump(world);
+                let switchTick: number | undefined;
+                let facedRetrograde = false;
+                let thrusted = false;
+                let offCourse = 0;
+                let tick = 0;
+                const ticks = stepUntil(world, () => {
+                    tick++;
+                    const jump = ship.components.get(JumpComponent);
+                    const m = ship.components.get(MovementStateComponent)!;
+                    if (jump?.stage === 'stopping') {
+                        thrusted ||= m.accelerating !== 0;
+                        if (m.velocity.length > 1) {
+                            offCourse = Math.max(offCourse, Math.abs(
+                                m.velocity.angle.distanceTo(course).angle));
+                        }
+                        facedRetrograde ||= Math.abs(
+                            m.rotation.distanceTo(retrograde).angle) < 0.05;
+                    } else if (switchTick === undefined) {
+                        switchTick = tick;
+                        expect(m.velocity.length).withContext(ctx)
+                            .toBeLessThanOrEqual(JUMP_STOPPED_SPEED);
+                    }
+                    return finished;
+                }) + 1;
+                expect(thrusted).withContext(ctx).toBeFalse();
+                expect(offCourse).withContext(ctx).toBeLessThan(1e-6);
+                expect(facedRetrograde).withContext(ctx).toBeTrue();
+                // Constant deceleration 200 / 3.2 s down to 60 px/s.
+                const brakeMs = (200 - JUMP_STOPPED_SPEED)
+                    / jumpBrakeDeceleration(200) * 1000;
+                expect(Math.abs(switchTick! - ticksFor(brakeMs)))
+                    .withContext(ctx).toBeLessThanOrEqual(3);
+                expect(Math.abs(ticks - ticksFor(brakeMs + JUMP_CLOCK_MS)))
+                    .withContext(ctx).toBeLessThanOrEqual(4);
+                // It left on the jump heading, having come round to it.
+                expect(Math.abs(movement.rotation
+                    .distanceTo(new Angle(expectedDirection)).angle))
+                    .withContext(ctx).toBeLessThan(1e-6);
             }
+        }, 30_000);
+
+    it('from cruise, an inertialess hull holds its heading and brakes at '
+        + 'its own acceleration down to 60 px/s, then keeps that speed while '
+        + 'it turns and waits for its burn', async () => {
+            const { world, ship, course } = await cruisingSideways(
+                { inertialess: true, acceleration: 340, speed: 350,
+                    turnRate: 3 }, 350);
+            let finished = false;
+            world.events.get(FinishJumpEvent)
+                .subscribe(() => { finished = true; });
+            pressHyperjump(world);
+            let switchTick: number | undefined;
+            let headingKept = true;
+            let lowest = Infinity;
+            let tick = 0;
+            const ticks = stepUntil(world, () => {
+                tick++;
+                const jump = ship.components.get(JumpComponent);
+                const m = ship.components.get(MovementStateComponent)!;
+                if (jump?.stage === 'stopping') {
+                    headingKept &&= Math.abs(
+                        m.rotation.distanceTo(course).angle) < 1e-9;
+                } else if (jump && jump.stage !== 'accelerating'
+                    && jump.stage !== 'arriving') {
+                    switchTick ??= tick;
+                    lowest = Math.min(lowest, m.velocity.length);
+                }
+                return finished;
+            }) + 1;
+            expect(headingKept).toBeTrue();
+            const brakeMs = (350 - JUMP_STOPPED_SPEED) / 340 * 1000;
+            expect(Math.abs(switchTick! - ticksFor(brakeMs)))
+                .toBeLessThanOrEqual(3);
+            expect(lowest).toBeGreaterThan(JUMP_STOPPED_SPEED - 2);
+            expect(Math.abs(ticks - ticksFor(brakeMs + JUMP_CLOCK_MS)))
+                .toBeLessThanOrEqual(4);
+        }, 30_000);
+
+    it('a ship slower than 60 px/s departs on the from-rest clock, braked '
+        + 'to rest before its burn (the Leviathan at 44 px/s)', async () => {
+            const { world, ship } = await cruisingSideways(
+                { acceleration: 1, speed: 44, turnRate: 3 }, 44);
+            const { ticks, stages } = timeJump(world, ship);
+            expect(stages[0]).not.toBe('stopping');
+            expect(Math.abs(ticks - ticksFor(JUMP_CLOCK_MS)))
+                .toBeLessThanOrEqual(3);
         }, 30_000);
 
     it('arrives one second of top speed outside the no-jump radius',

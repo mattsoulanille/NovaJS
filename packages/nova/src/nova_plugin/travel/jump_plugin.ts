@@ -47,11 +47,23 @@ import { JumpComponent, JumpState, JumpStateType } from "./jump_state.js";
 // from cruise, turning at its own rate almost to the flash and
 // accelerating only in the last half second).
 //
+// THE BRAKE (every jump but one that need not slow down; reference "The
+// jump brake from cruise (U8 follow-up)", 2026-11-28). It is not the
+// hull's thrust: the engine never fires (no exhaust glow) and the velocity
+// shrinks along its own line whatever way the hull faces. An INERTIAL hull
+// loses speed at a constant jumpBrakeDeceleration, fixed at the press from
+// its speed then (it stops from any speed in about JUMP_BRAKE_TIME_S, from
+// a slow one at JUMP_BRAKE_MIN_DECEL), and swings round to face RETROGRADE
+// at its own turn rate until it is down to JUMP_STOPPED_SPEED, then turns
+// for the destination, the brake running on until it is at rest or burns.
+// An INERTIALESS hull keeps its heading and brakes at its own acceleration
+// (as with the reverse key) down to JUMP_STOPPED_SPEED, then holds that
+// speed and turns for the destination.
+//
 // THE FIXED CLOCK (the player's jump, and a follower's). The departure
-// comes JUMP_CLOCK_MS after the ship is at rest (at once for a ship that
-// is already, or that jumps without slowing), whatever its turn rate;
-// a moving ship first brakes, at a rate that stops it from its top speed
-// in JUMP_BRAKE_MS whatever its acceleration. Inside the clock it turns
+// comes JUMP_CLOCK_MS after the ship is down to JUMP_STOPPED_SPEED (at
+// once for a ship that is already, or that jumps without slowing),
+// whatever its turn rate. Inside the clock it turns
 // onto the jump heading at its own rate and burns: from
 // JUMP_DEPART_DELAY_MS before the departure, or later if the turn runs
 // past that, and at the latest JUMP_MIN_BURN_MS before it, turned or not.
@@ -60,22 +72,47 @@ import { JumpComponent, JumpState, JumpStateType } from "./jump_state.js";
 // thrust (reference "Jump start angle on a slow hull (U8 leftover), wave
 // 40"); only a ship that is fully turned early holds JUMP_SPINUP_DELAY_MS. The departure itself does not wait for the
 // turn (the arrival heading is the arrival rule's anyway). An NPC's
-// departure (`vanish`) keeps its phases: a physical stop, the turn, 1 s
-// still and a 2 s burn (NPC_DEPARTURE_*).
+// departure (`vanish`) brakes the same way (GUESS: not measured for NPCs),
+// then keeps its own phases: the turn, 1 s still and a 2 s burn
+// (NPC_DEPARTURE_*).
 /** Radius of the no-jump zone around the system center, in pixels. */
 export const JUMP_DISTANCE = 1000;
-/** From the ship at rest (or the press, for a ship that need not stop) to
- * its departure. MEASURED: 4.77-4.87 s from the press for the Kit Jump
- * Lancer (wave 38), 4.73 s for the slow hull (wave 39). */
+/** From the ship down to JUMP_STOPPED_SPEED (at once for one that is
+ * already, or that need not stop) to its departure. MEASURED: 4.77-4.87 s
+ * from the press at rest for the Kit Jump Lancer (wave 38), 4.73 s for the
+ * slow hull (wave 39), 4.77 for the Heavy Shuttle and 4.75-4.80 for a
+ * cruising Leviathan (44 px/s, under the stop speed: the jump brake). */
 export const JUMP_CLOCK_MS = 4800;
-/** How long a ship at its top speed takes to brake to rest when its jump
- * starts, whatever its acceleration (the brake rate scales with the top
- * speed). MEASURED: from cruise the sequence ran about 0.9 s longer than
- * from rest on both hulls (5.73 against 4.80 s; 5.53 / 5.77 against 4.73
- * s), the slow hull's own thrust being far too weak to stop it that fast.
- * GUESS: a forced brake while the ship turns onto the jump heading (the
- * slow hull's turn steps ran through the brake). */
-export const JUMP_BRAKE_MS = 900;
+/** The speed (px/s) under which a braking ship counts as stopped: the
+ * fixed clock starts, an inertial hull turns from retrograde to the
+ * destination and an inertialess one stops braking. MEASURED (the jump
+ * brake, 2026-11-28): the inertialess Kit Jump Lancer braked from 346 to
+ * 50-55 px/s and held that until its burn; the inertial hulls switched
+ * from retrograde to the destination at about 52-75 px/s (Heavy Shuttle,
+ * Kit Probe F / G), and a Leviathan cruising at 44 px/s departed on the
+ * from-rest clock. GUESS: 60, the middle. */
+export const JUMP_STOPPED_SPEED = 60;
+/** An inertial hull's jump brake stops it from the speed it had at the
+ * press in this long (a constant deceleration, jumpBrakeDeceleration).
+ * MEASURED (the jump brake, 2026-11-28): straight-line fits of the speed
+ * gave 46-52 px/s² from 155-171 px/s (Heavy Shuttle, Accel 485), 42.5
+ * from 144 (Kit Probe F, Accel 150) and 82-87 from 240-262 (Kit Probe G,
+ * Accel 600): about the starting speed / 3.2 s whatever the hull's
+ * thrust; a Probe F at 440 px/s was down to the stop speed about 3.2 s
+ * after the press. */
+export const JUMP_BRAKE_TIME_S = 3.2;
+/** The least jump-brake deceleration (px/s²), for a slow ship. MEASURED
+ * (the jump brake, 2026-11-28): a Leviathan (Accel 50, 8.5 px/s² of its
+ * own) at 44 px/s lost 23-33 px/s²; a Heavy Shuttle at 89 px/s 37; the
+ * wave-39 slow hull (88 px/s) took about 0.9 s more from cruise than from
+ * rest. GUESS: 30. */
+export const JUMP_BRAKE_MIN_DECEL = 30;
+/** The jump brake's deceleration (px/s²) for an inertial hull moving at
+ * `speed` when the sequence starts (JUMP_BRAKE_TIME_S,
+ * JUMP_BRAKE_MIN_DECEL). */
+export function jumpBrakeDeceleration(speed: number): number {
+    return Math.max(speed / JUMP_BRAKE_TIME_S, JUMP_BRAKE_MIN_DECEL);
+}
 /** The least time a ship holds still, facing the destination, before the
  * hyperdrive engages (thrust starting): the ~0.4 s the original's ship
  * sat still (U8 wave 38, u8_a j1: 0.43 s; GUESS that it is a minimum).
@@ -215,9 +252,6 @@ export const PLAYER_JUMP_ARRIVAL_MARGIN_S = 1;
 export const HyperspaceArrivalComponent =
     new Component<{ at: number }>('HyperspaceArrival');
 
-/** How closely (radians) an inertial ship must face retrograde before
- * it thrusts to kill its velocity. */
-const RETROGRADE_THRUST_TOLERANCE = 0.3;
 const ALIGNED_TOLERANCE = 1e-9;
 
 // The engine's hyperspace sounds live at fixed snd resource ids in the
@@ -895,52 +929,48 @@ export const JumpSequenceSystem = new System({
         // departure.
         const clocked = !jump.vanish;
 
+        // THE JUMP BRAKE (the module comment): an inertial hull sheds speed
+        // at its fixed jumpBrakeDeceleration from the first tick until it
+        // is at rest or its burn starts; an inertialess one brakes in the
+        // 'stopping' stage only (below).
+        if (jump.stage === 'stopping' && jump.brake === undefined
+            && !shipPhysics.inertialess) {
+            jump.brake = jumpBrakeDeceleration(movement.velocity.length);
+        }
+        if (jump.brake !== undefined && (jump.stage === 'stopping'
+            || jump.stage === 'aligning' || jump.stage === 'spinup')) {
+            const speed = movement.velocity.length;
+            const shed = jump.brake * time.delta_s;
+            movement.velocity = speed > shed
+                ? movement.velocity.scale((speed - shed) / speed)
+                : new Vector(0, 0);
+        }
+
         switch (jump.stage) {
             case 'stopping': {
-                // Come to a complete stop before turning to the
+                // Brake down to JUMP_STOPPED_SPEED before turning to the
                 // destination (skipped for ships that can jump without
                 // slowing down).
-                if (clocked) {
-                    // A forced brake that stops the ship from its top
-                    // speed in JUMP_BRAKE_MS, while it turns onto the jump
-                    // heading at its own rate.
-                    movement.turnTo = target;
-                    const top = getShipMovementPhysics(shipPhysics)
-                        .maxVelocity;
-                    const speed = movement.velocity.length;
-                    const brake = top * time.delta_s
-                        / (JUMP_BRAKE_MS / 1000);
-                    if (!(brake > 0) || speed <= brake) {
-                        movement.velocity = new Vector(0, 0);
-                        movement.targetSpeed = 0;
-                        jump.stage = 'aligning';
-                        jump.departAt = time.time + JUMP_CLOCK_MS;
-                        break;
-                    }
-                    movement.velocity =
-                        movement.velocity.scale((speed - brake) / speed);
-                    movement.targetSpeed = speed - brake;
-                    break;
-                }
                 const speed = movement.velocity.length;
-                const stopThreshold =
-                    shipPhysics.acceleration * time.delta_s * 2;
-                if (speed <= stopThreshold) {
-                    movement.velocity = new Vector(0, 0);
-                    movement.targetSpeed = 0;
-                    jump.stage = 'aligning';
-                    break;
-                }
                 if (shipPhysics.inertialess) {
-                    movement.accelerating = -1;
+                    // The reverse key's brake, heading held.
+                    const shed = getShipMovementPhysics(shipPhysics)
+                        .acceleration * time.delta_s;
+                    const slower = Math.max(JUMP_STOPPED_SPEED, speed - shed);
+                    if (speed > slower) {
+                        movement.velocity =
+                            movement.velocity.scale(slower / speed);
+                    }
+                    movement.targetSpeed = Math.min(slower, speed);
                 } else {
-                    // Turn retrograde and thrust once roughly aligned.
+                    // Swing round to face retrograde while the brake
+                    // works (a ship at rest has nothing to face away from).
                     movement.turnBack = true;
-                    const reverse = movement.velocity.angle.add(Math.PI);
-                    const misalignment =
-                        movement.rotation.distanceTo(reverse).angle;
-                    if (Math.abs(misalignment) < RETROGRADE_THRUST_TOLERANCE) {
-                        movement.accelerating = 1;
+                }
+                if (movement.velocity.length <= JUMP_STOPPED_SPEED) {
+                    jump.stage = 'aligning';
+                    if (clocked) {
+                        jump.departAt = time.time + JUMP_CLOCK_MS;
                     }
                 }
                 break;

@@ -1379,6 +1379,21 @@ export const STATE_HASH_INTERVAL = 60;
 //    input or message kind changes: the derived wire schema fingerprint
 //    is unchanged (be7c635ec8bcb322), so only the build stamp keeps the
 //    builds on either side of it apart.
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): the jump brake (reference "The jump brake from
+//    cruise (U8 follow-up)"). JumpState gains the optional field `brake`
+//    (an inertial hull's jump-brake deceleration, px/s², fixed on the
+//    sequence's first tick from its speed). Sim-rule change alongside
+//    (travel/jump_plugin.ts JumpSequenceSystem): a jumping ship no longer
+//    stops in a fixed 0.9 s while turning to the destination; an inertial
+//    hull sheds speed at max(speed / 3.2 s, 30 px/s²) along its own
+//    velocity and swings round to face retrograde until it is down to
+//    60 px/s, then turns for the destination (an inertialess one holds
+//    its heading and brakes at its own acceleration to 60 px/s), and the
+//    4.8 s clock starts at 60 px/s; an NPC departure brakes the same way.
+//    No input or message kind changes. The derived wire schema
+//    fingerprint changes (be7c635ec8bcb322 -> NEWFP), and the
+//    join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

@@ -107,6 +107,16 @@ export const JumpStateType = t.intersection([t.type({
      * with stageStart. ADDITIVE (wave 39, U8). */
     departAt: t.number,
     /**
+     * The jump brake's deceleration (px/s²) for an INERTIAL hull, fixed on
+     * the sequence's first tick from the speed it had then
+     * (jump_plugin.ts jumpBrakeDeceleration): the hull loses speed at this
+     * rate along its own velocity, whatever way it faces, until it is at
+     * rest or its burn starts. Absent before the first tick, on an
+     * inertialess hull (it brakes at its own acceleration) and on a ship
+     * that jumps without slowing. ADDITIVE (the jump brake, 2026-11-28).
+     */
+    brake: t.number,
+    /**
      * A "multi-jump" (oütf ModType 32, "number of extra jumps to perform
      * when the user initiates a hyperspace jump"): the systems this ONE jump
      * passes through on its way to `to`, in route order. The ship never
