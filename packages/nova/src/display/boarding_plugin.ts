@@ -392,24 +392,20 @@ export function boardingDialogPhase(boarding: BoardingState | undefined,
     return settling ? 'missionWait' : 'plunder';
 }
 
-/** One selectable action row. */
+/** One action button of the plunder dialog. */
 interface Row {
     action: ControlAction;
     button: Button;
-    /** Rendered width (pill + caps), for the selection highlight. */
-    rendered: number;
     /** Whether the row is currently actionable (else greyed/skipped). */
     enabled: boolean;
 }
 
-class PlunderDialog {
+export class PlunderDialog {
     readonly container = new PIXI.Container();
     private controls: MenuControls;
     private title = new PIXI.Text('', TITLE_FONT);
     private body = new PIXI.Text('', BODY_FONT);
     private rows: Row[] = [];
-    private selected = 0;
-    private highlight = new PIXI.Graphics();
     /** The readout table's cells, one entry per PLUNDER_ROWS row. */
     private readout: {
         label: PIXI.Text, value: PIXI.Text,
@@ -454,7 +450,7 @@ class PlunderDialog {
         this.body.position.set(ORIGIN_X + PLUNDER_FRAME.labelX,
             ORIGIN_Y + PLUNDER_FRAME.rowsTop
             + PLUNDER_ROWS * PLUNDER_LINE_HEIGHT);
-        this.container.addChild(this.highlight, this.title, this.body);
+        this.container.addChild(this.title, this.body);
         // Four label/value row pairs (plus the Energy row's second pair),
         // laid out in the two measured columns and filled by refresh().
         for (let i = 0; i < PLUNDER_ROWS; i++) {
@@ -492,15 +488,19 @@ class PlunderDialog {
             button.click.subscribe(() => this.activate(action));
             this.container.addChild(button.container);
             this.rows.push({
-                action, button, rendered: spec.width + 26, enabled: true,
+                action, button, enabled: true,
             });
         }
 
+        // THE KEYS, as measured on the original (docs/reference_experiments.md,
+        // "The plunder dialog's keys"): there is no keyboard selection at
+        // all (no highlight, and Down / Up / Tab / Right / Space / m / c / e
+        // change nothing), and Return closes the dialog taking nothing,
+        // i.e. it presses Abort. NovaJS used to draw a dark-red box on a
+        // keyboard-selected row (Energy by default) and take that row on
+        // `a`; both are gone.
         this.controls = new MenuControls(controlEvents, {
-            up: () => this.move(-1),
-            down: () => this.move(1),
-            accept: () => this.activate(this.rows[this.selected]?.action),
-            // Escape closes the session (same as Done). 'b' deliberately
+            // Escape closes the session (same as Abort). 'b' deliberately
             // does NOTHING here: the player spams 'b' while lining up the
             // approach, and the press that lands after the dialog opened
             // was closing it again before they could read it. The modal
@@ -508,6 +508,7 @@ class PlunderDialog {
             // BoardingGateSystem either.
             depart: () => this.activate('plunderDone'),
         });
+        this.controls.defaultButton = () => this.activate('plunderDone');
     }
 
     private safeSprite(id: string): PIXI.Sprite {
@@ -534,21 +535,6 @@ class PlunderDialog {
             return;
         }
         this.send(action);
-    }
-
-    private move(delta: number) {
-        const enabledIndices = this.rows
-            .map((r, i) => (r.enabled ? i : -1)).filter(i => i >= 0);
-        if (enabledIndices.length === 0) {
-            return;
-        }
-        const pos = enabledIndices.indexOf(this.selected);
-        const next = pos < 0
-            ? enabledIndices[0]
-            : enabledIndices[(pos + delta + enabledIndices.length)
-                % enabledIndices.length];
-        this.selected = next;
-        this.refreshHighlight();
     }
 
     open() {
@@ -590,21 +576,6 @@ class PlunderDialog {
                 row.button.state = row.enabled ? 'normal' : 'grey';
             }
         }
-        if (!this.rows[this.selected]?.enabled) {
-            this.move(1);
-        }
-        this.refreshHighlight();
-    }
-
-    private refreshHighlight() {
-        this.highlight.clear();
-        const row = this.rows[this.selected];
-        if (!row || !row.enabled) {
-            return;
-        }
-        const pos = row.button.container.position;
-        this.highlight.beginFill(0x8b0000, 0.4)
-            .drawRect(pos.x - 2, pos.y - 2, row.rendered + 4, 29).endFill();
     }
 }
 
