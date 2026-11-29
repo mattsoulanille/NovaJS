@@ -1,0 +1,367 @@
+{
+ "name": "w63_compactinfo_b",
+ "_comment": "FEATURE_COMPACT_SHIPINFO second pass (2026-11-29): four run-only hulls (kits/w63_compactinfo_b.mjs) at Kit Hire Special Port (pilot w25_hire_special): a hire-dësc-only info Graphic, a shipyard+hire Graphic, the compact title's source (name with a ';' note vs CommName), a title wider than the strip. Shipyard row 1 then the hire dialog's row 1: cell, Info (331,442), shot, Return.",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "plugins": [
+  "../kits/testkit.mjs",
+  "../kits/w63_compactinfo_b.mjs"
+ ],
+ "steps": [
+  {
+   "keys": "e wait 4000"
+  },
+  {
+   "move": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "spaceport",
+   "window": true
+  },
+  {
+   "keys": "s wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "shipyard",
+   "window": true
+  },
+  {
+   "click": [
+    84,
+    175
+   ],
+   "win": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "yard1",
+   "window": true
+  },
+  {
+   "click": [
+    331,
+    442
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "yinfo1",
+   "window": true
+  },
+  {
+   "keys": "Return wait 1200"
+  },
+  {
+   "shot": "yclosed1",
+   "window": true
+  },
+  {
+   "click": [
+    168,
+    175
+   ],
+   "win": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "yard2",
+   "window": true
+  },
+  {
+   "click": [
+    331,
+    442
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "yinfo2",
+   "window": true
+  },
+  {
+   "keys": "Return wait 1200"
+  },
+  {
+   "click": [
+    252,
+    175
+   ],
+   "win": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "yard3",
+   "window": true
+  },
+  {
+   "click": [
+    331,
+    442
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "yinfo3",
+   "window": true
+  },
+  {
+   "keys": "Return wait 1200"
+  },
+  {
+   "click": [
+    336,
+    175
+   ],
+   "win": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "yard4",
+   "window": true
+  },
+  {
+   "click": [
+    331,
+    442
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "yinfo4",
+   "window": true
+  },
+  {
+   "keys": "Return wait 1200"
+  },
+  {
+   "click": [
+    567,
+    442
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "back",
+   "window": true
+  },
+  {
+   "click": [
+    182,
+    389
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "bar",
+   "window": true
+  },
+  {
+   "click": [
+    363,
+    348
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "hire",
+   "window": true
+  },
+  {
+   "click": [
+    84,
+    176
+   ],
+   "win": true
+  },
+  {
+   "wait": 500
+  },
+  {
+   "click": [
+    331,
+    442
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "hinfo1",
+   "window": true
+  },
+  {
+   "keys": "Return wait 1200"
+  },
+  {
+   "shot": "hclosed1",
+   "window": true
+  },
+  {
+   "click": [
+    167,
+    176
+   ],
+   "win": true
+  },
+  {
+   "wait": 500
+  },
+  {
+   "click": [
+    331,
+    442
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "hinfo2",
+   "window": true
+  },
+  {
+   "keys": "Return wait 1200"
+  },
+  {
+   "click": [
+    250,
+    176
+   ],
+   "win": true
+  },
+  {
+   "wait": 500
+  },
+  {
+   "click": [
+    331,
+    442
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "hinfo3",
+   "window": true
+  },
+  {
+   "keys": "Return wait 1200"
+  },
+  {
+   "click": [
+    333,
+    176
+   ],
+   "win": true
+  },
+  {
+   "wait": 500
+  },
+  {
+   "click": [
+    331,
+    442
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "hinfo4",
+   "window": true
+  },
+  {
+   "keys": "Return wait 1200"
+  },
+  {
+   "shot": "hend",
+   "window": true
+  }
+ ]
+}

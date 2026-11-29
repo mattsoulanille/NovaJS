@@ -32341,6 +32341,87 @@ unambiguous); none for an attack on a target (not reached).
 (orders `05-p0-e.png`, `14-f1.png`, `15-f-e.png`, `20-d1.png`,
 `21-d-e.png`, `23-v1.png` to `28-c5.png`).
 
+### Compact ship-info sheet, NOVAREF_OWNER=compactinfo: a hull with no info picture gets PICT 8506, titled by its resource name, the weapons one a line and never wrapped; the hire dialog's picture is the HIRE dësc's Graphic (2026-11-29)
+
+**Question** (FEATURE_COMPACT_SHIPINFO, from wave 62's side finding). What
+exactly is the compact Info sheet the original shows for a hull with no
+info picture, which hulls get it, and does the bar's hire dialog use it?
+NovaJS always drew the 8507 picture sheet, with the browse PICT (or
+nothing) in the well.
+
+**Rig.** Run-only plug-ins at Kit Hire Special Port (pilot
+`w25_hire_special`), every hull a Shuttle clone with TechLevel 9100 and
+BuyRandom / HireRandom 100, distinct name / ShortName / LongName (and
+CommName in _b). `kits/w63_compactinfo.mjs` (kit shïp 511-516 run-only):
+CI Many (eight weapons, one under a run-only 72-character oütf 140 name),
+CI Browse (a browse PICT 5384, no dësc), CI Wrap (the long-named launcher
+x2), CI None (no weapons, Crew 0), CI Info (shipyard dësc 13387 Graphic
+20128, no browse PICT), CI Plain (Guns 1, Turrets 2).
+`kits/w63_compactinfo_b.mjs` (kit shïp 511-514): CI Hire Pict (HIRE dësc
+14383 Graphic 20128 only), "CI Semi;suffix" (CommName "CI Comm Name"), a
+62-character resource name, CI Both Picts (dësc 13386 and 14386 Graphic
+20128). Scenarios `w63_compactinfo.json` / `_b.json`: the shipyard, each
+cell, Info (331, 442), shot, Return; then the bar (182, 389), Hire Escort
+(363, 348), each cell, Info, shot, Return. Frame positions read by
+template-matching PICT 8506 into the 832x604 window shots.
+
+| hull | shipyard Info | hire Info |
+|---|---|---|
+| no dësc Graphic, no browse PICT (w62's four, CI Many / Wrap / None / Plain) | compact | compact |
+| browse PICT only (CI Browse) | compact | compact |
+| shipyard dësc Graphic only (CI Info) | picture sheet, "CI Info Long" | **compact**, "CI Info" |
+| hire dësc Graphic only (CI Hire Pict) | compact, "CI Hire Pict" | **picture sheet**, "CI Hire Pict Long" |
+| both (CI Both Picts) | picture sheet, "CI Both Long" | picture sheet, "CI Both Long" |
+
+**Findings.**
+1. Which sheet: the dësc Graphic alone decides, the shipyard dësc (13000
+   + id - 128) in the shipyard and the HIRE dësc (14000 + id - 128) in
+   the bar's hire dialog. A browse PICT does not count. Every hireable
+   stock hull gives both dëscs the same Graphic (84 hulls; none with a
+   hire Graphic alone), which is why the stock game never shows the
+   difference.
+2. The frame is PICT 8506 (250 x 285), centred like 8507: top-left at
+   window (291, 160), centre (416, 302). No picture well, nothing in its
+   place, no button but Done.
+3. Title: the shïp's RESOURCE name with its "; note" stripped ("CI Many",
+   "CI Hire Pict" with CommName "CI Hire Pict Comm", "CI Semi" from
+   "CI Semi;suffix"), not ShortName, LongName or CommName. The picture
+   sheet keeps the LongName. White 18px Geneva on the top strip (rows
+   4-27), caps ink rows 8-20, ink centred on frame x 123 (2 px left of
+   the frame's centre). A title wider than the frame is centred and cut at
+   the frame's edges, both sides, running over the bevels.
+4. Stats: the picture sheet's rows (Speed .. Turrets, Space .. Crew; Crew
+   left out at Crew 0, which confirms escort_info.png's inference),
+   labels grey 128 and values white, ink tops 37, 49 .. 109 (12 px pitch),
+   labels from x 9, values 54, mid labels 139, mid values 184: the picture
+   sheet's spacing 2 px further left.
+5. Weapons: "Standard Weapons:" on the ninth row (ink top 133, x 9), then
+   ONE ENTRY A LINE (the w62 wording and order), indented to x 17, rows
+   145, 157 .. 229 for eight. Never wrapped: a line too wide runs over the
+   right bevel and is cut at the frame's edge ("...Of Unusual Length F",
+   the F's arms on frame columns 248-249). A hull has at most eight weapon
+   slots, so the list always fits. No weapons: "No standard weapons" alone
+   on the heading's row.
+6. Done: a pill 25 px narrower than the picture sheet's, red face frame x
+   93-155, y 258-271; Return closes the sheet (every capture), in the
+   hire dialog too.
+7. Side observation, not followed up: CI Many's Space read "0 tons" where
+   its siblings read 8 (its eight stock weapons' mass?).
+
+**NovaJS:** implemented on this branch. `ShipInfoDialog.show(ship,
+picture)` draws the compact sheet (`ship_info.ts` COMPACT_LAYOUT,
+compactInfoName, a frame-sized mask) when `picture` is null; the shipyard
+passes `infoPict`, the hire dialog the new `ShipData.hireInfoPict` (the
+hire dësc's Graphic). The browse-PICT fallback in the picture well is
+gone. Visual-compare scenario `shipinfo_compact` (Sigma Expansion's Sigma
+Viper against w62's 03-info1.png).
+
+**Evidence:**
+`~/.local/share/novaref/evidence/20261128-compactinfo/a/20261129-003353-w63_compactinfo/`
+(`04-yinfo1.png` .. `15-yinfo6.png`, `19-hinfo1.png` .. `25-hinfo6.png`),
+`~/.local/share/novaref/evidence/20261128-compactinfo/b/20261129-011948-w63_compactinfo_b/`
+(`04-yinfo1.png` .. `11-yinfo4.png`, `15-hinfo1.png` .. `19-hinfo4.png`).
+
 ## Pending
 
 | id | question | status |
