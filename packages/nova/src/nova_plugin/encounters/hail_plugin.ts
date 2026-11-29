@@ -1,6 +1,7 @@
 import * as t from 'io-ts';
 import { GovtData } from 'novadatainterface/govt_data';
-import { Entities, GetEntity } from 'nova_ecs/arg_types';
+import { Emit, Entities, GetEntity, UUID } from 'nova_ecs/arg_types';
+import { EcsEvent } from 'nova_ecs/events';
 import { Component } from 'nova_ecs/component';
 import { DeltaResource } from 'nova_ecs/plugins/delta_plugin';
 import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
@@ -23,7 +24,8 @@ import {
     MercyHaggleComponent, MercyHaggleType, NpcFireControlSystem,
 } from '../npc/index.js';
 import { NpcRespawnSystem } from '../spawn/index.js';
-import { ArmorComponent, ExplodingComponent, FuelComponent, ShieldComponent } from '../ship/index.js';
+import { ArmorComponent, ExplodingComponent, FuelComponent, repairedArmor } from '../ship/index.js';
+import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
 import { escortParent } from '../escorts/index.js';
 import {
     assistIsFree,
@@ -31,7 +33,8 @@ import {
     AssistWillingness,
     assistWillingness,
     canRequestAssistance,
-    FUEL_SALE_AMOUNT,
+    ASSIST_FUEL_RATE,
+    assistFuelTarget,
     fuelAskingBase,
     fuelHaggleAfterAccept,
     FuelHaggleState,
@@ -325,10 +328,19 @@ export function bribedShipLeaves(ship: Entity): boolean {
     return shipLeavesWhenLettingGo(ship);
 }
 
-/** Assist: the helper thrusts toward the client until within this range. */
-export const ASSIST_ARRIVAL_RANGE = 300;
-/** Assist: stop thrusting inside this range (coast the last stretch). */
-export const ASSIST_STANDOFF = 200;
+/**
+ * Assist: the helper is ALONGSIDE (and works) within this range of its
+ * client, centre to centre. MEASURED (reference "Request Assistance: the
+ * refuel and the repair (assistfuel)"): a Roadside helper flying in from
+ * 340 px stopped about 73 px from the player and the fuel began to flow
+ * that same frame (run dis30); another, already at the port, sat on top
+ * of the player (f30); a repairing one flew right onto him (dis30). Was
+ * 300 px.
+ */
+export const ASSIST_ARRIVAL_RANGE = 100;
+/** Assist: stop thrusting inside this range (coast the last stretch);
+ * about where the measured helper stopped. Was 200 px. */
+export const ASSIST_STANDOFF = 70;
 
 function lookupGovt(world: World, govtId: string | undefined):
     GovtData | undefined {
@@ -341,6 +353,23 @@ function lookupGovt(world: World, govtId: string | undefined):
     }
     return world.resources.get(SimulationGameDataResource)
         ?.data.Govt.getCached(govtId);
+}
+
+/**
+ * The errand a helper takes on for `clientUuid`'s `need`: a REPAIR for a
+ * disabled ship (nothing else: reference "Request Assistance: the refuel
+ * and the repair (assistfuel)", run dis30 — a disabled pilot with 30 fuel
+ * got his armor back and kept his 30 fuel), or a FUEL TRANSFER up to the
+ * next whole jump, fixed now so the target does not climb as the tank
+ * fills (hail.ts assistFuelTarget).
+ */
+function assistErrand(client: Entity, clientUuid: string,
+    need: 'fuel' | 'disabled'): { client: string, fuelTo?: number } {
+    const fuel = client.components.get(FuelComponent);
+    if (need === 'fuel' && fuel) {
+        return { client: clientUuid, fuelTo: assistFuelTarget(fuel) };
+    }
+    return { client: clientUuid };
 }
 
 /** What the player ship needs help with (hail.ts's assistNeed), if
@@ -753,7 +782,7 @@ export function applyHail(world: World, peerId: string | undefined,
                 setFuelHaggle(target, found.uuid,
                     fuelHaggleAfterAccept(haggle));
                 target.components.set(AssistingComponent,
-                    { client: found.uuid, fuel: FUEL_SALE_AMOUNT });
+                    assistErrand(player, found.uuid, 'fuel'));
                 return;
             }
             case 'willing':
@@ -761,8 +790,10 @@ export function applyHail(world: World, peerId: string | undefined,
         }
         // The helper breaks off whatever it was doing and comes over. Marking
         // it is enough: NpcDecisionSystem yields to the AssistingComponent
-        // and AssistBehaviorSystem flies it in and heals the client.
-        target.components.set(AssistingComponent, { client: found.uuid });
+        // and AssistBehaviorSystem flies it in and repairs or refuels the
+        // client — whichever he needs now, never both (assistErrand).
+        target.components.set(AssistingComponent,
+            assistErrand(player, found.uuid, need));
         return;
     }
 
@@ -967,11 +998,46 @@ export function steerToward(movement: MovementState,
 }
 
 /**
- * Flies an assisting NPC to its client and, once alongside, restores the
- * client's armor, shields, and fuel to full (a disabled client then lifts its
- * DisabledComponent automatically next tick, via ShipDisableSystem's
- * armor-above-threshold exit) and releases the helper back to normal AI.
- * Runs after NpcSteeringSystem so its steering wins for the helper this tick.
+ * Emitted (targeted at the CLIENT ship) when a helper finishes its errand:
+ * the status line's "<helper>:  Energy transfer complete, <ship>." (STR#
+ * 2002 index 2) for a fuel transfer, "<helper>:  Repairs complete, <ship>."
+ * (index 383) for a repair. MEASURED (reference "Request Assistance: the
+ * refuel and the repair (assistfuel)"): "Kit AS Red:  Energy transfer
+ * complete, af-f30." on the frame after the bar reached 100, and "Kit AS
+ * Red:  Repairs complete, af-dis30." on the repair frame. `helper` is the
+ * helper's uuid. Never mutates the simulation.
+ */
+export const AssistCompleteEvent =
+    new EcsEvent<{ helper: string, repair: boolean }>('AssistCompleteEvent');
+export const AssistCompleteEventType =
+    t.type({ helper: t.string, repair: t.boolean });
+registerSimulationBridgeEvent({ event: AssistCompleteEvent });
+
+/**
+ * Flies an assisting NPC to its client and, once alongside (within
+ * ASSIST_ARRIVAL_RANGE), does its ONE errand (hail_component.ts):
+ *
+ *  - a FUEL TRANSFER (`fuelTo`) flows at ASSIST_FUEL_RATE units a second
+ *    until the tank holds `fuelTo` (the next whole jump). MEASURED
+ *    (reference "Request Assistance: the refuel and the repair
+ *    (assistfuel)"): 30 -> 100 in 2.27 s, the bar rising frame by frame,
+ *    starting the frame the helper stopped alongside (or the moment the
+ *    comm channel closed, with the helper already there);
+ *  - a REPAIR (no `fuelTo`) puts a disabled client's armor back just over
+ *    its disable line at once (ship/disabled_component.ts repairedArmor:
+ *    measured 20% -> 51 of 151 px, the same bar pixel the Repair Droids
+ *    give) and touches nothing else (its fuel stayed at 30); the client's
+ *    DisabledComponent lifts next tick via ShipDisableSystem's
+ *    armor-above-threshold exit.
+ *
+ * Then the helper emits AssistCompleteEvent at the client and goes back to
+ * its normal AI. While a transfer runs the helper keeps station: it takes
+ * its client's velocity (MovementSystem caps it at the helper's own top
+ * speed), so a client drifting or creeping keeps his helper, and one who
+ * outruns it leaves the range, which PAUSES the transfer until the helper
+ * has caught up (GUESS: whether moving stops the original's transfer is
+ * unmeasured). Runs after NpcSteeringSystem so its steering wins for the
+ * helper this tick.
  *
  * YIELDS TO A JUMP SEQUENCE, like every other movement writer in the sim
  * (FormationSystem, EscortCommandBehaviorSystem, NpcSteeringSystem all take
@@ -988,8 +1054,9 @@ export const AssistBehaviorSystem = new System({
     name: 'AssistBehaviorSystem',
     args: [AssistingComponent, MovementStateComponent, GetEntity,
         Optional(JumpComponent), Entities,
-        Optional(ControlledByComponent)] as const,
-    step(assisting, movement, entity, jump, entities, controlledBy) {
+        Optional(ControlledByComponent), TimeResource, UUID, Emit] as const,
+    step(assisting, movement, entity, jump, entities, controlledBy, time,
+        uuid, emit) {
         // NEVER A PLAYER'S SHIP (#332). applyHail refuses to mark one, but
         // a stray AssistingComponent (a snapshot from an older build, a
         // future writer) must still not autopilot somebody's ship across
@@ -1011,44 +1078,55 @@ export const AssistBehaviorSystem = new System({
             entity.components.delete(AssistingComponent);
             return;
         }
-        const toClient = clientMovement.position.subtract(movement.position);
-        if (toClient.length > ASSIST_ARRIVAL_RANGE) {
-            steerToward(movement, clientMovement.position);
-            return;
-        }
-        // Alongside: render assistance and depart.
-        if (assisting.fuel !== undefined) {
-            // A FUEL SALE (reference H1 waves 16 and 17): the jump of fuel
-            // that was paid for, and nothing else.
-            const fuel = client.components.get(FuelComponent);
-            if (fuel) {
-                fuel.current = Math.min(fuel.max,
-                    fuel.current + assisting.fuel);
-            }
-            entity.components.delete(AssistingComponent);
-            return;
-        }
-        // A client that was destroyed while help was on the way is not
-        // repaired in its explosion (a dying ship gets nothing back; see
+        // A client that was destroyed while help was on the way gets
+        // nothing in its explosion (a dying ship gets nothing back; see
         // exploding_component.ts): the errand is over. Its death ends the
         // disable anyway, the respawn refilling a player's armor.
         if (client.components.has(ExplodingComponent)) {
             entity.components.delete(AssistingComponent);
             return;
         }
+        const toClient = new Vector(
+            wrapNearestDelta(clientMovement.position.x - movement.position.x),
+            wrapNearestDelta(clientMovement.position.y - movement.position.y));
+        if (toClient.length > ASSIST_ARRIVAL_RANGE) {
+            steerToward(movement, clientMovement.position);
+            return;
+        }
+        if (assisting.fuelTo !== undefined) {
+            const fuel = client.components.get(FuelComponent);
+            const target = fuel ? Math.min(fuel.max, assisting.fuelTo) : 0;
+            if (fuel && fuel.current < target) {
+                // Keep station alongside while the fuel flows.
+                movement.turnTo = toClient.angle;
+                movement.turnBack = false;
+                movement.accelerating = 0;
+                movement.velocity = new Vector(clientMovement.velocity.x,
+                    clientMovement.velocity.y);
+                fuel.current = Math.min(target,
+                    fuel.current + ASSIST_FUEL_RATE * time.delta_s);
+                if (fuel.current < target) {
+                    return;
+                }
+            }
+            entity.components.delete(AssistingComponent);
+            emit(AssistCompleteEvent, { helper: uuid, repair: false },
+                [assisting.client]);
+            return;
+        }
+        // A REPAIR. A client no longer disabled (his own Repair Droids, an
+        // escort) needs nothing: the errand just ends.
         const armor = client.components.get(ArmorComponent);
-        if (armor) {
-            armor.current = armor.max;
-        }
-        const shield = client.components.get(ShieldComponent);
-        if (shield) {
-            shield.current = shield.max;
-        }
-        const fuel = client.components.get(FuelComponent);
-        if (fuel) {
-            fuel.current = fuel.max;
-        }
+        const shipData = client.components.get(ShipDataComponent);
         entity.components.delete(AssistingComponent);
+        if (!armor || !shipData
+            || !client.components.has(DisabledComponent)) {
+            return;
+        }
+        armor.current = Math.max(armor.current,
+            repairedArmor(armor.max, shipData.disableArmorFraction));
+        emit(AssistCompleteEvent, { helper: uuid, repair: true },
+            [assisting.client]);
     },
     // NpcFireControlSystem and NpcRespawnSystem are #237 pins (shared: *):
     // HailPlugin registers between NpcAiPlugin and NpcSpawnPlugin.
@@ -1062,6 +1140,7 @@ export const HailPlugin: Plugin = {
         const serializer = world.resources.get(SerializerResource);
         serializer?.addComponent(AssistingComponent, AssistingType);
         world.addComponent(AssistingComponent);
+        serializer?.addEvent(AssistCompleteEvent, AssistCompleteEventType);
         // A ship's price for fuel depends on how many of its offers the
         // player has answered and whether its counter is on the table:
         // synced so a rollback across a haggle converges, and delta-synced

@@ -655,8 +655,10 @@ describe('hail assistance answers (accept / busy / no need)', () => {
     it('ACCEPTS with a line of its own, so the channel can stay open',
         async () => {
             // Matthew: the channel must not slam shut on accept — the player
-            // has to hear the answer ("All right, I'll help you.", STR# 3000
-            // indices 75-79).
+            // has to hear the answer. A Roadside Assistance ship's is from
+            // STR# 3000 145-149 ("Sit tight, I'm coming." to a disabled
+            // pilot; reference "Request Assistance: the refuel and the
+            // repair (assistfuel)").
             const { world, gameData } = needyWorld(target => {
                 target.components.set(NpcComponent, { aiType: 3 });
                 target.components.set(TargetComponent, { target: undefined });
@@ -665,11 +667,11 @@ describe('hail assistance answers (accept / busy / no need)', () => {
                 fakeDisplayAssets());
             const answer = assistAnswer(world, TARGET, result!.replies);
             expect(answer.dispatch).toBeTrue();
-            expect(answer.line).toBe(result!.replies.granted);
+            expect(answer.line).toBe(result!.replies.roadside!);
             expect([
-                "All right, I'll help you.", "Sure, I'll help you out.",
-                'Help is on the way.', "I'll come and help you.",
-                "Hang on, I'm coming.",
+                "Okay, I'm on my way.", "Hold on, I'll be right there.",
+                "Sit tight, I'm coming.", "Hang on, I'm on my way.",
+                "Wait a minute, I'll be right there.",
             ]).toContain(answer.line);
         });
 
@@ -703,6 +705,8 @@ describe('hail assistance answers (accept / busy / no need)', () => {
             busy: BUSY_RESPONSE_FALLBACK,
             noNeed: NO_NEED_RESPONSE_FALLBACK,
             underFire: MERCY_REFUSED_FALLBACK,
+            // needyWorld's ship is of a Roadside Assistance govt.
+            roadside: ASSIST_PAID_FALLBACK,
         });
     });
 
@@ -801,7 +805,7 @@ describe('hail assistance answers (accept / busy / no need)', () => {
                     fakeDisplayAssets());
                 const answer = assistAnswer(world, TARGET, result!.replies);
                 expect(answer.dispatch).toBeTrue();
-                expect(answer.line).toBe(result!.replies.granted);
+                expect(answer.line).toBe(result!.replies.roadside!);
             });
 
         it('and a WARSHIP whose govt\'s ränk 0x0400 the player holds turns '

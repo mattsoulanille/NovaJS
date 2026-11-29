@@ -291,7 +291,8 @@ export function canRequestAssistance(opts: {
  *                line and "Pay me N credits." with Lower Price / Accept
  *                Price ({@link fuelSaleTerms}, {@link fuelSalePrice},
  *                {@link lowerFuelPrice}); once paid the ship comes over and
- *                puts one jump of fuel in the tank ({@link FUEL_SALE_AMOUNT}).
+ *                fills the tank to the next whole jump
+ *                ({@link assistFuelTarget}).
  *                GUESS: an allied ship sells like a neutral one (only a
  *                disabled ally was measured).
  *
@@ -383,17 +384,40 @@ export function assistNeed(disabled: boolean,
 }
 
 /** Under one jump's worth of fuel (ship/health_plugin's FUEL_PER_JUMP =
- * 100) counts as "out of fuel" for a request for help. */
+ * 100) counts as "out of fuel" for a request for help. MEASURED (reference
+ * "Request Assistance: the refuel and the repair (assistfuel)"): at 100 and
+ * at 150 a Roadside Assistance ship answered "There's no danger to you
+ * right now." and did nothing. */
 export const LOW_FUEL_THRESHOLD = 100;
 
+/** One hyperspace jump's fuel (ship/health_plugin's FUEL_PER_JUMP). */
+const ASSIST_JUMP_FUEL = 100;
+
 /**
- * How much fuel a neutral ship SELLS a stranded pilot: one jump's worth
- * (FUEL_PER_JUMP = 100), added to what is in the tank and capped at the
- * tank. Reference H1 wave 16: the fuel bar went from 0 to about 3% of a Kit
- * Lancer Heavy's 3000 within 30 s of Accept Price, i.e. about one jump (the
- * amount was read off the bar: low confidence).
+ * THE FUEL LEVEL A HELPER FILLS THE TANK TO: the next whole jump, capped at
+ * the tank — never a jump on top of what is there, never a full tank.
+ * MEASURED (reference "Request Assistance: the refuel and the repair
+ * (assistfuel)"): a Roadside Assistance ship took a 300 tank from 30 to
+ * 100, twice (runs f30 and dis30), and then answered "There's no danger to
+ * you right now." So 0 -> 100, 30 -> 100, 99 -> 100. A neutral ship's paid
+ * sale fills the same way (GUESS: its acceptance line is the same STR# 3000
+ * 145-149 group, and H1 wave 16's 0 -> "about one jump" fits; the paid
+ * amount from a partly filled tank is unmeasured).
  */
-export const FUEL_SALE_AMOUNT = 100;
+export function assistFuelTarget(fuel: { current: number, max: number }):
+    number {
+    const next = (Math.floor(Math.max(0, fuel.current) / ASSIST_JUMP_FUEL)
+        + 1) * ASSIST_JUMP_FUEL;
+    return Math.min(fuel.max, next);
+}
+
+/**
+ * How fast a helper's fuel flows into the client's tank, in fuel units a
+ * second. MEASURED (same section): 70 units in 2.27 s, twice (30 -> 100 in
+ * runs f30 and dis30, the bar rising smoothly frame by frame): about 31 a
+ * second, i.e. one unit per frame of the original's 30 fps.
+ */
+export const ASSIST_FUEL_RATE = 30;
 
 /**
  * A fuel seller's MOOD, drawn once per ship: it picks the line the ship
@@ -1733,7 +1757,9 @@ export function hostileResponseText(strings: readonly string[] | undefined,
 
 /**
  * Whether the assistance with `need` is free. Roadside-Assistance govts
- * (Flags2 0x0010) always repair/refuel for free (unmeasured); an active ränk
+ * (Flags2 0x0010) always repair/refuel for free (MEASURED, reference
+ * "Request Assistance: the refuel and the repair (assistfuel)": a disabled
+ * pilot repaired, a fuelless one refuelled, no price); an active ränk
  * with Flags 0x0800 ("Ships allied with the affiliated govt will always
  * repair or refuel the player for free") affiliated with the hailed ship's
  * government OR ONE ALLIED WITH IT, in either direction (`rankFreeRepair`,

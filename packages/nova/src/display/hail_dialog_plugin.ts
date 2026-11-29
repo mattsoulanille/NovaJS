@@ -359,6 +359,15 @@ export interface AssistReplies {
      * dispatched.
      */
     freeFuel?: string;
+    /**
+     * "Hold on, I'll be right there." / "Sit tight, I'm coming." / "Wait a
+     * minute, I'll be right there." (STR# 3000 145-149) — a ROADSIDE
+     * ASSISTANCE govt's ship (gövt Flags2 0x0010), at once and free, for a
+     * repair or for fuel (reference "Request Assistance: the refuel and the
+     * repair (assistfuel)": all three lines, never the 75-79 group). The
+     * errand is dispatched.
+     */
+    roadside?: string;
     /** "I'm busy." — the ship is in the middle of a fight. */
     busy: string;
     /** "You're not in any trouble." — the player's ship is fine. */
@@ -682,6 +691,9 @@ export function assistAnswer(world: World, targetUuid: string | undefined,
     // popup. Nothing is dispatched until Accept Price.
     if (need === 'disabled' && replies.refusal !== undefined) {
         return { line: replies.refusal, dispatch: false, haggle: false };
+    }
+    if (replies.roadside !== undefined) {
+        return { line: replies.roadside, dispatch: true, haggle: false };
     }
     if (need === 'fuel' && replies.freeFuel !== undefined) {
         return { line: replies.freeFuel, dispatch: true, haggle: false };
@@ -1344,10 +1356,14 @@ export async function computeContext(world: World,
                 ? { refusal: disabledRefusalText(shipStrings, shipSeed) }
                 : {}),
             // A ränk 0x0800's free fuel: "Okay, I'm on my way." at once.
-            // (A Roadside Assistance govt keeps the granted line: its
-            // answer was never measured.)
+            // A Roadside Assistance govt answers from the same group, for a
+            // repair as for fuel (reference "Request Assistance: the refuel
+            // and the repair (assistfuel)").
             ...(!othersShip && rankFree && fuelWillingness === 'willing'
                 ? { freeFuel: assistPaidText(shipStrings, shipSeed) }
+                : {}),
+            ...(!othersShip && govt?.flags2.roadsideAssistance
+                ? { roadside: assistPaidText(shipStrings, shipSeed) }
                 : {}),
             ...(!othersShip && fuelWillingness === 'sellFuel'
                 ? {

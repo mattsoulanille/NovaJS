@@ -21,7 +21,7 @@ import { SourceComponent } from '../combat/index.js';
 import { completeEntity } from '../spawn/index.js';
 import { GovtComponent, SimulationGameDataResource } from '../core/index.js';
 import {
-    FUEL_SALE_AMOUNT, fuelSaleTerms, shipBribePrice,
+    ASSIST_FUEL_RATE, fuelSaleTerms, shipBribePrice,
     LegalRecordsComponent, mercyLowerPriceCounters,
 } from '../reputation/index.js';
 import { getDefaultRankData } from 'novadatainterface/rank_data';
@@ -32,14 +32,16 @@ import {
 } from '../npc/index.js';
 import { JumpComponent } from '../travel/index.js';
 import {
-    applyHail, bribedShipLeaves, isOwnBayFighter, isSomeoneElsesEscort,
-    SentHailComponent,
+    applyHail, AssistCompleteEvent, bribedShipLeaves, isOwnBayFighter,
+    isSomeoneElsesEscort, SentHailComponent,
     steerToward,
 } from './hail_plugin.js';
 import { FormationComponent } from '../npc/index.js';
 import { OwnerComponent } from '../combat/index.js';
 import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
-import { ArmorComponent, FuelComponent } from '../ship/index.js';
+import { ArmorComponent, FuelComponent, repairedArmor, ShipDataComponent } from '../ship/index.js';
+import { System } from 'nova_ecs/system';
+import { UUID } from 'nova_ecs/arg_types';
 import { makeShip } from '../ship/index.js';
 import { makeSystem } from '../make_system.js';
 import { NpcComponent } from '../npc/index.js';
@@ -158,6 +160,35 @@ function player(world: World) {
 }
 function target(world: World) {
     return world.entities.get('target')!;
+}
+
+/** Steps until no ship is on an assistance errand any more (at most 30 s
+ * of simulation). */
+function stepUntilDone(world: World) {
+    for (let i = 0; i < 2000; i++) {
+        const busy = [...world.entities.values()].some(
+            e => e.components.has(AssistingComponent));
+        if (!busy) {
+            return;
+        }
+        world.step();
+    }
+    throw new Error('the assistance errand never ended');
+}
+
+/** Records every AssistCompleteEvent: the ship it was emitted at, and
+ * its payload. */
+function watchAssistComplete(world: World) {
+    const told: { to: string, helper: string, repair: boolean }[] = [];
+    world.addSystem(new System({
+        name: 'WatchAssistComplete',
+        events: [AssistCompleteEvent],
+        args: [AssistCompleteEvent, UUID] as const,
+        step(done, uuid) {
+            told.push({ to: uuid, ...done });
+        },
+    }));
+    return told;
 }
 
 describe('applyHail: bribe / beg for mercy', () => {
@@ -594,7 +625,7 @@ describe('applyHail: request assistance', () => {
         async () => {
             const { world, addShip } = await makeWorld();
             player(world).components.set(DisabledComponent, { repairAt: null });
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 3 });
             });
@@ -613,7 +644,7 @@ describe('applyHail: request assistance', () => {
             // leave the hailed ship completely alone: no AssistingComponent,
             // so AssistBehaviorSystem never steers it and never heals anyone.
             const { world, addShip } = await makeWorld();
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 3, mode: 'travel' });
                 ship.components.set(TargetComponent, { target: undefined });
@@ -642,7 +673,7 @@ describe('applyHail: request assistance', () => {
         // still get a helper on its way.
         const { world, addShip } = await makeWorld();
         player(world).components.set(DisabledComponent, { repairAt: null });
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent, { aiType: 3, mode: 'travel' });
         });
@@ -658,7 +689,7 @@ describe('applyHail: request assistance', () => {
         // and fully repair them. Behavioral hostility bars the request.
         const { world, addShip } = await makeWorld();
         player(world).components.set(DisabledComponent, { repairAt: null });
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent,
                 { aiType: 3, mode: 'attack' });
@@ -677,7 +708,7 @@ describe('applyHail: request assistance', () => {
             const { world, addShip } = await makeWorld();
             player(world).components.set(DisabledComponent, { repairAt: null });
             await addShip('bystander', 900, 0);
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent,
                     { aiType: 3, mode: 'attack', aggressor: 'bystander' });
@@ -702,7 +733,7 @@ describe('applyHail: request assistance', () => {
         const { world, addShip } = await makeWorld();
         player(world).components.set(DisabledComponent, { repairAt: null });
         await addShip('bystander', 900, 0);
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent,
                 { aiType: 3, mode: 'attack' });
@@ -728,7 +759,7 @@ describe('applyHail: request assistance', () => {
         // attack mode with nothing targeted is not shooting at anyone.
         const { world, addShip } = await makeWorld();
         player(world).components.set(DisabledComponent, { repairAt: null });
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent, { aiType: 3, mode: 'attack' });
             ship.components.set(TargetComponent, { target: undefined });
@@ -743,7 +774,7 @@ describe('applyHail: request assistance', () => {
         const { world, addShip } = await makeWorld();
         player(world).components.set(DisabledComponent, { repairAt: null });
         await addShip('bystander', 900, 0);
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent, { aiType: 3, mode: 'flee' });
             ship.components.set(TargetComponent, { target: 'bystander' });
@@ -754,34 +785,104 @@ describe('applyHail: request assistance', () => {
             .toEqual({ client: 'player' });
     });
 
-    it('an alongside assister repairs and refuels the client, then leaves',
+    it('an alongside helper REPAIRS a disabled client just over the disable '
+        + 'line, gives him no fuel, says so, and leaves (reference '
+        + '"Request Assistance: the refuel and the repair", dis30)',
         async () => {
             const { world, addShip } = await makeWorld();
+            const told = watchAssistComplete(world);
             const p = player(world);
             p.components.set(DisabledComponent, { repairAt: null });
             const armor = p.components.get(ArmorComponent)!;
             armor.current = 1;
-            const fuel = p.components.get(FuelComponent);
-            if (fuel) {
-                fuel.current = 0;
-            }
+            const fuel = p.components.get(FuelComponent)!;
+            fuel.current = 30;
             // Place the helper already alongside (within ASSIST_ARRIVAL_RANGE).
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
+                ship.components.set(GovtComponent, { id: 'test:meek' });
+                ship.components.set(NpcComponent, { aiType: 3 });
+            });
+            applyHail(world, PEER,
+                { kind: 'requestAssistance', target: 'target' });
+            expect(target(world).components.get(AssistingComponent))
+                .toEqual({ client: 'player' });
+            world.step();
+            const fraction = p.components.get(ShipDataComponent)!
+                .disableArmorFraction;
+            expect(armor.current).toBe(repairedArmor(armor.max, fraction));
+            expect(fuel.current).toBe(30);
+            expect(told).toEqual([{ to: 'player', helper: 'target',
+                repair: true }]);
+            // The helper releases back to normal AI once done.
+            expect(target(world).components.has(AssistingComponent))
+                .toBeFalse();
+            // And the client is back online.
+            world.step();
+            expect(p.components.has(DisabledComponent)).toBeFalse();
+        });
+
+    it('an alongside helper fills the tank to the NEXT WHOLE JUMP at 30 '
+        + 'units a second, then says so and leaves (reference "Request '
+        + 'Assistance: the refuel and the repair", f30)', async () => {
+            const { world, addShip } = await makeWorld();
+            const told = watchAssistComplete(world);
+            const fuel = player(world).components.get(FuelComponent)!;
+            expect(fuel.max).toBeGreaterThanOrEqual(200);
+            fuel.current = 30;
+            await addShip('target', 60, 0, ship => {
+                ship.components.set(GovtComponent, { id: 'test:meek' });
+                ship.components.set(NpcComponent, { aiType: 3 });
+            });
+            applyHail(world, PEER,
+                { kind: 'requestAssistance', target: 'target' });
+            expect(target(world).components.get(AssistingComponent))
+                .toEqual({ client: 'player', fuelTo: 100 });
+            const start = world.resources.get(TimeResource)!.time;
+            world.step();
+            const dt = world.resources.get(TimeResource)!.delta_s;
+            expect(fuel.current).toBeCloseTo(30 + ASSIST_FUEL_RATE * dt, 6);
+            expect(told).toEqual([]);
+            stepUntilDone(world);
+            expect(fuel.current).toBe(100);
+            // 70 units at 30 a second: about 2.3 s (2.27 s measured).
+            const took = (world.resources.get(TimeResource)!.time - start)
+                / 1000;
+            expect(took).toBeGreaterThan(70 / ASSIST_FUEL_RATE - 0.1);
+            expect(took).toBeLessThan(70 / ASSIST_FUEL_RATE + 0.1);
+            expect(told).toEqual([{ to: 'player', helper: 'target',
+                repair: false }]);
+            // At 100 the pilot needs nothing: a second request is no errand.
+            applyHail(world, PEER,
+                { kind: 'requestAssistance', target: 'target' });
+            expect(target(world).components.has(AssistingComponent))
+                .toBeFalse();
+        });
+
+    it('the transfer PAUSES while the client is out of range, and the '
+        + 'helper comes back for it (GUESS)', async () => {
+            const { world, addShip } = await makeWorld();
+            const fuel = player(world).components.get(FuelComponent)!;
+            fuel.current = 0;
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 3 });
             });
             applyHail(world, PEER,
                 { kind: 'requestAssistance', target: 'target' });
             world.step();
-            expect(p.components.get(ArmorComponent)!.current)
-                .toBe(p.components.get(ArmorComponent)!.max);
-            if (fuel) {
-                expect(p.components.get(FuelComponent)!.current)
-                    .toBe(p.components.get(FuelComponent)!.max);
-            }
-            // The helper releases back to normal AI once done.
-            expect(target(world).components.has(AssistingComponent))
-                .toBeFalse();
+            const partial = fuel.current;
+            expect(partial).toBeGreaterThan(0);
+            // The client is suddenly 1,000 px off.
+            const movement = player(world).components
+                .get(MovementStateComponent)!;
+            movement.position = new Position(1060, 0);
+            world.step();
+            expect(fuel.current).toBe(partial);
+            expect(target(world).components.get(MovementStateComponent)!
+                .accelerating).toBe(1);
+            movement.position = new Position(60, 30);
+            stepUntilDone(world);
+            expect(fuel.current).toBe(100);
         });
 
     it('does not repair a client that was destroyed while help was on the '
@@ -791,7 +892,7 @@ describe('applyHail: request assistance', () => {
             p.components.set(DisabledComponent, { repairAt: null });
             const armor = p.components.get(ArmorComponent)!;
             armor.current = 1;
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 3 });
             });
@@ -824,7 +925,7 @@ describe('applyHail: request assistance', () => {
             armor.current = 1;
             // Alongside, so the ONLY thing that can stop it rendering
             // assistance this tick is the jump.
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 3 });
             });
@@ -848,7 +949,9 @@ describe('applyHail: request assistance', () => {
             target(world).components.delete(JumpComponent);
             world.step();
             expect(p.components.get(ArmorComponent)!.current)
-                .toBe(p.components.get(ArmorComponent)!.max);
+                .toBe(repairedArmor(p.components.get(ArmorComponent)!.max,
+                    p.components.get(ShipDataComponent)!
+                        .disableArmorFraction));
             expect(target(world).components.has(AssistingComponent))
                 .toBeFalse();
         });
@@ -869,7 +972,7 @@ describe('applyHail: hostility is the ship\'s IFF (ruling #297)', () => {
         const made = await makeWorld();
         const { world, addShip } = made;
         player(world).components.set(DisabledComponent, { repairAt: null });
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: govt });
             ship.components.set(NpcComponent, { aiType: 3, mode: 'flee' });
             ship.components.set(TargetComponent, { target: undefined });
@@ -926,7 +1029,7 @@ describe('applyHail: hostility is the ship\'s IFF (ruling #297)', () => {
         // first shot lands; it is no rescuer either.
         const { world, addShip } = await makeWorld();
         player(world).components.set(DisabledComponent, { repairAt: null });
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent, { aiType: 3 });
             ship.components.set(TargetComponent, { target: 'player' });
@@ -961,7 +1064,7 @@ describe('applyHail: a ship that does not answer hails', () => {
         async () => {
             const { world, addShip } = await makeWorld();
             player(world).components.set(DisabledComponent, { repairAt: null });
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:krypt' });
                 ship.components.set(NpcComponent, { aiType: 3 });
             });
@@ -975,7 +1078,7 @@ describe('applyHail: a ship that does not answer hails', () => {
         async () => {
             const { world, addShip } = await makeWorld();
             player(world).components.set(DisabledComponent, { repairAt: null });
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 3 });
             }, 'test:wraith');
@@ -1017,7 +1120,7 @@ describe('applyHail: a criminal record counts by the local law (#297/A14)',
             player(world).components.set(LegalRecordsComponent,
                 new Map([['test:system', -500]]));
             player(world).components.set(DisabledComponent, { repairAt: null });
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: LAWFUL });
                 ship.components.set(NpcComponent, { aiType: 3 });
                 ship.components.set(TargetComponent, { target: undefined });
@@ -1060,7 +1163,7 @@ describe('applyHail: a criminal record counts by the local law (#297/A14)',
                 expect(player(world).components.get(CreditsComponent)!.credits)
                     .toBe(100_000 - fuelSaleTerms('target').base);
                 expect(target(world).components.get(AssistingComponent))
-                    .toEqual({ client: 'player', fuel: FUEL_SALE_AMOUNT });
+                    .toEqual({ client: 'player', fuelTo: 100 });
             });
     });
 
@@ -1158,7 +1261,7 @@ describe('applyHail: another player\'s ship (#332)', () => {
 
     it('records no message to an NPC, or to yourself', async () => {
         const { world, addShip } = await makeWorld();
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent, { aiType: 3 });
         });
@@ -1172,7 +1275,7 @@ describe('applyHail: another player\'s ship (#332)', () => {
     it('refuses assistance from another player\'s ESCORT', async () => {
         const { world, addShip } = await makeWorld();
         player(world).components.set(DisabledComponent, { repairAt: null });
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent, { aiType: 3 });
             ship.components.set(PlayerEscortComponent,
@@ -1186,7 +1289,7 @@ describe('applyHail: another player\'s ship (#332)', () => {
         + 'ship, a fighter), but not from a server-owned one', async () => {
             const { world, addShip } = await makeWorld();
             player(world).components.set(DisabledComponent, { repairAt: null });
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 3 });
                 ship.components.set(MultiplayerData, { owner: OTHER_PEER });
@@ -1244,7 +1347,7 @@ describe('applyHail: an unfriendly ship refuses or charges; an escort '
         async () => {
             const { world, addShip } = await makeWorld();
             player(world).components.set(DisabledComponent, { repairAt: null });
-            await addShip('target', 150, 0, boughtOff('test:pirate'));
+            await addShip('target', 60, 0, boughtOff('test:pirate'));
             applyHail(world, PEER,
                 { kind: 'requestAssistance', target: 'target' });
             // A 0x8000 govt's flat 20,000: the same demand a mercy plea
@@ -1267,7 +1370,7 @@ describe('applyHail: an unfriendly ship refuses or charges; an escort '
             const { world, addShip } = await makeWorld();
             player(world).components.set(DisabledComponent, { repairAt: null });
             player(world).components.set(CreditsComponent, { credits: 0 });
-            await addShip('target', 150, 0, boughtOff('test:pirate'));
+            await addShip('target', 60, 0, boughtOff('test:pirate'));
             applyHail(world, PEER,
                 { kind: 'requestAssistance', target: 'target' });
             expect(player(world).components.get(CreditsComponent)!.credits)
@@ -1280,7 +1383,7 @@ describe('applyHail: an unfriendly ship refuses or charges; an escort '
         async () => {
             const { world, addShip } = await makeWorld();
             player(world).components.set(DisabledComponent, { repairAt: null });
-            await addShip('target', 150, 0, boughtOff('test:hater'));
+            await addShip('target', 60, 0, boughtOff('test:hater'));
             applyHail(world, PEER,
                 { kind: 'requestAssistance', target: 'target' });
             expect(target(world).components.has(AssistingComponent))
@@ -1292,7 +1395,7 @@ describe('applyHail: an unfriendly ship refuses or charges; an escort '
     it('lets a friendly ship help for free, as before', async () => {
         const { world, addShip } = await makeWorld();
         player(world).components.set(DisabledComponent, { repairAt: null });
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent, { aiType: 3 });
         });
@@ -1311,7 +1414,7 @@ describe('applyHail: an unfriendly ship refuses or charges; an escort '
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 3 });
             });
-            await addShip('target', 150, 0, ship => {
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 3 });
                 ship.components.set(FormationComponent,
@@ -1404,7 +1507,7 @@ describe('applyHail: an unfriendly ship refuses or charges; an escort '
 describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
     async function neutralWorld(aiType = 1) {
         const made = await makeWorld();
-        await made.addShip('target', 150, 0, ship => {
+        await made.addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:neutral' });
             ship.components.set(NpcComponent, { aiType, mode: 'travel' });
         });
@@ -1463,14 +1566,15 @@ describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
             applyHail(world, PEER, assist);
             expect(credits(world)).toBe(100_000 - 1000);
             expect(target(world).components.get(AssistingComponent))
-                .toEqual({ client: 'player', fuel: FUEL_SALE_AMOUNT });
+                .toEqual({ client: 'player', fuelTo: 100 });
             // A second Accept while it is on its way charges nothing.
             applyHail(world, PEER, assist);
             expect(credits(world)).toBe(100_000 - 1000);
-            // Alongside (150 px): one jump of fuel, and NO repair.
-            world.step();
+            // Alongside (60 px): the fuel flows up to one jump, and NO
+            // repair.
+            stepUntilDone(world);
             expect(player(world).components.get(FuelComponent)!.current)
-                .toBe(FUEL_SALE_AMOUNT);
+                .toBe(100);
             expect(armor.current).toBe(1);
             expect(target(world).components.has(AssistingComponent))
                 .toBeFalse();
@@ -1509,7 +1613,7 @@ describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
             applyHail(world, PEER, assist);
             expect(credits(world)).toBe(100_000 - 2200);
             expect(target(world).components.get(AssistingComponent))
-                .toEqual({ client: 'player', fuel: FUEL_SALE_AMOUNT });
+                .toEqual({ client: 'player', fuelTo: 100 });
             // The ask is over (GUESS: an accepted one counts like a
             // withdrawn one).
             expect(haggle(world)).toEqual({ asks: 3, countered: false });
@@ -1558,7 +1662,7 @@ describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
 
         const { world, addShip } = await makeWorld();
         fuelless(world);
-        await addShip('target', 150, 0, ship => {
+        await addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:meek' });
             ship.components.set(NpcComponent, { aiType: 1 });
         });
@@ -1601,7 +1705,7 @@ describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
             applyHail(world, PEER, assist);
             expect(credits(world)).toBe(0);
             expect(target(world).components.get(AssistingComponent))
-                .toEqual({ client: 'player', fuel: FUEL_SALE_AMOUNT });
+                .toEqual({ client: 'player', fuelTo: 100 });
         });
 
     /** A neutral ship whose own ask is `base` (4,000: a bad mood). */
@@ -1675,14 +1779,22 @@ describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
             }
         });
 
-    it('a Roadside Assistance govt still repairs and refuels for free',
-        async () => {
+    it('a Roadside Assistance govt refuels to the next jump, or repairs a '
+        + 'disabled pilot, for free (reference "Request Assistance: the '
+        + 'refuel and the repair")', async () => {
             const { world, addShip } = await makeWorld();
-            fuelless(world);
-            await addShip('target', 150, 0, ship => {
+            player(world).components.get(FuelComponent)!.current = 30;
+            await addShip('target', 60, 0, ship => {
                 ship.components.set(GovtComponent, { id: 'test:meek' });
                 ship.components.set(NpcComponent, { aiType: 1 });
             });
+            applyHail(world, PEER, assist);
+            expect(credits(world)).toBe(100_000);
+            expect(target(world).components.get(AssistingComponent))
+                .toEqual({ client: 'player', fuelTo: 100 });
+            // Disabled with 30 fuel: the errand is the repair alone.
+            target(world).components.delete(AssistingComponent);
+            player(world).components.set(DisabledComponent, { repairAt: null });
             applyHail(world, PEER, assist);
             expect(credits(world)).toBe(100_000);
             expect(target(world).components.get(AssistingComponent))
@@ -1721,7 +1833,7 @@ describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
         gameData.data.Govt.map.set('test:host', host);
         await gameData.data.Govt.get('test:host');
         player(made.world).components.set(GovtComponent, { id: 'test:friend' });
-        await made.addShip('target', 150, 0, ship => {
+        await made.addShip('target', 60, 0, ship => {
             ship.components.set(GovtComponent, { id: 'test:host' });
             ship.components.set(NpcComponent, { aiType, mode: 'travel' });
         });
@@ -1748,7 +1860,7 @@ describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
             applyHail(world, PEER, assist);
             expect(credits(world)).toBe(100_000 - 1000);
             expect(target(world).components.get(AssistingComponent))
-                .toEqual({ client: 'player', fuel: FUEL_SALE_AMOUNT });
+                .toEqual({ client: 'player', fuelTo: 100 });
         });
 
     /** The player holds a ränk 0x0400 for `test:neutral`. */
@@ -1816,7 +1928,7 @@ describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
                 expect(credits(fuel.world)).withContext(`AI ${aiType}`)
                     .toBe(100_000);
                 expect(target(fuel.world).components.get(AssistingComponent))
-                    .withContext(`AI ${aiType}`).toEqual({ client: 'player' });
+                    .withContext(`AI ${aiType}`).toEqual({ client: 'player', fuelTo: 100 });
 
                 const disabled = await freeRankWorld(aiType);
                 player(disabled.world).components.set(DisabledComponent,
@@ -1855,7 +1967,7 @@ describe('applyHail: a NEUTRAL ship (reference H1 waves 16 and 17)', () => {
                 expect(credits(fuel.world)).withContext(`AI ${aiType}`)
                     .toBe(100_000);
                 expect(target(fuel.world).components.get(AssistingComponent))
-                    .withContext(`AI ${aiType}`).toEqual({ client: 'player' });
+                    .withContext(`AI ${aiType}`).toEqual({ client: 'player', fuelTo: 100 });
 
                 const disabled = await allyRankWorld(aiType);
                 player(disabled.world).components.set(DisabledComponent,

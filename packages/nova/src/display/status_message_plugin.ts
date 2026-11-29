@@ -20,9 +20,9 @@ import {
     GameDateComponent, PlayerNamesComponent, playerShipName, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import { Optional } from 'nova_ecs/optional';
-import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage } from "./status_bar_content.js";
+import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage } from "./status_bar_content.js";
 import { LandingBlockedEvent, LandingClearedEvent, LandingRequestEvent } from "../nova_plugin/travel/index.js";
-import { BayCaptureEvent, BOARD_SOUND, CaptureAssignedEvent, BoardingBlockedEvent, BoardingRepelledEvent, EscortRepairedEvent, MissionCargoRetrievedEvent, PlunderSelfDestructEvent, RescueBoardedEvent, SentHail, SentHailComponent, ShipDisabledEvent, ShipRepairedEvent } from "../nova_plugin/encounters/index.js";
+import { AssistCompleteEvent, BayCaptureEvent, BOARD_SOUND, CaptureAssignedEvent, BoardingBlockedEvent, BoardingRepelledEvent, EscortRepairedEvent, MissionCargoRetrievedEvent, PlunderSelfDestructEvent, RescueBoardedEvent, SentHail, SentHailComponent, ShipDisabledEvent, ShipRepairedEvent } from "../nova_plugin/encounters/index.js";
 import { missionCargoName } from '../nova_plugin/missions/index.js';
 import {
     ContrabandScanEvent, DistressCallEvent, distressCallMessage, distressLine,
@@ -559,6 +559,28 @@ const ShowRescueBoardedMessage = new System({
     },
 });
 
+// A hail's helper finished its errand (encounters/hail_plugin.ts
+// AssistBehaviorSystem): "<helper>:  Energy transfer complete, <ship>." after
+// a refuel, "<helper>:  Repairs complete, <ship>." after a repair (reference
+// "Request Assistance: the refuel and the repair (assistfuel)"). Emitted at
+// the client ship, so it shows on that player's screen only. A success: no
+// cant-do beep.
+const ShowAssistCompleteMessage = new System({
+    name: 'ShowAssistCompleteMessage',
+    events: [AssistCompleteEvent],
+    args: [AssistCompleteEvent, StatusLineResource, TimeResource, Entities,
+        PlayerShipSelector, Optional(PlayerNamesComponent),
+        Optional(ShipDataComponent)] as const,
+    step({ helper, repair }, statusLine, { time }, entities, _player, names,
+        shipData) {
+        const label = shipLabel(entities.get(helper));
+        const psn = playerShipName(names, shipData?.name);
+        statusLine.setMessage(repair
+            ? repairsCompleteMessage(label, psn)
+            : energyTransferMessage(label, psn), time);
+    },
+});
+
 // The bay-capture shortcut's only feedback: no dialog opens, so this line
 // is how the player learns the hulk is now one of their fighters. Same
 // targeting as the other boarding messages (emitted at the boarder,
@@ -720,6 +742,7 @@ export const StatusMessagePlugin: Plugin = {
         world.addSystem(ShowBayCaptureMessage);
         world.addSystem(ShowCargoRetrievedMessage);
         world.addSystem(ShowRescueBoardedMessage);
+        world.addSystem(ShowAssistCompleteMessage);
         world.resources.set(SeenPlayerHailsResource, new Map());
         world.addSystem(ShowPlayerHailMessage);
     },
@@ -744,6 +767,7 @@ export const StatusMessagePlugin: Plugin = {
         world.removeSystem(ShowBayCaptureMessage);
         world.removeSystem(ShowCargoRetrievedMessage);
         world.removeSystem(ShowRescueBoardedMessage);
+        world.removeSystem(ShowAssistCompleteMessage);
         world.removeSystem(ShowPlayerHailMessage);
         world.resources.delete(SeenPlayerHailsResource);
         // Destroyed, children included: the line's Text owns a canvas

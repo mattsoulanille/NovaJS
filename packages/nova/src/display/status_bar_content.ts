@@ -370,6 +370,24 @@ export function energyTransferMessage(ship: string,
         : `${ship}:  ${ENERGY_TRANSFER_COMPLETE}.`;
 }
 
+/** STR# 2002 index 383, verbatim. */
+export const REPAIRS_COMPLETE = 'Repairs complete';
+
+/**
+ * A helper (a hail's Request Assistance) finished repairing the disabled
+ * player: "Kit AS Red:  Repairs complete, af-dis30." (reference "Request
+ * Assistance: the refuel and the repair (assistfuel)": the helper's name,
+ * two spaces, the player's ship name, a full stop — the shape of the
+ * energy line, {@link energyTransferMessage}, which the same helper says
+ * after a refuel).
+ */
+export function repairsCompleteMessage(ship: string,
+    playerShip: string | undefined): string {
+    return playerShip
+        ? `${ship}:  ${REPAIRS_COMPLETE}, ${playerShip}.`
+        : `${ship}:  ${REPAIRS_COMPLETE}.`;
+}
+
 /**
  * The stock line for a repelled capture attempt: STR# 2002 index 124,
  * verbatim. The player sees it on the status line rather than in the

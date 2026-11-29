@@ -5,14 +5,18 @@ import { map } from 'nova_ecs/datatypes/map';
 /**
  * Marks an NPC that has agreed to come to the player's aid after being hailed
  * (see hail_plugin.ts): it flies to the `client` ship and, once alongside,
- * repairs and refuels it. Serializer-registered shared sim state (rolls back /
- * crosses the wire) like the escort command component.
+ * repairs OR refuels it — one errand, never both (reference "Request
+ * Assistance: the refuel and the repair (assistfuel)": a disabled pilot
+ * with 30 fuel got his armor back and no fuel; a second request refuelled
+ * him). Serializer-registered shared sim state (rolls back / crosses the
+ * wire) like the escort command component.
  *
- * `fuel`, when present, makes the errand a FUEL DELIVERY of that many units
- * and nothing else: a neutral ship that SOLD the player fuel (reference H1
- * wave 16: about one jump, no repair). Without it the errand is the free
- * help's full repair and refuel. Optional, so an errand without it encodes
- * exactly as before.
+ * `fuelTo`, when present, makes the errand a FUEL TRANSFER: the client's
+ * tank is filled to that level (the next whole jump, fixed when the
+ * request was granted: reputation/hail.ts assistFuelTarget) at
+ * ASSIST_FUEL_RATE units a second while the helper is alongside. Without
+ * it the errand is a REPAIR: a disabled client's armor is put back just
+ * over its disable line.
  *
  * This lives in a component-only module (no system imports) so both
  * hail_plugin.ts (the behavior) and npc_ai_plugin.ts (which yields its
@@ -21,7 +25,7 @@ import { map } from 'nova_ecs/datatypes/map';
  */
 export const AssistingType = t.intersection([
     t.type({ client: t.string }),
-    t.partial({ fuel: t.number }),
+    t.partial({ fuelTo: t.number }),
 ]);
 export type Assisting = t.TypeOf<typeof AssistingType>;
 export const AssistingComponent =

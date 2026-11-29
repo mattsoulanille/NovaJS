@@ -1394,6 +1394,22 @@ export const STATE_HASH_INTERVAL = 60;
 //    No input or message kind changes. The derived wire schema
 //    fingerprint changes (be7c635ec8bcb322 -> 433672e61b70cbda), and the
 //    join gate keeps older and newer builds apart.
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): Request Assistance's refuel and repair
+//    (reference "Request Assistance: the refuel and the repair
+//    (assistfuel)"). AssistingComponent's optional `fuel` (an amount
+//    to add) is replaced by optional `fuelTo` (the level to fill to);
+//    one new serializer event, AssistCompleteEvent (`{helper, repair}`,
+//    encounters/hail_plugin.ts; host -> display only, the status line).
+//    Sim-rule changes alongside: a helper does ONE errand, a repair for
+//    a disabled client (armor to just over the disable line, nothing
+//    else) or a fuel transfer to the next whole jump (free and paid
+//    alike) at 30 units a second while it is within 100 px (was 300),
+//    keeping station at its client's velocity; free help no longer fills
+//    armor, shield and fuel to max. No input or message kind changes.
+//    The derived wire schema fingerprint changes (433672e61b70cbda ->
+//    a89451263799a727), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 8;
 

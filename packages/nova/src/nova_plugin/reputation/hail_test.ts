@@ -25,6 +25,7 @@ import {
     NO_FUEL_HAGGLE,
     rankBattleAssistance,
     LOW_FUEL_THRESHOLD,
+    assistFuelTarget,
     payMeText,
     ASSIST_FOR_PAY_FIRST_INDEX,
     ASSIST_PAID_FIRST_INDEX,
@@ -720,6 +721,18 @@ describe('assistWillingness (ruling #297: "refuse to help you or make you '
             // A full (tiny) tank needs nothing; no tank at all neither.
             expect(assistNeed(false, tank(50, 50))).toBeUndefined();
             expect(assistNeed(false, undefined)).toBeUndefined();
+        });
+    it('assistFuelTarget: a helper fills to the NEXT WHOLE JUMP, never a '
+        + 'jump on top or a full tank (reference "Request Assistance: the '
+        + 'refuel and the repair": 30 -> 100 on a 300 tank)', () => {
+            const tank = (current: number, max = 300) => ({ current, max });
+            expect(assistFuelTarget(tank(30))).toBe(100);
+            expect(assistFuelTarget(tank(0))).toBe(100);
+            expect(assistFuelTarget(tank(99.5))).toBe(100);
+            expect(assistFuelTarget(tank(150))).toBe(200);
+            // Capped at the tank.
+            expect(assistFuelTarget(tank(30, 80))).toBe(80);
+            expect(assistFuelTarget(tank(-3))).toBe(100);
         });
     it('a mercy price answered with Lower Price (STR# 3000 150-154; '
         + 'reference "R7 a provoked freighter\'s Beg For Mercy above 20M, '
