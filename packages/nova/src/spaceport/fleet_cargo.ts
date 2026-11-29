@@ -8,7 +8,7 @@ import {
 } from '../nova_plugin/ship/index.js';
 import { MissionShipComponent } from '../nova_plugin/player/index.js';
 import {
-    TradeGood, TradeWorkingState, freeCargoSpace,
+    TRADE_CLICK_TONS, TradeGood, TradeWorkingState, freeCargoSpace,
 } from '../nova_plugin/economy/index.js';
 import { computeCargoCapacity } from './mission_session.js';
 import {
@@ -295,9 +295,12 @@ export function fleetBuyQuantity(state: FleetCargoState, good: TradeGood,
     return bought - left;
 }
 
-/** Buys as much as fits and is affordable (the one-click behavior). */
+/**
+ * One Buy click: TRADE_CLICK_TONS (10), or what the FLEET has room and
+ * money for when that is less; it fills the ship first like any purchase.
+ */
 export function fleetBuy(state: FleetCargoState, good: TradeGood): number {
-    return fleetBuyQuantity(state, good, maxFleetBuyQuantity(state, good));
+    return fleetBuyQuantity(state, good, TRADE_CLICK_TONS);
 }
 
 /**
@@ -341,9 +344,12 @@ export function fleetSellQuantity(state: FleetCargoState, good: TradeGood,
     return sold - left;
 }
 
-/** Sells the fleet's entire holding of a good (the one-click behavior). */
+/**
+ * One Sell click: TRADE_CLICK_TONS (10), or the fleet's whole holding
+ * when that is less.
+ */
 export function fleetSell(state: FleetCargoState, good: TradeGood): number {
-    return fleetSellQuantity(state, good, maxFleetSellQuantity(state, good));
+    return fleetSellQuantity(state, good, TRADE_CLICK_TONS);
 }
 
 // ─────────────────────────────────────────────────────────────────────────

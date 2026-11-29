@@ -272,8 +272,8 @@ export function maxSellQuantity(state: TradeWorkingState,
 
 /**
  * Buys up to `quantity` tons, clamped to what fits and is affordable
- * (the option-click bulk rule — an over-entered amount buys the most
- * allowed). Returns the tons bought.
+ * (a click's 10 tons buys what there is room and money for). Returns the
+ * tons bought.
  */
 export function buyGoodQuantity(state: TradeWorkingState, good: TradeGood,
     quantity: number): number {
@@ -287,17 +287,28 @@ export function buyGoodQuantity(state: TradeWorkingState, good: TradeGood,
 }
 
 /**
- * Buys as many tons as fit and are affordable, the original's
- * one-click behavior. Returns the tons bought (0 when out of money or
- * space).
+ * Tons one Buy or Sell moves in the commodity exchange: a plain click,
+ * a shift / command / control click, and the `b` / `s` keys all trade
+ * 10 tons; only an option-click asks for a quantity. Fewer than 10 tons
+ * of room, of money or of the good held trades what there is (6 of 6 tons
+ * free, 8 tons on 500 credits at 60, the last 4 tons held). MEASURED on the
+ * original (reference "Trade Center quantities", 2026-11-28); Matthew: "The
+ * default quantity to buy / sell in the trade center is 10 units."
+ */
+export const TRADE_CLICK_TONS = 10;
+
+/**
+ * One Buy click: {@link TRADE_CLICK_TONS}, or what fits and is
+ * affordable when that is less. Returns the tons bought (0 when out of
+ * money or space).
  */
 export function buyGood(state: TradeWorkingState, good: TradeGood): number {
-    return buyGoodQuantity(state, good, maxBuyQuantity(state, good));
+    return buyGoodQuantity(state, good, TRADE_CLICK_TONS);
 }
 
 /**
- * Sells up to `quantity` tons, clamped to the held amount (the
- * option-click bulk rule). Returns the tons sold. Mission cargo is
+ * Sells up to `quantity` tons, clamped to the held amount (a click's
+ * 10 tons sells the last few). Returns the tons sold. Mission cargo is
  * untouchable: it lives under 'mission:*' keys which are never
  * TradeGood keys.
  */
@@ -318,11 +329,11 @@ export function sellGoodQuantity(state: TradeWorkingState, good: TradeGood,
 }
 
 /**
- * Sells the entire held quantity of the good, the original's one-click
- * behavior. Returns the tons sold.
+ * One Sell click: {@link TRADE_CLICK_TONS}, or the held quantity when
+ * that is less. Returns the tons sold.
  */
 export function sellGood(state: TradeWorkingState, good: TradeGood): number {
-    return sellGoodQuantity(state, good, maxSellQuantity(state, good));
+    return sellGoodQuantity(state, good, TRADE_CLICK_TONS);
 }
 
 /**

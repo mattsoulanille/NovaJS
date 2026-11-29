@@ -27,7 +27,7 @@ import {
 import { LandedTransaction, Savepoint } from './landed_transaction.js';
 import { Menu } from './menu.js';
 import { MissionUniverse } from './mission_universe.js';
-import { QuantityDialog } from './quantity_dialog.js';
+import { QuantityDialog, QuantityRequest } from './quantity_dialog.js';
 import { wrapIndex } from './list_selection.js';
 import { loadEachOrSkip } from './skip_failed_loads.js';
 
@@ -108,9 +108,12 @@ export function missionCargoTons(cargo: ReadonlyMap<string, number>): number {
  * The commodity exchange (spöb flag 0x2): standard commodities at this
  * stellar's price tiers plus any jünk commodities traded here, bought
  * and sold against the landing's working copy of the player's cargo and
- * credits (landed_transaction.ts). Buy purchases as much as fits and is
- * affordable; Sell sells the whole held quantity — the original's
- * one-click behavior. The visit's edits become the landing's on Done.
+ * credits (landed_transaction.ts). Buy and Sell trade 10 tons a click
+ * (TRADE_CLICK_TONS), or what there is room, money or cargo for when
+ * that is less; an option-click asks for a quantity. MEASURED on the
+ * original (reference "Trade Center quantities", 2026-11-28): shift,
+ * command and control clicks are plain clicks, and the `b` / `s` keys
+ * press Buy / Sell. The visit's edits become the landing's on Done.
  * Mission cargo ('mission:*') is never tradeable; it only counts against
  * free space.
  *
@@ -424,8 +427,10 @@ export class TradeCenter extends Menu<Entity> {
     }
 
     /**
-     * The option-click bulk buy: a quantity dialog prefilled with (and
-     * clamped to) the most that fits and is affordable.
+     * The option-click bulk buy: a quantity dialog prefilled with the
+     * most that fits and is affordable (the original prefilled 100 with
+     * 100 tons free, 6 with 6, 8 on credits for 8). More than that is
+     * refused and the max put back (QuantityRequest.overMax 'reset').
      */
     private async bulkBuy(good: TradeGood) {
         // FLEET free space, not the ship's: the reference screenshot
@@ -435,8 +440,8 @@ export class TradeCenter extends Menu<Entity> {
         if (max <= 0) {
             return;
         }
-        const quantity = await this.quantityDialog.show(
-            { verb: 'Buy', initial: max, max });
+        const quantity = await this.askQuantity(this.buttons.buy,
+            { verb: 'Buy', initial: max, max, overMax: 'reset' });
         if (!quantity) {
             return;
         }
@@ -465,16 +470,16 @@ export class TradeCenter extends Menu<Entity> {
     }
 
     /**
-     * The option-click bulk sell: prefilled with the held tonnage, as
-     * in the trade_center_hold_option_amount reference screenshot.
+     * The option-click bulk sell: prefilled with the held tonnage (the
+     * original prefilled 50 with 50 tons held, 200 with 200).
      */
     private async bulkSell(good: TradeGood) {
         const max = maxFleetSellQuantity(this.fleet, good);
         if (max <= 0) {
             return;
         }
-        const quantity = await this.quantityDialog.show(
-            { verb: 'Sell', initial: max, max });
+        const quantity = await this.askQuantity(this.buttons.sell,
+            { verb: 'Sell', initial: max, max, overMax: 'reset' });
         if (!quantity) {
             return;
         }
@@ -483,6 +488,20 @@ export class TradeCenter extends Menu<Entity> {
             ? `Sold ${sold} ton${sold === 1 ? '' : 's'} of ${good.name}.`
             : '';
         this.refresh();
+    }
+
+    /**
+     * Shows the quantity dialog with the button that opened it greyed,
+     * as the original greys Buy (or Sell) while its dialog is up.
+     */
+    private async askQuantity(button: Button, request: QuantityRequest):
+        Promise<number | undefined> {
+        button.state = 'grey';
+        try {
+            return await this.quantityDialog.show(request);
+        } finally {
+            this.refresh();
+        }
     }
 
     private canBuySelected(): boolean {

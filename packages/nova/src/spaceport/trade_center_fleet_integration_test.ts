@@ -9,8 +9,9 @@ import { CargoComponent, OutfitsStateComponent, ShipComponent } from '../nova_pl
 import { standardTradeGoods, TradeGood } from '../nova_plugin/economy/index.js';
 import {
     collectFleetHolds, commitFleetHolds, FleetCargoState, FleetEscortEntry,
-    fleetBuy, fleetFreeSpace, fleetHeld, fleetSell, freeSpaceLines,
-    quantityColumnHeader, shipFreeSpace,
+    fleetBuy, fleetBuyQuantity, fleetFreeSpace, fleetHeld, fleetSell,
+    fleetSellQuantity, freeSpaceLines, maxFleetBuyQuantity,
+    maxFleetSellQuantity, quantityColumnHeader, shipFreeSpace,
 } from './fleet_cargo.js';
 import { computeCargoCapacity } from './mission_session.js';
 
@@ -127,11 +128,14 @@ describe('trade center fleet cargo against parsed Nova data', () => {
         ]);
     });
 
-    it('buys the whole fleet\'s worth in one click, filling the ship first '
-        + 'and committing each escort\'s hold on Done', async () => {
+    it('buys the whole fleet\'s worth through the quantity dialog, filling '
+        + 'the ship first and committing each escort\'s hold on Done',
+    async () => {
             const roster = [escort('a', HULK), escort('b', MOTE)];
             const { fleet, food } = await session([], roster);
-            expect(fleetBuy(fleet, food)).toBe(FLEET_CAPACITY);
+            expect(maxFleetBuyQuantity(fleet, food)).toBe(FLEET_CAPACITY);
+            expect(fleetBuyQuantity(fleet, food, FLEET_CAPACITY))
+                .toBe(FLEET_CAPACITY);
             expect(shipFreeSpace(fleet)).toBe(0);
             expect(fleetFreeSpace(fleet)).toBe(0);
             expect(fleet.ship.cargo.get('cargo:0')).toBe(20);
@@ -151,7 +155,8 @@ describe('trade center fleet cargo against parsed Nova data', () => {
             // 15 tons left in the hull (20 less the freight), 250 in the
             // escort: 265 bought.
             expect(shipFreeSpace(fleet)).toBe(15);
-            expect(fleetBuy(fleet, food)).toBe(265);
+            expect(fleetBuyQuantity(fleet, food,
+                maxFleetBuyQuantity(fleet, food))).toBe(265);
             commitFleetHolds(fleet.holds);
 
             expect(fleet.ship.cargo.get('mission:nova:700')).toBe(5);
@@ -173,7 +178,8 @@ describe('trade center fleet cargo against parsed Nova data', () => {
             expect(shipFreeSpace(fleet)).toBe(0);
             expect(fleetFreeSpace(fleet)).toBe(0);
 
-            expect(fleetSell(fleet, food)).toBe(270);
+            expect(fleetSellQuantity(fleet, food,
+                maxFleetSellQuantity(fleet, food))).toBe(270);
             expect(shipFreeSpace(fleet)).toBe(20);
             expect(fleet.ship.credits.credits).toBe(270 * food.price);
 

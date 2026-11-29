@@ -18,6 +18,7 @@ import {
     stellarNeedsJunksForTrade,
     STANDARD_COMMODITY_BASE_PRICES,
     tierPrice,
+    TRADE_CLICK_TONS,
     TradeGood,
     TradeWorkingState,
 } from './trade_logic.js';
@@ -321,15 +322,34 @@ describe('junkTradeGoods', () => {
 });
 
 describe('buyGood', () => {
-    it('buys as many tons as fit and are affordable', () => {
-        const state = makeState({ credits: 1000, capacity: 50 });
-        // 1000 cr at 75/ton affords 13; space allows 50.
-        expect(buyGood(state, good())).toEqual(13);
-        expect(state.cargo.get('cargo:0')).toEqual(13);
-        expect(state.credits.credits).toEqual(1000 - 13 * 75);
+    // MEASURED (reference "Trade Center quantities", 2026-11-28): one Buy
+    // click is 10 tons, or what there is room and money for.
+    it('buys 10 tons a click when there is room and money for more', () => {
+        const state = makeState({ credits: 100_000, capacity: 150 });
+        expect(TRADE_CLICK_TONS).toEqual(10);
+        expect(buyGood(state, good())).toEqual(10);
+        expect(buyGood(state, good())).toEqual(10);
+        expect(state.cargo.get('cargo:0')).toEqual(20);
+        expect(state.credits.credits).toEqual(100_000 - 20 * 75);
     });
 
-    it('is limited by free cargo space including mission cargo', () => {
+    it('buys what fits when fewer than 10 tons are free (6 of 6)', () => {
+        const state = makeState({
+            credits: 100_000, capacity: 200, cargo: [['cargo:0', 194]],
+        });
+        expect(buyGood(state, good())).toEqual(6);
+        expect(freeCargoSpace(state)).toEqual(0);
+        expect(state.credits.credits).toEqual(100_000 - 6 * 75);
+    });
+
+    it('buys what is affordable when the money runs short of 10 tons', () => {
+        // 500 cr at 60/ton: 8 tons, 20 cr left.
+        const state = makeState({ credits: 500, capacity: 200 });
+        expect(buyGood(state, good({ price: 60 }))).toEqual(8);
+        expect(state.credits.credits).toEqual(20);
+    });
+
+    it('counts mission cargo against free space', () => {
         const state = makeState({
             credits: 100_000, capacity: 50,
             cargo: [['mission:nova:128', 45]],
@@ -353,7 +373,14 @@ describe('buyGood', () => {
 });
 
 describe('sellGood', () => {
-    it('sells the whole held quantity at the row price', () => {
+    it('sells 10 tons a click at the row price', () => {
+        const state = makeState({ cargo: [['cargo:0', 50]], credits: 0 });
+        expect(sellGood(state, good())).toEqual(10);
+        expect(state.cargo.get('cargo:0')).toEqual(40);
+        expect(state.credits.credits).toEqual(10 * 75);
+    });
+
+    it('sells the last few tons when fewer than 10 are held', () => {
         const state = makeState({ cargo: [['cargo:0', 7]], credits: 0 });
         expect(sellGood(state, good())).toEqual(7);
         expect(state.cargo.has('cargo:0')).toBeFalse();

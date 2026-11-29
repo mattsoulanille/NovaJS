@@ -127,6 +127,15 @@ export interface QuantityRequest {
     initial: number;
     /** The most the player may enter; larger entries clamp to this. */
     max: number;
+    /**
+     * What an entry above `max` does. 'clamp' (the default): the field
+     * shows the max as soon as it is typed. 'reset', the original's trade
+     * center: the field keeps the typed digits, and Return or the verb
+     * button trades NOTHING, leaving the dialog up with the field reset to
+     * the max, selected (typing 50 with 10 tons free, or 999 there, put
+     * "10" back; reference "Trade Center quantities", 2026-11-28).
+     */
+    overMax?: 'clamp' | 'reset';
 }
 
 /**
@@ -149,6 +158,7 @@ export class QuantityDialog {
     private confirmButton: AquaButton;
     private field: PromptField = { text: '', selected: false };
     private max = 0;
+    private overMax: 'clamp' | 'reset' = 'clamp';
     private keyListener = (event: KeyboardEvent) => this.onKey(event);
 
     constructor(controlEvents: Observable<ControlEvent>) {
@@ -238,19 +248,34 @@ export class QuantityDialog {
             this.close(undefined);
             return;
         }
-        const edited = editQuantityField(this.field, event.key,
-            { meta: event.metaKey, ctrl: event.ctrlKey });
-        if (edited !== undefined) {
+        if (this.type(event.key,
+            { meta: event.metaKey, ctrl: event.ctrlKey })) {
             // Command-A selects the field, not the page.
             event.preventDefault();
-            this.setField(edited);
         }
     }
 
-    /** Live-clamps the field: entering more than allowed shows the max. */
+    /**
+     * Applies one typed key to the field (the keyboard path, and headless
+     * driving). Returns whether the field took it.
+     */
+    type(key: string, modifiers: { meta?: boolean, ctrl?: boolean } = {}):
+        boolean {
+        const edited = editQuantityField(this.field, key, modifiers);
+        if (edited === undefined) {
+            return false;
+        }
+        this.setField(edited);
+        return true;
+    }
+
+    /**
+     * Sets the field. In 'clamp' mode an entry above the max shows the
+     * max at once; in 'reset' mode it shows what was typed.
+     */
     private setField(field: PromptField) {
-        const text = field.text === ''
-            ? '' : `${clampQuantity(field.text, this.max)}`;
+        const text = field.text === '' || this.overMax === 'reset'
+            ? field.text : `${clampQuantity(field.text, this.max)}`;
         this.field = { text, selected: field.selected && text !== '' };
         this.valueText.text = text;
         this.selection.visible = this.field.selected;
@@ -260,8 +285,17 @@ export class QuantityDialog {
             -PANEL_WIDTH / 2 + FIELD_X + FIELD_WIDTH - 3);
     }
 
-    /** The default button (and Return): answers with the clamped field. */
+    /**
+     * The default button (and Return): answers with the clamped field —
+     * or, in 'reset' mode with more than the max entered, answers nothing
+     * and puts the max back in the field, selected.
+     */
     confirm() {
+        if (this.overMax === 'reset' && this.field.text !== ''
+            && parseInt(this.field.text, 10) > this.max) {
+            this.setField({ text: `${this.max}`, selected: true });
+            return;
+        }
         this.close(clampQuantity(this.field.text, this.max));
     }
 
@@ -280,6 +314,7 @@ export class QuantityDialog {
      */
     async show(request: QuantityRequest): Promise<number | undefined> {
         this.max = Math.max(0, Math.floor(request.max));
+        this.overMax = request.overMax ?? 'clamp';
         this.confirmButton.setLabel(request.verb);
         // The prefill opens selected, so the first digit typed replaces
         // it (trade_center/buy_quantity.png).

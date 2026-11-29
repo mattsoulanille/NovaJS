@@ -133,28 +133,31 @@ describe('buying into the fleet', () => {
             expect(held(fleet.holds[1]!)).toBe(85);
         });
 
-    it('buys as much as the FLEET can hold in one click, as the reference\'s '
-        + '390-ton purchase onto a 15-ton hull does', () => {
+    it('offers and buys the whole FLEET\'s room through the quantity '
+        + 'dialog, as the reference\'s 390-ton purchase onto a 15-ton hull '
+        + 'does', () => {
             const fleet = state({
                 shipCapacity: 15, credits: 1_000_000,
                 holds: [{ uuid: 'a', capacity: 375 }],
             });
+            // The dialog's prefill (buy_quantity.png) and its answer.
             expect(maxFleetBuyQuantity(fleet, FOOD)).toBe(390);
-            expect(fleetBuy(fleet, FOOD)).toBe(390);
+            expect(fleetBuyQuantity(fleet, FOOD, 390)).toBe(390);
             expect(fleetFreeSpace(fleet)).toBe(0);
             expect(shipFreeSpace(fleet)).toBe(0);
             expect(fleetHeld(fleet, FOOD.key)).toBe(390);
         });
 
     it('is limited by credits, not just space', () => {
+        // 600 cr at 75/ton: a click's 10 tons comes to 8.
         const fleet = state({
-            shipCapacity: 15, credits: 750,
+            shipCapacity: 15, credits: 600,
             holds: [{ uuid: 'a', capacity: 375 }],
         });
-        expect(maxFleetBuyQuantity(fleet, FOOD)).toBe(10);
-        expect(fleetBuy(fleet, FOOD)).toBe(10);
+        expect(maxFleetBuyQuantity(fleet, FOOD)).toBe(8);
+        expect(fleetBuy(fleet, FOOD)).toBe(8);
         expect(fleet.ship.credits.credits).toBe(0);
-        expect(fleet.ship.cargo.get('cargo:0')).toBe(10);
+        expect(fleet.ship.cargo.get('cargo:0')).toBe(8);
         expect(held(fleet.holds[0]!)).toBe(0);
     });
 
@@ -184,7 +187,7 @@ describe('buying into the fleet', () => {
                 shipCapacity: 10,
                 holds: [{ uuid: 'a', capacity: 500 }],
             });
-            fleetBuy(fleet, FOOD);
+            fleetBuyQuantity(fleet, FOOD, 510);
             // Fleet space was spent, but the ship-local reading is its own.
             expect(shipFreeSpace(fleet)).toBe(0);
             expect(fleet.ship.cargoCapacity).toBe(10);
@@ -213,12 +216,13 @@ describe('selling out of the fleet', () => {
             expect(fleet.ship.credits.credits).toBe(20 * 75);
         });
 
-    it('sells the whole fleet holding in one click', () => {
+    it('sells the whole fleet holding through the quantity dialog', () => {
         const fleet = state({
             shipCapacity: 15, credits: 0, shipCargo: [['cargo:0', 15]],
             holds: [{ uuid: 'a', capacity: 375, cargo: [['cargo:0', 375]] }],
         });
-        expect(fleetSell(fleet, FOOD)).toBe(390);
+        expect(fleetSellQuantity(fleet, FOOD,
+            maxFleetSellQuantity(fleet, FOOD))).toBe(390);
         expect(fleetHeld(fleet, FOOD.key)).toBe(0);
         expect(fleet.ship.credits.credits).toBe(390 * 75);
     });
@@ -272,7 +276,7 @@ describe('the exchange\'s wording (STR# 2002)', () => {
                 shipCapacity: 15,
                 holds: [{ uuid: 'a', capacity: 375 }],
             });
-            fleetBuy(fleet, FOOD);
+            fleetBuyQuantity(fleet, FOOD, 390);
             expect(freeSpaceLines(fleet)).toEqual([
                 'Free cargo space in your ship: 0 tons',
                 'Free cargo space in your fleet: 0 tons',

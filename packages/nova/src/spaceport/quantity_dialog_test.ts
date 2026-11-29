@@ -77,6 +77,37 @@ describe('QuantityDialog', () => {
         expect(await answer).toBeUndefined();
     });
 
+    it('clamps an over-entry as it is typed by default', async () => {
+        const dialog = new QuantityDialog(new Subject<ControlEvent>());
+        const answer = dialog.show({ verb: 'Bet', initial: 10, max: 30 });
+        dialog.type('5');
+        dialog.type('0');
+        expect(dialog.value).toEqual(field('30'));
+        dialog.confirm();
+        expect(await answer).toBe(30);
+    });
+
+    // MEASURED (reference "Trade Center quantities", 2026-11-28): with 10
+    // tons free, typing 50 (or 999) and Return bought nothing, kept the
+    // dialog up and put "10" back, selected.
+    it('in reset mode keeps an over-entry, refuses it and puts the max '
+        + 'back selected', async () => {
+            const dialog = new QuantityDialog(new Subject<ControlEvent>());
+            const answer = dialog.show(
+                { verb: 'Buy', initial: 10, max: 10, overMax: 'reset' });
+            dialog.type('5');
+            dialog.type('0');
+            expect(dialog.value).toEqual(field('50'));
+            dialog.confirm();
+            expect(dialog.container.visible).toBeTrue();
+            expect(dialog.value).toEqual(field('10', true));
+            // Within the max it answers as usual.
+            dialog.type('7');
+            dialog.confirm();
+            expect(await answer).toBe(7);
+            expect(dialog.container.visible).toBeFalse();
+        });
+
     it('names its Aqua buttons for headless driving', async () => {
         const dialog = new QuantityDialog(new Subject<ControlEvent>());
         const answer = dialog.show({ verb: 'Bet', initial: 10, max: 100 });

@@ -668,8 +668,10 @@ describe('the seams between landed venues', () => {
                     const { transaction, exchange, board, open, leave, trade,
                         bbs } = await venuesOver(entity);
 
-                    // Fill the 20-ton hold with food.
+                    // Fill the 20-ton hold with food: two 10-ton clicks.
                     let shown = await open(exchange);
+                    trade.buy();
+                    expect(transaction.state.cargo.get('cargo:0')).toBe(10);
                     trade.buy();
                     expect(transaction.state.cargo.get('cargo:0')).toBe(20);
                     await leave(shown);
@@ -689,6 +691,8 @@ describe('the seams between landed venues', () => {
 
                     // Sell the food; the hold the BBS reads empties with it.
                     shown = await open(exchange);
+                    trade.sell();
+                    expect(transaction.state.cargo.get('cargo:0')).toBe(10);
                     trade.sell();
                     expect(transaction.state.cargo.has('cargo:0')).toBe(false);
                     await leave(shown);
