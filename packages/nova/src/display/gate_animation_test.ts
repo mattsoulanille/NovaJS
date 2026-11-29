@@ -17,13 +17,14 @@ import {
     PlanetComponent, PlanetDataComponent, PlanetTargetComponent,
 } from '../nova_plugin/travel/index.js';
 import { ShipComponent } from "../nova_plugin/ship/index.js";
-import { ControlledByComponent, PlayerShipSelector } from "../nova_plugin/player/index.js";
+import { ControlledByComponent, PlayerEscortComponent, PlayerShipSelector } from "../nova_plugin/player/index.js";
 import { CommunicatorResource } from "nova_ecs/plugins/multiplayer_plugin";
 import { AnimationGraphicComponent } from "./animation_graphic_plugin.js";
 import {
     GateAnimationComponent, GateAnimationPlugin, GateAnimationState,
-    GateAnticipationResource, GateArrivalAnticipationEvent, GATE_ARRIVAL_HOLD_MS,
-    GATE_ARRIVAL_SIGHTING_RADIUS, GATE_FRAME_MS, openGateAtOnce,
+    ARRIVAL_HOLD_MAX_STEP_MS, GateAnticipationResource, GateArrivalAnticipationEvent, GATE_ARRIVAL_HOLD_MS,
+    GATE_ARRIVAL_SIGHTING_RADIUS, GATE_FRAME_MS, GATE_PICK_HOLD_MS,
+    GATE_WORKING_FRAMES, openGateAtOnce,
     stepGateAnimation,
 } from "./gate_animation_plugin.js";
 import { LeaveGateMapEvent, OpenGateMapEvent } from "./gate_map_plugin.js";
@@ -52,8 +53,9 @@ describe('stepGateAnimation', () => {
         }
     });
 
-    it('plays forward when selected, then alternates the last two frames',
-        () => {
+    it('plays forward when selected, then loops its last five frames in '
+        + 'order (37-41 of the stock 42: reference "Hypergate emergence, '
+        + 'wave 59" g1, matched frame by frame)', () => {
         const state = makeState();
         let now = 0;
         tick(state, true, now);
@@ -73,14 +75,50 @@ describe('stepGateAnimation', () => {
         expect(state.frame).toBe(FRAMES - 1);
         expect(state.mode).toBe('flicker');
 
-        // The open gate alternates between the last two frames only.
-        const flickerFrames = new Set<number>();
-        for (let i = 0; i < 6; i++) {
+        // The open gate runs 37, 38, 39, 40, 41, 37, ... one a frame time.
+        const loop: number[] = [];
+        for (let i = 0; i < 11; i++) {
             now += GATE_FRAME_MS;
             tick(state, true, now);
-            flickerFrames.add(state.frame);
+            loop.push(state.frame);
         }
-        expect([...flickerFrames].sort()).toEqual([FRAMES - 2, FRAMES - 1]);
+        expect(loop).toEqual([37, 38, 39, 40, 41, 37, 38, 39, 40, 41, 37]);
+        expect(state.mode).toBe('flicker');
+    });
+
+    it('steps one frame a 60 Hz tick: open in about 0.7 s, closed again '
+        + 'in about 0.7 s (reference waves 59 and 60, 52-63 frames a '
+        + 'second), however seldom it is stepped', () => {
+        expect(GATE_FRAME_MS).toBeCloseTo(1000 / 60, 6);
+        // Stepped at 60 fps.
+        const state = makeState();
+        let now = 1000;
+        tick(state, true, now);
+        let ticks = 0;
+        while (state.mode === 'opening') {
+            now += GATE_FRAME_MS;
+            ticks++;
+            tick(state, true, now);
+        }
+        expect(ticks).toBe(FRAMES - 1);
+        expect(ticks * GATE_FRAME_MS).toBeCloseTo(683, 0);
+
+        // Stepped at a choppy 4 fps, it keeps wall-clock pace: 0.25 s is 15
+        // frames whatever the display rate.
+        const slow = makeState();
+        tick(slow, true, 0);
+        tick(slow, true, 250);
+        expect(slow.frame).toBe(15);
+        tick(slow, true, 500);
+        expect(slow.frame).toBe(30);
+        tick(slow, true, 750);
+        expect(slow.mode).toBe('flicker');
+        tick(slow, false, 750);
+        tick(slow, false, 1000);
+        expect(slow.mode).toBe('closing');
+        tick(slow, false, 1500);
+        expect(slow.mode).toBe('closed');
+        expect(slow.frame).toBe(0);
     });
 
     it('reverses from the current frame when deselected mid-opening', () => {
@@ -168,20 +206,20 @@ describe('stepGateAnimation', () => {
         expect(state.mode).toBe('closed');
     });
 
-    it('openGateAtOnce shows the open flicker from closed, opening or '
-        + 'closing, and leaves a flickering gate\'s rhythm alone', () => {
+    it('openGateAtOnce starts the working loop from closed, opening or '
+        + 'closing, and leaves a working gate\'s rhythm alone', () => {
         for (const mode of ['closed', 'opening', 'closing'] as const) {
             const state: GateAnimationState =
                 { mode, frame: mode === 'closed' ? 0 : 12, lastAdvance: 0 };
             openGateAtOnce(state, FRAMES, 500);
             expect(state.mode).toBe('flicker');
-            expect(state.frame).toBe(FRAMES - 1);
+            expect(state.frame).toBe(FRAMES - GATE_WORKING_FRAMES);
             expect(state.lastAdvance).toBe(500);
         }
-        const flickering: GateAnimationState =
+        const working: GateAnimationState =
             { mode: 'flicker', frame: FRAMES - 2, lastAdvance: 460 };
-        openGateAtOnce(flickering, FRAMES, 500);
-        expect(flickering).toEqual(
+        openGateAtOnce(working, FRAMES, 500);
+        expect(working).toEqual(
             { mode: 'flicker', frame: FRAMES - 2, lastAdvance: 460 });
     });
 });
@@ -223,6 +261,8 @@ describe('GateAnimationSystem triggers', () => {
 
     function step(ms = GATE_FRAME_MS) {
         time.time += ms;
+        time.delta_ms = ms;
+        time.delta_s = ms / 1000;
         world.step();
     }
 
@@ -248,8 +288,9 @@ describe('GateAnimationSystem triggers', () => {
         ship.components.set(PlanetTargetComponent, { target: GATE_UUID });
         world.entities.set('ship uuid', ship);
 
-        step();
-        step();
+        for (let i = 0; i < 6; i++) {
+            step();
+        }
         expect(gateState().mode).toBe('opening');
         expect(sprite.frame).toBeGreaterThan(0);
         // Drawn from the moment it starts opening...
@@ -357,24 +398,54 @@ describe('GateAnimationSystem triggers', () => {
 
     it('is drawn fully OPEN from the first step of an announced arrival '
         + '(reference "Hypergate emergence, wave 59": the stock gate stood '
-        + 'open within two recorded frames of the new system)', () => {
+        + 'open from the third recorded frame of the new system)', () => {
         // The browser announces the arrival before this world's first
         // step, so the gate has no animation state yet.
+        world.resources.set(CommunicatorResource,
+            { uuid: 'local peer' } as never);
         world.emit(GateArrivalAnticipationEvent, { spob: 'nova:1401' });
         step();
         expect(gateState().mode).toBe('flicker');
-        expect(sprite.frame).toBeGreaterThanOrEqual(FRAMES - 2);
+        expect(sprite.frame).toBeGreaterThanOrEqual(FRAMES - GATE_WORKING_FRAMES);
         expect(sprite.pixiSprite.visible).toBeTrue();
-        // It flickers on the last two frames, never dipping into the
+        // It stays open while the room join runs, however long, until the
+        // player's ship is in the world...
+        for (let i = 0; i < 2 * GATE_ARRIVAL_HOLD_MS / GATE_FRAME_MS; i++) {
+            step();
+            expect(gateState().mode).toBe('flicker');
+        }
+        const own = new Entity('own ship');
+        own.components.set(ShipComponent, { id: 'nova:128' });
+        own.components.set(MovementStateComponent, {
+            position: new Position(0, 0),
+            velocity: new Vector(0, 0), rotation: new Angle(0),
+            accelerating: 0, turnBack: false, turning: 0,
+        });
+        own.components.set(ControlledByComponent,
+            { peerId: 'local peer' } as never);
+        world.entities.set('own uuid', own);
+        // ...and from then, its escort's arrival a moment later changing
+        // nothing, it works through frames 37-41, never dipping into the
         // opening sequence, for the whole hold...
+        step();
+        const escort = new Entity('own escort');
+        escort.components.set(ShipComponent, { id: 'nova:158' });
+        escort.components.set(MovementStateComponent, {
+            position: new Position(0, 0),
+            velocity: new Vector(0, 0), rotation: new Angle(0),
+            accelerating: 0, turnBack: false, turning: 0,
+        });
+        escort.components.set(PlayerEscortComponent,
+            { player: 'own uuid', deal: { kind: 'none' } } as never);
+        world.entities.set('own escort uuid', escort);
         const drawn = new Set<number>();
-        const holdSteps = Math.floor(GATE_ARRIVAL_HOLD_MS / GATE_FRAME_MS) - 2;
+        const holdSteps = Math.floor(GATE_ARRIVAL_HOLD_MS / GATE_FRAME_MS) - 3;
         for (let i = 0; i < holdSteps; i++) {
             step();
             expect(gateState().mode).toBe('flicker');
             drawn.add(sprite.frame);
         }
-        expect([...drawn].sort()).toEqual([FRAMES - 2, FRAMES - 1]);
+        expect([...drawn].sort()).toEqual([37, 38, 39, 40, 41]);
         // ...then the hold runs out and the closing sequence plays backwards
         // from open, frame by frame, down to the closed sprite.
         for (let i = 0; i < 4; i++) {
@@ -386,7 +457,7 @@ describe('GateAnimationSystem triggers', () => {
             closing.push(sprite.frame);
             step();
         }
-        expect(closing.length).toBeGreaterThan(FRAMES - 5);
+        expect(closing.length).toBeGreaterThanOrEqual(FRAMES - GATE_WORKING_FRAMES - 1);
         for (let i = 1; i < closing.length; i++) {
             expect(closing[i]).toBeLessThanOrEqual(closing[i - 1]);
         }
@@ -394,10 +465,39 @@ describe('GateAnimationSystem triggers', () => {
         expect(sprite.frame).toBe(0);
     });
 
-    it('opens at once for a ship that comes out while it is closing (an '
-        + 'escort or another player after the hold ran out)', () => {
-        world.emit(GateArrivalAnticipationEvent, { spob: 'nova:1401' });
+    it('does not let a stall while the new system loads eat the arrival '
+        + 'hold', () => {
         step();
+        const ship = new Entity('remote arrival');
+        ship.components.set(ShipComponent, { id: 'nova:128' });
+        ship.components.set(MovementStateComponent, {
+            position: new Position(0, 0),
+            velocity: new Vector(0, 0), rotation: new Angle(0),
+            accelerating: 0, turnBack: false, turning: 0,
+        });
+        world.entities.set('remote uuid', ship);
+        step();
+        // 0.6 s with no frame: it counts as one ARRIVAL_HOLD_MAX_STEP_MS.
+        step(600);
+        expect(world.resources.get(GateAnticipationResource)!
+            .get('nova:1401')).toBeCloseTo(GATE_ARRIVAL_HOLD_MS
+                - GATE_FRAME_MS - ARRIVAL_HOLD_MAX_STEP_MS, 6);
+        expect(gateState().mode).toBe('flicker');
+    });
+
+    it('opens at once for a ship that comes out while it is closing (another '
+        + 'player after the hold ran out)', () => {
+        step();
+        const first = new Entity('first arrival');
+        first.components.set(ShipComponent, { id: 'nova:128' });
+        first.components.set(MovementStateComponent, {
+            position: new Position(0, 0),
+            velocity: new Vector(0, 0), rotation: new Angle(0),
+            accelerating: 0, turnBack: false, turning: 0,
+        });
+        world.entities.set('first uuid', first);
+        step();
+        expect(gateState().mode).toBe('flicker');
         for (let i = 0;
             i < GATE_ARRIVAL_HOLD_MS / GATE_FRAME_MS + 10; i++) {
             step();
@@ -414,7 +514,7 @@ describe('GateAnimationSystem triggers', () => {
         world.entities.set('later uuid', later);
         step();
         expect(gateState().mode).toBe('flicker');
-        expect(sprite.frame).toBeGreaterThanOrEqual(FRAMES - 2);
+        expect(sprite.frame).toBeGreaterThanOrEqual(FRAMES - GATE_WORKING_FRAMES);
     });
 
     it('holds open behind the gate map while the player is docked, closes '
@@ -446,7 +546,7 @@ describe('GateAnimationSystem triggers', () => {
         step();
         step();
         expect(gateState().mode).toBe('closing');
-        expect(sprite.frame).toBeGreaterThan(FRAMES - 5);
+        expect(sprite.frame).toBeGreaterThan(FRAMES - 10);
         for (let i = 0; i < FRAMES + 2; i++) {
             step();
         }
@@ -462,7 +562,7 @@ describe('GateAnimationSystem triggers', () => {
         expect(gateState().mode).toBe('flicker');
         world.emit(LeaveGateMapEvent,
             { ship: docked, destinationSpob: 'nova:1404' });
-        for (let i = 0; i < GATE_ARRIVAL_HOLD_MS / GATE_FRAME_MS - 2; i++) {
+        for (let i = 0; i < GATE_PICK_HOLD_MS / GATE_FRAME_MS - 2; i++) {
             step();
             expect(gateState().mode).toBe('flicker');
         }
@@ -488,7 +588,7 @@ describe('GateAnimationSystem triggers', () => {
         step();
         // Fully open at once: the ship came out of an open gate.
         expect(gateState().mode).toBe('flicker');
-        expect(sprite.frame).toBeGreaterThanOrEqual(FRAMES - 2);
+        expect(sprite.frame).toBeGreaterThanOrEqual(FRAMES - GATE_WORKING_FRAMES);
         // The anticipation was recorded for this gate.
         expect(world.resources.get(GateAnticipationResource)!
             .has('nova:1401')).toBeTrue();

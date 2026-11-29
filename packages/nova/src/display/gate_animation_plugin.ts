@@ -1,5 +1,6 @@
 import { GetEntity, GetWorld, RunQuery, UUID } from 'nova_ecs/arg_types';
 import { Component } from 'nova_ecs/component';
+import { Entity } from 'nova_ecs/entity';
 import { AddEvent, EcsEvent } from 'nova_ecs/events';
 import { Plugin } from 'nova_ecs/plugin';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
@@ -21,7 +22,8 @@ import {
     OutfitsStateComponent, ShipComponent, ShipDataComponent,
 } from '../nova_plugin/ship/index.js';
 import {
-    ControlledByComponent, DominatedComponent, MissionsComponent, PlayerShipSelector,
+    ControlledByComponent, DominatedComponent, MissionsComponent,
+    PlayerEscortComponent, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import { LegalRecordsComponent } from '../nova_plugin/reputation/index.js';
 import { GATE_NPC_OPEN_RANGE, NpcComponent } from '../nova_plugin/npc/index.js';
@@ -35,8 +37,22 @@ import { LeaveGateMapEvent, OpenGateMapEvent } from './gate_map_plugin.js';
  * Hypergate open/close animation (display-only, player-local).
  *
  * The stock hypergate sprite (rlëD 2001, shared by every animated stock gate)
- * has 42 frames: one opening sequence whose final two frames flicker while
+ * has 42 frames: one opening sequence (0-9 the closed gate with a growing
+ * spark, then the lightning spreading), whose last five frames loop while
  * the gate stands open.
+ *
+ * TIMING, MEASURED by matching every recorded frame against the 42 sprite
+ * frames (reference "NPC hypergate traffic, wave 60" base 23-29 s at 10
+ * fps; "Hypergate emergence, wave 59" g1 and wave 56's gate_a at 30 fps):
+ * the gate steps ONE sprite frame a 60 Hz tick, opening and closing alike
+ * (52-63 frames a second across the three; 0 to 38 in 0.6-0.7 s, 36 to 0
+ * in 0.63 s), so either way takes about 0.7 s. Frames 0-9 all look closed,
+ * so the visible closing is about 0.5 s (wave 25's 0.4-0.6 s at 10 fps).
+ * Standing open it runs frames 37-41 IN ORDER, again one a tick (g1's
+ * 30 fps samples step +2 mod 5: 37, 39, 41, 38, 40), and frame 36 never
+ * shows. (Wave 60's "about 1.9 s" runs from the start of an NPC's opening
+ * to the ship coming out: the opening itself is done by 0.7 s and the gate
+ * works for the rest.)
  *
  * Behavior (matching the original game):
  * - IDLE: closed, DRAWN as its small grey closed sprite (frame 0, frozen)
@@ -45,11 +61,11 @@ import { LeaveGateMapEvent, OpenGateMapEvent } from './gate_map_plugin.js';
  *   wave 29's and wave 30's shots show the idle gate 150-250 px from the
  *   ship before any press. Wave 24's "not drawn" was a misreading: there
  *   the player started ON the gate, whose closed sprite showed under the
- *   ship. The closing sequence plays back down to that sprite (MEASURED
- *   at 10 fps: reference "Wave-24 leftovers, wave 25", the frames shrink
- *   inward for about 0.4-0.6 s after the gate map's Done with no pick).
- * - CLEARED: the opening sequence plays FORWARD; on reaching the last two
- *   frames it ALTERNATES between them (the "working" flicker). A player
+ *   ship. The closing sequence plays back down to that sprite (reference
+ *   "Wave-24 leftovers, wave 25": the frames shrink inward after the gate
+ *   map's Done with no pick).
+ * - CLEARED: the opening sequence plays FORWARD and then loops its last
+ *   five frames (the "working" mode, `flicker` here). A player
  *   opens the gate only once traffic control has CLEARED it there
  *   (PlanetTarget `cleared`, set inside the gate's clearance zone by
  *   the selecting `l` or, after a request, with no press):
@@ -59,21 +75,24 @@ import { LeaveGateMapEvent, OpenGateMapEvent } from './gate_map_plugin.js';
  * - DESELECTED: the sequence plays BACKWARDS from wherever it is, back to
  *   closed. Mid-animation reversals continue from the current frame.
  * - ARRIVAL: a ship comes out of a gate that is ALREADY OPEN. MEASURED
- *   (reference "Hypergate emergence, wave 59", run g1, and wave 56's
- *   gate_a recording, 30 fps): the stock gate stood fully open, flickering,
- *   within two recorded frames of the new system's first, with no opening
- *   sequence on screen. So an arrival hold puts the gate straight into its
- *   open flicker (openGateAtOnce) instead of playing the 3.4 s opening from
- *   the closed sprite: playing it made the gate look closed as the player
+ *   (reference "Hypergate emergence, wave 59", run g1, 30 fps): the stock
+ *   gate stood open, working, from the third recorded frame of the new
+ *   system, with no opening sequence on screen. So an arrival hold puts
+ *   the gate straight into its working loop (openGateAtOnce) instead of
+ *   playing the opening from the closed sprite: playing it made the gate
+ *   look closed as the player
  *   came out (Matthew, 2026-11-28: "a hypergate started in its closed
  *   state when I left it"). For the local player the browser announces the
  *   destination gate the moment the room switch starts
  *   (GateArrivalAnticipationEvent); remote ships' arrivals carry no
  *   advance information (the sim consumes the arrival marker within a
  *   tick, before any delta reaches this peer), so their gates open when the
- *   ship appears at the emergence point, and an escort or another player
- *   coming out later re-opens or extends the hold the same way. The hold
- *   then runs out and the gate plays its closing sequence.
+ *   ship appears at the emergence point, and another player coming out
+ *   later re-opens or extends the hold the same way. The local player's
+ *   own escorts leave the gate alone: the original did NOT re-open for an
+ *   escort (g1's came out about 2.8 s after the player, by a closed gate).
+ *   The hold (GATE_ARRIVAL_HOLD_MS, counted from the player's ship being
+ *   in the world) then runs out and the gate plays its closing sequence.
  * - DOCKED (the gate map): the gate the local player has docked at stays
  *   open behind the map (wave 59 g1 / wave 56 gate_a: the departure gate
  *   stood open on the frames between Return and the white flash), so a
@@ -93,16 +112,30 @@ import { LeaveGateMapEvent, OpenGateMapEvent } from './gate_map_plugin.js';
  * touches simulation state.
  */
 
-/** How long each animation frame shows. The spöb AnimDelay of every stock
- * gate is 0 (unset; the Bible's unit is 30ths of a second), so the rate is
- * tuned to feel. */
-export const GATE_FRAME_MS = 80;
-/** How long an announced/observed arrival holds the gate open (it opens at
- * once, openGateAtOnce). Sized when an arrival still played the ~3.4 s
- * opening first; kept, so the arriving ship pulls well away before the gate
- * closes. (The original closed sooner: about 1.2 s after a Leviathan came
- * out in wave 59's g1, 0.3 s after a Starbridge in wave 56's gate_a.) */
-export const GATE_ARRIVAL_HOLD_MS = 5000;
+/** How long each animation frame shows: one frame a 60 Hz tick (MEASURED,
+ * see TIMING above; the spöb AnimDelay of every stock gate is 0, unset). */
+export const GATE_FRAME_MS = 1000 / 60;
+/** How many of the sequence's last frames loop while the gate stands open
+ * (37-41 of the stock 42; MEASURED, see TIMING above). */
+export const GATE_WORKING_FRAMES = 5;
+/**
+ * How long an arrival holds the gate open (it opens at once,
+ * openGateAtOnce) before it starts closing. Taken from ONE arrival, and NOT
+ * PINNED: in wave 59's g1 (a Leviathan into HG-Kania) the gate worked from
+ * the new system's third recorded frame and began closing 1.15 s after
+ * the first; in wave 56's gate_a (a Leviathan into HG-Alphara) it was
+ * already closing on the first frame after the white flash (frame 35,
+ * about 0.1 s in). Nothing in the recordings explains the difference (same
+ * hull, both coasting at 22 px/s, so it is not the ship clearing the
+ * gate). An NPC's arrival (wave 60 base, 23-29 s) held about 3.4 s after
+ * the ship came out. This takes g1's 1.15 s, the one player arrival seen
+ * standing open; pinning it needs a reference run of several arrivals.
+ */
+export const GATE_ARRIVAL_HOLD_MS = 1150;
+/** How long the gate the local player docked at stays open after a pick on
+ * the gate map, in case the transit fails and the ship lifts back off here
+ * (the world normally tears down first). Not a measurement. */
+export const GATE_PICK_HOLD_MS = 5000;
 
 export interface GateAnimationState {
     mode: 'closed' | 'opening' | 'flicker' | 'closing';
@@ -111,82 +144,80 @@ export interface GateAnimationState {
     lastAdvance: number;
 }
 
+/** The first frame of the working loop for a sprite of `frames` frames. */
+export function workingLoopStart(frames: number) {
+    return Math.max(0, frames - GATE_WORKING_FRAMES);
+}
+
 /**
- * Advances the gate animation state machine one display tick. Pure and
+ * Advances the gate animation state machine to display time `now`. Pure and
  * unit-testable: `wantOpen` is the resolved trigger (selection or arrival),
  * `frames` the sprite's frame count, `now` the display clock in ms.
  *
- * closed --open--> opening --(reaches the last two frames)--> flicker;
+ * closed --open--> opening --(reaches the last frame)--> flicker (the
+ * working loop over the last GATE_WORKING_FRAMES frames, in order);
  * opening/flicker --close--> closing, which steps BACKWARDS from the
  * CURRENT frame (no jumps on mid-animation reversals) down to closed;
  * closing --open--> opening resumes forward from the current frame.
+ *
+ * The frame steps by elapsed TIME, one per GATE_FRAME_MS, so a display
+ * running below 60 fps still opens and closes the gate in about 0.7 s.
  */
 export function stepGateAnimation(state: GateAnimationState, wantOpen: boolean,
     frames: number, now: number) {
     if (frames < 2) {
         return; // A static (single-frame) gate has nothing to animate.
     }
-    const advance = now - state.lastAdvance >= GATE_FRAME_MS;
-    switch (state.mode) {
-        case 'closed':
-            state.frame = 0;
-            if (wantOpen) {
-                state.mode = 'opening';
-                state.lastAdvance = now;
+    if (state.mode === 'closed') {
+        state.frame = 0;
+        if (wantOpen) {
+            // Frame 0 shows now; the sequence steps from here.
+            state.mode = 'opening';
+            state.lastAdvance = now;
+        }
+        return;
+    }
+    // Reversals take effect at once, from the current frame.
+    if (wantOpen && state.mode === 'closing') {
+        state.mode = 'opening';
+    } else if (!wantOpen && state.mode !== 'closing') {
+        state.mode = 'closing';
+    }
+    // The epsilon keeps a clock advanced in exact 1000/60 ms steps from
+    // losing a frame to rounding.
+    const steps = Math.floor(
+        (now - state.lastAdvance) / GATE_FRAME_MS + 1e-6);
+    if (steps <= 0) {
+        return;
+    }
+    state.lastAdvance += steps * GATE_FRAME_MS;
+    const loopStart = workingLoopStart(frames);
+    // Bounded: after a long stall (a hidden tab) one full pass is plenty.
+    for (let i = 0; i < Math.min(steps, 2 * frames); i++) {
+        if (state.mode === 'opening') {
+            state.frame++;
+            if (state.frame >= frames - 1) {
+                state.frame = frames - 1;
+                state.mode = 'flicker';
             }
-            break;
-        case 'opening':
-            if (!wantOpen) {
-                // Reverse from the current frame; no jump.
-                state.mode = 'closing';
-                break;
+        } else if (state.mode === 'flicker') {
+            state.frame = state.frame >= frames - 1
+                || state.frame < loopStart ? loopStart : state.frame + 1;
+        } else {
+            state.frame--;
+            if (state.frame <= 0) {
+                state.frame = 0;
+                state.mode = 'closed';
+                return;
             }
-            if (advance) {
-                state.lastAdvance = now;
-                if (state.frame + 1 >= frames - 1) {
-                    state.frame = frames - 1;
-                    state.mode = 'flicker';
-                } else {
-                    state.frame++;
-                }
-            }
-            break;
-        case 'flicker':
-            if (!wantOpen) {
-                state.mode = 'closing';
-                break;
-            }
-            if (advance) {
-                state.lastAdvance = now;
-                // The open gate alternates between the sequence's last two
-                // frames.
-                state.frame =
-                    state.frame === frames - 1 ? frames - 2 : frames - 1;
-            }
-            break;
-        case 'closing':
-            if (wantOpen) {
-                // Resume opening from the current frame; no jump.
-                state.mode = 'opening';
-                break;
-            }
-            if (advance) {
-                state.lastAdvance = now;
-                if (state.frame <= 1) {
-                    state.frame = 0;
-                    state.mode = 'closed';
-                } else {
-                    state.frame--;
-                }
-            }
-            break;
+        }
     }
 }
 
 /**
- * Shows the gate fully open (its flicker) at once, from wherever it is: a
- * ship is coming out of it (reference "Hypergate emergence, wave 59").
- * Already flickering, it is left alone so the flicker keeps its rhythm.
+ * Shows the gate standing open (its working loop) at once, from wherever it
+ * is: a ship is coming out of it (reference "Hypergate emergence, wave
+ * 59"). Already working, it is left alone so the loop keeps its rhythm.
  */
 export function openGateAtOnce(state: GateAnimationState, frames: number,
     now: number) {
@@ -194,7 +225,7 @@ export function openGateAtOnce(state: GateAnimationState, frames: number,
         return;
     }
     state.mode = 'flicker';
-    state.frame = frames - 1;
+    state.frame = workingLoopStart(frames);
     state.lastAdvance = now;
 }
 
@@ -216,20 +247,43 @@ const GateAnimationProvider = Provide({
  * Announces that a ship (the local player) is about to arrive through the
  * gate whose spöb global id is `spob`. The browser emits this on the
  * destination display world as soon as it exists — before the room join
- * completes and the ship is inserted — so the gate's opening gets whatever
- * head start that latency provides.
+ * completes and the ship is inserted — so the gate stands open from the
+ * world's first frame, and its hold runs from the moment the ship appears
+ * (GatePendingArrivalResource).
  */
 export const GateArrivalAnticipationEvent =
     new EcsEvent<{ spob: string }>('GateArrivalAnticipationEvent');
 
 /**
- * spöb global id -> display-clock time (ms) until which that gate holds
- * open for an arrival. A resource (not per-gate state) so an anticipation
- * that lands before the gate entity or its animation state exists is not
- * lost.
+ * spöb global id -> how much longer (ms) that gate holds open for an
+ * arrival. A resource (not per-gate state) so an anticipation that lands
+ * before the gate entity or its animation state exists is not lost. A
+ * COUNTDOWN (ArrivalHoldClockSystem), each step taking at most
+ * ARRIVAL_HOLD_MAX_STEP_MS off it, so a stall while the new system loads
+ * (0.6 s with no frame in a headless run, right after the ship went in)
+ * cannot eat a hold the player never saw.
  */
 export const GateAnticipationResource =
     new Resource<Map<string, number>>('GateAnticipation');
+
+/** The most one display step counts off an arrival hold. */
+export const ARRIVAL_HOLD_MAX_STEP_MS = 50;
+
+const ArrivalHoldClockSystem = new System({
+    name: 'GateArrivalHoldClock',
+    args: [GateAnticipationResource, TimeResource, SingletonComponent] as const,
+    step(anticipation, time) {
+        const elapsed = Math.min(Math.max(0, time.delta_ms),
+            ARRIVAL_HOLD_MAX_STEP_MS);
+        for (const [spob, remaining] of anticipation) {
+            if (remaining - elapsed <= 0) {
+                anticipation.delete(spob);
+            } else {
+                anticipation.set(spob, remaining - elapsed);
+            }
+        }
+    },
+});
 
 /**
  * spöb global id -> display-clock time (ms) until which the gate the local
@@ -262,19 +316,34 @@ const LeaveGateSystem = new System({
             if (destinationSpob === null) {
                 holds.delete(spob);
             } else {
-                holds.set(spob, time.time + GATE_ARRIVAL_HOLD_MS);
+                holds.set(spob, time.time + GATE_PICK_HOLD_MS);
             }
         }
     },
 });
 
+/**
+ * The gates an announced local arrival is still pending at: the gate holds
+ * open (up to ARRIVAL_PENDING_MAX_MS) until the player's ship appears in
+ * this world, and GATE_ARRIVAL_HOLD_MS counts from THAT moment. Counted
+ * from the announcement instead, the room join (0.6 s in a headless run)
+ * ate half the 1.15 s hold before the player could see the gate.
+ */
+export const GatePendingArrivalResource =
+    new Resource<Set<string>>('GatePendingArrival');
+
+/** The most an announced arrival holds its gate open waiting for the ship
+ * (a transit that never completes tears this world down anyway). */
+export const ARRIVAL_PENDING_MAX_MS = 15000;
+
 const AnticipateArrivalSystem = new System({
     name: 'AnticipateArrivalSystem',
     events: [GateArrivalAnticipationEvent],
     args: [GateArrivalAnticipationEvent, GateAnticipationResource,
-        TimeResource] as const,
-    step({ spob }, anticipation, time) {
-        anticipation.set(spob, time.time + GATE_ARRIVAL_HOLD_MS);
+        GatePendingArrivalResource] as const,
+    step({ spob }, anticipation, pending) {
+        anticipation.set(spob, ARRIVAL_PENDING_MAX_MS);
+        pending.add(spob);
     },
 });
 
@@ -294,23 +363,38 @@ export const GATE_ARRIVAL_SIGHTING_RADIUS = 600;
  * A ship appearing out of nowhere at a gate just arrived through it (remote
  * players' transits give this peer no earlier signal): hold that gate open.
  * NOT the local player's own ship: its gate arrivals are announced
- * (GateArrivalAnticipationEvent), and its other appearances at a gate are
- * no arrival: the lift-off after the gate map's Done, where the original
- * plays the closing sequence at once (reference "Wave-24 leftovers, wave
- * 25"), or a pilot that starts on a gate, whose closed sprite shows under
- * the ship (reference "Hypergates, wave 30").
+ * (GateArrivalAnticipationEvent; its appearance only starts that hold's
+ * clock), and its other appearances at a gate are no arrival: the lift-off
+ * after the gate map's Done, where the original plays the closing sequence
+ * at once (reference "Wave-24 leftovers, wave 25"), or a pilot that starts
+ * on a gate, whose closed sprite shows under the ship (reference
+ * "Hypergates, wave 30"). Nor the local player's escorts.
  */
 const ShipArrivedAtGateSystem = new System({
     name: 'ShipArrivedAtGateSystem',
     events: [AddEvent],
     args: [ShipComponent, MovementStateComponent,
-        Optional(ControlledByComponent), GateAnticipationResource,
-        TimeResource, RunQuery, GetEntity, GetWorld] as const,
-    step(_ship, movement, controlledBy, anticipation, time, runQuery, entity,
+        Optional(PlayerEscortComponent), GateAnticipationResource,
+        GatePendingArrivalResource, RunQuery, GetEntity, GetWorld] as const,
+    step(_ship, movement, escort, anticipation, pending, runQuery, entity,
         world) {
         const localPeer = world.resources.get(CommunicatorResource)?.uuid;
-        if (entity.components.has(PlayerShipSelector)
-            || (localPeer !== undefined && controlledBy?.peerId === localPeer)) {
+        const isLocal = (ship: Entity | undefined) => !!ship
+            && (ship.components.has(PlayerShipSelector)
+                || (localPeer !== undefined && ship.components
+                    .get(ControlledByComponent)?.peerId === localPeer));
+        if (isLocal(entity)) {
+            // The announced arrival's ship is here: its hold starts now.
+            for (const spob of pending) {
+                anticipation.set(spob, GATE_ARRIVAL_HOLD_MS);
+            }
+            pending.clear();
+            return;
+        }
+        if (escort && isLocal(world.entities.get(escort.player))) {
+            // The player's own escorts do not touch the gate: in the
+            // original g1's came out about 2.8 s after the player, past a
+            // gate that had closed (NovaJS's come out a tick after him).
             return;
         }
         for (const [planet, planetData, gateMovement] of runQuery(GateQuery)) {
@@ -320,7 +404,8 @@ const ShipArrivedAtGateSystem = new System({
             const distance = movement.position
                 .subtract(gateMovement.position).length;
             if (distance < GATE_ARRIVAL_SIGHTING_RADIUS) {
-                anticipation.set(planet.id, time.time + GATE_ARRIVAL_HOLD_MS);
+                anticipation.set(planet.id, Math.max(GATE_ARRIVAL_HOLD_MS,
+                    anticipation.get(planet.id) ?? 0));
             }
         }
     },
@@ -387,7 +472,7 @@ export const GateAnimationSystem = new System({
 
         // An arrival through this gate, pending or fresh, shows it fully
         // open at once: the ship comes out of an open gate.
-        const arriving = holdStands(anticipation, planet.id, time.time);
+        const arriving = anticipation.has(planet.id);
         // The gate the local player is docked at (gate map up) holds open.
         const docked = holdStands(dockHolds, planet.id, time.time);
 
@@ -458,7 +543,7 @@ export const GateAnimationSystem = new System({
         }
     },
     // GateAnimationProvider is a #156 pin (shared: *).
-    after: [ObjectDrawSystem, GateAnimationProvider],
+    after: [ObjectDrawSystem, GateAnimationProvider, ArrivalHoldClockSystem],
     // #156 pin (shared: *): before the UI sound triggers.
     before: [TargetShipBeepSystem],
 });
@@ -469,11 +554,13 @@ export const GateAnimationPlugin: Plugin = {
         world.addComponent(GateAnimationComponent);
         world.resources.set(GateAnticipationResource, new Map());
         world.resources.set(GateDockHoldResource, new Map());
+        world.resources.set(GatePendingArrivalResource, new Set());
         if (!world.resources.has(SimulationTimeResource)) {
             world.resources.set(SimulationTimeResource,
                 defaultSimulationTime());
         }
         world.addSystem(GateAnimationProvider);
+        world.addSystem(ArrivalHoldClockSystem);
         world.addSystem(DockAtGateSystem);
         world.addSystem(LeaveGateSystem);
         world.addSystem(AnticipateArrivalSystem);
@@ -486,8 +573,10 @@ export const GateAnimationPlugin: Plugin = {
         world.removeSystem(AnticipateArrivalSystem);
         world.removeSystem(LeaveGateSystem);
         world.removeSystem(DockAtGateSystem);
+        world.removeSystem(ArrivalHoldClockSystem);
         world.removeSystem(GateAnimationProvider);
         world.resources.delete(GateAnticipationResource);
         world.resources.delete(GateDockHoldResource);
+        world.resources.delete(GatePendingArrivalResource);
     }
 }
