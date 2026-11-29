@@ -322,13 +322,25 @@ Matthew approved (2026-11-29) a loopback audio device on the old Mac,
 game's sound. The **microphone is never recorded** (not approved), and the
 old Mac's output must be left as found after every recording.
 
-- `record start --audio [--audio-device "BlackHole 2ch"]` adds the loopback
-  as the avfoundation audio input **by name** (`-i "1:BlackHole 2ch"`), so a
-  missing device makes ffmpeg fail instead of falling back to another input.
-  Only a name starting with `BlackHole` is accepted (specs in
-  `test/harness.test.mjs`). The hub-built ffmpeg has no audio encoder, so the
-  float PCM is stream-copied into the mp4 (`-c:a copy`, sample entry `fpcm`);
-  extract it on the MacBook with `ffmpeg -i rec.mp4 -vn -ac 1 -ar 22050 a.wav`.
+- `record start --audio [--audio-device "BlackHole 2ch"]` starts a SECOND
+  ffmpeg next to the screen capture that records only the loopback, **by
+  name** (`-i "none:BlackHole 2ch"`), so a missing device makes ffmpeg fail
+  instead of falling back to another input. Only a name starting with
+  `BlackHole` is accepted (specs in `test/harness.test.mjs`). The hub-built
+  ffmpeg has no audio encoder, so the float PCM (48 kHz stereo) is
+  stream-copied into `rec-*.audio.mka`. `record stop` fetches it, keeps it as
+  `<recording>.audio.mka`, and muxes it into the mp4 with the MacBook's ffmpeg,
+  shifted by (audio "start:" - video "start:") on the host clock, so audio
+  times are video times (the stop result's `audio.offset_s`). The audio-only
+  process still loses about 4% of its 10.7 ms buffers while the screen is
+  encoded (410 of ~9,000 in a 97 s run); their timestamps say where, and the
+  mux pads each gap with silence (`aresample=async=1:min_hard_comp=0.005`,
+  re-encoded as float PCM) so later sounds are not pulled early. Old
+  recordings: rerun the mux with `audioMuxArgs` on the kept `.audio.mka`.
+  **Why two processes:** one ffmpeg capturing both lost about 30% of the
+  10.7 ms audio buffers while it encoded the screen (95.7 s of stream held
+  67.5 s of samples, escortsounds 2026-11-29); avfoundation keeps one pending
+  buffer per stream.
 - The game only reaches BlackHole when it is the **default output**. `--audio`
   saves the current default output and system (alert) output to
   `~/novaref/rec/audio_prev.json` FIRST, switches the default output to the
@@ -1085,9 +1097,11 @@ apply.
   decoded by novaparse (default: Nova Sounds.ndat) is cross-correlated
   (normalized, FFT) against the audio at 11025 Hz; each match gives the id,
   name, video time, NCC and gain, and with `--events` the last input before
-  it (`gap_ms`). A clean sound scores above 0.95. All 227 stock snds over
-  8 s of audio take about 6 s; use `--ids` / `--from` / `--to` for long
-  recordings.
+  it (`gap_ms`). A clean synthetic mix scores above 0.95; real captures
+  score 0.5-0.8 (dropped buffers, the game's mixer), and `--head 0.6`
+  (compare only each snd's first 0.6 s) identifies escort speech best. All
+  227 stock snds over 8 s of audio take about 6 s, a 100 s recording a few
+  minutes; use `--ids` / `--from` / `--to` for long recordings.
 
 - `motion.mjs <rec.mp4>`: player turn period (from the sprite crop at
   the centre) and a planet template track.

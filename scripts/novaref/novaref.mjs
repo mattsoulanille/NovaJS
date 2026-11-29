@@ -742,7 +742,7 @@ function leftovers({ duringRun = false } = {}) {
     const plugins = listPluginFiles();
     if (plugins.length) out.push(`Plug-ins not empty: ${plugins.join(", ")}`);
     const st = ssh(`d=${rq(cfg.remoteDir)}; [ -e "$d/state/parked/Last Pilot" ] && echo parked; ` +
-        `[ -f "$d/rec/ffmpeg.pid" ] && echo recording; ` +
+        `{ [ -f "$d/rec/ffmpeg.pid" ] || [ -f "$d/rec/ffmpeg-audio.pid" ]; } && echo recording; ` +
         `[ -f "$d/rec/audio_prev.json" ] && echo audio-routed; ` +
         `[ -e ${rq(cfg.pilotsDir + "/Last Pilot")} ] || echo no-last-pilot; true`).stdout.split("\n").filter(Boolean);
     if (st.includes("parked") && !duringRun) out.push("Last Pilot is parked in ~/novaref/state/parked (a run did not finish)");
@@ -803,10 +803,11 @@ async function cmdRecover(args) {
         actions.push(novaPids().length ? "EV Nova STILL RUNNING" : "stopped EV Nova");
     }
     // 2. Recording.
-    const rec = ssh(`d=${rq(cfg.remoteDir + "/rec")}; if [ -f "$d/ffmpeg.pid" ]; then p=$(cat "$d/ffmpeg.pid"); ` +
+    const rec = ssh(`d=${rq(cfg.remoteDir + "/rec")}; for k in ffmpeg ffmpeg-audio; do if [ -f "$d/$k.pid" ]; then p=$(cat "$d/$k.pid"); ` +
         `kill -0 "$p" 2>/dev/null && ps -p "$p" -o command= | grep -q ffmpeg && kill -INT "$p"; sleep 2; ` +
-        `mv "$d/ffmpeg.pid" ${rq(dest)}/ 2>/dev/null; mv "$d/current" ${rq(dest)}/ 2>/dev/null; echo cleared-recording; fi; ` +
-        `for f in "$d"/rec-*.mp4; do [ -e "$f" ] && mv "$f" ${rq(dest)}/ && echo "moved $(basename "$f")"; done; true`).stdout.trim();
+        `mv "$d/$k.pid" ${rq(dest)}/ 2>/dev/null; echo "cleared-recording $k"; fi; done; ` +
+        `mv "$d/current" "$d/current-audio" ${rq(dest)}/ 2>/dev/null; ` +
+        `for f in "$d"/rec-*.mp4 "$d"/rec-*.mka; do [ -e "$f" ] && mv "$f" ${rq(dest)}/ && echo "moved $(basename "$f")"; done; true`).stdout.trim();
     if (rec) actions.push(...rec.split("\n"));
     // 2b. An output left routed to the loopback (by a recording or an
     // "audio" run): put the saved devices back.
@@ -1014,25 +1015,59 @@ async function cmdPilotsRm(args) {
 const REC_DIR = () => `${cfg.remoteDir}/rec`;
 
 /**
- * The ffmpeg arguments of a recording (after the binary). Video is avfoundation
- * device 1 ("Capture screen 0"; 0 is the iSight camera). `audioDevice` adds an
- * avfoundation audio input BY NAME ("1:BlackHole 2ch"): avfoundation then
- * fails when that device is missing instead of picking another input. Only a
- * "BlackHole" loopback is accepted, never the microphone or line-in. The
- * hub-built ffmpeg has no audio encoder, so the loopback's float PCM is
- * stream-copied into the mp4 (sample entry 'fpcm').
+ * The ffmpeg arguments of a screen recording (after the binary): avfoundation
+ * device 1 ("Capture screen 0"; 0 is the iSight camera), video only.
  */
-export function ffmpegCaptureArgs({ fps = "30", crop = null, audioDevice = null, name }) {
-    if (audioDevice != null) assertLoopbackName(audioDevice);
+export function ffmpegCaptureArgs({ fps = "30", crop = null, name }) {
     return [
         "-hide_banner", "-nostats", "-loglevel", "info", "-y",
         "-f", "avfoundation", "-pixel_format", "nv12", "-capture_cursor", "1",
-        "-framerate", String(fps), "-i", audioDevice != null ? `1:${audioDevice}` : "1:none",
+        "-framerate", String(fps), "-i", "1:none",
         ...(crop ? ["-vf", crop] : []),
         "-c:v", "h264_videotoolbox", "-allow_sw", "1", "-b:v", "8M",
-        ...(audioDevice != null ? ["-c:a", "copy"] : []),
         "-movflags", "+frag_keyframe+empty_moov", name,
     ];
+}
+
+/**
+ * The ffmpeg arguments of the SEPARATE audio capture that `--audio` runs next
+ * to the screen recording: the loopback BY NAME ("none:BlackHole 2ch"), so a
+ * missing device fails instead of picking another input; only a "BlackHole"
+ * device is accepted, never the microphone or line-in. The hub-built ffmpeg
+ * has no audio encoder, so the float PCM is stream-copied into Matroska.
+ *
+ * Why a second process: avfoundation keeps ONE pending audio buffer, and a
+ * single process that also encodes the screen (software H.264 on the 2010
+ * iMac) lost about 30% of the 10.7 ms buffers (escortsounds, 2026-11-29:
+ * 95.7 s of stream held 67.5 s of samples). An audio-only process keeps up.
+ */
+export function ffmpegAudioArgs({ audioDevice, name }) {
+    assertLoopbackName(audioDevice);
+    return [
+        "-hide_banner", "-nostats", "-loglevel", "info", "-y",
+        "-f", "avfoundation", "-i", `none:${audioDevice}`,
+        "-c:a", "copy", "-f", "matroska", name,
+    ];
+}
+
+/**
+ * Local ffmpeg arguments that put the separately captured audio into the
+ * screen recording, aligned on the old Mac's host clock: `offset` is the audio
+ * capture's first sample minus the video's first frame, in seconds (each
+ * ffmpeg logs its input's "start:" on that clock). Video and audio are copied.
+ */
+export function audioMuxArgs({ video, audio, offset, out }) {
+    const shift = Number(offset) || 0;
+    const audioIn = shift >= 0 ? ["-itsoffset", shift.toFixed(6), "-i", audio] : ["-ss", (-shift).toFixed(6), "-i", audio];
+    // The capture still drops a few percent of its 10.7 ms buffers; their
+    // timestamps say where. aresample pads each gap (and the lead-in) with
+    // silence, so the muxed track is continuous and sample i is at i / rate
+    // on the video's clock. Stream-copying instead would close the gaps and
+    // pull every later sound early (4.5% by the end of escortsounds' A2 run).
+    return ["-hide_banner", "-loglevel", "error", "-y", "-i", video, ...audioIn,
+        "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+        "-af", "aresample=async=1:min_hard_comp=0.005:first_pts=0", "-c:a", "pcm_f32le",
+        "-movflags", "+faststart", out];
 }
 
 const DEFAULT_LOOPBACK = "BlackHole 2ch";
@@ -1140,6 +1175,13 @@ async function cmdRecord(args) {
     const ff = rq(cfg.ffmpeg);
     const pidFile = `${rq(REC_DIR())}/ffmpeg.pid`;
     const fileRec = `${rq(REC_DIR())}/current`;
+    const audioPidFile = `${rq(REC_DIR())}/ffmpeg-audio.pid`;
+    const fileAudio = `${rq(REC_DIR())}/current-audio`;
+    // SIGINT both captures (each finalizes its file), TERM after 10 s.
+    const stopCaptures = async () => ssh(`for f in ${pidFile} ${audioPidFile}; do p=$(cat "$f" 2>/dev/null); [ -n "$p" ] || continue; ` +
+        `kill -INT "$p" 2>/dev/null; for i in $(seq 1 40); do kill -0 "$p" 2>/dev/null || break; sleep 0.25; done; ` +
+        `kill -0 "$p" 2>/dev/null && kill -TERM "$p"; done; ` +
+        `rm -f ${pidFile} ${fileRec} ${fileRec}.start ${audioPidFile} ${fileAudio} ${fileAudio}.start`, { allowFail: true });
     if (sub === "start") {
         const fps = takeOpt(args, "--fps") ?? "30";
         // --window crops to EV Nova's content rect before encoding: about
@@ -1180,37 +1222,68 @@ async function cmdRecord(args) {
             audio.output_before = routed.before?.output?.name ?? null;
             if (routed.changed) ssh(`touch ${rq(REC_DIR())}/audio_by_record`);
         }
-        ssh(`mkdir -p ${rq(REC_DIR())} && cd ${rq(REC_DIR())} && ` +
-            `{ nohup ${ff} ${ffmpegCaptureArgs({ fps, crop, audioDevice: audio?.device, name }).map(shq).join(" ")} ` +
-            `> ffmpeg.log 2>&1 < /dev/null & } ; ` +
-            `echo $! > ${pidFile}; echo ${shq(remote)} > ${fileRec}`);
+        const startCapture = (args, log, pf, cur, remotePath) => ssh(`mkdir -p ${rq(REC_DIR())} && cd ${rq(REC_DIR())} && ` +
+            `{ nohup ${ff} ${args.map(shq).join(" ")} > ${log} 2>&1 < /dev/null & } ; ` +
+            `echo $! > ${pf}; echo ${shq(remotePath)} > ${cur}`);
+        const readStart = async (log) => {
+            for (let i = 0; i < 10; i++) {
+                const s = parseFfmpegStart(ssh(`cat ${rq(REC_DIR())}/${log}`, { allowFail: true }).stdout);
+                if (s !== null) return s;
+                await sleep(500);
+            }
+            return null;
+        };
+        startCapture(ffmpegCaptureArgs({ fps, crop, name }), "ffmpeg.log", pidFile, fileRec, remote);
+        if (audio) {
+            audio.remote = `${REC_DIR()}/${name.replace(/\.mp4$/, ".audio.mka")}`;
+            startCapture(ffmpegAudioArgs({ audioDevice: audio.device, name: path.basename(audio.remote) }),
+                "ffmpeg-audio.log", audioPidFile, fileAudio, audio.remote);
+        }
         await sleep(1500);
         const alive = ssh(`kill -0 "$(cat ${pidFile})" 2>/dev/null && echo yes || (cat ${rq(REC_DIR())}/ffmpeg.log; true)`).stdout.trim();
-        if (alive !== "yes") {
+        const audioAlive = !audio ? "yes"
+            : ssh(`kill -0 "$(cat ${audioPidFile})" 2>/dev/null && echo yes || (cat ${rq(REC_DIR())}/ffmpeg-audio.log; true)`).stdout.trim();
+        if (alive !== "yes" || audioAlive !== "yes") {
+            await stopCaptures();
             if (audio?.routed_by_record) { try { audioRestore(); } catch { /* recover reports it as a leftover */ } }
-            throw new NovarefError("ffmpeg exited immediately", { log: alive });
+            throw new NovarefError("ffmpeg exited immediately", { log: alive !== "yes" ? alive : audioAlive });
         }
-        let startHost = null;
-        for (let i = 0; i < 10 && startHost === null; i++) {
-            startHost = parseFfmpegStart(ssh(`cat ${rq(REC_DIR())}/ffmpeg.log`, { allowFail: true }).stdout);
-            if (startHost === null) await sleep(500);
-        }
+        const startHost = await readStart("ffmpeg.log");
         if (startHost !== null) ssh(`echo ${startHost} > ${fileRec}.start`);
+        if (audio) {
+            audio.start_host = await readStart("ffmpeg-audio.log");
+            if (audio.start_host !== null) ssh(`echo ${audio.start_host} > ${fileAudio}.start`);
+        }
         return { ok: true, cmd: "record start", remote: "~/" + remote, start_host: startHost, fps: Number(fps), ...(audio ? { audio } : {}) };
     }
     if (sub === "stop") {
         const out = args[0];
         const st = ssh(`echo "$(cat ${pidFile} 2>/dev/null)"; echo "$(cat ${fileRec} 2>/dev/null)"; ` +
-            `echo "$(cat ${fileRec}.start 2>/dev/null)"`).stdout.split("\n");
+            `echo "$(cat ${fileRec}.start 2>/dev/null)"; echo "$(cat ${fileAudio} 2>/dev/null)"; ` +
+            `echo "$(cat ${fileAudio}.start 2>/dev/null)"`).stdout.split("\n");
         const pid = st[0].trim(), remote = (st[1] || "").trim();
         const startHost = Number(st[2]) || null;
+        const audioRemote = (st[3] || "").trim(), audioStart = Number(st[4]) || null;
         if (!pid || !remote) throw new NovarefError("no recording in progress");
-        ssh(`kill -INT ${shq(pid)} 2>/dev/null; for i in $(seq 1 40); do kill -0 ${shq(pid)} 2>/dev/null || break; sleep 0.25; done; ` +
-            `kill -0 ${shq(pid)} 2>/dev/null && kill -TERM ${shq(pid)}; rm -f ${pidFile} ${fileRec} ${fileRec}.start`, { allowFail: true });
+        await stopCaptures();
         const dest = path.resolve(out ?? path.basename(remote));
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         scpFrom(remote, dest);
         ssh(`rm -f ${rq(remote)}`, { allowFail: true });
+        // --audio: fetch the separate capture, keep it next to the mp4, and
+        // mux it in aligned on the host clock (needs ffmpeg on the MacBook).
+        let audioOut;
+        if (audioRemote) {
+            const mka = dest.replace(/\.mp4$/, "") + ".audio.mka";
+            scpFrom(audioRemote, mka);
+            ssh(`rm -f ${rq(audioRemote)}`, { allowFail: true });
+            const offset = startHost != null && audioStart != null ? audioStart - startHost : 0;
+            const tmp = dest.replace(/\.mp4$/, "") + ".muxing.mp4";
+            const mux = spawnSync("ffmpeg", audioMuxArgs({ video: dest, audio: mka, offset, out: tmp }), { encoding: "utf8" });
+            if (mux.status === 0) fs.renameSync(tmp, dest);
+            audioOut = { path: mka, start_host: audioStart, offset_s: Number(offset.toFixed(4)), muxed: mux.status === 0,
+                ...(mux.status === 0 ? {} : { mux_error: (mux.stderr || String(mux.error)).trim().slice(0, 400) }) };
+        }
         // A recording that routed the output puts it back (a run with
         // "audio": true routes for the whole run and restores at its end).
         let audioRestored;
@@ -1218,7 +1291,7 @@ async function cmdRecord(args) {
             audioRestored = audioRestore();
         }
         return { ok: true, cmd: "record stop", path: dest, bytes: fs.statSync(dest).size, start_host: startHost,
-            ...(audioRestored ? { audio_restored: audioRestored } : {}) };
+            ...(audioOut ? { audio: audioOut } : {}), ...(audioRestored ? { audio_restored: audioRestored } : {}) };
     }
     throw new NovarefError("usage: novaref record start [--fps N] [--window] [--audio [--audio-device NAME]] | stop [out.mp4]");
 }

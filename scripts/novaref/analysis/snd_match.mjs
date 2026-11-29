@@ -7,21 +7,24 @@
  *   node scripts/novaref/analysis/snd_match.mjs <recording.mp4|.wav> \
  *       [--ids 128,129,...] [--min 0.6] [--from s] [--to s] [--rate 11025] \
  *       [--data "packages/nova/Nova_Data/Nova Files/Nova Sounds.ndat"] \
- *       [--extra plugin-file ...] [--events recording.events.json]
+ *       [--extra plugin-file ...] [--head S] [--events recording.events.json]
  *
  * --ids     only these snd ids (default: every snd in the data file(s))
  * --min     report matches whose NCC is at least this (default 0.6; a clean
  *           single sound over silence scores > 0.95, one mixed with engine
  *           noise or another sound scores lower)
  * --from/--to  seconds of the recording's audio to search
+ * --head    compare only each snd's first S seconds (escortsounds: a played
+ *           voice matched 0.5-0.7 over its first 0.6 s but much less over
+ *           its whole length, so --head 0.6 identifies speech reliably)
  * --rate    analysis rate; the snds are 11127 / 22050 Hz, so 11025 keeps
  *           their whole band at a quarter of the work of 44100
  * --events  the run's recording.events.json: each match then names the
  *           last input event before it (key, video_t, gap in ms)
  *
  * Times are in the VIDEO's clock (video_t, like recording.events.json): the
- * audio stream's own start_time offset (ffprobe) is added back, because
- * decoding to raw samples drops it.
+ * audio is decoded through aresample=async, which pads its start offset and
+ * any dropped capture buffers with silence.
  *
  * Prints one JSON object: {matches: [{id, name, t, ncc, gain, event?}], ...}
  * sorted by time. Needs the repo's novaparse dist (scripts/setup_worktree.sh)
@@ -154,17 +157,21 @@ export function matchSounds(x, rate, templates, { min = 0.6 } = {}) {
     return out.sort((a, b) => a.t - b.t || b.ncc - a.ncc);
 }
 
-/** A float mono copy of a recording's audio at `rate`, plus the audio stream's start offset. */
+/**
+ * A float mono copy of a recording's audio at `rate`, on the video's clock.
+ * `aresample=async=1:min_hard_comp=0.005:first_pts=0` pads the start offset and every
+ * dropped capture buffer with silence, so sample i is at time i / rate (the
+ * old Mac's capture still drops a few percent of its 10.7 ms buffers; decoded
+ * raw, those gaps would pull every later sound early).
+ */
 function decodeAudio(file, rate, from, to) {
-    const probe = spawnSync("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=start_time",
-        "-of", "csv=p=0", file], { encoding: "utf8" });
-    const start = Number(probe.stdout.trim()) || 0;
+    const start = from ?? 0;
     const args = ["-v", "error", ...(from != null ? ["-ss", String(from)] : []), ...(to != null ? ["-to", String(to)] : []),
-        "-i", file, "-vn", "-ac", "1", "-ar", String(rate), "-f", "f32le", "-"];
+        "-i", file, "-vn", "-af", "aresample=async=1:min_hard_comp=0.005:first_pts=0", "-ac", "1", "-ar", String(rate), "-f", "f32le", "-"];
     const r = spawnSync("ffmpeg", args, { maxBuffer: 1 << 30 });
     if (r.status !== 0) throw new Error(`ffmpeg failed: ${r.stderr}`);
     const f = new Float32Array(r.stdout.buffer, r.stdout.byteOffset, r.stdout.byteLength >> 2);
-    return { x: Float64Array.from(f), start: start + (from ?? 0) };
+    return { x: Float64Array.from(f), start };
 }
 
 async function loadSnds(files) {
@@ -183,6 +190,8 @@ async function main(argv) {
     const from = fromArg != null ? Number(fromArg) : null;
     const to = toArg != null ? Number(toArg) : null;
     const rate = Number(opt("--rate", "11025"));
+    const headArg = opt("--head");
+    const head = headArg != null ? Math.round(Number(headArg) * rate) : Infinity;
     const data = opt("--data", path.join(ROOT, "packages/nova/Nova_Data/Nova Files/Nova Sounds.ndat"));
     const eventsFile = opt("--events");
     const extra = [];
@@ -196,7 +205,7 @@ async function main(argv) {
         if (ids && !ids.includes(Number(id))) continue;
         let snd;
         try { snd = r.sound; } catch { continue; }
-        templates.push({ id: Number(id), name: r.name, samples: resampleLinear(snd.samples, snd.rate, rate) });
+        templates.push({ id: Number(id), name: r.name, samples: resampleLinear(snd.samples, snd.rate, rate).slice(0, head) });
     }
     const names = Object.fromEntries(templates.map((t) => [t.id, t.name]));
     const events = eventsFile ? JSON.parse(fs.readFileSync(eventsFile, "utf8")).events ?? [] : null;

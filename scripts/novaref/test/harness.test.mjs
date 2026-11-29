@@ -287,21 +287,35 @@ test("ffmpegCaptureArgs: video only, as before", async () => {
     assert.equal(a.at(-1), "rec.mp4");
 });
 
-test("ffmpegCaptureArgs: --audio adds the loopback by name and stream-copies it", async () => {
-    const { ffmpegCaptureArgs } = await import("../novaref.mjs");
-    const a = ffmpegCaptureArgs({ fps: "10", crop: "crop=832:604:544:248", audioDevice: "BlackHole 2ch", name: "r.mp4" });
-    assert.deepEqual(a.slice(a.indexOf("-i"), a.indexOf("-i") + 2), ["-i", "1:BlackHole 2ch"]);
+test("ffmpegAudioArgs: --audio captures the loopback by name, alone, stream-copied", async () => {
+    const { ffmpegCaptureArgs, ffmpegAudioArgs } = await import("../novaref.mjs");
+    const v = ffmpegCaptureArgs({ fps: "10", crop: "crop=832:604:544:248", name: "r.mp4" });
+    assert.deepEqual(v.slice(v.indexOf("-vf"), v.indexOf("-vf") + 2), ["-vf", "crop=832:604:544:248"]);
+    assert.deepEqual(v.slice(v.indexOf("-framerate"), v.indexOf("-framerate") + 2), ["-framerate", "10"]);
+    const a = ffmpegAudioArgs({ audioDevice: "BlackHole 2ch", name: "r.audio.mka" });
+    // No screen and never the camera: video "none".
+    assert.deepEqual(a.slice(a.indexOf("-i"), a.indexOf("-i") + 2), ["-i", "none:BlackHole 2ch"]);
     assert.deepEqual(a.slice(a.indexOf("-c:a"), a.indexOf("-c:a") + 2), ["-c:a", "copy"]);
-    assert.deepEqual(a.slice(a.indexOf("-vf"), a.indexOf("-vf") + 2), ["-vf", "crop=832:604:544:248"]);
-    assert.deepEqual(a.slice(a.indexOf("-framerate"), a.indexOf("-framerate") + 2), ["-framerate", "10"]);
-    // Video device 0 (the iSight camera) is never captured.
-    assert.ok(!a.some((x) => /^0:/.test(x)));
+    assert.equal(a.at(-1), "r.audio.mka");
+    assert.ok(![...v, ...a].some((x) => /^0:/.test(x)));
 });
 
-test("ffmpegCaptureArgs / pickLoopback refuse anything but a BlackHole loopback", async () => {
-    const { ffmpegCaptureArgs, pickLoopback, assertLoopbackName } = await import("../novaref.mjs");
-    for (const bad of ["Built-in Microphone", "Built-in Input", "0", "1", "", "BlackHole 2ch:0", "My BlackHole"]) {
-        assert.throws(() => ffmpegCaptureArgs({ audioDevice: bad, name: "x.mp4" }), /only a BlackHole loopback/, bad);
+test("audioMuxArgs aligns the audio on the host clock either way", async () => {
+    const { audioMuxArgs } = await import("../novaref.mjs");
+    const later = audioMuxArgs({ video: "v.mp4", audio: "a.mka", offset: 0.25, out: "o.mp4" });
+    assert.deepEqual(later.slice(later.indexOf("-itsoffset"), later.indexOf("-itsoffset") + 4), ["-itsoffset", "0.250000", "-i", "a.mka"]);
+    const earlier = audioMuxArgs({ video: "v.mp4", audio: "a.mka", offset: -0.5, out: "o.mp4" });
+    assert.deepEqual(earlier.slice(earlier.indexOf("-ss"), earlier.indexOf("-ss") + 4), ["-ss", "0.500000", "-i", "a.mka"]);
+    assert.deepEqual(later.slice(later.indexOf("-c:v"), later.indexOf("-c:v") + 2), ["-c:v", "copy"]);
+    // Dropped capture buffers are padded with silence, not closed up.
+    assert.match(later[later.indexOf("-af") + 1], /aresample=async=1:min_hard_comp=0\.005:first_pts=0/);
+    assert.equal(later.at(-1), "o.mp4");
+});
+
+test("ffmpegAudioArgs / pickLoopback refuse anything but a BlackHole loopback", async () => {
+    const { ffmpegAudioArgs, pickLoopback, assertLoopbackName } = await import("../novaref.mjs");
+    for (const bad of ["Built-in Microphone", "Built-in Input", "0", "1", "", "BlackHole 2ch:0", "My BlackHole", undefined]) {
+        assert.throws(() => ffmpegAudioArgs({ audioDevice: bad, name: "x.mka" }), /only a BlackHole loopback/, String(bad));
     }
     assert.equal(assertLoopbackName("BlackHole 16ch"), "BlackHole 16ch");
     const devices = [
