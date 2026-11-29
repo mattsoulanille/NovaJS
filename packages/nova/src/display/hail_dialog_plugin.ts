@@ -1226,16 +1226,18 @@ export async function computeContext(world: World,
         // a non-talkative govt still says nothing.
         //
         // A NON-TALKATIVE govt (gövt Flags2 0x0001) answers Greetings
-        // "No response." (STR# 3000 5-9), a përs's CommQuote included: K5,
-        // wave 39 measured it on 0x0001 ships, and the original's
-        // _DoCommDialog (title roll-in disassembly, 0x966bd) takes that
-        // branch on the govt's Flags2 0x0001 before it ever reads the
-        // CommQuote that _LoadAdvice put by (Jack Folstam: CommQuote 1, but
-        // the Guild of Bounty Hunters is Flags2 0x0027; hostilehail).
+        // "No response." (STR# 3000 5-9), a përs's CommQuote included:
+        // MEASURED (K5, wave 39, on 0x0001 ships; and the remeasure's
+        // rr_pers: persons with CommQuote 1 of Jack Folstam's own Guild of
+        // Bounty Hunters, Flags2 0x0027, and of a 0x0001-only govt said
+        // "No response detected." / "No response on this channel." /
+        // "No response to communication.", never the quote).
         const rude = disposition === 'hostile' && response.talkative
             && !pers?.commQuote?.trim();
-        // (Flags2 0x0008 is not that branch in the original's code: it is
-        // still "no Greetings answer" here, GUESS, not re-measured.)
+        // Flags2 0x0008 is NOT that branch: a 0x0008-only govt's person
+        // answered with its CommQuote (rr_pers; greetingText). Without a
+        // quote such a ship gives no Greetings answer here (GUESS: the
+        // Bible's "don't respond with greetings", not measured).
         const greeting = (govt?.flags2.noAssistOrMercy
             ? shipNoResponseText(shipStrings, shipSeed)
             : rude ? rudeGreetingText(shipStrings, shipSeed)
@@ -1412,15 +1414,20 @@ export async function computeContext(world: World,
                     planetData, planetId)
                 : { cleared: true as const };
         // What the COMM shows, though, is the MinStatus refusal alone
-        // (reference "Refusing stellar hails, hostilehail"; the original's
-        // _DoPlanetCommDialog sets its refusing flag from spöb MinStatus
-        // and the player's record, less a govt blessing, and nothing
-        // else). It takes no account of a paid bribe: a port paid off a
-        // moment ago ("hh-menin, you're cleared to land. Commence final
+        // (reference "Refusing stellar hails, hostilehail" and its
+        // remeasure). It takes no account of a paid bribe: a port paid off
+        // a moment ago ("hh-menin, you're cleared to land. Commence final
         // approach.") answered the next hail exactly as before, "What do
         // you want?", "Status: Forbidden", Offer Bribe. Nor of a travel
-        // permit: a port refusing only for that opens like an open one.
-        // The landing gate keeps both.
+        // permit: MEASURED (remeasure rr_permit_lancer: the Kit Lancer,
+        // which lacks the permit, got "Landing request denied." at Kit Map
+        // Permit Port, yet its comm opened on "Communications channel open
+        // to Kit Map Permit Port.", no Status, Greetings / Demand Tribute /
+        // Close Channel, and Greetings answered "Nice to meet you.").
+        // The landing gate keeps both. A govt blessing (a mission
+        // destination, ränk 0x0200, domination) clears the comm's refusal
+        // too: measured for domination (waves 38 / 39), a GUESS for the
+        // other two.
         const commClearance: StellarClearance =
             planetData && planetId !== undefined
                 ? playerStellarClearance(world, player.entity, gameData,
@@ -1442,10 +1449,12 @@ export async function computeContext(world: World,
             STELLAR_RESPONSE_TABLE);
         const miscStrings = await loadStrings(displayAssets, MISC_STRING_TABLE);
         const refusing = !commClearance.cleared;
-        // A price only while the port is really refusing: one already paid
-        // off answers a second Offer Bribe with a refusal (GUESS: not
-        // pressed on the original after a payment).
-        const bargains = refusing && !clearance.cleared
+        // A port paid off this visit bargains again: MEASURED (reference
+        // "Remeasure: findings that had leaned on the original's code",
+        // rr_rate block b01: ten more hails of a paid-off Kit port in one
+        // visit, each Offer Bribe named 3,000 again and Return paid it
+        // again). So the price is judged as if nothing had been paid.
+        const bargains = refusing
             && planetTakesBribes(govt, !planetData?.govt);
         // An ordinary planet sometimes turns Offer Bribe down flat (hail.ts's
         // planetRefusesBribe; reference "R7 bribe price above 1M, wave 27":

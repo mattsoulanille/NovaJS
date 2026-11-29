@@ -330,12 +330,16 @@ function playerNeed(player: Entity) {
  * state — the record carries intent only:
  *
  *  1. The stellar must actually be refusing this player (the same pure
- *    `stellarClearanceFor` verdict the landing gate and the radar use). You
- *    cannot pay for clearance you already have.
+ *    `stellarClearanceFor` verdict the landing gate and the radar use),
+ *    judged WITHOUT any bribe already paid: a paid-off port names its price
+ *    again and takes it again (reference "Remeasure: findings that had
+ *    leaned on the original's code", rr_rate block b01, ten times in one
+ *    visit).
  *  2. Its government must take planet bribes — gövt Flags 0x4000 "Planets of
  *    this govt will take bribes", or 0x8000 whose Bible text ends "...and
  *    their planets will always take bribes" (hail.ts's planetTakesBribes).
- *    An INDEPENDENT stellar has no government and so never bargains.
+ *    An INDEPENDENT stellar (no govt) bargains too (reference "Refusing
+ *    stellar hails, hostilehail").
  *  3. The planet must not be turning offers down: an ordinary planet's
  *    fresh refusal, drawn once per system visit (one in four, reference
  *    "R7 bribe price above 1M, wave 27" and "R7 planet bribe withdrawal,
@@ -369,7 +373,7 @@ function planetBribeTerms(world: World, player: Entity, playerUuid: string,
         ranks: player.components.get(ActiveRanksComponent),
         missions: player.components.get(MissionsComponent),
         dominated: player.components.get(DominatedComponent),
-        bribes: player.components.get(StellarBribesComponent),
+        bribes: undefined,
         planetId, now,
         systemId: world.resources.get(SystemIdResource),
     });

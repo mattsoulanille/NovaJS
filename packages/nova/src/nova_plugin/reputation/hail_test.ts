@@ -1220,7 +1220,7 @@ describe('planetTakesBribes', () => {
     });
 });
 
-describe('stellarCommStatus (hostilehail; _PlanetCommDialogUpdate)', () => {
+describe('stellarCommStatus (hostilehail)', () => {
     it('is Forbidden at a record of 0 or above, Hostile below, none when '
         + 'the port is open', () => {
         expect(stellarCommStatus(true, 0)).toBe('forbidden');
@@ -1236,6 +1236,13 @@ describe('greetingText', () => {
         expect(greetingText({ persCommQuote: 'Hello there!',
             govtGreetings: greetings, govtCommName: 'Fed', talkative: true }))
             .toBe('Hello there!');
+    });
+    it('speaks a pers CommQuote even for a govt that does not greet '
+        + '(Flags2 0x0008; remeasure rr_pers)', () => {
+        expect(greetingText({ persCommQuote: 'A hard man to follow.',
+            talkative: false })).toBe('A hard man to follow.');
+        expect(greetingText({ govtGreetings: greetings, talkative: false }))
+            .toBe('');
     });
     it('picks a real govt greeting when there is no pers quote', () => {
         // seed 4 % 3 = 1 -> the second greeting.
@@ -1258,9 +1265,9 @@ describe('greetingText', () => {
         expect(greetingText({ govtGreetings: [], govtCommName: 'the Federation',
             talkative: true })).toContain('the Federation');
     });
-    it('is empty when the govt is not talkative', () => {
-        expect(greetingText({ persCommQuote: 'Hi', talkative: false }))
-            .toBe('');
+    it('is empty when the govt is not talkative and there is no pers '
+        + 'quote', () => {
+        expect(greetingText({ talkative: false })).toBe('');
     });
 });
 

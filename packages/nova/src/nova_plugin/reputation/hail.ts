@@ -717,6 +717,13 @@ export function planetBribePrice(planetUuid: string, playerUuid: string,
  * 0.13-0.45 at 95%). Wave 30's own seven lean higher, and one
  * of them (r7_fresh_1) came from runs hunting a refusal. Also a GUESS that
  * the draw does not depend on the cash.
+ *
+ * MEASURED since (reference "Remeasure: findings that had leaned on the
+ * original's code", 2026-11-28, rr_rate): 87 refused in 299 fresh first
+ * offers, one per system visit (29.1%, 24-35% at 95%; a no-govt port 46
+ * in 150, a 0x4000 port 41 in 149). That cannot tell one in four from
+ * 31 in 100 (p = 0.10 against 25%, 0.48 against 31%), so the rate stays
+ * one in four; pooled with the 27 above it is 94 in 326 (28.8%).
  */
 export const PLANET_BRIBE_REFUSAL_ONE_IN = 4;
 
@@ -1706,10 +1713,10 @@ export function assistIsFree(govt: GovtData | undefined,
  * Port asked "Pay us 3,000 credits." (K5, wave 39's independent Kit Port
  * likewise) while Polaris's P'ar Aed (gövt flags 0x0010) and Wild Geese's
  * Spacedock VI (0x0012) answered "We don't take kindly to insults."; and
- * the original's _DoPlanetCommDialog (title roll-in disassembly, 0x96c5a)
- * sets its willing flag for a roll over 30 when the spöb govt is -1 or
- * has 0x4000, and always for 0x8000. `independent` is the spöb's own
- * "no govt" (PlanetData.govt null), never a govt that has not loaded.
+ * the remeasure (2026-11-28) found the no-govt port and a 0x4000 port
+ * turning a fresh first offer down at the same rate (46 in 150 and 41 in
+ * 149). `independent` is the spöb's own "no govt" (PlanetData.govt null),
+ * never a govt that has not loaded.
  */
 export function planetTakesBribes(govt: GovtData | undefined,
     independent = false): boolean {
@@ -1815,7 +1822,8 @@ export function stellarBribeDeclinedText(
  * hostilehail"): a port that refuses the pilot says **Forbidden** (orange)
  * while his record in the system is 0 or above, whatever the refusal is
  * (MinStatus at P'ar Aed, Menin and Spacedock VI, MinStatus 32767 at Kit R17
- * Closed Port, a travel permit at Kit Map Permit Port), and **Hostile** (red)
+ * Closed Port; a port refusing only for a travel permit is not refusing in
+ * the comm at all, remeasure rr_permit_lancer), and **Hostile** (red)
  * once the record is negative (Earth at -500, P'ar Aed after a refused
  * tribute demand, wave 22 / 23's ports at -50 and -500): the star map's
  * orange / red split (starmap.ts refusingSystems, "Map dot colours, wave
@@ -1912,8 +1920,9 @@ export function hashString(value: string): number {
  * resource — or which has no government at all, like the Terrapin answering
  * "Greetings." on hail/greetings.png; and only if even that table is
  * unavailable, a synthetic govt-appropriate line. Returns '' when the govt is
- * not talkative (noDistressMessages / noAssistOrMercy) — the caller shows "no
- * response".
+ * not talkative (noDistressMessages / noAssistOrMercy) and there is no përs
+ * quote — the caller shows "no response" (GUESS for a 0x0008 ship without
+ * a quote: the Bible's "don't respond with greetings", not measured).
  */
 export function greetingText(opts: {
     persCommQuote?: string,
@@ -1924,11 +1933,16 @@ export function greetingText(opts: {
     talkative: boolean,
     seed?: number,
 }): string {
-    if (!opts.talkative) {
-        return '';
-    }
+    // A përs's CommQuote is spoken even when its govt does not greet
+    // (Flags2 0x0008): MEASURED (reference "Remeasure: findings that had
+    // leaned on the original's code", rr_pers: a 0x0008-only govt's person
+    // answered Greetings with its CommQuote, twice). A 0x0001 govt's person
+    // says "No response." instead; the dialog decides that before this.
     if (opts.persCommQuote && opts.persCommQuote.trim() !== '') {
         return opts.persCommQuote;
+    }
+    if (!opts.talkative) {
+        return '';
     }
     for (const source of [opts.govtGreetings, opts.genericGreetings]) {
         const greetings = (source ?? []).filter(line => line.trim() !== '');

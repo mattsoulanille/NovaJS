@@ -971,6 +971,15 @@ describe('planet bribes', () => {
             expect(ship.components.has(StellarBribesComponent)).toBeFalse();
         }, 30_000);
 
+    it('sells the bribe again to a pilot who has already paid it this '
+        + 'visit (remeasure rr_rate b01: ten repeat payments)', async () => {
+            const { world, ship } = await shutOutHarness();
+            applyHail(world, undefined, { kind: 'bribe', target: PORT });
+            applyHail(world, undefined, { kind: 'bribe', target: PORT });
+            expect(ship.components.get(CreditsComponent)!.credits)
+                .toEqual(100_000 - 2 * 4_000);
+        }, 30_000);
+
     it('lapses like one clearance (reference "How long a paid planet '
         + 'bribe lasts with no landing (R8 leftover), wave 42": still '
         + 'cleared 17.7 s after the payment, "too far away"; denied from '

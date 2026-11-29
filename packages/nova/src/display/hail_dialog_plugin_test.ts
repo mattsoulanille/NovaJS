@@ -52,7 +52,7 @@ import {
     PlanetComponent, PlanetDataComponent, PlanetTargetComponent,
     StellarBribesComponent, StellarHaggleComponent, SystemVisitComponent,
 } from '../nova_plugin/travel/index.js';
-import { TimePlugin, TimeResource } from 'nova_ecs/plugins/time_plugin';
+import { TimePlugin } from 'nova_ecs/plugins/time_plugin';
 import { SimulationTimeResource } from './simulation_time.js';
 import * as PIXI from 'pixi.js';
 import { Subject } from 'rxjs';
@@ -1860,42 +1860,24 @@ describe('computeContext: hailing a STELLAR', () => {
         expect(seen.size).toBeGreaterThan(1);
     });
 
-    it('judges a paid bribe against the MIRRORED SIM CLOCK, not this '
-        + 'world\'s wall clock', async () => {
-            // The sim stamps bribe expiries on its 0-based logical clock.
-            // A display world keeps wall-clock epoch ms in TimeResource,
-            // which is ~50 years past any such stamp: read there, every
-            // paid bribe looked expired and the channel re-offered the deal.
+    it('names the price again at a port already paid off this visit '
+        + '(remeasure rr_rate b01)', async () => {
+            // The original, ten hails in a row of a paid-off port in one
+            // visit: each Offer Bribe named its price again, and Return paid
+            // it again. The COMM keeps the refusal (a hostile-ship line,
+            // the Status, Offer Bribe), as Menin's did (hostilehail).
             const { world, gameData } = planetWorld({
                 minStatus: 0, record: -1, planetsTakeBribes: true,
                 bribedUntil: 90_000,
             });
             await world.addPlugin(TimePlugin);
-            world.resources.set(TimeResource, {
-                time: 1_800_000_000_000, delta_ms: 16, delta_s: 0.016,
-                frame: 1,
-            });
             world.resources.set(SimulationTimeResource, {
                 time: 60_000, delta_ms: 16, delta_s: 0.016, frame: 3600,
             });
             const result = await computeContext(world, gameData,
                 stellarAssets());
-
-            // Paid off: no price. The COMM still reads the refusal (a
-            // hostile-ship line, the Status, Offer Bribe), as Menin's did a
-            // moment after its bribe (hostilehail); a second Offer Bribe is
-            // refused (GUESS).
-            expect(result?.context.bribe).toBeUndefined();
-            expect(result?.context.mercyRefused).toBe('Yeah, right.');
+            expect(result?.context.bribe?.purpose).toBe('landing');
             expect(result?.context.heading).toBe('Earth\nStatus: Hostile');
-
-            // And once the sim clock passes the expiry, the deal is back.
-            world.resources.set(SimulationTimeResource, {
-                time: 90_001, delta_ms: 16, delta_s: 0.016, frame: 5400,
-            });
-            const later = await computeContext(world, gameData,
-                stellarAssets());
-            expect(later?.context.bribe?.purpose).toBe('landing');
         });
 
     it('opens NO channel to an UNLANDABLE stellar (Jupiter) — nobody is '
