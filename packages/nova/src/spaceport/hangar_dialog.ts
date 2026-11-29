@@ -36,8 +36,8 @@ import {
     PaneRect, ScrollTextPane, SHOP_DESCRIPTION_PANE,
 } from './scroll_text_pane.js';
 import {
-    escortToStorage, escortWingOut, recordOutfitsLoaded, sellEscort,
-    sellStored, shipSale, ShipSale, snapshotHull,
+    escortToStorage, escortWingOut, recordOutfitsLoaded, SalePrices,
+    sellEscort, sellStored, shipSale, ShipSale, snapshotHull,
     STORAGE_REFUSAL_TEXT, StorageLookups, StorageRefusal, storableEscort,
     storedShipLabel, storedShipsOf, storedToEscort, swapHoldRefusal,
     swapWithEscort, swapWithStored,
@@ -212,6 +212,12 @@ export interface HangarContext {
      * reported unimplemented (none in stock or the bundled plug-ins).
      */
     setStringOperators?(): CronDisplayOperators | undefined;
+    /**
+     * The docked port's price levers (the shipyard's PriceMod and the
+     * stellar's TechLevel), so Sell pays what trading the hull in here would
+     * (ship_storage.ts SalePrices). Absent: the plain valuation.
+     */
+    prices?(): SalePrices;
 }
 
 /** A caption's first line: the ship's ShortName without its subtitle. */
@@ -724,7 +730,8 @@ export class HangarDialog {
         const record = this.entryRecord(entry);
         const context = this.context;
         return record && context
-            ? shipSale(context.hull(), record, this.lookups) : undefined;
+            ? shipSale(context.hull(), record, this.lookups,
+                context.prices?.()) : undefined;
     }
 
     /**
@@ -774,7 +781,8 @@ export class HangarDialog {
             const hull = context.hull();
             if (entry.kind === 'stored' && entry.index !== undefined) {
                 const record = storedShipsOf(hull)[entry.index];
-                const sold = sellStored(hull, entry.index, this.lookups);
+                const sold = sellStored(hull, entry.index, this.lookups,
+                    context.prices?.());
                 const retired = this.lookups.getShip(record.ship);
                 if (retired?.onRetire) {
                     this.runRetire(sold.hull, retired);
@@ -790,7 +798,7 @@ export class HangarDialog {
                     throw new Error(`Escort ${entry.uuid} left the roster`);
                 }
                 const sold = sellEscort(hull, roster[at].entity,
-                    context.stellarId, this.lookups);
+                    context.stellarId, this.lookups, context.prices?.());
                 roster.splice(at, 1);
                 context.adoptHull(sold.hull,
                     `Sold escort ${entry.name}, flying`);

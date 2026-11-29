@@ -661,6 +661,15 @@ export class Shipyard extends Menu<Entity> {
                 world: this.world ? () => this.world! : undefined,
                 setStringOperators: () =>
                     this.transaction?.setStringOperators(),
+                // Sell is valued as this port's trade-in is (PriceMod and
+                // the tech-level markdown), as the shipyard quotes it.
+                prices: () => {
+                    const stock = this.stockContext();
+                    return {
+                        priceMod: stock.priceMod,
+                        stellarTechLevel: stock.planet?.techLevel,
+                    };
+                },
             });
         } finally {
             // A teardown (dismiss) closes the hangar and then destroys the

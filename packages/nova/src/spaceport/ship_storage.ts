@@ -535,11 +535,15 @@ export function escortToStorage(hull: Entity, escort: Entity, storedAt: string,
  * Sell, Matthew 2026-11-28). The rules are the shipyard trade-in's, since
  * a sale is a trade-in with nothing bought:
  *
- * - THE PRICE is what trading the hull in would credit
+ * - THE PRICE is what trading the hull in would credit HERE
  *   (shipyard_rules' tradeInValue: 25% of the class's list price plus the
  *   outfitter's resale fraction of every non-persistent outfit aboard, at
- *   list price, floored once). So selling a stored ship pays exactly what
- *   swapping into it and trading it in would, and storing a captured
+ *   list price, then -- at a port that bends ship prices -- times the sold
+ *   class's price factor there squared, judgment call 9, measured on the
+ *   original's trade-in). `prices` are the docked port's (the shipyard's
+ *   PriceMod and TechLevel, {@link SalePrices}); absent, the plain
+ *   valuation. So selling a stored ship pays exactly what swapping into it
+ *   and trading it in at the same port would, and storing a captured
  *   escort first gains nothing.
  * - PERSISTENT outfits (oütf 0x0004) are not valued, and they move onto
  *   the hull being flown, past its limits, as a trade-in carries them
@@ -569,10 +573,20 @@ export interface ShipSale {
     cargoLost: number;
 }
 
+/**
+ * The docked port's price levers a sale is valued with: the shipyard's
+ * ränk PriceMod and the stellar's TechLevel (ShipPurchaseContext's fields of
+ * the same names), so a hangar sale and a trade-in at the same port agree.
+ */
+export interface SalePrices {
+    priceMod?: number;
+    stellarTechLevel?: number;
+}
+
 /** The sale of `record` (a stored ship, or an escort's snapshot) by the
- * pilot flying `hull`. See {@link ShipSale}. */
+ * pilot flying `hull`, at a port with `prices`. See {@link ShipSale}. */
 export function shipSale(hull: Entity, record: StoredShip,
-    lookups: StorageLookups): ShipSale {
+    lookups: StorageLookups, prices: SalePrices = {}): ShipSale {
     const sold = lookups.getShip(record.ship);
     if (!sold) {
         throw new Error(`Ship ${record.ship} is not loaded`);
@@ -587,6 +601,8 @@ export function shipSale(hull: Entity, record: StoredShip,
         outfits: new Map(record.outfits),
         getOutfit: lookups.getOutfit,
         credits: 0,
+        priceMod: prices.priceMod,
+        stellarTechLevel: prices.stellarTechLevel,
     };
     const { kept } = partitionOutfits(context);
     const hold = new Map(hull.components.get(CargoComponent) ?? []);
@@ -667,13 +683,14 @@ export function hullAfterSale(hull: Entity, sale: ShipSale,
  * of this type").
  */
 export function sellStored(hull: Entity, index: number,
-    lookups: StorageLookups): { hull: Entity, sale: ShipSale } {
+    lookups: StorageLookups, prices: SalePrices = {}):
+    { hull: Entity, sale: ShipSale } {
     const list = storedShipsOf(hull);
     const record = list[index];
     if (!record) {
         throw new Error(`No stored ship at ${index}`);
     }
-    const sale = shipSale(hull, record, lookups);
+    const sale = shipSale(hull, record, lookups, prices);
     return {
         hull: hullAfterSale(hull, sale, list.filter((_, i) => i !== index)),
         sale,
@@ -687,9 +704,10 @@ export function sellStored(hull: Entity, index: number,
  * and has checked that its wing is home (escortWingOut).
  */
 export function sellEscort(hull: Entity, escort: Entity, storedAt: string,
-    lookups: StorageLookups): { hull: Entity, sale: ShipSale } {
+    lookups: StorageLookups, prices: SalePrices = {}):
+    { hull: Entity, sale: ShipSale } {
     const sale = shipSale(hull, snapshotHull(escort, storedAt, lookups),
-        lookups);
+        lookups, prices);
     return { hull: hullAfterSale(hull, sale), sale };
 }
 

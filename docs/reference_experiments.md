@@ -32841,9 +32841,13 @@ in one function); shipListPrice and hirePrice price through it
 with the docked stellar's TechLevel (the shipyard and the hire dialog pass
 it); hirePrice floors a tenth of it; escortDailyFee = floor(1% of the list
 Cost); tradeInValue takes the hull's factor squared (judgment call 9
-rewritten). Specs: `price_mod_test.ts` (every shipyard price above, the
-three trade-ins), `escort_fees_test.ts` (every fee). UI only: no sim or
-wire change.
+rewritten). The hangar's Sell (a trade-in with nothing bought) is valued
+the same way at the docked port (ship_storage.ts SalePrices from the
+shipyard); the Option buy-and-keep quote and charge already go through
+shipListPrice, so they take the markdown and rounding with no trade-in.
+Specs: `price_mod_test.ts` (every shipyard price above, the three
+trade-ins), `escort_fees_test.ts` (every fee), `ship_sale_test.ts` (the
+port-valued sale). UI only: no sim or wire change.
 
 Confidence: high for the fee = price / 10, the 3% step, the rounding, the
 rank, the trade-in and the wage (exact credits, several hulls and ports);

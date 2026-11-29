@@ -111,6 +111,28 @@ describe('selling a ship from the hangar', () => {
                 }));
             });
 
+        it('is valued at the port as its trade-in is: the sold class\'s '
+            + 'price factor there squared (judgment call 9)', () => {
+                // The Freighter is TechLevel 0 by default; at a TechLevel-5
+                // port with a PriceMod-50 rank its factor is 0.85 x 0.5.
+                const record = stored({ outfits: [[BLASTER, 3]] });
+                const prices = { priceMod: 50, stellarTechLevel: 5 };
+                const sale = shipSale(pilot(), record, lookups, prices);
+                // 26,500 x 0.425^2 = 4,786.5, floored to 4,780.
+                expect(sale.value).toBe(4_780);
+                expect(sale.value).toBe(tradeInValue({
+                    currentShip: SHIPS.get(FREIGHTER)!,
+                    outfits: new Map(record.outfits),
+                    getOutfit: lookups.getOutfit, credits: 0, ...prices,
+                }));
+                const hull = pilot({ stored: [record], credits: 1_000 });
+                expect(sellStored(hull, 0, lookups, prices).sale.value)
+                    .toBe(4_780);
+                // At a port above TechLevel 5 with no rank: the plain value.
+                expect(shipSale(pilot(), record, lookups,
+                    { stellarTechLevel: 7 }).value).toBe(26_500);
+            });
+
         it('selling a stored ship pays exactly what the stored list loses',
             () => {
                 const hull = pilot({
