@@ -252,7 +252,8 @@ export const LANDING_OFFER_LOCATIONS: readonly number[] = [
  * working copy as the landing pass left it (completions, failures and
  * their set strings applied), before the main spaceport's AvailLoc 3
  * popups. A location the visit already rolled at this stellar is kept: a
- * re-landing adds nothing.
+ * re-landing adds nothing, EXCEPT at the main spaceport (AvailLoc 3),
+ * where it adds what qualifies now (addNewlyQualifying, onedaylater).
  *
  * MEASURED (reference "#324 wave 22", finding 3): the shipyard and the
  * outfitter, opened for the FIRST time after an accept that made their
@@ -274,11 +275,54 @@ export function rollLandingOffers(landing: LandingOffers,
     session: MissionSession, universe: MissionUniverse,
     rolls?: OfferRolls): void {
     for (const location of LANDING_OFFER_LOCATIONS) {
-        if (!landing.has(location)) {
+        const frozen = landing.get(location);
+        if (!frozen) {
             landing.set(location,
                 rollOffers(session, universe, location, rolls));
+        } else if (location === LOCATION_MAIN_SPACEPORT) {
+            addNewlyQualifying(frozen, session, universe, location, rolls);
         }
     }
+}
+
+/**
+ * THE MAIN SPACEPORT IS ASKED AGAIN AT EVERY TOUCH-DOWN (onedaylater,
+ * 2026-11-29). MEASURED (reference "A next-day AvailLoc 3 mission on a
+ * re-landing (onedaylater)"): ARPIA's "Silent mission - X4" (arpia:1021,
+ * a trade-center tip that sets b20065 and says "Be in the spaceport
+ * tomorrow") and its follow-up X5 (arpia:1022, AvailLoc 3 on b20065,
+ * closed two days later by crön arpia:392's OnEnd), copied onto the test
+ * kit with the tip in the bar: the original asked the follow-up on the
+ * NEXT DAY'S RE-LANDING in the same system, no jump between. With the
+ * whole set frozen for the visit, NovaJS never asked it, and only a game
+ * load (a new visit) brought it — a playtester's ARPIA story stalled on
+ * exactly that, and the X-chain's "missed" crön then resets the story.
+ *
+ * So a re-landing ADDS the AvailLoc 3 missions that qualify now and were
+ * not in the visit's set: the ones already in it keep their frozen
+ * choices (destination, cargo), and a mission's AvailRandom answer is
+ * still the visit's (the rolls map). The other locations stay frozen for
+ * the visit, as measured (#324 waves 21, 22, 24: a BBS job, a shipyard
+ * and an outfitter offer that an accept made available waited for the
+ * next system entry). Withdrawals stay live at every read (landingOffers).
+ *
+ * KNOWN DIFFERENCE: three earlier side findings saw an AvailLoc 3 offer
+ * whose bit was set DURING the visit go unasked on re-landings ("Offer
+ * buttons fit their labels" side finding 1, "Special cargo that weighs
+ * nothing" finding 4); in those rigs the bit came from an accept at the
+ * main spaceport itself, here from the bar. See the reference entry's
+ * control run for which way that went.
+ */
+function addNewlyQualifying(frozen: MissionOffer[], session: MissionSession,
+    universe: MissionUniverse, location: number, rolls?: OfferRolls): void {
+    const held = new Set(frozen.map(offer => offer.data.id));
+    const added = rollOffers(session, universe, location, rolls)
+        .filter(offer => !held.has(offer.data.id));
+    if (added.length === 0) {
+        return;
+    }
+    frozen.push(...added);
+    frozen.sort((a, b) => b.data.dispWeight - a.data.dispWeight);
 }
 
 /**
@@ -286,7 +330,8 @@ export function rollLandingOffers(landing: LandingOffers,
  *
  * THE SET IS ROLLED ONCE PER SYSTEM VISIT, PER STELLAR AND LOCATION, at the
  * stellar's first touch-down in the visit (rollLandingOffers), and never
- * grows until the next system entry. The original adds nothing in the
+ * grows until the next system entry (the main spaceport's set excepted: a
+ * re-landing adds to it, see addNewlyQualifying). The original adds nothing in the
  * visit (reference "#324 mission BBS after an accept, wave 21", finding 2;
  * "#324 wave 22", findings 3 and 4): a BBS job, a bar offer and a venue
  * offer that an accept made available were not offered on reopening the

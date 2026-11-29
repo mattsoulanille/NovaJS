@@ -22,6 +22,34 @@ function makeCron(partial: Partial<CronData> = {}): CronData {
 const DAY = dayNumber({ day: 23, month: 6, year: 1177 });
 
 describe('runCronsForDays', () => {
+    it('runs ARPIA\'s X5 window cron (arpia:392: PreHoldoff 1, Duration 1) '
+        + 'as the original does: activated the day after the bit, OnStart '
+        + 'a day later, OnEnd (`b20138 & !b20137`) the day after that '
+        + '(reference "A next-day AvailLoc 3 mission on a re-landing '
+        + '(onedaylater)")', () => {
+            const cron = makeCron({
+                id: 'arpia:392', duration: 1, preHoldoff: 1, postHoldoff: 0,
+                enableOn: 'b20065 & !(b20137 | b20138)',
+                onStart: 'b20137', onEnd: 'b20138 & !b20137',
+            });
+            const states: CronStates = new Map();
+            // Day D: the tip's OnAccept sets b20065 (while landed).
+            const bits = new Set([20065]);
+            const day = (n: number) => {
+                runCronsForDays([cron], states, bits, DAY + n - 1, DAY + n,
+                    () => 0);
+                return [...bits].sort((a, b) => a - b);
+            };
+            // The measured pilots (kit bits 9761/9763/9764 for these):
+            // D+1 holdoff 1 / duration 1, nothing set; D+2 start set;
+            // D+3 end set, start cleared ("&" is no operator).
+            expect(day(1)).toEqual([20065]);
+            expect(states.get('arpia:392')?.phase).toBe('pre');
+            expect(day(2)).toEqual([20065, 20137]);
+            expect(day(3)).toEqual([20065, 20138]);
+            expect(states.get('arpia:392')?.phase).toBe('idle');
+        });
+
     it('hands a cron\'s Q / M / N / T / P to the caller\'s operators, in '
         + 'the cron\'s own plug-in namespace (HypergatePass crön 386\'s '
         + 'OnEnd `D444 L159 !b20282 & Q25077`)', () => {

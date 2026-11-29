@@ -7,7 +7,8 @@ import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
 import {
-    acceptOffer, LOCATION_BAR, LOCATION_MISSION_COMPUTER, LOCATION_TRADING,
+    acceptOffer, LOCATION_BAR, LOCATION_MAIN_SPACEPORT, LOCATION_MISSION_COMPUTER,
+    LOCATION_TRADING,
     MissionOffer,
 } from '../nova_plugin/missions/index.js';
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
@@ -456,6 +457,77 @@ describe('a landing\'s offers (#324)', () => {
             expect(shown[0]).toContain('manifest');
             expect(ids(landingOffers(second.offerSets, second.session,
                 env.universe, LOCATION_TRADING))).toEqual([MANIFEST]);
+        });
+
+    // ── The main spaceport is asked again at every touch-down ───────────
+
+    /**
+     * Runs `body` with a main-spaceport (AvailLoc 3) twin of the Charter
+     * Toast in the shared universe: offered on landing at Coldharbour once
+     * b107 is set — the shape of ARPIA's X5 (arpia:1022), which an earlier
+     * accept's bit opens "tomorrow".
+     */
+    async function withSpaceportFollowUp(env: Setup,
+        body: (id: string) => Promise<void>) {
+        const toast = env.universe.missions.find(m => m.id === TOAST)!;
+        const followUp = {
+            ...toast, id: 'nova:999', name: 'Charter Welcome',
+            availLoc: LOCATION_MAIN_SPACEPORT,
+        };
+        const universe = env.universe as unknown as
+            { missions: typeof toast[]; missionsById: Map<string, typeof toast> };
+        universe.missions.push(followUp);
+        universe.missionsById.set(followUp.id, followUp);
+        try {
+            await body(followUp.id);
+        } finally {
+            universe.missions.splice(universe.missions.indexOf(followUp), 1);
+            universe.missionsById.delete(followUp.id);
+        }
+    }
+
+    it('asks a main-spaceport mission an accept opened at the next '
+        + 'touch-down in the same system, with no jump (ARPIA X4 -> X5, '
+        + 'reference "A next-day AvailLoc 3 mission on a re-landing")',
+        async () => {
+            const env = await setup();
+            await withSpaceportFollowUp(env, async followUp => {
+                const spaceport = (landing: LandedTransaction) =>
+                    ids(landingOffers(landing.offerSets, landing.session,
+                        env.universe, LOCATION_MAIN_SPACEPORT,
+                        landing.offerRolls));
+                const first = await land(env);
+                expect(spaceport(first)).not.toContain(followUp);
+                acceptElsewhere(first, CHARTER);
+
+                const again = await land(env, first.commit());
+                expect(again.offerSets).withContext('the same visit')
+                    .toBe(first.offerSets);
+                expect(spaceport(again)).withContext('re-landed')
+                    .toContain(followUp);
+                // The bar stays frozen for the visit (#324 wave 21/22).
+                expect(ids(landingOffers(again.offerSets, again.session,
+                    env.universe, LOCATION_BAR, again.offerRolls)))
+                    .not.toContain(TOAST);
+            });
+        });
+
+    it('keeps a main-spaceport offer\'s frozen choices on a re-landing that '
+        + 'adds another', async () => {
+            const env = await setup();
+            await withSpaceportFollowUp(env, async followUp => {
+                const first = await land(env);
+                const before = first.offerSets.get(LOCATION_MAIN_SPACEPORT)!;
+                const kept = [...before];
+                acceptElsewhere(first, CHARTER);
+                const again = await land(env, first.commit());
+                const after = again.offerSets.get(LOCATION_MAIN_SPACEPORT)!;
+                expect(after).toBe(before);
+                for (const offer of kept) {
+                    expect(after).toContain(offer);
+                }
+                expect(after.map(offer => offer.data.id)).toContain(followUp);
+            });
         });
 
     // ── The frozen sets belong to the system visit ──────────────────────
