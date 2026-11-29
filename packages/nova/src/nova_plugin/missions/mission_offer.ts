@@ -254,6 +254,11 @@ export function makeMissionOffer(mission: MissionData,
     return offer;
 }
 
+/** The original's refusal of a mission whose cargo will not fit (STR# 2002
+ * #354, measured in wave 49 and the remeasure of 2026-11-28). */
+export const NOT_ENOUGH_CARGO_SPACE_TO_ACCEPT =
+    'Your ship doesn\'t have enough cargo space to accept this mission.';
+
 /**
  * Re-evaluates whether an offer can be accepted against the CURRENT
  * context (cargo already committed by other accepted missions, current
@@ -265,14 +270,20 @@ export function makeMissionOffer(mission: MissionData,
 export function checkAcceptable(offer: MissionOffer, ctx: MissionContext):
     { acceptable: true } | { acceptable: false; reason: string } {
     const mission = offer.data;
-    // Cargo picked up at mission start must fit now.
+    // Cargo picked up at mission start must fit now; so must cargo picked
+    // up by boarding the special ship (PickupMode 2): MEASURED (reference
+    // "Remeasure: findings that had leaned on the original's code",
+    // rr_w61_pm2: 200 t of food against a 90 t hold, refused at the offer
+    // with this very line). PickupMode 1 (at the travel stellar) is not
+    // checked here (GUESS: unmeasured). The line is the original's, STR#
+    // 2002 #354 (also wave 49's 90 t BBS job).
     const loadsNow = offer.cargoQty > 0
-        && (mission.pickupMode === 0 || mission.pickupMode === -1);
+        && (mission.pickupMode === 0 || mission.pickupMode === -1
+            || mission.pickupMode === 2);
     if (loadsNow && offer.cargoQty > ctx.freeCargoSpace) {
         return {
             acceptable: false,
-            reason: `You need ${offer.cargoQty} tons of free cargo space `
-                + `to accept this mission.`,
+            reason: NOT_ENOUGH_CARGO_SPACE_TO_ACCEPT,
         };
     }
     if (ctx.activeMissions.size >= MAX_ACTIVE_MISSIONS) {

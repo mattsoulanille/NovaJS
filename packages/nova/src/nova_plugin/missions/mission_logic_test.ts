@@ -846,6 +846,18 @@ describe('makeMissionOffer', () => {
                 makeContext({ freeCargoSpace: 5 }))?.acceptable).toBe(true);
         });
 
+    it('refuses a board-pickup (PickupMode 2) mission whose cargo does not '
+        + 'fit, with the original\'s line (remeasure rr_w61_pm2)', () => {
+        const mission = makeMission({
+            cargoType: 0, cargoQty: 200, pickupMode: 2,
+        });
+        const offer = makeMissionOffer(mission,
+            makeContext({ freeCargoSpace: 90 }));
+        expect(offer?.acceptable).toBe(false);
+        expect(offer?.reason).toBe('Your ship doesn\'t have enough cargo '
+            + 'space to accept this mission.');
+    });
+
     it('enforces the active mission cap', () => {
         const activeMissions: Missions = new Map();
         for (let i = 0; i < MAX_ACTIVE_MISSIONS; i++) {

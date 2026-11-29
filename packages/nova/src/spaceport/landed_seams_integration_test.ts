@@ -680,8 +680,8 @@ describe('the seams between landed venues', () => {
                     shown = await open(board);
                     bbs.accept();
                     expect(bbs.text.status.text)
-                        .toBe('You need 10 tons of free cargo space to accept '
-                            + 'this mission.');
+                        .toBe('Your ship doesn\'t have enough cargo space to '
+                            + 'accept this mission.');
                     expect(transaction.state.missions.has(MISSION)).toBe(false);
                     await leave(shown);
                     expect(entity.components.get(MissionsComponent)!.size)
