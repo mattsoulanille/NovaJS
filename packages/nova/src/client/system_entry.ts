@@ -15,15 +15,18 @@
  *
  * Under a session generation (client/session_transitions.ts): an
  * exit-to-title mid-way invalidates the scope, the next `check()` throws,
- * the scope's failure cleanups terminate the worker and release the
- * claim, and the escort batch goes back to its rosters. No world is ever
- * published over the title screen.
+ * the scope's failure cleanups terminate the worker, discard the display
+ * world if one was built, and release the claim, and the escort batch
+ * goes back to its rosters. No world is ever published over the title
+ * screen, nor left drawn and listening under the next one.
  */
 import * as Comlink from 'comlink';
 import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimePlugin, TimeScaleResource } from 'nova_ecs/plugins/time_plugin';
+import type { Plugin } from 'nova_ecs/plugin';
 import { World } from 'nova_ecs/world';
+import type * as PIXI from 'pixi.js';
 import { combineLatest, filter, firstValueFrom, Subscription, timeout } from 'rxjs';
 import { v4 } from 'uuid';
 import {
@@ -170,7 +173,16 @@ async function makeDisplayWorld(runtime: ClientRuntime, systemId: string):
     // room's pace. (The simulation runs on fixed, 0-based logical time.)
     await displayWorld.addPlugin(TimePlugin);
     displayWorld.resources.set(TimeScaleResource, { scale: 1 });
-    await displayWorld.addPlugin(Display);
+    try {
+        await displayWorld.addPlugin(Display);
+    } catch (e) {
+        // The plugins that did build are subscribed to the runtime's
+        // controls: take them down with the build (see discardDisplayWorld).
+        await displayWorld.removePlugin(Display).catch(removeError =>
+            console.warn('Failed to remove a display world whose build '
+                + 'failed:', removeError));
+        throw e;
+    }
     return displayWorld;
 }
 
@@ -206,18 +218,33 @@ export async function teardownLiveSystem(runtime: ClientRuntime,
     for (const subscription of live.roomSubscriptions) {
         subscription.unsubscribe();
     }
-    const root = live.world.resources.get(DisplayRoot);
-    if (root) {
-        runtime.app.stage.removeChild(root);
-    }
     runtime.multiRoom.leave(live.systemId);
-    await live.world.removePlugin(Display);
+    await discardDisplayWorld(runtime.app, live.world);
     for (const uuid of syncedComponents.keys()) {
         live.world.entities.delete(uuid);
     }
     syncedComponents.clear();
     // The freshness stamps name uuids from the world being torn down.
     movementSyncedSinceStep.clear();
+}
+
+/**
+ * Takes a display world off the screen and out of the game for good: its
+ * root off the app stage, and its Display plugin removed — which is what
+ * unsubscribes the handlers its plugins hung on the runtime-wide
+ * ControlsSubject and dismisses whatever overlay of its was open. For a
+ * live system's teardown, and for a world a failed transition built but
+ * never published (see enterSystem).
+ *
+ * `display` is the plugin the world was built with; only specs pass it.
+ */
+export async function discardDisplayWorld(app: Pick<PIXI.Application, 'stage'>,
+    world: World, display: Plugin = Display): Promise<void> {
+    const root = world.resources.get(DisplayRoot);
+    if (root?.parent === app.stage) {
+        app.stage.removeChild(root);
+    }
+    await world.removePlugin(display);
 }
 
 async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
@@ -407,6 +434,19 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
 
     const initialFrame = await scope.race(bridge.snapshot());
     const displayWorld = await makeDisplayWorld(runtime, to);
+    // A WORLD THAT NEVER GOES LIVE IS DISCARDED WITH ITS TRANSITION. From
+    // here until `arrive` below it is on the app stage and its plugins
+    // are subscribed to the runtime's ControlsSubject, which outlives
+    // every world and every session — but only a PUBLISHED world is
+    // ever torn down (teardownLiveSystem). A transition that failed after
+    // this point (an Escape to the title during a hypergate or wormhole
+    // transit, which canExitToTitle allows; a server-peer timeout; an
+    // insertion that rejected) left the world drawn and listening for
+    // good: the next world went on top of it, and the next `m` opened
+    // BOTH star maps, the stale one under the live world's planets and
+    // ships (playtest, 2026-11-28). Registered before the check, since
+    // the plugins subscribed while the world was built.
+    scope.onFailure(() => discardDisplayWorld(app, displayWorld));
     scope.check();
     if (plan.arrivalSpob !== undefined) {
         // Announce the incoming gate arrival before the room join
