@@ -21,9 +21,10 @@ export const StatusLineResource = new Resource<StatusLine>('StatusLine');
  * specs), and it never touches the simulation. The systems in
  * status_message_plugin set the line directly with their own
  * `Emit`/TimeResource args; this exists only for the callers that have
- * neither.
+ * neither. `holdMs` overrides the line's default 8 s hold.
  */
-export function showStatusMessage(world: World, message: string) {
+export function showStatusMessage(world: World, message: string,
+    holdMs?: number) {
     world.resources.get(StatusLineResource)?.setMessage(message,
-        world.resources.get(TimeResource)?.time ?? 0);
+        world.resources.get(TimeResource)?.time ?? 0, holdMs);
 }

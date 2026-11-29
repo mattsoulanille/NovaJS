@@ -15,7 +15,9 @@
 // time; with no escorts it does not open and the status line says so.
 // 1-5 and clicks pick a row; f/d/v/c give the selected category (row 1:
 // every category) Attack/Defend/Hold Position/Formation, and with the
-// panel closed they go to every category. It never pauses the game.
+// panel closed they go to every category. It never pauses the game. A grey
+// row cannot be selected. Each order that changes something puts "New
+// escort orders assigned:  ..." on the status line (escort_order_message.ts).
 //
 // Lifetime (the doc's "Wave 4: the panel's lifetime"): the panel closes
 // itself 250 frames (8.3 s at the original's 30 fps) after it opens, and
@@ -124,6 +126,8 @@ export function escortPanelStrings(table: readonly string[] | undefined):
 export interface EscortPanelEntry {
     category: EscortCategory;
     command: EscortCommand;
+    /** attack: its victim (escort_order_message's same-order test). */
+    target?: string;
 }
 
 export interface EscortPanelRow {
@@ -187,12 +191,26 @@ const ROW_ACTIONS = new Map<ControlAction, number>(
 /** Row 2..5 -> the category selector its orders carry. */
 const ROW_SELECTORS: readonly (ControlAction | undefined)[] = [undefined,
     ...ESCORT_CATEGORIES.map(c => ESCORT_CATEGORY_SELECTORS[c])];
+/** Row 1..5 -> the category its orders address (row 1: every one). */
+const ROW_CATEGORIES: readonly (EscortCategory | undefined)[] = [undefined,
+    ...ESCORT_CATEGORIES];
 
 export interface EscortPanelHost {
     /** Whether the local player has any direct escorts right now. */
     hasEscorts(): boolean;
     /** Puts a line on the status line. */
     message(text: string): void;
+    /**
+     * Whether a row can be selected: the original skips a grey row (no
+     * escorts in its category), keeping the selection where it was
+     * (reference "Escort order status lines, escortorders": `2` and `5` on
+     * grey Fighters / Freighters rows left Warships selected, and the next
+     * order went to the Warships). Every row when absent.
+     */
+    rowEnabled?(row: number): boolean;
+    /** An order key went out (panel open or closed), for the category of
+     * the selected row (undefined: every category). */
+    ordered?(command: EscortCommand, category: EscortCategory | undefined): void;
 }
 
 /**
@@ -248,6 +266,11 @@ export class EscortPanelController {
                 continue; // The simulation has no use for it.
             }
             if (!this.open) {
+                if (event.state === 'start'
+                    && ORDER_ACTIONS.has(event.action)) {
+                    this.host.ordered?.(event.action as EscortCommand,
+                        undefined);
+                }
                 passed.push(event);
                 continue;
             }
@@ -264,15 +287,20 @@ export class EscortPanelController {
                 if (selector) {
                     passed.push({ action: selector, state: 'start' });
                 }
+                this.host.ordered?.(event.action as EscortCommand,
+                    ROW_CATEGORIES[this.selectedRow]);
             }
             passed.push(event);
         }
         return passed;
     }
 
-    /** Selects a row (a row key or a click) and restarts the timer. */
+    /** Selects a row (a row key or a click) and restarts the timer; a grey
+     * row (EscortPanelHost.rowEnabled) is skipped and the timer runs on
+     * (GUESS: not timed on the original). */
     selectRow(row: number) {
-        if (row >= 0 && row < ESCORT_PANEL_ROWS) {
+        if (row >= 0 && row < ESCORT_PANEL_ROWS
+            && (this.host.rowEnabled?.(row) ?? true)) {
             this.selectedRow = row;
             this.frames = 0;
         }

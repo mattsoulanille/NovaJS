@@ -10,7 +10,7 @@ import { BayFighterComponent, escortParent } from '../nova_plugin/escorts/index.
 import {
     escortCategoryOf, EscortCommandComponent, MissionShipComponent, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
-import { ShipComponent, ShipDataComponent } from '../nova_plugin/ship/index.js';
+import { ShipComponent, ShipDataComponent, TargetComponent } from '../nova_plugin/ship/index.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { DockedShipResource } from './docked_ship.js';
 import {
@@ -18,6 +18,10 @@ import {
     ESCORT_PANEL_SIZE, ESCORT_PANEL_STRING_TABLE, EscortPanelController, EscortPanelEntry,
     EscortPanelRow, escortPanelRows, escortPanelStrings,
 } from './escort_panel.js';
+import {
+    ESCORT_ORDER_LINE_HOLD_MS, ESCORT_ORDER_STRINGS, escortOrderChanges,
+    escortOrderMessage, escortOrderStrings,
+} from './escort_order_message.js';
 import { Stage } from './stage_resource.js';
 import { showStatusMessage } from './status_message_plugin.js';
 
@@ -85,9 +89,20 @@ export function playerEscortEntries(world: World): EscortPanelEntry[] {
             category: escortCategoryOf(shipData,
                 entity.components.has(BayFighterComponent)),
             command: command.command,
+            ...(command.target !== undefined ? { target: command.target } : {}),
         });
     }
     return entries;
+}
+
+/** The local player's current target (its uuid), if any. */
+function playerTarget(world: World): string | undefined {
+    for (const [, entity] of world.entities) {
+        if (entity.components.has(PlayerShipSelector)) {
+            return entity.components.get(TargetComponent)?.target;
+        }
+    }
+    return undefined;
 }
 
 class EscortPanelView {
@@ -207,9 +222,32 @@ export const EscortPanelPlugin: Plugin = {
         }
         const displayAssets = world.resources.get(DisplayAssetDataResource);
 
-        const controller = new EscortPanelController({
+        let orderStrings = ESCORT_ORDER_STRINGS;
+        const controller: EscortPanelController = new EscortPanelController({
             hasEscorts: () => playerEscortEntries(world).length > 0,
-            message: text => showStatusMessage(world, text),
+            // "You don't have any escorts." stays as long as an order's
+            // line (4.43 s, reference escortorders' eo_none).
+            message: text => showStatusMessage(world, text,
+                ESCORT_ORDER_LINE_HOLD_MS),
+            rowEnabled: (row): boolean => escortPanelRows(
+                playerEscortEntries(world), controller.strings)[row]?.enabled
+                ?? false,
+            // "New escort orders assigned:  ..." for an order that changes
+            // something (escort_order_message.ts). Read off the display
+            // world before the order reaches the simulation; UI only.
+            ordered(command, category) {
+                // In flight only: not under a landed screen or the map.
+                if (world.resources.get(DockedShipResource)?.current
+                    || MenuControls.focused !== undefined) {
+                    return;
+                }
+                const order = { command, category, target: playerTarget(world) };
+                if (escortOrderChanges(playerEscortEntries(world), order)) {
+                    showStatusMessage(world,
+                        escortOrderMessage(orderStrings, order),
+                        ESCORT_ORDER_LINE_HOLD_MS);
+                }
+            },
         });
         const view = new EscortPanelView(row => controller.selectRow(row));
         view.setTitle(controller.strings.title);
@@ -222,6 +260,7 @@ export const EscortPanelPlugin: Plugin = {
         void displayAssets?.data.StringTable.get(ESCORT_PANEL_STRING_TABLE)
             .then(table => {
                 controller.strings = escortPanelStrings(table.strings);
+                orderStrings = escortOrderStrings(table.strings);
                 view.setTitle(controller.strings.title);
             }).catch(() => { /* Keep the stock wording. */ });
         void displayAssets?.data.InterfaceColors.get(INTERFACE_COLORS_ID)

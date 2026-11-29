@@ -69,9 +69,11 @@ import { showStatusMessage, StatusLineResource } from "./status_line_resource.js
 export const STATUS_LINE_HOLD_MS = 8000;
 
 /** The status line's opacity `age` ms after its message was set: fully
- * shown for STATUS_LINE_HOLD_MS, then gone (no fade). */
-export function statusLineAlpha(age: number): number {
-    return age < STATUS_LINE_HOLD_MS ? 1 : 0;
+ * shown for `holdMs` (STATUS_LINE_HOLD_MS unless the line has its own
+ * measured hold), then gone (no fade). */
+export function statusLineAlpha(age: number,
+    holdMs = STATUS_LINE_HOLD_MS): number {
+    return age < holdMs ? 1 : 0;
 }
 
 export class StatusLine {
@@ -79,6 +81,8 @@ export class StatusLine {
     private readonly text: PIXI.Text;
     /** Wall-clock time (TimeResource) the current message was set. */
     private shownAt = -Infinity;
+    /** How long the current message stays (ms). */
+    private holdMs = STATUS_LINE_HOLD_MS;
     /**
      * Insets from the screen edge. Measured on the original's status line
      * (map/mini_map/mini_map.png, "Jumping into the Tau Ceti system on March
@@ -104,15 +108,20 @@ export class StatusLine {
         return this.text.text;
     }
 
-    setMessage(message: string, time: number) {
+    /** Shows `message` from `time` for `holdMs` (the 8 s default, or a
+     * line's own measured hold, e.g. the escort orders' 4.5 s). */
+    setMessage(message: string, time: number,
+        holdMs = STATUS_LINE_HOLD_MS) {
         this.text.text = message;
         this.shownAt = time;
+        this.holdMs = holdMs;
     }
 
-    /** Shows the message for STATUS_LINE_HOLD_MS, then clears the line at
-     * once (statusLineAlpha). */
+    /** Shows the message for its hold, then clears the line at once
+     * (statusLineAlpha). */
     update(time: number) {
-        this.container.alpha = statusLineAlpha(time - this.shownAt);
+        this.container.alpha = statusLineAlpha(time - this.shownAt,
+            this.holdMs);
     }
 
     reposition(screenHeight: number) {

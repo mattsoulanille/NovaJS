@@ -145,6 +145,55 @@ describe('EscortPanelController', () => {
         expect(panel.selectedRow).toBe(2);
     });
 
+    it('reports every order key, with the selected row\'s category '
+        + '(reference "Escort order status lines, escortorders")', () => {
+        const orders: [string, string | undefined][] = [];
+        const panel = new EscortPanelController({
+            hasEscorts: () => true,
+            message: () => { },
+            ordered: (command, category) => orders.push([command, category]),
+        });
+        panel.filter([start('defend')]);
+        panel.filter([start('escorts')]);
+        panel.filter([start('attack')]);
+        panel.filter([start('selectStellar3')]);
+        panel.filter([start('holdPosition'), release('holdPosition')]);
+        panel.filter([start('selectStellar2')]);
+        panel.filter([{ action: 'formation' as never, state: 'repeat' }]);
+        panel.filter([start('returnToBay')]);
+        panel.filter([start('fireSecondary')]);
+        expect(orders).toEqual([
+            ['defend', undefined],
+            ['attack', undefined],
+            ['holdPosition', 'medium'],
+            ['returnToBay', 'fighter'],
+        ]);
+    });
+
+    it('skips a grey row: the selection and the next order stay where they '
+        + 'were', () => {
+        const orders: [string, string | undefined][] = [];
+        const panel = new EscortPanelController({
+            hasEscorts: () => true,
+            message: () => { },
+            // Only Medium Ships and Warships have escorts (rows 3 and 4).
+            rowEnabled: row => row === 0 || row === 2 || row === 3,
+            ordered: (command, category) => orders.push([command, category]),
+        });
+        panel.filter([start('escorts')]);
+        panel.filter([start('selectStellar4')]);
+        expect(panel.selectedRow).toBe(3);
+        panel.filter([start('selectStellar2')]);
+        expect(panel.selectedRow).toBe(3);
+        expect(panel.filter([start('defend')]))
+            .toContain(start('escortSelectWarships'));
+        panel.filter([start('selectStellar5')]);
+        panel.selectRow(4);
+        panel.filter([start('formation')]);
+        expect(panel.selectedRow).toBe(3);
+        expect(orders).toEqual([['defend', 'warship'], ['formation', 'warship']]);
+    });
+
     it('close() closes it', () => {
         const { panel } = controller();
         panel.filter([start('escorts')]);
