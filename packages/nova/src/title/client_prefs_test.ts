@@ -6,6 +6,7 @@ import {
     CONTROLS_OVERRIDE_KEY, PILOT_PROFILE_KEY, SETTINGS_OVERRIDE_KEY,
     DISPLAY_SETTINGS_KEY, loadDisplaySettings, saveDisplaySettings,
     loadPerfStatsEnabled, PERF_STATS_KEY, savePerfStatsEnabled,
+    DEBUG_BUTTONS_KEY, loadDebugButtonsShown, saveDebugButtonsShown,
 } from './client_prefs.js';
 
 /** An in-memory PrefsStorage for testing without a browser. */
@@ -178,6 +179,25 @@ describe('client_prefs', () => {
             expect(loadPerfStatsEnabled(store)).toBeFalse();
             savePerfStatsEnabled(true, store);
             expect(loadPerfStatsEnabled(store)).toBeTrue();
+        });
+    });
+
+    describe('"Show debug buttons"', () => {
+        it('is off until switched on, and off for anything unreadable', () => {
+            expect(loadDebugButtonsShown(new MemoryStorage())).toBeFalse();
+            const store = new MemoryStorage();
+            store.setItem(DEBUG_BUTTONS_KEY, '{not json');
+            expect(loadDebugButtonsShown(store)).toBeFalse();
+            store.setItem(DEBUG_BUTTONS_KEY, JSON.stringify({ shown: 'yes' }));
+            expect(loadDebugButtonsShown(store)).toBeFalse();
+        });
+
+        it('round-trips on and off', () => {
+            const store = new MemoryStorage();
+            saveDebugButtonsShown(true, store);
+            expect(loadDebugButtonsShown(store)).toBeTrue();
+            saveDebugButtonsShown(false, store);
+            expect(loadDebugButtonsShown(store)).toBeFalse();
         });
     });
 });

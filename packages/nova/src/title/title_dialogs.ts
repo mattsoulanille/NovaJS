@@ -11,9 +11,12 @@
 
 import {
     bindControl, ControlsOverride, DisplaySettings, GameSettingsOverride,
-    loadPerfStatsEnabled, PilotProfile, primaryControlBinding,
-    savePerfStatsEnabled,
+    loadDebugButtonsShown, loadPerfStatsEnabled, PilotProfile,
+    primaryControlBinding, savePerfStatsEnabled,
 } from './client_prefs.js';
+import {
+    debugButtonsShown, saveDebugButtonsSetting,
+} from '../display/debug_buttons_setting.js';
 import {
     formatScale, MAX_SCALE, MIN_SCALE, SCALE_STEP,
 } from '../display/display_scale.js';
@@ -790,8 +793,10 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
         // The scales the dialog opened with, so Cancel can undo a live
         // preview. Untouched (and unrestored) when there is no handle.
         const scalesOnOpen = displayScale?.get();
-        // Likewise "Send performance stats", which also applies at once.
+        // Likewise "Send performance stats" and "Show debug buttons",
+        // which also apply at once.
         const perfStatsOnOpen = loadPerfStatsEnabled();
+        const debugButtonsOnOpen = loadDebugButtonsShown();
 
         const tabNames = ['Game Settings', ...CONTROL_TABS.map(t => t.name),
             'Display'];
@@ -887,6 +892,9 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
             }
             if (loadPerfStatsEnabled() !== perfStatsOnOpen) {
                 savePerfStatsEnabled(perfStatsOnOpen);
+            }
+            if (loadDebugButtonsShown() !== debugButtonsOnOpen) {
+                saveDebugButtonsSetting(debugButtonsOnOpen);
             }
             cleanup();
             resolve();
@@ -1206,12 +1214,13 @@ function buildFullscreenRow(): HTMLDivElement {
 }
 
 /**
- * The Display tab's "Send performance stats" box (client/perf_telemetry.ts,
- * docs/perf_stats.md), with one line saying what goes. Machine-local and
- * live, like the scales: it is saved the moment it changes, and Cancel
- * puts it back.
+ * One of the Display tab's live, machine-local checkboxes, with a line of
+ * explanation under it. `onChange` saves and applies the new value at
+ * once; the dialog's Cancel puts it back.
  */
-function buildPerfStatsRow(): HTMLElement {
+function buildDisplayCheckboxRow(label: string, testid: string,
+    hintText: string, checked: boolean,
+    onChange: (checked: boolean) => void): HTMLElement {
     const wrap = document.createElement('div');
     Object.assign(wrap.style, {
         margin: '8px 0 2px',
@@ -1223,22 +1232,19 @@ function buildPerfStatsRow(): HTMLElement {
     } as Partial<CSSStyleDeclaration>);
     const box = document.createElement('input');
     box.type = 'checkbox';
-    box.dataset.testid = 'prefs-perf-stats';
+    box.dataset.testid = testid;
     Object.assign(box.style, {
         width: '14px', height: '14px', margin: '0 5px 0 0',
         accentColor: '#3b99fc',
     } as Partial<CSSStyleDeclaration>);
-    box.checked = loadPerfStatsEnabled();
-    box.addEventListener('change', () => {
-        savePerfStatsEnabled(box.checked);
-    });
+    box.checked = checked;
+    box.addEventListener('change', () => onChange(box.checked));
     row.appendChild(box);
-    row.appendChild(document.createTextNode('Send performance stats'));
+    row.appendChild(document.createTextNode(label));
     wrap.appendChild(row);
     const hint = document.createElement('div');
-    hint.dataset.testid = 'prefs-perf-stats-hint';
-    hint.textContent = 'Frame rates, what is on screen, browser and GPU, '
-        + 'to help fix slowdowns. No pilot name, chat or address.';
+    hint.dataset.testid = `${testid}-hint`;
+    hint.textContent = hintText;
     Object.assign(hint.style, {
         color: '#777', fontSize: '11px', marginLeft: '19px',
         whiteSpace: 'normal',
@@ -1248,8 +1254,34 @@ function buildPerfStatsRow(): HTMLElement {
 }
 
 /**
+ * The Display tab's "Send performance stats" box (client/perf_telemetry.ts,
+ * docs/perf_stats.md), with one line saying what goes.
+ */
+function buildPerfStatsRow(): HTMLElement {
+    return buildDisplayCheckboxRow('Send performance stats',
+        'prefs-perf-stats',
+        'Frame rates, what is on screen, browser and GPU, '
+        + 'to help fix slowdowns. No pilot name, chat or address.',
+        loadPerfStatsEnabled(), checked => savePerfStatsEnabled(checked));
+}
+
+/**
+ * The Display tab's "Show debug buttons" box
+ * (display/debug_buttons_setting.ts): the status bar's NovaJS test
+ * cheats, hidden unless this is checked.
+ */
+function buildDebugButtonsRow(): HTMLElement {
+    return buildDisplayCheckboxRow('Show debug buttons',
+        'prefs-debug-buttons',
+        'Add Enemy, Give 1M Credits and Clear Legal Record on the status '
+        + 'bar, for testing.',
+        debugButtonsShown(), saveDebugButtonsSetting);
+}
+
+/**
  * The Display tab: the Fullscreen button, the two scale sliders, "Send
- * performance stats", then the hotkeys that move the scales.
+ * performance stats", "Show debug buttons", then the hotkeys that move
+ * the scales.
  *
  * The sliders apply LIVE (the point of a display setting is seeing what
  * it does), and the client persists each move; Cancel restores whatever
@@ -1271,6 +1303,7 @@ function buildDisplayTab(displayScale: DisplayScaleHandle | undefined,
         none.style.color = '#aaa';
         wrap.appendChild(none);
         wrap.appendChild(buildPerfStatsRow());
+        wrap.appendChild(buildDebugButtonsRow());
         return wrap;
     }
 
@@ -1328,6 +1361,7 @@ function buildDisplayTab(displayScale: DisplayScaleHandle | undefined,
         + 'less of the system.');
 
     wrap.appendChild(buildPerfStatsRow());
+    wrap.appendChild(buildDebugButtonsRow());
 
     const note = document.createElement('div');
     note.textContent = 'These are saved for this browser, not for this '

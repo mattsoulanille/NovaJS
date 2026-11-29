@@ -54,6 +54,11 @@ export interface LiveSettings {
      * reads every live value; assigning a partial record overrides them
      * for this session only. */
     enhancements?: Partial<Enhancements>;
+    /** Whether the status bar shows its debug buttons
+     * (display/debug_buttons_setting.ts): reads the live value;
+     * assigning a boolean overrides it for this session only, and
+     * `undefined` drops the override. */
+    debugButtons?: boolean;
 }
 
 declare global {

@@ -33,6 +33,14 @@ export const DISPLAY_SETTINGS_KEY = 'novajs:display';
  * display scales: frame rates describe the machine, not the pilot.
  */
 export const PERF_STATS_KEY = 'novajs:perfStats';
+/**
+ * localStorage key: whether the status bar shows its debug buttons ("Add
+ * Enemy", "Give 1M Credits", "Clear Legal Record";
+ * display/debug_buttons_setting.ts). Machine-local like the display
+ * scales: it is a tester's convenience on this browser, not a property of
+ * the pilot.
+ */
+export const DEBUG_BUTTONS_KEY = 'novajs:debugButtons';
 
 /** A minimal storage surface so this is testable without a browser. */
 export interface PrefsStorage {
@@ -172,6 +180,21 @@ export function loadPerfStatsEnabled(storage?: PrefsStorage): boolean {
 export function savePerfStatsEnabled(enabled: boolean,
     storage?: PrefsStorage): void {
     writeJson(PERF_STATS_KEY, { enabled }, storage);
+}
+
+/**
+ * Whether "Show debug buttons" is on (Preferences > Display). OFF unless
+ * this browser switched it on; anything unreadable is OFF too.
+ */
+export function loadDebugButtonsShown(storage?: PrefsStorage): boolean {
+    const raw = readJson<{ shown?: unknown }>(DEBUG_BUTTONS_KEY, storage);
+    return raw?.shown === true;
+}
+
+/** Persists "Show debug buttons". */
+export function saveDebugButtonsShown(shown: boolean,
+    storage?: PrefsStorage): void {
+    writeJson(DEBUG_BUTTONS_KEY, { shown }, storage);
 }
 
 /**

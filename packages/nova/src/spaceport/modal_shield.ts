@@ -12,7 +12,9 @@ import * as PIXI from 'pixi.js';
  * re-reads the balance: Spaceport.creditsChangedOutside, commit 950365a1).
  * So the venue shields stop short of those buttons. The alert-style dialogs
  * (quantity, confirm, prompt) and the player info dialog keep their own
- * full shields, which block the status bar too.
+ * full shields, which block the status bar too. A pass-through that is not
+ * worldVisible gets no hole: with "Show debug buttons" off
+ * (display/debug_buttons_setting.ts) the shield covers that spot too.
  */
 const passThrough = new Set<PIXI.DisplayObject>();
 

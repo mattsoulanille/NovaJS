@@ -58,6 +58,9 @@ import {
 } from "./display/screen_size_plugin.js";
 import { installMaxBlend } from "./display/max_blend.js";
 import { installNoLigatures } from "./display/no_ligatures.js";
+import {
+    debugButtonsShown, overrideDebugButtonsShown,
+} from "./display/debug_buttons_setting.js";
 import { disablePixiAccessibility } from "./display/pixi_accessibility.js";
 import { Stage } from "./display/stage_resource.js";
 import { showStatusMessage } from "./display/status_message_plugin.js";
@@ -231,6 +234,16 @@ setEnhancementsSource(() => loadPilotSettings());
 Object.defineProperty((window.novaSettings ??= {}), 'enhancements', {
     get: (): Enhancements => currentEnhancements(),
     set: (next: Partial<Enhancements>) => overrideEnhancements(next ?? {}),
+    configurable: true,
+});
+// "Show debug buttons" (display/debug_buttons_setting.ts), saved per
+// browser from Preferences > Display. Console / harness:
+// `novaSettings.debugButtons = true` shows the status bar's debug buttons
+// for this session only (never persisted); `= undefined` drops that.
+Object.defineProperty(window.novaSettings, 'debugButtons', {
+    get: (): boolean => debugButtonsShown(),
+    set: (next: boolean | undefined) => overrideDebugButtonsShown(
+        next === undefined ? undefined : Boolean(next)),
     configurable: true,
 });
 

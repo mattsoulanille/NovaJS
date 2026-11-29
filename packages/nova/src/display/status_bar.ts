@@ -12,6 +12,9 @@ import { DiscoveryStoreResource } from "../nova_plugin/player/index.js";
 import { Button, ButtonClick } from "../spaceport/button.js";
 import { addShieldPassThrough, removeShieldPassThrough }
     from "../spaceport/modal_shield.js";
+import {
+    debugButtonsShown, onDebugButtonsShownChanged,
+} from "./debug_buttons_setting.js";
 import { DockedPlayerEditedEvent, DockedShipResource } from "./docked_ship.js";
 import { PixiAppResource } from "./pixi_app_resource.js";
 import { ScreenSize } from "./screen_size_plugin.js";
@@ -36,7 +39,8 @@ import { DrawStatusBarSecondaryWeapon, WeaponPane } from "./status_bar_weapon.js
  * The in-flight status bar: the ïntf's background PICT with one pane per
  * data area drawn over it. Each pane owns its own PIXI objects and draw
  * method (the DrawStatusBar* systems write straight to them); this class
- * owns the background, the fonts, the debug buttons, and the build /
+ * owns the background, the fonts, the debug buttons (hidden unless
+ * "Show debug buttons" is on: debug_buttons_setting.ts), and the build /
  * reload / destroy lifecycle the panes share.
  */
 export class StatusBar {
@@ -60,6 +64,8 @@ export class StatusBar {
     readonly giveCredits: Subject<ButtonClick>;
     /** "Clear Legal Record" debug cheat. */
     readonly clearRecord: Subject<ButtonClick>;
+    /** Stops following "Show debug buttons" (destroy). */
+    private readonly unsubscribeDebugButtons: () => void;
 
     constructor(private statusBarData: StatusBarData, private displayAssets: DisplayAssetDataInterface,
                 renderer: PIXI.Renderer | PIXI.IRenderer) {
@@ -93,6 +99,26 @@ export class StatusBar {
         // lets the pointer through to them; spaceport/modal_shield.ts).
         for (const button of this.debugButtons) {
             addShieldPassThrough(button.container);
+        }
+
+        // Shown only while "Show debug buttons" is on, and following it
+        // live. An invisible button is neither drawn nor hit-tested, and
+        // leaves the container's bounds (StatusBarResize) and the venue
+        // shields' pass-through holes alone.
+        this.showDebugButtons(debugButtonsShown());
+        this.unsubscribeDebugButtons = onDebugButtonsShownChanged(
+            shown => this.showDebugButtons(shown));
+    }
+
+    /** Whether the debug buttons are showing (and so clickable). */
+    get debugButtonsVisible(): boolean {
+        return this.addEnemyButton.container.visible;
+    }
+
+    /** Shows or hides the three debug buttons together. */
+    private showDebugButtons(shown: boolean) {
+        for (const button of this.debugButtons) {
+            button.container.visible = shown;
         }
     }
 
@@ -186,6 +212,7 @@ export class StatusBar {
      * Text destroys its own canvas texture regardless (review #40).
      */
     destroy() {
+        this.unsubscribeDebugButtons();
         for (const button of this.debugButtons) {
             removeShieldPassThrough(button.container);
         }

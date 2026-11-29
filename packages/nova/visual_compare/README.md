@@ -59,7 +59,7 @@ Append to the `scenarios` array in `scenarios.mjs`:
   title: 'Outfitter dialog',
   description: 'What state this captures.',
   params: { ship: 'nova:164', system: 'nova:130' },  // ?query params
-  hideDebug: true,                                   // hide FPS panel + Add Enemy button
+  hideDebug: true,                                   // hide FPS panel + debug buttons
   setup: async (page, driver) => {                   // optional: drive the UI
     await driver.landAt(page, 'planet nova:128');
     await driver.pressKey(page, 'KeyO');             // open outfitter
@@ -123,7 +123,8 @@ press-vs-hold behaviour; `driver.popupTextY` reads how far the text scrolled.
   percent of edge pixels flagged. Treat single-digit percentages on
   text/chrome as "essentially matching".
 - **Debug overlays are hidden** before capture: the stats.js FPS panel and the
-  "Add Enemy" status-bar button (see `hideDebugOverlays`). A shipping build
+  status bar's debug buttons, in case "Show debug buttons" (Preferences >
+  Display, off by default) is on (see `hideDebugOverlays`). A shipping build
   would not show these; leaving them in would swamp the status-bar diff.
 - **pixelmatch threshold** is 0.1 (per-region overridable via `matchThreshold`).
   A 1–2px layout offset on a high-contrast edge (button outline, frame border)
