@@ -160,6 +160,27 @@ describe('docked readers of the player\'s data, mid-visit', () => {
         internals.accept();
     }
 
+    /**
+     * Answers an accept's briefing popup (the charter briefs), which holds
+     * the board's keys, and with them its map, until it is answered
+     * (mission_board.ts showAcceptPopups / openMap).
+     */
+    async function answerBriefing(board: MissionBoard) {
+        const popup = (board as unknown as {
+            popup: { container: { visible: boolean },
+                choice: { next(choice: 'accept'): void } },
+        }).popup;
+        for (let i = 0; i < 200 && !popup.container.visible; i++) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        expect(popup.container.visible).withContext('briefing up')
+            .toBeTrue();
+        popup.choice.next('accept');
+        for (let i = 0; i < 10; i++) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+    }
+
     async function leave(board: MissionBoard, closed: Promise<Entity>) {
         board.dismiss();
         await closed;
@@ -282,6 +303,7 @@ describe('docked readers of the player\'s data, mid-visit', () => {
             const landed = await landedAtColdharbour();
             const { board, closed, mapOpens } = await openBoard(landed);
             acceptListing(board, CHARTER);
+            await answerBriefing(board);
             await (board as unknown as BoardInternals).openMap();
             expect(mapOpens.length).toBe(1);
             // The BBS hands the map its working bits and records (#324,
@@ -428,6 +450,7 @@ describe('docked readers of the player\'s data, mid-visit', () => {
             expect(listed(board)).not.toContain(CHARTER);
             expect(hullBits().has(BITS.charterSigned))
                 .withContext('the hull is still the stale copy').toBeFalse();
+            await answerBriefing(board);
             await internals.openMap();
             expect(mapOpens.length).toBe(2);
             const after = await graphAfterOpen(mapOpens[1]);

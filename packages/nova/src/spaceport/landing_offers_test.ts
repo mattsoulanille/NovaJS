@@ -115,10 +115,13 @@ describe('a landing\'s offers (#324)', () => {
         resetOfferRolls();
     }
 
-    async function openBoard(env: Setup, transaction: LandedTransaction) {
+    async function openBoard(env: Setup, transaction: LandedTransaction,
+        controls = new Subject<ControlEvent>(),
+        openStarmap?: ConstructorParameters<typeof MissionBoard>[8]) {
         const board = new MissionBoard(displayAssets(), env.gameData,
-            new Subject<ControlEvent>(), env.universe, COLDHARBOUR,
-            LOCATION_MISSION_COMPUTER, 'nova:8505', 'Mission BBS');
+            controls, env.universe, COLDHARBOUR,
+            LOCATION_MISSION_COMPUTER, 'nova:8505', 'Mission BBS',
+            openStarmap);
         board.transaction = transaction;
         const closed = board.show(transaction.ship);
         for (let i = 0; i < 200 && !board.container.visible; i++) {
@@ -271,6 +274,38 @@ describe('a landing\'s offers (#324)', () => {
                 .withContext('popup down').toBeFalse();
             expect(MenuControls.focused).toBe(internals.controls);
             expect(internals.text.description.text).toBe(tally.offerText);
+            board.dismiss();
+            await closed;
+        });
+
+    it('opens no map with `m` while an accept\'s briefing popup holds the '
+        + 'board\'s keys, and opens it once the popup is answered '
+        + '(reference "Mission list -> map (missionmap)")', async () => {
+            const env = await setup();
+            const transaction = await land(env);
+            const controls = new Subject<ControlEvent>();
+            let maps = 0;
+            const { board, closed } = await openBoard(env, transaction,
+                controls, async () => { maps++; });
+            const internals = board as unknown as {
+                popup: { container: PIXI.Container, choice: Subject<'accept'> },
+            };
+            const pressM = () => controls.next({ action: 'map', state: 'start' });
+            acceptListing(board, CHARTER);
+            await settle();
+            expect(internals.popup.container.visible).withContext('popup up')
+                .toBeTrue();
+            pressM();
+            // Called directly too: the guard is the board's, not only the
+            // focus stack's.
+            await (board as unknown as { openMap(): Promise<void> }).openMap();
+            await settle();
+            expect(maps).withContext('no map over the popup').toBe(0);
+            internals.popup.choice.next('accept');
+            await settle();
+            pressM();
+            await settle();
+            expect(maps).withContext('the board\'s m again').toBe(1);
             board.dismiss();
             await closed;
         });

@@ -159,24 +159,69 @@ try {
     b = await waitFor(st => !st.map, 'm closes the BBS map');
     check(await page.evaluate(() => window.novaMissionBoard.container.visible),
         'back in the BBS');
-    const taken = await page.evaluate(async () => {
-        const board = window.novaMissionBoard;
-        const names = [];
-        for (let i = 0; i < 6 && names.length < 2; i++) {
+    // Take the first two jobs that will go. An accept with a briefing puts
+    // it up as a popup over the board, holding the board's keys: `m` must
+    // not open the map over it.
+    const taken = [];
+    let briefings = 0;
+    for (let i = 0; i < 8 && taken.length < 2; i++) {
+        const accepted = await page.evaluate(async () => {
+            const board = window.novaMissionBoard;
+            if (!board.container.visible) return { closed: true };
             const before = board.offers.length;
             const row = board.rows[board.selectedIndex];
-            await board.accept();
-            await new Promise(r => setTimeout(r, 1500));
-            await new Promise(r => setTimeout(r, 500));
+            board.accept();
+            await new Promise(r => setTimeout(r, 1200));
             if (board.offers.length < before && row?.kind === 'offer') {
-                names.push(row.offer.data.name);
-            } else {
-                board.moveSelection(1);
+                return { name: row.offer.data.name };
             }
-            if (!board.container.visible) break;
+            board.moveSelection(1);
+            return {};
+        });
+        if (accepted.closed) break;
+        if (accepted.name) taken.push(accepted.name);
+        const popupUp = () => page.evaluate(() =>
+            !!window.novaMissionBoard?.popup?.container.visible);
+        if (await popupUp()) {
+            briefings++;
+            await key('KeyM');
+            const st = await state();
+            check(!st.map, 'm opens no map over the accept\'s briefing popup');
+            await shot(`bbs-briefing-${briefings}`);
+            for (let j = 0; j < 4 && await popupUp(); j++) {
+                await dismissPopup(page);
+                await wait(800);
+            }
+            check(!(await state()).map, 'still no map once the popup is answered');
         }
+    }
+    console.log(`     briefing popups seen: ${briefings}`);
+    if (briefings === 0) {
+        // No job here briefs: put a stand-in briefing up through the
+        // board's own accept-popup path (keys held while it is up).
+        const shown = page.evaluate(() => window.novaMissionBoard
+            .showAcceptPopups([{ text: 'Stand-in briefing.', pict: null }]));
+        await wait(800);
+        const up = await page.evaluate(() =>
+            !!window.novaMissionBoard.popup.container.visible);
+        check(up, 'the stand-in briefing popup is up over the board');
+        await key('KeyM');
+        check(!(await state()).map,
+            'm opens no map over the briefing popup');
+        await shot('bbs-briefing-standin');
+        await dismissPopup(page);
+        await shown;
+        await wait(800);
+        await key('KeyM');
+        const after = await waitFor(st => st.map,
+            'm opens the map once the popup is answered');
+        check(after.map, 'the board\'s m works again');
+        await key('KeyM');
+        await waitFor(st => !st.map, 'm closes it');
+    }
+    await page.evaluate(() => {
+        const board = window.novaMissionBoard;
         if (board.container.visible) board.done();
-        return names;
     });
     for (let i = 0; i < 8; i++) {
         if (!await dismissPopup(page)) break;
