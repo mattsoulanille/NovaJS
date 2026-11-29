@@ -33737,6 +33737,76 @@ recording-skip, recording-escape; `run_poor/20261129-150815-gb_poor/`:
 shots 02-34, recording-poor, recording-zero; `pilots/`, `scen/`,
 `inbox_*.jsonl`).
 
+### Other cargo: jünk the port doesn't trade (othercargo), NOVAREF_OWNER=othercargo: the Trade Center's "Other cargo:" line never names a jünk; it sums every untraded jünk as "N tons of miscellaneous goods", sums that with the mission cargo as "N tons of mission cargo and miscellaneous goods", and leaves an untraded STANDARD commodity off; the player-info Cargo page names each jünk by its LCName, after the commodities and the mission cargo (2026-11-29)
+
+**Question** (Matthew 2026-11-29: "In the trade center, other cargo lists
+junk by id. For example, ancient vell-os sculptures show up as nova:junk
+138 or something."). NovaJS printed every untraded cargo KEY ("Other
+cargo: cargo:5, junk:nova:132, junk:nova:138"), and with any mission cargo
+aboard dropped everything else for "N tons of mission cargo". What does
+the original print for jünk carried to a port that doesn't trade it, with
+mission cargo beside it, and with a standard commodity the port doesn't
+trade? And how does the player-info Cargo page name jünk (NovaJS: "N tons
+of cargo.")?
+
+**Rig.** `pilot-make` gained a `junk` edit (AltPlayerFileDataStruct
+junkQty, 128 shorts at 0x3488). Pilots `scripts/novaref/pilots/oc_a.json`
+/ `oc_b.json`: a stock Argosy (50 t) on stock Earth (spöb 128: no
+Equipment tier; buys only the jünk Duranium Alloy) with 3 t of Equipment,
+1 t of jünk 132 Stuffed Knup-Knups (LCName "stuffed knup-knups") and 5 t of
+jünk 138 Ancient Vell-os Sculpture ("ancient Vell-os sculpture"), neither
+traded at Earth; oc_b also holds b9771, so the run-only plug-in
+`scripts/novaref/kits/oc_othercargo.mjs` offers mïsn 1100 on landing (4 t
+of STR# 4000 index 7 "Military Stores" to Snowmelt). Scenarios
+`scenarios/oc_a.json` / `oc_b.json`: land (oc_b: accept), `t`, Done, `p`,
+Cargo.
+
+| run | Trade Center | Cargo page |
+|---|---|---|
+| oc_a | rows Food .. Metal, Duranium Alloy (row 6); **"Other cargo: 6 tons of miscellaneous goods"**; "Free cargo space: 41 tons" | "Three tons of equipment, one ton of stuffed knup-knups, and five tons of ancient Vell-os sculpture." / "Free cargo space: 41 tons" |
+| oc_b | **"Other cargo: 10 tons of mission cargo and miscellaneous goods"**; "Free cargo space: 37 tons"; status bar "Special: Mil Stores" | "Three tons of equipment, four tons of military stores, one ton of stuffed knup-knups, and five tons of ancient Vell-os sculpture." / "Free cargo space: 37 tons" |
+
+**Findings.**
+1. **Jünk is never named on the Trade Center.** Every jünk with no row at
+   this stellar is summed into one "N tons of miscellaneous goods" (STR#
+   2002 #367): 1 t + 5 t read "6 tons".
+2. **With mission cargo aboard the line carries ONE summed figure**: "10
+   tons of mission cargo and miscellaneous goods" (4 + 6; #366, #391,
+   #367). Mission cargo alone stays "5 tons of mission cargo" (the Port
+   Kane screenshot).
+3. **An untraded standard commodity is left off the line**: Earth's 3 t
+   of Equipment counted only against the free space (50 - 9 = 41).
+4. **The Cargo page names jünk by its LCName** ("stuffed knup-knups",
+   "ancient Vell-os sculpture"), standard commodities and mission cargo by
+   their STR# 4001 lowercase names; the order is the commodities, the
+   mission cargo, then the jünk in id order (132 before 138, though
+   "stuffed" sorts after "ancient"). One ton is singular. The page runs
+   the items into ONE sentence with an Oxford "and" and spells small
+   figures ("Three tons", "one ton"; cf_b's "70 tons of food." kept
+   digits): the threshold is not measured.
+
+**NovaJS before (main 2e2be624): mismatch.** `otherCargoNames`
+(`N/nova_plugin/economy/trade_logic.ts`) pushed the raw keys and
+`N/spaceport/trade_center.ts` showed only the mission tonnage when there
+was any; the Cargo page (`cargoListing`, `N/spaceport/player_info.ts`)
+printed jünk as "N tons of cargo.", commodities capitalised ("3 tons of
+Equipment."), "1 tons", and in hold order.
+
+**Applied (this branch):** `otherCargoTons` / `otherCargoLine` (trade
+logic) count mission keys and every other non-row key apart from the
+standard commodities (a plug-in jünk or an unknown key is miscellaneous
+goods too) and print the measured line; `cargoListing` takes a jünk
+LCName lookup (PlayerInfo loads the LCNames of the jünk aboard the fleet),
+uses the STR# 4001 names, the singular, and the measured order, one item
+per line as before (the sentence form and spelled figures are NOT
+applied: threshold unmeasured). The plunder readout's
+`cargoKeyDisplayName` reads "cargo" for an unknown key instead of the key.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-othercargo/`
+(`run_a/20261129-153830-oc_a/02-trade.png`, `04-p-cargo.png`;
+`run_b/20261129-154945-oc_b/01-offer.png`, `03-trade.png`,
+`05-p-cargo.png`; `pilots/`).
+
 ## Pending
 
 | id | question | status |
