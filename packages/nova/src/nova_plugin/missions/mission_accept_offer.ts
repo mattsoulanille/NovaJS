@@ -287,7 +287,9 @@ export function acceptOffer(machinery: MissionMachineryContext,
         } : {}),
     };
     state.missions.set(mission.id, active);
-    if (offer.cargoQty > 0
+    // A 0-ton cargo (a passenger) comes aboard here too: it takes no
+    // space, but the mission now carries it (loadMissionCargo).
+    if (offer.cargoType >= 0
         && (mission.pickupMode === 0 || mission.pickupMode === -1)) {
         loadMissionCargo(state, active);
     }

@@ -18,6 +18,7 @@ import {
 import { ControlEvent, displayName } from '../nova_plugin/core/index.js';
 import {
     cargoName, missionCargoKey, missionCargoName, playerInfoMissionCargoLine,
+    weightlessCargoAboard, WeightlessCargoFields,
 } from '../nova_plugin/missions/index.js';
 import {
     combatRatingName, legalStatusInSystem, statusGovtOf, CombatRatingComponent,
@@ -963,7 +964,7 @@ export interface ExtrasOutfitInfo {
  * reference does, and "Admiral Raczak." for stock "*Admiral Raczak").
  */
 export function cargoListing(cargo: ReadonlyMap<string, number>,
-    missions: ReadonlyMap<string, { cargoType: number }> | undefined,
+    missions: ReadonlyMap<string, WeightlessCargoFields> | undefined,
     cargoNames: readonly string[], cargoNamesLower: readonly string[]):
     { items: string[], held: number } {
     let held = 0;
@@ -993,6 +994,15 @@ export function cargoListing(cargo: ReadonlyMap<string, number>,
             if (!named) {
                 items.push(`${count} tons of mission cargo.`);
             }
+        }
+    }
+    // A mission's cargo that weighs nothing (a passenger) holds no tons,
+    // so it has no key above: the original lists it by name all the same
+    // ("... and Barry Fletcher.", reference "Jettison cargo, wave 55").
+    for (const [, active] of missions ?? []) {
+        if (weightlessCargoAboard(active)) {
+            items.push(playerInfoMissionCargoLine(missionCargoName(
+                active.cargoType, cargoNames, cargoNamesLower), 0));
         }
     }
     if (items.length === 0) {

@@ -141,6 +141,30 @@ export function playerInfoMissionCargoLine(cargo: MissionCargoName,
     return `${tons} ton${tons === 1 ? '' : 's'} of ${cargo.lower}.`;
 }
 
+/** The part of an ActiveMission weightlessCargoAboard reads (the status
+ * bar's and the Cargo page's specs pass bare slices). */
+export interface WeightlessCargoFields {
+    cargoType: number;
+    /** Absent in a bare slice: a held cargo, then. */
+    cargoQty?: number;
+    cargoLoaded?: boolean;
+    failed?: boolean;
+}
+
+/**
+ * Whether `active` carries a cargo that weighs nothing and has it aboard:
+ * a cargo type with no tons (the stock passengers, "*Michaleen Houge"),
+ * loaded (loadMissionCargo), so no hold entry names it. The original names
+ * it all the same: on the status bar's "Special:" line (reference
+ * "Special cargo that weighs nothing", 2026-11-28) and on the Cargo page
+ * ("... and Barry Fletcher.", "Jettison cargo, wave 55").
+ */
+export function weightlessCargoAboard(active: WeightlessCargoFields): boolean {
+    return active.cargoType >= 0 && active.cargoQty !== undefined
+        && active.cargoQty <= 0 && active.cargoLoaded === true
+        && !active.failed;
+}
+
 /** The CargoComponent key that holds a mission's cargo (defined in the
  * player domain, which the rescue board below the missions shares). */
 export { missionCargoKey };
@@ -149,9 +173,23 @@ export function freeCargoSpace(state: MissionWorkingState): number {
     return state.cargoCapacity - cargoUsed(state.cargo);
 }
 
+/**
+ * Puts `active`'s cargo aboard: its tons into the hold under
+ * missionCargoKey, and `cargoLoaded` set. False when it does not fit.
+ *
+ * A cargo that weighs nothing (a cargo type with CargoQty 0: the stock
+ * passengers) takes no hold entry, but it is still ABOARD from here on
+ * (`cargoLoaded`): the status bar names it on its "Special:" line, the
+ * Cargo page lists it, and a jettison fails its mission, as the original
+ * does (mission_offer.ts keeps its type for this).
+ */
 export function loadMissionCargo(state: MissionWorkingState,
     active: ActiveMission): boolean {
-    if (active.cargoQty <= 0 || active.cargoLoaded) {
+    if (active.cargoType < 0 || active.cargoLoaded) {
+        return true;
+    }
+    if (active.cargoQty <= 0) {
+        active.cargoLoaded = true;
         return true;
     }
     if (active.cargoQty > freeCargoSpace(state)) {

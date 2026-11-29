@@ -134,6 +134,24 @@ describe('mission cargo names', () => {
             });
         });
 
+        it('lists a 0-ton passenger aboard by name (reference "Jettison '
+            + 'cargo, wave 55": "... and Barry Fletcher.")', () => {
+                const missions = new Map([
+                    ['nova:633', { cargoType: 1, cargoQty: 0,
+                        cargoLoaded: true }],
+                    // Not picked up yet: not listed.
+                    ['nova:608', { cargoType: 1, cargoQty: 0,
+                        cargoLoaded: false }],
+                ]);
+                expect(cargoListing(new Map([['cargo:0', 2]]), missions,
+                    NAMES, LOWER)).toEqual({
+                    items: ['2 tons of Food.', 'Admiral Raczak.'],
+                    held: 2,
+                });
+                expect(cargoListing(new Map(), missions, NAMES, LOWER))
+                    .toEqual({ items: ['Admiral Raczak.'], held: 0 });
+            });
+
         it('says "Nothing." for an empty hold', () => {
             expect(cargoListing(new Map(), undefined, NAMES, LOWER))
                 .toEqual({ items: ['Nothing.'], held: 0 });

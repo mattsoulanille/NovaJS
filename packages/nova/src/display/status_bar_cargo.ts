@@ -13,11 +13,12 @@ import {
 } from '../nova_plugin/ship/index.js';
 import { displayName, SimulationGameDataResource } from "../nova_plugin/core/index.js";
 import {
-    missionCargoAbbrev, STANDARD_CARGO_NAMES,
+    missionCargoAbbrev, STANDARD_CARGO_NAMES, weightlessCargoAboard,
+    WeightlessCargoFields,
 } from "../nova_plugin/missions/index.js";
 import {
     PlayerEscortComponent, PlayerShipSelector, CreditsComponent,
-    MissionsComponent,
+    MissionsComponent, missionCargoKey,
 } from '../nova_plugin/player/index.js';
 import {
     carriesCargo, entityCarriesFleetCargo, FleetMemberCargo, sumFleetCargo,
@@ -249,7 +250,7 @@ export function cargoCapacityOf(shipId: string, outfits: OutfitsState | undefine
  * cargo type) and the scenario's STR# 4000 / 4002 tables.
  */
 export interface SpecialCargoSource {
-    missions?: ReadonlyMap<string, { cargoType: number }>;
+    missions?: ReadonlyMap<string, WeightlessCargoFields>;
     /** STR# 4000, PlayerStartData.cargoNames. */
     names?: readonly string[];
     /** STR# 4002, PlayerStartData.cargoAbbrevs. */
@@ -306,7 +307,14 @@ export function specialJunkName(key: string,
  *    in flight), and "Contraband" once the mission had gone
  *    (`11-gate.png`);
  *  - two missions read "Multiple", even with the same cargo type
- *    (specialCargoSummary counts per mission).
+ *    (specialCargoSummary counts per mission);
+ *  - a mission cargo that weighs nothing (a passenger: the "Ferry
+ *    Passengers" jobs' "*Passengers", stock Wild Geese 1's "*Michaleen
+ *    Houge") is named too, once aboard: "Med: 200 / Free: 0 / Special:
+ *    Michaleen" (and "... Special: Passengers") docked and in flight
+ *    (reference "Special cargo that weighs nothing", 2026-11-28), and
+ *    nothing while a PickupMode-1 one waits at its TravelStel. It has no hold key, so it comes from
+ *    `special.missions` (weightlessCargoAboard).
  * GUESS: two jünk types and no mission cargo read "Multiple" as two
  * missions do.
  */
@@ -339,6 +347,13 @@ export function cargoDisplayOf(cargo: ReadonlyMap<string, number> | undefined,
             } else if (key.startsWith('mission:')) {
                 missionNames.push(specialCargoName(key, special));
             }
+        }
+    }
+    // Missions whose cargo weighs nothing hold no tons, so no key above:
+    // each is one more mission's cargo aboard.
+    for (const [id, active] of special.missions ?? []) {
+        if (weightlessCargoAboard(active)) {
+            missionNames.push(specialCargoName(missionCargoKey(id), special));
         }
     }
     rows.sort((a, b) => a.index - b.index);

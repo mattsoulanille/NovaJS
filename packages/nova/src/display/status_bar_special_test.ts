@@ -1,7 +1,7 @@
 import 'jasmine';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { getIntegrationGameData } from '../communication/simulation_test_fixture.js';
-import { missionCargoAbbrev } from '../nova_plugin/missions/index.js';
+import { missionCargoAbbrev, WeightlessCargoFields } from '../nova_plugin/missions/index.js';
 import { missionCargoKey } from '../nova_plugin/player/index.js';
 import { novaDataInstalled, requireNovaData } from '../test_support/nova_data_gate.js';
 import { cargoDisplayOf, specialCargoName } from './status_bar_cargo.js';
@@ -178,8 +178,65 @@ describe('the Special readout', () => {
             { missions, names: [], abbrevs: [] })).toBe('IndGds');
     });
 
+    describe('a mission cargo that weighs nothing (reference "Special cargo '
+        + 'that weighs nothing", 2026-11-28)', () => {
+        // Index 1 stands in for stock type 53 "*Michaleen Houge": the
+        // Wild Geese intro's 0-ton passenger.
+        const aboard = { cargoType: 1, cargoQty: 0, cargoLoaded: true };
+
+        it('names it beside a FULL hold (Matthew\'s "Med: 390 Free: 0")',
+            () => {
+                const display = cargoDisplayOf(new Map([['cargo:2', 390]]),
+                    390, gameData, {
+                        ...source, missions: new Map([['nova:634', aboard]]),
+                    });
+                expect(display.lines).toEqual([{ name: 'Med', quantity: 390 }]);
+                expect(display.free).toBe(0);
+                expect(display.special).toBe('Raczak');
+            });
+
+        it('counts as one more mission: "Multiple" beside a held cargo', () => {
+            const cargo = new Map([[missionCargoKey('nova:500'), 1]]);
+            expect(cargoDisplayOf(cargo, 200, gameData, {
+                ...source, missions: new Map<string, WeightlessCargoFields>([
+                    ['nova:634', aboard], ['nova:500', { cargoType: 3 }],
+                ]),
+            }).special).toBe('Multiple');
+        });
+
+        it('is absent until it is picked up, and once its mission failed',
+            () => {
+                for (const active of [{ ...aboard, cargoLoaded: false },
+                    { ...aboard, failed: true }]) {
+                    expect(cargoDisplayOf(new Map(), 200, gameData, {
+                        ...source, missions: new Map([['nova:634', active]]),
+                    }).special).toBeNull();
+                }
+            });
+    });
+
     describe('against the stock strings', () => {
         beforeEach(requireNovaData);
+
+        it('names stock Wild Geese 1\'s passenger "Michaleen"', async () => {
+            if (!novaDataInstalled()) {
+                return;
+            }
+            const data = await getIntegrationGameData();
+            const start = await data.data.PlayerStart.get(
+                (await data.ids).PlayerStart[0]!);
+            const mission = await data.data.Mission.get('nova:634');
+            expect(mission.cargoType).toBe(53);
+            expect(mission.cargoQty).toBe(0);
+            expect(cargoDisplayOf(new Map([['cargo:2', 390]]), 390,
+                gameData, {
+                    missions: new Map([['nova:634', {
+                        cargoType: mission.cargoType, cargoQty: 0,
+                        cargoLoaded: true,
+                    }]]),
+                    names: start.cargoNames, abbrevs: start.cargoAbbrevs,
+                }).special).toBe('Michaleen');
+        });
 
         it('parses STR# 4002 and names Raczak and the probe', async () => {
             if (!novaDataInstalled()) {

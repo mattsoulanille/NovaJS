@@ -47,11 +47,11 @@ import { Cargo, CargoComponent } from './cargo_plugin.js';
  * DOCKED the dump is an edit of the landing's working copy
  * (spaceport/spaceport.ts), through the same {@link jettisonedMissionIds}.
  *
- * KNOWN GAP: the 0-ton passenger kind. The original failed it with the
- * rest, but NovaJS's offer turns a 0-ton cargo into no cargo at all
- * (missions/mission_offer.ts: cargoType -1), so such a mission is not
- * "aboard" here and a jettison leaves it alone. Modelling passengers as
- * cargo (the Cargo page's "and Barry Fletcher" too) is its own change.
+ * The 0-ton passenger kind fails with the rest: its mission keeps its
+ * cargo type and is `cargoLoaded` from the pickup on, with no hold entry
+ * (missions/mission_cargo.ts loadMissionCargo), so missionCargoAboard
+ * counts it. GUESS (not measured): a passenger alone aboard keeps the
+ * button live, as the Cargo page then has something to list.
  */
 
 /**

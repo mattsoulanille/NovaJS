@@ -21,7 +21,8 @@ export interface MissionOffer {
     data: MissionData;
     travelPlanet: string | null;
     returnPlanet: string | null;
-    /** Resolved cargo type (0-255) or -1. */
+    /** Resolved cargo type (0-255) or -1. A type with cargoQty 0 is a
+     * cargo that weighs nothing (a passenger). */
     cargoType: number;
     cargoQty: number;
     /** Frozen special-ship objective; absent without special ships. */
@@ -273,9 +274,17 @@ export function makeMissionOffer(mission: MissionData,
                 Math.round(base / 2 + ctx.random() * base));
         }
     }
-    if (cargoQty === 0) {
-        cargoType = -1;
-    }
+    // A cargo type with no tons (CargoQty 0, and CargoQty -1 too, whatever
+    // the Bible's "Ignored (no cargo)") is a cargo that weighs nothing, not
+    // "no cargo": the stock passengers ("*Michaleen Houge", Wild Geese 1;
+    // "*Barry Fletcher", the tutorial; the "Ferry Passengers" jobs'
+    // "*Passengers", CargoQty -1). MEASURED: the original keeps the type
+    // (its pilot holds cargo type 6, 0 tons, loaded, for a CargoQty -1
+    // passenger job), names it on the status bar's "Special:" line
+    // ("Special: Passengers" beside a full hold), lists it on the Cargo
+    // page and fails its mission on a jettison (reference "Special cargo
+    // that weighs nothing", 2026-11-28; "Jettison cargo, wave 55"). So the
+    // mission carries it, aboard but taking no space.
 
     const offer: MissionOffer = {
         data: mission,

@@ -23,6 +23,7 @@ export {
     missionCargoAbbrev, parseCargoName, capitalizeFirst,
     playerInfoMissionCargoLine, missionCargoKey, loadMissionCargo,
     unloadMissionCargo, freeCargoSpace as missionFreeCargoSpace,
+    weightlessCargoAboard, WeightlessCargoFields,
 } from './mission_cargo.js';
 export * from './mission_ship_logic.js';
 export * from './mission_availability.js';

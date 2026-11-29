@@ -146,7 +146,13 @@ function objectiveOf(missionShip: MissionShip,
  * something to depend on) cannot duplicate the cargo.
  */
 function pickUpOnBoarding(active: ActiveMission, owner: Entity): void {
-    if (!active.pickupOnBoard || active.cargoLoaded || active.cargoQty <= 0) {
+    if (!active.pickupOnBoard || active.cargoLoaded || active.cargoType < 0) {
+        return;
+    }
+    if (active.cargoQty <= 0) {
+        // A cargo that weighs nothing comes aboard with no hold entry
+        // (missions/mission_cargo.ts loadMissionCargo).
+        active.cargoLoaded = true;
         return;
     }
     const cargo = owner.components.get(CargoComponent);

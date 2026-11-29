@@ -2089,3 +2089,76 @@ describe('the <SN> special ship name', () => {
         expect(completed.specialShipName).toBe('Doomblade');
     });
 });
+
+describe('a mission cargo that weighs nothing (a passenger)', () => {
+    // Stock mïsn 634 "Take Michaleen to New Ireland; Wild Geese 1": cargo
+    // type 53 "*Michaleen Houge", CargoQty 0, PickupMode 0, DropOffMode 1.
+    // The original names it on the status bar ("Special: Michaleen") with
+    // a full hold, lists it on the Cargo page and fails its mission on a
+    // jettison (reference "Special cargo that weighs nothing", 2026-11-28;
+    // "Jettison cargo, wave 55").
+    const wildGeese = (partial: Partial<MissionData> = {}) => makeMission({
+        id: 'nova:634', name: 'Take Michaleen to New Ireland',
+        returnStel: 139, returnStelId: 'nova:139',
+        cargoType: 53, cargoQty: 0, pickupMode: 0, dropOffMode: 1,
+        ...partial,
+    });
+
+    it('keeps the cargo type in the offer, with no tons', () => {
+        const offer = makeMissionOffer(wildGeese(), makeContext())!;
+        expect(offer.cargoType).toBe(53);
+        expect(offer.cargoQty).toBe(0);
+    });
+
+    it('keeps it for CargoQty -1 too (the "Ferry Passengers" jobs: the '
+        + 'original\'s pilot holds type 6, 0 tons, loaded)', () => {
+            const offer = makeMissionOffer(
+                wildGeese({ cargoType: 6, cargoQty: -1, dropOffMode: 0 }),
+                makeContext())!;
+            expect(offer.cargoType).toBe(6);
+            expect(offer.cargoQty).toBe(0);
+        });
+
+    it('still has no cargo for CargoType -1', () => {
+        const offer = makeMissionOffer(
+            wildGeese({ cargoType: -1, cargoQty: -1 }), makeContext())!;
+        expect(offer.cargoType).toBe(-1);
+        expect(offer.cargoQty).toBe(0);
+    });
+
+    it('is offered and accepted with a FULL hold', () => {
+        const state = makeState({ cargo: new Map([['cargo:2', 20]]) });
+        const machinery = makeMachinery(state, [wildGeese()],
+            { freeCargoSpace: 0 });
+        const offer = makeMissionOffer(wildGeese(),
+            machinery.offerContext())!;
+        expect(offer.acceptable).toBe(true);
+        acceptOffer(machinery, offer);
+        const active = state.missions.get('nova:634')!;
+        expect(active.cargoType).toBe(53);
+        // Aboard, but taking no space: no hold entry.
+        expect(active.cargoLoaded).toBe(true);
+        expect(state.cargo.has('mission:nova:634')).toBe(false);
+        expect([...state.cargo]).toEqual([['cargo:2', 20]]);
+    });
+
+    it('comes aboard at the TravelStel for PickupMode 1, and leaves at '
+        + 'the drop-off', () => {
+            const mission = wildGeese({
+                travelStel: 130, travelStelId: 'nova:130', pickupMode: 1,
+                returnStel: 129, returnStelId: 'nova:129',
+            });
+            const state = makeState();
+            const machinery = makeMachinery(state, [mission]);
+            acceptOffer(machinery,
+                makeMissionOffer(mission, machinery.offerContext())!);
+            const active = state.missions.get('nova:634')!;
+            expect(active.cargoLoaded).toBe(false);
+            processLanding(machinery, 'nova:130', 1002);
+            expect(active.cargoLoaded).toBe(true);
+            expect(state.cargo.size).toBe(0);
+            processLanding(machinery, 'nova:129', 1003);
+            expect(state.missions.size).toBe(0);
+            expect(active.cargoLoaded).toBe(false);
+        });
+});

@@ -82,4 +82,15 @@ describe('what a jettison takes', () => {
             expect(jettisonedMissionIds(missions))
                 .toEqual(['nova:201', 'nova:204']);
         });
+
+    it('fails a mission whose 0-ton passenger is aboard (wave 55: "Barry '
+        + 'Fletcher" failed with the rest)', () => {
+            const missions: Missions = new Map([
+                ['nova:633', mission({ cargoType: 73, cargoQty: 0,
+                    cargoLoaded: true })],
+            ]);
+            expect(jettisonedMissionIds(missions)).toEqual(['nova:633']);
+            // GUESS: the passenger alone keeps the button live.
+            expect(hasJettisonableCargo(new Map(), missions)).toBeTrue();
+        });
 });
