@@ -108,4 +108,51 @@ describe('Starfield spatial grid and lazy sprites', () => {
         expect(coords(a)).toEqual(coords(b));
         expect(coords(a).length).toBeGreaterThan(0);
     });
+
+    it('attaches exactly the stars a brute-force screen test finds, at the '
+        + 'old RBush placement (pos + ship * (factor - 1))', () => {
+            const starfield = new Starfield({
+                textures: [PIXI.Texture.WHITE],
+                density: 0.00002,
+                positionFactorRange: [0, 0.5],
+                seed: 'nova:130',
+            });
+            // The stars and the padded screen (resize adds `fudge`, the
+            // largest star texture, on every side, as the RBush version
+            // did), for the brute force: private on purpose.
+            const internals = starfield as unknown as {
+                allStars: Array<{ position: Vector, factor: number }>,
+                screen: { width: number, height: number },
+            };
+            const stars = internals.allStars;
+            const ships = [
+                new Vector(0, 0), new Vector(1234.5, -987.25),
+                new Vector(9990, 9990), new Vector(-10000, 3000),
+                // Beyond the boundary: the grid's edge cells must cover it.
+                new Vector(14000, -12500),
+            ];
+            for (const [width, height] of [[1280, 800], [640, 400], [1920, 1080]]) {
+                starfield.resize(width!, height!);
+                expect(internals.screen.width).toBeGreaterThan(width!);
+                for (const ship of ships) {
+                    starfield.draw(ship);
+                    const expected = stars
+                        .map(star => [
+                            star.position.x + ship.x * (star.factor - 1),
+                            star.position.y + ship.y * (star.factor - 1),
+                        ] as const)
+                        .filter(([x, y]) =>
+                            Math.abs(x) <= internals.screen.width / 2
+                            && Math.abs(y) <= internals.screen.height / 2)
+                        .map(([x, y]) => `${x},${y}`)
+                        .sort();
+                    const actual = starfield.container.children
+                        .filter((c): c is PIXI.Sprite => c instanceof PIXI.Sprite)
+                        .map(s => `${s.position.x},${s.position.y}`)
+                        .sort();
+                    expect(actual).withContext(`${width}x${height} at ${ship.x},${ship.y}`)
+                        .toEqual(expected);
+                }
+            }
+        });
 });
