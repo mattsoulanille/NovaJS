@@ -1392,7 +1392,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    its heading and brakes at its own acceleration to 60 px/s), and the
 //    4.8 s clock starts at 60 px/s; an NPC departure brakes the same way.
 //    No input or message kind changes. The derived wire schema
-//    fingerprint changes (be7c635ec8bcb322 -> NEWFP), and the
+//    fingerprint changes (be7c635ec8bcb322 -> 433672e61b70cbda), and the
 //    join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
