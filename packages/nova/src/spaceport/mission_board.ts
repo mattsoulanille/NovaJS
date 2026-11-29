@@ -8,14 +8,16 @@ import {
     dateFromDayNumber, ActiveMission, PlayerNamesComponent,
 } from '../nova_plugin/player/index.js';
 import {
-    acceptOffer, MissionMapMark, missionMapMarks, MissionOffer, expandMissionText,
-    missionDisplayName,
+    acceptOffer, AcceptPage, acceptPages, MissionMapMark, missionMapMarks,
+    MissionOffer, expandMissionText, missionDisplayName,
 } from '../nova_plugin/missions/index.js';
 import { makeDescTextContext, playerGender } from '../nova_plugin/ncb/index.js';
 import { PlayerIdentitySubs, playerIdentitySubs } from './player_identity.js';
 import { Button } from './button.js';
 import { LandedTransaction, Savepoint } from './landed_transaction.js';
 import { Menu } from './menu.js';
+import { MenuControls } from './menu_controls.js';
+import { expandAcceptPages, OfferPopup, showAcceptPages } from './offer_popup.js';
 import {
     activeAsOffer, autoAcceptOffers, landingOffers,
     offerSubstitutions, stillOffered,
@@ -116,12 +118,25 @@ export class MissionBoard extends Menu<Entity> {
     }
     private offers: MissionOffer[] = [];
     /**
-     * The briefing of the accept that emptied the board and closed it
-     * (see accept): the pane it would have been shown in is gone, so the
-     * Spaceport puts it up as a popup once the board is down
+     * The accept dialogs (acceptPages: the briefing, then the load-cargo
+     * text) of the accept that emptied the board and closed it (see
+     * accept): the Spaceport puts them up once the board is down
      * ({@link takeClosingBriefing}).
      */
-    private closingBriefing?: { text: string, pict: string | null };
+    private closingBriefing: AcceptPage[] = [];
+    /**
+     * The accept dialogs of an accept that leaves the board open go up
+     * over it, as popups: the description pane shows only a listing's own
+     * text (dësc 4000 + id - 128), never a briefing (Matthew 2026-11-28:
+     * Charter Flight's boarding text "is supposed to be a pop-up when I
+     * accept the mission in the bbs").
+     */
+    private popup: OfferPopup;
+    /** Holds the board's keys between two consecutive popups. */
+    private popupBlocker: MenuControls;
+    /** Bumped by every close (done), so a popup sequence that outlives
+     * its board does not take the board's keys back. */
+    private popupGeneration = 0;
     /** <PN>/<PSN>-style identity values for this docked visit. */
     private identity: PlayerIdentitySubs = {};
     private rows: Row[] = [];
@@ -206,6 +221,8 @@ export class MissionBoard extends Menu<Entity> {
             this.text.date, this.text.title, this.listContainer,
             this.scrollBar.graphics, this.text.description,
             this.text.status);
+        this.popup = new OfferPopup(displayAssets, controlEvents);
+        this.popupBlocker = new MenuControls(controlEvents);
 
         // The wheel over the list: the rows' hit targets (a list that
         // overflows fills the pane with them) bubble it to the list
@@ -260,6 +277,8 @@ export class MissionBoard extends Menu<Entity> {
             .endFill();
         this.container.addChild(descMask);
         this.text.description.mask = descMask;
+        // The accept popups render over the whole board.
+        this.container.addChild(this.popup.container);
 
         this.controls.controls = {
             up: () => this.moveSelection(-1),
@@ -373,7 +392,7 @@ export class MissionBoard extends Menu<Entity> {
         if (typeof window !== 'undefined') {
             window.novaMissionBoard = this;
         }
-        this.closingBriefing = undefined;
+        this.closingBriefing = [];
         // The system visit's rolls (mission_offers.ts OfferRolls): closing
         // and reopening the board does not reroll a 10% mission. The
         // listings are the system VISIT's, rolled at the touch-down
@@ -400,16 +419,47 @@ export class MissionBoard extends Menu<Entity> {
         this.refreshHeader();
         this.refreshList();
         this.refreshDescription();
-        // ...and its briefing, if it has one, is what the board opens on,
-        // where a clicked accept would have shown it.
-        const briefs = accepted.map(offer => expandMissionText(
-            offer.data.briefText, this.substitutionsFor(offer,
-                session.state.missions.get(offer.data.id)),
-            this.descContext())).filter(brief => brief);
-        if (briefs.length > 0) {
-            this.text.description.text = briefs.join('\n\n');
+        // ...and its briefing, if it has one, goes up over the board as
+        // it opens, as a clicked accept's would.
+        const pages = accepted.flatMap(offer => this.acceptPagesFor(offer));
+        const result = super.show(input);
+        if (pages.length > 0) {
+            void this.showAcceptPopups(pages);
         }
-        return super.show(input);
+        return result;
+    }
+
+    /**
+     * An accepted offer's dialogs (acceptPages), expanded against the
+     * now-active mission: the briefing is where <SN> lives (the special
+     * ship name is only picked at accept), so a pre-accept table would
+     * show the unresolved fallback.
+     */
+    private acceptPagesFor(offer: MissionOffer): AcceptPage[] {
+        const active = this.session!.state.missions.get(offer.data.id);
+        const subs = this.substitutionsFor(offer, active);
+        const ctx = this.descContext();
+        return expandAcceptPages(acceptPages(offer.data, active !== undefined),
+            text => expandMissionText(text, subs, ctx));
+    }
+
+    /**
+     * Puts an accept's dialogs up over the open board, one at a time, with
+     * the board's keys held until the last is answered.
+     */
+    private async showAcceptPopups(pages: readonly AcceptPage[]) {
+        const generation = this.popupGeneration;
+        this.controls.unbind();
+        this.popupBlocker.bind();
+        try {
+            await showAcceptPages(this.popup, pages);
+        } finally {
+            this.popupBlocker.unbind();
+            if (generation === this.popupGeneration
+                && this.container.visible) {
+                this.controls.bind();
+            }
+        }
     }
 
     /**
@@ -688,14 +738,11 @@ export class MissionBoard extends Menu<Entity> {
             this.text.status.text = result.reason;
             return;
         }
-        // Substitutions built AFTER the accept, against the now-active
-        // mission: the briefing is where <SN> lives (the special ship
-        // name is only picked at accept), so a pre-accept table would
-        // show the unresolved fallback.
+        // Built AFTER the accept, against the now-active mission.
+        const pages = this.acceptPagesFor(row.offer);
         const subs = this.substitutionsFor(row.offer,
             this.session.state.missions.get(row.offer.data.id));
         const ctx = this.descContext();
-        const brief = expandMissionText(row.offer.data.briefText, subs, ctx);
         // Mission names carry the same <DST>-style wildcards as the
         // descriptions; expand them in the status line too.
         this.text.status.text = `Accepted: ${expandMissionText(
@@ -710,11 +757,7 @@ export class MissionBoard extends Menu<Entity> {
             // finding 3, and wave 10's one-job board); one that leaves a
             // listing keeps it open on the rest. The briefing goes up as a
             // popup after the board (takeClosingBriefing).
-            if (brief) {
-                this.closingBriefing = {
-                    text: brief, pict: row.offer.data.briefPict,
-                };
-            }
+            this.closingBriefing = pages;
             this.done();
             return;
         }
@@ -724,25 +767,31 @@ export class MissionBoard extends Menu<Entity> {
         this.refreshHeader();
         this.refreshList();
         this.refreshDescription();
-        if (brief) {
-            this.text.description.text = brief;
+        // One that leaves the board open puts them up over it; the pane
+        // goes on showing the next listing's own text.
+        if (pages.length > 0) {
+            void this.showAcceptPopups(pages);
         }
     }
 
     /**
-     * The briefing of the accept that closed the board (an accept that
-     * emptied it), once: the Spaceport shows it as a popup after the
-     * board's show() resolves. Undefined when the board was left.
+     * The accept dialogs of the accept that closed the board (an accept
+     * that emptied it), once: the Spaceport shows them as popups after
+     * the board's show() resolves. Empty when the board was left.
      */
-    takeClosingBriefing(): { text: string, pict: string | null } | undefined {
+    takeClosingBriefing(): AcceptPage[] {
         const briefing = this.closingBriefing;
-        this.closingBriefing = undefined;
+        this.closingBriefing = [];
         return briefing;
     }
 
     /** Leave: the visit's accepts become the landing's (the release
      * writes the entity when this was the outermost visit). */
     protected override done() {
+        // A popup still up over a board closed from outside (dismiss):
+        // its sequence ends, and does not take the keys back.
+        this.popupGeneration++;
+        this.popup.withdraw();
         if (this.transaction && this.visit) {
             this.transaction.release(this.visit);
         }

@@ -218,6 +218,81 @@ describe('a landing\'s offers (#324)', () => {
             await again.closed;
         });
 
+    /** Every caption under `container`, depth first. */
+    function texts(container: PIXI.Container): string[] {
+        return container.children.flatMap(child => child instanceof PIXI.Text
+            ? [child.text]
+            : child instanceof PIXI.Container ? texts(child) : []);
+    }
+
+    async function settle() {
+        for (let i = 0; i < 10; i++) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+    }
+
+    it('puts the briefing of an accept that leaves the board open up as a '
+        + 'popup over it, and keeps the description pane on the listings\' '
+        + 'own text (Charter Flight, Matthew 2026-11-28)', async () => {
+            const env = await setup();
+            const transaction = await land(env);
+            const { board, closed } = await openBoard(env, transaction);
+            const internals = board as unknown as BoardInternals & {
+                text: { title: PIXI.Text, description: PIXI.Text },
+                popup: {
+                    container: PIXI.Container, choice: Subject<'accept'>,
+                },
+                controls: MenuControls,
+            };
+            // The charter's briefing: "Carry the Compact's post to Halden
+            // Refuge and come back."; the Tally is still listed after it.
+            acceptListing(board, CHARTER);
+            expect(board.container.visible).withContext('still open')
+                .toBeTrue();
+            const tally = env.universe.getMission(TALLY)!;
+            expect(internals.text.title.text).toBe(tally.name);
+            expect(internals.text.description.text).toBe(tally.offerText);
+            expect(internals.text.description.text)
+                .not.toContain('Halden Refuge');
+
+            await settle();
+            expect(internals.popup.container.visible).withContext('popup up')
+                .toBeTrue();
+            expect(internals.popup.container.parent).toBe(board.container);
+            expect(texts(internals.popup.container).join(' '))
+                .toContain('Halden Refuge');
+            // The board's keys are held under it (Return must not Leave).
+            expect(MenuControls.focused).not.toBe(internals.controls);
+
+            // Okay: the board again, with its keys.
+            internals.popup.choice.next('accept');
+            await settle();
+            expect(internals.popup.container.visible)
+                .withContext('popup down').toBeFalse();
+            expect(MenuControls.focused).toBe(internals.controls);
+            expect(internals.text.description.text).toBe(tally.offerText);
+            board.dismiss();
+            await closed;
+        });
+
+    it('ends the popup with the board when the board is closed under it',
+        async () => {
+            const env = await setup();
+            const transaction = await land(env);
+            const { board, closed } = await openBoard(env, transaction);
+            const internals = board as unknown as {
+                popup: OfferPopup, controls: MenuControls,
+            };
+            acceptListing(board, CHARTER);
+            await settle();
+            expect(internals.popup.container.visible).toBeTrue();
+            board.dismiss();
+            await closed;
+            await settle();
+            expect(internals.popup.container.visible).toBeFalse();
+            expect(MenuControls.focused).not.toBe(internals.controls);
+        });
+
     it('lists the job an accept made available only after the next system '
         + 'entry, not on a re-landing in the same system', async () => {
             const env = await setup();
@@ -251,7 +326,7 @@ describe('a landing\'s offers (#324)', () => {
             acceptListing(board, TALLY);
             // Two listings left: open.
             expect(board.container.visible).toBeTrue();
-            expect(board.takeClosingBriefing()).toBeUndefined();
+            expect(board.takeClosingBriefing()).toEqual([]);
 
             // The charter withdraws the Retainer: nothing is left.
             acceptListing(board, CHARTER);
@@ -261,10 +336,10 @@ describe('a landing\'s offers (#324)', () => {
             const missions = transaction.ship.components.get(MissionsComponent)!;
             expect(missions.has(CHARTER)).toBeTrue();
             expect(missions.has(TALLY)).toBeTrue();
-            expect(board.takeClosingBriefing()?.text)
+            expect(board.takeClosingBriefing()[0]?.text)
                 .toContain('Halden Refuge');
             expect(board.takeClosingBriefing()).withContext('handed on once')
-                .toBeUndefined();
+                .toEqual([]);
 
             // Reopened: the empty board's message, the Post Bag not added.
             const again = await openBoard(env, transaction);

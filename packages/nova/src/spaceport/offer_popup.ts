@@ -2,8 +2,8 @@ import * as PIXI from 'pixi.js';
 import { firstValueFrom, Observable, Subject } from 'rxjs';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import {
-    acceptOffer, MissionOffer, refuseOffer, expandMissionText,
-    offerAutoAccepts, offerTextBlank,
+    acceptOffer, AcceptPage, acceptPages, MissionOffer, refuseOffer,
+    expandMissionText, offerAutoAccepts, offerTextBlank,
 } from '../nova_plugin/missions/index.js';
 import { makeDescTextContext, playerGender } from '../nova_plugin/ncb/index.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
@@ -784,6 +784,31 @@ function offerLabel(label: string | undefined): string {
     return label && /^[A-Za-z]/.test(label) ? label : '';
 }
 
+/**
+ * Expands each of an accept's pages (acceptPages) with `expand`, dropping
+ * a page whose text comes to nothing for this player (a dësc made of
+ * conditionals).
+ */
+export function expandAcceptPages(pages: readonly AcceptPage[],
+    expand: (text: string) => string): AcceptPage[] {
+    return pages.map(page => ({ ...page, text: expand(page.text) }))
+        .filter(page => page.text.trim());
+}
+
+/** Shows an accept's expanded pages one Okay popup at a time, in the
+ * briefing frame with each page's own picture. A withdrawn page (the
+ * owner went away under it) ends the sequence. */
+export async function showAcceptPages(popup: OfferPopup,
+    pages: readonly AcceptPage[]): Promise<void> {
+    for (const page of pages) {
+        const choice = await popup.show(page.text, { accept: POPUP_OKAY },
+            { pict: page.pict, style: 'briefing' });
+        if (choice === 'withdrawn') {
+            return;
+        }
+    }
+}
+
 export const OFFER_ACCEPT_DEFAULT = 'Yes';
 export const OFFER_REFUSE_DEFAULT = 'No';
 
@@ -816,21 +841,20 @@ export async function presentOffers(popup: OfferPopup,
     // the next text's conditionals read.
     const descContext = () =>
         makeDescTextContext(session.state.bits, playerGender());
-    // The briefing (post-accept) text, in the generic briefing frame with
-    // its own dësc picture when set. Rebuilt against the now-active
-    // mission: <SN> (the special ship name) is only picked at accept, and
-    // the briefing is where stock missions use it.
+    // The accept's dialogs (acceptPages: the briefing, then the
+    // load-cargo text), in the generic briefing frame with each dësc's own
+    // picture when set. Rebuilt against the now-active mission: <SN> (the
+    // special ship name) is only picked at accept, and the briefing is
+    // where stock missions use it.
     const showBriefing = async (offer: MissionOffer) => {
-        const brief = expandMissionText(offer.data.briefText, {
-            ...offerSubstitutions(universe, session.currentDay, offer,
-                session.state.bits,
-                session.state.missions.get(offer.data.id)),
-            ...identity,
-        }, descContext());
-        if (brief) {
-            await popup.show(brief, { accept: POPUP_OKAY },
-                { pict: offer.data.briefPict, style: 'briefing' });
-        }
+        const active = session.state.missions.get(offer.data.id);
+        await showAcceptPages(popup, expandAcceptPages(
+            acceptPages(offer.data, active !== undefined),
+            text => expandMissionText(text, {
+                ...offerSubstitutions(universe, session.currentDay, offer,
+                    session.state.bits, active),
+                ...identity,
+            }, descContext())));
     };
     for (const offer of offers) {
         // A prior accept's or refusal's `Qxxx` has the player leaving the

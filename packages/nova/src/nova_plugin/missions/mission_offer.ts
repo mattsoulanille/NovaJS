@@ -89,6 +89,60 @@ export function offerAutoAccepts(mission: MissionData): boolean {
     return offerTextBlank(mission) && mission.flags.cantRefuse;
 }
 
+/** One dialog an accept puts up: a mission dësc's raw text (wildcards and
+ * conditionals not yet expanded) and its picture. */
+export interface AcceptPage {
+    text: string;
+    pict: string | null;
+}
+
+/**
+ * The dialogs an accept puts up, in order, each an Okay popup: the
+ * BriefText ("the dialog that comes up when you accept a mission", EVN
+ * Bible, mïsn), then, for cargo loaded at the start (PickupMode 0, and
+ * -1, which NovaJS also loads at the accept: mission_accept_offer.ts),
+ * the LoadCargText ("when special mission cargo is loaded from a
+ * planet"): the start planet IS where that cargo comes aboard. Every
+ * accept site shows these (the BBS, the bar / spaceport / venue offer
+ * popups, a ship's offer); the BBS never puts them in its description
+ * pane, which shows only the job's own text (dësc 4000 + id - 128).
+ *
+ * The ORDER is the data's: stock "Take Supplies to <RST>;Auroran 001"
+ * (nova:653) briefs "If you'll come with me now, I'll supervise the
+ * loading of your cargo" and its LoadCargText goes on "A group of huge
+ * men hastily load the crates on board your ship." GUESS (unmeasured on
+ * the original): the load text is shown even when the job carries no
+ * cargo; ARPIA (arpia:931, :1025, :1026, CargoQty 0, PickupMode 0) writes
+ * its LoadCargText as the next page of the story it briefs.
+ *
+ * `active`: whether the accept made the mission active. An immediate
+ * auto-abort (mission_accept_offer.ts) shows its BriefText as the notice
+ * and loads no cargo, so it has no load page.
+ */
+export function acceptPages(mission: MissionData, active: boolean):
+    AcceptPage[] {
+    const pages: AcceptPage[] = [];
+    if (mission.briefText.trim()) {
+        pages.push({ text: mission.briefText, pict: mission.briefPict });
+    }
+    const load = acceptLoadCargoPage(mission, active);
+    if (load) {
+        pages.push(load);
+    }
+    return pages;
+}
+
+/** The second of {@link acceptPages}: the LoadCargText an accept shows
+ * after its briefing, when the cargo comes aboard at the start. */
+export function acceptLoadCargoPage(mission: MissionData, active: boolean):
+    AcceptPage | undefined {
+    if (active && (mission.pickupMode === 0 || mission.pickupMode === -1)
+        && mission.loadCargoText.trim()) {
+        return { text: mission.loadCargoText, pict: mission.loadCargoPict };
+    }
+    return undefined;
+}
+
 /**
  * Resolves a travel/return stellar reference to a concrete planet id.
  * Returns undefined when the reference cannot be satisfied (which

@@ -54,7 +54,9 @@ import {
 import { Menu } from './menu.js';
 import { MenuControls } from './menu_controls.js';
 import { MissionBoard } from './mission_board.js';
-import { OfferPopup, POPUP_OKAY, presentOffers } from './offer_popup.js';
+import {
+    OfferPopup, POPUP_OKAY, presentOffers, showAcceptPages,
+} from './offer_popup.js';
 import { landingOffers } from './mission_offers.js';
 import { MissionUniverse } from './mission_universe.js';
 import { presentVenueOffersIn } from './venue_offers.js';
@@ -364,12 +366,10 @@ export class Spaceport extends Menu<Entity> {
             // briefing goes up over the spaceport instead of in the
             // board's pane.
             const briefing = this.missionComputer.takeClosingBriefing();
-            if (briefing && this.stillDocked()) {
+            if (briefing.length > 0 && this.stillDocked()) {
                 this.popupBlocker.bind();
                 try {
-                    await this.offerPopup.show(briefing.text,
-                        { accept: POPUP_OKAY },
-                        { pict: briefing.pict, style: 'briefing' });
+                    await showAcceptPages(this.offerPopup, briefing);
                 } finally {
                     this.popupBlocker.unbind();
                 }

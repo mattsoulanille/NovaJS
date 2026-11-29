@@ -316,6 +316,18 @@ describe('a mission\'s change-ship set string at a landed venue', () => {
             internals.accept();
             expect(internals.text.status.text.startsWith('Accepted:'))
                 .withContext(internals.text.status.text).toBe(true);
+            // The commission's briefing goes up over the board, which
+            // stays open on the other listings: a notice, which the
+            // depart key OKs before the next one leaves the board.
+            const popup = (board as unknown as {
+                popup: { container: PIXI.Container },
+            }).popup;
+            if (board.container.visible) {
+                await waitFor(() => popup.container.visible, 'briefing up');
+                controlEvents.next({ action: 'depart', state: 'start' });
+                await waitFor(() => !popup.container.visible,
+                    'briefing down');
+            }
             controlEvents.next({ action: 'depart', state: 'start' });
             return left;
         }

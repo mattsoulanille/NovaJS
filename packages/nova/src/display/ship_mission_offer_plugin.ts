@@ -25,7 +25,8 @@ import {
 } from '../nova_plugin/reputation/index.js';
 import {
     AcceptedMission, ShipOfferSpentComponent, MissionOffer, buildAcceptedMissionShips,
-    expandMissionText, offerAutoAccepts, offerTextBlank, RefusedMission,
+    acceptLoadCargoPage, expandMissionText, offerAutoAccepts, offerTextBlank,
+    RefusedMission,
 } from '../nova_plugin/missions/index.js';
 import { isAttackingPlayer } from '../nova_plugin/combat/index.js';
 import { contrabandDetectedBy } from '../nova_plugin/npc/index.js';
@@ -472,6 +473,19 @@ async function acceptShipOffer(world: World,
         });
         await popup.show(brief, { accept: POPUP_OKAY },
             { pict: offer.data.briefPict, style: 'briefing' });
+    }
+    // Then the load-cargo text, for cargo that came aboard at the accept
+    // (acceptPages: arpia:1025 and :1026, AvailLoc 2, write theirs as the
+    // briefing's next page).
+    const load = acceptLoadCargoPage(offer.data, accept.active !== undefined);
+    if (load) {
+        const text = await expandOfferText(world, universe, offer,
+            displayName(pers.name), load.text,
+            { active: accept.active });
+        if (text.trim()) {
+            await popup.show(text, { accept: POPUP_OKAY },
+                { pict: load.pict, style: 'briefing' });
+        }
     }
     return true;
 }
