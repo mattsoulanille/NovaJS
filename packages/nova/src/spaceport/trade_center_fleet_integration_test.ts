@@ -147,6 +147,22 @@ describe('trade center fleet cargo against parsed Nova data', () => {
                 .toEqual(new Map([['cargo:0', 5]]));
         });
 
+    it('moves 10 tons a Buy / Sell click across the fleet, as the original\'s '
+        + 'trade center does (reference "Trade Center quantities")',
+    async () => {
+            const roster = [escort('a', HULK), escort('b', MOTE)];
+            const { fleet, food } = await session([], roster);
+            expect(fleetBuy(fleet, food)).toBe(10);
+            expect(fleetBuy(fleet, food)).toBe(10);
+            // The hull's 20 tons are full; the next click spills.
+            expect(shipFreeSpace(fleet)).toBe(0);
+            expect(fleetBuy(fleet, food)).toBe(10);
+            expect(fleetHeld(fleet, 'cargo:0')).toBe(30);
+            expect(fleetFreeSpace(fleet)).toBe(FLEET_CAPACITY - 30);
+            expect(fleetSell(fleet, food)).toBe(10);
+            expect(fleetHeld(fleet, 'cargo:0')).toBe(20);
+        });
+
     it('keeps mission cargo on the player\'s ship and out of every escort '
         + 'hold, even when the purchase fills the fleet', async () => {
             const roster = [escort('a', HULK)];

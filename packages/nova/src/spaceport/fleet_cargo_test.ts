@@ -148,6 +148,23 @@ describe('buying into the fleet', () => {
             expect(fleetHeld(fleet, FOOD.key)).toBe(390);
         });
 
+    // MEASURED (reference "Trade Center quantities", tq_fleet): 195 t in
+    // a 200 t ship plus a 50 t escort; each Buy click moved 10 tons
+    // (fleet free 55 -> 45 -> 35 -> 25), the dialog offered 55.
+    it('buys 10 tons a click against the FLEET\'s room, past the ship\'s '
+        + 'own 5 free tons', () => {
+            const fleet = state({
+                shipCapacity: 200, shipCargo: [['cargo:0', 195]],
+                holds: [{ uuid: 'a', capacity: 50 }],
+            });
+            expect(maxFleetBuyQuantity(fleet, FOOD)).toBe(55);
+            for (const free of [45, 35, 25]) {
+                expect(fleetBuy(fleet, FOOD)).toBe(10);
+                expect(fleetFreeSpace(fleet)).toBe(free);
+            }
+            expect(fleetHeld(fleet, FOOD.key)).toBe(225);
+        });
+
     it('is limited by credits, not just space', () => {
         // 600 cr at 75/ton: a click's 10 tons comes to 8.
         const fleet = state({
@@ -214,6 +231,25 @@ describe('selling out of the fleet', () => {
             expect(held(fleet.holds[0]!)).toBe(195);
             expect(held(fleet.holds[1]!)).toBe(175);
             expect(fleet.ship.credits.credits).toBe(20 * 75);
+        });
+
+    it('sells 10 tons a click out of the fleet holding (tq_fleet: '
+        + '225 -> 215 -> 205), and the last few when fewer are held', () => {
+            const fleet = state({
+                shipCapacity: 200, shipCargo: [['cargo:0', 200]],
+                holds: [{ uuid: 'a', capacity: 50, cargo: [['cargo:0', 25]] }],
+            });
+            expect(maxFleetSellQuantity(fleet, FOOD)).toBe(225);
+            expect(fleetSell(fleet, FOOD)).toBe(10);
+            expect(fleetSell(fleet, FOOD)).toBe(10);
+            expect(fleetHeld(fleet, FOOD.key)).toBe(205);
+
+            const few = state({
+                shipCapacity: 20, shipCargo: [['cargo:0', 1]],
+                holds: [{ uuid: 'a', capacity: 50, cargo: [['cargo:0', 3]] }],
+            });
+            expect(fleetSell(few, FOOD)).toBe(4);
+            expect(fleetHeld(few, FOOD.key)).toBe(0);
         });
 
     it('sells the whole fleet holding through the quantity dialog', () => {
