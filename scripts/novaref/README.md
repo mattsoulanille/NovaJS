@@ -475,7 +475,8 @@ novaref pilot-make scripts/novaref/pilots/probe_a.json
 ```
 
 - Edits are `PilotEdits` in `packages/novaparse/src/pilot/pilot_write.ts`.
-  The keys are: ship, stellar, credits, fuel, date, cargo, outfits, weapons
+  The keys are: ship, stellar, credits, fuel, date, cargo, junk (jünk id ->
+  tons), outfits, weapons
   (+ammo), legal (**per sÿst id**, because EV Nova keeps legal records per
   system), clearLegal, explored/exploreAll, missionBits/clearMissionBits,
   clearMissions, escorts, fighters, rating, nickname, shipName, strictPlay,

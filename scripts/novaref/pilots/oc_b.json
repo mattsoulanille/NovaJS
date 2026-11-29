@@ -1,0 +1,17 @@
+{
+  "name": "novaref-oc-b",
+  "edits": {
+    "ship": 138,
+    "stellar": 128,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "missionBits": { "9771": true },
+    "cargo": [0, 0, 0, 0, 0, 3],
+    "junk": { "132": 1, "138": 5 },
+    "nickname": "Probe",
+    "shipName": "oc-b"
+  }
+}

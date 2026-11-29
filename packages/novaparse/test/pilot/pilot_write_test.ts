@@ -45,6 +45,7 @@ describe("pilot_write", () => {
             ship: 800, stellar: 2000, credits: 1234567, fuel: 900,
             date: { year: 1180, month: 3, day: 9 },
             cargo: [1, 0, 0, 0, 0, 7],
+            junk: { 138: 5, 255: 1 },
             outfits: { 600: 2, 128: 0 },
             weapons: { 300: { count: 2, ammo: 15 }, 129: 1 },
             clearLegal: true,
@@ -94,6 +95,9 @@ describe("pilot_write", () => {
         expect(parsed.globals.nickname).toBe("Probe");
         expect(parsed.globals.strictPlay).toBeTrue();
         expect(parsed.globals.gender).toBe(0);
+        expect(parsed.globals.junkQty[138 - 128]).toBe(5);
+        expect(parsed.globals.junkQty[255 - 128]).toBe(1);
+        expect(parsed.globals.junkQty.filter(v => v !== 0).length).toBe(2);
         expect(parsed.globals.priceFlux).toEqual([3, -2, 1, 0]);
         expect(parsed.globals.stellarShipCount[2000 - 128]).toBe(6);
         expect(parsed.globals.stellarShipCount[0]).toBe(600);
@@ -116,5 +120,6 @@ describe("pilot_write", () => {
         expect(() => editMacPilot(base, { outfits: { 640: 1 } })).toThrowError(/out of range/);
         expect(() => editMacPilot(base, { missionBits: { 10000: true } })).toThrowError(/out of range/);
         expect(() => editMacPilot(base, { ranks: { 256: true } })).toThrowError(/out of range/);
+        expect(() => editMacPilot(base, { junk: { 256: 1 } })).toThrowError(/out of range/);
     });
 });

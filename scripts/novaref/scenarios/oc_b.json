@@ -1,0 +1,28 @@
+{
+ "name": "oc_b",
+ "_comment": "Other cargo (kits/oc_othercargo.mjs, pilot pilots/oc_b.json: oc_a's hold plus b9771): land, accept mïsn 1100 (4 t of mission cargo, STR# 4000 index 7), shoot the Trade Center, Done, then the player-info Cargo page.",
+ "pilot": { "as": "novaref-scenario" },
+ "plugins": ["../kits/oc_othercargo.mjs"],
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "keys": "l wait 1500 l wait 9000" },
+  { "shot": "offer", "window": true },
+  { "keys": "Return wait 2500" },
+  { "shot": "accepted", "window": true },
+  { "keys": "t wait 2500" },
+  { "move": true },
+  { "wait": 700 },
+  { "shot": "trade", "window": true },
+  { "click": [524, 409], "win": true },
+  { "move": true },
+  { "wait": 700 },
+  { "keys": "p wait 800" },
+  { "shot": "p", "window": true },
+  { "click": [366, 209], "win": true },
+  { "move": true },
+  { "wait": 600 },
+  { "shot": "p-cargo", "window": true }
+ ],
+ "pull": false
+}

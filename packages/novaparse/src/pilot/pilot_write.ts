@@ -47,6 +47,11 @@ export interface PilotEdits {
     date?: { year: number, month: number, day: number };
     /** The six standard commodities, tons. */
     cargo?: number[];
+    /**
+     * jünk resource id -> tons aboard (AltPlayerFileDataStruct junkQty, 128
+     * shorts at 0x3488).
+     */
+    junk?: { [id: string]: number };
     /** oütf resource id -> count. */
     outfits?: { [id: string]: number };
     /** wëap resource id -> count (and optionally ammo). */
@@ -111,7 +116,7 @@ export const PLAYER_OFFSETS = {
 } as const;
 
 /** Absolute offsets in the decrypted AltPlayerFileDataStruct. */
-export const GLOBALS_OFFSETS = { strictPlay: 0x0002, gender: 0x0004, stellarShipCount: 0x0006, priceFlux: 0x3588, nickname: 0x5d98, rankActive: 0x5dde } as const;
+export const GLOBALS_OFFSETS = { strictPlay: 0x0002, gender: 0x0004, stellarShipCount: 0x0006, junkQty: 0x3488, priceFlux: 0x3588, nickname: 0x5d98, rankActive: 0x5dde } as const;
 
 const MISSION_OBJECTIVES_SIZE = 20;
 
@@ -235,6 +240,9 @@ export function editMacPilot(pilot: DecryptedMacPilot, edits: PilotEdits): Decry
     }
     for (const [id, on] of Object.entries(e.ranks ?? {})) {
         g.setInt16(GLOBALS_OFFSETS.rankActive + 2 * index(id, "ränk", 128), on ? 1 : 0);
+    }
+    for (const [id, tons] of Object.entries(e.junk ?? {})) {
+        g.setInt16(GLOBALS_OFFSETS.junkQty + 2 * index(id, "jünk", 128), tons);
     }
     if (e.priceFlux) {
         if (e.priceFlux.length !== 4) throw new Error("priceFlux needs 4 values");

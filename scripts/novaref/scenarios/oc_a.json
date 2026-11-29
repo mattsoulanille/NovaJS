@@ -1,0 +1,26 @@
+{
+ "name": "oc_a",
+ "_comment": "Other cargo (kits/oc_othercargo.mjs, pilot pilots/oc_a.json: stock Argosy on Earth with 3 t Equipment (Earth trades none), 1 t jünk 132 Stuffed Knup-Knups and 5 t jünk 138 Ancient Vell-os Sculpture, neither traded at Earth; no mission). Land, shoot the Trade Center, Done, then the player-info Cargo page.",
+ "pilot": { "as": "novaref-scenario" },
+ "plugins": ["../kits/oc_othercargo.mjs"],
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "keys": "l wait 1500 l wait 9000" },
+  { "shot": "spaceport", "window": true },
+  { "keys": "t wait 2500" },
+  { "move": true },
+  { "wait": 700 },
+  { "shot": "trade", "window": true },
+  { "click": [524, 409], "win": true },
+  { "move": true },
+  { "wait": 700 },
+  { "keys": "p wait 800" },
+  { "shot": "p", "window": true },
+  { "click": [366, 209], "win": true },
+  { "move": true },
+  { "wait": 600 },
+  { "shot": "p-cargo", "window": true }
+ ],
+ "pull": false
+}
