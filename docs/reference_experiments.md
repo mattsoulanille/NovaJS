@@ -30652,6 +30652,118 @@ recording's resolution).
 `luma.csv` per frame, `scen/`, `pilotspecs/`, `tools/flashes.mjs`,
 `tools/stalls.mjs`).
 
+### Whose record a stellar of another govt reads, and do hypergates read the record at all (stellarowner): the CURRENT SYSTEM's record decides a stellar's MinStatus and its hail's Status, whoever owns the stellar; a CompReward never reaches an independent system; a gate reads the record exactly as a planet does; MinStatus -32767 or a ränk 0x0200 of the gate's govt opens it at any record (2026-11-28)
+
+**Questions.** (1) The Culuria route (Matthew's ARPIA plug-in): HG-P-153
+(arpia:522) is a gate of ARPIA (arpia:197) with MinStatus 45 in the
+INDEPENDENT, unlinked P-153 (arpia:771); "Pirate Hunt VI" (arpia:924) pays
+CompGovt ARPIA +45. When a stellar of govt G sits in a system whose govt is
+not G (independent, or a third govt H), which record decides its MinStatus
+check and its hostility: the current system's, G's in G's own systems, or
+something govt-wide? The same for a gate? (2) Matthew: "Do hypergates even
+consider legal record? I've been hostile to many systems with hypergates in
+them and they still let me enter them."
+
+**Rig** (`scripts/novaref/kits/so_stellarowner.mjs`, a standalone run-only
+plug-in; the base pilot's stock Shuttle; records set in the pilot per
+sÿst). gövt 270 G and 271 H (CrimeTol 10, InitialRec 0, no ties). Every
+test system holds a hypergate of G at (0, 0) (the kit gate: Flags 0x11,
+Flags2 0x1000, inhabited) and a planet of G at (100, 0) with the SAME
+MinStatus: X (sÿst 1531, independent; MinStatus 45), Z (1533, owned by H;
+45), and G's own W (1536; MinStatus 0), V (1537; 45), U (1538; -32767), T
+(1539; 45). G also owns Y (1532) and Y2 (1534) (no such stellars). mïsn 997
+(at an open port in X) pays CompGovt G +60; mïsn 996 (at an open port in
+T) grants ränk 170 (affiliated G, Flags 0x0200). Each cell: Enter Ship ON
+the gate, `l` (its answer), `y` (its hail), click the planet, `l`, `y`, `l`
+again (lands if cleared); window shots of each (`tools/gen.mjs`,
+`runs/<cell>/sheet.png`).
+
+| cell | records (others 0) | gate `l` | planet `l` / second `l` | planet hail |
+|---|---|---|---|---|
+| `x_y60` | Y +60, X 0 | **"Hypergate usage denied."** | "Landing request denied." / no landing | "What do you want?", Status: **Forbidden** |
+| `x_x60` | X +60, Y 0 | **"Cleared for hypergate entry, so-x_x60."** (the gate opens) | "so-x_x60, you're cleared to land. Welcome to SO Port X." / **landed** | "Communications channel open to SO Port X.", Greetings |
+| `x_00` | none | denied | denied | "What is it?", Forbidden |
+| `x_xm500` | X -500, Y +60 | denied | denied | "What do you want?", Status: **Hostile** (red) |
+| `x_ym500` | X +60, Y -500 | **cleared** | cleared / **landed** | "Ready with hailing channel to SO Port X.", Greetings |
+| `z_y60` | Y +60, Z 0 (Z owned by H) | denied | denied | "What do you want?", Forbidden |
+| `z_z60` | Z +60, Y 0 | **cleared** | cleared / **landed** | channel open, Greetings |
+| `m1` -> `m2` | the CompGovt G +60 mission completed (pilot pulled after it) | denied | denied | "What is it?", Forbidden |
+| `w_m500` | W -500 (G's own system, MinStatus 0) | **denied** | denied | Hostile |
+| `w_m5` | W -5 (above -CrimeTol 10) | **denied** | denied | Hostile |
+| `v_10` | V +10 (MinStatus 45) | **denied** | denied | Forbidden |
+| `v_60` | V +60 | cleared ("You are cleared for hypergate entry.") | cleared / landed | channel open |
+| `u_m500` | U -500 (MinStatus **-32767**) | **cleared** | cleared / **landed** | "Channel open to SO Port U.", no Status, Greetings |
+| `t_rank` -> `t_rank2` | T -500, ränk 170 (G, 0x0200) held | **cleared** | cleared / **landed** | channel open, no Status, Greetings |
+
+Every gate hail, open or shut, said "No response." (as wave 24).
+**m1's pilot after the mission:** +60 in Y, Y2, W, V, U and T (every G
+system), -30 in eight stock pirate systems (xenophobes, -R/2), and **X and
+Z unchanged** (0).
+
+**Findings.**
+1. **A stellar judges the player by the record in the CURRENT system**,
+   whoever owns the stellar: G's own systems' records (+60 or -500) changed
+   nothing in X or Z; X's or Z's own record decided (x_y60 / x_x60, x_xm500
+   / x_ym500, z_y60 / z_z60). The hail's Status word follows the same
+   record (Forbidden at 0 or above, Hostile below: x_xm500 vs x_y60).
+2. **No govt-wide value:** the CompGovt G +60 mission (the original's own
+   bookkeeping, not a pilot edit) raised every G-owned system and NOT the
+   independent X holding G's stellars, and X's gate and planet stayed shut
+   (m2). Wave 14's CompReward rule holds; "the CompGovt's systems" are the
+   systems it OWNS, not the systems holding its stellars.
+3. **A hypergate reads the record exactly as a planet does:** in G's own
+   system a MinStatus-0 gate refused a -500 and a -5 record ("Hypergate
+   usage denied."), a MinStatus-45 gate a +10 one, and it cleared +60; the
+   planet beside it gave the same verdict every time. The gates are spöb
+   Flags 0x11 (landable + station; inhabited), like ARPIA's and the stock
+   working gates.
+4. **What lets a hostile pilot through a gate:** MinStatus -32767 (u_m500:
+   cleared and landed at -500, below -CrimeTol, the hail with no Status), or
+   a ränk 0x0200 affiliated with the gate's govt (t_rank2: cleared at -500,
+   the planet too). Every stock working gate is MinStatus 32767 opened by
+   ränk 147 (0x0200), so a pilot with that rank enters stock gates however
+   hostile the system; the stock dead gates are Flags 0x30 (uninhabited:
+   MinStatus ignored). That is the likely source of Matthew's "hostile but
+   still let in": the record never mattered there, the rank did.
+
+**The ARPIA case.** HG-P-153 is ARPIA's (197), MinStatus 45, Flags 0x11, in
+the independent P-153. Pirate Hunt VI's +45 goes to ARPIA's own systems
+(Recompense arpia:774 and Arena arpia:845),
+not to P-153, and the ränk it grants (arpia:162, 0x0200) is affiliated with
+arpia:196, the govt of the network's OTHER gates (MinStatus 140), not with
+197. So **on the original too, HG-P-153 stays shut after Pirate Hunt VI**
+until the record IN P-153 reaches 45 (m2 is that exact situation in the
+rig). The way in is HG-P-173 (196, opened by the rank), and arrival through
+a gate needs no clearance from the destination gate (wave 56); P-153 also
+has a wormhole (arpia:521, uninhabited). Leaving through HG-P-153 needs the
+45 in P-153.
+
+**NovaJS (main fa2fedcf): matches all four.** `planetClearance` /
+`stellarClearanceWith` (`N/nova_plugin/reputation/stellar_clearance.ts`,
+`N/nova_plugin/travel/planet_plugin.ts`) judge MinStatus by the record keyed
+by the current system (finding 1), gates included (3), with -32767 and ränk
+0x0200 as the overrides (4); `applyCompletionReward`
+(`N/nova_plugin/reputation/system_records.ts`) skips independent systems
+(2); the hail's Status reads the current system's record
+(`N/display/hail_dialog_plugin.ts`). So NovaJS's closed HG-P-153 after
+Pirate Hunt VI is the original's behaviour, not a NovaJS bug. **No code
+change.** Pinned in `stellar_clearance_test.ts`: the "stellarowner"
+planetClearance specs and "ARPIA HG-P-153 after Pirate Hunt VI" (real
+plug-in data: the CompReward reaches Recompense, not P-153, and the gate
+refuses until P-153's own record is 45).
+
+Confidence: high (one run per cell, every verdict on the status line and
+the landing; the gate and the planet agreed in all 14 cells; z_y60 ran
+twice with the same result). Not run: z_00 and z_zm500 (the H-owned
+system's control and its Status word at -500); a gate whose govt is
+nosy / allied to the system owner (not expected to differ: MinStatus has no
+govt term).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-stellarowner/`
+(`runs/<cell>/<ts>-so_<cell>/NN-*.png`, `runs/<cell>/sheet.png`,
+`runs/m1/*/pilot-after_comp/` (the records after the mission),
+`runs/t_rank/*/pilot-after_rank/`, `tools/gen.mjs`, `pilotspecs/`).
+
 ## Pending
 
 | id | question | status |
