@@ -31940,6 +31940,92 @@ the mission still listed in flight and after a landing).
 `scen/pt_main.json`, `pilots/pt_main.json`, `build/xp_paytiming`,
 `tools/ask.mjs`).
 
+### Special cargo that weighs nothing, NOVAREF_OWNER=specialcargo: a mission cargo with no tons (the Wild Geese intro's "*Michaleen Houge", CargoQty 0; the "Ferry Passengers" jobs' "*Passengers", CargoQty -1) IS cargo aboard: the status bar reads "Special: Michaleen" / "Special: Passengers" beside a full commodity hold ("Med: 200", "Free: 0"), docked and in flight; the pilot keeps the cargo type, 0 tons, loaded; a PickupMode-1 one shows nothing until its pickup (2026-11-28)
+
+**Question** (Matthew, on the Wild Geese intro from Sol: "I think it's
+supposed to say special cargo Michaleen here, but I'm not sure"; his
+NovaJS status bar read "Med: 390 Free: 0" and no Special line). Stock mïsn
+634 "Take Michaleen to New Ireland; Wild Geese 1" carries cargo type 53
+(STR# 4000 "*Michaleen Houge", STR# 4002 "Michaleen") with **CargoQty 0**,
+PickupMode 0, DropOffMode 1, Flags2 0x0001. Does a 0-ton mission cargo (or
+a passenger job) show a "Special:" line, and does a full hold crowd it
+out?
+
+**Rig.** One run-only plug-in, `scripts/novaref/kits/sc_specialcargo.mjs`
+(installed after the test kit): clones of stock mïsn 634 overriding stock
+mïsn 640-647, each offered on landing at Kit Port (spöb 2100, AvailLoc 3,
+AvailRandom 100) and gated by its own bit 9640-9647: 640 (634's cargo
+fields unchanged), 641 (1 t), 642 (cargo type 6 "*Passengers", CargoQty
+-1, dropped at TravelStel spöb 2101, as the stock "Ferry Passengers"
+jobs), 643 (Food, 0 t), 644 (Michaleen 0 t, PickupMode 1 at spöb 2101),
+645 / 646 (640 / 643 without Flags2 0x0001). Kit Lancer pilots
+(`pilots/sc_a.json`, `sc_b.json`, `sc_c.json`): 200 t of Medical
+Supplies (a FULL 200 t hold) or 199 t. Scenarios `scenarios/sc_a.json`,
+`sc_b.json`, `sc_c.json`:
+land, shot of the offer, Yes, shot, (Okay on the BriefText box), Leave,
+two shots in flight, repeated.
+
+| run | what | cargo pane | pilot after |
+|---|---|---|---|
+| A, Free 0 | 642 Passengers (CargoQty -1) accepted | docked after the BriefText box and in flight: **Med: 200, Free: 0, Special: Passengers** (`a/*/04-fly1.png` docked, `08-fly2.png` in flight) | 642: **cargo type 6, 0 tons, cargoLoaded true**; cargo array still [0,0,200,...] |
+| A | re-landing with 640's bit set | not offered (the chained-offer artefact, see below) | b9640 set, 640 not active |
+| C, Free 0 | 645 (Michaleen 0 t, no Flags2 0x0001) accepted | **Med: 200, Free: 0, Special: Michaleen** docked (`c/*/04-docked1.png`) and in flight (`05-fly1.png`, `06-fly1b.png`, every later shot) | 645: **cargo type 53, 0 tons, cargoLoaded true**, travelObjComplete true |
+| C | re-landings with 646's bit set | not offered (same artefact) | b9646 set |
+| B, Free 1 | 644 (Michaleen 0 t, PickupMode 1, Flags2 0x0001) accepted | docked and in flight: Med: 199, Free: 1, **no Special line** | 644: cargo type 53, 0 tons, **cargoLoaded false** |
+
+**Findings.**
+1. **A cargo that weighs nothing is cargo aboard.** Its mission keeps the
+   cargo type and it reads on the "Special:" line by its STR# 4002 name,
+   exactly as a 1-ton cargo does ("Michaleen", "Passengers"); a hold full
+   of commodities does not crowd it out ("Med: 200", "Free: 0", then
+   "Special: Michaleen"). So Matthew's pane should have read "Med: 390 /
+   Free: 0 / Special: Michaleen".
+2. **CargoQty -1 is not "no cargo" when CargoType is set** (whatever the
+   Bible's "Ignored (no cargo)"): the Ferry Passengers shape was held as
+   type 6, 0 tons, loaded, and named on the status bar.
+3. **It comes aboard at the pickup**: PickupMode 0 at the accept; a
+   PickupMode-1 0-ton cargo is held unloaded (no Special line) until its
+   TravelStel. The line appears once the BriefText box is closed.
+4. (Side, a rig lesson already noted under "AvailLoc 3 offers chained by
+   bits need a jump between them": a bit-chained AvailLoc 3 offer was not
+   asked on a re-landing in the same system, twice; so 640 / 641 / 643 /
+   646 were never seen.)
+5. Not measured: whether stock 634 itself (Flags2 0x0001, "don't offer
+   without the cargo space") is offered to a FULL hold (run D, 640 as a
+   fresh offer at Free 0, was dropped: the drive lock had a queue of ten
+   agents). NovaJS offers it (`makeMissionOffer` gates only a cargo of
+   one ton or more). C's 645 is 634 without that flag.
+
+**NovaJS before (main a01c22a5): mismatch.** The offer turned any 0-ton
+cargo into no cargo (`N/nova_plugin/missions/mission_offer.ts`: cargoType
+-1 when the quantity resolved to 0), so the active mission held type -1,
+nothing was loaded, and `cargoDisplayOf`
+(`N/display/status_bar_cargo.ts`) found no hold key to name. The headless
+browser read "Med: 10, Free: 0, Credits" with the stock 634 record
+(`scripts/special_cargo_browser.mjs`). The same gap left the 0-ton
+passenger out of a jettison (`N/nova_plugin/ship/jettison_cargo.ts`'s
+"KNOWN GAP") and off the Cargo page (wave 55's "... and Barry Fletcher.").
+
+**Applied in e7a67f13:** the offer keeps the cargo type for CargoQty 0
+and -1 (`mission_offer.ts`); `loadMissionCargo` (`mission_cargo.ts`)
+marks a 0-ton cargo `cargoLoaded` with no hold entry, at the accept
+(PickupMode 0 / -1), at the TravelStel (PickupMode 1) or at the board
+(PickupMode 2, `mission_ship_plugin.ts`'s `pickUpOnBoarding`);
+`weightlessCargoAboard` names such a mission on the "Special:" line
+(`cargoDisplayOf`, counted per mission, so with other mission cargo it
+reads "Multiple") and lists it on the Cargo page (`cargoListing`,
+`N/spaceport/player_info.ts`); a jettison now fails its mission
+(`missionCargoAboard` already read `cargoLoaded`). No schema change (the
+ActiveMission fields are the same; only their values for 0-ton cargo
+differ). Not changed: a mission accepted before this build keeps its
+type -1 record (no Special line until it ends).
+
+Confidence: high for 1-3 (pilot reads and shots agree; one run each).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-specialcargo/`
+(`a/`, `b/`, `c/`: each `<ts>-sc_<x>/` with shots `NN-*.png`,
+`*.pane.png` crops of the cargo pane, `pilot-after/`; `pilots/`).
+
 ## Pending
 
 | id | question | status |

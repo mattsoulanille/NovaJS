@@ -1,0 +1,129 @@
+{
+ "name": "sc_c",
+ "_comment": "Special-cargo line C (kits/sc_specialcargo.mjs, pilot pilots/sc_c.json: Kit Lancer, 200 t of Medical = a FULL hold, b9645): land and accept mïsn 645 (Michaleen 0 t WITHOUT Flags2 0x0001), Leave; land, accept 646 (Food 0 t without 0x0001), Leave; land: is 647 (Michaleen 0 t with Flags2 0x0001, as stock 634) offered with Free 0? Run A's 640 was not. After each Yes the BriefText box's Okay takes a Return of its own.",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "plugins": [
+  "../kits/testkit.mjs",
+  "../kits/sc_specialcargo.mjs"
+ ],
+ "steps": [
+  {
+   "keys": "e wait 4000"
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "space0",
+   "window": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "offer1",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "acc1",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "docked1",
+   "window": true
+  },
+  {
+   "keys": "Return wait 3500"
+  },
+  {
+   "shot": "fly1",
+   "window": true
+  },
+  {
+   "wait": 2000
+  },
+  {
+   "shot": "fly1b",
+   "window": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "offer2",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "acc2",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "docked2",
+   "window": true
+  },
+  {
+   "keys": "Return wait 3500"
+  },
+  {
+   "shot": "fly2",
+   "window": true
+  },
+  {
+   "wait": 2000
+  },
+  {
+   "shot": "fly2b",
+   "window": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "offer3",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "acc3",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "docked3",
+   "window": true
+  },
+  {
+   "keys": "Return wait 3500"
+  },
+  {
+   "shot": "fly3",
+   "window": true
+  },
+  {
+   "wait": 2000
+  },
+  {
+   "shot": "fly3b",
+   "window": true
+  }
+ ],
+ "pull": true
+}

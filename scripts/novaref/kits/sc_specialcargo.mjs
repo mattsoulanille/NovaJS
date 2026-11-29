@@ -21,11 +21,18 @@
  * - mïsn 644 SC Later 0t: Michaleen 0 t, PickupMode 1 at Kit spöb 2101 (not
  *   picked up before the shots), like stock nova:608 (bit 9644).
  *
- * Chains: pilot A (b9642, a FULL hold) is offered 642, then 640, then 643
- * on three landings; pilot B (b9644, 1 t free) 644, then 641.
+ * - mïsn 645 / 646 (run C): 640 and 643 without Flags2 0x0001 ("don't offer
+ *   without the cargo space"), bits 9645 / 9646; 647 is 640 again (b9647).
  *
- * Ids: run-only overrides of stock mïsn 640-644 (Wild Geese 7a-6b, never
- * offered to these pilots); bits 9640-9644 (no stock mission uses them).
+ * Chains: pilot A (b9642, a FULL hold) is offered 642, then 640, then 643
+ * on three landings; pilot B (b9644, 1 t free) 644, then 641; pilot C
+ * (b9645, a FULL hold) 645, then 646, then 647. A bit-chained offer is not
+ * asked on a re-landing in the same system (reference "AvailLoc 3 offers
+ * chained by bits need a jump between them"): only each pilot's first
+ * offer was seen (642, 644, 645).
+ *
+ * Ids: run-only overrides of stock mïsn 640-647 (Wild Geese 7a-6b, never
+ * offered to these pilots); bits 9640-9647 (no stock mission uses them).
  */
 const misn = (id, name, bit, next, set) => ({
     type: "mïsn", id, name, clone: "mïsn:634", override: true,
@@ -46,5 +53,8 @@ export default {
             travelStel: 2101 }),
         misn(643, "SC Food 0t", 9643, null, { cargoType: 0, cargoQty: 0 }),
         misn(644, "SC Later 0t", 9644, 9641, { pickupMode: 1, travelStel: 2101 }),
+        misn(645, "SC Michaleen NF", 9645, 9646, { flags2: 0 }),
+        misn(646, "SC Food 0t NF", 9646, 9647, { cargoType: 0, cargoQty: 0, flags2: 0 }),
+        misn(647, "SC Michaleen 0t B", 9647, null, {}),
     ],
 };
