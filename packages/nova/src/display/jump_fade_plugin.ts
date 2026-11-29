@@ -5,6 +5,7 @@ import { Plugin } from 'nova_ecs/plugin';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
+import type { World } from 'nova_ecs/world';
 import * as PIXI from 'pixi.js';
 import { Subscription } from 'rxjs';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
@@ -21,8 +22,18 @@ import { StatusBarResource } from './status_bar_resource.js';
 /**
  * How the origin -> destination transition is drawn.
  * - 'flash': the reference engine's behavior — no fade during the
- *   departure burn; the screen goes full white right at the transition
- *   and clears as soon as the destination renders.
+ *   departure burn; the space view goes full white right at the
+ *   transition (a jump or a hypergate; never a wormhole) and the
+ *   destination's first frame clears it outright, a hard cut. MEASURED
+ *   (reference "The hyperspace white flash, 2026-11-28"): the original
+ *   draws ONE white frame between the departing system's last frame and
+ *   the destination's first, with no ramp either way: one 60 Hz refresh
+ *   (16.7 ms) in 19 of 20 jumps into empty systems, one or two (16.7-33
+ *   ms, about 25 ms on average) into stock systems with traffic, never
+ *   more; its frame is about 18 ms (56 fps on the reference iMac).
+ *   NovaJS's destination takes longer than that to load (a worker, a
+ *   room, the assets: always several drawn frames), and the white simply
+ *   stays up through the load.
  * - 'fade': a gentler alternative — the screen gradually whitens over
  *   the departure burn and fades back in over the arrival
  *   deceleration.
@@ -44,12 +55,13 @@ export function setJumpVisual(mode: JumpVisual) {
     jumpVisualSetting.mode = mode;
 }
 
-/** How quickly the white flash clears once the destination system is
- * rendering. The reference engine shows a single literal frame of
- * white, but one 16ms frame after a multi-hundred-ms loading gap reads
- * as a glitch rather than a flash, so it decays over a brief fixed
- * time instead. */
-const FLASH_DECAY_MS = 150;
+/**
+ * A player ship in the world it left for this long (of its own steps)
+ * means a failed transit put the ship back (transit_recovery.ts 'gate'),
+ * so that world may clear the white after all; the departing world's
+ * last step or two before its teardown must not. Not a measurement.
+ */
+const DEPARTED_RETURN_MS = 250;
 /** How quickly the overlay clears if a jump ends without the usual
  * arrival ramp (units of full-fades per second; fade mode only). */
 const FALLBACK_FADE_RATE = 2;
@@ -321,6 +333,11 @@ const JumpFlashSubscription = new Resource<Subscription>('JumpFlashSubscription'
  */
 interface JumpFadeState {
     overlay: JumpFadeOverlay;
+    /** The local player left this world, which then only waits to be
+     * torn down: only the destination may clear the white (but see
+     * DEPARTED_RETURN_MS: stepsSinceDepartureMs counts toward it). */
+    departed?: boolean;
+    stepsSinceDepartureMs: number;
     tookSnapshot?: PIXI.Sprite;
     handoverWaitMs: number;
     handoverIdleMs: number;
@@ -359,9 +376,9 @@ function releaseBarSnapshot(app: PIXI.Application, state: JumpFadeState,
 /**
  * Drives the white overlay from the player ship's synced jump stages.
  * In 'fade' mode the alpha ramps up over the departure burn and down
- * over the arrival deceleration; in 'flash' mode it only ever decays —
- * the FinishJumpEvent subscription below snaps it to full white at the
- * departure instant. Between the two worlds (while the destination
+ * over the arrival deceleration; in 'flash' mode the departure
+ * subscription below snaps it to full white and the destination's first
+ * step clears it at once. Between the two worlds (while the destination
  * loads) no player entity exists, this system doesn't run, and the
  * overlay stays white in both modes. It also hands the status bar over
  * from the departing world's stand-in to this world's own bar
@@ -375,14 +392,28 @@ export const JumpFadeSystem = new System({
         PlayerShipSelector] as const,
     step(time, app, state, jump, ship, bar, gameData) {
         const { overlay } = state;
+        if (state.departed) {
+            state.stepsSinceDepartureMs += time.delta_ms;
+        }
+        if (state.departed
+            && state.stepsSinceDepartureMs > DEPARTED_RETURN_MS) {
+            // The local player stands in the world it left: a failed gate
+            // transit put the ship back (transit_recovery.ts 'gate'), so
+            // this world is the destination after all.
+            state.departed = false;
+            if (state.tookSnapshot && jumpBarSnapshot(app) === state.tookSnapshot) {
+                dropBarSnapshot(app);
+            }
+            state.tookSnapshot = undefined;
+        }
         const snapshot = releaseBarSnapshot(app, state, bar, ship?.id,
             gameData, time.delta_ms);
         // Keep the overlay (and the stand-in) above every display world's
         // stage.
         raiseJumpFade(app, overlay);
 
-        let rate: number;
         if (jumpVisualSetting.mode === 'fade') {
+            let rate: number;
             if (jump?.stage === 'accelerating') {
                 rate = 1000 / jumpBurnMs(jump);
             } else {
@@ -391,10 +422,12 @@ export const JumpFadeSystem = new System({
                 // fade back in at the fallback rate.
                 rate = -FALLBACK_FADE_RATE;
             }
-        } else {
-            rate = -1000 / FLASH_DECAY_MS;
+            overlay.alpha = clamp01(overlay.alpha + rate * time.delta_s);
+        } else if (!state.departed) {
+            // The original's hard cut: the destination's first frame
+            // shows no white at all.
+            overlay.alpha = 0;
         }
-        overlay.alpha = clamp01(overlay.alpha + rate * time.delta_s);
         overlay.visible = overlay.alpha > 0;
         if (overlay.visible) {
             overlay.cover(app.screen,
@@ -405,6 +438,35 @@ export const JumpFadeSystem = new System({
     // ShipAnimationPlugin.
     after: [ShipBaseSetAnimationSystem],
 });
+
+/**
+ * The local player is leaving `world` for another system: cover the space
+ * view in white — in 'flash' mode this is the whole effect; in 'fade'
+ * mode it just completes the ramp — and keep it white until the
+ * destination world's JumpFadeSystem clears it. The original draws the
+ * same single white frame for a hyperspace jump and a HYPERGATE transit,
+ * and none for a wormhole (reference "The hyperspace white flash,
+ * 2026-11-28"). A no-op on a world without JumpFadePlugin.
+ */
+export function whiteOutDeparture(world: World): void {
+    const app = world.resources.get(PixiAppResource);
+    const state = world.resources.get(JumpFadeOverlayResource);
+    if (!app || !state) {
+        return;
+    }
+    const { overlay } = state;
+    // The bar is copied as it stands, to stay on screen through the load
+    // (barSnapshot); the white goes round it.
+    const bar = world.resources.get(StatusBarResource);
+    state.tookSnapshot = takeBarSnapshot(app, bar);
+    raiseJumpFade(app, overlay);
+    overlay.cover(app.screen, state.tookSnapshot
+        ? snapshotRect(state.tookSnapshot) : barRect(bar));
+    overlay.alpha = 1;
+    overlay.visible = true;
+    state.departed = true;
+    state.stepsSinceDepartureMs = 0;
+}
 
 export const JumpFadePlugin: Plugin = {
     name: 'JumpFadePlugin',
@@ -419,29 +481,20 @@ export const JumpFadePlugin: Plugin = {
         raiseJumpFade(app, overlay);
         const state: JumpFadeState = {
             overlay, handoverWaitMs: 0, handoverIdleMs: 0,
+            stepsSinceDepartureMs: 0,
         };
         world.resources.set(JumpFadeOverlayResource, state);
         world.addSystem(JumpFadeSystem);
 
-        // The departure instant: the sim removed the jumping ship this
-        // frame. For the local player, cover the screen in white — in
-        // 'flash' mode this is the whole effect; in 'fade' mode it
-        // just completes the ramp — and keep it white until the
-        // destination world's JumpFadeSystem clears it.
+        // The departure instant of a hyperspace jump: the sim removed the
+        // jumping ship this frame. (A hypergate's is the gate map's pick:
+        // client/transit.ts leaveGateMap calls whiteOutDeparture itself.
+        // A wormhole has none: the original cuts straight to the exit.)
         const subscription = world.events.get(FinishJumpEvent)
             .subscribe(({ data }) => {
-                if (!data.entity.components.has(PlayerShipSelector)) {
-                    return;
+                if (data.entity.components.has(PlayerShipSelector)) {
+                    whiteOutDeparture(world);
                 }
-                // The bar is copied as it stands, to stay on screen
-                // through the load (barSnapshot); the white goes round it.
-                const bar = world.resources.get(StatusBarResource);
-                state.tookSnapshot = takeBarSnapshot(app, bar);
-                raiseJumpFade(app, overlay);
-                overlay.cover(app.screen, state.tookSnapshot
-                    ? snapshotRect(state.tookSnapshot) : barRect(bar));
-                overlay.alpha = 1;
-                overlay.visible = true;
             });
         world.resources.set(JumpFlashSubscription, subscription);
 

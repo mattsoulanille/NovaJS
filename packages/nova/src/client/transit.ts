@@ -25,6 +25,7 @@ import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import type { SimulationGameDataInterface } from './gamedata/simulation_game_data.js';
+import { whiteOutDeparture } from '../display/jump_fade_plugin.js';
 import { showDepartureMessages } from '../display/status_message_plugin.js';
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 import { daysPerJump } from '../nova_plugin/player/index.js';
@@ -492,6 +493,9 @@ export function leaveGateMap(runtime: ClientRuntime,
                 state.apply(s => requestGateLaunch(s, ship));
                 return;
             }
+            // The departure: the original whitens the space view for one
+            // frame between the gate and the destination, as for a jump.
+            whiteOutDeparture(current.system.world);
             // The arrival marker rides the re-insertion input record to
             // every peer; GateArrivalSystem in the destination world
             // positions the ship flying out of the arrival gate. The

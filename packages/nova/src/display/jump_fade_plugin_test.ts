@@ -1,12 +1,15 @@
 import 'jasmine';
 import { Entity } from 'nova_ecs/entity';
-import { TimePlugin } from 'nova_ecs/plugins/time_plugin';
+import { TimePlugin, useFixedTimestep } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import * as PIXI from 'pixi.js';
 import { FinishJumpEvent } from '../nova_plugin/travel/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
-import { JumpFadePlugin, resetJumpFade } from './jump_fade_plugin.js';
+import {
+    getJumpVisual, JumpFadePlugin, resetJumpFade, setJumpVisual,
+    whiteOutDeparture,
+} from './jump_fade_plugin.js';
 import { PixiAppResource } from './pixi_app_resource.js';
 
 /**
@@ -98,5 +101,128 @@ describe('resetJumpFade', () => {
             .toBe(1);
         resetJumpFade(a);
         expect(overlayOn(a)).toBeNull();
+    });
+});
+
+/**
+ * The flash itself (reference "The hyperspace white flash, 2026-11-28"):
+ * the original draws ONE white frame between the departing system's last
+ * frame and the destination's first, a hard cut both ways. NovaJS keeps
+ * the white up through the destination's load and clears it outright on
+ * the destination's first frame: no decay, no partial alpha.
+ */
+describe('the jump flash', () => {
+    beforeAll(() => installHeadlessPixi());
+    let savedMode: ReturnType<typeof getJumpVisual>;
+    beforeEach(() => {
+        savedMode = getJumpVisual();
+        setJumpVisual('flash');
+    });
+    afterEach(() => setJumpVisual(savedMode));
+
+    function app() {
+        return {
+            stage: new PIXI.Container(),
+            screen: { width: 800, height: 600 },
+        } as unknown as PIXI.Application;
+    }
+    const overlayOn = (a: PIXI.Application) =>
+        a.stage.getChildByName('JumpFadeOverlay') as PIXI.Graphics;
+    const player = () =>
+        new Entity().addComponent(PlayerShipSelector, undefined);
+
+    async function displayWorld(a: PIXI.Application) {
+        const world = new World();
+        world.resources.set(PixiAppResource, a);
+        await world.addPlugin(TimePlugin);
+        useFixedTimestep(world, 1000 / 60);
+        await world.addPlugin(JumpFadePlugin);
+        return world;
+    }
+
+    it('stays white through the load and clears on the destination\'s '
+        + 'first frame, a hard cut', async () => {
+        const a = app();
+        const origin = await displayWorld(a);
+        const ship = player();
+        origin.entities.set('player', ship);
+        origin.step();
+        expect(overlayOn(a).alpha).toBe(0);
+
+        origin.emit(FinishJumpEvent,
+            { entity: ship, uuid: 'player', to: 'nova:129' });
+        expect(overlayOn(a).alpha).toBe(1);
+        // The departing world may step once more before the display
+        // drops the ship: still white.
+        origin.step();
+        expect(overlayOn(a).alpha).toBe(1);
+        origin.entities.delete('player');
+        origin.step();
+        await origin.removePlugin(JumpFadePlugin);
+        expect(overlayOn(a).alpha).toBe(1);
+
+        const destination = await displayWorld(a);
+        // Live, no player yet (JumpFadeSystem waits for one): white.
+        destination.step();
+        expect(overlayOn(a).alpha).toBe(1);
+        // The first frame with the arriving ship: no white at all.
+        destination.entities.set('player', player());
+        destination.step();
+        expect(overlayOn(a).alpha).toBe(0);
+        expect(overlayOn(a).visible).toBe(false);
+        resetJumpFade(a);
+    });
+
+    it('whitens a hypergate departure (whiteOutDeparture) the same way',
+        async () => {
+            const a = app();
+            const origin = await displayWorld(a);
+            // Docked at the gate: the ship has already left the world.
+            whiteOutDeparture(origin);
+            expect(overlayOn(a).alpha).toBe(1);
+            expect(overlayOn(a).visible).toBe(true);
+            await origin.removePlugin(JumpFadePlugin);
+
+            const destination = await displayWorld(a);
+            destination.entities.set('player', player());
+            destination.step();
+            expect(overlayOn(a).alpha).toBe(0);
+            resetJumpFade(a);
+        });
+
+    it('clears in the world it left once a failed transit put the ship back',
+        async () => {
+            const a = app();
+            const origin = await displayWorld(a);
+            whiteOutDeparture(origin);
+            // Lifted back off the origin gate: a player ship in the
+            // departed world. A step or two is the departing world's
+            // last; a quarter second of them is a return.
+            origin.entities.set('player', player());
+            origin.step();
+            origin.step();
+            expect(overlayOn(a).alpha).toBe(1);
+            for (let i = 0; i < 20; i++) {
+                origin.step();
+            }
+            expect(overlayOn(a).alpha).toBe(0);
+            resetJumpFade(a);
+        });
+
+    it('leaves the fade mode\'s gradual return alone', async () => {
+        setJumpVisual('fade');
+        const a = app();
+        const origin = await displayWorld(a);
+        whiteOutDeparture(origin);
+        await origin.removePlugin(JumpFadePlugin);
+        const destination = await displayWorld(a);
+        destination.entities.set('player', player());
+        // (A world's first step has no elapsed time.)
+        destination.step();
+        destination.step();
+        const alpha = overlayOn(a).alpha;
+        expect(alpha).toBeGreaterThan(0.9);
+        expect(alpha).toBeLessThan(1);
+        resetJumpFade(a);
     });
 });
