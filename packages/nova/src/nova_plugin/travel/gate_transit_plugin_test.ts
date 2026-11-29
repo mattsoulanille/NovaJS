@@ -410,8 +410,10 @@ describe('GateDestinationResolver random wormhole', () => {
         // A random wormhole exit is another link-less wormhole, chosen by
         // the seeded draw. Ossory Rift is link-less (destinations empty),
         // and so is its twin in Vael Hollow.
-        const exit0 = await resolver.randomWormholeExit(WORMHOLE_SPOB, 0);
-        const exitSame = await resolver.randomWormholeExit(WORMHOLE_SPOB, 0);
+        const exit0 = await resolver.randomWormholeExit(WORMHOLE_SPOB, 0,
+            new Set());
+        const exitSame = await resolver.randomWormholeExit(WORMHOLE_SPOB, 0,
+            new Set());
         expect(exit0).toBeDefined();
         // Same draw => same exit (deterministic).
         expect(exit0).toEqual(exitSame);
@@ -519,6 +521,170 @@ describe('GateDestinationResolver stacked systems', () => {
         expect(await resolver.systemOf('nova:1415', new Set([323])))
             .toEqual('nova:604');
     }, 60_000);
+});
+
+/**
+ * A wormhole exits only into a system the traveller can see. Playtest
+ * 2026-11-28 ("can't get to Culuria"): ARPIA's NGC-1317 Wormhole links to
+ * the wormholes of BOTH NCB-stacked copies of P-153 — "!b983" and "P-153;
+ * after Scheall", "b983" — and the exit was drawn over both, so a pilot
+ * without b983 came out half the time in the copy that does not exist for
+ * him, at a hypergate whose every route is in a b983 system ("no routes").
+ * The ids below are made up; the shape is ARPIA's.
+ */
+describe('GateDestinationResolver wormhole exits and visibility', () => {
+    interface FakeSystem { id: string, visibility: string, planets: string[] }
+    interface FakeWormhole { id: string, destinations: string[] }
+    function catalog(systems: FakeSystem[], wormholes: FakeWormhole[])
+        : SimulationGameDataInterface {
+        const systemsById = new Map(systems.map(s => [s.id, s]));
+        const planetsById = new Map(wormholes.map(w => [w.id, {
+            id: w.id,
+            gate: {
+                kind: 'wormhole', destinations: w.destinations,
+                emergenceAngle: null,
+            },
+        }]));
+        return {
+            ids: Promise.resolve({
+                System: systems.map(s => s.id),
+                Planet: wormholes.map(w => w.id),
+            }),
+            data: {
+                System: { get: async (id: string) => systemsById.get(id)! },
+                Planet: { get: async (id: string) => planetsById.get(id)! },
+            },
+        } as unknown as SimulationGameDataInterface;
+    }
+
+    const STACKED_BIT = 20123;
+    const FAR = 'test:520';      // the far-side wormhole, linked to both
+    const BEFORE = 'test:521';   // its exit in the "!b" copy
+    const AFTER = 'test:532';    // its exit in the "b" copy
+    const STACKED = catalog([
+        { id: 'test:500', visibility: '', planets: [FAR] },
+        {
+            id: 'test:771', visibility: `!b${STACKED_BIT}`,
+            planets: [BEFORE, 'test:522'],
+        },
+        {
+            id: 'test:784', visibility: `b${STACKED_BIT}`,
+            planets: [AFTER, 'test:531'],
+        },
+    ], [
+        { id: FAR, destinations: [BEFORE, AFTER] },
+        { id: BEFORE, destinations: [FAR] },
+        { id: AFTER, destinations: [FAR] },
+    ]);
+    const DRAWS = [0, 0.1, 0.25, 0.49, 0.5, 0.51, 0.75, 0.999];
+
+    it('exits only at the link in the copy of the system the pilot can see',
+        async () => {
+        const resolver = new GateDestinationResolver(STACKED);
+        const without = new Set<number>();
+        const withBit = new Set([STACKED_BIT]);
+        for (const draw of DRAWS) {
+            // Whatever the sim's provisional pick over both links...
+            const { destinationSpob: drawn } = wormholeExit(
+                [BEFORE, AFTER], undefined, 0, draw);
+            // ...a pilot without the bit always comes out in the "!b" copy,
+            const exit = await resolver.wormholeExit(FAR, drawn, draw,
+                without);
+            expect(exit).withContext(`draw ${draw}`).toBe(BEFORE);
+            expect(await resolver.systemOf(exit!, without)).toBe('test:771');
+            // ...and one with it in the "b" copy.
+            const exitWith = await resolver.wormholeExit(FAR, drawn, draw,
+                withBit);
+            expect(exitWith).withContext(`draw ${draw}`).toBe(AFTER);
+            expect(await resolver.systemOf(exitWith!, withBit))
+                .toBe('test:784');
+        }
+        // The way back has one link, in an always-visible system.
+        expect(await resolver.wormholeExit(AFTER, FAR, 0.7, without))
+            .toBe(FAR);
+    });
+
+    it('keeps the sim\'s own pick whenever every link is visible',
+        async () => {
+        const links = ['test:11', 'test:12', 'test:13'];
+        const resolver = new GateDestinationResolver(catalog([
+            { id: 'test:1', visibility: '', planets: ['test:10'] },
+            { id: 'test:2', visibility: 'b5', planets: ['test:11'] },
+            { id: 'test:3', visibility: '', planets: ['test:12'] },
+            { id: 'test:4', visibility: '!b6', planets: ['test:13'] },
+        ], [
+            { id: 'test:10', destinations: links },
+            ...links.map(id => ({ id, destinations: ['test:10'] })),
+        ]));
+        for (const draw of DRAWS) {
+            const { destinationSpob: drawn } = wormholeExit(
+                links, undefined, 0, draw);
+            expect(await resolver.wormholeExit('test:10', drawn, draw,
+                new Set([5]))).withContext(`draw ${draw}`).toBe(drawn!);
+        }
+        // With test:2 hidden (no b5) the draw spreads over the other two.
+        const exits = new Set<string>();
+        for (const draw of DRAWS) {
+            const { destinationSpob: drawn } = wormholeExit(
+                links, undefined, 0, draw);
+            exits.add((await resolver.wormholeExit('test:10', drawn, draw,
+                new Set()))!);
+        }
+        expect([...exits].sort()).toEqual(['test:12', 'test:13']);
+    });
+
+    it('lets the sim\'s pick stand when no link is visible', async () => {
+        const resolver = new GateDestinationResolver(STACKED);
+        // Both copies hidden: a contradiction no real bit set produces
+        // here, so hide them through a catalog where both need a bit.
+        const hidden = new GateDestinationResolver(catalog([
+            { id: 'test:500', visibility: '', planets: [FAR] },
+            { id: 'test:771', visibility: 'b1', planets: [BEFORE] },
+            { id: 'test:784', visibility: 'b2', planets: [AFTER] },
+        ], [{ id: FAR, destinations: [BEFORE, AFTER] }]));
+        expect(await hidden.wormholeExit(FAR, AFTER, 0.9, new Set()))
+            .toBe(AFTER);
+        // A pick that is not one of the wormhole's links is left alone.
+        expect(await resolver.wormholeExit(FAR, 'test:999', 0.1, new Set()))
+            .toBe('test:999');
+    });
+
+    it('draws a random wormhole\'s exit only among visible link-less '
+        + 'wormholes', async () => {
+        const randoms = catalog([
+            { id: 'test:1', visibility: '', planets: ['test:10'] },
+            { id: 'test:2', visibility: 'b7', planets: ['test:11'] },
+            { id: 'test:3', visibility: '', planets: ['test:12'] },
+        ], [
+            { id: 'test:10', destinations: [] },
+            { id: 'test:11', destinations: [] },
+            { id: 'test:12', destinations: [] },
+        ]);
+        const resolver = new GateDestinationResolver(randoms);
+        for (const draw of DRAWS) {
+            // test:11's system is hidden without b7: from test:10 the only
+            // exit is test:12.
+            expect(await resolver.wormholeExit('test:10', null, draw,
+                new Set())).withContext(`draw ${draw}`).toBe('test:12');
+        }
+        // With b7 both others are candidates, as before.
+        const exits = new Set<string>();
+        for (const draw of DRAWS) {
+            exits.add((await resolver.wormholeExit('test:10', null, draw,
+                new Set([7])))!);
+        }
+        expect([...exits].sort()).toEqual(['test:11', 'test:12']);
+        // No visible candidate at all: the whole pool, as before.
+        const allHidden = new GateDestinationResolver(catalog([
+            { id: 'test:2', visibility: 'b7', planets: ['test:11'] },
+            { id: 'test:3', visibility: 'b8', planets: ['test:12'] },
+        ], [
+            { id: 'test:11', destinations: [] },
+            { id: 'test:12', destinations: [] },
+        ]));
+        expect(await allHidden.wormholeExit('test:11', null, 0.2, new Set()))
+            .toBe('test:12');
+    });
 });
 
 describe('wormhole exit window (room rule `wormholes`)', () => {

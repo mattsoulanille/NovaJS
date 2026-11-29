@@ -539,31 +539,34 @@ export function leaveGateMap(runtime: ClientRuntime,
 
 /**
  * Follows a hypergate/wormhole transit to its destination system. The
- * sim already chose the exit spöb (or a random draw for a link-less
- * wormhole) and tagged the ship with a GateArrivalComponent; here we
- * resolve that spöb to its containing system, patch a random wormhole's
- * exit onto the arrival marker, and reuse the jump room-switch to move
- * the player there. GateArrivalSystem in the destination world then
+ * sim already drew the exit (a provisional spöb over all of a wormhole's
+ * links, or only a draw for a link-less wormhole) and tagged the ship with
+ * a GateArrivalComponent; here we settle that draw on an exit in a system
+ * the ship can see, resolve it to its containing system, patch it onto
+ * the arrival marker when it differs, and reuse the jump room-switch to
+ * move the player there. GateArrivalSystem in the destination world then
  * teleports the ship to the arrival gate.
  */
 async function gateTransit(runtime: ClientRuntime, data: DepartingShip & {
     fromSpob: string, destinationSpob: string | null,
 }, origin: string | undefined, wire: WorldWiring): Promise<void> {
     const arrival = data.entity.components.get(GateArrivalComponent);
-    let destinationSpob = data.destinationSpob;
-    if (!destinationSpob) {
-        // Random wormhole: resolve the exit from the full link-less-
-        // wormhole list using the sim's replicated random draw.
-        destinationSpob = (await runtime.gateDestinations.randomWormholeExit(
-            data.fromSpob, arrival?.randomDraw ?? 0)) ?? null;
-        if (arrival && destinationSpob) {
-            // Record the resolved exit so GateArrivalSystem can position
-            // the ship at it in the destination world.
-            data.entity.components.set(GateArrivalComponent, {
-                ...arrival,
-                destinationSpob,
-            });
-        }
+    // The exit, from the sim's replicated draw, among the exits in a
+    // system this ship can see: a random wormhole's from the full
+    // link-less-wormhole list, a linked one's from its links (an
+    // NCB-stacked plug-in system's other copies are not there for this
+    // pilot — GateDestinationResolver's class comment).
+    const destinationSpob = (await runtime.gateDestinations.wormholeExit(
+        data.fromSpob, data.destinationSpob, arrival?.randomDraw ?? 0,
+        shipBits(data.entity))) ?? null;
+    if (arrival && destinationSpob
+        && destinationSpob !== arrival.destinationSpob) {
+        // Record the resolved exit so GateArrivalSystem can position
+        // the ship at it in the destination world.
+        data.entity.components.set(GateArrivalComponent, {
+            ...arrival,
+            destinationSpob,
+        });
     }
     if (!destinationSpob) {
         await abortGateTransit(runtime, data, origin, `Gate transit from `

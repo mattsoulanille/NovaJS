@@ -246,6 +246,11 @@ export const GateDepartureSystem = new System({
         // randomDraw. The draw comes from the replicated RandomResource, so
         // every peer picks the same exit. It is drawn on every entry, held
         // window or not, so the rule never shifts the room's random stream.
+        // A linked pick is provisional: the sim cannot see which copy of
+        // an NCB-stacked system exists for the pilot, so the browser
+        // settles the same draw on a link in a system he can see
+        // (GateDestinationResolver.wormholeExit), which is this pick
+        // whenever every link is visible.
         //
         // Under the 'novajs' wormholes rule an entry inside the window the
         // last one opened takes that entry's exit, and every entry (re)opens

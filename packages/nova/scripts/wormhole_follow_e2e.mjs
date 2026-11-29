@@ -219,8 +219,8 @@ const seen = clients.map(client => ({
 }));
 const resolver = new GateDestinationResolver(a.gameData);
 const exits = {
-    A: await resolver.randomWormholeExit(WORMHOLE, seen[0].A.randomDraw),
-    B: await resolver.randomWormholeExit(WORMHOLE, seen[0].B.randomDraw),
+    A: await resolver.randomWormholeExit(WORMHOLE, seen[0].A.randomDraw, new Set()),
+    B: await resolver.randomWormholeExit(WORMHOLE, seen[0].B.randomDraw, new Set()),
 };
 const peersAgree = JSON.stringify(seen[0]) === JSON.stringify(seen[1])
     && JSON.stringify(windows[0]) === JSON.stringify(windows[1]);
