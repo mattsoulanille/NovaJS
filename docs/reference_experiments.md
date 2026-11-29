@@ -32474,6 +32474,118 @@ Confidence: high (two runs, five items, the 6-ton read pins the start).
 `10-sel-r5c3.png`, `13-buy-r4c3.png`; `b/20261129-020551-zeromass_b/`
 `04-me-sel.png`, `05-me-buy1.png`, `08-pod-after2.png`, `10-pod-after3.png`).
 
+### A board mission's texts at the retrieval (boardtext): the ShipDoneText comes up as a dialog in flight the instant the PickupMode-2 board takes the cargo, IN PLACE OF the "You retrieved ..." status line; without a ShipDoneText the line and no dialog; a PickupMode-2 LoadCargText is never shown (not at the accept, the board or the landing); at the ReturnStel the DropCargText dialog comes before the CompText, and the ShipDoneText is not repeated (2026-11-29)
+
+**Question** (Matthew, 2026-11-29, `img/hyperioid_pod_text.webp`: docked
+at Port Kane, "You take one of the hyperioid's pods, knowing that it will
+regenerate it and be fine in a few days." with the hyperioid picture): "I
+think this is supposed to appear right as you board the ship (hyperioid
+sample mission from more blasters iirc)."
+
+**The mission.** More Blasters CHEAT mïsn 1000 "Take Hyperioid sample;from
+bar" (and its BBS repeat 1001): ShipGoal 2 (board), ShipBehav -1, one
+düde 147 Hyperioid in NGC-1317 (sÿst 500), CargoType 31 x1 with
+**PickupMode 2** / DropOffMode 1, ReturnStel 191. The text is its
+**ShipDoneText** (with ShipDonePict 6392), not a LoadCargText (its
+LoadCargText and DropCargText are empty). The one stock mïsn with a
+ShipDoneText, nova:741 "Rescue Heraan Operatives", is the same shape
+(ShipGoal 2, PickupMode 2, cargo 70 x10). No earlier run had a board
+pickup with a ShipDoneText: wave 13's Raczak (ShipGoal 5) and the wave-61
+`g2bm1` (no cargo, so never completed) had none to show.
+
+**Rig** (no shared-kit ids; run-only plug-ins
+`plugins/w80_bt_<label>.mjs` built from `plugins/btcommon.mjs`, after the
+kit). As wave 61's `g2bm1`: kit mïsn 1054 overridden (offered on landing
+at Kit Prize Port, spöb 1102; one düde 540 Kit Prize Hull on the port,
+ShipGoal 2, ShipBehav -1) but WITH Raczak's cargo (CargoType 27 x1,
+PickupMode 2, DropOffMode 1, ReturnStel 1102, the port itself) and
+distinct run-only texts: ShipDoneText dësc 23780, LoadCargText 23781,
+DropCargText 23782, CompText 23783 (OnShipDone / OnSuccess / OnFailure /
+OnAbort b9780-9783). From run 2 on, spöb 1102 also takes stock spöb
+176's 250 px planet art (as wave 44's Kit Pers Big Port), because run 1
+boarded about 200 px from the 72 px port and `l` `l` answered "You're too
+far away to land on this planet.". Pilot: wave 61's `w61_cu` (Kit Capture
+Boarder, the Kit Escort Gun turret). Each run (`scen/gen.mjs`): land,
+accept (a shot after each of two Returns, then a click on Leave, so an
+accept-time page would be seen), Tab, disable with the turret, `i`, the
+board walk and sweep (`loops/board.mjs`, the sweep's new `dialogKeys`:
+Return), shots, `i`, `l` `l` and a shot after each of three Returns. The
+status line was read off the recording at 10 fps (lit pixels of window
+y 543-563).
+
+| run | texts | at the board | at the landing (ReturnStel) |
+|---|---|---|---|
+| `all` | ShipDoneText, LoadCargText, DropCargText, CompText | the retrieving press (video 181.92 s) cleared the old line ("You're not close enough to board this ship.") at 182.0 and **the ShipDoneText dialog was up by 182.1** (the small text frame, Okay); hold "Special: Raczak", Free 90 -> 89; **no status line at all**, during the dialog or after Return closed it (blank 182.0-206.8); **no second dialog** (no LoadCargText) | not reached (too far, see above) |
+| `sdt` | ShipDoneText, CompText (the Hyperioid's shape) | the press at 186.55 cleared the line and the dialog was up by 186.7 (this time the larger frame with an empty picture pane); **no status line** (blank 186.6 until the landing); the sweep's next 28 presses changed nothing while the dialog stayed up | **CompText only**: the ShipDoneText was not shown again; the cargo was dropped (Free 89 -> 90) and the mission completed |
+| `lct` | LoadCargText, DropCargText, CompText (no ShipDoneText) | the press at 268.75: **"You retrieved  Admiral Raczak from this ship."** and **no dialog** (no LoadCargText); the next press "You can't board this ship." | **the DropCargText dialog first** (the cargo still in the hold, Free 89), Return, **then the CompText** (Free 90), Return, the spaceport |
+
+**Findings.**
+1. **The ShipDoneText of a board goal comes up the moment the board takes
+   the PickupMode-2 cargo**, as an in-flight dialog within 0.2 s of the
+   press (two runs), not at the next landing. Matthew's reading is right.
+2. **That dialog takes the place of the retrieval line**: with a
+   ShipDoneText the status line stays blank (the press clears the old
+   line, nothing is written); without one the board prints "You
+   retrieved  Admiral Raczak from this ship." and opens nothing (as wave
+   13).
+3. **A PickupMode-2 LoadCargText is never shown**: not at the accept (the
+   spaceport came straight back), not at the board (with or without a
+   ShipDoneText), not at the landing.
+4. **At the ReturnStel (DropOffMode 1) the DropCargText dialog comes
+   before the CompText**, and the cargo leaves the hold between them; an
+   already shown ShipDoneText is not repeated there.
+5. Side note, unexplained: `all`'s dialog was the small text frame and
+   `sdt`'s the larger one with an empty picture pane, for the same dësc
+   without a graphic.
+
+**NovaJS (main 1739c559): 1 and 2 mismatch, 3 and 4 match.** Since
+85cdad19 a live special ship is never plundered: its PickupMode-2 board is
+the retrieval (`N/nova_plugin/encounters/rescue_board.ts`), which opens no
+session. But `MissionShipDoneSystem` (`N/display/mission_ship_done_plugin.ts`)
+skipped every BOARD goal, leaving its text to the boarding dialog's
+ShipDoneText path, which only a plunder session reaches; so the text fell
+through to the landing's deferred 'shipDone' notice: exactly Matthew's
+report (and nova:741's). The retrieval line was always printed. 3:
+`acceptLoadCargoPage` offers the LoadCargText for PickupMode 0 / -1 only
+and the board pushes none; 4: `completeMission` pushes the DropOffMode-1
+'cargoDropped' notice before 'completed', and `markShipDoneTextShown`
+keeps the landing from repeating a shown text.
+
+**Applied.**
+- 65cb0c3e: the sweep skips a goal only while the local player has a
+  plunder session open on that mission's own ship (`boardingPresents`), so
+  the retrieval's completion is presented in flight at once (the dësc
+  picture with it); the boarding dialog keeps the plunder-session case.
+- 162c22fa: `ShowCargoRetrievedMessage` (`N/display/status_message_plugin.ts`)
+  clears the line instead of printing "You retrieved ..." when the
+  retrieved cargo's mission has a ShipDoneText
+  (`retrievalHasShipDoneText`; the event names only the cargo).
+- Specs: `N/display/mission_ship_done_test.ts` (a board goal swept; a
+  plunder session on the mission's ship holds it back, one on another
+  hulk does not; the line for nova:741 vs nova:394),
+  `mission_ship_done_integration_test.ts` (the Hyperioid through
+  `missionShipBoard` / `retrieveRescueCargo`: shown once with PICT 6392,
+  no line, not repeated at the landing). Display only: no sim or schema
+  change.
+- Browser (headless Chrome, own server, `scratchpad/boardtext/bt_browser.mjs`):
+  a save with More Blasters mïsn 1000 active and its Hyperioid in sÿst 130; a
+  Vell-os Javelin with 8 Disabling Fusion Pulse Turrets disables it,
+  flies onto it and presses `b`: the pod text with the hyperioid picture
+  at once, "Special: Sample" in the hold, no status line; no console
+  errors (`browser_after2/3-popup.png`).
+
+Confidence: high for 1 and 2 (two ShipDoneText runs, one without, read
+frame by frame); high for 3 (three places, two runs); medium for 4 (one
+landing each).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-boardtext/`
+(`runs/all/20261129-011428-bt_all/` `40-b-27.png` the dialog, `46-land1.png`
+too far; `runs/sdt/20261129-014752-bt_sdt/` `66-missions2.png`,
+`70-land2.png` CompText; `runs/lct/20261129-015524-bt_lct/` `72-land1.png`
+DropCargText, `73-land2.png` CompText; `plugins/`, `scen/gen.mjs`,
+`tools/queue.sh`). A fourth run (`all2`: `all` with the big port) was
+queued and cancelled once `sdt` and `lct` had answered its questions.
+
 ## Pending
 
 | id | question | status |
