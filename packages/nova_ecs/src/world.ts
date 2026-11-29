@@ -76,6 +76,13 @@ export class World {
     private registered: Array<Sortable> = [];
     private sortables: Array<Sortable> = []; // This includes systems and markers
     private systems: Array<System> = []; // Not a map because order matters.
+    /**
+     * Set whenever `registered` changes; cleared on the next read of
+     * `systems` (`ensureSorted`). Deferring the topological sort avoids O(S²)
+     * re-sorts while a world adds or tears down dozens of systems in a batch
+     * without changing the resulting order (a pure function of `registered`).
+     */
+    private systemsDirty = false;
     private stepSerialCount = 0;
     /**
      * How many times `step()` has been called on THIS world object: a
@@ -386,7 +393,7 @@ export class World {
             return false;
         }
 
-        for (const system of this.systems) {
+        for (const system of this.nameSystemMap.values()) {
             if (system.query.resources.has(resource)) {
                 throw new Error(`Cannot remove resource ${resource.name} `
                     + `because ${system.name} uses it`);
@@ -447,8 +454,17 @@ export class World {
         if (!this.registered.includes(sortable)) {
             this.registered.push(sortable);
         }
+        this.systemsDirty = true;
+        this.systemsByEvent.clear();
+    }
+
+    private ensureSorted() {
+        if (!this.systemsDirty) {
+            return;
+        }
         this.sortables = topologicalSortList(this.registered, sortableNameOrder);
         this.setSystems(filterSystems(this.sortables));
+        this.systemsDirty = false;
     }
 
     private addAnyMarker(marker: Marker): this {
@@ -463,6 +479,7 @@ export class World {
      * fingerprint is compared at join.
      */
     get systemNames(): string[] {
+        this.ensureSorted();
         return this.systems.map(system => system.name);
     }
 
@@ -530,8 +547,8 @@ export class World {
         if (index >= 0) {
             this.registered.splice(index, 1);
         }
-        this.sortables = topologicalSortList(this.registered, sortableNameOrder);
-        this.setSystems(filterSystems(this.sortables));
+        this.systemsDirty = true;
+        this.systemsByEvent.clear();
 
         return this;
     }
@@ -575,6 +592,7 @@ export class World {
     }
 
     private systemsFor(event: UnknownEvent): System[] {
+        this.ensureSorted();
         let systems = this.systemsByEvent.get(event);
         if (!systems) {
             systems = this.systems.filter(s => s.events.has(event));

@@ -22,6 +22,12 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
              * fetch it again (#370; see GameDataSeed).
              */
             gameDataSeed?: GameDataSeed,
+            /**
+             * Pre-encoded UTF-8 JSON bytes of {@link GameDataSeed}, transferred
+             * zero-copy so the main thread avoids structured-cloning the seed
+             * object graph. Takes precedence over `gameDataSeed` when present.
+             */
+            gameDataSeedBytes?: ArrayBuffer,
         },
         sendMessage: (message: unknown, destination?: string | Set<string>) => void | Promise<void>,
     ): Promise<void>;

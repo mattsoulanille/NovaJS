@@ -63,6 +63,7 @@ import { resetMostRecentlyActivatedRank } from '../nova_plugin/ncb/index.js';
 import type { CarriedEscort } from '../spaceport/landed_escorts.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
+import { warmChangeShipTargets } from '../spaceport/change_ship_targets.js';
 import { clearShipDoneTextShown } from '../spaceport/ship_done_shown.js';
 import { installCtrlClickGuard, installTapTargeting } from '../tap_targeting.js';
 import { installTouchControls, wantsTouchControls } from '../touch_controls.js';
@@ -505,9 +506,12 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     // landing or jump doesn't stall on them. Deliberately after the
     // initial join: these ~2000 fetches share Chrome's per-host
     // connection pool with the world-load fetches above.
-    void MissionUniverse.shared(gameData).load().catch(e => {
-        console.warn('Failed to preload mission data:', e);
-    });
+    const missionUniverse = MissionUniverse.shared(gameData);
+    void missionUniverse.load()
+        .then(() => warmChangeShipTargets(gameData, missionUniverse))
+        .catch(e => {
+            console.warn('Failed to preload mission data:', e);
+        });
     // ...and, from now on, whatever landing in the current system will
     // need: the spaceport's art and data, warmed at low priority while
     // the player is in space (#369; client/landed_ui_prefetch.ts).

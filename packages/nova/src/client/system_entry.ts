@@ -22,7 +22,7 @@
  */
 import * as Comlink from 'comlink';
 import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
-import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
+import { MovementTimeLimitResource } from 'nova_ecs/plugins/movement_plugin';
 import { TimePlugin, TimeScaleResource } from 'nova_ecs/plugins/time_plugin';
 import type { Plugin } from 'nova_ecs/plugin';
 import { World } from 'nova_ecs/world';
@@ -30,8 +30,8 @@ import type * as PIXI from 'pixi.js';
 import { combineLatest, filter, firstValueFrom, Subscription, timeout } from 'rxjs';
 import { v4 } from 'uuid';
 import {
-    applySimulationFrame, movementSyncedSinceStep, stageSimulationFrameGameData,
-    syncedComponents, warnedUnsyncableEntities,
+    applySimulationFrame, applySimulationFrameSliced, movementSyncedSinceStep,
+    stageSimulationFrameGameData, syncedComponents, warnedUnsyncableEntities,
 } from '../communication/apply_simulation_frame.js';
 import type { AsyncSimulationBridgeClient } from '../communication/async_simulation_bridge_client.js';
 import type { SimulationFrame } from '../communication/simulation_frame.js';
@@ -43,7 +43,7 @@ import {
 } from '../communication/worker_room_communicator.js';
 import { Display } from '../display/display_plugin.js';
 import { GateArrivalAnticipationEvent } from '../display/gate_animation_plugin.js';
-import { addBelowJumpFade } from '../display/jump_fade_plugin.js';
+import { addBelowJumpFade, jumpFadeCovering } from '../display/jump_fade_plugin.js';
 import { setArrivalRoute } from '../display/status_message_plugin.js';
 import { PixiAppResource } from '../display/pixi_app_resource.js';
 import { DisplayRoot } from '../display/stage_resource.js';
@@ -53,7 +53,7 @@ import {
     ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource, SystemIdResource,
 } from '../nova_plugin/core/index.js';
 import { GateArrivalComponent, reconcileRouteOnArrival } from '../nova_plugin/travel/index.js';
-import { makeSystem } from '../nova_plugin/make_system.js';
+import { makeSimulationSerializer } from '../nova_plugin/make_system.js';
 import {
     restoreSavedEscorts, prepareCarriedEntitiesForFreshWorld,
 } from '../nova_plugin/pilot/index.js';
@@ -74,6 +74,7 @@ import {
 import { insertPlayerAndFleet } from './fleet_insertion.js';
 import { prepareMissionShips, refundLostFighters } from './fleet_ledger.js';
 import { applyDisplaySpeed } from './frame_pump.js';
+import { FrameBudget, FrameSliceResource } from './frame_slice.js';
 import { ClientRuntime, SERVER_PEER_TIMEOUT_MS } from './runtime.js';
 import { isSessionEnded, TransitionScope } from './session_transitions.js';
 
@@ -159,8 +160,8 @@ export async function jumpTo(runtime: ClientRuntime, plan: TransitPlan,
     }
 }
 
-async function makeDisplayWorld(runtime: ClientRuntime, systemId: string):
-    Promise<World> {
+async function makeDisplayWorld(runtime: ClientRuntime, systemId: string,
+    sliceBudget?: FrameBudget): Promise<World> {
     const displayWorld = new World(`${systemId} display`);
     displayWorld.resources.set(SimulationGameDataResource, runtime.gameData);
     displayWorld.resources.set(DisplayAssetDataResource,
@@ -169,6 +170,9 @@ async function makeDisplayWorld(runtime: ClientRuntime, systemId: string):
     displayWorld.resources.set(SystemIdResource, systemId);
     displayWorld.resources.set(ControlsSubject, runtime.controlsSubject);
     displayWorld.resources.set(CommunicatorResource, runtime.communicator);
+    if (sliceBudget) {
+        displayWorld.resources.set(FrameSliceResource, sliceBudget);
+    }
     // The display world keeps its own wall-clock time for smooth
     // rendering, scaled by the room's active speed (1x or 2x, R2 #371) so
     // display-only effects, animations and movement extrapolation match the
@@ -178,12 +182,17 @@ async function makeDisplayWorld(runtime: ClientRuntime, systemId: string):
     try {
         await displayWorld.addPlugin(Display);
     } catch (e) {
+        // Teardown must always finish even if the build aborted because the
+        // session ended: drop the build's aborting slice budget first.
+        displayWorld.resources.delete(FrameSliceResource);
         // The plugins that did build are subscribed to the runtime's
         // controls: take them down with the build (see discardDisplayWorld).
         await displayWorld.removePlugin(Display).catch(removeError =>
             console.warn('Failed to remove a display world whose build '
                 + 'failed:', removeError));
         throw e;
+    } finally {
+        displayWorld.resources.delete(FrameSliceResource);
     }
     return displayWorld;
 }
@@ -209,7 +218,7 @@ async function makeDisplayWorld(runtime: ClientRuntime, systemId: string):
  * everything this peer owned.
  */
 export async function teardownLiveSystem(runtime: ClientRuntime,
-    live: LiveSystem): Promise<void> {
+    live: LiveSystem, sliceBudget?: FrameBudget): Promise<void> {
     // Close the bridge FIRST, so no new pump frame starts a call against
     // the dying worker (the pump reads the bridge off the state, which
     // the caller has already moved on from). A frame already awaiting
@@ -221,7 +230,7 @@ export async function teardownLiveSystem(runtime: ClientRuntime,
         subscription.unsubscribe();
     }
     runtime.multiRoom.leave(live.systemId);
-    await discardDisplayWorld(runtime.app, live.world);
+    await discardDisplayWorld(runtime.app, live.world, Display, sliceBudget);
     for (const uuid of syncedComponents.keys()) {
         live.world.entities.delete(uuid);
     }
@@ -241,12 +250,22 @@ export async function teardownLiveSystem(runtime: ClientRuntime,
  * `display` is the plugin the world was built with; only specs pass it.
  */
 export async function discardDisplayWorld(app: Pick<PIXI.Application, 'stage'>,
-    world: World, display: Plugin = Display): Promise<void> {
+    world: World, display: Plugin = Display,
+    sliceBudget?: FrameBudget): Promise<void> {
     const root = world.resources.get(DisplayRoot);
     if (root?.parent === app.stage) {
         app.stage.removeChild(root);
     }
-    await world.removePlugin(display);
+    if (sliceBudget) {
+        world.resources.set(FrameSliceResource, sliceBudget);
+    }
+    try {
+        await world.removePlugin(display);
+    } finally {
+        if (sliceBudget) {
+            world.resources.delete(FrameSliceResource);
+        }
+    }
 }
 
 async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
@@ -279,6 +298,14 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // system off the state each frame — never steps a world on its way
     // out or starts a frame against a closing bridge.
     const origin = liveSystem(state.state);
+    // When a jump overlay (e.g. JumpStarfield) is active, cooperatively slice
+    // main-thread teardown, display build, and initial-frame decode across
+    // animation frames so PIXI keeps drawing smoothly throughout the load.
+    const covering = jumpFadeCovering(app);
+    const teardownBudget = covering ? new FrameBudget() : undefined;
+    const buildBudget = covering
+        ? new FrameBudget(undefined, { onResume: () => scope.check() })
+        : undefined;
     // The clock the carried entities' timers are on: the departed world's
     // sim time, read off its display mirror before the teardown below
     // (THE CARRIED CLOCK, pilot/transition_prep.ts). None when there is
@@ -288,7 +315,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     const leftAt = origin?.world.resources.get(SimulationTimeResource)?.time;
     state.apply(s => beginTransit(s, plan));
     if (origin) {
-        await teardownLiveSystem(runtime, origin);
+        await teardownLiveSystem(runtime, origin, teardownBudget);
     }
     scope.check();
     // Name the destination and join its room, with the undo registered on
@@ -312,12 +339,10 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // The long waits below go through scope.race so an exit-to-title
     // settles them at once instead of waiting out a world build or a
     // room join it is about to throw away.
-    const serializerWorld = await scope.race(
-        makeSystem(to, gameData, 'worker'));
-    const serializer = serializerWorld.resources.get(SerializerResource);
-    if (!serializer) {
-        throw new Error('Expected simulation serializer resource to exist');
-    }
+    // The simulation serializer's codecs depend only on `gameData`, not on
+    // the destination system, so building and caching it once avoids
+    // constructing a throwaway simulation world on the main thread every jump.
+    const serializer = await scope.race(makeSimulationSerializer(gameData));
     // Test/driving lever (see visual_compare/driver.mjs): the simulation
     // serializer's componentsByName registry is the only in-page handle
     // on the synced-component singletons (e.g. the Boarding component),
@@ -413,13 +438,18 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     roomSubscriptions = forwardRoomToWorker(room, host);
 
     // The worker's cache is fresh: hand it the destination's genesis data
-    // from the main thread's (the serializer world above just staged it),
-    // when the one-jump-ahead warm-up has the destination's list (#370).
-    // Only when the values are cached changes, never what they are.
-    const gameDataSeed = await runtime.nextHopPrefetch?.seedFor(to)
+    // from the main thread's caches, when the one-jump-ahead warm-up has
+    // the destination's list (#370). Prefer the pre-encoded UTF-8 JSON bytes
+    // transferred zero-copy over structured-cloning the full object graph on
+    // the main thread. Only when the values are cached changes, never what
+    // they are.
+    const encodedSeed = await runtime.nextHopPrefetch?.encodedSeedFor(to)
         .catch(() => undefined);
+    const gameDataSeed = encodedSeed
+        ? undefined
+        : await runtime.nextHopPrefetch?.seedFor(to).catch(() => undefined);
     scope.check();
-    await scope.race(host.init(
+    const initPromise = host.init(
         {
             systemId: to,
             roomState: workerRoomState(room),
@@ -427,37 +457,51 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
                 wantFast: runtime.capsLock.active,
                 inSpace: true,
             },
-            gameDataSeed,
+            ...(encodedSeed
+                ? {
+                    gameDataSeedBytes: Comlink.transfer(
+                        encodedSeed, [encodedSeed]),
+                }
+                : { gameDataSeed }),
         },
         Comlink.proxy(async (message, destination) => {
             room.sendMessage(message, destination);
         }),
-    ));
+    );
+    const workerReadyPromise = (async () => {
+        await initPromise;
+        return await bridge.snapshot();
+    })();
+    workerReadyPromise.catch(() => { });
 
-    const initialFrame = await scope.race(bridge.snapshot());
-    const displayWorld = await makeDisplayWorld(runtime, to);
+    // Build the display world in parallel with worker init/join/snapshot,
+    // time-sliced across frames when a jump overlay is animating.
     // A WORLD THAT NEVER GOES LIVE IS DISCARDED WITH ITS TRANSITION. From
-    // here until `arrive` below it is on the app stage and its plugins
+    // here until `arrive` below it may be on the app stage and its plugins
     // are subscribed to the runtime's ControlsSubject, which outlives
     // every world and every session — but only a PUBLISHED world is
-    // ever torn down (teardownLiveSystem). A transition that failed after
-    // this point (an Escape to the title during a hypergate or wormhole
-    // transit, which canExitToTitle allows; a server-peer timeout; an
-    // insertion that rejected) left the world drawn and listening for
-    // good: the next world went on top of it, and the next `m` opened
-    // BOTH star maps, the stale one under the live world's planets and
-    // ships (playtest, 2026-11-28). Registered before the check, since
-    // the plugins subscribed while the world was built.
-    scope.onFailure(() => discardDisplayWorld(app, displayWorld));
+    // ever torn down (teardownLiveSystem). Register the cleanup before
+    // awaiting so a worker failure, server-peer timeout, insertion rejection,
+    // or exit-to-title always discards the built world.
+    buildBudget?.reset();
+    let builtDisplayWorld: World | undefined;
+    const displayWorldPromise = makeDisplayWorld(runtime, to, buildBudget)
+        .then(world => {
+            builtDisplayWorld = world;
+            return world;
+        });
+    displayWorldPromise.catch(() => { });
+    scope.onFailure(async () => {
+        const world = builtDisplayWorld
+            ?? await displayWorldPromise.catch(() => undefined);
+        if (world) {
+            await discardDisplayWorld(app, world);
+        }
+    });
+
+    const [initialFrame, displayWorld] = await scope.race(
+        Promise.all([workerReadyPromise, displayWorldPromise]));
     scope.check();
-    if (plan.arrivalSpob !== undefined) {
-        // Announce the incoming gate arrival before the room join
-        // completes: the event is queued and processed once this world
-        // starts stepping (its planets are inserted by then), opening the
-        // destination gate ahead of the ship's appearance.
-        displayWorld.emit(GateArrivalAnticipationEvent,
-            { spob: plan.arrivalSpob });
-    }
     if (plan.gateKind !== undefined) {
         // The arrival line's lead: "Exiting hypergate in the ..." /
         // "Passing through a wormhole into the ..." (reference "Gate map,
@@ -471,11 +515,12 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     if (!root) {
         throw new Error('World did not have Pixi Stage');
     }
-    // Under a jump's white-out and the departing status bar's stand-in:
-    // this world draws from now on but steps only once it is live, and
-    // until then its bar is at the seed position with the default ïntf.
+    // Under a jump's starfield/white-out and the departing status bar's
+    // stand-in: keep the root hidden while covered so PIXI does not spend
+    // frame time rendering (or rasterizing) the unstepped destination world
+    // behind the opaque hyperspace cover; reveal it right before `arrive`.
     addBelowJumpFade(app, root);
-    root.visible = true;
+    root.visible = !jumpFadeCovering(app);
     // Hand the fresh world the current scales and viewport sizes: the UI
     // layer's transform, the DisplayScale resource the camera reads, and
     // one ResizeEvent so ScreenSize / WorldScreenSize are right from the
@@ -483,6 +528,21 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // seeds them with.
     runtime.applyDisplayScale(displayWorld);
     wire(displayWorld, bridge, to);
+    // Warm the destination display world's lazy topological sort, ResizeEvent
+    // handlers (StatusBarResize, StarfieldResize, CentreUiSystem), and query
+    // cache entries on an empty entity map while the hyperspace starfield is
+    // still animating, so the first live frame (lastStarfield->white) does not
+    // pay all of them at once. No player entity exists yet, so JumpFadeSystem
+    // and arrival messages do not run, and extrapolation is kept disabled.
+    if (buildBudget && !root.visible) {
+        await buildBudget.yieldIfOver();
+        const movementLimit = displayWorld.resources.get(MovementTimeLimitResource);
+        if (movementLimit) {
+            movementLimit.enabled = false;
+        }
+        displayWorld.step();
+        await buildBudget.yieldIfOver();
+    }
 
     // Wait until the current peer set includes the server, without racing
     // between an immediate state check and a later join event
@@ -578,18 +638,46 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // The frame's game-data references (ShipData & co.) resolve in the
     // display's own caches: stage them before applying.
     await scope.race(stageSimulationFrameGameData(gameData, initialFrame));
-    applySimulationFrame(initialFrame, serializer, displayWorld);
+    if (buildBudget) {
+        buildBudget.reset();
+        await applySimulationFrameSliced(
+            initialFrame, serializer, displayWorld, buildBudget);
+        scope.check();
+    } else {
+        applySimulationFrame(initialFrame, serializer, displayWorld);
+    }
     const speedHolder = displayWorld.resources.get(RoomSpeedResource);
     if (speedHolder) {
         speedHolder.status = initialFrame.roomSpeed;
     }
     applyDisplaySpeed(displayWorld,
         initialFrame.roomSpeed?.speed ?? initialFrame.pacing?.speed ?? 1);
+    // Pre-build initial entity graphics (planets, asteroids, NPCs) on a hidden
+    // warm-up step during the starfield phase rather than on the white frame.
+    // No player entity is in displayWorld yet, so JumpFadeSystem stays idle.
+    if (buildBudget && !root.visible) {
+        await buildBudget.yieldIfOver();
+        const movementLimit = displayWorld.resources.get(MovementTimeLimitResource);
+        if (movementLimit) {
+            movementLimit.enabled = false;
+        }
+        displayWorld.step();
+        await buildBudget.yieldNow();
+    }
     const entryFrames = await scope.race(
         catchUpToRoomClock(bridge, gameData));
     // The last thing that can fail is behind us: the session is checked
     // one final time so a world is never published over a title screen.
     scope.check();
+    if (plan.arrivalSpob !== undefined) {
+        // Announce the incoming gate arrival right before the world goes live:
+        // queued and processed on the first live step (its planets are
+        // inserted), opening the destination gate ahead of the ship's
+        // appearance.
+        displayWorld.emit(GateArrivalAnticipationEvent,
+            { spob: plan.arrivalSpob });
+    }
+    root.visible = true;
     const live: LiveSystem = {
         systemId: to, world: displayWorld, bridge, serializer, worker,
         roomSubscriptions, entryFrames,

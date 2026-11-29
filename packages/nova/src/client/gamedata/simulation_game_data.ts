@@ -78,6 +78,24 @@ export interface GameDataSeed {
     data: { [type: string]: { [id: string]: unknown } };
 }
 
+const seedEncoder = new TextEncoder();
+const seedDecoder = new TextDecoder();
+
+/**
+ * Serializes a {@link GameDataSeed} into UTF-8 JSON bytes so the main thread
+ * can transfer a copied `ArrayBuffer` zero-copy to the sim worker (avoiding
+ * structured-cloning the large object graph in `postMessage`).
+ */
+export function encodeGameDataSeed(seed: GameDataSeed): Uint8Array {
+    return seedEncoder.encode(JSON.stringify(seed));
+}
+
+/** Decodes a {@link GameDataSeed} produced by {@link encodeGameDataSeed}. */
+export function decodeGameDataSeed(bytes: ArrayBuffer | Uint8Array): GameDataSeed {
+    const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    return JSON.parse(seedDecoder.decode(view)) as GameDataSeed;
+}
+
 export interface SimulationGameDataOptions {
     seed?: GameDataSeed;
 }

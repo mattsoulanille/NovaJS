@@ -2061,6 +2061,30 @@ describe('world plugin loading', () => {
             world.addSystem(n);
             expect(ours(world)).toEqual(once);
         });
+
+        it('lazily sorts on step() and still rejects removing a resource used by an added system', () => {
+            const R = new Resource<number>('LazySortResource');
+            world.resources.set(R, 42);
+            const order: string[] = [];
+            const b = new System({
+                name: 'B', args: [R, SingletonComponent] as const,
+                step: () => { order.push('B'); },
+            });
+            const a = new System({
+                name: 'A', args: [SingletonComponent] as const,
+                step: () => { order.push('A'); },
+                before: [b],
+            });
+            world.addSystem(b).addSystem(a);
+            // Even before step() / systemNames triggers the sort, removing a
+            // resource required by an added system must still be refused.
+            expect(() => world.resources.delete(R)).toThrowError(
+                /Cannot remove resource LazySortResource because B uses it/);
+            world.step();
+            expect(order).toEqual(['A', 'B']);
+            world.removeSystem(b);
+            expect(world.resources.delete(R)).toBeTrue();
+        });
     });
 
     // #41: the order a per-entity system visits entities used to be the

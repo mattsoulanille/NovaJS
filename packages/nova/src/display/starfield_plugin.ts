@@ -9,7 +9,6 @@ import { Resource } from "nova_ecs/resource";
 import { System } from "nova_ecs/system";
 import type { World } from "nova_ecs/world";
 import * as PIXI from "pixi.js";
-import RBush, { BBox } from "rbush";
 import seedrandom from 'seedrandom';
 const { alea } = seedrandom;
 import { DisplayAssetDataResource } from "../nova_plugin/core/index.js";
@@ -20,6 +19,17 @@ import { texturesFromFrames } from "./textures_from_frames.js";
 
 const STAR_ID = "nova:700";
 
+/**
+ * Uniform spatial grid resolution over [-BOUNDARY, +BOUNDARY]^2.
+ * Each star's screen-independent anchor `position / (1 - factor)` lies in
+ * [-BOUNDARY, +BOUNDARY], so indexing stars into a fixed grid makes
+ * construction O(N) and `resize()` O(1) — avoiding RBush's O(N²) quickselect
+ * degeneration when `StarfieldResize` re-loaded STR-sorted stars on frame 1.
+ */
+const GRID_SIZE = 32;
+const GRID_SPAN = 2 * BOUNDARY;
+const CELL_SIZE = GRID_SPAN / GRID_SIZE;
+
 interface StarfieldArgs {
     textures: PIXI.Texture[],
     density: number,
@@ -27,19 +37,32 @@ interface StarfieldArgs {
     seed?: string,
 }
 
-interface Star extends BBox {
-    sprite: PIXI.Sprite,
+interface Star {
+    texture: PIXI.Texture,
+    /** Lazily materialized when the star first enters the viewport. */
+    sprite: PIXI.Sprite | undefined,
+    /** Cached alpha set by `dim()`, applied when the sprite is created or live. */
+    alpha: number,
     position: Vector,
     factor: number,
     /** The draw() generation that last found this star on screen. */
     seen: number,
 }
 
+function gridCellIndex(coord: number): number {
+    const idx = Math.floor((coord + BOUNDARY) / CELL_SIZE);
+    if (idx < 0) return 0;
+    if (idx >= GRID_SIZE) return GRID_SIZE - 1;
+    return idx;
+}
+
 export class Starfield {
     private textures: PIXI.Texture[];
     private positionFactorRange: [number, number];
+    private maxFactor: number;
     container = new PIXI.Container();
-    private rbush = new RBush<Star>();
+    private allStars: Star[] = [];
+    private cells: Star[][];
     private screen = { width: 100, height: 100 };
     private graphics = new PIXI.Graphics();
     private fudge: number;
@@ -58,17 +81,26 @@ export class Starfield {
     constructor({ textures, density, positionFactorRange, seed }: StarfieldArgs) {
         this.textures = textures;
         this.positionFactorRange = positionFactorRange;
+        this.maxFactor = Math.min(0.999, Math.max(
+            positionFactorRange[0], positionFactorRange[1]));
         this.container.addChild(this.graphics);
         const count = density * (2 * BOUNDARY) ** 2;
         this.container.name = 'Starfield';
 
+        this.cells = Array.from({ length: GRID_SIZE * GRID_SIZE }, () => []);
         this.random = alea(seed ?? 'stars');
         for (let i = 0; i < count; i++) {
-            this.rbush.insert(this.makeStar());
+            const star = this.makeStar();
+            this.allStars.push(star);
+            const inv = 1 / (1 - star.factor);
+            const col = gridCellIndex(star.position.x * inv);
+            const row = gridCellIndex(star.position.y * inv);
+            this.cells[row * GRID_SIZE + col]!.push(star);
         }
 
-        this.fudge = Math.max(
-            ...this.textures.map(t => Math.max(t.width, t.height))) + 1;
+        this.fudge = this.textures.length > 0
+            ? Math.max(...this.textures.map(t => Math.max(t.width, t.height))) + 1
+            : 1;
     }
 
     private sampleRange(min: number, max: number) {
@@ -78,7 +110,6 @@ export class Starfield {
     private makeStar(): Star {
         const texture = this.textures[
             Math.floor(this.random() * this.textures.length)];
-        const sprite = new PIXI.Sprite(texture);
         // Tracker issue: stars with a larger parallax factor are packed
         // into a smaller square, so density is not uniform across layers.
         const factor = this.sampleRange(...this.positionFactorRange);
@@ -91,76 +122,65 @@ export class Starfield {
         );
 
         return {
-            ...this.getBBox(position, factor),
+            texture,
+            sprite: undefined,
+            alpha: 1,
             position,
-            sprite,
             factor,
             seen: -1,
         }
     }
 
-    private getBBox(position: Vector, factor: number): BBox {
-        // Sprite position when shipPos === spritePos.
-        // Given: spritePos = pos + shipPos * factor
-        // And:   ship === sprite
-        // Then:  spritePos = pos / (1 - factor)
-        const spritePos = position.scale(1 / (1 - factor));
-
-        // Hitbox size scales depending on factor and screen size.
-        // Start the ship at the star and move to where the star is at the edge.
-        // Then the bbox radius is how far from that star a star with factor 0 would be,
-        // since that's where we're testing the collision from.
-        // Let everything start at the origin.
-        // Then, we can solve for starPos to get distance from a star with factor 0:
-        //     starPos = shipPos * factor
-        //     shipPos - starPos = screenWidth / 2
-        //     shipPos * (1 - factor) = screenWidth / 2
-        //     shipPos = screenWidth / (2 * (1 - factor))
-        //     starPos = factor * screenWidth / (2 * (1 - factor))
-
-        const hitboxX = factor * this.screen.width / (2 * (1 - factor));
-        const hitboxY = factor * this.screen.height / (2 * (1 - factor));
-        return {
-            minX: spritePos.x - hitboxX,
-            minY: spritePos.y - hitboxY,
-            maxX: spritePos.x + hitboxX,
-            maxY: spritePos.y + hitboxY,
-        }
-    }
-
     draw(shipPos: Vector) {
         const { x, y } = shipPos;
-        const screenBBox: BBox = {
-            minX: x - this.screen.width / 2,
-            minY: y - this.screen.height / 2,
-            maxX: x + this.screen.width / 2,
-            maxY: y + this.screen.height / 2,
-        }
+        const halfW = this.screen.width / 2;
+        const halfH = this.screen.height / 2;
+        // A star at (px, py) with factor f is on screen iff
+        //   |px + x * (f - 1)| <= halfW  <=>  |px / (1 - f) - x| <= halfW / (1 - f).
+        // Using maxFactor gives a conservative screen-independent cell window.
+        const searchHalfX = halfW / (1 - this.maxFactor);
+        const searchHalfY = halfH / (1 - this.maxFactor);
+        const minCol = gridCellIndex(x - searchHalfX);
+        const maxCol = gridCellIndex(x + searchHalfX);
+        const minRow = gridCellIndex(y - searchHalfY);
+        const maxRow = gridCellIndex(y + searchHalfY);
 
         const generation = ++this.generation;
-        const nowVisible = this.rbush.search(screenBBox);
-        for (const star of nowVisible) {
-            star.seen = generation;
+        const nowVisible: Star[] = [];
+        for (let row = minRow; row <= maxRow; row++) {
+            const rowOffset = row * GRID_SIZE;
+            for (let col = minCol; col <= maxCol; col++) {
+                const cell = this.cells[rowOffset + col]!;
+                for (let i = 0; i < cell.length; i++) {
+                    const star = cell[i]!;
+                    const scale = star.factor - 1;
+                    const sx = star.position.x + x * scale;
+                    const sy = star.position.y + y * scale;
+                    if (sx >= -halfW && sx <= halfW && sy >= -halfH && sy <= halfH) {
+                        star.seen = generation;
+                        let sprite = star.sprite;
+                        if (!sprite) {
+                            sprite = new PIXI.Sprite(star.texture);
+                            sprite.alpha = star.alpha;
+                            star.sprite = sprite;
+                        }
+                        sprite.position.x = sx;
+                        sprite.position.y = sy;
+                        if (sprite.parent !== this.container) {
+                            this.container.addChild(sprite);
+                        }
+                        nowVisible.push(star);
+                    }
+                }
+            }
         }
         // Detach stars that left the screen since the last frame.
         for (const star of this.visibleStars) {
-            if (star.seen !== generation) {
+            if (star.seen !== generation && star.sprite) {
                 this.container.removeChild(star.sprite);
             }
         }
         this.visibleStars = nowVisible;
-
-        for (const star of nowVisible) {
-            const spritePos = star.position
-                .add(shipPos.scale(star.factor))
-                .subtract(shipPos);
-
-            star.sprite.position.x = spritePos.x;
-            star.sprite.position.y = spritePos.y;
-            if (star.sprite.parent !== this.container) {
-                this.container.addChild(star.sprite);
-            }
-        }
     }
 
     /**
@@ -169,8 +189,13 @@ export class Starfield {
      * so those stars fade more under dust.
      */
     dim(alphaFor: (factor: number) => number) {
-        for (const star of this.rbush.all()) {
-            star.sprite.alpha = alphaFor(star.factor);
+        for (let i = 0; i < this.allStars.length; i++) {
+            const star = this.allStars[i]!;
+            const alpha = alphaFor(star.factor);
+            star.alpha = alpha;
+            if (star.sprite) {
+                star.sprite.alpha = alpha;
+            }
         }
     }
 
@@ -180,19 +205,11 @@ export class Starfield {
         this.container.position.x = this.screen.width / 2 - this.fudge;
         this.container.position.y = this.screen.height / 2 - this.fudge;
 
-        const stars = this.rbush.all();
-        this.rbush.clear();
-        for (const star of stars) {
-            const bbox = this.getBBox(star.position, star.factor);
-            star.minX = bbox.minX;
-            star.minY = bbox.minY;
-            star.maxX = bbox.maxX;
-            star.maxY = bbox.maxY;
-        }
-        this.rbush.load(stars);
         // The next draw() re-attaches whatever the resized screen shows.
         for (const star of this.visibleStars) {
-            this.container.removeChild(star.sprite);
+            if (star.sprite) {
+                this.container.removeChild(star.sprite);
+            }
         }
         this.visibleStars = [];
 

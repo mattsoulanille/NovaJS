@@ -3,6 +3,7 @@ import { Plugin } from "nova_ecs/plugin";
 import { MovementStateComponent, MovementSystem } from "nova_ecs/plugins/movement_plugin";
 import { System } from "nova_ecs/system";
 import * as PIXI from "pixi.js";
+import { FrameSliceResource } from "../client/frame_slice.js";
 import { AnimationPlugin } from "../nova_plugin/core/index.js";
 import {
     defaultDiscoveryStore, DiscoveryStoreResource, PlayerShipSelector,
@@ -139,128 +140,151 @@ export const Display: Plugin = {
             world.resources.set(DiscoveryStoreResource,
                 defaultDiscoveryStore());
         }
-        await world.addPlugin(ScreenSizePlugin);
+        const slice = world.resources.get(FrameSliceResource);
+        const add = async (plugin: Plugin) => {
+            await world.addPlugin(plugin);
+            if (slice) {
+                await slice.yieldIfOver();
+            }
+        };
+        await add(ScreenSizePlugin);
         // Before StatusBarPlugin and UiSoundTriggersPlugin: both read the
         // derived ShipPhysicsComponent, which does not cross the bridge.
-        await world.addPlugin(ShipPhysicsDisplayPlugin);
+        await add(ShipPhysicsDisplayPlugin);
         // Same reason, for the radar's cloak visibility and the cloak
         // scanner's on-screen reveal (StatusBarPlugin, ShipAnimationPlugin).
-        await world.addPlugin(CloakDisplayPlugin);
+        await add(CloakDisplayPlugin);
         // Keeps motion advancing on wall-clock time between simulation
         // snapshots; every draw system that declares `after:
         // [MovementSystem]` (ObjectDrawSystem, CenterShipSystem) then
         // reads the freshly integrated positions.
-        await world.addPlugin(MovementExtrapolationPlugin);
-        await world.addPlugin(starfieldPlugin);
+        await add(MovementExtrapolationPlugin);
+        await add(starfieldPlugin);
         // After the starfield so it can hide it on negative murk.
-        await world.addPlugin(SystemEnvironmentPlugin);
-        await world.addPlugin(StatusBarPlugin);
-        await world.addPlugin(StatusMessagePlugin);
-        await world.addPlugin(SpeedIndicatorPlugin);
+        await add(SystemEnvironmentPlugin);
+        await add(StatusBarPlugin);
+        await add(StatusMessagePlugin);
+        await add(SpeedIndicatorPlugin);
         // The escort command panel (`e`). Its controller filters in-space
         // key presses (client/game_session.ts emitControlEvents).
-        await world.addPlugin(EscortPanelPlugin);
-        await world.addPlugin(AnimationPlugin);
-        await world.addPlugin(AnimationGraphicPlugin);
+        await add(EscortPanelPlugin);
+        await add(AnimationPlugin);
+        await add(AnimationGraphicPlugin);
         world.addSystem(CenterShipSystem);
-        await world.addPlugin(TargetCornersPlugin);
-        await world.addPlugin(ParticlesPlugin);
-        await world.addPlugin(ExplosionPlugin);
-        await world.addPlugin(AsteroidDisplayPlugin);
-        await world.addPlugin(CargoBoxPlugin);
-        await world.addPlugin(BeamDisplayPlugin);
-        await world.addPlugin(PlanetCornersPlugin);
+        await add(TargetCornersPlugin);
+        await add(ParticlesPlugin);
+        await add(ExplosionPlugin);
+        await add(AsteroidDisplayPlugin);
+        await add(CargoBoxPlugin);
+        await add(BeamDisplayPlugin);
+        await add(PlanetCornersPlugin);
         // Fades projectile sprites over the final 32/falloff frames of
         // their flight (wëap Falloff). After AsteroidDisplayPlugin since
         // both read the mirrored SimulationTimeResource for a sim-clock
         // fade; needs AnimationGraphicPlugin (added above) for the
         // graphic component and ObjectDrawSystem.
-        await world.addPlugin(ProjectileFadePlugin);
+        await add(ProjectileFadePlugin);
         // Cycles a spinning shot's sprite frames on the sim clock instead
         // of picking one from its heading (wëap Flags 0x0001, rate from
         // BeamWidth). Same requirements as the fade above: the mirrored
         // SimulationTimeResource, and AnimationGraphicPlugin for the
         // graphic component and ObjectDrawSystem, which it overrides.
-        await world.addPlugin(ProjectileSpinPlugin);
+        await add(ProjectileSpinPlugin);
         // The starmap, player info and mission info must precede the
         // spaceport: SpaceportProvider consumes their OpenStarmapResource
         // / OpenPlayerInfoResource / OpenMissionInfoResource (the docked
         // 'm', 'p' and 'i' keys).
-        await world.addPlugin(StarmapPlugin);
-        await world.addPlugin(PlayerInfoPlugin);
-        await world.addPlugin(MissionInfoPlugin);
+        await add(StarmapPlugin);
+        await add(PlayerInfoPlugin);
+        await add(MissionInfoPlugin);
         // Pays the OnDominate / OnRelease the simulation owes the pilot.
-        await world.addPlugin(StellarSetStringPlugin);
+        await add(StellarSetStringPlugin);
         // Runs OnShipDone / an in-flight OnFailure the moment the
         // simulation marks them owed.
-        await world.addPlugin(MissionSetStringPlugin);
+        await add(MissionSetStringPlugin);
         // Before both of its triggers (the hail key and the boarding
         // dialogs): each of them calls presentShipOffer, which needs the
         // shared offer popup this plugin owns.
-        await world.addPlugin(ShipMissionOfferPlugin);
+        await add(ShipMissionOfferPlugin);
         // Owns the ShipDoneText popup, which BoardingDisplayPlugin below
         // presents through for board/rescue goals — so it must be built
         // first, for the same reason ShipMissionOfferPlugin is.
-        await world.addPlugin(MissionShipDonePlugin);
-        await world.addPlugin(HailDialogPlugin);
-        await world.addPlugin(SpaceportPlugin);
+        await add(MissionShipDonePlugin);
+        await add(HailDialogPlugin);
+        await add(SpaceportPlugin);
+        // BoardingDisplayPlugin builds several PIXI.Text dialogs; start it on
+        // a fresh slice when time-slicing so it does not stack on prior work.
+        if (slice && slice.elapsed() > 1) {
+            await slice.yieldNow();
+        }
         // After the spaceport so the plunder/capture dialogs render over
         // the in-flight view; driven by the synced BoardingComponent.
-        await world.addPlugin(BoardingDisplayPlugin);
-        await world.addPlugin(GateMapPlugin);
-        await world.addPlugin(GateAnimationPlugin);
-        await world.addPlugin(SoundPlugin);
-        await world.addPlugin(CloakSoundPlugin);
+        await add(BoardingDisplayPlugin);
+        await add(GateMapPlugin);
+        await add(GateAnimationPlugin);
+        await add(SoundPlugin);
+        await add(CloakSoundPlugin);
         // After SoundPlugin so UiSoundSystem is present to play what these
         // triggers emit.
-        await world.addPlugin(UiSoundTriggersPlugin);
-        await world.addPlugin(ShipAnimationPlugin);
-        await world.addPlugin(JumpFadePlugin);
+        await add(UiSoundTriggersPlugin);
+        await add(ShipAnimationPlugin);
+        await add(JumpFadePlugin);
         // Last, so the cursor's container sits on top of the whole view.
-        await world.addPlugin(CursorPlugin);
+        await add(CursorPlugin);
     },
     async remove(world) {
-        await world.removePlugin(CursorPlugin);
-        await world.removePlugin(JumpFadePlugin);
-        await world.removePlugin(ShipAnimationPlugin);
-        await world.removePlugin(UiSoundTriggersPlugin);
-        await world.removePlugin(CloakSoundPlugin);
-        await world.removePlugin(SoundPlugin);
-        await world.removePlugin(SystemEnvironmentPlugin);
-        await world.removePlugin(GateAnimationPlugin);
-        await world.removePlugin(GateMapPlugin);
-        await world.removePlugin(BoardingDisplayPlugin);
-        await world.removePlugin(SpaceportPlugin);
-        await world.removePlugin(HailDialogPlugin);
-        await world.removePlugin(MissionShipDonePlugin);
-        await world.removePlugin(ShipMissionOfferPlugin);
-        await world.removePlugin(MissionSetStringPlugin);
-        await world.removePlugin(StellarSetStringPlugin);
-        await world.removePlugin(MissionInfoPlugin);
-        await world.removePlugin(PlayerInfoPlugin);
-        await world.removePlugin(StarmapPlugin);
-        await world.removePlugin(PlanetCornersPlugin);
-        await world.removePlugin(BeamDisplayPlugin);
-        await world.removePlugin(ProjectileFadePlugin);
-        await world.removePlugin(ProjectileSpinPlugin);
-        await world.removePlugin(CargoBoxPlugin);
-        await world.removePlugin(AsteroidDisplayPlugin);
-        await world.removePlugin(ExplosionPlugin);
-        await world.removePlugin(ParticlesPlugin);
-        await world.removePlugin(TargetCornersPlugin);
+        const slice = world.resources.get(FrameSliceResource);
+        const remove = async (plugin: Plugin) => {
+            if (world.plugins && !world.plugins.has(plugin)) {
+                return;
+            }
+            await world.removePlugin(plugin);
+            if (slice) {
+                await slice.yieldIfOver();
+            }
+        };
+        await remove(CursorPlugin);
+        await remove(JumpFadePlugin);
+        await remove(ShipAnimationPlugin);
+        await remove(UiSoundTriggersPlugin);
+        await remove(CloakSoundPlugin);
+        await remove(SoundPlugin);
+        await remove(SystemEnvironmentPlugin);
+        await remove(GateAnimationPlugin);
+        await remove(GateMapPlugin);
+        await remove(BoardingDisplayPlugin);
+        await remove(SpaceportPlugin);
+        await remove(HailDialogPlugin);
+        await remove(MissionShipDonePlugin);
+        await remove(ShipMissionOfferPlugin);
+        await remove(MissionSetStringPlugin);
+        await remove(StellarSetStringPlugin);
+        await remove(MissionInfoPlugin);
+        await remove(PlayerInfoPlugin);
+        await remove(StarmapPlugin);
+        await remove(PlanetCornersPlugin);
+        await remove(BeamDisplayPlugin);
+        await remove(ProjectileFadePlugin);
+        await remove(ProjectileSpinPlugin);
+        await remove(CargoBoxPlugin);
+        await remove(AsteroidDisplayPlugin);
+        await remove(ExplosionPlugin);
+        await remove(ParticlesPlugin);
+        await remove(TargetCornersPlugin);
 
         world.removeSystem(CenterShipSystem);
 
-        await world.removePlugin(AnimationGraphicPlugin);
-        await world.removePlugin(AnimationPlugin);
-        await world.removePlugin(StatusBarPlugin);
-        await world.removePlugin(SpeedIndicatorPlugin);
-        await world.removePlugin(StatusMessagePlugin);
-        await world.removePlugin(starfieldPlugin);
-        await world.removePlugin(MovementExtrapolationPlugin);
-        await world.removePlugin(CloakDisplayPlugin);
-        await world.removePlugin(ShipPhysicsDisplayPlugin);
-        await world.removePlugin(ScreenSizePlugin);
+        await remove(AnimationGraphicPlugin);
+        await remove(AnimationPlugin);
+        await remove(EscortPanelPlugin);
+        await remove(StatusBarPlugin);
+        await remove(SpeedIndicatorPlugin);
+        await remove(StatusMessagePlugin);
+        await remove(starfieldPlugin);
+        await remove(MovementExtrapolationPlugin);
+        await remove(CloakDisplayPlugin);
+        await remove(ShipPhysicsDisplayPlugin);
+        await remove(ScreenSizePlugin);
 
         const worldLayer = world.resources.get(WorldLayer);
         const space = world.resources.get(Space);

@@ -25,8 +25,9 @@ import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import type { SimulationGameDataInterface } from './gamedata/simulation_game_data.js';
-import { whiteOutDeparture } from '../display/jump_fade_plugin.js';
+import { jumpFadeCovering, whiteOutDeparture } from '../display/jump_fade_plugin.js';
 import { showDepartureMessages } from '../display/status_message_plugin.js';
+import { nextFrame } from './frame_slice.js';
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 import { daysPerJump } from '../nova_plugin/player/index.js';
 import {
@@ -84,8 +85,21 @@ export function followHyperspaceJump(runtime: ClientRuntime,
     // traffic, no mission ships (finding 5), no hails, no arrival. The
     // date advances ONCE, one jump's days, for the whole multi-jump
     // (Matthew, 2026-11-27).
-    void runtime.transitions.run(async () => {
+    void runtime.transitions.run(async scope => {
+        // Departing into hyperspace put JumpStarfield on app.stage just before
+        // this handler fired. Yield one animation frame before running the
+        // calendar advance and world teardown so PIXI draws and commits the
+        // first starfield frame without a departure stall.
+        if (jumpFadeCovering(runtime.app)) {
+            await nextFrame();
+            scope.check();
+        }
         const asked = await advanceDateForJump(runtime, data.entity);
+        scope.check();
+        if (jumpFadeCovering(runtime.app)) {
+            await nextFrame();
+            scope.check();
+        }
         // A `Mxxx` / `Nxxx` the days' set strings ran (a crön's OnEnd, a
         // deadline OnFailure — arpia's mïsn 1038 `M500`) sends the arrival
         // elsewhere: M on top of the named system's first stellar, as the

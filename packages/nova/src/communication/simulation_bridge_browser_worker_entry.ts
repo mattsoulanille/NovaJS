@@ -16,7 +16,7 @@ for (const level of ['log', 'warn', 'error'] as const) {
 }
 import { CommunicatorResource } from "nova_ecs/plugins/multiplayer_plugin";
 import {
-    GameDataSeed, SimulationGameData,
+    decodeGameDataSeed, GameDataSeed, SimulationGameData,
 } from "../client/gamedata/simulation_game_data.js";
 import { ControlEvent } from "../nova_plugin/core/index.js";
 import { AnalogControlState } from "../nova_plugin/player/index.js";
@@ -50,14 +50,18 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         roomState: BrowserWorkerRoomState;
         initialSpeedVote?: { wantFast: boolean, inSpace: boolean };
         gameDataSeed?: GameDataSeed;
+        gameDataSeedBytes?: ArrayBuffer;
     },
         sendMessage: (message: unknown, destination?: string | Set<string>) => void | Promise<void>,
     ) {
         // A fresh cache per system entry; the main thread may hand it the
         // destination's genesis data so makeSystem below finds it warm
         // (#370). Only the timing of the cache changes, never its values.
+        const seed = args.gameDataSeedBytes
+            ? decodeGameDataSeed(args.gameDataSeedBytes)
+            : args.gameDataSeed;
         const simulationGameData = new SimulationGameData('', undefined,
-            { seed: args.gameDataSeed });
+            { seed });
         const world = await makeSystem(args.systemId, simulationGameData, 'worker');
         const communicator = new WorkerRoomCommunicator(sendMessage, args.roomState);
         // Pure input-driven multiplayer: no delta-sync plugin. The world

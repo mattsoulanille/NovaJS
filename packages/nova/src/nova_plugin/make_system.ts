@@ -1,6 +1,6 @@
 import { installDeterministicMath } from "nova_ecs/deterministic_math";
 import { MultiplayerData, MultiplayerDataType } from "nova_ecs/plugins/multiplayer_plugin";
-import { SerializerResource } from "nova_ecs/plugins/serializer_plugin";
+import { Serializer, SerializerResource } from "nova_ecs/plugins/serializer_plugin";
 import { Random, RandomResource } from "nova_ecs/plugins/random_plugin";
 import { useFixedTimestep } from "nova_ecs/plugins/time_plugin";
 import { fnv1a } from "nova_ecs/plugins/world_hash";
@@ -256,4 +256,56 @@ export async function makeSystem(systemId: string, gameData: SimulationGameDataI
     }
 
     return world;
+}
+
+const simulationSerializers =
+    new WeakMap<SimulationGameDataInterface, Promise<Serializer>>();
+
+/**
+ * Builds and caches the simulation `Serializer` bound to `gameData` (for
+ * resolving game-data reference codecs on the main thread) without staging or
+ * spawning a system world and without installing deterministic Math/Array.sort
+ * overrides on the main thread.
+ *
+ * Every serializer codec registered by `SystemPlugin` depends only on
+ * `gameData`, never on `systemId` or system entities. Caching per `gameData`
+ * instance avoids rebuilding a throwaway simulation world on every jump.
+ */
+export function makeSimulationSerializer(
+    gameData: SimulationGameDataInterface): Promise<Serializer> {
+    let cached = simulationSerializers.get(gameData);
+    if (!cached) {
+        cached = buildSimulationSerializer(gameData);
+        simulationSerializers.set(gameData, cached);
+        cached.catch(() => {
+            if (simulationSerializers.get(gameData) === cached) {
+                simulationSerializers.delete(gameData);
+            }
+        });
+    }
+    return cached;
+}
+
+async function buildSimulationSerializer(
+    gameData: SimulationGameDataInterface): Promise<Serializer> {
+    const world = new World('simulation-serializer');
+    world.resources.set(SimulationGameDataResource, gameData);
+    world.resources.set(SystemIdResource, 'simulation-serializer');
+    world.resources.set(RandomResource, new Random(0));
+    world.resources.set(IdFactoryResource, new IdFactory('simulation-serializer'));
+    world.resources.set(MissileGuidanceResource, { mode: DEFAULT_MISSILE_GUIDANCE });
+    world.resources.set(StagedWeaponIds, new Set<string>());
+    world.resources.set(CacheMissPolicyResource, defaultCacheMissPolicy());
+    world.resources.set(PlatformResource, 'worker');
+    await world.addPlugin(SystemPlugin);
+    world.resources.get(SerializerResource)?.addComponent(
+        MultiplayerData, MultiplayerDataType);
+    useFixedTimestep(world, SIMULATION_STEP_MS);
+    configureSnapshotPolicies(world);
+    assertWireRegistryCovers(world);
+    const serializer = world.resources.get(SerializerResource);
+    if (!serializer) {
+        throw new Error('Expected simulation serializer resource to exist');
+    }
+    return serializer;
 }

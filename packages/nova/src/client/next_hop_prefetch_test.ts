@@ -12,7 +12,9 @@ import { IdleScheduler, PrefetchBudget } from './background_prefetch.js';
 import { ClientState, LiveSystem } from './client_state.js';
 import { displayPlayerJumping, displayPlayerNextHop } from './frame_pump.js';
 import { meterRoundTrips, RoundTripMeter } from './gamedata/round_trip_meter.js';
-import { SimulationGameData } from './gamedata/simulation_game_data.js';
+import {
+    decodeGameDataSeed, SimulationGameData,
+} from './gamedata/simulation_game_data.js';
 import {
     fetchSystemResources, NextHopAssets, NextHopPrefetch, SystemResourceFetcher,
 } from './next_hop_prefetch.js';
@@ -264,6 +266,30 @@ describe('NextHopPrefetch (#370)', () => {
 
         prefetch.disabled = true;
         expect(await prefetch.seedFor(kestrel)).toBeUndefined();
+    });
+
+    it('pre-encodes a transferable UTF-8 JSON seed that round-trips identically to seedFor', async () => {
+        const { sim, assets, fetchList } = await client();
+        const prefetch = new NextHopPrefetch(sim, assets, fetchList,
+            { schedule: immediately, debug: () => { } });
+        expect(await prefetch.encodedSeedFor(kestrel)).toBeUndefined();
+
+        await sim.getSettings('controls.json');
+        prefetch.onState(inSpace(thessaly));
+        prefetch.noteNextHop(thessaly, kestrel);
+        await prefetch.idle;
+
+        const seed = await prefetch.seedFor(kestrel);
+        const buf1 = await prefetch.encodedSeedFor(kestrel);
+        const buf2 = await prefetch.encodedSeedFor(kestrel);
+        expect(buf1).toBeInstanceOf(ArrayBuffer);
+        expect(buf2).toBeInstanceOf(ArrayBuffer);
+        // Each caller receives a fresh buffer copy so transferring one never detaches the cache.
+        expect(buf1).not.toBe(buf2);
+        expect(decodeGameDataSeed(buf1!)).toEqual(seed!);
+
+        prefetch.disabled = true;
+        expect(await prefetch.encodedSeedFor(kestrel)).toBeUndefined();
     });
 });
 

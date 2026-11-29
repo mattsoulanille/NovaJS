@@ -5,6 +5,7 @@ import { MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
 import { Serializer } from "nova_ecs/plugins/serializer_plugin";
 import { World } from "nova_ecs/world";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
+import type { FrameBudget } from "../client/frame_slice.js";
 import { SimulationTimeResource } from "../display/simulation_time.js";
 import { stageEncodedComponentsGameData } from "../nova_plugin/core/index.js";
 import { EntityDelta, SimulationFrame } from "./simulation_frame.js";
@@ -211,6 +212,42 @@ export function applySimulationFrame(frame: SimulationFrame,
     // smooth rendering. It is mirrored under a separate resource for
     // display systems that compare against sim-clock timestamps on
     // components (e.g. debris expiry).
+    if (frame.time) {
+        displayWorld.resources.set(SimulationTimeResource, frame.time);
+    }
+}
+
+/**
+ * Time-sliced variant of {@link applySimulationFrame} for applying a fresh
+ * system's initial snapshot (`emitEvents: false`) while the hyperspace
+ * starfield is animating above it. Checks `budget.yieldIfOver()` every few
+ * decoded entities so large initial snapshots do not cause a single-frame stall
+ * on slower CPUs.
+ */
+export async function applySimulationFrameSliced(
+    frame: SimulationFrame,
+    serializer: Serializer,
+    displayWorld: World,
+    budget: FrameBudget,
+): Promise<void> {
+    const CHECK_EVERY = 4;
+    let processed = 0;
+    for (const [uuid, entity] of frame.added) {
+        syncEntityToDisplay(uuid, entity, serializer, displayWorld);
+        if (++processed % CHECK_EVERY === 0) {
+            await budget.yieldIfOver();
+        }
+    }
+    for (const [uuid, delta] of frame.changed) {
+        applyEntityDelta(uuid, delta, serializer, displayWorld);
+        if (++processed % CHECK_EVERY === 0) {
+            await budget.yieldIfOver();
+        }
+    }
+    for (const uuid of frame.removed) {
+        syncedComponents.delete(uuid);
+        displayWorld.entities.delete(uuid);
+    }
     if (frame.time) {
         displayWorld.resources.set(SimulationTimeResource, frame.time);
     }

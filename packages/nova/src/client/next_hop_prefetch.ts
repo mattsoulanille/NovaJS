@@ -51,8 +51,8 @@ import {
 import type { ClientState, ClientStateSlot } from './client_state.js';
 import type { DisplayAssetDataResources } from './gamedata/display_asset_data.js';
 import {
-    cachedSeedData, GameDataSeed, SimulationGameDataInterface,
-    SimulationGameDataResources,
+    cachedSeedData, encodeGameDataSeed, GameDataSeed,
+    SimulationGameDataInterface, SimulationGameDataResources,
 } from './gamedata/simulation_game_data.js';
 
 /** What the prefetch warms the display side through. */
@@ -93,6 +93,16 @@ export class NextHopPrefetch extends BackgroundPrefetch {
     private hop: { from: string, to: string | undefined } | undefined;
     private readonly lists = new Map<string, Promise<SystemResourceList>>();
     private readonly listsInHand = new Map<string, SystemResourceList>();
+    /**
+     * Pre-encoded UTF-8 JSON bytes of each warmed system's GameDataSeed,
+     * built in the background after its data chunks finish so system entry
+     * can transfer a copied ArrayBuffer to the worker in <0.5 ms instead of
+     * structured-cloning the object graph in `postMessage`.
+     */
+    private readonly encodedSeeds = new Map<string, {
+        bytes: Uint8Array;
+        settingsKey: string;
+    }>();
 
     constructor(private readonly gameData: SimulationGameDataInterface,
         private readonly assets: NextHopAssets,
@@ -158,6 +168,52 @@ export class NextHopPrefetch extends BackgroundPrefetch {
         };
     }
 
+    /**
+     * Returns a fresh transferable `ArrayBuffer` holding the UTF-8 JSON bytes
+     * of `systemId`'s {@link GameDataSeed}, reusing the pre-encoded buffer
+     * built in the background whenever it is up to date. Undefined unless this
+     * prefetch has `systemId`'s list in hand.
+     */
+    async encodedSeedFor(systemId: string): Promise<ArrayBuffer | undefined> {
+        if (this.disabled || !this.listsInHand.has(systemId)) {
+            return undefined;
+        }
+        const settingsKey = this.currentSettingsKey();
+        const cached = this.encodedSeeds.get(systemId);
+        if (cached && cached.settingsKey === settingsKey) {
+            return cached.bytes.slice().buffer;
+        }
+        const seed = await this.seedFor(systemId);
+        if (!seed) {
+            return undefined;
+        }
+        const bytes = encodeGameDataSeed(seed);
+        this.cacheEncodedSeed(systemId, bytes, settingsKey);
+        return bytes.slice().buffer;
+    }
+
+    private currentSettingsKey(): string {
+        const settings = this.gameData.settingsRead;
+        if (!settings) {
+            return '';
+        }
+        return Object.keys(settings).sort().join('\0');
+    }
+
+    private cacheEncodedSeed(systemId: string, bytes: Uint8Array,
+        settingsKey: string): void {
+        this.encodedSeeds.delete(systemId);
+        this.encodedSeeds.set(systemId, { bytes, settingsKey });
+        // Bound memory to the few most recently warmed systems.
+        const MAX_ENCODED_SEEDS = 4;
+        while (this.encodedSeeds.size > MAX_ENCODED_SEEDS) {
+            const oldest = this.encodedSeeds.keys().next().value;
+            if (oldest !== undefined) {
+                this.encodedSeeds.delete(oldest);
+            }
+        }
+    }
+
     private update(): void {
         const from = this.inSpaceSystem;
         const to = this.hop?.from === from ? this.hop?.to : undefined;
@@ -217,6 +273,18 @@ export class NextHopPrefetch extends BackgroundPrefetch {
                         throw e;
                     }
                 })))));
+
+        // Pre-encode the worker's seed now that the data chunks are in the
+        // cache, before asset fetches compete for budget slots, so the
+        // upcoming jump transfers an ArrayBuffer instead of structured-cloning
+        // the seed object graph on the main thread.
+        if (!run.cancelled) {
+            const seed = await this.seedFor(run.key);
+            if (seed && !run.cancelled) {
+                this.cacheEncodedSeed(
+                    run.key, encodeGameDataSeed(seed), this.currentSettingsKey());
+            }
+        }
 
         // Then the ASSETS, in the order they are wanted on arrival: the
         // sprite sheets (the stellars' first), the bööms, the sounds, and
