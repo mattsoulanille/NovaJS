@@ -193,6 +193,89 @@ describe('Input-driven rooms', () => {
             .components.get(TargetComponent)!.target).toEqual('ship a');
     }, 120_000);
 
+    it('a mission escort\'s orders reach both peers: Hold, then back to '
+        + 'protecting on Formation (reference "Mission escort orders, '
+        + 'missionescort")', async () => {
+            const peerA = await makePeer('a');
+            const peerB = await makePeer('b');
+            const { MissionsComponent, MissionShipComponent, EscortCommandComponent } =
+                await import('../nova_plugin/player/index.js');
+            const { FormationComponent } = await import('../nova_plugin/npc/index.js');
+            const { FiringGroupComponent } = await import('../nova_plugin/ship/index.js');
+            const MISSION = 'nova:930';
+            const shipA = await makePeerShip('a', peerA.world);
+            // A holds the mission (the owner-tether cleanup needs it).
+            shipA.components.set(MissionsComponent, new Map([[MISSION, {
+                id: MISSION, acceptedDay: 0, acceptedAt: 'nova:128',
+                travelPlanet: null, returnPlanet: null, cargoType: -1,
+                cargoQty: 0, cargoLoaded: false, travelDone: false,
+                deadlineDay: null,
+            }]]));
+            await peerA.client.addEntity('ship a', shipA);
+            await peerB.client.addEntity('ship b', await makePeerShip('b', peerB.world));
+            const step = async (ticks: number) => {
+                for (let i = 0; i < ticks; i++) {
+                    peerA.host.step();
+                    peerB.host.step();
+                    await new Promise(resolve => setImmediate(resolve));
+                }
+            };
+            await step(10);
+            // Its protect-the-player escort, as mission_ship_spawn builds
+            // one: an NPC in A's formation and firing group.
+            const gameData = await getSyntheticGameData();
+            const ids = await gameData.ids;
+            const escortData = await gameData.data.Ship.get([...ids.Ship].sort()[0]!);
+            const escort = makeNpc(escortData!);
+            const escortMovement = escort.components.get(MovementStateComponent)!;
+            escortMovement.position = new Position(100, 250);
+            escortMovement.rotation = new Angle(1);
+            escortMovement.velocity = new Vector(0, 0);
+            escort.components.set(FormationComponent, { leader: 'ship a', slot: 0 });
+            escort.components.set(FiringGroupComponent, { group: 'ship a' });
+            escort.components.set(MissionShipComponent, { mission: MISSION, owner: 'ship a' });
+            await completeEntity(peerA.world, escort);
+            await peerA.client.addEntity('protector', escort);
+            await step(20);
+            const orderOn = (world: World) => world.entities.get('protector')
+                ?.components.get(EscortCommandComponent);
+            for (const peer of [peerA, peerB]) {
+                expect(peer.world.entities.has('protector')).toBeTrue();
+                expect(orderOn(peer.world)).toBeUndefined();
+            }
+            // A presses `v` (Hold Position): both peers see the order.
+            peerA.host.controlEvents([{ action: 'holdPosition', state: 'start' }]);
+            await step(2);
+            peerA.host.controlEvents([{ action: 'holdPosition', state: false }]);
+            await step(60); // Braked to rest.
+            const where = (world: World, uuid: string) => Position.fromVectorLike(
+                world.entities.get(uuid)!.components.get(MovementStateComponent)!.position);
+            const heldAt = where(peerA.world, 'protector');
+            const shipFrom = where(peerA.world, 'ship a');
+            // ...and A flies off: the escort stays where it was told.
+            peerA.host.controlEvents([{ action: 'accelerate', state: 'start' }]);
+            await step(180);
+            for (const peer of [peerA, peerB]) {
+                expect(orderOn(peer.world)).toEqual({ command: 'holdPosition' });
+                expect(where(peer.world, 'ship a').subtract(shipFrom).length)
+                    .toBeGreaterThan(150);
+                expect(where(peer.world, 'protector').subtract(heldAt).length)
+                    .toBeLessThan(15);
+            }
+            peerA.host.controlEvents([{ action: 'accelerate', state: false }]);
+            // `c` (Formation): back to protecting on both peers.
+            peerA.host.controlEvents([{ action: 'formation', state: 'start' }]);
+            await step(2);
+            peerA.host.controlEvents([{ action: 'formation', state: false }]);
+            await step(10);
+            for (const peer of [peerA, peerB]) {
+                expect(orderOn(peer.world)).toBeUndefined();
+            }
+            const hashA = hashWorld(peerA.world, PEER_LOCAL_COMPONENTS);
+            const hashB = hashWorld(peerB.world, PEER_LOCAL_COMPONENTS);
+            expect(hashA.hash).toEqual(hashB.hash);
+        }, 120_000);
+
     it('a late joiner reconstructs the world from the input log', async () => {
         const peerA = await makePeer('a');
         await peerA.client.addEntity('ship a', await makePeerShip('a', peerA.world));

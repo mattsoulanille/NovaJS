@@ -105,11 +105,12 @@ describe('escortCategoryOf', () => {
     });
 
     it('works EscortType -1 out at runtime: bay-launched -> Fighter, ' +
-        'wimpy trader AI -> Freighter, warship AI -> Warship, else Medium',
+        'wimpy trader AI -> Freighter, else (a warship AI too, measured: '
+        + 'the Kit Escort) Medium',
         () => {
             expect(escortCategoryOf(ship(-1, 3), true)).toBe('fighter');
             expect(escortCategoryOf(ship(-1, 1), false)).toBe('freighter');
-            expect(escortCategoryOf(ship(-1, 3), false)).toBe('warship');
+            expect(escortCategoryOf(ship(-1, 3), false)).toBe('medium');
             expect(escortCategoryOf(ship(-1, 2), false)).toBe('medium');
             expect(escortCategoryOf(ship(-1, 4), false)).toBe('medium');
             // Out-of-range values and a missing hull are treated like -1.

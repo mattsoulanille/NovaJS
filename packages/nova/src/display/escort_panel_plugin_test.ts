@@ -4,7 +4,10 @@ import { Entity } from 'nova_ecs/entity';
 import { World } from 'nova_ecs/world';
 import { BayFighterComponent } from '../nova_plugin/escorts/index.js';
 import { FormationComponent } from '../nova_plugin/npc/index.js';
-import { EscortCommandComponent, EscortCommandState, PlayerShipSelector } from '../nova_plugin/player/index.js';
+import {
+    EscortCommandComponent, EscortCommandState, MissionShipComponent,
+    PlayerShipSelector,
+} from '../nova_plugin/player/index.js';
 import { ShipComponent, ShipDataComponent } from '../nova_plugin/ship/index.js';
 import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
 import { playerEscortEntries } from './escort_panel_plugin.js';
@@ -51,6 +54,31 @@ describe('the escort panel\'s escort list', () => {
                 { category: 'warship', command: 'holdPosition' },
             ]);
     });
+
+    it('lists a MISSION\'s escort in the player\'s formation, reading '
+        + 'Formation while it protects and its order once given one '
+        + '(reference "Mission escorts and bay-fighter hails, '
+        + 'missionescort": "3) Medium Ships  Formation")', () => {
+            const world = new World();
+            const player = ship(2);
+            player.components.set(PlayerShipSelector, undefined);
+            world.entities.set('player', player);
+            const protector = ship(1, 'player');
+            protector.components.set(MissionShipComponent,
+                { mission: 'nova:930', owner: 'player' });
+            world.entities.set('protector', protector);
+            // A mission's AUX ship in formation is not an escort.
+            const aux = ship(3, 'player');
+            aux.components.set(MissionShipComponent,
+                { mission: 'nova:930', owner: 'player', aux: true });
+            world.entities.set('aux', aux);
+            expect(playerEscortEntries(world)).toEqual(
+                [{ category: 'medium', command: 'formation' }]);
+            protector.components.set(EscortCommandComponent,
+                { command: 'holdPosition' });
+            expect(playerEscortEntries(world)).toEqual(
+                [{ category: 'medium', command: 'holdPosition' }]);
+        });
 
     it('is empty with no player ship', () => {
         const world = new World();

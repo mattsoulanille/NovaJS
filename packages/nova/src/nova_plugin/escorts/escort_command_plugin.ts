@@ -42,7 +42,10 @@ import {
 import {
     LegalRecordsComponent, LegalRecordsState, LocalLaw, localLawIn,
 } from '../reputation/index.js';
-import { EscortLandingComponent, PlayerEscortComponent } from '../player/index.js';
+import {
+    EscortLandingComponent, MissionShip, MissionShipComponent,
+    PlayerEscortComponent,
+} from '../player/index.js';
 import { ShipComponent, ShipDataComponent, ShipPhysicsComponent } from '../ship/index.js';
 import { ShipControlEvent, ShipControlStateComponent } from '../player/index.js';
 import { TargetComponent } from '../ship/index.js';
@@ -146,7 +149,51 @@ export function escortParent(entity: Entity): string | undefined {
 
 const EscortsQuery = new Query([UUID, GetEntity, ShipComponent,
     Optional(FormationComponent), Optional(OwnerComponent),
-    EscortCommandComponent] as const);
+    Optional(EscortCommandComponent), Optional(MissionShipComponent)] as const);
+
+/**
+ * ============================================================================
+ * A MISSION'S ESCORT TAKES THE PLAYER'S ORDERS
+ * ============================================================================
+ *
+ * A mïsn ShipBehav-1 (protect the player) / ShipGoal-3 special ship flies in
+ * the player's formation, and the original lists it in the escort command
+ * panel under its hull's category and obeys the order keys (reference
+ * "Mission escorts and bay-fighter hails, missionescort" and "Mission
+ * escort orders, missionescort": `v` held it while the player flew off).
+ * It is still not the player's escort in any other way (no wage, no
+ * Release / Sell, not in the escort cap, the fleet cargo or the pilot's
+ * escort list).
+ *
+ * Without an order it is the mission's PROTECTOR, run by the NPC brain
+ * (npc_decision.ts's protectee rules, reference Q2 / Q3): it carries no
+ * EscortCommandComponent. An order other than Formation stamps one, which
+ * hands it to the escort brain below exactly as a hired escort; Formation
+ * (`c`), a Return To Bay it has no bay for, or the end of an attack order
+ * (its victim gone) take the component off again, so it goes back to
+ * protecting (standDown). The orders arrive as input records like every
+ * escort order, so every peer stamps the same component on the same tick.
+ */
+function commandable(command: EscortCommandState | undefined,
+    missionShip: MissionShip | undefined): boolean {
+    return command !== undefined
+        || (missionShip !== undefined && !missionShip.aux
+            && !missionShip.untethered);
+}
+
+/**
+ * Back to the escort's standing order once an order is done: Formation for
+ * the player's own escorts, the mission's protector role (no component)
+ * for a mission's escort (see "A MISSION'S ESCORT TAKES THE PLAYER'S
+ * ORDERS").
+ */
+export function standDown(entity: Entity): void {
+    if (entity.components.has(MissionShipComponent)) {
+        entity.components.delete(EscortCommandComponent);
+    } else {
+        entity.components.set(EscortCommandComponent, { command: 'formation' });
+    }
+}
 
 /** The escort's panel category, from its own (synced) hull data. */
 export function escortCategoryOfEntity(entity: Entity): EscortCategory {
@@ -204,7 +251,10 @@ export const EscortCommandInputSystem = new System({
             return;
         }
         const category = orderedCategory(controlState);
-        for (const [, escortEntity] of escorts) {
+        for (const [, escortEntity, , , , current, missionShip] of escorts) {
+            if (!commandable(current, missionShip)) {
+                continue; // An ordinary ship, or a mission's other ships.
+            }
             // One shared definition of the parent link (escortParent),
             // rather than a second inline copy of the same chain that
             // could drift from it.
@@ -224,6 +274,11 @@ export const EscortCommandInputSystem = new System({
                     ? { command: 'attack', target: target.target }
                     : { command: 'attack' })
                 : { command: action };
+            if (missionShip !== undefined && (action === 'formation'
+                || action === 'returnToBay')) {
+                standDown(escortEntity); // Back to protecting the player.
+                continue;
+            }
             escortEntity.components.set(EscortCommandComponent, state);
         }
     },
@@ -946,9 +1001,8 @@ export const EscortCommandBehaviorSystem = new System({
                 if (!victim || !victimMovement
                     || victim.components.has(ExplodingComponent)) {
                     // Destroyed (or exploding — untargetable): back to
-                    // formation.
-                    entity.components.set(EscortCommandComponent,
-                        { command: 'formation' });
+                    // formation (a mission's escort: to protecting).
+                    standDown(entity);
                     target.target = undefined;
                     ceaseFire();
                     return;
@@ -1028,8 +1082,7 @@ export const EscortCommandBehaviorSystem = new System({
             case 'returnToBay': {
                 if (!entity.components.has(ReturnWhenTargetRemovedComponent)) {
                     // Not bay-launched: just fall back into formation.
-                    entity.components.set(EscortCommandComponent,
-                        { command: 'formation' });
+                    standDown(entity);
                     ceaseFire();
                     return;
                 }

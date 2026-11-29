@@ -33,6 +33,8 @@ import { Entity } from 'nova_ecs/entity';
 import { FiringGroupComponent } from '../ship/index.js';
 import { OwnerComponent, SourceComponent } from '../combat/index.js';
 import { PlayerEscortComponent, NO_DEAL } from './player_escort.js';
+import { MissionShipComponent } from './mission_ship_component.js';
+import { MissionsComponent } from './player_state_plugin.js';
 import { GovtComponent } from '../core/index.js';
 import { makeShip } from '../ship/index.js';
 import { makeSystem } from '../make_system.js';
@@ -1311,4 +1313,104 @@ describe("an escort's hostility matches its owner's target corners", () => {
             expect(cornerStyle(world, 'pirate')).toBe('neutral');
             expect(command(world).target).toBeUndefined();
         });
+});
+
+/**
+ * A mission's protect-the-player escort (mïsn ShipBehav 1) takes the
+ * player's orders like a hired escort, and goes back to protecting when the
+ * order is over (reference "Mission escort orders, missionescort"; see
+ * escort_command_plugin.ts, "A MISSION'S ESCORT TAKES THE PLAYER'S
+ * ORDERS").
+ */
+describe('a mission escort under the player\'s orders', () => {
+    const MISSION = 'nova:930';
+
+    async function missionWorld() {
+        const fixture = await makeWorld();
+        // The owner holds the mission, or the cleanup takes its ship.
+        fixture.world.entities.get('player')!.components.set(MissionsComponent,
+            new Map([[MISSION, {
+                id: MISSION, acceptedDay: 0, acceptedAt: 'nova:128',
+                travelPlanet: null, returnPlanet: null, cargoType: -1,
+                cargoQty: 0, cargoLoaded: false, travelDone: false,
+                deadlineDay: null,
+            }]]));
+        await fixture.addShip('protector', 0, -200, ship => {
+            ship.components.set(FormationComponent,
+                { leader: 'player', slot: 1 });
+            ship.components.set(FiringGroupComponent, { group: 'player' });
+            ship.components.set(MissionShipComponent,
+                { mission: MISSION, owner: 'player' });
+            ship.components.set(NpcComponent, { aiType: 3 });
+        });
+        fixture.world.step();
+        return fixture;
+    }
+
+    function orderOf(world: World) {
+        return world.entities.get('protector')!.components
+            .get(EscortCommandComponent);
+    }
+
+    it('protects with no order (no command), takes Hold, and goes back to '
+        + 'protecting on Formation', async () => {
+            const { world } = await missionWorld();
+            expect(orderOf(world)).toBeUndefined();
+            press(world, 'holdPosition');
+            expect(orderOf(world)).toEqual({ command: 'holdPosition' });
+            // The hired escort beside it took the same order.
+            expect(command(world).command).toBe('holdPosition');
+            press(world, 'formation');
+            expect(orderOf(world)).toBeUndefined();
+            expect(command(world).command).toBe('formation');
+        });
+
+    it('attacks the player\'s target, and stands down to protecting when the '
+        + 'victim is gone', async () => {
+            const { world, addShip } = await missionWorld();
+            await addShip('enemy', 500, 0);
+            setPlayerTarget(world, 'enemy');
+            press(world, 'attack');
+            expect(orderOf(world)).toEqual(
+                { command: 'attack', target: 'enemy' });
+            world.step();
+            expect(world.entities.get('protector')!.components
+                .get(TargetComponent)!.target).toBe('enemy');
+            world.entities.delete('enemy');
+            world.step();
+            expect(orderOf(world)).toBeUndefined();
+        });
+
+    it('holds where it is told while the player flies off', async () => {
+        const { world } = await missionWorld();
+        press(world, 'holdPosition');
+        const player = world.entities.get('player')!.components
+            .get(MovementStateComponent)!;
+        player.velocity = new Vector(300, 0);
+        for (let i = 0; i < 300; i++) {
+            world.step();
+        }
+        const protector = world.entities.get('protector')!.components
+            .get(MovementStateComponent)!;
+        const gap = Position.fromVectorLike(protector.position)
+            .subtract(player.position).length;
+        expect(gap).toBeGreaterThan(1000);
+    });
+
+    it('ignores Return To Bay (it has no bay): back to protecting',
+        async () => {
+            const { world } = await missionWorld();
+            press(world, 'holdPosition');
+            press(world, 'returnToBay');
+            expect(orderOf(world)).toBeUndefined();
+        });
+
+    it('leaves a mission\'s AUX ship in formation alone', async () => {
+        const { world } = await missionWorld();
+        const protector = world.entities.get('protector')!;
+        protector.components.set(MissionShipComponent,
+            { mission: MISSION, owner: 'player', aux: true });
+        press(world, 'holdPosition');
+        expect(orderOf(world)).toBeUndefined();
+    });
 });

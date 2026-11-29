@@ -68,8 +68,6 @@ export const ESCORT_CATEGORY_SELECTORS = {
 
 /** shïp inherentAI 1, "Wimpy trader". */
 const AI_WIMPY_TRADER = 1;
-/** shïp inherentAI 3, "Warship". */
-const AI_WARSHIP = 3;
 
 /**
  * Which panel category an escort belongs to. shïp EscortType 0-3 is taken
@@ -82,9 +80,12 @@ const AI_WARSHIP = 3;
  *  - a ship launched from a bay is a Fighter (every stock bay ship is 0);
  *  - inherentAI 1, wimpy trader, is a Freighter (36 of the 37 stock
  *    wimpy-trader hulls are 3);
- *  - inherentAI 3, warship, is a Warship (92 of 141);
- *  - anything else (brave traders, interceptors) is Medium, the
- *    commonest type for both.
+ *  - anything else is Medium, the commonest type. That includes an
+ *    inherentAI 3 warship, MEASURED: the original listed the kit's Kit
+ *    Escort (EscortType -1, AI 3, 4000 / 4000) under "3) Medium Ships"
+ *    (reference "Mission escorts and bay-fighter hails, missionescort");
+ *    the old "AI 3 is a Warship" guess (92 of 141 stock warship hulls are
+ *    2) put it under Warships.
  * Out-of-range values and a hull whose data is missing get the same
  * guess.
  */
@@ -100,9 +101,6 @@ export function escortCategoryOf(
     }
     if (ship?.inherentAI === AI_WIMPY_TRADER) {
         return 'freighter';
-    }
-    if (ship?.inherentAI === AI_WARSHIP) {
-        return 'warship';
     }
     return 'medium';
 }

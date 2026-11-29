@@ -7,7 +7,9 @@ import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { SingletonComponent, World } from 'nova_ecs/world';
 import { DisplayAssetDataResource, SimulationGameDataResource } from '../nova_plugin/core/index.js';
 import { BayFighterComponent, escortParent } from '../nova_plugin/escorts/index.js';
-import { escortCategoryOf, EscortCommandComponent, PlayerShipSelector } from '../nova_plugin/player/index.js';
+import {
+    escortCategoryOf, EscortCommandComponent, MissionShipComponent, PlayerShipSelector,
+} from '../nova_plugin/player/index.js';
 import { ShipComponent, ShipDataComponent } from '../nova_plugin/ship/index.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { DockedShipResource } from './docked_ship.js';
@@ -65,7 +67,14 @@ export function playerEscortEntries(world: World): EscortPanelEntry[] {
     const gameData = world.resources.get(SimulationGameDataResource);
     const entries: EscortPanelEntry[] = [];
     for (const [, entity] of world.entities) {
-        const command = entity.components.get(EscortCommandComponent);
+        // A mission's protect-the-player escort is listed too, under its
+        // hull's category, reading Formation while it protects (no order:
+        // no component). Reference "Mission escorts and bay-fighter hails,
+        // missionescort": "3) Medium Ships  Formation" for the Kit Escort.
+        const missionShip = entity.components.get(MissionShipComponent);
+        const command = entity.components.get(EscortCommandComponent)
+            ?? (missionShip && !missionShip.aux && !missionShip.untethered
+                ? { command: 'formation' as const } : undefined);
         if (!command || escortParent(entity) !== player) {
             continue;
         }
