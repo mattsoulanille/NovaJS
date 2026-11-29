@@ -31721,6 +31721,107 @@ names the hidden copy at the spot (not changed in NovaJS).
 `pilot-after/`; `runs/swap/*/`; `pilotspecs/`, `scen/`, `tools/ask.mjs`,
 `tools/explored.mjs`).
 
+### Request Assistance: the refuel and the repair (assistfuel): a helper fills the tank to the NEXT WHOLE JUMP (30 -> 100), at about 30 fuel a second, from the frame it stops alongside, then says "Energy transfer complete"; a disabled pilot gets ONE errand, armor just over the disable line and no fuel, "Repairs complete"; a Roadside Assistance ship answers from STR# 3000 145-149 (2026-11-28)
+
+**Question** (Matthew, 2026-11-28): "When refueling the player after being
+asked for help, the refueling takes time, and the npc only fuels them up
+to their next jump; they don't give a full jump's worth of fuel if the
+player still has some left. Worth checking the rate in real nova."
+
+**Rig** (run-only plug-in `plugins/wz_refuel.mjs`, after the kit; no
+shared-kit ids). gövt 240 RF Roadside (Flags2 0x0010 Roadside Assistance);
+düde 560 (AI 4, gövt 240, the kit's red Kit AS Red, shïp 475: Speed /
+Accel 300); düde 561 (AI 4, the neutral gövt 363, the green Kit AS Green);
+sÿst 1640 RF Roadside Range (port spöb 640 at the centre, avgShips 3 of
+düde 560) linked to sÿst 1641 RF Seller Range (spöb 641, düde 561). The
+player flies the Kit Jump Lancer (shïp 590, Fuel 300: one jump is 100) or
+the Kit Jump Self Disable (591, Fuel 300, armor 2500, no shield, the Kit
+Big Blast). The recording was read frame by frame (`tools/series.mjs`):
+the fuel bar's right edge on row 237 (148 px for 300 fuel, so 49 px is
+100; the bar is drawn DIM, (40,51,63), below one jump and bright,
+(76,92,111), from 100), the armor bar, the status line, and the nearest
+pure-red pixel's distance from the player (the helper's disc edge).
+
+| run | start | press | answer | what happened |
+|---|---|---|---|---|
+| f30 | fuel 30, at the port (the helpers spawned there, one sitting on the player) | Tab, `y`, `r`, Return | **"Hold on, I'll be right there."**, no price | the bar rose from the frame the channel closed (Return 74.90 s, first step 75.00 s): **14 -> 49 px (30 -> 100) in 2.27 s, smoothly, about 31 fuel a second**; on the next frame (77.37 s) **"Kit AS Red:  Energy transfer complete, af-f30."**; credits 12,345 unchanged |
+| f30, asked again | fuel 100 | `y`, `r` | **"There's no danger to you right now."** | nothing |
+| c150 | fuel 150, at the port | `y`, `r` | **"There's no danger to you right now."** | nothing (the rest of c150 was lost: its jump out was refused, "Can't initiate hyperspace jump - not yet far enough away from system center.", so every later ask was at 150 too) |
+| dis30 | fuel 30, flown 2 s off the port, self-disabled (armor bar 151 -> 31 px, "Ship disabled.") | Tab, `y`, `r`, Return | **"Sit tight, I'm coming."** | the helper came in from off screen (first seen 313 px out, closing at about 30 px/s), flew ONTO the player (distance 0 at 55.3 s) and at 56.63 s, in one frame, **armor 31 -> 51 px (20% -> 34%, just over the one-third line), fuel unchanged at 30**; **"Kit AS Red:  Repairs complete, af-dis30."**; the helper flew off |
+| dis30, asked again | fuel 30, repaired | `y`, `r`, Return | **"Wait a minute, I'll be right there."** | the helper came back from 340 px, braking, and **stopped about 73 px from the player (centre to centre) at 172.0 s: the fuel began to flow on that frame**, 15 -> 49 px (30 -> 100) by 174.27 s (2.27 s again); "Energy transfer complete" at 174.4 s |
+
+**Findings.**
+1. **The fill is "up to the next whole jump"**: 30 -> 100, twice. Not a
+   jump on top of what is there (that would be 130), not a full tank.
+2. **It takes time: about 30 fuel a second**, one unit a frame of the
+   original's 30 fps (70 units in 2.27 s, twice), rising smoothly.
+3. **It starts on the frame the helper is alongside**: at once when the
+   channel closes with the helper already there (the comm dialog pauses
+   the game), or the frame it stops beside the player (about 73 px,
+   centre to centre). The status line comes on the frame after it ends:
+   "<helper>:  Energy transfer complete, <player's ship>." (STR# 2002 #2).
+4. **At 100 or more no help is needed**: "There's no danger to you right
+   now." at 100 and at 150 (STR# 3000 70-74).
+5. **A disabled pilot gets ONE errand, the repair**: armor to just over
+   the disable line (51 of 151 px, the same pixel the Repair Droids give,
+   wave 38), in one frame, about 1.3 s after the helper reached him;
+   his fuel stays where it was (30). "<helper>:  Repairs complete,
+   <player's ship>." (STR# 2002 #383). A second request then refuels him.
+6. **A Roadside Assistance ship answers from STR# 3000 145-149** ("Hold
+   on, I'll be right there.", "Sit tight, I'm coming.", "Wait a minute,
+   I'll be right there."), the paid-help group, never 75-79 ("All right,
+   I'll help you."), for a repair as for fuel; it charges nothing.
+7. Not measured: the PAID amount from a partly full tank (c150's jump to
+   the seller system was refused), whether moving during the transfer
+   stops it (c150's jiggle ran at 150 fuel), whether the helper's own
+   fuel drops (not observable). Side note: while disabled, after the hail
+   the fuel bar was not drawn at all until the repair (dis30, 28-56 s).
+
+**NovaJS (main cd397ccd).** `AssistBehaviorSystem`
+(`N/nova_plugin/encounters/hail_plugin.ts`) acted the instant the helper
+was within 300 px: a paid sale added a flat 100 (`FUEL_SALE_AMOUNT`), free
+help set armor, shield AND fuel to max; no transfer time, no status line;
+a Roadside ship answered "All right, I'll help you." (75-79). 1, 2, 3, 5,
+6: **mismatch**; 4: **matches** (`LOW_FUEL_THRESHOLD` 100).
+
+**Applied.**
+- `assistFuelTarget` (`N/nova_plugin/reputation/hail.ts`):
+  min(tank, (floor(fuel / 100) + 1) x 100), fixed when the request is
+  granted and stored as AssistingComponent `fuelTo` (was `fuel`, an
+  amount); the same for a free and a PAID fill (GUESS for the paid one:
+  its acceptance line is the same 145-149 group, and H1 wave 16 saw 0 go
+  to "about one jump").
+- `AssistBehaviorSystem` does one errand. Fuel: `ASSIST_FUEL_RATE` 30 a
+  second while the helper is within `ASSIST_ARRIVAL_RANGE`, now 100 px
+  (was 300; `ASSIST_STANDOFF` 70, was 200), the helper keeping station at
+  its client's velocity (capped at its own top speed); a client out of
+  range pauses it until the helper is back (GUESS). Repair (a disabled
+  client): armor to `repairedArmor` at once, nothing else; shields are
+  left alone (GUESS: the measured hull had none). Then
+  `AssistCompleteEvent` at the client, shown as "<helper>:  Energy
+  transfer complete, <ship>." or "<helper>:  Repairs complete, <ship>."
+  (`N/display/status_message_plugin.ts`, `repairsCompleteMessage` in
+  `N/display/status_bar_content.ts`).
+- The comm dialog's Roadside answer is the 145-149 group
+  (`AssistReplies.roadside`, `N/display/hail_dialog_plugin.ts`).
+- Specs: `hail_sim_test.ts` (the repair errand, the fill at 30 a second
+  and its 2.3 s, the pause out of range, Roadside and ränk 0x0800
+  errands), `hail_test.ts` (`assistFuelTarget`), `hail_dialog_plugin_test.ts`,
+  `string_table_integration_test.ts` (STR# 2002 #383). Protocol note under
+  8 (fingerprint 433672e61b70cbda -> a89451263799a727).
+
+Confidence: high for the amount, the rate and the lines (two fills, frame
+by frame); medium for the start-on-arrival (two samples); the repair is one
+sample.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-assistfuel/`
+(`runs/f30/20261128-215416-af_f30/` `04-a1.png`, `05-c1.png`,
+`12-a2.png`; `runs/dis30/20261128-234539-af_dis30/` `03-disabled.png`,
+`06-a1.png`, `08-w000.png`, `15-a2.png`, `17-end.png`;
+`runs/c150/20261128-224711-af_c150/04-a1.png`; `series.txt` /
+`fuelsteps.txt` per run; `plugins/`, `pilotspecs/`, `scen/gen.mjs`,
+`tools/series.mjs`, `tools/sum.sh`).
+
 ## Pending
 
 | id | question | status |
