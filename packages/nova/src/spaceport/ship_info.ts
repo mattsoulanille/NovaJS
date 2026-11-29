@@ -151,6 +151,21 @@ export function turnRating(raw: number): string {
     return 'Terrible';
 }
 
+/**
+ * The Standard Weapons block's two captions, stock Nova's own: STR# 2002
+ * ("misc strings") indices 240 and 241 (0-based) in Nova Data 5.ndat.
+ * A hull with no weapon outfits prints the second ALONE, where the
+ * heading goes, with no list under it: bar/hire_escort/escort_info.png
+ * (the Cargo Drone, shïp 130, whose loadout is empty) reads "No standard
+ * weapons" at x919, y722, the heading's own spot on shuttle_info.png.
+ * The constants are the fallback for a data set whose table is short.
+ */
+export const SHIP_INFO_STRINGS_TABLE = 'nova:2002';
+export const STANDARD_WEAPONS_INDEX = 240;
+export const NO_STANDARD_WEAPONS_INDEX = 241;
+export const STANDARD_WEAPONS = 'Standard Weapons:';
+export const NO_STANDARD_WEAPONS = 'No standard weapons';
+
 /** "Maximum of N", "None", or the bare count, as the original shows. */
 function hardpoints(count: number): string {
     if (count <= 0) return 'None';
@@ -175,7 +190,51 @@ export function infoDialogName(
 }
 
 /**
- * The shipyard's Info dialog: shows the selected ship's rendered
+ * The sheet's two stat columns, label and value: Speed .. Turrets, then
+ * Space .. Crew.
+ *
+ * The Crew row is left out for a crewless hull. INFERRED from one
+ * capture: escort_info.png (the Cargo Drone, shïp Crew 0) ends the middle
+ * column at Mass, where every shipyard capture (Shuttle Crew 1, Heavy
+ * Shuttle 2, IDA Frigate 100) prints "Crew:". No capture shows a crewless
+ * hull in the shipyard's own sheet, but the two are the same sheet.
+ */
+export function shipInfoStatRows(ship: ShipData): {
+    left: [string, string][], mid: [string, string][],
+} {
+    const physics = ship.physics;
+    // Raw shïp units, inverting the parser's conversions (see
+    // ship_parse.ts / constants.ts).
+    const rawSpeed = Math.round(physics.speed / ShipSpeedConversionFactor);
+    const rawAccel = Math.round(
+        physics.acceleration / ShipAccelerationConversionFactor);
+    const rawTurn = Math.round(physics.turnRate * 60 / Math.PI);
+    const jumps = Math.floor(physics.energy / 100);
+    const left: [string, string][] = [
+        ['Speed:', `${rawSpeed}`],
+        ['Accel:', accelRating(rawAccel)],
+        ['Turn:', turnRating(rawTurn)],
+        ['Shields:', `${physics.shield}`],
+        ['Armor:', `${physics.armor}`],
+        ['Guns:', hardpoints(physics.maxGuns)],
+        ['Turrets:', hardpoints(physics.maxTurrets)],
+    ];
+    const mid: [string, string][] = [
+        ['Space:', `${ship.freeSpace} tons`],
+        ['Cargo:', `${physics.freeCargo} tons`],
+        ['Energy:', jumps === 1 ? '1 jump' : `${jumps} jumps`],
+        ['Length:', `${ship.length} m`],
+        ['Mass:', `${physics.mass} tons`],
+    ];
+    if (ship.crew > 0) {
+        mid.push(['Crew:', `${ship.crew}`]);
+    }
+    return { left, mid };
+}
+
+/**
+ * The shipyard's Info dialog (and the bar's hire dialog's, for the
+ * selected pilot's ship class): shows the selected ship's rendered
  * picture, full name, stats, and standard-weapon loadout over the
  * shipyard, on the 8507 frame. Pointer- and key-driven; resolves when
  * the player dismisses it. Preserves the shipyard beneath it.
@@ -221,6 +280,32 @@ export class ShipInfoDialog {
         this.controls = new MenuControls(controlEvents, {
             depart: () => this.closed.next(),
         });
+        // Return presses Done: the original's sheet closes on it (the
+        // wave-40 rating rig, docs/reference_experiments.md "Ship-info
+        // rating words (E11), wave 40", dismissed each sheet with Return).
+        this.controls.defaultButton = () => this.closed.next();
+    }
+
+    /** STR# 2002 #240 / #241, read on the first show. */
+    private weaponCaptions?: Promise<{ heading: string, none: string }>;
+
+    private loadWeaponCaptions() {
+        this.weaponCaptions ??= (async () => {
+            let strings: string[] = [];
+            try {
+                strings = (await this.displayAssets.data.StringTable.get(
+                    SHIP_INFO_STRINGS_TABLE)).strings;
+            } catch {
+                // The fallbacks below.
+            }
+            const pick = (index: number, fallback: string) =>
+                strings[index]?.trim() ? strings[index] : fallback;
+            return {
+                heading: pick(STANDARD_WEAPONS_INDEX, STANDARD_WEAPONS),
+                none: pick(NO_STANDARD_WEAPONS_INDEX, NO_STANDARD_WEAPONS),
+            };
+        })();
+        return this.weaponCaptions;
     }
 
     /** Shows the dialog for a ship; resolves when it is dismissed. */
@@ -276,52 +361,34 @@ export class ShipInfoDialog {
     }
 
     private async renderStats(ship: ShipData) {
-        const physics = ship.physics;
-        // Raw shïp units, inverting the parser's conversions (see
-        // ship_parse.ts / constants.ts).
-        const rawSpeed = Math.round(physics.speed / ShipSpeedConversionFactor);
-        const rawAccel = Math.round(
-            physics.acceleration / ShipAccelerationConversionFactor);
-        const rawTurn = Math.round(physics.turnRate * 60 / Math.PI);
-        const jumps = Math.floor(physics.energy / 100);
-
-        const left: [string, string][] = [
-            ['Speed:', `${rawSpeed}`],
-            ['Accel:', accelRating(rawAccel)],
-            ['Turn:', turnRating(rawTurn)],
-            ['Shields:', `${physics.shield}`],
-            ['Armor:', `${physics.armor}`],
-            ['Guns:', hardpoints(physics.maxGuns)],
-            ['Turrets:', hardpoints(physics.maxTurrets)],
-        ];
+        const { left, mid } = shipInfoStatRows(ship);
         this.addRows(left, LEFT_LABEL_X, LEFT_VALUE_X);
-
-        const mid: [string, string][] = [
-            ['Space:', `${ship.freeSpace} tons`],
-            ['Cargo:', `${physics.freeCargo} tons`],
-            ['Energy:', jumps === 1 ? '1 jump' : `${jumps} jumps`],
-            ['Length:', `${ship.length} m`],
-            ['Mass:', `${physics.mass} tons`],
-            ['Crew:', `${ship.crew}`],
-        ];
         this.addRows(mid, MID_LABEL_X, MID_VALUE_X);
 
-        const heading = new PIXI.Text('Standard Weapons:', STAT_FONT);
+        const [captions, loadout] = await Promise.all([
+            this.loadWeaponCaptions(), this.standardWeapons(ship)]);
+        // No weapons: "No standard weapons" alone, in the heading's place.
+        const heading = new PIXI.Text(
+            loadout === undefined ? captions.none : captions.heading,
+            STAT_FONT);
+        heading.name = 'ShipInfoWeaponsHeading';
         heading.position.set(WEAPONS_X, STATS_TOP);
         this.content.addChild(heading);
-        const weaponsText = new PIXI.Text(
-            await this.standardWeapons(ship), WEAPONS_FONT);
-        weaponsText.position.set(WEAPONS_X, WEAPONS_LIST_Y);
-        this.content.addChild(weaponsText);
+        if (loadout !== undefined) {
+            const weaponsText = new PIXI.Text(loadout, WEAPONS_FONT);
+            weaponsText.name = 'ShipInfoWeaponsList';
+            weaponsText.position.set(WEAPONS_X, WEAPONS_LIST_Y);
+            this.content.addChild(weaponsText);
+        }
     }
 
     /**
      * The stock weapon loadout: the ship's default weapon outfits by
      * name and count, with ammunition summarised as "+ N ammo" — the
-     * original's "Standard Weapons" line. "None" when the ship has no
-     * default weapons.
+     * original's "Standard Weapons" line. Undefined when the ship has no
+     * default weapons (the sheet then says "No standard weapons").
      */
-    private async standardWeapons(ship: ShipData): Promise<string> {
+    private async standardWeapons(ship: ShipData): Promise<string | undefined> {
         const weapons: string[] = [];
         let ammo = 0;
         for (const [id, count] of Object.entries(ship.outfits)) {
@@ -343,7 +410,7 @@ export class ShipInfoDialog {
             }
         }
         if (weapons.length === 0) {
-            return 'None';
+            return undefined;
         }
         return weapons.join(', ') + (ammo > 0 ? ` + ${ammo} ammo` : '');
     }
