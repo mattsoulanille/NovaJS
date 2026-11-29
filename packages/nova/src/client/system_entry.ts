@@ -44,6 +44,7 @@ import {
     forwardRoomToWorker, workerRoomState,
 } from '../communication/worker_room_communicator.js';
 import { Display } from '../display/display_plugin.js';
+import { closeFlightOverlays } from '../display/flight_overlays.js';
 import { GateArrivalAnticipationEvent } from '../display/gate_animation_plugin.js';
 import {
     addBelowJumpFade, holdStatusBarForDeparture, jumpFadeCovering,
@@ -54,6 +55,7 @@ import { LoopingSounds } from '../display/sound_plugin.js';
 import { DisplayRoot } from '../display/stage_resource.js';
 import { SimulationTimeResource } from '../display/simulation_time.js';
 import { RoomSpeedResource } from '../display/speed_indicator_plugin.js';
+import { disposeStarmap } from '../display/starmap_plugin.js';
 import { applySystemBackground } from '../display/system_environment_plugin.js';
 import {
     ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource, SystemIdResource,
@@ -208,26 +210,6 @@ async function makeDisplayWorld(runtime: ClientRuntime, systemId: string,
 }
 
 /**
- * Tears a live system down: detaches and closes the simulation bridge,
- * unsubscribes the room forwarders, removes the display stage, leaves
- * the system room, drops the Display plugin, and clears the synced
- * entities. Shared by a system transition (which then joins the next
- * system) and by leaving the game entirely (exit-to-title). The caller
- * moves the state machine; this only performs the effects.
- *
- * THE PLAYER'S SHIP IS NOT REMOVED HERE. It used to be scheduled as a
- * `removeEntity` input just before `close()`, on the theory that every
- * other peer would see it vanish — but an input is only published by a
- * `step()`, and nothing steps between the two calls (the pump is
- * detached first, by design), so the record never left this client
- * (issue #68). On a jump or a gate pick the simulation has already
- * deleted the ship on every peer anyway; on an exit-to-title the
- * mechanism that actually removes it is the room leave below: the
- * server's relay authors a `removePeer` record for a peer that leaves
- * (rollback_relay.ts), which every peer applies deterministically to
- * everything this peer owned.
- */
-/**
  * Tears down the simulation half of a live system (bridge/worker, room
  * subscriptions, room membership, looping sounds, and sync bookkeeping)
  * without touching its display world yet. Used directly when an uncovered
@@ -256,6 +238,9 @@ async function teardownLiveSimulation(runtime: ClientRuntime,
     movementSyncedSinceStep.clear();
 }
 
+/** Drops every entity of a torn-down display world but its singleton:
+ * the synced uuids are no longer known by then (teardownLiveSimulation
+ * clears the bookkeeping), and nothing reads the world again. */
 function clearDisplayEntities(world: World): void {
     for (const uuid of [...world.entities.keys()]) {
         if (uuid !== 'singleton') {
@@ -264,11 +249,55 @@ function clearDisplayEntities(world: World): void {
     }
 }
 
+/**
+ * Tears a live system down: detaches and closes the simulation bridge,
+ * unsubscribes the room forwarders, removes the display stage, leaves
+ * the system room, drops the Display plugin, and clears the synced
+ * entities. Shared by a system transition (which then joins the next
+ * system) and by leaving the game entirely (exit-to-title). The caller
+ * moves the state machine; this only performs the effects. An uncovered
+ * transit takes the two halves apart (teardownLiveSimulation now, the
+ * display at swapDisplayWorlds).
+ *
+ * THE PLAYER'S SHIP IS NOT REMOVED HERE. It used to be scheduled as a
+ * `removeEntity` input just before `close()`, on the theory that every
+ * other peer would see it vanish — but an input is only published by a
+ * `step()`, and nothing steps between the two calls (the pump is
+ * detached first, by design), so the record never left this client
+ * (issue #68). On a jump or a gate pick the simulation has already
+ * deleted the ship on every peer anyway; on an exit-to-title the
+ * mechanism that actually removes it is the room leave (in
+ * teardownLiveSimulation): the server's relay authors a `removePeer`
+ * record for a peer that leaves (rollback_relay.ts), which every peer
+ * applies deterministically to everything this peer owned.
+ */
 export async function teardownLiveSystem(runtime: ClientRuntime,
     live: LiveSystem, sliceBudget?: FrameBudget): Promise<void> {
     await teardownLiveSimulation(runtime, live);
     await discardDisplayWorld(runtime.app, live.world, Display, sliceBudget);
     clearDisplayEntities(live.world);
+}
+
+/**
+ * Takes a departing display world that stays on screen through an
+ * uncovered transit out of play, as its teardown would have at once:
+ * every in-flight overlay closed (the full map, mission/player info, the
+ * hail channel, an offer: display/flight_overlays.ts) so none of them
+ * keeps the keyboard focus stack — an open map would otherwise swallow
+ * Escape (no exit to the title) and answer keys for a world that is gone
+ * — and nothing in it hit-tested any more (status bar buttons, stellars).
+ * The map commits no route as it closes, as at its teardown
+ * (disposeStarmap): the simulation it would go to is being closed.
+ *
+ * Exported for the specs.
+ */
+export function freezeHeldDisplay(world: World): void {
+    disposeStarmap(world);
+    closeFlightOverlays(world);
+    const root = world.resources.get(DisplayRoot);
+    if (root) {
+        root.eventMode = 'none';
+    }
 }
 
 /**
@@ -391,6 +420,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
                     clearDisplayEntities(held.world);
                 }
             });
+            freezeHeldDisplay(origin.world);
             await teardownLiveSimulation(runtime, origin);
         } else {
             await teardownLiveSystem(runtime, origin, teardownBudget);

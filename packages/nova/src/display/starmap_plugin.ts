@@ -54,6 +54,17 @@ const StarmapDockedEditSubscription =
     new Resource<Subscription>('StarmapDockedEditSubscription');
 /** Marks the plugin's openStarmap as torn down (see remove). */
 const StarmapDisposer = new Resource<() => void>('StarmapDisposer');
+
+/**
+ * `world`'s maps are on their way out with it: a map closed from here on
+ * commits no route (its simulation is being closed), as at its plugin's
+ * removal. For a departing display world held on screen through an
+ * uncovered transit (client/system_entry.ts freezeHeldDisplay).
+ */
+export function disposeStarmap(world: World): void {
+    world.resources.get(StarmapDisposer)?.();
+}
+
 export const SetJumpRouteEvent = new EcsEvent<{ route: string[] }>('SetJumpRouteEvent');
 /** A nëbu's OnExplore to send (game_session.ts -> bridge.nebulaExplored). */
 export const NebulaExploredEvent =
@@ -418,7 +429,8 @@ export const StarmapPlugin: Plugin = {
         const openStarmap = async (
             options?: OpenStarmapOptions): Promise<string[]> => {
             const jumpRoute = playerJumpRoute(world);
-            if (starmap.container.visible || opening) {
+            // A disposed world's map stays shut (disposeStarmap).
+            if (starmap.container.visible || opening || disposed) {
                 return jumpRoute?.route ?? [];
             }
             opening = true;

@@ -27,7 +27,9 @@ import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import type { DisplayAssetDataInterface } from './gamedata/display_asset_data.js';
-import { discardDisplayWorld, swapDisplayWorlds } from './system_entry.js';
+import {
+    discardDisplayWorld, freezeHeldDisplay, swapDisplayWorlds,
+} from './system_entry.js';
 
 /**
  * ============================================================================
@@ -238,6 +240,37 @@ describe('a display world from a failed transition', () => {
             expect(MenuControls.focused).toBeUndefined();
             expect(world.resources.get(StarmapResource)).toBeUndefined();
         });
+
+    it('a departing world held on screen through a wormhole lets go of '
+        + 'the keyboard: its open map closes and stays shut', async () => {
+        // The ship flew into the wormhole with the full map up (the
+        // autopilot flies on under it). Held on screen, the map kept the
+        // focus stack: Escape closed it rather than leaving for the
+        // title, and its keys answered for a world already gone.
+        const app = { stage: new PIXI.Container() };
+        const keys = new Subject<ControlEvent>();
+        const origin = await displayWorld(app, keys);
+        const map = origin.resources.get(StarmapResource)!;
+        press(keys);
+        await waitFor(() => map.container.visible, 'map opened');
+        expect(MenuControls.focused).toBeDefined();
+
+        freezeHeldDisplay(origin);
+        await settle();
+
+        expect(map.container.visible).toBe(false);
+        expect(MenuControls.focused).toBeUndefined();
+        const root = origin.resources.get(DisplayRoot)!;
+        expect(root.parent).withContext('still drawn').toBe(app.stage);
+        expect(root.eventMode).toBe('none');
+        // A key that does reach it (the client routes none there during
+        // the transit) opens nothing.
+        press(keys);
+        await settle();
+        expect(map.container.visible).toBe(false);
+        expect(MenuControls.focused).toBeUndefined();
+        await discardDisplayWorld(app, origin, MapOnly);
+    });
 
     it('swaps a held origin display world for the destination without an '
         + 'empty stage, transfers background, and drops origin listeners',
