@@ -1449,6 +1449,22 @@ export const STATE_HASH_INTERVAL = 60;
 //    changes. The derived wire schema fingerprint changes
 //    (3db2d82e95ba0da8 -> 9b7a8cd9ad9f708e), and the join gate keeps older
 //    and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): NPC-caused reinforcement calls (Forgejo #382,
+//    reference "R19 an NPC of the fleet's side in a fight with ANOTHER
+//    NPC, wave 33" and "R19 in NPC fights", waves 34-37).
+//    ReinforcementCall gains the optional number `npcCalledAt` (sim time
+//    of the system's last NPC-caused call: its per-system cooldown,
+//    ReinfIntrval x REINFORCEMENT_NPC_CALL_DAY_MS). Sim-rule change
+//    alongside (spawn/reinforcements.ts considerCall): an NPC of the
+//    fleet's side hit by, or attacked by, an NPC off that side calls the
+//    fleet when the attackers' plain Strength x 200 exceeds the fleet
+//    govt's MaxOdds x the side's, once per sim-time cooldown per system,
+//    and the fleet takes the attacker as its aggressor. No input or
+//    message kind changes. The derived wire schema fingerprint changes
+//    (9b7a8cd9ad9f708e -> 77769a52b6163052), and the join gate keeps older
+//    and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

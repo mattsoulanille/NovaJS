@@ -32,7 +32,9 @@ import {
     ControlledByComponent, dayNumber, GameDateComponent,
     ReinforcementCallsComponent,
 } from '../player/index.js';
-import { alliedEitherWay, effectiveStrength } from '../reputation/index.js';
+import {
+    alliedEitherWay, effectiveStrength, govtDisposition,
+} from '../reputation/index.js';
 import {
     DamagedEvent, DisabledComponent, ExplodingComponent, KnockbackSystem,
     OutfitsStateComponent, ShieldComponent, ShipDataComponent,
@@ -107,6 +109,21 @@ import {
  *  - an NPC wearing a warship of the govt down to 27% shield did not call
  *    it, nor did 311's warships call it for a pilot holding a ränk 0x0400
  *    of their govt under attack;
+ *  - with NO player in the fight (reference "R19 an NPC of the fleet's
+ *    side in a fight with ANOTHER NPC, wave 33" and "R19 in NPC fights",
+ *    waves 34-37): an NPC of the fleet's side ATTACKED by other NPCs with
+ *    the odds against it calls the fleet; attacking another NPC with the
+ *    odds for it, it does not (wave 33). The attackers' Strengths are
+ *    summed (wave 34: three Strength-8 preys on one Strength-10 hunter
+ *    called, one on three did not), so are the friends', the victim among
+ *    them (wave 35), both PLAIN Strength, not shield-weighted (waves
+ *    35-36: three hunters all "Shields Down" never called at 15 : 30), and
+ *    the edge is HALF the fleet govt's MaxOdds, strict (MaxOdds 100: 0.6
+ *    calls, 0.5 does not, waves 35-36; MaxOdds 200: 1.1 calls, 1.0 does
+ *    not, waves 36-37), a lower bar than a player's; fleet members call
+ *    like any ship (wave 36); ONE NPC-caused call per visit (wave 35: four
+ *    more minutes of fighting with the first fleet gone called nothing);
+ *    the fleet fights the attackers (waves 33-34);
  *  - the fleet stayed 2.5+ minutes, until the player left; it was hostile
  *    every time the victim still held the player as its attacker (every
  *    wave-20 run) and neutral once after two hits whose trader had left
@@ -116,9 +133,10 @@ import {
  * So (GUESSES marked; docs/npc_behavior_gaps.md "Reinforcement fleets"):
  *
  * THE CALL (considerCall) comes from a fight between an NPC of the fleet's
- * side (the call's victim) and a PLAYER's ship or a ship of a player's
- * flock (GUESS: an escort counts as its player's), on either of two
- * triggers:
+ * side (the call's victim) and either a PLAYER's ship or a ship of a
+ * player's flock (GUESS: an escort counts as its player's: a
+ * PLAYER-CAUSED call), or another NPC (an NPC-CAUSED call, below). A
+ * player-caused call comes on either of two triggers:
  *  - A HIT (ReinforcementCallSystem, off DamagedEvent after the damage is
  *    applied): the player's ship is the hit's responsible ship, the victim
  *    the NPC hit;
@@ -163,9 +181,43 @@ import {
  * from far), not their speed. The call sends no distress line: the
  * player's own victims stay silent, as npc/distress.ts has it
  * (MEASURED, wave 22: the line is a separate chance, not modelled).
- * An NPC's hit never calls it, nor does an NPC's attack on another NPC,
- * and nothing calls it ON a player's behalf (the ränk 0x0400 "call in
+ * Nothing calls it ON a player's behalf (the ränk 0x0400 "call in
  * reinforcements on the player's behalf" did not happen on the original).
+ *
+ * AN NPC-CAUSED CALL (Forgejo #382, Matthew's ruling 2026-11-29: option
+ * 1) comes when an NPC of the fleet's side is ATTACKED by an NPC that is
+ * neither on the fleet's side nor in a player's flock, on either of:
+ *  - A HIT (ReinforcementCallSystem): the hit's responsible ship is that
+ *    NPC;
+ *  - AN ATTACK (ReinforcementAttackCallSystem): that NPC STARTS attacking
+ *    the victim (GUESS: the same trigger as the player-caused attack, by
+ *    wave 27's "the attack, not a shot").
+ * The fleet-side NPC's OWN attack on another NPC never calls (MEASURED
+ * for the odds in its favour, wave 33 `hunt_a1`; GUESS kept for an
+ * attack against the odds: it is the one attacked that calls). The
+ * victim tests are the player-caused call's (not disabled, not anchored,
+ * not in a flock, on the fleet's side; the trader range measured from the
+ * attacker: a GUESS, every measured NPC-fight victim was AI 3) and so is
+ * the inhibitor (any player in the system). Then:
+ *  - the odds (reinforcementNpcOddsCall): the ENEMIES are the attacker
+ *    and every other NPC of the attacker's govt in the system, when that
+ *    govt is hostile to the fleet's govt (govtDisposition 'enemy'; GUESS:
+ *    by govt, not by "attacking now"; an independent attacker counts
+ *    alone), none disabled or in a flock; the FRIENDS every NPC of the
+ *    fleet's side, as for a player-caused call; both at PLAIN Strength;
+ *    the call when enemies x 200 > MaxOdds x friends (MEASURED, above);
+ *  - the cooldown is the SYSTEM's (reinforcementNpcCallAvailable), in sim
+ *    time: ReinfIntrval (at least 1) times REINFORCEMENT_NPC_CALL_DAY_MS
+ *    since the system's last NPC-caused call (the ReinforcementCall's
+ *    `npcCalledAt`, synced, the same on every peer). Nobody's day stamp is
+ *    read or written, and a player-caused call does not touch it;
+ *  - the call's `caller` is the attacker, and at the arrival every ship
+ *    of the fleet takes it as its aggressor while it is still in the
+ *    system, not disabled (MEASURED, waves 33-34: the fleet fought the
+ *    preys).
+ * GUESS: a mission ship's attack counts like any NPC's (wave 33, finding
+ * 5: wave 19's Kit Raider, a mission ship, called nothing, but the odds
+ * there were not read).
  *
  * THE COOLDOWN: per pilot, per system (ReinforcementCallsComponent, on the
  * player's ship, saved with the pilot). A call stamps ONLY the caller (the
@@ -173,7 +225,9 @@ import {
  * ship, or flock's ship, the attacker went for) with his own date's
  * day number: "per game day" is private to each player (Matthew's ruling,
  * 2026-11-24), so player 1 calling the fleet on his date X does not stop
- * player 2 calling it on player 2's own date X.
+ * player 2 calling it on player 2's own date X. An NPC-caused call has no
+ * pilot to stamp: its cooldown is the system's own, in sim time (above;
+ * Matthew's ruling on #382, 2026-11-29).
  *
  * Two pilots, one system (CHOICES, the simplest rule consistent with the
  * ruling; the original is single-player):
@@ -221,7 +275,13 @@ import {
  * (MEASURED, wave 20: hostile every time the victim still held the player
  * as its attacker; OPEN: wave 19's neutral fleet in 1507 is still
  * unexplained, and a fleet whose side has calmed down is unmeasured);
- * otherwise its govt's politics decide, as for any ship of it.
+ * otherwise its govt's politics decide, as for any ship of it. An
+ * NPC-caused call's fleet takes its attacker as its aggressor while that
+ * NPC is still in the system and not disabled (above).
+ *
+ * One call is pending per system whoever caused it: an NPC-caused call
+ * en route holds back a player's, and the other way round (CHOICE, as for
+ * two pilots).
  *
  * Determinism: synced components, staged caches (the flët's ships, its
  * govt, every gövt and ränk: makeSystem), the seeded Random (at the
@@ -338,6 +398,64 @@ export function reinforcementOddsCall(maxOdds: number,
 }
 
 /**
+ * Whether the odds against the govt's side call the fleet in a fight with
+ * NO player in it (an NPC-caused call): the attackers' summed PLAIN
+ * Strength is more than HALF of MaxOdds / 100 times the friends' summed
+ * plain Strength, i.e. `enemies x 200 > maxOdds x friends`. MEASURED
+ * (reference "R19 in NPC fights", waves 35-37): at MaxOdds 100, 0.6 calls
+ * and 0.5 does not; at MaxOdds 200, 1.1 calls and 1.0 does not. With no
+ * friend left standing any attacker at all does.
+ */
+export function reinforcementNpcOddsCall(maxOdds: number,
+    enemyStrength: number, friendStrength: number): boolean {
+    if (enemyStrength <= 0) {
+        return false;
+    }
+    if (friendStrength <= 0) {
+        return true;
+    }
+    return enemyStrength * 200 > maxOdds * friendStrength;
+}
+
+/**
+ * The sim-time "day" of an NPC-caused call's per-system cooldown, ms
+ * (Matthew's ruling on Forgejo #382, 2026-11-29: ReinfIntrval x a fixed
+ * sim-time day, the same for every peer). NovaJS has no sim-time day of
+ * its own (the date moves only at a landing or a jump, as on the
+ * original, where no day ever passes in flight), so this is a CHOICE:
+ * ten minutes, which
+ *  - honours every same-visit "no second call" the reference measured:
+ *    an NPC-caused call's (wave 35 `day_b`: none in about 280 s after the
+ *    call with the fight going on, the first fleet gone; `day_a` about
+ *    230 s) and a player's (wave 20: none in 8 more minutes);
+ *  - is longer than any measured stay, so a single player's visit sees at
+ *    most one NPC-caused call at ReinfIntrval 0 / 1, as on the original
+ *    ("one NPC-caused call per visit", wave 35), while a room someone
+ *    keeps open for a long time still sees the fleet again;
+ *  - is a round figure a player can learn.
+ * A system nobody is in is closed and rebuilt fresh (server_plugin.ts),
+ * so a new visit to an empty system starts with the cooldown clear, as a
+ * new day does on the original (a jump moves the date).
+ */
+export const REINFORCEMENT_NPC_CALL_DAY_MS = 10 * 60 * 1000;
+
+/**
+ * Whether a system whose last NPC-caused call was at sim time `lastAt`
+ * (undefined: none) may have another at `now`, with sÿst ReinfIntrval
+ * `intervalDays`: at least max(1, ReinfIntrval) x
+ * REINFORCEMENT_NPC_CALL_DAY_MS later (0 and 1 alike, as for a pilot's
+ * day stamp, reinforcementAvailable).
+ */
+export function reinforcementNpcCallAvailable(lastAt: number | undefined,
+    now: number, intervalDays: number): boolean {
+    if (lastAt === undefined || now < lastAt) {
+        return true;
+    }
+    return now - lastAt
+        >= Math.max(1, intervalDays) * REINFORCEMENT_NPC_CALL_DAY_MS;
+}
+
+/**
  * Whether an outfit inhibits `govt`'s reinforcements: oütf ModType 44, "a
  * govt class value. any govt with this value in its Class1-4 fields will
  * be prevented from calling in reinforcements ... setting this field to -1
@@ -388,19 +506,23 @@ export const ReinforcementFleetResource =
     new Resource<ReinforcementFleet>('ReinforcementFleet');
 
 /**
- * A system's pending call (synced; on the REINFORCEMENTS_UUID entity).
- * Every field absent: nothing called.
+ * A system's pending call and its NPC-caused cooldown (synced; on the
+ * REINFORCEMENTS_UUID entity). Every field absent: nothing called, ever.
  */
 export const ReinforcementCallType = t.partial({
     /** Sim time (ms) the called fleet arrives. */
     arriveAt: t.number,
-    /** The player ship whose hit (or whose flock's), or whom an NPC's
-     * attack, called it. */
+    /** For a player-caused call, the player ship whose hit (or whose
+     * flock's), or whom an NPC's attack, called it; for an NPC-caused
+     * call, the attacking NPC. */
     caller: t.string,
-    /** The NPC of the fleet's side that called it: the one hit, or the
-     * attacker. The call is cancelled when it has left the system before
-     * the arrival. */
+    /** The NPC of the fleet's side that called it: the one hit, the one
+     * attacked by an NPC, or the attacker of a player. The call is
+     * cancelled when it has left the system before the arrival. */
     victim: t.string,
+    /** Sim time (ms) of the system's last NPC-caused call: its cooldown
+     * (reinforcementNpcCallAvailable). Kept through the arrival. */
+    npcCalledAt: t.number,
 });
 export type ReinforcementCall = t.TypeOf<typeof ReinforcementCallType>;
 export const ReinforcementCallComponent =
@@ -526,18 +648,28 @@ interface CallContext {
 }
 
 /**
+ * Which calls a fight between `side` (an NPC that may be on the fleet's
+ * side) and `opponent` may make: 'hit' (`side` was hit by `opponent`'s
+ * shot: a player-caused or an NPC-caused call), 'attacker' (`side` starts
+ * attacking `opponent`: player-caused only, an NPC side's own attack on
+ * an NPC never calls) or 'attacked' (`opponent`, an NPC, starts attacking
+ * `side`: NPC-caused only).
+ */
+type CallTrigger = 'hit' | 'attacker' | 'attacked';
+
+/**
  * The one call decision, for a hit (ReinforcementCallSystem) and for an
  * attack (ReinforcementAttackCallSystem): `side`, an NPC that may be on
  * the fleet's side, is in a fight with `opponent`, a ship that may be a
- * player's or his flock's (the hit's responsible ship, or the ship the NPC
- * starts attacking). Calls the fleet, with `side` as the call's victim and
- * the opponent's player as its caller, when every test of the module
- * comment's THE CALL passes; otherwise changes nothing. Synced state,
+ * player's or his flock's (a player-caused call) or another NPC's (an
+ * NPC-caused call), as `trigger` says. Calls the fleet, with `side` as the
+ * call's victim, when every test of the module comment's THE CALL (or AN
+ * NPC-CAUSED CALL) passes; otherwise changes nothing. Synced state,
  * staged caches and uuid-ordered sums only; no PRNG draw.
  */
-function considerCall(side: string, opponent: string, context: CallContext)
-    : void {
-    const { getEntity, gameData, reinforcements, systemId } = context;
+function considerCall(side: string, opponent: string, trigger: CallTrigger,
+    context: CallContext): void {
+    const { getEntity, gameData, reinforcements } = context;
     const sideEntity = getEntity(side);
     const npc = sideEntity?.components.get(NpcComponent);
     const govt = sideEntity?.components.get(GovtComponent);
@@ -557,16 +689,21 @@ function considerCall(side: string, opponent: string, context: CallContext)
     if (!call || call.arriveAt !== undefined) {
         return;
     }
-    const caller = getEntity(opponent)?.components.has(ControlledByComponent)
+    const opponentEntity = getEntity(opponent);
+    if (!opponentEntity || flockPlayer(side, getEntity) !== undefined) {
+        return;
+    }
+    const player = opponentEntity.components.has(ControlledByComponent)
         ? opponent : flockPlayer(opponent, getEntity);
-    if (caller === undefined || flockPlayer(side, getEntity) !== undefined) {
+    if (player === undefined ? trigger === 'attacker'
+        : trigger === 'attacked') {
         return;
     }
     // A trader calls only when its opponent is near (reference "R19 ...,
     // wave 22", finding 1), measured from the opponent's ship (for a hit,
     // the responsible ship); warships and interceptors from anywhere.
     const at = sideEntity.components.get(MovementStateComponent)?.position;
-    const from = getEntity(opponent)?.components
+    const from = opponentEntity.components
         .get(MovementStateComponent)?.position;
     const distanceSquared = at && from
         ? wrapNearestDelta(from.x - at.x) ** 2
@@ -580,13 +717,6 @@ function considerCall(side: string, opponent: string, context: CallContext)
     if (!fleetGovt || !onFleetSide(govt.id, fleetGovt, getGovt)) {
         return;
     }
-    const callerEntity = getEntity(caller);
-    const lastDay = callerEntity?.components
-        .get(ReinforcementCallsComponent)?.get(systemId);
-    if (!reinforcementAvailable(lastDay, today(callerEntity),
-        reinforcements.intervalDays)) {
-        return;
-    }
     for (const [, , outfits] of context.players) {
         for (const [outfitId] of outfits ?? []) {
             if (inhibitsReinforcements(
@@ -594,6 +724,29 @@ function considerCall(side: string, opponent: string, context: CallContext)
                 return;
             }
         }
+    }
+    if (player === undefined) {
+        considerNpcCall(side, opponent, opponentEntity, call, fleetGovt,
+            getGovt, context);
+    } else {
+        considerPlayerCall(side, player, call, fleetGovt, getGovt, context);
+    }
+}
+
+/** considerCall's player-caused call, once the shared tests passed: the
+ * caller's day stamp and the odds (reinforcementOddsCall), then the call,
+ * stamping the caller. */
+function considerPlayerCall(side: string, caller: string,
+    call: ReinforcementCall, fleetGovt: GovtData,
+    getGovt: (id: string) => GovtData | undefined, context: CallContext)
+    : void {
+    const { getEntity, reinforcements, systemId } = context;
+    const callerEntity = getEntity(caller);
+    const lastDay = callerEntity?.components
+        .get(ReinforcementCallsComponent)?.get(systemId);
+    if (!reinforcementAvailable(lastDay, today(callerEntity),
+        reinforcements.intervalDays)) {
+        return;
     }
     let enemies = 0;
     let friends = 0;
@@ -629,10 +782,61 @@ function considerCall(side: string, opponent: string, context: CallContext)
     }
 }
 
+/** considerCall's NPC-caused call, once the shared tests passed: the
+ * attacker is an NPC off the fleet's side, the system's sim-time
+ * cooldown (reinforcementNpcCallAvailable) and the plain-Strength odds
+ * (reinforcementNpcOddsCall), then the call, stamping the system. */
+function considerNpcCall(side: string, attacker: string,
+    attackerEntity: Entity, call: ReinforcementCall, fleetGovt: GovtData,
+    getGovt: (id: string) => GovtData | undefined, context: CallContext)
+    : void {
+    const { getEntity, now, reinforcements } = context;
+    const attackerGovt = attackerEntity.components.get(GovtComponent)?.id;
+    if (!attackerEntity.components.has(NpcComponent)
+        || !attackerEntity.components.has(ShipDataComponent)
+        || attackerEntity.components.has(DisabledComponent)
+        || onFleetSide(attackerGovt, fleetGovt, getGovt)) {
+        return;
+    }
+    if (!reinforcementNpcCallAvailable(call.npcCalledAt, now,
+        reinforcements.intervalDays)) {
+        return;
+    }
+    // The attacker's whole govt counts when that govt is hostile to the
+    // fleet's (GUESS: by govt); an independent attacker, or one whose govt
+    // is not, counts alone.
+    const attackerGovtData = attackerGovt !== undefined
+        ? getGovt(attackerGovt) : undefined;
+    const sideHostile = attackerGovtData !== undefined
+        && govtDisposition(attackerGovtData, fleetGovt) === 'enemy';
+    let enemies = 0;
+    let friends = 0;
+    for (const [ship, shipData, , shipDisabled, shipGovt, shipNpc]
+        of byUuid(context.ships)) {
+        if (shipDisabled || !shipNpc
+            || flockPlayer(ship, getEntity) !== undefined) {
+            continue;
+        }
+        if (ship === attacker
+            || (sideHostile && shipGovt?.id === attackerGovt)) {
+            enemies += shipData.strength;
+        } else if (onFleetSide(shipGovt?.id, fleetGovt, getGovt)) {
+            friends += shipData.strength;
+        }
+    }
+    if (!reinforcementNpcOddsCall(fleetGovt.maxOdds, enemies, friends)) {
+        return;
+    }
+    call.arriveAt = now + reinforcements.delayMs;
+    call.caller = attacker;
+    call.victim = side;
+    call.npcCalledAt = now;
+}
+
 /**
- * Calls the system's reinforcement fleet when a player's hit on an NPC of
- * its govt's side turns the odds, a trader victim only when hit from near
- * (see the module comment).
+ * Calls the system's reinforcement fleet when a hit on an NPC of its
+ * govt's side turns the odds: a player's hit (or his flock's), a trader
+ * victim only when hit from near, or an NPC's (see the module comment).
  */
 export const ReinforcementCallSystem = new System({
     name: 'ReinforcementCallSystem',
@@ -647,10 +851,10 @@ export const ReinforcementCallSystem = new System({
         }
         const getEntity = (id: string) => entities.get(id);
         const source = responsibleShip(entities.get(damager), getEntity);
-        if (source === undefined) {
+        if (source === undefined || source === uuid) {
             return;
         }
-        considerCall(uuid, source, {
+        considerCall(uuid, source, 'hit', {
             getEntity, now: time.time, gameData, reinforcements, systemId,
             ships, players,
         });
@@ -663,14 +867,14 @@ export const ReinforcementCallSystem = new System({
 });
 
 /**
- * Calls the system's reinforcement fleet when an NPC of its govt's side
- * STARTS attacking a player's ship, or a ship of his flock, and the odds
- * pass: the same tests as a hit (considerCall), with the attacker as the
- * call's victim. Reference "R19 arrival centre, wave 26", finding 2: the
- * call came ReinfTime after the take-off with no hit at all, an attacking
- * guard (mïsn ShipBehav 0) beside the player. The trigger,
- * NpcDecisionSystem's NpcAttackStartEvent, is a GUESS (see the module
- * comment).
+ * Calls the system's reinforcement fleet when an NPC STARTS an attack
+ * that may call it: one of the fleet govt's side on a player's ship, or a
+ * ship of his flock (reference "R19 arrival centre, wave 26", finding 2:
+ * the call came ReinfTime after the take-off with no hit at all, an
+ * attacking guard, mïsn ShipBehav 0, beside the player), or an NPC off
+ * the fleet's side on an NPC of it (an NPC-caused call: the one attacked
+ * calls). The trigger, NpcDecisionSystem's NpcAttackStartEvent, is a
+ * GUESS (see the module comment).
  */
 export const ReinforcementAttackCallSystem = new System({
     name: 'ReinforcementAttackCallSystem',
@@ -680,13 +884,19 @@ export const ReinforcementAttackCallSystem = new System({
         Optional(SystemIdResource), OddsShipsQuery, PlayersQuery] as const,
     step({ attacker, target }, _npc, uuid, entities, time, gameData,
         reinforcements, systemId, ships, players) {
-        if (!reinforcements || systemId === undefined || attacker !== uuid) {
+        if (!reinforcements || systemId === undefined || attacker !== uuid
+            || target === uuid) {
             return;
         }
-        considerCall(uuid, target, {
+        const context: CallContext = {
             getEntity: id => entities.get(id), now: time.time, gameData,
             reinforcements, systemId, ships, players,
-        });
+        };
+        // The attacker of a player, on the fleet's side; else the NPC it
+        // attacks, on the fleet's side. At most one of the two can pass
+        // (the attacked NPC's test needs the attacker off the side).
+        considerCall(uuid, target, 'attacker', context);
+        considerCall(target, uuid, 'attacked', context);
     },
 });
 
@@ -734,8 +944,10 @@ function victimHasLeft(victim: string | undefined,
 /**
  * Brings a called fleet in when its time comes (see the module comment):
  * cancels it when the victim has left, else spawns it around the system's
- * centre, holds it in the system, sets it on the caller
- * when he is still fighting the govt's side, and tells the players.
+ * centre, holds it in the system, sets it on the caller when he is still
+ * fighting the govt's side (an NPC-caused call's attacker: while it is
+ * still here, not disabled), and tells the players. Keeps the system's
+ * NPC-caused stamp (`npcCalledAt`).
  */
 export const ReinforcementArrivalSystem = new System({
     name: 'ReinforcementArrivalSystem',
@@ -756,8 +968,8 @@ export const ReinforcementArrivalSystem = new System({
             return;
         }
         const getEntity = (id: string) => entities.get(id);
-        // The victim left before the arrival: no fleet (the caller's day
-        // stays spent).
+        // The victim left before the arrival: no fleet (the caller's day,
+        // or the system's NPC-caused stamp, stays spent).
         if (victimHasLeft(victim, getEntity)) {
             return;
         }
@@ -771,14 +983,19 @@ export const ReinforcementArrivalSystem = new System({
         const getGovt = (id: string) => gameData.data.Govt.getCached(id);
         const callerEntity = caller !== undefined
             ? getEntity(caller) : undefined;
-        // Whether the caller is still fighting the govt's side: some NPC of
-        // it holds him, or a ship of his flock, as its aggressor.
+        // Whether the caller is still fighting the govt's side. A player:
+        // some NPC of it holds him, or a ship of his flock, as its
+        // aggressor. An NPC-caused call's attacker: it is still here and
+        // not disabled (waves 33-34: the fleet fought the attackers).
         const fighting = caller !== undefined && callerEntity !== undefined
-            && aggressors.some(([, npc, govt]) =>
-                npc.aggressor !== undefined
-                && onFleetSide(govt?.id, fleetGovt, getGovt)
-                && (npc.aggressor === caller
-                    || flockPlayer(npc.aggressor, getEntity) === caller));
+            && (callerEntity.components.has(ControlledByComponent)
+                ? aggressors.some(([, npc, govt]) =>
+                    npc.aggressor !== undefined
+                    && onFleetSide(govt?.id, fleetGovt, getGovt)
+                    && (npc.aggressor === caller
+                        || flockPlayer(npc.aggressor, getEntity) === caller))
+                : !callerEntity.components.has(DisabledComponent)
+                    && !callerEntity.components.has(ExplodingComponent));
         const fleet = spawnFleet(world, gameData, ids, random,
             reinforcements.fleet, leadData,
             reinforcementArrivalState(REINFORCEMENT_ARRIVAL_CENTER,

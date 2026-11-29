@@ -41,8 +41,9 @@ import {
     ReinforcementArrivalEvent, ReinforcementArrivalEventData,
     reinforcementArrivalMessage, reinforcementArrivalState,
     reinforcementAvailable, ReinforcementCallComponent,
-    reinforcementCallInRange, reinforcementDelayMs, reinforcementOddsCall,
-    REINFORCEMENTS_UUID,
+    reinforcementCallInRange, reinforcementDelayMs,
+    REINFORCEMENT_NPC_CALL_DAY_MS, reinforcementNpcCallAvailable,
+    reinforcementNpcOddsCall, reinforcementOddsCall, REINFORCEMENTS_UUID,
 } from './reinforcements.js';
 
 /**
@@ -67,6 +68,7 @@ import {
  */
 
 const SYSTEM = 'test:system';
+const SYSTEM_2 = 'test:system-2';
 const FLEET = 'test:reinf-fleet';
 const OWNER = 'test:owner';
 const ALLY = 'test:ally';
@@ -83,6 +85,11 @@ const LEAD_HULL = 'test:lead';
 const GUARD_HULL = 'test:guard';
 const JAMMER = 'test:jammer';
 const AFFILIATED_RANK = 'test:rank-0400';
+// Wave 35's NPC-fight rig: a Strength-10 hunter of the fleet's side
+// against armed preys of a govt hostile to it.
+const HUNTER_HULL = 'test:hunter';
+const PREY_6_HULL = 'test:prey-6';
+const PREY_5_HULL = 'test:prey-5';
 
 function govt(id: string, classes: number[], more: Partial<GovtData> = {})
     : GovtData {
@@ -188,6 +195,41 @@ describe('reinforcement rules', () => {
         expect(reinforcementOddsCall(100, 0, 0)).toBeFalse();
     });
 
+    it('an NPC-caused call: the attackers over HALF of MaxOdds / 100 times '
+        + 'the friends, strict (MEASURED, waves 35-37)', () => {
+            // MaxOdds 100: 0.6 calls, exactly 0.5 and 0.4 do not.
+            expect(reinforcementNpcOddsCall(100, 6, 10)).toBeTrue();
+            expect(reinforcementNpcOddsCall(100, 5, 10)).toBeFalse();
+            expect(reinforcementNpcOddsCall(100, 4, 10)).toBeFalse();
+            // MaxOdds 200: 1.1 calls, 1.0 and 0.6 do not.
+            expect(reinforcementNpcOddsCall(200, 11, 10)).toBeTrue();
+            expect(reinforcementNpcOddsCall(200, 10, 10)).toBeFalse();
+            expect(reinforcementNpcOddsCall(200, 6, 10)).toBeFalse();
+            // Summed (wave 34): three Strength-8 preys on one hunter call,
+            // one on three hunters does not.
+            expect(reinforcementNpcOddsCall(100, 24, 10)).toBeTrue();
+            expect(reinforcementNpcOddsCall(100, 8, 30)).toBeFalse();
+            // A player's bar is higher: 0.6 does not call him in.
+            expect(reinforcementOddsCall(100, 6, 10)).toBeFalse();
+            expect(reinforcementNpcOddsCall(100, 0, 10)).toBeFalse();
+            expect(reinforcementNpcOddsCall(100, 1, 0)).toBeTrue();
+        });
+
+    it('an NPC-caused call\'s cooldown: ReinfIntrval (at least 1) sim-time '
+        + 'days of REINFORCEMENT_NPC_CALL_DAY_MS (ten minutes)', () => {
+            const day = REINFORCEMENT_NPC_CALL_DAY_MS;
+            expect(day).toBe(600_000);
+            expect(reinforcementNpcCallAvailable(undefined, 0, 0)).toBeTrue();
+            for (const interval of [0, 1]) {
+                expect(reinforcementNpcCallAvailable(5_000,
+                    5_000 + day - 1, interval)).toBeFalse();
+                expect(reinforcementNpcCallAvailable(5_000, 5_000 + day,
+                    interval)).toBeTrue();
+            }
+            expect(reinforcementNpcCallAvailable(0, 2 * day, 3)).toBeFalse();
+            expect(reinforcementNpcCallAvailable(0, 3 * day, 3)).toBeTrue();
+        });
+
     it('oütf ModType 44: a class value inhibits that class\'s govts, -1 '
         + 'every govt', () => {
             const owner = GOVTS[0]!;
@@ -286,7 +328,8 @@ describe('reinforcement fleets in the sim', () => {
             gameData.data.Govt.map.set(g.id, g);
         }
         for (const [id, strength] of [[TRADER_HULL, 50], [PLAYER_HULL, 100],
-            [WEAK_HULL, 1], [LEAD_HULL, 80], [GUARD_HULL, 40]] as const) {
+            [WEAK_HULL, 1], [LEAD_HULL, 80], [GUARD_HULL, 40],
+            [HUNTER_HULL, 10], [PREY_6_HULL, 6], [PREY_5_HULL, 5]] as const) {
             gameData.data.Ship.map.set(id, hull(id, strength));
         }
         const anchored = hull(ANCHORED_HULL, 50);
@@ -303,10 +346,12 @@ describe('reinforcement fleets in the sim', () => {
             leadShip: LEAD_HULL, escorts: [{ id: GUARD_HULL, min: 2, max: 2 }],
             govt: OWNER,
         });
-        gameData.data.System.map.set(SYSTEM, {
-            ...getDefaultSystemData(), id: SYSTEM, govt: OWNER,
-            reinforcements: { fleet: FLEET, delayFrames, regenerationDays },
-        });
+        for (const id of [SYSTEM, SYSTEM_2]) {
+            gameData.data.System.map.set(id, {
+                ...getDefaultSystemData(), id, govt: OWNER,
+                reinforcements: { fleet: FLEET, delayFrames, regenerationDays },
+            });
+        }
         gameData.data.Outfit.map.set(JAMMER, {
             ...getDefaultOutfitData(), id: JAMMER,
             reinforcementInhibitorClass: -1,
@@ -456,17 +501,22 @@ describe('reinforcement fleets in the sim', () => {
         expect(calls()).toBeUndefined();
     });
 
-    it('an NPC\'s hit never calls it, odds or not', async () => {
-        await build();
-        await scene();
-        await addShip('raider', PLAYER_HULL, 200, 200, npcShip(3, RAIDER));
-        world.step();
-        hit('trader1', 'raider');
-        hit('trader1', 'raider');
-        expect(call()).toEqual({});
-        advance(30_000);
-        expect(fleetShips().length).toBe(0);
-    });
+    it('an NPC\'s hit calls it with the odds against the side (wave 33): '
+        + 'nobody\'s day is stamped, the system\'s is', async () => {
+            await build();
+            await scene();
+            await addShip('raider', PLAYER_HULL, 200, 200, npcShip(3, RAIDER));
+            world.step();
+            // 100 x 200 > 100 x (50 + 50).
+            hit('trader1', 'raider');
+            expect(call().caller).toBe('raider');
+            expect(call().victim).toBe('trader1');
+            expect(call().npcCalledAt).toBe(call().arriveAt!
+                - reinforcementDelayMs(300));
+            expect(calls()).toBeUndefined();
+            advance(11_000);
+            expect(fleetShips().length).toBe(3);
+        });
 
     it('a hit on an ALLY\'s ship calls it (MEASURED, wave 20); an '
         + 'unrelated govt\'s does not', async () => {
@@ -1129,7 +1179,10 @@ describe('reinforcement fleets in the sim', () => {
             await scene();
             world.entities.get('player')!.components.set(ActiveRanksComponent,
                 new Set([AFFILIATED_RANK]));
-            await addShip('raider', PLAYER_HULL, 200, 200, npcShip(3, RAIDER));
+            // A Strength-1 raider: its own hits on the govt's ships stay
+            // under an NPC-caused call's odds (1 x 200 against 100 x 100),
+            // as wave 19's Kit Raider's did (wave 33, finding 5).
+            await addShip('raider', WEAK_HULL, 200, 200, npcShip(3, RAIDER));
             world.step();
             hit('player', 'raider');
             hit('player', 'raider');
@@ -1162,4 +1215,232 @@ describe('reinforcement fleets in the sim', () => {
         expect(restored.components.has(ReinforcementCallsComponent))
             .toBeFalse();
     });
+
+    describe('an NPC-caused call: an NPC of the fleet\'s side attacked by '
+        + 'NPCs with the odds against it, no player in the fight (MEASURED, '
+        + 'waves 33-37; Forgejo #382)', () => {
+            /** `attacker` starts attacking `target`, as NpcDecisionSystem
+             * announces it. */
+            function attack(attacker: string, target: string) {
+                world.emit(NpcAttackStartEvent, { attacker, target },
+                    [attacker]);
+                world.step();
+            }
+
+            /** Wave 35's pair: a Strength-10 hunter of the fleet's govt at
+             * the centre, a prey of a govt hostile to it 100 px east. */
+            async function hunt(preyHull = PREY_6_HULL) {
+                await addShip('hunter', HUNTER_HULL, 0, 0, npcShip(3, OWNER));
+                await addShip('prey', preyHull, 100, 0, npcShip(3, RAIDER));
+                world.step();
+            }
+
+            it('a hit at 0.6 calls it once: the attacker is the caller, the '
+                + 'system is stamped, the fleet comes in and fights the '
+                + 'attacker', async () => {
+                    await build();
+                    await hunt();
+                    hit('hunter', 'prey');
+                    expect(call().caller).toBe('prey');
+                    expect(call().victim).toBe('hunter');
+                    const calledAt = call().npcCalledAt!;
+                    expect(call().arriveAt)
+                        .toBe(calledAt + reinforcementDelayMs(300));
+                    advance(reinforcementDelayMs(300) + 200);
+                    expect(arrivals).toEqual(
+                        [{ govt: OWNER, name: 'Kit Reinf' }]);
+                    const fleet = fleetShips();
+                    expect(fleet.length).toBe(3);
+                    for (const [, ship] of fleet) {
+                        expect(ship.components.get(NpcComponent)!.aggressor)
+                            .toBe('prey');
+                    }
+                    // The arrival keeps the system's stamp.
+                    expect(call()).toEqual({ npcCalledAt: calledAt });
+                });
+
+            it('exactly half (0.5) does not; a second attacker of the same '
+                + 'govt is summed and does (wave 34)', async () => {
+                    await build();
+                    await hunt(PREY_5_HULL);
+                    hit('hunter', 'prey');
+                    expect(call()).toEqual({});
+                    await addShip('prey2', PREY_5_HULL, 100, 100,
+                        npcShip(3, RAIDER));
+                    world.step();
+                    hit('hunter', 'prey');
+                    expect(call().caller).toBe('prey');
+                });
+
+            it('the friends are summed at PLAIN Strength: two hunters at 0% '
+                + 'shield against one Strength-6 prey do not call (wave 35)',
+                async () => {
+                    await build();
+                    await hunt();
+                    await addShip('hunter2', HUNTER_HULL, 0, 100,
+                        npcShip(3, OWNER));
+                    world.step();
+                    for (const id of ['hunter', 'hunter2']) {
+                        const shield = world.entities.get(id)!.components
+                            .get(ShieldComponent)!;
+                        shield.current = 0;
+                    }
+                    // 6 x 200 against 100 x 20 (shield-weighted: 6 vs 6).
+                    hit('hunter', 'prey', { ...HIT, shield: 0 });
+                    expect(call()).toEqual({});
+                });
+
+            it('the one ATTACKED calls; the fleet\'s side attacking calls '
+                + 'nothing (wave 33)', async () => {
+                    await build();
+                    await hunt();
+                    attack('hunter', 'prey');
+                    expect(call()).toEqual({});
+                    attack('prey', 'hunter');
+                    expect(call().caller).toBe('prey');
+                    expect(call().victim).toBe('hunter');
+                    expect(call().npcCalledAt).toBeDefined();
+                });
+
+            it('a hit by a ship of the fleet\'s own side calls nothing',
+                async () => {
+                    await build();
+                    await hunt();
+                    await addShip('friend', PLAYER_HULL, 0, 100,
+                        npcShip(3, ALLY));
+                    world.step();
+                    hit('hunter', 'friend');
+                    expect(call()).toEqual({});
+                });
+
+            it('the cooldown: a second fight in the system within the '
+                + 'sim-time day calls nothing, one after it does',
+                async () => {
+                    await build();
+                    await hunt();
+                    hit('hunter', 'prey');
+                    const calledAt = call().npcCalledAt!;
+                    advance(reinforcementDelayMs(300) + 200);
+                    expect(fleetShips().length).toBe(3);
+                    dismissFleet();
+                    // The first prey gone, a second fight: no call.
+                    world.entities.delete('prey');
+                    await addShip('prey2', PREY_6_HULL, -100, 0,
+                        npcShip(3, RAIDER));
+                    world.step();
+                    hit('hunter', 'prey2');
+                    expect(call()).toEqual({ npcCalledAt: calledAt });
+                    // Just before the day is out: still none.
+                    advance(calledAt + REINFORCEMENT_NPC_CALL_DAY_MS - now()
+                        - 100);
+                    hit('hunter', 'prey2');
+                    expect(call().arriveAt).toBeUndefined();
+                    // After it: the system calls again.
+                    advance(200);
+                    hit('hunter', 'prey2');
+                    expect(call().caller).toBe('prey2');
+                    expect(call().npcCalledAt).toBeGreaterThanOrEqual(
+                        calledAt + REINFORCEMENT_NPC_CALL_DAY_MS);
+                    advance(reinforcementDelayMs(300) + 200);
+                    expect(arrivals.length).toBe(2);
+                });
+
+            it('ReinfIntrval 2: two sim-time days', async () => {
+                await build({ regenerationDays: 2 });
+                await hunt();
+                hit('hunter', 'prey');
+                const calledAt = call().npcCalledAt!;
+                advance(reinforcementDelayMs(300) + 200);
+                dismissFleet();
+                const day = REINFORCEMENT_NPC_CALL_DAY_MS;
+                // Rewind the system's stamp instead of flying 20 minutes
+                // (a hit takes a few steps: a second's margin).
+                call().npcCalledAt = now() - 2 * day + 1_000;
+                hit('hunter', 'prey');
+                expect(call().arriveAt).toBeUndefined();
+                call().npcCalledAt = now() - 2 * day;
+                hit('hunter', 'prey');
+                expect(call().caller).toBe('prey');
+                expect(call().npcCalledAt).toBeGreaterThan(calledAt);
+            });
+
+            /** Wave 33's Strength-100 raider by the scene's two
+             * Strength-50 traders: 100 x 200 against 100 x 100. */
+            async function raid() {
+                await addShip('raider', PLAYER_HULL, 200, 200,
+                    npcShip(3, RAIDER));
+                world.step();
+            }
+
+            it('player-caused calls are unaffected: the system\'s NPC stamp '
+                + 'does not hold a player back, and his call stamps him, not '
+                + 'the system', async () => {
+                    await build();
+                    await scene();
+                    await raid();
+                    hit('trader1', 'raider');
+                    const calledAt = call().npcCalledAt!;
+                    expect(calls()).toBeUndefined();
+                    advance(reinforcementDelayMs(300) + 200);
+                    dismissFleet();
+                    // 100 against 46.5 + 46.5 (the raider off the side).
+                    hit('trader2', 'player');
+                    expect(call().caller).toBe('player');
+                    expect(call().npcCalledAt).toBe(calledAt);
+                    expect(calls()?.get(SYSTEM)).toBe(dayNumber(JUNE_23));
+                });
+
+            it('a player-caused call does not spend the system\'s NPC call',
+                async () => {
+                    await build();
+                    await scene();
+                    await raid();
+                    hit('trader1', 'player');
+                    expect(call().caller).toBe('player');
+                    expect(call().npcCalledAt).toBeUndefined();
+                    advance(reinforcementDelayMs(300) + 200);
+                    dismissFleet();
+                    hit('trader2', 'raider');
+                    expect(call().caller).toBe('raider');
+                });
+
+            it('a pending call of either kind holds back the other',
+                async () => {
+                    await build();
+                    await scene();
+                    await raid();
+                    hit('trader1', 'raider');
+                    const pending = { ...call() };
+                    hit('trader2', 'player');
+                    expect(call()).toEqual(pending);
+                    expect(calls()).toBeUndefined();
+                });
+
+            it('the inhibitor stops it (any player in the system)',
+                async () => {
+                    await build();
+                    await scene(PLAYER_HULL, OWNER, ship => ship.components
+                        .set(OutfitsStateComponent,
+                            new Map([[JAMMER, { count: 1 }]])));
+                    await raid();
+                    hit('trader1', 'raider');
+                    expect(call()).toEqual({});
+                });
+
+            it('a different system is independent: its own cooldown',
+                async () => {
+                    await build();
+                    const first = world;
+                    await hunt();
+                    hit('hunter', 'prey');
+                    expect(call().npcCalledAt).toBeDefined();
+                    world = await makeSystem(SYSTEM_2, gameData, undefined,
+                        { npcs: false });
+                    await hunt();
+                    hit('hunter', 'prey');
+                    expect(call().caller).toBe('prey');
+                    world = first;
+                    expect(call().arriveAt).toBeDefined();
+                });
+        });
 });
