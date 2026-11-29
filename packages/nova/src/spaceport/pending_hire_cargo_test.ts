@@ -15,7 +15,7 @@ import {
     CargoComponent, OutfitsStateComponent, ShipComponent,
 } from '../nova_plugin/ship/index.js';
 import {
-    FleetCargoState, fleetBuy, fleetFreeSpace, freeSpaceLines, sumFleetCargo,
+    FleetCargoState, fleetBuyQuantity, fleetFreeSpace, maxFleetBuyQuantity, freeSpaceLines, sumFleetCargo,
 } from './fleet_cargo.js';
 import { LandedTransaction } from './landed_transaction.js';
 import { MissionUniverse } from './mission_universe.js';
@@ -92,6 +92,12 @@ async function landing() {
     return { data, entity, transaction };
 }
 
+/** Fill the fleet with `good` (an option-click buy of the max; a plain
+ * click moves only 10 t since the Trade Center quantities measurement). */
+function buyMax(fleet: FleetCargoState, good: TradeGood) {
+    return fleetBuyQuantity(fleet, good, maxFleetBuyQuantity(fleet, good));
+}
+
 /** The bar: hire `ships`, then Leave (its savepoint released). */
 function hireAtBar(transaction: LandedTransaction, ...ships: string[]) {
     const bar = transaction.savepoint('bar');
@@ -130,7 +136,7 @@ describe('a hire of this landing in the fleet cargo pool', () => {
             const { entity, transaction } = await landing();
             hireAtBar(transaction, FREIGHTER);
             const { visit, fleet } = await tradeVisit(transaction);
-            expect(fleetBuy(fleet, FOOD)).toBe(150);
+            expect(buyMax(fleet, FOOD)).toBe(150);
             // Still open: nothing on the hull yet.
             expect(entity.components.has(PendingEscortCargoComponent))
                 .toBeFalse();
@@ -162,7 +168,7 @@ describe('a hire of this landing in the fleet cargo pool', () => {
             const { entity, transaction } = await landing();
             hireAtBar(transaction, FREIGHTER);
             const { visit, fleet } = await tradeVisit(transaction);
-            fleetBuy(fleet, FOOD);
+            buyMax(fleet, FOOD);
             transaction.rollback(visit);
             expect(pendingHires(entity)[0]!.cargo.size).toBe(0);
             expect(entity.components.get(CargoComponent)!.size).toBe(0);
@@ -173,7 +179,7 @@ describe('a hire of this landing in the fleet cargo pool', () => {
             const { entity, transaction } = await landing();
             hireAtBar(transaction, FREIGHTER);
             const { visit, fleet } = await tradeVisit(transaction);
-            fleetBuy(fleet, FOOD);
+            buyMax(fleet, FOOD);
             transaction.release(visit);
             hireAtBar(transaction, FREIGHTER);
             expect(pendingHires(entity).map(hire => hire.cargo.get('cargo:0')))
