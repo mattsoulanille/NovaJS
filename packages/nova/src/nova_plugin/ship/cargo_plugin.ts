@@ -23,7 +23,10 @@ import { ShipComponent } from './ship_plugin.js';
  * EVERY ship has one, including escorts: the trade center trades against
  * the player's whole FLEET, and a cargo-carrying escort's tons live in
  * its own component (spaceport/fleet_cargo.ts) — which is also how they
- * ride the escort's serialized entity into a save and are lost with it.
+ * ride the escort's serialized entity into a save. The fleet's goods are
+ * kept in the shape of the original's ONE POOL: escorts first, the
+ * player's own hold last, and an escort that leaves takes only its share
+ * (fleet_pool.ts, fleet_holds.ts).
  *
  * Capacity is not stored here: a ship's cargo space is
  * ShipPhysicsComponent.freeCargo (base hull space plus freeCargo from

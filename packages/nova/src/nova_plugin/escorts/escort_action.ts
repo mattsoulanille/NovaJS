@@ -5,6 +5,7 @@ import { World } from 'nova_ecs/world';
 import { DisabledComponent } from '../ship/index.js';
 import { EscortCommandComponent, MissionShipComponent } from '../player/index.js';
 import { escortParent } from './escort_command_plugin.js';
+import { escortLeavesFleetCargo } from '../ship/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
 import { flockParent } from '../combat/index.js';
 import { GovtComponent } from '../core/index.js';
@@ -437,6 +438,11 @@ export function applyEscortAction(world: World, peerId: string | undefined,
 
     switch (action.kind) {
         case 'releaseEscort':
+            // The fleet's trade goods are one pool: the released escort
+            // takes its proportional share, the rest is repacked into the
+            // holds that stay (ship/fleet_holds.ts, measured). Before
+            // letGo, which drops the ownership marker this reads.
+            escortLeavesFleetCargo(world.entities, found.uuid, action.target);
             releaseEscort(action.target, world.entities);
             return;
         case 'cancelUpgrade':

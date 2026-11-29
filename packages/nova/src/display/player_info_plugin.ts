@@ -9,7 +9,13 @@ import {
 } from '../nova_plugin/core/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
-import { PlayerInfoDialog, PlayerInfoJettison } from '../spaceport/player_info.js';
+import {
+    PlayerInfoDialog, PlayerInfoFleet, PlayerInfoJettison,
+} from '../spaceport/player_info.js';
+import { DockedShipResource } from './docked_ship.js';
+import {
+    fleetCargoMembers, pendingHireCargoMembers, playerEscortEntities,
+} from './status_bar_cargo.js';
 import { getActivePilot } from '../title/pilot_registry.js';
 import {
     keepCentred, ScreenSize, stopCentring,
@@ -43,12 +49,45 @@ export const OpenPlayerInfoResource =
         'OpenPlayerInfo');
 
 function getPlayerShip(world: World) {
-    for (const entity of world.entities.values()) {
+    return getPlayerShipEntry(world)?.[1];
+}
+
+function getPlayerShipEntry(world: World): [string, Entity] | undefined {
+    for (const [uuid, entity] of world.entities) {
         if (entity.components.has(PlayerShipSelector)) {
-            return entity;
+            return [uuid, entity];
         }
     }
     return undefined;
+}
+
+/**
+ * The cargo escorts' holds the Cargo page counts (spaceport/player_info.ts
+ * PlayerInfoFleet), from the same members the status bar's Free sums:
+ * DOCKED (`docked` true), the landed roster's and this landing's hires';
+ * in flight, the player's escorts in this world.
+ */
+function playerInfoFleet(world: World, docked: boolean): PlayerInfoFleet {
+    const gameData = world.resources.get(SimulationGameDataResource);
+    if (!gameData) {
+        return [];
+    }
+    if (docked) {
+        const ship = world.resources.get(DockedShipResource)?.current;
+        if (!ship) {
+            return [];
+        }
+        return [
+            ...fleetCargoMembers((ship.landedEscorts?.() ?? [])
+                .filter(({ player }) => ship.playerUuid === undefined
+                    || player === ship.playerUuid)
+                .map(({ entity }) => entity), gameData),
+            ...pendingHireCargoMembers(ship.pendingHires(), gameData),
+        ];
+    }
+    const entry = getPlayerShipEntry(world);
+    return entry ? fleetCargoMembers(
+        playerEscortEntities(world.entities, entry[0]), gameData) : [];
 }
 
 export const PlayerInfoPlugin: Plugin = {
@@ -109,7 +148,8 @@ export const PlayerInfoPlugin: Plugin = {
                 // added after this plugin's).
                 stage.addChild(dialog.container);
                 await dialog.show(ship,
-                    entity ? jettison : jettisonInFlight);
+                    entity ? jettison : jettisonInFlight,
+                    playerInfoFleet(world, entity !== undefined));
             } finally {
                 opening = false;
             }

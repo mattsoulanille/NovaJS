@@ -18,7 +18,7 @@ import {
     FleetCargoState, FleetEscortEntry, FleetHold, fleetBuy, fleetBuyQuantity,
     fleetCargo, fleetFreeSpace, fleetHeld, fleetSell, fleetSellQuantity,
     freeSpaceLines, maxFleetBuyQuantity, maxFleetSellQuantity,
-    quantityColumnHeader, sumFleetCargo,
+    quantityColumnHeader, stowFleetCargo, sumFleetCargo,
 } from './fleet_cargo.js';
 import {
     LINE_HEIGHT, ROW_HEIGHT, SELECTION_COLOR, TRADE, TRADE_ROW_TEXT_DY,
@@ -352,6 +352,13 @@ export class TradeCenter extends Menu<Entity> {
                 this.visit = undefined;
                 return input;
             }
+            // The pool's shape (fleet_cargo.ts stowFleetCargo): goods the
+            // player's hold carries while an escort has room — a hire's
+            // empty hold, cargo plundered in flight — move into the
+            // escorts before the first readout, so "Free cargo space in
+            // your ship" is the original's from the start. Inside the
+            // visit's savepoint: a rollback undoes it with the rest.
+            stowFleetCargo(this.fleet);
             return await this.showWithHolds(input);
         } catch (e) {
             // A throw anywhere before Done — a texture that would not load,

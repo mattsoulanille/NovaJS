@@ -11,7 +11,7 @@ import {
     MissionsComponent, PlayerNamesComponent, playerPilotName, playerShipName,
 } from '../nova_plugin/player/index.js';
 import {
-    CargoComponent, ArmorComponent, FuelComponent, ShieldComponent, OutfitsState,
+    Cargo, CargoComponent, cargoUsed, ArmorComponent, FuelComponent, ShieldComponent, OutfitsState,
     OutfitsStateComponent, deriveShipPhysics, hasJettisonableCargo, ShipComponent,
     ShipPhysicsComponent,
 } from '../nova_plugin/ship/index.js';
@@ -37,6 +37,7 @@ import {
     computeCargoCapacity, loadPayrollShips, playerPayroll,
 } from './mission_session.js';
 import { DailyBudget, dailyBudget } from './daily_budget.js';
+import { FleetMemberCargo, sumFleetCargo } from './fleet_cargo.js';
 import { ActiveRanksComponent, activeRankData } from '../nova_plugin/ncb/index.js';
 import { RankData } from 'novadatainterface/rank_data';
 import { outfitPrice } from './outfitter_rules.js';
@@ -136,6 +137,34 @@ export const CARGO_JETTISONED_INDEX = 288;
  * copy. Resolves false when nothing was done.
  */
 export type PlayerInfoJettison = () => boolean | Promise<boolean>;
+
+/**
+ * The player's cargo-carrying escorts' holds, as the Cargo page counts them
+ * (fleet_cargo.ts sumFleetCargo's members): docked, the landed roster's and
+ * this landing's hires'; in flight, the escorts in this world. Empty or
+ * absent: the player flies alone and the page is the ship's.
+ */
+export type PlayerInfoFleet = readonly FleetMemberCargo[];
+
+/**
+ * The Cargo page's prose with cargo-carrying escorts along, as the original
+ * prints it (reference "Fleet cargo fill and drain order, cargofirst",
+ * cf_b): the FLEET's goods (one pool) and its free space, with the
+ * player's own free space in brackets — or, with nothing aboard any of
+ * the fleet's ships, one line.
+ */
+export function fleetCargoProse(items: readonly string[] | undefined,
+    fleetFree: number, shipFree: number): string[] {
+    if (items === undefined) {
+        return [FLEET_NO_CARGO];
+    }
+    return ['Current cargo in your fleet:', items.join('\n'),
+        `Free cargo space in your fleet: ${fleetFree} tons `
+        + `(${shipFree} tons free in your ship)`];
+}
+
+/** The Cargo page with nothing aboard the fleet (cf_b, after a jettison). */
+export const FLEET_NO_CARGO = "You don't have any cargo aboard your fleet's ships";
 
 /**
  * Warms the caches the General page's synchronous render reads for its
@@ -376,6 +405,8 @@ export class PlayerInfoDialog {
     private proseLines?: number;
     private page: Page = 'general';
     private entity?: Entity;
+    /** The cargo escorts' holds this opening counts (see PlayerInfoFleet). */
+    private fleet: PlayerInfoFleet = [];
     private shipData?: ShipData;
     private cargoCapacity = 0;
     /** Standard cargo names (STR# 4000), loaded on first show. */
@@ -562,10 +593,12 @@ export class PlayerInfoDialog {
     private openTicket = 0;
 
     /** Shows the dialog and resolves when the player dismisses it. */
-    async show(entity: Entity, jettison?: PlayerInfoJettison): Promise<void> {
+    async show(entity: Entity, jettison?: PlayerInfoJettison,
+        fleet?: PlayerInfoFleet): Promise<void> {
         const ticket = this.openTicket;
         this.entity = entity;
         this.jettisonAction = jettison;
+        this.fleet = fleet ?? [];
         try {
             await this.load(entity);
         } catch (e) {
@@ -700,9 +733,14 @@ export class PlayerInfoDialog {
         // there is cargo aboard (compare p_properties/cargo.png — no
         // button — with cargo_with_stuff.png; wave 55 measured the empty
         // hold's page the same way).
+        // With cargo escorts along, goods aboard any of them count: the
+        // original's Jettison empties the fleet's pool (jettison_cargo.ts).
         const hasCargo = hasJettisonableCargo(
             this.entity?.components.get(CargoComponent),
-            this.entity?.components.get(MissionsComponent));
+            this.entity?.components.get(MissionsComponent))
+            || this.fleet.some(member =>
+                hasJettisonableCargo(member.cargo as Cargo | undefined,
+                    undefined));
         this.jettison.container.visible = page === 'cargo' && hasCargo;
         this.jettison.state = this.jettisonAction ? 'normal' : 'grey';
         this.content.removeChildren();
@@ -891,8 +929,21 @@ export class PlayerInfoDialog {
 
     private renderCargo(entity: Entity) {
         const cargo = entity.components.get(CargoComponent) ?? new Map();
-        const { items, held } = cargoListing(cargo,
-            entity.components.get(MissionsComponent),
+        const missions = entity.components.get(MissionsComponent);
+        if (this.fleet.length > 0) {
+            // The FLEET's page (cf_b): one pool, the player's own free
+            // space in brackets.
+            const pooled = sumFleetCargo([
+                { cargo, capacity: this.cargoCapacity }, ...this.fleet]);
+            const { items, held } = cargoListing(pooled.cargo, missions,
+                this.cargoNames, this.cargoNamesLower);
+            const empty = held === 0 && !hasJettisonableCargo(cargo, missions);
+            this.addProse(fleetCargoProse(empty ? undefined : items,
+                Math.max(0, pooled.capacity - held),
+                Math.max(0, this.cargoCapacity - cargoUsed(cargo))));
+            return;
+        }
+        const { items, held } = cargoListing(cargo, missions,
             this.cargoNames, this.cargoNamesLower);
         this.addProse(['Current cargo in your ship:', items.join('\n'),
             'Free cargo space: '

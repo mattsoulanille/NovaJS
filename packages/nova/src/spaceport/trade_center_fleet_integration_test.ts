@@ -129,7 +129,7 @@ describe('trade center fleet cargo against parsed Nova data', () => {
     });
 
     it('buys the whole fleet\'s worth through the quantity dialog, filling '
-        + 'the ship first and committing each escort\'s hold on Done',
+        + 'the escorts first and committing each escort\'s hold on Done',
     async () => {
             const roster = [escort('a', HULK), escort('b', MOTE)];
             const { fleet, food } = await session([], roster);
@@ -154,8 +154,9 @@ describe('trade center fleet cargo against parsed Nova data', () => {
             const { fleet, food } = await session([], roster);
             expect(fleetBuy(fleet, food)).toBe(10);
             expect(fleetBuy(fleet, food)).toBe(10);
-            // The hull's 20 tons are full; the next click spills.
-            expect(shipFreeSpace(fleet)).toBe(0);
+            // The escorts fill first (reference "Fleet cargo fill and drain
+            // order, cargofirst"): the hull's 20 tons are still free.
+            expect(shipFreeSpace(fleet)).toBe(20);
             expect(fleetBuy(fleet, food)).toBe(10);
             expect(fleetHeld(fleet, 'cargo:0')).toBe(30);
             expect(fleetFreeSpace(fleet)).toBe(FLEET_CAPACITY - 30);

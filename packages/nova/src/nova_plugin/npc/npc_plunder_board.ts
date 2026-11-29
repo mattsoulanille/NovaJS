@@ -9,7 +9,8 @@ import { System } from 'nova_ecs/system';
 import { SingletonComponent } from 'nova_ecs/world';
 import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
 import {
-    BoardedComponent, BoardedState, CargoComponent, cargoUsed, plunderSpent,
+    BoardedComponent, BoardedState, CargoComponent, cargoUsed, flightFleet,
+    flightFleetManifest, plunderSpent, removeFromFlightFleet,
     ShipDataComponent, ShipPhysicsComponent,
 } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
@@ -147,7 +148,7 @@ export const NpcPlunderBoardSystem = new System({
             // reaches this line has just flipped `plundered` from unset.
             const credits = prize.components.get(CreditsComponent);
             if (credits) {
-                const tons = takeCargo(boarder, prize);
+                const tons = takeCargo(boarder, prize, prizeUuid, entities);
                 const taken = npcPlunderCredits(credits.credits,
                     random.next());
                 credits.credits -= taken;
@@ -170,8 +171,16 @@ export const NpcPlunderBoardSystem = new System({
  * Moves the plunder's cargo from the victim's hold into the boarder's, up
  * to the boarder's free hold (its effective cargo space less what it
  * already carries), costliest first. Returns the tons moved.
+ *
+ * The victim's hold is its FLEET's: the player's trade goods are one pool
+ * that sits in its cargo escorts first (ship/fleet_holds.ts, measured at
+ * the exchange), so the pirate chooses from the whole manifest and the
+ * tons come out by the pool's drain order. Taking from the pool is a GUESS
+ * by consistency (A9 measured the take with no cargo escorts along).
  */
-function takeCargo(boarder: Entity, victim: Entity): number {
+function takeCargo(boarder: Entity, victim: Entity, victimUuid: string,
+    entities: Parameters<typeof flightFleet>[0]
+        & { get(uuid: string): Entity | undefined }): number {
     const victimCargo = victim.components.get(CargoComponent);
     const boarderCargo = boarder.components.get(CargoComponent);
     const physics = boarder.components.get(ShipPhysicsComponent)
@@ -179,17 +188,17 @@ function takeCargo(boarder: Entity, victim: Entity): number {
     if (!victimCargo || !boarderCargo || !physics) {
         return 0;
     }
+    const fleet = flightFleet(entities, id => entities.get(id), victimUuid)
+        ?? { ship: { capacity: 0, cargo: victimCargo }, escorts: [] };
     const free = physics.freeCargo - cargoUsed(boarderCargo);
     let tons = 0;
-    for (const [key, take] of npcPlunderCargoPlan(victimCargo, free)) {
-        boarderCargo.set(key, (boarderCargo.get(key) ?? 0) + take);
-        const left = (victimCargo.get(key) ?? 0) - take;
-        if (left > 0) {
-            victimCargo.set(key, left);
-        } else {
-            victimCargo.delete(key);
+    for (const [key, take] of npcPlunderCargoPlan(
+        flightFleetManifest(fleet), free)) {
+        const taken = removeFromFlightFleet(fleet, key, take);
+        if (taken > 0) {
+            boarderCargo.set(key, (boarderCargo.get(key) ?? 0) + taken);
         }
-        tons += take;
+        tons += taken;
     }
     return tons;
 }

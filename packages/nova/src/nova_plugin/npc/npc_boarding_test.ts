@@ -18,7 +18,7 @@ import { GovtComponent } from '../core/index.js';
 import { ArmorComponent } from '../ship/index.js';
 import { makeShip } from '../ship/index.js';
 import { makeSystem } from '../make_system.js';
-import { MissionShipComponent } from '../player/index.js';
+import { MissionShipComponent, NO_DEAL, PlayerEscortComponent } from '../player/index.js';
 import { InitiateJumpEvent } from '../travel/index.js';
 import {
     NpcComponent, npcPlunderCargoPlan, npcPlunderCredits,
@@ -513,6 +513,44 @@ describe('pirates plundering a disabled player', () => {
                 .toEqual([['cargo:1', 30]]);
             expect(new Map(pirate.components.get(CargoComponent)!))
                 .toEqual(new Map([['cargo:5', 30], ['cargo:1', 20]]));
+        });
+
+    // The player's goods are one pool that sits in its cargo escorts first
+    // (ship/fleet_pool.ts, measured at the exchange), so the pirate's
+    // choice is the fleet's manifest; the tons come out of the player's own
+    // hold first, then the escorts'. (A GUESS by consistency: A9 measured
+    // the take with no cargo escorts along.)
+    it('takes from the FLEET\'s pool when the player has cargo escorts',
+        async () => {
+            const { world, pirate, hulk } = await playerWorld({
+                pirateHold: 50, cargo: [['cargo:1', 10]],
+            });
+            const escort = makeShip({
+                ...getDefaultShipData(), id: TRADER_SHIP, inherentAI: 1,
+                physics: { ...getDefaultShipData().physics, freeCargo: 60 },
+            });
+            escort.components.set(MovementStateComponent, {
+                accelerating: 0, position: new Position(30_000, 30_000),
+                rotation: new Angle(0), turnBack: false, turning: 0,
+                velocity: new Vector(0, 0),
+            });
+            escort.components.set(PlayerEscortComponent, {
+                player: HULK, parent: HULK, provenance: 'hired',
+                deal: NO_DEAL,
+            });
+            await completeEntity(world, escort);
+            escort.components.set(CargoComponent,
+                new Map([['cargo:1', 40], ['cargo:5', 20]]));
+            world.entities.set('escort', escort);
+            expect(runUntilBoarded(world)).toBeTrue();
+            // Costliest first over the pool: 20 equipment, then 30 of the
+            // 50 industrial (the ship's 10 first).
+            expect(new Map(pirate.components.get(CargoComponent)!))
+                .toEqual(new Map([['cargo:5', 20], ['cargo:1', 30]]));
+            expect(hulk.components.get(CargoComponent)!.has('cargo:1'))
+                .toBeFalse();
+            expect(escort.components.get(CargoComponent))
+                .toEqual(new Map([['cargo:1', 20]]));
         });
 
     it('tells the player what happened: tons and credits', async () => {

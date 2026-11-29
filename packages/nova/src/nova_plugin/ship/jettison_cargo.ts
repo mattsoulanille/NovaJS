@@ -6,6 +6,7 @@ import {
     ActiveMission, findControlledEntity, Missions, MissionsComponent,
 } from '../player/index.js';
 import { Cargo, CargoComponent } from './cargo_plugin.js';
+import { flightCargoEscorts } from './fleet_holds.js';
 
 /**
  * ============================================================================
@@ -32,6 +33,10 @@ import { Cargo, CargoComponent } from './cargo_plugin.js';
  *    after about 6-8 s. A ship carrying an Asteroid Scoop did not pick up
  *    its own box beside it. Docked: the same dump, no message, no box.
  *  - The dump-cargo key of the original's key set ('k') does nothing.
+ *  - With cargo-carrying escorts it empties the FLEET's goods, the
+ *    escorts' share too (reference "Fleet cargo fill and drain order,
+ *    cargofirst", docked: 70 t aboard two escorts, all gone; the escorts
+ *    stay). Applied in flight here, docked in spaceport/spaceport.ts.
  *
  * IN FLIGHT the dump is the `jettisonCargo` input record, applied here to
  * the SENDER's own ship on every peer at the same tick (it needs no
@@ -113,10 +118,22 @@ export function applyJettisonCargo(world: World, peerId: string | undefined) {
     const { entity, uuid } = found;
     const cargo = entity.components.get(CargoComponent);
     const missions = entity.components.get(MissionsComponent);
-    if (!hasJettisonableCargo(cargo, missions)) {
+    // The FLEET's goods go too: the original keeps them as one pool, and
+    // its Jettison empties it, escorts' share and all (reference
+    // "Fleet cargo fill and drain order, cargofirst": 70 t in the escorts,
+    // Jettison, "You don't have any cargo aboard your fleet's ships",
+    // the pilot's cargo all 0, the escorts still hired).
+    const escorts = flightCargoEscorts(world.entities, uuid);
+    const escortGoods = escorts.some(([, escort]) =>
+        hasJettisonableCargo(escort.components.get(CargoComponent),
+            undefined));
+    if (!hasJettisonableCargo(cargo, missions) && !escortGoods) {
         return;
     }
     entity.components.set(CargoComponent, new Map());
+    for (const [, escort] of escorts) {
+        escort.components.set(CargoComponent, new Map());
+    }
     const failed = jettisonedMissionIds(missions);
     if (missions) {
         for (const id of failed) {

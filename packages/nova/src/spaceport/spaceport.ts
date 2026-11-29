@@ -45,6 +45,7 @@ import {
 } from './escort_deals.js';
 import { escortWageReport } from './escort_wages.js';
 import { LandedTransaction } from './landed_transaction.js';
+import { jettisonLandedFleet, stowLandedFleet } from './fleet_cargo.js';
 import { repairForLiftOff } from './lift_off_repair.js';
 import {
     departureRequested, PendingDeparture, PendingDepartureComponent,
@@ -671,6 +672,19 @@ export class Spaceport extends Menu<Entity> {
         // cargo transfer) — on the ship entity, which is out of the
         // simulation while docked.
         let events: MissionEvent[] = [];
+        // The pool's shape before anything reads the hold (fleet_cargo.ts
+        // stowLandedFleet): trade goods into the landed escorts' room, so
+        // the landing pass's pickups and every venue see the player's own
+        // space as the original does.
+        const [roster, rosterPlayer] = this.landedEscortSettings ?? [];
+        if (roster) {
+            try {
+                await stowLandedFleet(input, roster(), rosterPlayer,
+                    this.simulationData);
+            } catch (e) {
+                console.warn('Landing fleet cargo stow failed:', e);
+            }
+        }
         try {
             this.transaction = await LandedTransaction.open(input,
                 this.simulationData, this.universe, this.id);
@@ -902,6 +916,13 @@ export class Spaceport extends Menu<Entity> {
                 } finally {
                     transaction.release(visit);
                 }
+                // ...and the FLEET's goods: the original's Jettison empties
+                // the pool, the landed escorts' and this landing's hires'
+                // share too (reference "Fleet cargo fill and drain order,
+                // cargofirst", cf_b; fleet_cargo.ts jettisonLandedFleet).
+                jettisonLandedFleet(this.landedRoster?.() ?? [],
+                    this.playerUuid, transaction.ship,
+                    id => this.simulationData.data.Ship.getCached(id));
                 return true;
             }
             : undefined;

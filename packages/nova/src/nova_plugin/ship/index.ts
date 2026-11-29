@@ -20,6 +20,8 @@ export * from './health_plugin.js';
 export * from './target_component.js';
 export * from './ship_plugin.js';
 export * from './cargo_plugin.js';
+export * from './fleet_pool.js';
+export * from './fleet_holds.js';
 export * from './jettison_cargo.js';
 export * from './ship_explosion.js';
 export * from './death_plugin.js';

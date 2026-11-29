@@ -12,7 +12,8 @@ import {
     FleetEscortEntry, FleetHold, fleetBuy, fleetBuyQuantity, fleetCapacity,
     fleetCargo, fleetFreeSpace, fleetHeld, fleetSell, fleetSellQuantity,
     freeSpaceLines, hasCargoEscorts, maxFleetBuyQuantity, maxFleetSellQuantity,
-    quantityColumnHeader, shipFreeSpace,
+    jettisonLandedFleet, quantityColumnHeader, shipFreeSpace, stowFleetCargo,
+    stowLandedFleet,
 } from './fleet_cargo.js';
 
 const FOOD: TradeGood = {
@@ -118,8 +119,11 @@ describe('fleet capacity and free space', () => {
 });
 
 describe('buying into the fleet', () => {
-    it('fills the player\'s own hold before spilling into escorts, in uuid '
-        + 'order', () => {
+    // MEASURED (reference "Fleet cargo fill and drain order, cargofirst"):
+    // the original's ship line stayed at the whole hull until the escorts
+    // were full. Matthew: "fill escorts first to allow space for missions".
+    it('fills the escorts first, in hold order, and the player\'s own hold '
+        + 'last', () => {
             const fleet = state({
                 shipCapacity: 15,
                 holds: [
@@ -128,9 +132,66 @@ describe('buying into the fleet', () => {
                 ],
             });
             expect(fleetBuyQuantity(fleet, FOOD, 300)).toBe(300);
-            expect(fleet.ship.cargo.get('cargo:0')).toBe(15);
+            expect(fleet.ship.cargo.has('cargo:0')).toBeFalse();
             expect(held(fleet.holds[0]!)).toBe(200);
-            expect(held(fleet.holds[1]!)).toBe(85);
+            expect(held(fleet.holds[1]!)).toBe(100);
+            expect(shipFreeSpace(fleet)).toBe(15);
+            expect(fleetBuyQuantity(fleet, FOOD, 90)).toBe(90);
+            expect(held(fleet.holds[1]!)).toBe(175);
+            expect(fleet.ship.cargo.get('cargo:0')).toBe(15);
+        });
+
+    // cf_a, click by click: Kit Lancer 200 t + escorts of 50 t and 30 t,
+    // 70 t of food to start. Each pair is [ship line, fleet line].
+    it('reads the original\'s two free-space lines after every click '
+        + '(cf_a)', () => {
+            const fleet = state({
+                shipCapacity: 200,
+                holds: [
+                    { uuid: 'red', capacity: 50, cargo: [['cargo:0', 50]] },
+                    { uuid: 'blue', capacity: 30, cargo: [['cargo:0', 20]] },
+                ],
+            });
+            const MED: TradeGood = { ...FOOD, key: 'cargo:2', name: 'Medical' };
+            const lines = () => [shipFreeSpace(fleet), fleetFreeSpace(fleet)];
+            expect(lines()).toEqual([200, 210]);
+            const steps: [() => number, number[]][] = [
+                [() => fleetBuy(fleet, FOOD), [200, 200]],
+                [() => fleetBuy(fleet, FOOD), [190, 190]],
+                [() => fleetBuy(fleet, FOOD), [180, 180]],
+                [() => fleetBuy(fleet, MED), [170, 170]],
+                [() => fleetBuy(fleet, MED), [160, 160]],
+                [() => fleetSell(fleet, FOOD), [170, 170]],
+                [() => fleetSell(fleet, FOOD), [180, 180]],
+                [() => fleetSell(fleet, FOOD), [190, 190]],
+                [() => fleetSell(fleet, MED), [200, 200]],
+                [() => fleetSell(fleet, MED), [200, 210]],
+            ];
+            for (const [click, expected] of steps) {
+                expect(click()).toBe(10);
+                expect(lines()).toEqual(expected);
+            }
+            expect(freeSpaceLines(fleet)).toEqual([
+                'Free cargo space in your ship: 200 tons',
+                'Free cargo space in your fleet: 210 tons',
+            ]);
+        });
+
+    it('leaves the player\'s own hold free for mission cargo while the '
+        + 'escorts have room, and stows the ship\'s goods into them '
+        + '(stowFleetCargo)', () => {
+            const fleet = state({
+                shipCapacity: 50,
+                shipCargo: [['cargo:0', 40], ['mission:nova:700', 10]],
+                holds: [{ uuid: 'a', capacity: 100 }],
+            });
+            stowFleetCargo(fleet);
+            expect(fleet.ship.cargo.get('mission:nova:700')).toBe(10);
+            expect(fleet.ship.cargo.has('cargo:0')).toBeFalse();
+            expect(held(fleet.holds[0]!)).toBe(40);
+            expect(shipFreeSpace(fleet)).toBe(40);
+            fleetBuyQuantity(fleet, FOOD, 60);
+            expect(shipFreeSpace(fleet)).toBe(40);
         });
 
     it('offers and buys the whole FLEET\'s room through the quantity '
@@ -174,8 +235,8 @@ describe('buying into the fleet', () => {
         expect(maxFleetBuyQuantity(fleet, FOOD)).toBe(8);
         expect(fleetBuy(fleet, FOOD)).toBe(8);
         expect(fleet.ship.credits.credits).toBe(0);
-        expect(fleet.ship.cargo.get('cargo:0')).toBe(8);
-        expect(held(fleet.holds[0]!)).toBe(0);
+        expect(fleet.ship.cargo.has('cargo:0')).toBeFalse();
+        expect(held(fleet.holds[0]!)).toBe(8);
     });
 
     it('charges only for the tons that actually fit', () => {
@@ -228,8 +289,9 @@ describe('selling out of the fleet', () => {
             expect(fleetSellQuantity(fleet, FOOD, 20)).toBe(20);
             expect(fleet.ship.cargo.has('cargo:0')).toBeFalse();
             expect(shipFreeSpace(fleet)).toBe(15);
-            expect(held(fleet.holds[0]!)).toBe(195);
-            expect(held(fleet.holds[1]!)).toBe(175);
+            // Past the ship's 15, the last-filled escort gives first.
+            expect(held(fleet.holds[0]!)).toBe(200);
+            expect(held(fleet.holds[1]!)).toBe(170);
             expect(fleet.ship.credits.credits).toBe(20 * 75);
         });
 
@@ -270,19 +332,21 @@ describe('selling out of the fleet', () => {
         expect(fleet.ship.credits.credits).toBe(1_000_000);
     });
 
-    it('loses an escort\'s cargo with the escort: the fleet total drops by '
-        + 'exactly its hold', () => {
+    it('re-stows after a sale, so the ship holds only the pool\'s overflow '
+        + 'whichever good was sold', () => {
+            const MED: TradeGood = { ...FOOD, key: 'cargo:2', name: 'Medical' };
             const fleet = state({
-                shipCargo: [['cargo:0', 4]],
+                shipCapacity: 200,
+                shipCargo: [['cargo:0', 20], ['cargo:2', 20]],
                 holds: [
-                    { uuid: 'a', capacity: 50, cargo: [['cargo:0', 50]] },
-                    { uuid: 'b', capacity: 50, cargo: [['cargo:0', 20]] },
+                    { uuid: 'red', capacity: 50, cargo: [['cargo:0', 50]] },
+                    { uuid: 'blue', capacity: 30, cargo: [['cargo:0', 30]] },
                 ],
             });
-            expect(fleetHeld(fleet, FOOD.key)).toBe(74);
-            fleet.holds.splice(0, 1); // Escort 'a' was shot down.
-            expect(fleetHeld(fleet, FOOD.key)).toBe(24);
-            expect(maxFleetSellQuantity(fleet, FOOD)).toBe(24);
+            expect(fleetSellQuantity(fleet, FOOD, 30)).toBe(30);
+            // 70 food + 20 medical: 10 t past the escorts' 80.
+            expect(shipFreeSpace(fleet)).toBe(190);
+            expect(fleetHeld(fleet, MED.key)).toBe(20);
         });
 });
 
@@ -455,6 +519,47 @@ describe('collectFleetHolds', () => {
                 [escort('a', FREIGHTER, { player: 'whoever' })], undefined,
                 gameData);
             expect(holds.map(h => h.uuid)).toEqual(['a']);
+        });
+
+    // The landing's stow: goods the player's hold carries while a landed
+    // escort has room (a hire made last landing lifted off empty) move into
+    // the escort before the landing pass and the venues read the ship's
+    // free space — the original's pool has them there already.
+    it('stows the docked ship\'s goods into the landed escorts\' room as the '
+        + 'player lands (stowLandedFleet), mission cargo staying', async () => {
+            const ship = new Entity();
+            ship.components.set(ShipComponent, { id: FREIGHTER });
+            ship.components.set(CargoComponent, new Map([
+                ['cargo:0', 80], ['mission:nova:700', 10]]));
+            const roster = [escort('a', FREIGHTER, { cargo: [['cargo:1', 50]] }),
+                escort('w', WARSHIP)];
+            await stowLandedFleet(ship, roster, 'player', gameData);
+            expect(ship.components.get(CargoComponent)).toEqual(new Map([
+                ['cargo:0', 30], ['mission:nova:700', 10]]));
+            expect(roster[0]!.entity.components.get(CargoComponent))
+                .toEqual(new Map([['cargo:0', 50], ['cargo:1', 50]]));
+            // A warship carries nothing for the fleet.
+            expect(roster[1]!.entity.components.has(CargoComponent)).toBeFalse();
+        });
+
+    // MEASURED (cf_b): docked, with 70 t aboard two escorts and none in the
+    // ship, Jettison Cargo emptied the pool; the escorts stayed.
+    it('empties the landed cargo escorts\' holds on a docked jettison '
+        + '(jettisonLandedFleet), and nobody else\'s', () => {
+            const hull = new Entity();
+            const roster = [
+                escort('a', FREIGHTER, { cargo: [['cargo:0', 50]] }),
+                escort('b', FREIGHTER, { cargo: [['cargo:0', 20]] }),
+                escort('o', FREIGHTER,
+                    { player: 'other', cargo: [['cargo:0', 9]] }),
+            ];
+            jettisonLandedFleet(roster, 'player', hull, id => ships[id]);
+            expect(roster[0]!.entity.components.get(CargoComponent))
+                .toEqual(new Map());
+            expect(roster[1]!.entity.components.get(CargoComponent))
+                .toEqual(new Map());
+            expect(roster[2]!.entity.components.get(CargoComponent))
+                .toEqual(new Map([['cargo:0', 9]]));
         });
 });
 

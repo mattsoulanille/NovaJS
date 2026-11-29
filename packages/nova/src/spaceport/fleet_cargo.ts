@@ -1,12 +1,12 @@
 import { ShipData } from 'novadatainterface/ship_data';
 import { Entity } from 'nova_ecs/entity';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
-import { ReturnWhenTargetRemovedComponent } from '../nova_plugin/escorts/index.js';
+import { entityCarriesFleetCargo } from '../nova_plugin/escorts/index.js';
 import {
-    Cargo, CargoComponent, cargoUsed, deriveShipOutfits, OutfitsStateComponent,
-    ShipComponent,
+    addToPool, Cargo, CARGO_ESCORT_AI_TYPES, CargoComponent, carriesCargo,
+    cargoUsed, deriveShipOutfits, isMissionCargoKey, OutfitsStateComponent,
+    PoolHold, removeFromPool, ShipComponent, stowPool,
 } from '../nova_plugin/ship/index.js';
-import { MissionShipComponent } from '../nova_plugin/player/index.js';
 import {
     TRADE_CLICK_TONS, TradeGood, TradeWorkingState, freeCargoSpace,
 } from '../nova_plugin/economy/index.js';
@@ -43,6 +43,22 @@ import {
  * the escorts, and the column is a fleet total.
  *
  * ---------------------------------------------------------------------------
+ * THE ESCORTS FILL FIRST (measured, 2026-11-29)
+ * ---------------------------------------------------------------------------
+ * The original keeps the fleet's goods as ONE POOL, and "Free cargo space
+ * in your ship" is the ship's capacity less the pool's overflow past the
+ * escorts' holds (reference "Fleet cargo fill and drain order,
+ * cargofirst"; the arithmetic and the evidence are in
+ * nova_plugin/ship/fleet_pool.ts). NovaJS keeps the pool's SHAPE in its
+ * per-ship holds: trade goods sit in the escorts as far as they go, the
+ * player's own hold takes only the overflow — buys fill the escorts first
+ * ({@link fleetBuyQuantity}), sales give the player's hold its space back
+ * first ({@link fleetSellQuantity}), and the exchange and the landing
+ * re-stow ({@link stowFleetCargo}, {@link stowLandedFleet}). Matthew
+ * (2026-11-29): "fill escorts first to allow space for missions, which can
+ * only store in your ship's cargo."
+ *
+ * ---------------------------------------------------------------------------
  * WHAT FLEET CARGO IS *NOT* PART OF (Matthew's rule)
  * ---------------------------------------------------------------------------
  * Fleet space is for goods bought at an exchange, and nothing else:
@@ -59,11 +75,15 @@ import {
  *    player's ship alone. Nothing here is wired into that context, and
  *    {@link shipFreeSpace} exists so callers that must stay ship-local
  *    have an obvious spelling for it.
- *  - JETTISON / PLUNDER / SCOOP stay ship-local: they act on a ship in
- *    the SIMULATION (asteroid_plugin's ScoopSystem, boarding_plugin's
- *    plunderCargo), which only ever reads one entity's own
- *    CargoComponent. The Bible says nothing about routing them through a
- *    fleet, and doing so would put a UI-side model into the sim.
+ *  - PLUNDER / SCOOP put their goods in the player's OWN hold: they act on
+ *    a ship in the SIMULATION (asteroid_plugin's ScoopSystem,
+ *    boarding_plugin's plunderCargo), sized by its own free space. The
+ *    next landing's stow ({@link stowLandedFleet}) moves them into escort
+ *    room. (Unmeasured: whether the original's booty uses the fleet's
+ *    room in flight.)
+ *  - A PIRATE boarding the disabled player takes from the whole pool
+ *    (ship/fleet_holds.ts, npc_plunder_board.ts): with the escorts filled
+ *    first, the player's own hold rarely carries the goods.
  *
  * ---------------------------------------------------------------------------
  * WHERE THE CARGO PHYSICALLY LIVES
@@ -74,13 +94,13 @@ import {
  * serializer-registered, so escort cargo needs no new persisted shape and
  * no new save version: it rides inside the record that already exists.
  *
- * That also gives the original's loss rule for free: an escort that is
- * destroyed is not in the world and not on any roster, so
- * `collectEscortsToSave` never sees it and its cargo is simply gone. This
- * is a DECISION where the Bible is silent (it documents EscSellValue and
- * upgrades but never says what happens to a dead escort's hold);
- * "cargo aboard a lost escort is lost" is the reading that needs no extra
- * bookkeeping and matches the fiction.
+ * AN ESCORT THAT LEAVES TAKES A SHARE, not "its" goods (measured for a
+ * release: 70 t in a 280 t fleet, the 50 t escort released, 58 t left).
+ * In flight ship/fleet_holds.ts escortLeavesFleetCargo repacks the pool
+ * when the player releases a cargo escort, and
+ * escorts/fleet_cargo_members.ts does the same when one dies (a GUESS by
+ * the same rule). The released or dead escort's own CargoComponent is left
+ * holding its share and goes with it.
  *
  * ONLY LANDED ESCORTS TRADE. The holds come from the client's landed
  * roster — escorts that put down on the same rock as the player, which
@@ -126,21 +146,15 @@ import {
  */
 
 /**
- * The inherent AI types whose ships can carry cargo as player escorts
- * (shïp InherentAI 1 = wimpy trader, 2 = brave trader). 3 and 4 are
- * warship/interceptor brains and carry nothing.
+ * The inherent AI types whose ships can carry cargo as player escorts, and
+ * the class / entity tests built on them: shared with the simulation
+ * (nova_plugin/ship/fleet_holds.ts, escorts/fleet_cargo_members.ts), which repacks the pool
+ * when an escort leaves the fleet in flight.
  */
-export const CARGO_ESCORT_AI_TYPES: readonly number[] = [1, 2];
-
-/** Whether a ship class may carry cargo while escorting the player. */
-export function carriesCargo(shipData: ShipData): boolean {
-    return CARGO_ESCORT_AI_TYPES.includes(shipData.inherentAI);
-}
+export { CARGO_ESCORT_AI_TYPES, carriesCargo, entityCarriesFleetCargo };
 
 /** Mission cargo keys, which may never leave the player's own hold. */
-export function isMissionCargoKey(key: string): boolean {
-    return key.startsWith('mission:');
-}
+export { isMissionCargoKey };
 
 /**
  * One escort's hold in the fleet.
@@ -254,17 +268,35 @@ export function maxFleetSellQuantity(state: FleetCargoState,
     return Math.max(0, fleetHeld(state, good.key));
 }
 
+/** The player's own hold as the pool sees it (spaceport-side). */
+function shipPoolHold(state: FleetCargoState): PoolHold {
+    return { capacity: state.ship.cargoCapacity, cargo: state.ship.cargo };
+}
+
+/**
+ * Puts the fleet's goods in the POOL'S SHAPE (nova_plugin/ship/fleet_pool.ts
+ * stowPool): trade goods in the escorts' holds as far as they go, the
+ * player's own hold keeping only the overflow and its mission cargo. Run
+ * by the exchange when it checks the holds out (a hire's empty hold, or
+ * goods plundered in flight, may have left the player's hold carrying what
+ * an escort has room for) and after every sale.
+ */
+export function stowFleetCargo(state: FleetCargoState): void {
+    stowPool(shipPoolHold(state), state.holds);
+}
+
 /**
  * Buys up to `quantity` tons into the fleet, clamped to what fits and is
  * affordable. Returns the tons bought.
  *
- * FILL ORDER: the player's own hold first, then escorts in uuid order.
- * The Bible and the stock strings are silent on the order (the reference
- * screenshots only ever show a purchase that fills everything), so this
- * is a DECISION: the player's ship is the hold they can act on
- * everywhere else in the game, so goods land there first, and uuid order
- * makes the spill deterministic rather than dependent on roster
- * insertion.
+ * FILL ORDER (MEASURED, reference "Fleet cargo fill and drain order,
+ * cargofirst"): the ESCORTS FIRST, in hold order (landed escorts by uuid,
+ * then this landing's hires in hire order), the player's own hold last.
+ * The original's "Free cargo space in your ship" stayed at the whole hull
+ * until the escorts were full. Which escort fills first cannot be seen in
+ * the original (it keeps one pool); the hold order is a deterministic
+ * DECISION. Matthew (2026-11-29): "fill escorts first to allow space for
+ * missions, which can only store in your ship's cargo."
  */
 export function fleetBuyQuantity(state: FleetCargoState, good: TradeGood,
     quantity: number): number {
@@ -273,31 +305,16 @@ export function fleetBuyQuantity(state: FleetCargoState, good: TradeGood,
     if (bought <= 0) {
         return 0;
     }
-    state.ship.credits.credits -= bought * good.price;
-
-    let left = bought;
-    const intoShip = Math.min(left, shipFreeSpace(state));
-    if (intoShip > 0) {
-        state.ship.cargo.set(good.key,
-            (state.ship.cargo.get(good.key) ?? 0) + intoShip);
-        left -= intoShip;
-    }
-    for (const hold of state.holds) {
-        if (left <= 0) {
-            break;
-        }
-        const into = Math.min(left, holdFreeSpace(hold));
-        if (into > 0) {
-            hold.cargo.set(good.key, (hold.cargo.get(good.key) ?? 0) + into);
-            left -= into;
-        }
-    }
-    return bought - left;
+    const added = addToPool(shipPoolHold(state), state.holds, good.key,
+        bought);
+    state.ship.credits.credits -= added * good.price;
+    return added;
 }
 
 /**
  * One Buy click: TRADE_CLICK_TONS (10), or what the FLEET has room and
- * money for when that is less; it fills the ship first like any purchase.
+ * money for when that is less; it fills the escorts first like any
+ * purchase.
  */
 export function fleetBuy(state: FleetCargoState, good: TradeGood): number {
     return fleetBuyQuantity(state, good, TRADE_CLICK_TONS);
@@ -306,11 +323,13 @@ export function fleetBuy(state: FleetCargoState, good: TradeGood): number {
 /**
  * Sells up to `quantity` tons out of the fleet. Returns the tons sold.
  *
- * DRAIN ORDER: the player's own hold first, then escorts in uuid order.
- * Also a DECISION where the Bible is silent, and deliberately NOT the
- * inverse of the fill order: selling is how a player makes room for
- * MISSION cargo, which only their own ship can carry, so a sale has to be
- * able to free space there.
+ * DRAIN ORDER (MEASURED, as the fill): the player's own hold gets its space
+ * back FIRST — it only ever holds the pool's overflow — and then the
+ * escorts; and the freed escort space is taken up again by the overflow
+ * of any OTHER good the player's hold still carries (stowFleetCargo), so
+ * the ship's free space is max(0, pool - escort holds) whichever good was
+ * sold (100 food + 20 medical in 200 t + 80 t of escorts: selling 30 food
+ * read 190 t free in the ship, not 180).
  */
 export function fleetSellQuantity(state: FleetCargoState, good: TradeGood,
     quantity: number): number {
@@ -319,29 +338,10 @@ export function fleetSellQuantity(state: FleetCargoState, good: TradeGood,
     if (sold <= 0) {
         return 0;
     }
-    let left = sold;
-    const take = (cargo: Cargo) => {
-        const held = cargo.get(good.key) ?? 0;
-        const taken = Math.min(left, held);
-        if (taken <= 0) {
-            return;
-        }
-        if (taken >= held) {
-            cargo.delete(good.key);
-        } else {
-            cargo.set(good.key, held - taken);
-        }
-        left -= taken;
-    };
-    take(state.ship.cargo);
-    for (const hold of state.holds) {
-        if (left <= 0) {
-            break;
-        }
-        take(hold.cargo);
-    }
-    state.ship.credits.credits += (sold - left) * good.price;
-    return sold - left;
+    const taken = removeFromPool(shipPoolHold(state), state.holds, good.key,
+        sold);
+    state.ship.credits.credits += taken * good.price;
+    return taken;
 }
 
 /**
@@ -391,28 +391,6 @@ export interface FleetEscortEntry {
     player: string;
     uuid: string;
     entity: Entity;
-}
-
-/**
- * Whether one of the player's ships can carry the fleet's trade goods.
- *
- * Excluded: BAY-LAUNCHED FIGHTERS (a deployed fighter is not a freighter
- * no matter what its hull's InherentAI says — the Bible's rule is about
- * ships "used to carry cargo when they are the player's escorts"),
- * mission ships (never the player's property), and any hull whose
- * InherentAI is not 1 or 2.
- *
- * Shared by the exchange's holds and the status bar's fleet readout, so
- * the tonnage the bar reports is exactly the tonnage the exchange trades.
- */
-export function entityCarriesFleetCargo(entity: Entity,
-    shipData: ShipData | undefined): boolean {
-    const components = entity.components;
-    if (components.has(ReturnWhenTargetRemovedComponent)
-        || components.has(MissionShipComponent)) {
-        return false;
-    }
-    return shipData !== undefined && carriesCargo(shipData);
 }
 
 /**
@@ -626,6 +604,69 @@ export function commitFleetHolds(holds: readonly FleetHold[]) {
         } else if (hold.pendingHire) {
             setPendingHireCargo(hold.pendingHire.hull,
                 hold.pendingHire.index, cargo);
+        }
+    }
+}
+
+/**
+ * THE LANDING'S STOW: puts the landed fleet in the pool's shape
+ * (nova_plugin/ship/fleet_pool.ts) as the player touches down, before the
+ * landing pass picks up or delivers mission cargo and before any venue
+ * reads the player's free space. Goods the player's hold carries while a
+ * landed escort has room — a hire made last landing lifted off with an
+ * empty hold, a captured freighter joined, an escort was upgraded to a
+ * bigger hold — move into the escorts, so "Free cargo space in your ship",
+ * the BBS's cargo test and a pickup all see the original's ship space.
+ *
+ * Client-side and pre-transaction: the docked ship and the landed escorts
+ * are out of the simulation while docked, and the transaction is seeded
+ * from the ship as this leaves it. A no-op with no cargo escorts.
+ */
+export async function stowLandedFleet(ship: Entity,
+    escorts: readonly FleetEscortEntry[], playerUuid: string | undefined,
+    gameData: SimulationGameDataInterface): Promise<void> {
+    const cargo = ship.components.get(CargoComponent);
+    if (!cargo || cargo.size === 0) {
+        return;
+    }
+    const holds = await collectFleetHolds(escorts, playerUuid, gameData);
+    if (holds.length === 0) {
+        return;
+    }
+    const shipHold: PoolHold = {
+        capacity: await computeCargoCapacity(ship, gameData),
+        cargo: new Map(cargo),
+    };
+    stowPool(shipHold, holds);
+    commitFleetHolds(holds);
+    ship.components.set(CargoComponent, shipHold.cargo);
+}
+
+/**
+ * A DOCKED Jettison Cargo's fleet half (the player's own hold is the
+ * landing transaction's, emptied by missions/mission_transitions.ts
+ * jettisonDockedCargo): every cargo escort on the landed roster and every
+ * hire of this landing on `hull` loses its goods. MEASURED (reference
+ * "Fleet cargo fill and drain order, cargofirst", cf_b): with 70 t aboard
+ * two escorts and none in the ship, Jettison emptied the pool, the
+ * escorts stayed. Synchronous, so `getShip` reads cached ship data (the
+ * roster's classes are cached by the landing's own readouts); an escort
+ * whose class is not cached is left alone rather than guessed at.
+ */
+export function jettisonLandedFleet(escorts: readonly FleetEscortEntry[],
+    playerUuid: string | undefined, hull: Entity,
+    getShip: (id: string) => ShipData | undefined): void {
+    for (const entry of escorts) {
+        const shipId = entry.entity.components.get(ShipComponent)?.id;
+        const shipData = shipId !== undefined ? getShip(shipId) : undefined;
+        if (escortCarriesFleetCargo(entry, playerUuid, shipData)
+            && (entry.entity.components.get(CargoComponent)?.size ?? 0) > 0) {
+            entry.entity.components.set(CargoComponent, new Map());
+        }
+    }
+    for (const [index, hire] of pendingHires(hull).entries()) {
+        if (hire.cargo.size > 0) {
+            setPendingHireCargo(hull, index, new Map());
         }
     }
 }
