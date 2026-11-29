@@ -82,10 +82,15 @@ import { ActiveRanksComponent, RankLookup, rankPriceMod } from '../nova_plugin/n
  *   bar/hire   escort_fees.ts       hirePrice (10% of the MODIFIED ship
  *                                   price, so a free ship hires for nothing;
  *                                   hire_escort.ts re-exports it)
+ *   trade-in   shipyard_rules.ts    tradeInValue, SQUARED (measured: a
+ *                                   PriceMod of 85 took the original's
+ *                                   5,000 trade-in to 3,610)
  *
  * NOT APPLIED:
  *
- * - OUTFIT prices, buy AND sell-back, per the ruling above. outfitter_rules'
+ * - OUTFIT prices, buy AND sell-back, per the ruling above, and as the
+ *   original does (hirefee: Earth's outfitter with a PriceMod-85 Federation
+ *   rank sold the Light Blaster at its 5,000 Cost). outfitter_rules'
  *   outfitPrice / outfitResaleValue / sellRefund quote the oütf Cost as
  *   written, everywhere, and the outfitter builds no PriceMod at all. Dropping
  *   it from BOTH ends is what preserves the invariant a review round checked:
@@ -94,12 +99,6 @@ import { ActiveRanksComponent, RankLookup, rankPriceMod } from '../nova_plugin/n
  *   count on entry, refunds exactly what was paid). A discount on one end
  *   only would have minted credits, which is why the two must always move
  *   together.
- * - The ship TRADE-IN valuation (shipyard_rules' tradeInValue). The Bible pins
- *   that to the "ORIGINAL cost of your current ship and upgrades" (the
- *   original credits 25% of the hull's and 50% of the outfits'), and a
- *   discount rank must not also devalue the property the player brings in.
- *   It cannot be farmed either: a trade-in only offsets a purchase and is
- *   clamped at zero, so it never pays out cash.
  * - COMMODITY prices in the trade centre. A commodity's price is not an item's
  *   Cost — it is set by the spöb's own six-level price table for that good,
  *   which is already the government's economy talking. (If this proves wrong
@@ -132,6 +131,95 @@ export function modifiedPrice(listPrice: number,
         return listPrice;
     }
     return Math.max(0, Math.floor(listPrice * priceMod / 100));
+}
+
+/**
+ * ============================================================================
+ * The tech-level markdown and the shop's price rounding (MEASURED)
+ * ============================================================================
+ *
+ * Reference "Hire fees and the tech-level markdown (hirefee)": at a
+ * stellar of TechLevel 5 or less the original sells a hull below the
+ * stellar's TechLevel for 3% less per level (a TechLevel-1 hull at New
+ * Ireland, Ryll or Hearth, TechLevel 5, for 88% of its Cost; a TechLevel-4
+ * Viper there for 97%; a TechLevel-1 hull at Soth, TechLevel 3, for 94%).
+ * At TechLevel 6 and 7 (New England, Rebel I, Earth) nothing was marked
+ * down at all, whatever the gap: {@link TECH_MARKDOWN_MAX_STELLAR_LEVEL}.
+ * It takes the ränk PriceMod on the same figure and floors the result to a
+ * "shop" price: three significant figures, but never finer than 10
+ * credits from 100 up (884.4 shows as 880, 16,975 as 16,900, 869,136 as
+ * 869,000; 66 stays 66), even with no markdown or rank (12,345 shows as
+ * 12,300). The bar's hire fee is a tenth of that price (floored), so the
+ * markdown is why hiring at New Ireland is cheaper than its list price
+ * suggests.
+ *
+ * A hull AT or ABOVE the stellar's TechLevel (a SpecialTech match) is not
+ * marked down. Neither was a hull costing 15 or 7 (shown at 15 and 7
+ * where 88% would be 13 and 6), while one costing 150 was (66 with a
+ * PriceMod of 50): {@link TECH_MARKDOWN_MIN_COST} is the round number
+ * between. No stock hull costs less than 2,000, so the edge only matters
+ * to plug-ins.
+ */
+
+/** Percent off a hull's Cost per TechLevel the stellar has above it. */
+export const TECH_MARKDOWN_PERCENT_PER_LEVEL = 3;
+
+/** A hull's Cost below this is never marked down (see above). */
+export const TECH_MARKDOWN_MIN_COST = 100;
+
+/**
+ * Only a stellar of this TechLevel or less marks hulls down (measured at
+ * 3 and 5 yes, 6 and 7 no; see above).
+ */
+export const TECH_MARKDOWN_MAX_STELLAR_LEVEL = 5;
+
+/**
+ * The percentage of its Cost a hull of `shipTechLevel` sells for at a
+ * stellar of `stellarTechLevel`, before any PriceMod: 100 at or above the
+ * stellar's level or at a stellar above TechLevel 5, otherwise 3 points
+ * less per level below it.
+ */
+export function techMarkdownPercent(shipTechLevel: number,
+    stellarTechLevel: number | undefined, cost: number): number {
+    if (stellarTechLevel === undefined
+        || stellarTechLevel > TECH_MARKDOWN_MAX_STELLAR_LEVEL
+        || cost < TECH_MARKDOWN_MIN_COST) {
+        return 100;
+    }
+    const levels = Math.max(0, stellarTechLevel - shipTechLevel);
+    return Math.max(0, 100 - TECH_MARKDOWN_PERCENT_PER_LEVEL * levels);
+}
+
+/**
+ * Floors a computed shop price the way the original's shipyard shows it:
+ * whole credits below 100, tens from 100 up, and three significant figures
+ * from 1,000 up (16,975 -> 16,900; 869,136 -> 869,000). Measured from 66 to
+ * 869,136; the step above 1,000,000 (assumed 10,000, three figures) is not.
+ */
+export function floorShopPrice(price: number): number {
+    // The epsilon keeps a product that should be whole (4,390.0 computed
+    // as 4,389.999...) from losing a step to floating point.
+    const whole = Math.max(0, Math.floor(price + 1e-7));
+    if (whole < 100) {
+        return whole;
+    }
+    const step = Math.max(10, 10 ** (Math.floor(Math.log10(whole)) - 2));
+    return Math.floor(whole / step) * step;
+}
+
+/**
+ * What a hull costs at a stellar: its Cost after the tech-level markdown
+ * and the ränk PriceMod, floored once to a shop price
+ * ({@link floorShopPrice}). The flooring applies even when nothing bends
+ * the Cost: Earth's shipyard, with no markdown and no rank, asked 987,000
+ * for a 987,655 hull and 12,300 for a 12,345 one (hirefee).
+ */
+export function stellarShipPrice(cost: number, shipTechLevel: number,
+    stellarTechLevel: number | undefined,
+    priceMod: number = UNMODIFIED_PRICE_MOD): number {
+    const markdown = techMarkdownPercent(shipTechLevel, stellarTechLevel,
+        cost);
+    return floorShopPrice(cost * markdown * priceMod / 10_000);
 }
 
 /**

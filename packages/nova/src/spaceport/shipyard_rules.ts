@@ -41,7 +41,9 @@ import {
 import { DeployedOutfitCounts } from './deployed_outfits.js';
 import { ensurePlayerStateComponents } from './mission_session.js';
 import { OUTFIT_RESALE_FRACTION, outfitPrice } from './outfitter_rules.js';
-import { modifiedPrice } from './price_mod.js';
+import {
+    floorShopPrice, stellarShipPrice, techMarkdownPercent, UNMODIFIED_PRICE_MOD,
+} from './price_mod.js';
 import {
     CronDisplayOperators,
     outfitsAfterShipChange, PLAYER_STATE_COMPONENTS, resolveNumberedResource,
@@ -92,10 +94,16 @@ export interface ShipPurchaseContext {
     /**
      * The ränk PriceMod percentage in force at the docked stellar
      * (price_mod.ts). Absent means 100 -- prices unchanged. It scales the NEW
-     * hull's price only; the trade-in valuation stays on "original cost" (see
-     * judgment call 9).
+     * hull's price and, squared, the trade-in (judgment call 9).
      */
     priceMod?: number;
+    /**
+     * The docked stellar's TechLevel (spöb TechLevel). A new hull below it
+     * is marked down 3% a level (price_mod.ts's stellarShipPrice; reference
+     * "Hire fees and the tech-level markdown (hirefee)"). Absent means no
+     * markdown.
+     */
+    stellarTechLevel?: number;
 }
 
 /*
@@ -189,18 +197,20 @@ export interface ShipPurchaseContext {
  *    on docking without a refund. The graceful-loss path is the fallback,
  *    not the plan.
  *
- * 9. ränk PriceMod SCALES THE NEW HULL, NOT THE TRADE-IN. PriceMod modifies
- *    ship prices at planets owned by the affiliated government (ships and not
- *    outfitter items, per Matthew's ruling -- price_mod.ts has the evidence),
- *    and the price of a ship is what the shipyard asks for it. THIS is the
- *    shop PriceMod is for: the whole point of Extra Outfits' four PriceMod-1
- *    Spica ranks is that the hulls you commissioned come free from your own
- *    yard. The trade-in is not a price but a valuation of the player's
- *    own property, and the Bible pins it to "the ORIGINAL cost of your
- *    current ship and upgrades" -- so a discount rank must not also devalue
- *    what the player brings in. Nothing can be farmed either way: the
- *    trade-in only ever offsets a purchase and is clamped at zero (judgment
- *    call 4), so it never pays out cash. See price_mod.ts.
+ * 9. THE TRADE-IN IS BENT BY THE STELLAR TOO -- TWICE. Measured (reference
+ *    "Hire fees and the tech-level markdown (hirefee)"): the base pilot's
+ *    Shuttle with its Light Blaster is worth 25% x 10,000 + 50% x 5,000 =
+ *    5,000, and the shipyard offered 4,410 at New Ireland (the Shuttle's
+ *    tech-level markdown there is 94%: 5,000 x 0.94^2 = 4,418), 1,100 there
+ *    with a PriceMod-50 rank (0.47^2: 1,104) and 3,610 at Earth with a
+ *    PriceMod-85 rank (0.85^2: 3,612), each floored to a shop price. So the
+ *    current hull's price factor at this stellar (its markdown times the
+ *    PriceMod) is applied to the valuation SQUARED. That is what the
+ *    original does, odd as it reads; where nothing bends prices the
+ *    valuation is the plain sum (wave 12's 27,500). Nothing can be farmed:
+ *    the trade-in only ever offsets a purchase and is clamped at zero
+ *    (judgment call 4), so it never pays out cash. (This replaces the old
+ *    judgment call that PriceMod must not devalue the trade-in.)
  */
 
 /** Whether this outfit survives a ship trade (oütf flag 0x0004). */
@@ -236,7 +246,10 @@ export function partitionOutfits(context: ShipPurchaseContext): {
  * worth against a new hull: 25% of the hull's list price plus 50% of
  * every traded-in outfit's list price, floored to whole credits (the
  * original's, reference wave 12: 25,000 + 2,500 = 27,500 where NovaJS
- * said 26,250). Cargo and persistent (0x0004) outfits count for nothing.
+ * said 26,250), then -- at a stellar that bends ship prices -- times the
+ * current hull's price factor there SQUARED and floored to a shop price
+ * (judgment call 9). Cargo and persistent (0x0004) outfits count for
+ * nothing.
  */
 export function tradeInValue(context: ShipPurchaseContext): number {
     const { tradedIn } = partitionOutfits(context);
@@ -249,19 +262,29 @@ export function tradeInValue(context: ShipPurchaseContext): number {
         outfits += (outfit ? outfitPrice(outfit, context.currentShip) : 0)
             * count;
     }
-    return Math.floor(context.currentShip.price * SHIP_TRADE_IN_FRACTION
-        + outfits * SHIP_TRADE_IN_OUTFIT_FRACTION);
+    const valuation = context.currentShip.price * SHIP_TRADE_IN_FRACTION
+        + outfits * SHIP_TRADE_IN_OUTFIT_FRACTION;
+    // Judgment call 9: the current hull's price factor here, squared.
+    const factor = techMarkdownPercent(context.currentShip.techLevel,
+        context.stellarTechLevel, context.currentShip.price) / 100
+        * (context.priceMod ?? UNMODIFIED_PRICE_MOD) / 100;
+    if (factor === 1) {
+        return Math.floor(valuation);
+    }
+    return floorShopPrice(valuation * factor * factor);
 }
 
 /**
  * `newShip`'s asking price at this shipyard: its shïp Cost after the docked
- * stellar's ränk PriceMod (price_mod.ts). This is the figure the grid's "Ship
+ * stellar's tech-level markdown and ränk PriceMod, floored to a shop price
+ * (price_mod.ts's stellarShipPrice). This is the figure the grid's "Ship
  * Price" line shows and the one shipPurchasePrice deducts the trade-in from,
  * so the display and the charge can never disagree.
  */
 export function shipListPrice(newShip: ShipData,
     context: ShipPurchaseContext): number {
-    return modifiedPrice(newShip.price, context.priceMod);
+    return stellarShipPrice(newShip.price, newShip.techLevel,
+        context.stellarTechLevel, context.priceMod);
 }
 
 /**
@@ -467,7 +490,7 @@ export const CARRIED_COMPONENTS: readonly Component<any>[] = [
 export function purchaseContextFrom(entity: Entity, currentShip: ShipData,
     getOutfit: (id: string) => OutfitData | undefined,
     deployedCounts?: DeployedOutfitCounts,
-    priceMod?: number): ShipPurchaseContext {
+    priceMod?: number, stellarTechLevel?: number): ShipPurchaseContext {
     const outfitsState = entity.components.get(OutfitsStateComponent);
     const outfits = new Map([...outfitsState ?? []].map(
         ([id, { count }]) => [id, count]));
@@ -478,6 +501,7 @@ export function purchaseContextFrom(entity: Entity, currentShip: ShipData,
         credits: entity.components.get(CreditsComponent)?.credits ?? 0,
         deployedCounts: deployedCounts?.(outfits.keys()),
         priceMod,
+        stellarTechLevel,
     };
 }
 

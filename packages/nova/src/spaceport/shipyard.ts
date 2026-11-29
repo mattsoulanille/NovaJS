@@ -443,9 +443,10 @@ export class Shipyard extends Menu<Entity> {
         // The PriceMod comes off the SAME shipGateContext the grid is built
         // from (ship_gate_context.ts), so the quoted ship price, the amount
         // charged and the bar's hire fee are all bent by one number.
+        const stock = this.stockContext();
         return purchaseContextFrom(this.input, this.currentShipData,
             id => this.allOutfits.get(id), this.deployedOutfitCounts,
-            this.stockContext().priceMod);
+            stock.priceMod, stock.planet?.techLevel);
     }
 
     /** See the deployedOutfitCounts field. */

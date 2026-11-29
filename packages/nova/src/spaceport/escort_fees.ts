@@ -1,5 +1,5 @@
 import { ShipData } from 'novadatainterface/ship_data';
-import { modifiedPrice } from './price_mod.js';
+import { modifiedPrice, stellarShipPrice } from './price_mod.js';
 
 /**
  * ============================================================================
@@ -61,18 +61,26 @@ import { modifiedPrice } from './price_mod.js';
  *
  * The two the Bible does NOT give are the HIRE fee and the DAILY WAGE:
  *
- *  - HIRE = 10% of the ship's price. Not in the Bible, but pinned by the
- *    original: bar/hire_escort/select_escort.png offers a Cargo Drone
- *    (shïp cost 2,000) at "Hiring Price: 200 cr", and a 300,000 cr
- *    Thunderhead hires for 30,000. This is the rule NovaJS already shipped
- *    and it survives the check.
+ *  - HIRE = a tenth of what the hull costs AT THIS STELLAR, floored: its
+ *    Cost after the tech-level markdown and the ränk PriceMod, floored to a
+ *    shop price (price_mod.ts's stellarShipPrice). MEASURED (reference
+ *    "Hire fees and the tech-level markdown (hirefee)"): at New Ireland
+ *    (TechLevel 5) a TechLevel-4 Cargo Drone (Cost 2,000) hires for 194, a
+ *    TechLevel-3 Shuttle (10,000) for 940, a TechLevel-5 Lightning
+ *    (250,000) for 25,000, and every fee is exactly a tenth of the same
+ *    hull's Ship Price in the shipyard there. Where nothing marks a hull
+ *    down this is the plain 10% the captures show
+ *    (bar/hire_escort/select_escort.png's 200 cr Cargo Drone; a 300,000 cr
+ *    Thunderhead hires for 30,000).
  *
- *  - DAILY WAGE = 10% of the hire fee (i.e. 1% of the ship's price),
- *    Matthew's ruling, and MEASURED (reference "Escort wages (R12), wave
- *    37"): 1% of the hull's Cost exactly, for Costs from 1,000 to
- *    1,000,000, with crew, Strength and mass playing no part; the stock
- *    Terrapin (Cost 150,000) draws 1,500 a day. When it is charged (at the
- *    departure, or the escort defects) is escort_wages.ts's business.
+ *  - DAILY WAGE = 1% of the hull's LIST Cost, floored. MEASURED (reference
+ *    "Escort wages (R12), wave 37": 1% exactly for Costs from 1,000 to
+ *    1,000,000, crew, Strength and mass playing no part; the stock Terrapin
+ *    (Cost 150,000) draws 1,500 a day; and hirefee: Costs 12,345 and 99,999
+ *    drew 123 + 999 = 1,122 a day, the same at New Ireland with a PriceMod
+ *    50 rank, so neither the markdown nor PriceMod touches it). When it is
+ *    charged (at the departure, or the escort defects) is escort_wages.ts's
+ *    business.
  *
  * ---------------------------------------------------------------------------
  * WHERE ränk PriceMod APPLIES, AND WHERE IT DOES NOT
@@ -113,8 +121,8 @@ import { modifiedPrice } from './price_mod.js';
 /** The hire fee is this fraction of the (modified) ship price. */
 export const ESCORT_HIRE_FRACTION = 0.10;
 
-/** The daily wage is this fraction of the hire fee. See the caveat above. */
-export const ESCORT_DAILY_FRACTION = 0.10;
+/** The daily wage is this fraction of the hull's list Cost (floored). */
+export const ESCORT_DAILY_FRACTION = 0.01;
 
 /**
  * EVN Bible shïp EscSellValue: a value <= 0 "will default to 10% of the
@@ -123,35 +131,41 @@ export const ESCORT_DAILY_FRACTION = 0.10;
 export const ESCORT_SELL_DEFAULT_FRACTION = 0.10;
 
 /**
- * The one-time fee to hire an escort: 10% of the ship's price.
+ * The one-time fee to hire an escort: a tenth of what the hull costs at
+ * this stellar, floored — its Cost after the docked stellar's tech-level
+ * markdown and ränk PriceMod, floored to a shop price (price_mod.ts's
+ * stellarShipPrice), i.e. exactly a tenth of the Ship Price the shipyard
+ * next door quotes for it. Measured: see the module comment.
  *
- * Pinned by the original — bar/hire_escort/select_escort.png quotes a
- * 2,000 cr Cargo Drone at "Hiring Price: 200 cr", and a 300,000 cr
- * Thunderhead hires for 30,000 — though the exact rule is not in the Bible.
+ * The PriceMod half was MEASURED too (hirefee, New Ireland with the Knight
+ * of Red Branch rank, PriceMod 50): every fee halved with the shipyard's
+ * prices. So a rank that makes a hull free here makes hiring its pilot free
+ * too — exactly what Extra Outfits' Spica Shipyard is for: the four
+ * PriceMod-1 ranks its "Buy Station" outfit grants (extra-outfits:168-171,
+ * gövt extra-outfits:302) compound to 1e-6 percent, so every hull the
+ * station builds hires for 0 cr because the player already paid to
+ * construct it.
  *
- * The 10% is taken on the price AFTER the docked stellar's ränk PriceMod
- * (price_mod.ts) — hiring is buying a ship's services, so a rank that makes
- * a hull free here makes hiring its pilot free too. That is exactly what
- * Extra Outfits' Spica Shipyard is for: the four PriceMod-1 ranks its "Buy
- * Station" outfit grants (extra-outfits:168-171, gövt extra-outfits:302)
- * compound to 1e-6 percent, so every hull the station builds hires for 0 cr
- * because the player already paid to construct it.
+ * `stellarTechLevel` absent (a headless caller with no docked stellar)
+ * means no markdown.
  *
  * (Defined here rather than in hire_escort.ts, which it used to live in, so
- * that the wage below can be derived from it without dragging PIXI and the
+ * that the escort prices stay in one module without dragging PIXI and the
  * whole bar dialog into the simulation's import graph. hire_escort.ts
  * re-exports it, so the bar's own callers are unchanged.)
  */
-export function hirePrice(ship: ShipData, priceMod?: number): number {
-    return Math.round(
-        modifiedPrice(ship.price, priceMod) * ESCORT_HIRE_FRACTION);
+export function hirePrice(ship: ShipData, priceMod?: number,
+    stellarTechLevel?: number): number {
+    return Math.floor(stellarShipPrice(ship.price, ship.techLevel,
+        stellarTechLevel, priceMod) * ESCORT_HIRE_FRACTION + 1e-7);
 }
 
 /**
  * The WAGE an escort's pilot draws, per day, for as long as they fly with
- * the player: **10% of that escort's hire price** (Matthew's ruling), i.e.
- * 1% of the hull's price. A 320,000 cr Thunderhead hires for 32,000 cr and
- * then costs 3,200 cr a day.
+ * the player: **1% of the hull's list Cost, floored** (measured: see the
+ * module comment). A 320,000 cr Thunderhead costs 3,200 cr a day; a 12,345
+ * cr hull 123. It is NOT a tenth of the hire fee — the fee is taken on the
+ * stellar's marked-down price, the wage on the list Cost.
  *
  * This is the number the player-info dialog's "Expenses: N credits per day"
  * line reports (p_properties/general.png), the number the escort comm box's
@@ -165,14 +179,17 @@ export function hirePrice(ship: ShipData, priceMod?: number): number {
  * sweep filters on provenance — player_escort_plugin.ts's `escortsOnPayroll`
  * — rather than this function returning zero for them.
  *
- * NOT PriceMod-adjusted by default; see the module comment's ruling.
+ * NOT PriceMod-adjusted by default (measured: a PriceMod-50 rank left the
+ * wage at the full 1%); the parameter remains for a caller that wants a
+ * shop's figure.
  *
  * ONE ARGUMENT, THE SHIP CLASS: an escort's fee follows its CURRENT hull, so
  * an escort upgraded to a bigger ship starts drawing the bigger wage with
  * nothing else to update.
  */
 export function escortDailyFee(ship: ShipData, priceMod?: number): number {
-    return Math.round(hirePrice(ship, priceMod) * ESCORT_DAILY_FRACTION);
+    return Math.floor(
+        modifiedPrice(ship.price, priceMod) * ESCORT_DAILY_FRACTION + 1e-7);
 }
 
 /**

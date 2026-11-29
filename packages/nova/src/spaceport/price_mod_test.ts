@@ -3,7 +3,8 @@ import { OutfitData, getDefaultOutfitData } from 'novadatainterface/outfit_data'
 import { ShipData, getDefaultShipData } from 'novadatainterface/ship_data';
 import { hirePrice } from './hire_escort.js';
 import {
-    modifiedPrice, UNMODIFIED_PRICE_MOD,
+    floorShopPrice, modifiedPrice, stellarShipPrice, techMarkdownPercent,
+    UNMODIFIED_PRICE_MOD,
 } from './price_mod.js';
 import {
     outfitPrice, outfitResaleValue, sellRefund,
@@ -65,6 +66,117 @@ describe('modifiedPrice', () => {
     });
 });
 
+describe('the tech-level markdown (reference "Hire fees and the tech-level '
+    + 'markdown (hirefee)")', () => {
+    it('takes 3% off a hull per level the stellar has above it', () => {
+        expect(techMarkdownPercent(1, 5, 12_345)).toBe(88);
+        expect(techMarkdownPercent(3, 5, 10_000)).toBe(94);
+        expect(techMarkdownPercent(4, 5, 80_000)).toBe(97);
+        expect(techMarkdownPercent(5, 5, 250_000)).toBe(100);
+        // A SpecialTech hull above the stellar's level: no markup.
+        expect(techMarkdownPercent(100, 5, 350_000)).toBe(100);
+        // No docked stellar: no markdown.
+        expect(techMarkdownPercent(1, undefined, 12_345)).toBe(100);
+        // Hulls costing 15 and 7 were not marked down; 150 was.
+        expect(techMarkdownPercent(1, 5, 15)).toBe(100);
+        expect(techMarkdownPercent(1, 5, 150)).toBe(88);
+        // Soth (TechLevel 3): a TechLevel-1 hull at 94%.
+        expect(techMarkdownPercent(1, 3, 12_345)).toBe(94);
+        // TechLevel 6 (New England, Rebel I) and 7 (Earth): none at all.
+        expect(techMarkdownPercent(1, 6, 12_345)).toBe(100);
+        expect(techMarkdownPercent(3, 7, 10_000)).toBe(100);
+    });
+
+    it('floors to whole credits, tens from 100, three figures from 1,000',
+        () => {
+            expect(floorShopPrice(66)).toBe(66);
+            expect(floorShopPrice(6.6)).toBe(6);
+            expect(floorShopPrice(439.56)).toBe(430);
+            expect(floorShopPrice(884.4)).toBe(880);
+            expect(floorShopPrice(4_695.3)).toBe(4_690);
+            expect(floorShopPrice(16_975)).toBe(16_900);
+            expect(floorShopPrice(869_136.4)).toBe(869_000);
+            expect(floorShopPrice(-5)).toBe(0);
+        });
+
+    // Ship Price in New Ireland's shipyard (TechLevel 5): [Cost, shïp
+    // TechLevel, price, price with the PriceMod-50 Wild Geese rank].
+    const NEW_IRELAND_YARD: [number, number, number | undefined,
+        number | undefined][] = [
+            [17_500, 4, 16_900, undefined],    // Heavy Shuttle
+            [75_000, 4, 72_700, 36_300],       // Heavy Shuttle, used
+            [80_000, 4, 77_600, 38_800],       // Viper
+            [150_000, 4, 145_000, 72_700],     // Terrapin
+            [110_000, 4, undefined, 53_300],   // Terrapin, used
+            [350_000, 5, 350_000, 175_000],    // Valkyrie
+            [200_000, 5, 200_000, undefined],  // Valkyrie, used (poor)
+            [600_000, 5, undefined, 300_000],  // Valkyrie, used (upgraded)
+            [60_000, 3, undefined, 28_200],    // Shuttle, used (upgraded)
+            [250_000, 5, undefined, 125_000],  // Lightning
+            [150_000, 3, 141_000, 70_500],     // Asteroid Miner
+            [750_000, 32, undefined, 375_000], // Mod Starbridge (SpecialTech)
+            [300_000, 5, 300_000, 150_000],    // Thunderhead
+            [987_655, 1, 869_000, 434_000],    // the rig's TechLevel-1 hulls
+            [123_456, 1, 108_000, 54_300],
+            [99_999, 1, 87_900, 43_900],
+            [12_345, 1, 10_800, 5_430],
+            [1_005, 1, 880, 440],
+            [999, 1, undefined, 430],
+            [500, 1, undefined, 220],
+            [150, 1, undefined, 66],
+            [15, 1, 15, 7],
+            [7, 1, 7, undefined],
+        ];
+
+    it('prices every hull New Ireland\'s shipyard showed', () => {
+        for (const [cost, techLevel, plain, ranked] of NEW_IRELAND_YARD) {
+            if (plain !== undefined) {
+                expect(stellarShipPrice(cost, techLevel, 5))
+                    .withContext(`${cost} TL${techLevel}`).toBe(plain);
+            }
+            if (ranked !== undefined) {
+                expect(stellarShipPrice(cost, techLevel, 5, 50))
+                    .withContext(`${cost} TL${techLevel} PriceMod 50`)
+                    .toBe(ranked);
+            }
+        }
+    });
+
+    it('marks down only at a stellar of TechLevel 5 or less', () => {
+        // [stellar TechLevel, port, HF 987655 / HF 12345 / HF 999 prices].
+        const ports: [number, string, number, number, number][] = [
+            [3, 'Soth', 928_000, 11_600, 930],
+            [5, 'Ryll / Hearth / New Ireland', 869_000, 10_800, 870],
+            [6, 'New England / Rebel I', 987_000, 12_300, 990],
+            [7, 'Earth', 987_000, 12_300, 990],
+        ];
+        for (const [level, port, big, mid, small] of ports) {
+            expect([987_655, 12_345, 999].map(
+                cost => stellarShipPrice(cost, 1, level)))
+                .withContext(port).toEqual([big, mid, small]);
+        }
+    });
+
+    it('floors even a price nothing bends (Earth, no rank)', () => {
+        // Earth's shipyard asked these with no markdown and no rank.
+        for (const [cost, price] of [[987_655, 987_000], [123_456, 123_000],
+            [99_999, 99_900], [12_345, 12_300], [4_995, 4_990],
+            [1_005, 1_000], [999, 990], [150, 150], [15, 15]]) {
+            expect(stellarShipPrice(cost, 1, undefined))
+                .withContext(`${cost}`).toBe(price);
+        }
+        expect(stellarShipPrice(12_345, 5, 5)).toBe(12_300);
+    });
+
+    it('reaches the shipyard\'s asking price and the bar\'s fee', () => {
+        const hull: ShipData = { ...ship(12_345), techLevel: 1 };
+        expect(shipListPrice(hull, {
+            ...purchaseContext(50), stellarTechLevel: 5,
+        })).toBe(5_430);
+        expect(hirePrice(hull, 50, 5)).toBe(543);
+    });
+});
+
 describe('the shipyard ship price', () => {
     it('scales the asking price by the PriceMod', () => {
         const target = ship(200_000);
@@ -82,15 +194,40 @@ describe('the shipyard ship price', () => {
             expect(shipPurchasePrice(target, purchaseContext(1e-6))).toBe(0);
         });
 
-    it('does NOT scale the trade-in valuation (judgment call 9)', () => {
-        const ctx: ShipPurchaseContext = {
-            ...purchaseContext(50),
-            currentShip: ship(400_000, 'nova:199'),
+    it('scales the trade-in valuation by the PriceMod SQUARED (judgment '
+        + 'call 9, measured)', () => {
+            const ctx: ShipPurchaseContext = {
+                ...purchaseContext(50),
+                currentShip: ship(400_000, 'nova:199'),
+            };
+            // 25% of 400,000 is 100,000; a PriceMod of 50 quarters it.
+            expect(tradeInValue(ctx)).toBe(25_000);
+            // ... and the trade-in never pays out cash, only offsets.
+            expect(shipPurchasePrice(ship(40_000), ctx)).toBe(0);
+        });
+
+    it('reproduces the three trade-ins the original offered (hirefee)', () => {
+        // The base pilot's Shuttle (Cost 10,000, TechLevel 3) with one
+        // Light Blaster (5,000): a 5,000 valuation.
+        const blaster = outfit(5_000, 'nova:128');
+        const base: ShipPurchaseContext = {
+            currentShip: { ...ship(10_000, 'nova:128'), techLevel: 3 },
+            outfits: new Map([['nova:128', 1]]),
+            getOutfit: () => blaster,
+            credits: 900_000,
         };
-        // 25% of the ORIGINAL cost, not of the discounted one.
-        expect(tradeInValue(ctx)).toBe(100_000);
-        // ... and the trade-in never pays out cash, only offsets.
-        expect(shipPurchasePrice(ship(100_000), ctx)).toBe(0);
+        expect(tradeInValue(base)).toBe(5_000);
+        // New Ireland (TechLevel 5): 0.94 squared.
+        expect(tradeInValue({ ...base, stellarTechLevel: 5 })).toBe(4_410);
+        // ... with the Knight of Red Branch (PriceMod 50): 0.47 squared.
+        expect(tradeInValue({ ...base, stellarTechLevel: 5, priceMod: 50 }))
+            .toBe(1_100);
+        // Earth with the Federation Commander (PriceMod 85), no markdown.
+        expect(tradeInValue({ ...base, priceMod: 85, stellarTechLevel: 7 }))
+            .toBe(3_610);
+        // No markdown on the Shuttle at Soth (3) or New England (6).
+        expect(tradeInValue({ ...base, stellarTechLevel: 3 })).toBe(5_000);
+        expect(tradeInValue({ ...base, stellarTechLevel: 6 })).toBe(5_000);
     });
 });
 

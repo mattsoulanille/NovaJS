@@ -437,7 +437,7 @@ export class HireEscortDialog {
             tile.item.pilotDesc || tile.item.desc,
             makeDescTextContext(this.bits ?? [], playerGender())));
         this.text.price.text =
-            `${hirePrice(tile.item, this.priceMod).toLocaleString()} cr`;
+            `${this.fee(tile.item).toLocaleString()} cr`;
         this.refreshButtons();
     }
 
@@ -470,7 +470,7 @@ export class HireEscortDialog {
         this.buttons.info.state = ship ? 'normal' : 'grey';
         this.buttons.hire.state =
             ship && hireRefusal(this.escortsHeld(), this.credits.credits,
-                hirePrice(ship, this.priceMod)) === undefined
+                this.fee(ship)) === undefined
                 ? 'normal' : 'grey';
     }
 
@@ -491,12 +491,21 @@ export class HireEscortDialog {
         this.controls.bind();
     }
 
+    /**
+     * The hire fee here: escort_fees.ts's hirePrice with this bar's PriceMod
+     * and its stellar's TechLevel (the markdown), so the quote, the button's
+     * affordability and the charge are one figure.
+     */
+    private fee(ship: ShipData): number {
+        return hirePrice(ship, this.priceMod, this.stellar?.techLevel);
+    }
+
     private hire() {
         const ship = this.itemGrid?.selection;
         if (!ship) {
             return;
         }
-        const price = hirePrice(ship, this.priceMod);
+        const price = this.fee(ship);
         const refusal =
             hireRefusal(this.escortsHeld(), this.credits.credits, price);
         switch (refusal) {

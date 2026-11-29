@@ -14,15 +14,17 @@ import { hirePrice as hirePriceFromBar } from './hire_escort.js';
  * escort_fees.ts owns FOUR numbers, and the point of these specs is that
  * each is exactly one rule, applied on the escort's CURRENT ship class:
  *
- *   hirePrice         10% of the (modified) ship price      [the bar]
- *   escortDailyFee    10% of the hire fee                   [Matthew's rule]
+ *   hirePrice         a tenth of the stellar's ship price   [the bar]
+ *   escortDailyFee    1% of the list Cost, floored          [measured]
  *   escortUpgradeCost shïp EscUpgrdCost, or 0 with no target
  *   escortSellValue   shïp EscSellValue, defaulting to 10% of the cost
  *
  * The Bible gives the last two verbatim; the first two are not in it and are
- * pinned by the original: its captures, and the reference's wage
- * measurement (reference "Escort wages (R12), wave 37": 1% of the hull's
- * Cost a day, for Costs from 1,000 to 1,000,000).
+ * pinned by the original: its captures, and the reference's measurements
+ * (reference "Escort wages (R12), wave 37": 1% of the hull's Cost a day,
+ * for Costs from 1,000 to 1,000,000; reference "Hire fees and the
+ * tech-level markdown (hirefee)": the fee is a tenth of the stellar's
+ * marked-down ship price, the wage floors).
  */
 
 function makeShip(ship: Partial<ShipData>): ShipData {
@@ -34,16 +36,17 @@ describe('escort fees', () => {
         return { ...getDefaultShipData(), id, price };
     }
 
-    it('charges a day\'s wage of 10% of the hire price', () => {
+    it('charges a day\'s wage of 1% of the list Cost', () => {
         const thunderhead = ship(320_000);
         expect(hirePrice(thunderhead)).toBe(32_000);
         expect(escortDailyFee(thunderhead)).toBe(3_200);
-        expect(escortDailyFee(thunderhead))
-            .toBe(Math.round(hirePrice(thunderhead) / 10));
     });
 
-    it('is 1% of the hull price, rounded, at every scale', () => {
-        expect(escortDailyFee(ship(9_995))).toBe(100); // a used Heavy Shuttle
+    it('is 1% of the hull price, floored, at every scale', () => {
+        // hirefee: Costs 12,345 and 99,999 drew 123 + 999 = 1,122 a day.
+        expect(escortDailyFee(ship(12_345))).toBe(123);
+        expect(escortDailyFee(ship(99_999))).toBe(999);
+        expect(escortDailyFee(ship(9_995))).toBe(99); // a used Heavy Shuttle
         expect(escortDailyFee(ship(12_000_000))).toBe(120_000); // a Leviathan
         expect(escortDailyFee(ship(0))).toBe(0);
     });
@@ -76,6 +79,65 @@ describe('escort fees', () => {
         expect(escortPayrollFee(['nova:307', 'nova:999'],
             id => ships.get(id))).toBe(3_200);
         expect(escortPayrollFee([], id => ships.get(id))).toBe(0);
+    });
+});
+
+describe('hirePrice at a stellar (reference "Hire fees and the tech-level '
+    + 'markdown (hirefee)")', () => {
+    // [Cost, shïp TechLevel, fee at New Ireland (TechLevel 5), fee there
+    // with the Knight of Red Branch rank (PriceMod 50) or undefined].
+    type Row = [number, number, number | undefined, number | undefined];
+    const NEW_IRELAND: Row[] = [
+        [10_000, 3, 940, undefined],      // Shuttle
+        [4_995, 3, 469, 234],              // Shuttle, used (poor)
+        [9_995, 3, undefined, 469],       // Heavy Shuttle, used (poor)
+        [2_000, 4, 194, 97],               // Cargo Drone
+        [80_000, 4, 7_760, 3_880],         // Viper
+        [150_000, 4, 14_500, undefined],   // Terrapin
+        [110_000, 4, undefined, 5_330],   // Terrapin, used (poor)
+        [400_000, 4, undefined, 19_400],  // Terrapin, used (upgraded)
+        [250_000, 5, 25_000, 12_500],      // Lightning
+        [350_000, 100, 35_000, undefined], // Wild Geese Lightning (SpecialTech)
+        [600_000, 5, undefined, 30_000],  // Starbridge
+        [750_000, 5, undefined, 37_500],  // IDA Frigate
+        [987_655, 1, 86_900, 43_400],      // the rig's TechLevel-1 hulls
+        [123_456, 1, 10_800, 5_430],
+        [99_999, 1, 8_790, 4_390],
+        [12_349, 1, 1_080, undefined],
+        [12_345, 1, 1_080, 543],
+        [12_341, 1, 1_080, undefined],
+        [1_005, 1, 88, 44],
+        [999, 1, undefined, 43],
+        [500, 1, undefined, 22],
+        [150, 1, undefined, 6],
+        [15, 1, 1, 0],
+        [7, 1, 0, undefined],
+    ];
+
+    it('matches every fee read at New Ireland, with and without the rank',
+        () => {
+            for (const [price, techLevel, fee, ranked] of NEW_IRELAND) {
+                const hull = makeShip({ price, techLevel });
+                if (fee !== undefined) {
+                    expect(hirePrice(hull, undefined, 5))
+                        .withContext(`${price} TL${techLevel}`).toBe(fee);
+                }
+                if (ranked !== undefined) {
+                    expect(hirePrice(hull, 50, 5))
+                        .withContext(`${price} TL${techLevel} PriceMod 50`)
+                        .toBe(ranked);
+                }
+            }
+        });
+
+    it('is a tenth of the floored Cost where nothing marks it down', () => {
+        // Earth, no rank: the fees read there.
+        for (const [price, fee] of [[987_655, 98_700], [123_456, 12_300],
+            [12_345, 1_230], [1_005, 100], [999, 99], [150, 15], [15, 1],
+            [4_995, 499], [9_995, 999], [2_000, 200], [10_000, 1_000]]) {
+            expect(hirePrice(makeShip({ price, techLevel: 1 })))
+                .withContext(`${price}`).toBe(fee);
+        }
     });
 });
 
