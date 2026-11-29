@@ -17,8 +17,11 @@ import { DISTRESS_MESSAGES_STRING_TABLE } from "novadatainterface/string_table_d
 import { ShipDataComponent, TargetComponent } from '../nova_plugin/ship/index.js';
 import { SimulationTimeResource } from './simulation_time.js';
 import {
-    GameDateComponent, PlayerNamesComponent, playerShipName, PlayerShipSelector,
+    ActiveMission, GameDateComponent, MissionsComponent, PlayerNamesComponent,
+    playerShipName, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
+import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
+import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { Optional } from 'nova_ecs/optional';
 import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage } from "./status_bar_content.js";
 import { LandingBlockedEvent, LandingClearedEvent, LandingRequestEvent } from "../nova_plugin/travel/index.js";
@@ -522,15 +525,51 @@ export const ShowStellarDominatedMessage = new System({
     },
 });
 
-// A rescue board took the mission cargo (rescue_board.ts): no dialog
-// opens, so this line is all the original shows. Same targeting as the
-// other boarding messages, and a success, so no cant-do beep.
+/**
+ * Whether the retrieval of `cargoType` belongs to one of the player's
+ * PickupMode-2 missions whose ShipDoneText the board brings up
+ * (display/mission_ship_done_plugin.ts). On the original that dialog takes
+ * the place of the retrieval line: the status line stays blank through the
+ * dialog and after it, where the same mission without a ShipDoneText
+ * prints "You retrieved  Admiral Raczak from this ship." (reference "A
+ * board mission's texts at the retrieval", runs all / sdt / lct). The event
+ * names only the cargo, so the mission is found by it; mission data not
+ * loaded yet reads as "no text" (the line is shown).
+ */
+export function retrievalHasShipDoneText(cargoType: number,
+    missions: ReadonlyMap<string, ActiveMission> | undefined,
+    gameData: SimulationGameDataInterface | undefined): boolean {
+    if (!missions || !gameData) {
+        return false;
+    }
+    const universe = MissionUniverse.shared(gameData);
+    for (const [id, active] of missions) {
+        if (active.pickupOnBoard && active.cargoType === cargoType
+            && universe.getMission(id)?.shipDoneText.trim()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A live special ship's board took the mission cargo (rescue_board.ts):
+// no plunder dialog opens, so this line is all the original shows, unless
+// the mission's ShipDoneText comes up in its place (retrievalHasShipDoneText).
+// Same targeting as the other boarding messages, and a success, so no
+// cant-do beep.
 const ShowCargoRetrievedMessage = new System({
     name: 'ShowCargoRetrievedMessage',
     events: [MissionCargoRetrievedEvent],
     args: [MissionCargoRetrievedEvent, StatusLineResource, TimeResource,
-        CargoNamesResource, PlayerShipSelector] as const,
-    step({ cargoType }, statusLine, { time }, { names, lower }) {
+        CargoNamesResource, PlayerShipSelector, Optional(MissionsComponent),
+        Optional(SimulationGameDataResource)] as const,
+    step({ cargoType }, statusLine, { time }, { names, lower }, _player,
+        missions, gameData) {
+        if (retrievalHasShipDoneText(cargoType, missions, gameData)) {
+            // The press still clears the line, as every board press does.
+            statusLine.setMessage('', time);
+            return;
+        }
         statusLine.setMessage(cargoRetrievedMessage(
             missionCargoName(cargoType, names, lower)), time);
     },

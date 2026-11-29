@@ -37,6 +37,7 @@ import {
     ShipDonePopupResource,
 } from './mission_ship_done_plugin.js';
 import { ScreenSize } from './screen_size_plugin.js';
+import { retrievalHasShipDoneText } from './status_message_plugin.js';
 import { Stage } from './stage_resource.js';
 
 /**
@@ -281,6 +282,10 @@ describe('a mission ship goal completing in flight', () => {
             expect(owner.components.get(MissionsComponent)!
                 .get(HYPERIOID_MISSION)!.cargoLoaded)
                 .withContext('the pod is aboard').toBeTrue();
+            // ...and the dialog takes the retrieval line's place.
+            expect(retrievalHasShipDoneText(mission.cargoType,
+                owner.components.get(MissionsComponent), gameData))
+                .withContext('no "You retrieved" line').toBeTrue();
             const { world, popup } = await displayWorldFor(gameData, owner,
                 shipUuid, shipEntity);
             for (let i = 0; i < 6 && popup.shows.length === 0; i++) {

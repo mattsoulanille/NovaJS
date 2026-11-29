@@ -24,7 +24,9 @@ import {
     MissionShipDonePlugin, presentBoardShipDone, presentShipDoneText,
     ShipDonePopupResource,
 } from './mission_ship_done_plugin.js';
-import { StatusLineResource } from './status_message_plugin.js';
+import {
+    retrievalHasShipDoneText, StatusLineResource,
+} from './status_message_plugin.js';
 import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
 import { ScreenSize } from './screen_size_plugin.js';
 import { Stage } from './stage_resource.js';
@@ -440,5 +442,37 @@ describe('presenting a ShipDoneText in flight', () => {
             // An ordinary hulk with no mission ship component at all.
             world.entities.set('hulk', new Entity('hulk'));
             expect(boardShipDoneStatusOf(world, 'hulk')).toBe('none');
+        });
+});
+
+describe('the retrieval line beside a ShipDoneText', () => {
+    // Reference "A board mission's texts at the retrieval": with a
+    // ShipDoneText the original shows the dialog and NO "You retrieved
+    // ..." line (runs all, sdt); without one, the line (run lct).
+    const mission = (id: string, cargoType: number): ActiveMission =>
+        ({ ...activeMission(id, objective()), cargoType, cargoQty: 10,
+            pickupOnBoard: true } as ActiveMission);
+
+    it('is replaced by the dialog for a mission with a ShipDoneText '
+        + '(nova:741, "Rescue Heraan Operatives")', async () => {
+            const gameData = await getIntegrationGameData();
+            await MissionUniverse.shared(gameData).load();
+            const missions = new Map([['nova:741', mission('nova:741', 70)]]);
+            expect(retrievalHasShipDoneText(70, missions, gameData))
+                .toBeTrue();
+            // Another cargo is another mission's retrieval.
+            expect(retrievalHasShipDoneText(27, missions, gameData))
+                .toBeFalse();
+        });
+
+    it('stays for a mission without one (nova:394, "Rescue Raczak")',
+        async () => {
+            const gameData = await getIntegrationGameData();
+            await MissionUniverse.shared(gameData).load();
+            const missions = new Map([['nova:394', mission('nova:394', 27)]]);
+            expect(retrievalHasShipDoneText(27, missions, gameData))
+                .toBeFalse();
+            expect(retrievalHasShipDoneText(27, undefined, gameData))
+                .toBeFalse();
         });
 });
