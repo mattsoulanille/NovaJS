@@ -118,6 +118,42 @@ export function offsetForThumb(thumbY: number, maxOffset: number,
     return clampOffset(thumbY / travel * maxOffset, maxOffset);
 }
 
+/** A pane's scroll track: down its right edge, inset, its full height. */
+export function scrollTrack(frame: PaneRect): PaneRect {
+    const { x, y, width, height } = frame;
+    return {
+        x: x + width - SCROLL_BAR.inset - SCROLL_BAR.width,
+        y: y + SCROLL_BAR.inset,
+        width: SCROLL_BAR.width,
+        height: height - 2 * SCROLL_BAR.inset,
+    };
+}
+
+/**
+ * Draws the bar (the near-black well and its red thumb, `thumb.y` from the
+ * track's top) into a cleared `bar`, and gives it its hit area: the whole
+ * track, for page clicks above and below the thumb, a little wider than
+ * drawn for a fingertip. Shared by the text panes and the Mission BBS list
+ * (list_scroll_bar.ts).
+ */
+export function drawScrollBar(bar: PIXI.Graphics, track: PaneRect,
+    thumb: { y: number, height: number }) {
+    bar.lineStyle(1, SCROLL_BAR.trackEdge, 1, 1)
+        .beginFill(SCROLL_BAR.track)
+        .drawRect(track.x, track.y, track.width, track.height)
+        .endFill()
+        .lineStyle(0)
+        .beginFill(SCROLL_BAR.thumb)
+        .drawRect(track.x, track.y + thumb.y, track.width, thumb.height)
+        .endFill()
+        .beginFill(SCROLL_BAR.thumbCore)
+        .drawRect(track.x + 1, track.y + thumb.y + 1,
+            Math.max(1, track.width - 3), Math.max(1, thumb.height - 2))
+        .endFill();
+    bar.hitArea = new PIXI.Rectangle(track.x - 3, track.y,
+        track.width + 3 + SCROLL_BAR.inset, track.height);
+}
+
 /** One page of a pane `viewHeight` tall: the view less a 12px line, so
  * the line at the edge stays in sight. */
 export function pageStep(viewHeight: number): number {
@@ -354,13 +390,7 @@ export class ScrollTextPane {
 
     /** The track: the pane's right edge, inset, its full height. */
     private get track(): PaneRect {
-        const { x, y, width, height } = this.frameRect;
-        return {
-            x: x + width - SCROLL_BAR.inset - SCROLL_BAR.width,
-            y: y + SCROLL_BAR.inset,
-            width: SCROLL_BAR.width,
-            height: height - 2 * SCROLL_BAR.inset,
-        };
+        return scrollTrack(this.frameRect);
     }
 
     private onBarDown(event: PIXI.FederatedPointerEvent) {
@@ -432,23 +462,8 @@ export class ScrollTextPane {
             return;
         }
         const track = this.track;
-        const thumb = scrollThumb(this.offsetPx, max, height, track.height);
-        this.bar.lineStyle(1, SCROLL_BAR.trackEdge, 1, 1)
-            .beginFill(SCROLL_BAR.track)
-            .drawRect(track.x, track.y, track.width, track.height)
-            .endFill()
-            .lineStyle(0)
-            .beginFill(SCROLL_BAR.thumb)
-            .drawRect(track.x, track.y + thumb.y, track.width, thumb.height)
-            .endFill()
-            .beginFill(SCROLL_BAR.thumbCore)
-            .drawRect(track.x + 1, track.y + thumb.y + 1,
-                Math.max(1, track.width - 3), Math.max(1, thumb.height - 2))
-            .endFill();
-        // The bar's hit area is the whole track (page clicks above and
-        // below the thumb), a little wider than drawn for a fingertip.
-        this.bar.hitArea = new PIXI.Rectangle(track.x - 3, track.y,
-            track.width + 3 + SCROLL_BAR.inset, track.height);
+        drawScrollBar(this.bar, track,
+            scrollThumb(this.offsetPx, max, height, track.height));
     }
 
     destroy() {
