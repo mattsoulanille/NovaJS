@@ -319,59 +319,86 @@ describe('the Exxx / Xxxx NCB operators', () => {
 
 /**
  * Stacked copies of a system (reference "Stacked systems and exploration",
- * 2026-11-28): the original explored every copy at a spot together, the
- * renamed copy included, and not the copy four map units off.
+ * 2026-11-28), on the reference rig's own sÿst ids: the original carried a
+ * copy's exploration to the higher-numbered copies at the same exact spot,
+ * the renamed copy included, never to a copy four map units off, and not
+ * from a higher-numbered copy down.
  */
 describe('stacked systems', () => {
-    // The reference rig's layout: Alpha copies A/B at one spot, Gamma and
-    // Delta (a renamed copy) at another, Beta's B copy 4 units off its A.
+    // SX Alpha 1561 / 1562 at one spot, SX Gamma 1565 and SX Delta 1566 (a
+    // renamed copy) at another, SX Beta 1563 with its copy 1564 4 units off,
+    // SX Home 1560 / 1570, and SX Far 1569 alone. Listed out of id order.
     const SYSTEMS = [
-        { id: 'alphaA', position: [660, 410] },
-        { id: 'alphaB', position: [660, 410] },
-        { id: 'gamma', position: [660, 490] },
-        { id: 'delta', position: [660, 490] },
-        { id: 'betaA', position: [740, 410] },
-        { id: 'betaB', position: [744, 412] },
-        { id: 'home', position: [700, 450] },
+        { id: 'sx:1562', position: [660, 410] },
+        { id: 'sx:1561', position: [660, 410] },
+        { id: 'sx:1565', position: [660, 490] },
+        { id: 'sx:1566', position: [660, 490] },
+        { id: 'sx:1563', position: [740, 410] },
+        { id: 'sx:1564', position: [744, 412] },
+        { id: 'sx:1570', position: [700, 450] },
+        { id: 'sx:1560', position: [700, 450] },
+        { id: 'sx:1569', position: [620, 410] },
     ];
 
-    it('groups the systems at one exact map position', () => {
+    it('carries each copy to the higher-numbered copies at its exact spot', () => {
         const stacks = systemStacks(SYSTEMS);
-        expect(stacks.get('alphaA')).toEqual(['alphaA', 'alphaB']);
-        expect(stacks.get('alphaB')).toEqual(['alphaA', 'alphaB']);
+        expect(stacks.get('sx:1561')).toEqual(['sx:1561']);
+        expect(stacks.get('sx:1562')).toEqual(['sx:1561', 'sx:1562']);
+        expect(stacks.get('sx:1570')).toEqual(['sx:1560', 'sx:1570']);
         // The name plays no part: Gamma and Delta are one place.
-        expect(stacks.get('delta')).toEqual(['gamma', 'delta']);
+        expect(stacks.get('sx:1566')).toEqual(['sx:1565', 'sx:1566']);
     });
 
     it('leaves a system alone at its spot, and a near miss, out', () => {
         const stacks = systemStacks(SYSTEMS);
-        expect(stacks.has('home')).toBeFalse();
-        expect(stacks.has('betaA')).toBeFalse();
-        expect(stacks.has('betaB')).toBeFalse();
+        expect(stacks.has('sx:1569')).toBeFalse();
+        expect(stacks.has('sx:1563')).toBeFalse();
+        expect(stacks.has('sx:1564')).toBeFalse();
     });
 
-    it('knows a copy as well as the best-known copy at its spot', () => {
-        const stacks = systemStacks(SYSTEMS);
-        const levels = new Map<string, DiscoveryLevel>([
-            ['alphaA', DISCOVERY_LANDED],
-            ['gamma', DISCOVERY_ENTERED],
-            ['betaA', DISCOVERY_LANDED],
+    it('orders by resource number across data sets', () => {
+        // Stock Sol nova:130 / nova:531 and ARPIA's arpia:801 at one spot.
+        const stacks = systemStacks([
+            { id: 'arpia:801', position: [0, 0] },
+            { id: 'nova:531', position: [0, 0] },
+            { id: 'nova:130', position: [0, 0] },
         ]);
-        const levelOf = (id: string) => levels.get(id) ?? DISCOVERY_UNKNOWN;
-        // Landed in one copy: the other's goods and services are known too.
-        expect(stackedLevel(levelOf, stacks, 'alphaB')).toBe(DISCOVERY_LANDED);
-        expect(stackedLevel(levelOf, stacks, 'delta')).toBe(DISCOVERY_ENTERED);
-        expect(stackedLevel(levelOf, stacks, 'betaB')).toBe(DISCOVERY_UNKNOWN);
-        // Never below the system's own record.
-        levels.set('delta', DISCOVERY_LANDED);
-        expect(stackedLevel(levelOf, stacks, 'delta')).toBe(DISCOVERY_LANDED);
-        expect(stackedLevel(levelOf, stacks, 'gamma')).toBe(DISCOVERY_LANDED);
+        expect(stacks.get('arpia:801'))
+            .toEqual(['nova:130', 'nova:531', 'arpia:801']);
+        expect(stacks.get('nova:531')).toEqual(['nova:130', 'nova:531']);
+    });
+
+    it('answers the measured levels', () => {
+        const stacks = systemStacks(SYSTEMS);
+        // Run 1: 1561 landed (2), 1565 landed, 1563 landed; their copies
+        // never visited. Every copy at the same spot took the level.
+        const run1 = new Map<string, DiscoveryLevel>([
+            ['sx:1561', DISCOVERY_LANDED],
+            ['sx:1565', DISCOVERY_LANDED],
+            ['sx:1563', DISCOVERY_LANDED],
+        ]);
+        const level1 = (id: string) => run1.get(id) ?? DISCOVERY_UNKNOWN;
+        expect(stackedLevel(level1, stacks, 'sx:1562')).toBe(DISCOVERY_LANDED);
+        expect(stackedLevel(level1, stacks, 'sx:1566')).toBe(DISCOVERY_LANDED);
+        expect(stackedLevel(level1, stacks, 'sx:1564')).toBe(DISCOVERY_UNKNOWN);
+        // Run 2: 1561 entered (1), 1562 landed (2), 1565 landed, 1566
+        // entered. 1566 rose to 2; 1561 stayed 1.
+        const run2 = new Map<string, DiscoveryLevel>([
+            ['sx:1561', DISCOVERY_ENTERED],
+            ['sx:1562', DISCOVERY_LANDED],
+            ['sx:1565', DISCOVERY_LANDED],
+            ['sx:1566', DISCOVERY_ENTERED],
+        ]);
+        const level2 = (id: string) => run2.get(id) ?? DISCOVERY_UNKNOWN;
+        expect(stackedLevel(level2, stacks, 'sx:1566')).toBe(DISCOVERY_LANDED);
+        expect(stackedLevel(level2, stacks, 'sx:1561')).toBe(DISCOVERY_ENTERED);
+        expect(stackedLevel(level2, stacks, 'sx:1562')).toBe(DISCOVERY_LANDED);
     });
 
     it('answers for the system itself with no stacks', () => {
         const levelOf = (id: string) =>
-            id === 'alphaA' ? DISCOVERY_LANDED : DISCOVERY_UNKNOWN;
-        expect(stackedLevel(levelOf, new Map(), 'alphaB'))
+            id === 'sx:1561' ? DISCOVERY_LANDED : DISCOVERY_UNKNOWN;
+        expect(stackedLevel(levelOf, new Map(), 'sx:1562'))
             .toBe(DISCOVERY_UNKNOWN);
     });
 });

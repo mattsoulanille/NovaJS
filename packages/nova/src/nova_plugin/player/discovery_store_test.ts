@@ -245,17 +245,19 @@ describe('the discovery store', () => {
         it('still records a visit to the other copy', () => {
             store.setStacks(stacks());
             store.mark('nova:130', DISCOVERY_ENTERED);
-            // Landing in the newly visible copy raises it (and so both).
+            // Landing in the higher-numbered copy raises it, but carries
+            // nothing DOWN to nova:130 (the original carried only upward).
             expect(store.mark('nova:531', DISCOVERY_LANDED)).toBeTrue();
-            expect(store.level('nova:130')).toBe(DISCOVERY_LANDED);
+            expect(store.level('nova:531')).toBe(DISCOVERY_LANDED);
+            expect(store.level('nova:130')).toBe(DISCOVERY_ENTERED);
         });
 
         it('keeps the stacks through a pilot reset and switch', () => {
             store.setStacks(stacks());
             store.reset();
             store.setSaveKey(OTHER_PILOT_KEY);
-            store.mark('nova:531', DISCOVERY_ENTERED);
-            expect(store.level('nova:130')).toBe(DISCOVERY_ENTERED);
+            store.mark('nova:130', DISCOVERY_ENTERED);
+            expect(store.level('nova:531')).toBe(DISCOVERY_ENTERED);
         });
 
         it('answers per system again once the stacks are cleared', () => {

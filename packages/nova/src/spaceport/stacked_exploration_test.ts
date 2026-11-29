@@ -26,12 +26,14 @@ import { systemVisible } from './system_graph_data.js';
  * every swap showed a copy the player had never "visited".
  *
  * The original (reference "Stacked systems and exploration", 2026-11-28):
- * a copy explored at level 1 or 2 left every other system at the SAME
- * exact coordinates explored at that level (in the pilot file it wrote,
- * on the hidden copies too); the star map then showed the newly visible
- * copy labeled, with its own stellar and services, and `Exxx` on a copy
- * never visited was true. A renamed copy counted; a copy four map units
- * off did not.
+ * a copy explored at level 1 or 2 left the higher-numbered systems at the
+ * SAME exact coordinates explored at that level (in the pilot file it
+ * wrote, on the hidden copies too); the star map then showed the newly
+ * visible copy labeled, with its own stellar and services, and `Exxx` on a
+ * copy never visited was true. A renamed copy counted; a copy four map
+ * units off did not; nothing carried down to a lower-numbered copy.
+ * Residio's opening copy is the lowest-numbered (769), so exploring it
+ * carries to every later chapter's copy.
  *
  * These specs pin that against the real data: ARPIA's Residio and stock's
  * own stacked Sol, through the store the map, the status bar and the NCB
@@ -125,6 +127,20 @@ describe('ARPIA\'s Residio: a swapped-in copy stays explored', () => {
             id => `arpia:${id}`);
         expect(ops.hasExplored(837)).toBeTrue();
         expect(ops.hasExplored(775)).toBeFalse();
+    });
+
+    it('carries nothing down to a lower-numbered copy', async () => {
+        const b = await bench();
+        if (!b) {
+            pending('ARPIA plug-in not installed');
+            return;
+        }
+        // First seen as Residio;f (837): the later copies 840-844 know it,
+        // the opening Residio (769) and 770, 832-836 do not.
+        b.store.mark(RESIDIO_F, DISCOVERY_ENTERED);
+        expect(b.store.level('arpia:844')).toBe(DISCOVERY_ENTERED);
+        expect(b.store.level('arpia:836')).toBe(DISCOVERY_UNKNOWN);
+        expect(b.store.level(RESIDIO)).toBe(DISCOVERY_UNKNOWN);
     });
 });
 

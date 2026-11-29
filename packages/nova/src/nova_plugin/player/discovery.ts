@@ -55,9 +55,24 @@ export function toDiscoveryLevel(value: unknown): DiscoveryLevel {
 }
 
 /**
- * Stacked copies of a system: each system id that shares its EXACT map
- * coordinates with at least one other, mapped to every id at that spot
- * (itself included). Systems alone at their spot are absent.
+ * Orders sÿst ids the way the original numbers them: by resource number
+ * (the part after the last ':'; plug-in ids keep their own numbers), then
+ * by the whole id for the rare clash of two data sets' numbers.
+ */
+function compareSystemIds(a: string, b: string): number {
+    const na = Number(a.slice(a.lastIndexOf(':') + 1));
+    const nb = Number(b.slice(b.lastIndexOf(':') + 1));
+    if (na !== nb && Number.isFinite(na) && Number.isFinite(nb)) {
+        return na - nb;
+    }
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Stacked copies of a system, as exploration sees them: each system id
+ * that shares its EXACT map coordinates with another, mapped to the copies
+ * whose exploration it carries: itself and every copy at the spot with a
+ * LOWER sÿst id. Systems alone at their spot are absent.
  *
  * WHY. Plug-ins (and the stock story: 270 of 545 stock systems sit on 128
  * shared spots) swap a system for an edited copy by stacking copies at one
@@ -68,12 +83,19 @@ export function toDiscoveryLevel(value: unknown): DiscoveryLevel {
  * is landed there.
  *
  * WHAT THE ORIGINAL DOES (reference "Stacked systems and exploration",
- * 2026-11-28, docs/reference_experiments.md): exploring one copy explores
- * every system at the same coordinates, at the same level — the pilot file
- * it writes holds the level on the hidden copies too, the star map shows a
+ * 2026-11-28, docs/reference_experiments.md): exploring a copy explores
+ * the other systems at the same coordinates at the same level. Its pilot
+ * file then holds the level on hidden copies too, the star map shows a
  * newly visible copy labeled with its own stellar and services, and `Exxx`
- * on a never-visited copy is true. The NAME plays no part (a copy named
- * differently counted); a copy four map units away did NOT count.
+ * on a copy never visited is true. The NAME plays no part (a differently
+ * named copy counted); a copy four map units off did not.
+ *
+ * ONLY UPWARD IN ID. Every carry measured went from a lower sÿst id to a
+ * higher one (1560 to 1570, 1561 to 1562, 1565 to 1566, 1567 to 1568, the
+ * last two whichever copy was the visible one), and the one test the other
+ * way did not carry: with 1561 at level 1 and 1562 at level 2, 1561 stayed
+ * 1 through Enter Ship, a landing and a Leave. So a copy is known as well
+ * as the best of itself and the LOWER-numbered copies at its spot.
  */
 export function systemStacks(
     systems: Iterable<{ id: string, position: readonly number[] }>)
@@ -91,9 +113,8 @@ export function systemStacks(
     const stacks = new Map<string, readonly string[]>();
     for (const ids of bySpot.values()) {
         if (ids.length > 1) {
-            for (const id of ids) {
-                stacks.set(id, ids);
-            }
+            const ordered = [...ids].sort(compareSystemIds);
+            ordered.forEach((id, i) => stacks.set(id, ordered.slice(0, i + 1)));
         }
     }
     return stacks;
@@ -101,20 +122,21 @@ export function systemStacks(
 
 /**
  * `levelOf` read through the stacks ({@link systemStacks}): a system is
- * known as well as the best-known copy at its spot. The original copies
- * the level onto the other copies in the pilot file (at a landing); NovaJS
- * computes it on every read instead and leaves the record as the player
- * made it, so the answer is the same without rewriting the pilot.
+ * known as well as the best-known of the copies it carries. The original
+ * copies the level into its pilot file (at a landing); NovaJS computes it
+ * on every read instead and leaves the record as the player made it, so
+ * the answer is the same without rewriting the pilot (and without the
+ * original's wait for the next landing).
  */
 export function stackedLevel(levelOf: (systemId: string) => DiscoveryLevel,
     stacks: ReadonlyMap<string, readonly string[]>, systemId: string)
     : DiscoveryLevel {
-    const mates = stacks.get(systemId);
-    if (!mates) {
+    const carried = stacks.get(systemId);
+    if (!carried) {
         return levelOf(systemId);
     }
     let best: DiscoveryLevel = DISCOVERY_UNKNOWN;
-    for (const id of mates) {
+    for (const id of carried) {
         const level = levelOf(id);
         if (level > best) {
             best = level;

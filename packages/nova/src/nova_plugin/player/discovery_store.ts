@@ -306,8 +306,9 @@ export class DiscoveryStore {
     }
 
     /**
-     * How much the player knows about `systemId`: the best level of any
-     * copy stacked at its map position (discovery.ts stackedLevel), as the
+     * How much the player knows about `systemId`: the best level of it and
+     * the lower-numbered copies stacked at its map position (discovery.ts
+     * systemStacks / stackedLevel), as the
      * original's map, its `Exxx` and its pilot file all answer. The record
      * itself ({@link entries}, the save) keeps only what the player did.
      */
