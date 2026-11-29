@@ -26,8 +26,12 @@
  *   mïsn 1120 (bit 9674) "XE Jump In": Stay with ShipStart 1 (Pirate Raid's
  *   own value), for the jump runs: sÿst 2045 links to sÿst 1690 XE Jump B.
  *   shïp 704 also gets Speed 900 / Accel 2000 so it keeps up.
- * Kit mïsn 1063 / 1073 / 1120-1122 and bits 9670-9674 are used for this
- * run only; sÿst 1690 and spöb 1395 / 1396 are new (free) run-only ids.
+ * - mïsn 1118 (bit 9675) "XE Order Target": a sitting yellow disc (kit
+ *   shïp 760 made immobile and unarmed, düde 630, neutral gövt 363) on Kit
+ *   Sub Mark, for the escort-order runs.
+ * Kit mïsn 1063 / 1073 / 1118 / 1120-1122, shïp 704 / 760 and bits
+ * 9670-9675 are used for this run only; sÿst 1690 and spöb 1395 / 1396 are
+ * new (free) run-only ids.
  */
 import kit from "./testkit.mjs";
 
@@ -59,6 +63,9 @@ const subRange = kitResource("sÿst", 2045);
 const subPort = kitResource("spöb", 2045);
 const subMark = kitResource("spöb", 2046);
 const none16 = Array(16).fill(-1);
+const none4 = [-1, -1, -1, -1];
+const zero4 = [0, 0, 0, 0];
+const subjectDisc = kitResource("shïp", 760);
 
 export default {
     name: "xe-escorthail",
@@ -77,6 +84,15 @@ export default {
         { ...subMark, id: 1396, name: "XE B Mark" },
         ...misn(1122, "XE Jump Random", 9673, { returnStel: 2046, shipStart: 0 }),
         ...misn(1120, "XE Jump In", 9674, { returnStel: 2046, shipStart: 1 }),
+        // Escort orders (round 2): a sitting yellow disc to order the escort
+        // at. shïp 760 AI Subject Disc made immobile and unarmed (Armor
+        // 30,000, Shield 1,000); kit düde 630 (AI 1, gövt 363 neutral) flies
+        // it; mïsn 1118 (bit 9675) puts it on Kit Sub Mark, no goal.
+        { ...subjectDisc, set: { ...subjectDisc.set, speed: 0, accel: 0, turn: 0,
+            armor: 30000, shield: 1000, shieldRecharge: 0, armorRecharge: 0,
+            weapons: none4, weaponCounts: zero4, weaponAmmo: zero4 } },
+        ...misn(1118, "XE Order Target", 9675, { shipDude: 630, shipGoal: -1, shipBehav: -1,
+            shipSyst: -1, shipStart: -2, returnStel: -1 }),
         ...misn(1063, "XE Escort Stay", 9670, { returnStel: 2046 }),
         ...misn(1073, "XE Escort Done", 9671, { returnStel: 2045, compText: 4000 + 1073 - 128 }),
         ...misn(1121, "XE Escort Late", 9672, { returnStel: 2046, timeLimit: 1 }),
