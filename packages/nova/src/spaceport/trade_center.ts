@@ -10,7 +10,7 @@ import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_
 import { ControlEvent } from '../nova_plugin/core/index.js';
 import { dayNumber, GameDateComponent } from '../nova_plugin/player/index.js';
 import {
-    activePriceEvents, applyPriceEvents, junkExchangeRows, otherCargoNames, standardTradeGoods,
+    activePriceEvents, applyPriceEvents, junkExchangeRows, otherCargoLine, standardTradeGoods,
     TradeGood, TradeWorkingState,
 } from '../nova_plugin/economy/index.js';
 import { Button, ButtonClick } from './button.js';
@@ -91,17 +91,6 @@ export function priceEventSentence(good: TradeGood): string {
     const verb = good.event.direction === 'lower' ? 'lowered' : 'raised';
     return `${good.event.name} has ${verb} the price of `
         + `${good.name.toLowerCase()}.`;
-}
-
-/** Tons of mission cargo in the hold ('mission:*' keys). */
-export function missionCargoTons(cargo: ReadonlyMap<string, number>): number {
-    let tons = 0;
-    for (const [key, amount] of cargo) {
-        if (key.startsWith('mission:')) {
-            tons += amount;
-        }
-    }
-    return tons;
 }
 
 /**
@@ -609,16 +598,12 @@ export class TradeCenter extends Menu<Entity> {
         // The cargo summary below the list rule. The original stacks
         // "Other cargo: N tons of mission cargo", a blank line, and the
         // free-space readout (trade_center_port_kane_...png: caps at
-        // y544 and y568, 24px apart).
+        // y544 and y568, 24px apart). Jünk with no row here is summed
+        // as "miscellaneous goods", never named (otherCargoLine).
         // "Other cargo" reads the FLEET manifest too, so a jünk an escort
         // is hauling that doesn't trade here is still reported. Mission
         // cargo can only ever be the player's own (fleet_cargo.ts).
-        const other = otherCargoNames(manifest, this.goods);
-        const missionTons = missionCargoTons(manifest);
-        this.text.otherCargo.text = missionTons > 0
-            ? `Other cargo: ${missionTons} `
-            + `ton${missionTons === 1 ? '' : 's'} of mission cargo`
-            : other.length > 0 ? `Other cargo: ${other.join(', ')}` : '';
+        this.text.otherCargo.text = otherCargoLine(manifest, this.goods);
         // One line solo; the reference's split ship/fleet pair once
         // cargo-carrying escorts are along, on consecutive rows.
         const summaryTop = TRADE.summaryTop

@@ -337,31 +337,54 @@ export function sellGood(state: TradeWorkingState, good: TradeGood): number {
 }
 
 /**
- * Tons of cargo aboard that no TradeGood row covers (mission cargo
- * and junk that doesn't trade here), for the "Other cargo" line.
- * Mission cargo reports its tonnage — "5 tons of mission cargo" — as
- * in the trade_center_port_kane_with_mission_cargo reference
- * screenshot.
+ * The tons aboard that no row of this exchange covers, as the "Other
+ * cargo:" line counts them (reference "Other cargo: jünk the port doesn't
+ * trade (othercargo)", 2026-11-29):
+ * - `missionTons`: every mission's freight ('mission:*' keys).
+ * - `miscTons`: every jünk (stock or plug-in) and any other
+ *   non-commodity key with no row here, summed and never named: the
+ *   original read "6 tons of miscellaneous goods" (STR# 2002 #367) for
+ *   1 t of Stuffed Knup-Knups and 5 t of Ancient Vell-os Sculpture.
+ * A STANDARD commodity the stellar does not trade is not counted at all:
+ * Earth (no Equipment) left 3 t of Equipment off the line.
  */
-export function otherCargoNames(cargo: Cargo,
-    goods: TradeGood[]): string[] {
+export function otherCargoTons(cargo: ReadonlyMap<string, number>,
+    goods: readonly TradeGood[]): { missionTons: number, miscTons: number } {
     const tradeable = new Set(goods.map(g => g.key));
-    const names: string[] = [];
     let missionTons = 0;
+    let miscTons = 0;
     for (const [key, count] of cargo) {
-        if (count <= 0 || tradeable.has(key)) {
+        if (count <= 0 || tradeable.has(key) || key.startsWith('cargo:')) {
             continue;
         }
         if (key.startsWith('mission:')) {
             missionTons += count;
         } else {
-            names.push(key);
+            miscTons += count;
         }
     }
-    const result = [...new Set(names)];
-    if (missionTons > 0) {
-        result.unshift(`${missionTons} ton${missionTons === 1 ? '' : 's'}`
-            + ' of mission cargo');
+    return { missionTons, miscTons };
+}
+
+/**
+ * The exchange's "Other cargo:" line (STR# 2002 #362), or '' when nothing
+ * aboard needs it: ONE summed figure and what it is made of, from #0 / #1
+ * "ton" / "tons", #390 "of", #366 "mission cargo", #391 "and" and #367
+ * "miscellaneous goods" (see otherCargoTons for what counts):
+ * - mission cargo alone: "5 tons of mission cargo"
+ *   (trade_center_port_kane_with_mission_cargo_and_lower_cost_food_event.png);
+ * - jünk alone: "6 tons of miscellaneous goods" (reference oc_a);
+ * - both: "10 tons of mission cargo and miscellaneous goods" (oc_b: 4 t of
+ *   mission cargo with oc_a's 6 t of jünk).
+ */
+export function otherCargoLine(cargo: ReadonlyMap<string, number>,
+    goods: readonly TradeGood[]): string {
+    const { missionTons, miscTons } = otherCargoTons(cargo, goods);
+    const tons = missionTons + miscTons;
+    if (tons <= 0) {
+        return '';
     }
-    return result;
+    const what = [missionTons > 0 ? 'mission cargo' : '',
+        miscTons > 0 ? 'miscellaneous goods' : ''].filter(Boolean).join(' and ');
+    return `Other cargo: ${tons} ton${tons === 1 ? '' : 's'} of ${what}`;
 }

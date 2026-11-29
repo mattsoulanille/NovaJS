@@ -10,7 +10,7 @@ import {
     junkTradeGoods,
     maxBuyQuantity,
     maxSellQuantity,
-    otherCargoNames,
+    otherCargoLine, otherCargoTons,
     sellGood,
     sellGoodQuantity,
     standardTradeGoods,
@@ -480,16 +480,63 @@ describe('sellGoodQuantity', () => {
     });
 });
 
-describe('otherCargoNames', () => {
-    it('reports mission cargo and non-tradeable junk', () => {
-        const cargo = new Map([
-            ['cargo:0', 5],
-            ['mission:nova:128', 3],
-            ['mission:nova:129', 2],
-            ['junk:nova:130', 1],
-        ]);
-        expect(otherCargoNames(cargo, [good()])).toEqual(
-            ['5 tons of mission cargo', 'junk:nova:130']);
+describe('the "Other cargo:" line (reference "Other cargo: jünk the port '
+    + 'doesn\'t trade (othercargo)")', () => {
+    // Earth: five standard rows (no Equipment) and the Duranium Alloy
+    // jünk row.
+    const earth = [
+        ...[0, 1, 2, 3, 4].map(i => good({ key: `cargo:${i}` })),
+        good({ key: 'junk:nova:144', name: 'Duranium Alloy' }),
+    ];
+
+    it('sums untraded jünk as miscellaneous goods and leaves an untraded '
+        + 'standard commodity off (oc_a: 3 t Equipment, 1 t Stuffed '
+        + 'Knup-Knups, 5 t Ancient Vell-os Sculpture on Earth)', () => {
+        const cargo = new Map([['cargo:5', 3], ['junk:nova:132', 1],
+            ['junk:nova:138', 5]]);
+        expect(otherCargoTons(cargo, earth))
+            .toEqual({ missionTons: 0, miscTons: 6 });
+        expect(otherCargoLine(cargo, earth))
+            .toBe('Other cargo: 6 tons of miscellaneous goods');
+    });
+
+    it('sums mission cargo and jünk into one figure (oc_b: 4 t of mission '
+        + 'cargo beside oc_a\'s hold)', () => {
+        expect(otherCargoLine(new Map([['junk:nova:138', 5],
+            ['mission:nova:128', 4], ['junk:nova:132', 1],
+            ['cargo:5', 3]]), earth))
+            .toBe('Other cargo: 10 tons of mission cargo and '
+                + 'miscellaneous goods');
+    });
+
+    it('never prints a raw key: a plug-in jünk and an unknown key are '
+        + 'miscellaneous goods too', () => {
+        const cargo = new Map([['junk:HypergatePassv1:12', 2],
+            ['junk:nova:138', 1], ['salvage:7', 1]]);
+        const line = otherCargoLine(cargo, earth);
+        expect(line).toBe('Other cargo: 4 tons of miscellaneous goods');
+        expect(line).not.toMatch(/junk|salvage|:\d/);
+    });
+
+    it('leaves out a jünk this exchange has a row for', () => {
+        expect(otherCargoLine(new Map([['junk:nova:144', 4],
+            ['cargo:0', 9]]), earth)).toBe('');
+    });
+
+    it('reads one ton in the singular', () => {
+        expect(otherCargoLine(new Map([['junk:nova:132', 1]]), earth))
+            .toBe('Other cargo: 1 ton of miscellaneous goods');
+    });
+
+    it('sums every mission\'s freight (the Port Kane reference)', () => {
+        expect(otherCargoLine(new Map([['mission:nova:128', 3],
+            ['mission:nova:129', 2], ['cargo:0', 5]]), earth))
+            .toBe('Other cargo: 5 tons of mission cargo');
+    });
+
+    it('is empty when everything aboard has a row', () => {
+        expect(otherCargoLine(new Map([['cargo:0', 5]]), earth)).toBe('');
+        expect(otherCargoLine(new Map(), earth)).toBe('');
     });
 });
 

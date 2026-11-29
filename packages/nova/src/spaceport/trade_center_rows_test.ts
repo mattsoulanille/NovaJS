@@ -1,6 +1,6 @@
 import { TradeGood } from '../nova_plugin/economy/index.js';
 import {
-    missionCargoTons, priceEventSentence, tradeSlot,
+    priceEventSentence, tradeSlot,
 } from './trade_center.js';
 
 const good = (key: string, name: string,
@@ -46,19 +46,6 @@ describe('trade center rows', () => {
                 good('junk:nova:201', 'Ancient Vell-os Sculpture'),
             ];
             expect(goods.map(g => tradeSlot(g, goods))).toEqual([0, 6, 7]);
-        });
-    });
-
-    describe('missionCargoTons', () => {
-        it('sums only the mission cargo', () => {
-            expect(missionCargoTons(new Map([
-                ['cargo:0', 12], ['mission:nova:700', 5],
-                ['mission:nova:701', 2], ['junk:nova:200', 3],
-            ]))).toBe(7);
-        });
-
-        it('is zero for a hold with no mission cargo', () => {
-            expect(missionCargoTons(new Map([['cargo:0', 12]]))).toBe(0);
         });
     });
 

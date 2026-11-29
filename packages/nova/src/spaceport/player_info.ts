@@ -18,7 +18,7 @@ import {
 import { ControlEvent, displayName } from '../nova_plugin/core/index.js';
 import {
     cargoName, missionCargoKey, missionCargoName, playerInfoMissionCargoLine,
-    weightlessCargoAboard, WeightlessCargoFields,
+    STANDARD_CARGO_NAMES_LOWER, weightlessCargoAboard, WeightlessCargoFields,
 } from '../nova_plugin/missions/index.js';
 import {
     combatRatingName, legalStatusInSystem, statusGovtOf, CombatRatingComponent,
@@ -413,6 +413,8 @@ export class PlayerInfoDialog {
     private cargoNames: string[] = [];
     /** Their lowercase running-text variants (STR# 4001), likewise. */
     private cargoNamesLower: string[] = [];
+    /** jünk id -> LCName, for the jünk aboard the fleet at this opening. */
+    private junkNames = new Map<string, string>();
     private outfitNames = new Map<string, ExtrasOutfitInfo>();
     /** The player's active ranks, loaded on show for the Honors page. */
     private ranks: RankData[] = [];
@@ -661,6 +663,25 @@ export class PlayerInfoDialog {
                     .PlayerStart.get(ids.PlayerStart[0]);
                 this.cargoNames = [...start.cargoNames];
                 this.cargoNamesLower = [...start.cargoNamesLower];
+            }
+        }
+        // The LCNames of the jünk aboard (the ship's and the cargo
+        // escorts' holds), for the Cargo page.
+        for (const hold of [entity.components.get(CargoComponent),
+            ...this.fleet.map(member => member.cargo)]) {
+            for (const [key, tons] of hold ?? []) {
+                const id = key.slice('junk:'.length);
+                if (tons <= 0 || !key.startsWith('junk:')
+                    || this.junkNames.has(id)) {
+                    continue;
+                }
+                try {
+                    const junk = await this.simulationData.data.Junk.get(id);
+                    this.junkNames.set(id, junk.lcName.trim()
+                        || displayName(junk.name).toLowerCase());
+                } catch {
+                    // A jünk this build cannot resolve reads "cargo".
+                }
             }
         }
         // The player's active ranks, for the Honors page. Only the ones
@@ -936,7 +957,8 @@ export class PlayerInfoDialog {
             const pooled = sumFleetCargo([
                 { cargo, capacity: this.cargoCapacity }, ...this.fleet]);
             const { items, held } = cargoListing(pooled.cargo, missions,
-                this.cargoNames, this.cargoNamesLower);
+                this.cargoNames, this.cargoNamesLower,
+                id => this.junkNames.get(id));
             const empty = held === 0 && !hasJettisonableCargo(cargo, missions);
             this.addProse(fleetCargoProse(empty ? undefined : items,
                 Math.max(0, pooled.capacity - held),
@@ -944,7 +966,8 @@ export class PlayerInfoDialog {
             return;
         }
         const { items, held } = cargoListing(cargo, missions,
-            this.cargoNames, this.cargoNamesLower);
+            this.cargoNames, this.cargoNamesLower,
+            id => this.junkNames.get(id));
         this.addProse(['Current cargo in your ship:', items.join('\n'),
             'Free cargo space: '
             + `${Math.max(0, this.cargoCapacity - held)} tons`]);
@@ -1007,19 +1030,45 @@ export interface ExtrasOutfitInfo {
     showAsRank: boolean;
 }
 
+/** "N ton(s) of <what>." for one Cargo page item. */
+function tonsOfLine(tons: number, what: string): string {
+    return `${tons} ton${tons === 1 ? '' : 's'} of ${what}.`;
+}
+
+/** A jünk key's resource id as a number, for the Cargo page's order. */
+function junkOrder(key: string): number {
+    const id = Number(key.slice(key.lastIndexOf(':') + 1));
+    return Number.isFinite(id) ? id : Number.MAX_SAFE_INTEGER;
+}
+
 /**
  * The Cargo page's item lines ("Nothing." for an empty hold) and the tons
- * they hold. Standard cargo and jünk read "N tons of ..."; a mission's
- * cargo is named from the active mission that carries it, with the
- * Bible's '*' rule (playerInfoMissionCargoLine: "Space probe.", as the
- * reference does, and "Admiral Raczak." for stock "*Admiral Raczak").
+ * they hold. MEASURED (reference "Other cargo: jünk the port doesn't
+ * trade (othercargo)", oc_a / oc_b): "Three tons of equipment, four tons
+ * of military stores, one ton of stuffed knup-knups, and five tons of
+ * ancient Vell-os sculpture." So:
+ * - standard commodities first, in STR# 4000 order, by their STR# 4001
+ *   lowercase names ("equipment");
+ * - then mission cargo, named from the active mission that carries it,
+ *   with the Bible's '*' rule (playerInfoMissionCargoLine: "Space probe.",
+ *   "Admiral Raczak." for stock "*Admiral Raczak"), and a 0-ton passenger
+ *   by name (GUESS: with the other mission cargo; never seen beside jünk);
+ * - then jünk in id order, by its LCName (`junkNameLower`, "ancient
+ *   Vell-os sculpture"), never by its key. A jünk whose data is not to
+ *   hand, or any other key, reads "cargo".
+ * One ton is singular. (The original runs the items into one sentence and
+ * spells small figures out; this page keeps one item per line.)
  */
 export function cargoListing(cargo: ReadonlyMap<string, number>,
     missions: ReadonlyMap<string, WeightlessCargoFields> | undefined,
-    cargoNames: readonly string[], cargoNamesLower: readonly string[]):
+    cargoNames: readonly string[], cargoNamesLower: readonly string[],
+    junkNameLower: (junkId: string) => string | undefined = () => undefined):
     { items: string[], held: number } {
     let held = 0;
-    const items: string[] = [];
+    const standard: [number, string][] = [];
+    const missionItems: string[] = [];
+    const junk: [string, string][] = [];
+    const other: string[] = [];
     for (const [key, count] of cargo) {
         if (count <= 0) {
             continue;
@@ -1027,24 +1076,30 @@ export function cargoListing(cargo: ReadonlyMap<string, number>,
         held += count;
         if (key.startsWith('cargo:')) {
             const index = Number(key.slice('cargo:'.length));
-            items.push(`${count} tons of ${cargoName(index, cargoNames)}.`);
+            const lower = cargoNamesLower[index]
+                || STANDARD_CARGO_NAMES_LOWER[index]
+                || cargoName(index, cargoNames).toLowerCase();
+            standard.push([index, tonsOfLine(count, lower)]);
         } else if (key.startsWith('junk:')) {
-            items.push(`${count} tons of cargo.`);
-        } else {
+            const name = junkNameLower(key.slice('junk:'.length))?.trim();
+            junk.push([key, tonsOfLine(count, name || 'cargo')]);
+        } else if (key.startsWith('mission:')) {
             let named = false;
             for (const [missionId, active] of missions ?? []) {
                 if (missionCargoKey(missionId) === key
                     && active.cargoType >= 0) {
-                    items.push(playerInfoMissionCargoLine(missionCargoName(
-                        active.cargoType, cargoNames, cargoNamesLower),
-                    count));
+                    missionItems.push(playerInfoMissionCargoLine(
+                        missionCargoName(active.cargoType, cargoNames,
+                            cargoNamesLower), count));
                     named = true;
                     break;
                 }
             }
             if (!named) {
-                items.push(`${count} tons of mission cargo.`);
+                missionItems.push(tonsOfLine(count, 'mission cargo'));
             }
+        } else {
+            other.push(tonsOfLine(count, 'cargo'));
         }
     }
     // A mission's cargo that weighs nothing (a passenger) holds no tons,
@@ -1052,10 +1107,15 @@ export function cargoListing(cargo: ReadonlyMap<string, number>,
     // ("... and Barry Fletcher.", reference "Jettison cargo, wave 55").
     for (const [, active] of missions ?? []) {
         if (weightlessCargoAboard(active)) {
-            items.push(playerInfoMissionCargoLine(missionCargoName(
+            missionItems.push(playerInfoMissionCargoLine(missionCargoName(
                 active.cargoType, cargoNames, cargoNamesLower), 0));
         }
     }
+    standard.sort((a, b) => a[0] - b[0]);
+    junk.sort((a, b) => junkOrder(a[0]) - junkOrder(b[0])
+        || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    const items = [...standard.map(([, line]) => line), ...missionItems,
+        ...junk.map(([, line]) => line), ...other];
     if (items.length === 0) {
         items.push('Nothing.');
     }

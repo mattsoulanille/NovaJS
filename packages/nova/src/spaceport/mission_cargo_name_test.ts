@@ -128,7 +128,7 @@ describe('mission cargo names', () => {
                 ['nova:600', { cargoType: -1 }],
             ]);
             expect(cargoListing(cargo, missions, NAMES, LOWER)).toEqual({
-                items: ['10 tons of Food.', 'Admiral Raczak.',
+                items: ['10 tons of food.', 'Admiral Raczak.',
                     '3 tons of artwork.', '2 tons of mission cargo.'],
                 held: 16,
             });
@@ -145,11 +145,51 @@ describe('mission cargo names', () => {
                 ]);
                 expect(cargoListing(new Map([['cargo:0', 2]]), missions,
                     NAMES, LOWER)).toEqual({
-                    items: ['2 tons of Food.', 'Admiral Raczak.'],
+                    items: ['2 tons of food.', 'Admiral Raczak.'],
                     held: 2,
                 });
                 expect(cargoListing(new Map(), missions, NAMES, LOWER))
                     .toEqual({ items: ['Admiral Raczak.'], held: 0 });
+            });
+
+        it('names jünk by its LCName after the mission cargo, in id order, '
+            + 'and never by its key (reference othercargo, oc_b: "Three '
+            + 'tons of equipment, four tons of military stores, one ton of '
+            + 'stuffed knup-knups, and five tons of ancient Vell-os '
+            + 'sculpture.")', () => {
+                const names = ['Food', 'Industrial', 'Medical Supplies',
+                    'Luxury Goods', 'Metal', 'Equipment', '*Passengers',
+                    'Military Stores'];
+                const lower = ['food', 'industrial goods', 'medical supplies',
+                    'luxury goods', 'metal', 'equipment', '*passengers',
+                    'military stores'];
+                const lcNames = new Map([
+                    ['nova:132', 'stuffed knup-knups'],
+                    ['nova:138', 'ancient Vell-os sculpture'],
+                    // A plug-in's jünk, under its own prefix.
+                    ['HypergatePassv1:150', 'hypergate passes'],
+                ]);
+                // Held in no particular order.
+                const cargo = new Map([
+                    ['junk:nova:138', 5],
+                    ['junk:HypergatePassv1:150', 2],
+                    [missionCargoKey('nova:1100'), 4],
+                    ['junk:nova:132', 1],
+                    ['cargo:5', 3],
+                    // A jünk whose data never loaded.
+                    ['junk:nova:999', 1],
+                ]);
+                const missions = new Map([['nova:1100', { cargoType: 7 }]]);
+                const { items, held } = cargoListing(cargo, missions, names,
+                    lower, id => lcNames.get(id));
+                expect(items).toEqual(['3 tons of equipment.',
+                    '4 tons of military stores.',
+                    '1 ton of stuffed knup-knups.',
+                    '5 tons of ancient Vell-os sculpture.',
+                    '2 tons of hypergate passes.',
+                    '1 ton of cargo.']);
+                expect(held).toBe(16);
+                expect(items.join(' ')).not.toContain('junk:');
             });
 
         it('says "Nothing." for an empty hold', () => {

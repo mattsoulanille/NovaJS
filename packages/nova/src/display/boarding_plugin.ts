@@ -209,7 +209,8 @@ export function cargoKeyDisplayName(key: string,
     if (key.startsWith('mission:')) {
         return 'mission cargo';
     }
-    return key;
+    // Any other key is internal too: never print it.
+    return 'cargo';
 }
 
 export function plunderDialogContent(boarding: BoardingState,

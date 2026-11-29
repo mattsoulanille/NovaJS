@@ -200,6 +200,11 @@ describe('plunder dialog content', () => {
                 .toEqual('5 tons of cargo');
         });
 
+        it('never prints an unknown key', () => {
+            expect(cargoLine(holding('salvage:7', 3)))
+                .toEqual('3 tons of cargo');
+        });
+
         it('calls mission freight mission cargo', () => {
             expect(cargoLine(holding('mission:nova:700', 8)))
                 .toEqual('8 tons of mission cargo');
