@@ -619,6 +619,8 @@ export class Shipyard extends Menu<Entity> {
                 roster: this.landedEscorts,
                 playerUuid: this.playerUuid,
                 world: this.world ? () => this.world! : undefined,
+                setStringOperators: () =>
+                    this.transaction?.setStringOperators(),
             });
         } finally {
             // A teardown (dismiss) closes the hangar and then destroys the

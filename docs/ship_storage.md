@@ -159,14 +159,15 @@ player gave it at the shipyard's "Please name your new <ship>:" prompt.
 capturing. Storing or swapping a hull is none of these: the pilot still owns
 both ships. (Seam: a bit that means "is flying an X" stays set while the X is
 stored. Running OnRetire on store and OnPurchase on take-out would be a small
-change in `ship_storage.ts` if that turns out to be wanted.)
+change in `ship_storage.ts` if that turns out to be wanted.) **Selling** a
+stored ship is a sale, so its class's `OnRetire` runs then (operation 6).
 
 ## The operations
 
 All of them are in `spaceport/ship_storage.ts`, as pure functions over the docked
 hull and the client's landed-escort roster. The hangar dialog (opened by the
-shipyard's **Your Ships** button) calls the first four; the shipyard's Buy
-Ship calls the fifth.
+shipyard's **Your Ships** button) calls the first four and the sixth; the
+shipyard's Buy Ship calls the fifth.
 
 1. **Swap with a stored ship.** The current hull is snapshotted into the
    stored ship's slot, and a new hull is built from the stored one (class,
@@ -195,6 +196,37 @@ Ship calls the fifth.
    as in any purchase; the kept class's `OnRetire` does not, because it was
    not sold. The keyboard's buy is always the ordinary trade-in. Matthew
    (2026-11-24): buy-and-keep stays for now.
+
+6. **Sell** (the hangar's Sell pill, Matthew 2026-11-28: "a button to the
+   owned ships menu that sells the ship. No keyboard shortcut for it yet, and
+   a confirmation dialog."). For a stored ship or a captured escort on the
+   landed roster; grey for the ship being flown (hired escorts are never
+   listed: they are released over the comm channel, not sold). It asks first
+   in the game's yes/no alert (`alert_confirm.ts`): "Sell <name> (<class>)
+   for <N> credits?" (or "Sell the <class> ..." for a ship with no name of
+   its own), Cancel / Sell, Return sells and Escape cancels. Then the new hull
+   is adopted like a swap's, so the money and the shorter list ride the same
+   transaction, checkpoint and lift-off record. `ShipSale` in
+   `ship_storage.ts` has the rules, all the shipyard trade-in's:
+   - **Price**: `tradeInValue` (25% of the class's list price plus 50% of every
+     non-persistent outfit's, floored once), so selling a stored ship pays what
+     swapping into it and trading it in would, and storing a captured escort
+     before selling it gains nothing. An escort sold here is priced the same
+     way, not at its `EscSellValue` (the comm channel's sale still pays that).
+   - **Persistent outfits** aboard (oütf 0x0004) are not paid for and move to
+     the hull being flown, past its limits, heavy ones included: the mass rule
+     keeps hardware on a hull the pilot still owns, and a sold hull is gone, so
+     leaving them aboard would destroy plot items (the trade-in's judgment
+     calls 5 and 6). The confirmation names them.
+   - **Cargo**: mission cargo comes aboard the hull being flown even past its
+     capacity (a trade-in never drops it). Commodities come aboard while there
+     is room, in key order, without touching the hull's own cargo; the rest is
+     sold with the ship for nothing, and the confirmation says how many tons.
+   - A stored class's **`OnRetire`** runs ("evaluated when you sell a ship of
+     this type"); an escort's does not, as with the comm channel's sale.
+   - Refused (grey) when the class or an outfit aboard is not loaded (it
+     could not be valued, and an unknown outfit would be lost) and for an
+     escort whose own wing is out.
 
 **Which escorts.** Only captured escorts that have landed with the player (on
 the landed roster). A hired escort was never the pilot's ship. Bay fighters
@@ -231,7 +263,8 @@ next time it goes out as an escort it takes a new one.
 shipyard itself holds the keyboard, and not while ship storage is off). In
 the hangar, `e` presses the Escort pill (which reads Store on an escort, so
 the key stores it), `s` presses Swap, and a greyed pill ignores its key
-(Matthew 2026-11-27). Return presses Done, as in the shipyard under it. While the
+(Matthew 2026-11-27). Sell sits at the rail's left end, where the shipyard
+has Your Ships, and has no key yet. Return presses Done, as in the shipyard under it. While the
 hangar (or the shipyard's ship info or name prompt) is open, the shop
 search's Cmd/Ctrl+F stands down, so it cannot take the dialog's keys. Before
 the first grid is drawn the hangar loads every class and outfit it may need,
@@ -251,7 +284,7 @@ shipyard stocks (the hull's Contribute bits).
   transaction any more.
 - **Global for now.** Any shipyard reaches every stored ship, wherever it was
   stored.
-- **Free.** No price and no fee.
+- **Free.** No price and no fee (a sale pays the trade-in valuation).
 
 ## Multiplayer and determinism
 

@@ -13,7 +13,7 @@ import {
     StoredShipsComponent,
 } from '../nova_plugin/player/index.js';
 import {
-    CargoComponent, OutfitsStateComponent, ShipComponent,
+    CargoComponent, OutfitsStateComponent, ShipComponent, SourceComponent,
 } from '../nova_plugin/ship/index.js';
 import {
     HANGAR_DESCRIPTION_PANE, HANGAR_MESSAGE_Y, HangarContext, HangarDialog,
@@ -21,7 +21,9 @@ import {
 } from './hangar_dialog.js';
 import { installHeadlessPixi } from './headless_pixi_fixture.js';
 import { MenuControls } from './menu_controls.js';
-import { STORAGE_REFUSAL_TEXT } from './ship_storage.js';
+import {
+    buildEscortFromRecord, STORAGE_REFUSAL_TEXT,
+} from './ship_storage.js';
 import { ShopSearchField } from './shop_search.js';
 
 /**
@@ -55,13 +57,16 @@ describe('the hangar dialog', () => {
     }
     const SHIPS = new Map<string, ShipData>([
         [FLOWN, ship(FLOWN, 'Runabout')],
-        [STORED, ship(STORED, 'Hauler')],
+        [STORED, { ...ship(STORED, 'Hauler'), price: 40_000 }],
     ]);
     /** A plug-in loadout: forty "Build ..." outfits (Matthew's
      * 2026-11-27 screenshot). */
     const BUILD_IDS = Array.from({ length: 40 }, (_, i) => `builds:${400 + i}`);
     const OUTFITS = new Map<string, OutfitData>([
-        [BLASTER, { ...getDefaultOutfitData(), id: BLASTER, name: 'Blaster' }],
+        [BLASTER, {
+            ...getDefaultOutfitData(), id: BLASTER, name: 'Blaster',
+            price: 1_000,
+        }],
         [LICENCE, {
             ...getDefaultOutfitData(), id: LICENCE, name: 'Licence',
             persistent: true,
@@ -408,6 +413,197 @@ describe('the hangar dialog', () => {
             press(controls, ...S_KEY);
             await settle();
             expect(state.hull).toBe(hull);
+        });
+    });
+
+    describe('Sell (Matthew 2026-11-28)', () => {
+        const promptOf = (hangar: HangarDialog) => (hangar.sellConfirm as
+            unknown as { promptText: PIXI.Text }).promptText.text;
+        const creditsOf = (hull: Entity) =>
+            hull.components.get(CreditsComponent)?.credits;
+
+        /** A captured escort on the landed roster, flying a Hauler. */
+        function escortRoster() {
+            return [{
+                player: 'peer-1', uuid: 'escort-1',
+                entity: buildEscortFromRecord(stored(), 'peer-1', {
+                    getShip: id => SHIPS.get(id),
+                    getOutfit: id => OUTFITS.get(id),
+                }),
+            }];
+        }
+
+        it('is grey for the ship being flown and for a ship that cannot be '
+            + 'valued, and live for a stored ship and a captured escort',
+            async () => {
+                const roster = escortRoster();
+                const hull = pilot([stored(),
+                    stored({ outfits: [[GONE, 1]] })]);
+                const { hangar, shown } = open(hull, simulationData(),
+                    undefined, {
+                        roster: () => roster as never, playerUuid: 'peer-1',
+                    });
+                await settle();
+                const grid = internals(hangar).itemGrid;
+                expect(grid.selection?.kind).toBe('current');
+                expect(hangar.buttons.sell.state).toBe('grey');
+                grid.right();
+                await settle();
+                expect(hangar.buttons.sell.state).toBe('normal');
+                grid.right();
+                await settle();
+                expect(hangar.buttons.sell.state).toBe('grey');
+                grid.right();
+                await settle();
+                expect(grid.selection?.kind).toBe('escort');
+                expect(hangar.buttons.sell.state).toBe('normal');
+                click(hangar.buttons.done);
+                await shown;
+            });
+
+        it('is grey for an escort whose own fighters are out', async () => {
+            const roster = escortRoster();
+            const fighter = new Entity('fighter')
+                .addComponent(SourceComponent, 'escort-1');
+            const { hangar, shown } = open(pilot([]), simulationData(),
+                undefined, {
+                    roster: () => roster as never, playerUuid: 'peer-1',
+                    world: () => [['fighter-1', fighter]],
+                });
+            await settle();
+            internals(hangar).itemGrid.right();
+            await settle();
+            expect(internals(hangar).itemGrid.selection?.kind).toBe('escort');
+            expect(hangar.buttons.sell.state).toBe('grey');
+            click(hangar.buttons.sell);
+            await settle();
+            expect(hangar.sellConfirm.shown).toBeFalse();
+            expect(roster.length).toBe(1);
+            click(hangar.buttons.done);
+            await shown;
+        });
+
+        it('asks first, and Cancel sells nothing', async () => {
+            const hull = pilot([stored()]);
+            const { hangar, state, shown } = open(hull);
+            await settle();
+            internals(hangar).itemGrid.right();
+            await settle();
+            click(hangar.buttons.sell);
+            await settle();
+            expect(hangar.sellConfirm.shown).toBeTrue();
+            // 25% of the Hauler's 40,000 and 50% of two 1,000 Blasters:
+            // what trading it in would credit.
+            expect(promptOf(hangar))
+                .toBe('Sell the Hauler for 11,000 credits?');
+            // Return is the alert's while it is up, not the hangar's Done.
+            expect(MenuControls.pressDefaultButton({ key: 'Enter' }))
+                .toBeFalse();
+            expect(hangar.container.visible).toBeTrue();
+            hangar.sellConfirm.cancel();
+            await settle();
+            expect(hangar.sellConfirm.shown).toBeFalse();
+            expect(state.hull).toBe(hull);
+            expect(creditsOf(state.hull)).toBe(5_000);
+            expect(state.hull.components.get(StoredShipsComponent)!.length)
+                .toBe(1);
+            click(hangar.buttons.done);
+            await shown;
+        });
+
+        it('Sell pays the price shown, takes the ship off the list, adopts '
+            + 'the new hull and refreshes the list and readout', async () => {
+                const hull = pilot([stored({ shipName: 'Wanderer' }),
+                    stored()]);
+                const adopted: string[] = [];
+                const { hangar, state, shown } = open(hull, simulationData(),
+                    undefined, {
+                        adoptHull: (next, label) => {
+                            state.hull = next;
+                            adopted.push(label);
+                        },
+                    });
+                await settle();
+                internals(hangar).itemGrid.right();
+                await settle();
+                click(hangar.buttons.sell);
+                await settle();
+                expect(promptOf(hangar))
+                    .toBe('Sell Wanderer (Hauler) for 11,000 credits?');
+                hangar.sellConfirm.confirm();
+                await settle();
+                expect(state.hull).not.toBe(hull);
+                expect(creditsOf(state.hull)).toBe(16_000);
+                expect(state.hull.components.get(StoredShipsComponent)!
+                    .map(record => record.shipName)).toEqual([undefined]);
+                expect(adopted).toEqual(['Sold Wanderer, flying']);
+                expect(internals(hangar).text.message.text)
+                    .toBe('You sold the Wanderer for 11,000 credits.');
+                const text = hangar as unknown as {
+                    text: { storedValue: PIXI.Text } };
+                expect(text.text.storedValue.text).toBe('1');
+                expect(internals(hangar).itemGrid.selection?.kind)
+                    .toBe('current');
+                click(hangar.buttons.done);
+                await shown;
+            });
+
+        it('sells a captured escort off the landed roster', async () => {
+            const roster = escortRoster();
+            const { hangar, state, shown } = open(pilot([]), simulationData(),
+                undefined, {
+                    roster: () => roster as never, playerUuid: 'peer-1',
+                });
+            await settle();
+            internals(hangar).itemGrid.right();
+            await settle();
+            click(hangar.buttons.sell);
+            await settle();
+            hangar.sellConfirm.confirm();
+            await settle();
+            expect(roster).toEqual([]);
+            expect(creditsOf(state.hull)).toBe(16_000);
+            const text = hangar as unknown as {
+                text: { escortsValue: PIXI.Text } };
+            expect(text.text.escortsValue.text).toBe('0 of 6');
+            click(hangar.buttons.done);
+            await shown;
+        });
+
+        it('has no key: none of KeyS\'s actions sells', async () => {
+            const controls = new Subject<ControlEvent>();
+            const hull = pilot([stored({ outfits: [[GONE, 1]] })]);
+            const { hangar, state, shown } = open(hull, simulationData(),
+                controls);
+            await settle();
+            internals(hangar).itemGrid.right();
+            await settle();
+            for (const action of ['sell', 'shipyard', 'resetSecondary',
+                'escorts'] as const) {
+                controls.next({ action, state: 'start' });
+            }
+            await settle();
+            expect(hangar.sellConfirm.shown).toBeFalse();
+            expect(state.hull).toBe(hull);
+            click(hangar.buttons.done);
+            await shown;
+        });
+
+        it('a dismiss while it asks cancels the sale', async () => {
+            const hull = pilot([stored()]);
+            const { hangar, state, shown } = open(hull);
+            await settle();
+            internals(hangar).itemGrid.right();
+            await settle();
+            click(hangar.buttons.sell);
+            await settle();
+            expect(hangar.sellConfirm.shown).toBeTrue();
+            hangar.dismiss();
+            await shown;
+            await settle();
+            expect(hangar.sellConfirm.shown).toBeFalse();
+            expect(state.hull).toBe(hull);
+            expect(MenuControls.focused).toBeUndefined();
         });
     });
 

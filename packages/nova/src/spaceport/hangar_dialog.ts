@@ -13,12 +13,14 @@ import {
 import {
     cappedEscortCount, CarriedEscortEntry, MAX_ESCORTS,
 } from '../nova_plugin/escorts/index.js';
-import { StoredShip } from '../nova_plugin/player/index.js';
+import type { CronDisplayOperators } from '../nova_plugin/missions/index.js';
+import { playerDiscovery, StoredShip } from '../nova_plugin/player/index.js';
 import {
     cargoUsed, deriveShipPhysics, FUEL_PER_JUMP, OutfitsState,
     OutfitsStateComponent, ShipComponent,
 } from '../nova_plugin/ship/index.js';
 import { v4 } from 'uuid';
+import { AlertConfirmDialog, JETTISON_CONFIRM_LAYOUT } from './alert_confirm.js';
 import { Button } from './button.js';
 import { requestCheckpoint } from './checkpoint_requests.js';
 import { makeVenueShield } from './modal_shield.js';
@@ -27,17 +29,21 @@ import { HIRE } from './dialog_layout.js';
 import { HIRE_DIALOG_PICT } from './hire_escort.js';
 import { ItemGrid, ItemTile } from './item_grid.js';
 import { MenuControls } from './menu_controls.js';
+import { MissionUniverse } from './mission_universe.js';
 import { FONT } from './outfitter.js';
 import { ScrollArrow } from './scroll_arrow.js';
 import {
     PaneRect, ScrollTextPane, SHOP_DESCRIPTION_PANE,
 } from './scroll_text_pane.js';
 import {
-    escortToStorage, escortWingOut, recordOutfitsLoaded, snapshotHull,
+    escortToStorage, escortWingOut, recordOutfitsLoaded, sellEscort,
+    sellStored, shipSale, ShipSale, snapshotHull,
     STORAGE_REFUSAL_TEXT, StorageLookups, StorageRefusal, storableEscort,
     storedShipLabel, storedShipsOf, storedToEscort, swapHoldRefusal,
     swapWithEscort, swapWithStored,
 } from './ship_storage.js';
+import { shipyardRailLayout } from './shipyard_content.js';
+import { runShipTradeSetStrings } from './shipyard_rules.js';
 
 /**
  * ============================================================================
@@ -59,6 +65,10 @@ import {
  * click and handed to the shipyard (HangarContext.adoptHull), which adopts
  * a new hull exactly as it adopts a purchase. There is no Cancel: like the
  * shipyard's Buy, each press is the transaction. Return presses Done.
+ * The one exception is Sell (Matthew 2026-11-28), which cannot be undone
+ * and so asks first, in the game's yes/no alert (alert_confirm.ts):
+ * "Sell <name> (<class>) for <N> credits?", Cancel / Sell, Return selling
+ * and Escape cancelling as in every such alert. It has no key of its own.
  *
  * Ships are listed under their own names (player_names.ts) where they have
  * one: the tile's first line when the name fits on it
@@ -88,6 +98,50 @@ export const HANGAR_DESCRIPTION_PANE: PaneRect = SHOP_DESCRIPTION_PANE;
 export const HANGAR_MESSAGE_Y = 76;
 /** The sheet's text wrap: the shops' description width (outfitter.ts). */
 const HANGAR_DESCRIPTION_WRAP = 190;
+
+/**
+ * The Sell pill: the rail's left end, under the grid, where the shipyard
+ * puts its Your Ships pill (shipyard_content.ts shipyardRailLayout) and
+ * the same 83 wide. The hangar has no search field, so the stretch is
+ * free, and Escort / Swap / Done keep the original's row.
+ */
+export const HANGAR_SELL_BUTTON = {
+    x: shipyardRailLayout(true).hangar!.x, y: HIRE.button.y,
+    width: HIRE.button.hireWidth,
+} as const;
+
+/**
+ * The sale's confirmation: the jettison alert's (alert_confirm.ts), a
+ * line taller, for the note on cargo or outfits under the question.
+ */
+const SELL_CONFIRM_LAYOUT = {
+    ...JETTISON_CONFIRM_LAYOUT,
+    height: JETTISON_CONFIRM_LAYOUT.height + 16,
+    buttonY: JETTISON_CONFIRM_LAYOUT.buttonY + 16,
+};
+
+/**
+ * The question the Sell alert asks: the ship by its own name and its
+ * class (just the class when it has no name of its own), the price, and
+ * what else the sale does (ship_storage.ts ShipSale): persistent outfits
+ * moving to the ship being flown, and cargo with no room aboard it.
+ */
+export function sellPrompt(name: string, className: string, sale: ShipSale,
+    outfitName: (id: string) => string = id => id): string {
+    const ship = name !== className ? `${name} (${className})`
+        : `the ${className}`;
+    const lines = [`Sell ${ship} for ${sale.value.toLocaleString('en-US')} `
+        + 'credits?'];
+    if (sale.kept.size > 0) {
+        const kept = [...sale.kept.keys()].map(outfitName);
+        lines.push(`${kept.join(', ')} will move to your ship.`);
+    }
+    if (sale.cargoLost > 0) {
+        lines.push(`${sale.cargoLost.toLocaleString('en-US')} tons of cargo `
+            + 'with no room in your hold will be sold with it.');
+    }
+    return lines.join(' ');
+}
 
 /**
  * The sheet's clip: the whole pane, or the part above the message (with a
@@ -151,6 +205,13 @@ export interface HangarContext {
     world?(): Iterable<[string, Entity]>;
     /** Mints the roster uuid of an escort out of storage (default v4). */
     mintUuid?(): string;
+    /**
+     * The landing's Q / M / N / T / P set-string hooks
+     * (LandedTransaction.setStringOperators), for a sold stored ship's
+     * OnRetire, as the shipyard passes them to a trade's. Absent: each is
+     * reported unimplemented (none in stock or the bundled plug-ins).
+     */
+    setStringOperators?(): CronDisplayOperators | undefined;
 }
 
 /** A caption's first line: the ship's ShortName without its subtitle. */
@@ -283,9 +344,13 @@ export class HangarDialog {
     /**
      * swap: fly the selected ship. move: the selection's other move — a
      * stored ship goes along as an ESCORT, an escort goes into STORAGE (the
-     * caption follows the selection). done: back to the shipyard.
+     * caption follows the selection). sell: sell it, after a confirmation.
+     * done: back to the shipyard.
      */
-    readonly buttons: { move: Button, swap: Button, done: Button };
+    readonly buttons: { move: Button, swap: Button, sell: Button,
+        done: Button };
+    /** Sell's confirmation, over everything the hangar draws. */
+    readonly sellConfirm: AlertConfirmDialog;
     /** The ship sheet, clipped to its pane and scrolling inside it. */
     readonly descriptionPane: ScrollTextPane;
     /** Rebuilds in flight, so a press cannot act on a stale grid. */
@@ -310,11 +375,16 @@ export class HangarDialog {
                 { x: -129, y: HIRE.button.y }),
             swap: new Button(displayAssets, 'Swap', HIRE.button.hireWidth,
                 { x: HIRE.button.hire, y: HIRE.button.y }),
+            // No key (Matthew 2026-11-28: "No keyboard shortcut for it
+            // yet"). KeyS's 'sell' action is not it: that key is Swap's.
+            sell: new Button(displayAssets, 'Sell', HANGAR_SELL_BUTTON.width,
+                { x: HANGAR_SELL_BUTTON.x, y: HANGAR_SELL_BUTTON.y }),
             done: new Button(displayAssets, 'Done', HIRE.button.hireWidth,
                 { x: HIRE.button.done, y: HIRE.button.y }),
         };
         this.buttons.swap.click.subscribe(() => void this.swap());
         this.buttons.move.click.subscribe(() => void this.move());
+        this.buttons.sell.click.subscribe(() => void this.sell());
         this.buttons.done.click.subscribe(() => this.closed.next());
         for (const button of Object.values(this.buttons)) {
             this.container.addChild(button.container);
@@ -383,6 +453,11 @@ export class HangarDialog {
         // the shipyard under it: closing changes nothing, and every swap
         // was already made at its own click.
         this.controls.defaultButton = () => this.closed.next();
+
+        // Centred on the screen, which is the container's origin.
+        this.sellConfirm = new AlertConfirmDialog(controlEvents,
+            'HangarSellConfirm', SELL_CONFIRM_LAYOUT);
+        this.container.addChild(this.sellConfirm.container);
     }
 
     /** The synchronous game-data lookups, over what {@link preload} warmed. */
@@ -621,6 +696,121 @@ export class HangarDialog {
         this.buttons.move.setLabel(entry?.kind === 'escort' ? 'Store' : 'Escort');
         this.buttons.move.state = entry && entry.kind !== 'current'
             && this.moveRefusal(entry) === undefined ? 'normal' : 'grey';
+        this.buttons.sell.state = entry && entry.kind !== 'current'
+            && this.sellRefusal(entry) === undefined ? 'normal' : 'grey';
+    }
+
+    /**
+     * What the Sell button would be refused for, for the selection: a
+     * ship that cannot be valued (its class or an outfit aboard not
+     * loaded: an unknown outfit would be priced at nothing and lost), or
+     * an escort whose own fighters are out (they would have no carrier).
+     * The pilot's own fighters do not matter: the hull flown stays.
+     */
+    protected sellRefusal(entry: HangarEntry): StorageRefusal | undefined {
+        if (!this.entryLoaded(entry)) {
+            return 'notLoaded';
+        }
+        if (entry.kind === 'escort' && entry.uuid !== undefined
+            && escortWingOut(entry.uuid, this.context?.roster?.() ?? [],
+                this.context?.world?.())) {
+            return 'wingDeployed';
+        }
+        return undefined;
+    }
+
+    /** The sale of the selected entry as things stand, or undefined. */
+    protected saleOf(entry: HangarEntry): ShipSale | undefined {
+        const record = this.entryRecord(entry);
+        const context = this.context;
+        return record && context
+            ? shipSale(context.hull(), record, this.lookups) : undefined;
+    }
+
+    /**
+     * SELL: the selected stored ship or captured escort, for what trading
+     * it in would pay (ship_storage.ts ShipSale), once the player says yes.
+     * The new hull (paid, with the ship off the list or the escort off the
+     * roster) is adopted like a swap's, so the landing's transaction and
+     * the docked readers follow it and a checkpoint is taken. A stored
+     * ship's class runs its OnRetire, the Bible's "evaluated when you sell
+     * a ship of this type"; an escort's does not, as when it is sold over
+     * the comm channel (escort_deals.ts), since it was never the pilot's
+     * ship.
+     */
+    private async sell() {
+        const entry = this.itemGrid?.selection;
+        if (!entry || !this.context || this.busy || entry.kind === 'current'
+            || this.sellConfirm.shown) {
+            return;
+        }
+        const refusal = this.sellRefusal(entry);
+        if (refusal) {
+            this.say(STORAGE_REFUSAL_TEXT[refusal]);
+            return;
+        }
+        let sale: ShipSale | undefined;
+        try {
+            sale = this.saleOf(entry);
+        } catch (e) {
+            console.warn('Hangar sale could not be priced:', e);
+        }
+        if (!sale) {
+            this.say('That could not be done.');
+            return;
+        }
+        const className = this.entryRecord(entry)?.name ?? entry.name;
+        const prompt = sellPrompt(entry.name, className, sale, id => {
+            const outfit = this.lookups.getOutfit(id);
+            return outfit ? displayName(outfit.name) : id;
+        });
+        const confirmed = await this.sellConfirm.show(prompt, 'Sell');
+        if (!confirmed || !this.showing || this.container.destroyed
+            || this.itemGrid?.selection !== entry) {
+            return;
+        }
+        const context = this.context;
+        await this.act(() => {
+            const hull = context.hull();
+            if (entry.kind === 'stored' && entry.index !== undefined) {
+                const record = storedShipsOf(hull)[entry.index];
+                const sold = sellStored(hull, entry.index, this.lookups);
+                const retired = this.lookups.getShip(record.ship);
+                if (retired?.onRetire) {
+                    this.runRetire(sold.hull, retired);
+                }
+                context.adoptHull(sold.hull, `Sold ${entry.name}, flying`);
+                this.say(`You sold the ${entry.name} for `
+                    + `${sold.sale.value.toLocaleString('en-US')} credits.`);
+            } else if (entry.kind === 'escort') {
+                const roster = context.roster?.();
+                const at = roster?.findIndex(row => row.uuid === entry.uuid)
+                    ?? -1;
+                if (!roster || at < 0) {
+                    throw new Error(`Escort ${entry.uuid} left the roster`);
+                }
+                const sold = sellEscort(hull, roster[at].entity,
+                    context.stellarId, this.lookups);
+                roster.splice(at, 1);
+                context.adoptHull(sold.hull,
+                    `Sold escort ${entry.name}, flying`);
+                this.say(`You sold the ${entry.name} for `
+                    + `${sold.sale.value.toLocaleString('en-US')} credits.`);
+            }
+        });
+    }
+
+    /** A sold class's OnRetire on the new hull, as a trade-in runs it. */
+    private runRetire(hull: Entity, retired: ShipData) {
+        const universe = MissionUniverse.shared(this.simulationData);
+        runShipTradeSetStrings(hull, retired, undefined, {
+            outfitExists: id => universe.hasOutfit(id),
+            getRank: id => universe.getRank(id),
+            systemExists: universe.systemsLoaded
+                ? (id: string) => universe.hasSystem(id) : undefined,
+            discovery: playerDiscovery,
+            operators: this.context?.setStringOperators?.(),
+        });
     }
 
     /**
@@ -798,6 +988,9 @@ export class HangarDialog {
      * not run yet must not bind them again.
      */
     dismiss() {
+        if (this.sellConfirm.shown) {
+            this.sellConfirm.cancel();
+        }
         this.controls.release();
         this.descriptionPane.unbindPageKeys();
         if (this.showing) {

@@ -16,13 +16,14 @@ import {
 } from '../nova_plugin/player/index.js';
 import {
     applyOutfitPhysics, Cargo, CargoComponent, cargoUsed, exchangeHolds,
-    FuelComponent, OutfitsStateComponent, ShipComponent, SourceComponent,
+    FuelComponent, OutfitsStateComponent, ShipComponent, ShipPhysicsComponent,
+    SourceComponent, WeaponsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import { makeNpcShip } from '../nova_plugin/spawn/index.js';
 import {
     buildShipEntity, deployedUnitCount, isPersistent,
-    newShipCargoCapacity,
-    ShipPurchaseContext, ShipyardCheck, shipListPrice,
+    newShipCargoCapacity, partitionOutfits,
+    ShipPurchaseContext, ShipyardCheck, shipListPrice, tradeInValue,
 } from './shipyard_rules.js';
 
 /**
@@ -525,6 +526,171 @@ export function escortToStorage(hull: Entity, escort: Entity, storedAt: string,
     const record = snapshotHull(escort, storedAt, lookups);
     setStoredShips(hull, [...storedShipsOf(hull), record]);
     return record;
+}
+
+// ── Selling a ship ──────────────────────────────────────────────────────
+
+/**
+ * What SELLING a stored ship or a captured escort comes to (the hangar's
+ * Sell, Matthew 2026-11-28). The rules are the shipyard trade-in's, since
+ * a sale is a trade-in with nothing bought:
+ *
+ * - THE PRICE is what trading the hull in would credit
+ *   (shipyard_rules' tradeInValue: 25% of the class's list price plus the
+ *   outfitter's resale fraction of every non-persistent outfit aboard, at
+ *   list price, floored once). So selling a stored ship pays exactly what
+ *   swapping into it and trading it in would, and storing a captured
+ *   escort first gains nothing.
+ * - PERSISTENT outfits (oütf 0x0004) are not valued, and they move onto
+ *   the hull being flown, past its limits, as a trade-in carries them
+ *   onto the new hull (judgment calls 5 and 6). The mass rule does not
+ *   apply: it keeps heavy hardware on a hull the pilot still OWNS, and a
+ *   sold hull is gone, so leaving them aboard would destroy plot items
+ *   that cannot be bought again.
+ * - MISSION CARGO aboard comes into the hull being flown, even past its
+ *   capacity, as a trade-in never drops it (cargoForNewShip). COMMODITIES
+ *   come aboard while there is room, in key order, the hull's own cargo
+ *   untouched; the rest (`cargoLost` tons) is sold with the hull for
+ *   nothing, like the cargo a trade-in leaves behind. The hangar's
+ *   confirmation says so.
+ *
+ * Pure: `hull` is read, not changed. Throws when the sold class or the
+ * flown one is not loaded (the hangar refuses the former first and loads
+ * the latter before it opens).
+ */
+export interface ShipSale {
+    /** The credits paid. */
+    value: number;
+    /** The persistent outfits aboard, which move to the hull flown. */
+    kept: Map<string, number>;
+    /** The flown hull's hold after the sale. */
+    hold: Cargo;
+    /** Tons of commodities with no room aboard, sold with the hull. */
+    cargoLost: number;
+}
+
+/** The sale of `record` (a stored ship, or an escort's snapshot) by the
+ * pilot flying `hull`. See {@link ShipSale}. */
+export function shipSale(hull: Entity, record: StoredShip,
+    lookups: StorageLookups): ShipSale {
+    const sold = lookups.getShip(record.ship);
+    if (!sold) {
+        throw new Error(`Ship ${record.ship} is not loaded`);
+    }
+    const flownId = hull.components.get(ShipComponent)?.id;
+    const flown = flownId ? lookups.getShip(flownId) : undefined;
+    if (!flown) {
+        throw new Error(`The ship being flown (${flownId}) is not loaded`);
+    }
+    const context: ShipPurchaseContext = {
+        currentShip: sold,
+        outfits: new Map(record.outfits),
+        getOutfit: lookups.getOutfit,
+        credits: 0,
+    };
+    const { kept } = partitionOutfits(context);
+    const hold = new Map(hull.components.get(CargoComponent) ?? []);
+    const commodities: [string, number][] = [];
+    for (const [key, tons] of record.cargo) {
+        if (tons <= 0) {
+            continue;
+        }
+        if (key.startsWith('mission:')) {
+            hold.set(key, (hold.get(key) ?? 0) + tons);
+        } else {
+            commodities.push([key, tons]);
+        }
+    }
+    const capacity = newShipCargoCapacity(flown,
+        outfitsAfterSale(hull, kept), lookups);
+    let room = Math.max(0, capacity - cargoUsed(hold));
+    let cargoLost = 0;
+    commodities.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    for (const [key, tons] of commodities) {
+        const taken = Math.min(tons, room);
+        if (taken > 0) {
+            hold.set(key, (hold.get(key) ?? 0) + taken);
+            room -= taken;
+        }
+        cargoLost += tons - taken;
+    }
+    return { value: tradeInValue(context), kept, hold, cargoLost };
+}
+
+/** The flown hull's outfits with a sale's persistent ones added. */
+function outfitsAfterSale(hull: Entity, kept: ReadonlyMap<string, number>):
+    Map<string, { count: number }> {
+    const outfits = new Map<string, { count: number }>();
+    for (const [id, { count }] of
+        hull.components.get(OutfitsStateComponent) ?? []) {
+        outfits.set(id, { count });
+    }
+    for (const [id, count] of kept) {
+        outfits.set(id, { count: (outfits.get(id)?.count ?? 0) + count });
+    }
+    return outfits;
+}
+
+/**
+ * The hull the pilot flies after `sale`: a NEW entity with the same
+ * components as `hull` (shared, as a purchase shares the pilot's state),
+ * paid the sale's credits, carrying its persistent outfits (the derived
+ * weapons and physics dropped so the spaceport's stat rebuild derives them
+ * again) and its hold, and with `storedShips` as the stored list when
+ * given. `hull` is left as it was, so the landing's transaction can hand
+ * it back on a rollback as it does a traded-in hull.
+ */
+export function hullAfterSale(hull: Entity, sale: ShipSale,
+    storedShips?: StoredShips): Entity {
+    const next = new Entity(hull.name, hull.components, hull.uuid);
+    next.components.set(CreditsComponent, {
+        credits: (hull.components.get(CreditsComponent)?.credits ?? 0)
+            + sale.value,
+    });
+    if (sale.kept.size > 0) {
+        next.components.set(OutfitsStateComponent,
+            outfitsAfterSale(hull, sale.kept));
+        next.components.delete(WeaponsStateComponent);
+        next.components.delete(ShipPhysicsComponent);
+    }
+    next.components.set(CargoComponent, new Map(sale.hold));
+    if (storedShips) {
+        setStoredShips(next, storedShips);
+    }
+    return next;
+}
+
+/**
+ * SELLS STORED SHIP `index`: the new hull (hullAfterSale) with the record
+ * gone from the list, and the sale. `hull` is not changed. The class's
+ * OnRetire is the caller's (the hangar runs it: the Bible's "sell a ship
+ * of this type").
+ */
+export function sellStored(hull: Entity, index: number,
+    lookups: StorageLookups): { hull: Entity, sale: ShipSale } {
+    const list = storedShipsOf(hull);
+    const record = list[index];
+    if (!record) {
+        throw new Error(`No stored ship at ${index}`);
+    }
+    const sale = shipSale(hull, record, lookups);
+    return {
+        hull: hullAfterSale(hull, sale, list.filter((_, i) => i !== index)),
+        sale,
+    };
+}
+
+/**
+ * SELLS A CAPTURED ESCORT on the landed roster: the new hull and the sale,
+ * priced on the escort's snapshot. The caller takes the escort off the
+ * roster (any deal queued against it goes with it, as when it is stored)
+ * and has checked that its wing is home (escortWingOut).
+ */
+export function sellEscort(hull: Entity, escort: Entity, storedAt: string,
+    lookups: StorageLookups): { hull: Entity, sale: ShipSale } {
+    const sale = shipSale(hull, snapshotHull(escort, storedAt, lookups),
+        lookups);
+    return { hull: hullAfterSale(hull, sale), sale };
 }
 
 // ── Buying a ship and keeping the old one ───────────────────────────────

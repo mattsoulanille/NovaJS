@@ -507,7 +507,9 @@ export interface TradeSetStringLookups {
 
 /**
  * Runs the two shïp set strings a shipyard trade fires, ON THE NEW ENTITY
- * (`bought` is the class it is; `retired` the class traded in):
+ * (`bought` is the class it is; `retired` the class traded in). Either may
+ * be absent: a buy-and-keep retires nothing, and the hangar's sale of a
+ * stored ship (hangar_dialog.ts) buys nothing:
  *
  *   OnRetire    "Control bit set expression, evaluated when you sell a
  *               ship of this type and/or replace it with a captured ship"
@@ -535,7 +537,7 @@ export interface TradeSetStringLookups {
  * (CARRIED_COMPONENTS), and the traded-in hull must stay as it was.
  */
 export function runShipTradeSetStrings(entity: Entity,
-    retired: ShipData | undefined, bought: ShipData,
+    retired: ShipData | undefined, bought: ShipData | undefined,
     lookups: TradeSetStringLookups = {}): void {
     const bits = new Set(entity.components.get(ControlBitsComponent) ?? []);
     const outfits = new Map([...entity.components.get(OutfitsStateComponent)
@@ -589,7 +591,9 @@ export function runShipTradeSetStrings(entity: Entity,
     if (retired) {
         run(retired.onRetire, retired);
     }
-    run(bought.onPurchase, bought);
+    if (bought) {
+        run(bought.onPurchase, bought);
+    }
 
     entity.components.set(ControlBitsComponent, bits);
     commitActiveRanks(entity, ranks, id => lookups.getRank?.(id));
