@@ -7,11 +7,16 @@ import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
 import * as PIXI from 'pixi.js';
 import { Subscription } from 'rxjs';
+import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { DisplayAssetDataResource, SimulationGameDataResource } from '../nova_plugin/core/index.js';
 import { FinishJumpEvent, JumpComponent, jumpBurnMs, WARP_OUT_SOUND, WARP_UP_FAST_SOUND, WARP_UP_SOUND } from '../nova_plugin/travel/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
+import { ShipComponent } from '../nova_plugin/ship/index.js';
 import { PixiAppResource } from './pixi_app_resource.js';
 import { ShipBaseSetAnimationSystem } from "./ship_animation_plugin.js";
+import type { StatusBar } from './status_bar.js';
+import { statusBarIdForShip } from './status_bar_interface.js';
+import { StatusBarResource } from './status_bar_resource.js';
 
 /**
  * How the origin -> destination transition is drawn.
@@ -51,6 +56,62 @@ const FALLBACK_FADE_RATE = 2;
 
 /** The overlay's name on the app stage, which is where it is found. */
 const JUMP_FADE_OVERLAY_NAME = 'JumpFadeOverlay';
+/** The departing status bar's stand-in, also on the app stage. */
+const JUMP_BAR_SNAPSHOT_NAME = 'JumpStatusBarSnapshot';
+/**
+ * How long a destination world may take to put its own status bar in
+ * place before the departing bar's stand-in is dropped anyway, so a bar
+ * that never settles cannot leave a frozen copy up for good. Counted on
+ * the destination's clock from its first JumpFadeSystem step, and NOT
+ * while an interface swap is in flight: under load (a CPU-throttled
+ * headless run) the swap's asset load alone outlasted 2 s, and dropping
+ * the stand-in then showed the civilian bar. The hard cap bounds a swap
+ * that never settles.
+ */
+const BAR_HANDOVER_TIMEOUT_MS = 2000;
+const BAR_HANDOVER_HARD_TIMEOUT_MS = 10000;
+
+/** A rectangle in app-stage (= app.screen) coordinates. */
+export interface ScreenRect {
+    x: number, y: number, width: number, height: number,
+}
+
+/**
+ * The white cover: everything but the status bar. The reference engine
+ * whitens the space view and leaves the bar as it was (the arrival frame
+ * of the 2026-11-28 jumpflash recording is white across the play area,
+ * x 0-639 of the 832 px window, while the bar beside it keeps its normal
+ * luma), so the bar's rectangle is cut out of the white. Below the bar,
+ * on a screen taller than it, is space, and whitens (a GUESS: the
+ * reference window was no taller than its bar). Redrawn only when the
+ * geometry changes.
+ */
+export class JumpFadeOverlay extends PIXI.Graphics {
+    private geometryKey = '';
+    /** The rectangle left uncovered, as last drawn (for specs). */
+    hole: ScreenRect | undefined;
+
+    cover(screen: { width: number, height: number }, hole?: ScreenRect) {
+        const key = hole
+            ? `${screen.width},${screen.height},${hole.x},${hole.y},`
+                + `${hole.width},${hole.height}`
+            : `${screen.width},${screen.height}`;
+        if (key === this.geometryKey) {
+            return;
+        }
+        this.geometryKey = key;
+        this.hole = hole && { ...hole };
+        this.clear();
+        this.beginFill(0xffffff);
+        this.drawRect(0, 0, screen.width, screen.height);
+        if (hole) {
+            this.beginHole();
+            this.drawRect(hole.x, hole.y, hole.width, hole.height);
+            this.endHole();
+        }
+        this.endFill();
+    }
+}
 
 /**
  * The white overlay is OWNED BY THE PIXI APP'S ROOT STAGE, not by the
@@ -64,16 +125,14 @@ const JUMP_FADE_OVERLAY_NAME = 'JumpFadeOverlay';
  * app, or a session after a reset, starts with no overlay at all.
  * Display-only; never part of the simulation.
  */
-function jumpFadeOverlay(app: PIXI.Application): PIXI.Graphics {
+function jumpFadeOverlay(app: PIXI.Application): JumpFadeOverlay {
     const existing = app.stage.getChildByName(JUMP_FADE_OVERLAY_NAME);
-    if (existing instanceof PIXI.Graphics) {
+    if (existing instanceof JumpFadeOverlay) {
         return existing;
     }
-    const overlay = new PIXI.Graphics();
+    const overlay = new JumpFadeOverlay();
     overlay.name = JUMP_FADE_OVERLAY_NAME;
-    overlay.beginFill(0xffffff);
-    overlay.drawRect(0, 0, 1, 1);
-    overlay.endFill();
+    overlay.cover({ width: 1, height: 1 });
     overlay.alpha = 0;
     overlay.eventMode = 'none';
     app.stage.addChild(overlay);
@@ -81,13 +140,151 @@ function jumpFadeOverlay(app: PIXI.Application): PIXI.Graphics {
 }
 
 /**
+ * THE STATUS BAR ACROSS A JUMP. The bar belongs to the display world, so
+ * the departing world takes it down and the destination builds a new one
+ * — at ScreenSizePlugin's window-sized seed position (too far right under
+ * any UI or global scale, until the destination steps its first
+ * ResizeEvent) and with the default civilian interface (until the
+ * player's ship is in the new world for SelectStatusBarInterface to
+ * read). Neither may show. So at the departure instant the bar is copied
+ * into a texture shown at the same screen rectangle on the app stage,
+ * above everything, and that stand-in stays until the destination's own
+ * bar is flush right with the player's interface (releaseBarSnapshot).
+ */
+export function jumpBarSnapshot(app: PIXI.Application):
+    PIXI.Sprite | undefined {
+    const existing = app.stage.getChildByName(JUMP_BAR_SNAPSHOT_NAME);
+    return existing instanceof PIXI.Sprite ? existing : undefined;
+}
+
+function dropBarSnapshot(app: PIXI.Application) {
+    const snapshot = jumpBarSnapshot(app);
+    if (snapshot) {
+        app.stage.removeChild(snapshot);
+        snapshot.destroy({ texture: true, baseTexture: true });
+    }
+}
+
+/** The bar's screen rectangle, or undefined when it is not on screen. */
+function barRect(bar: StatusBar | undefined): ScreenRect | undefined {
+    const container = bar?.container;
+    if (!container || container.destroyed || !container.parent
+        || !container.visible) {
+        return undefined;
+    }
+    const bounds = container.getBounds();
+    if (!(bounds.width > 0 && bounds.height > 0)) {
+        return undefined;
+    }
+    return {
+        x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+    };
+}
+
+function snapshotRect(snapshot: PIXI.Sprite): ScreenRect {
+    return {
+        x: snapshot.x, y: snapshot.y,
+        width: snapshot.width, height: snapshot.height,
+    };
+}
+
+/** Copies `bar` as it is on screen now into the stand-in (jumpBarSnapshot). */
+function takeBarSnapshot(app: PIXI.Application, bar: StatusBar | undefined):
+    PIXI.Sprite | undefined {
+    dropBarSnapshot(app);
+    const rect = barRect(bar);
+    const renderer = app.renderer;
+    if (!bar || !rect || !renderer?.generateTexture) {
+        return undefined;
+    }
+    // A parented object renders with its live world transform (pixi 7's
+    // generateTexture skips the transform update for one), so the region
+    // is its SCREEN rectangle, and the texture lands 1:1 back on it.
+    const texture = renderer.generateTexture(bar.container, {
+        region: new PIXI.Rectangle(rect.x, rect.y, rect.width, rect.height),
+        resolution: renderer.resolution,
+    });
+    const snapshot = new PIXI.Sprite(texture);
+    snapshot.name = JUMP_BAR_SNAPSHOT_NAME;
+    snapshot.eventMode = 'none';
+    snapshot.position.set(rect.x, rect.y);
+    snapshot.width = rect.width;
+    snapshot.height = rect.height;
+    app.stage.addChild(snapshot);
+    return snapshot;
+}
+
+/**
+ * Whether the destination's own bar is ready to replace the stand-in:
+ * done with any interface swap, drawn from the ïntf the player's ship
+ * calls for, and flush with the screen's right edge (its StatusBarResize
+ * has run on the real UI-logical size).
+ */
+function barSettled(bar: StatusBar, shipId: string | undefined,
+    gameData: SimulationGameDataInterface | undefined,
+    screenWidth: number): boolean {
+    if (bar.reloading || bar.container.destroyed) {
+        return false;
+    }
+    if (shipId !== undefined && gameData) {
+        const wanted = statusBarIdForShip(shipId, gameData);
+        if (wanted === undefined || wanted !== bar.statusBarId) {
+            return false;
+        }
+    }
+    const right = bar.container.toGlobal(new PIXI.Point(bar.width, 0)).x;
+    return Math.abs(right - screenWidth) <= 0.5;
+}
+
+/**
+ * Adds a display world's root to `app`'s stage BELOW the white-out and
+ * the status bar's stand-in. The destination's root goes up while the
+ * screen is still white and long before that world first steps (its
+ * JumpFadeSystem is what re-raises the overlay), so a plain addChild put
+ * the half-built world — its seed-positioned, civilian status bar
+ * included — on top of the white for the whole load.
+ */
+export function addBelowJumpFade(app: PIXI.Application,
+    root: PIXI.DisplayObject): void {
+    if (root.parent === app.stage) {
+        app.stage.removeChild(root);
+    }
+    const indices = [app.stage.getChildByName(JUMP_FADE_OVERLAY_NAME),
+        jumpBarSnapshot(app)]
+        .filter((child): child is PIXI.DisplayObject =>
+            !!child && child.parent === app.stage)
+        .map(child => app.stage.getChildIndex(child));
+    if (indices.length === 0) {
+        app.stage.addChild(root);
+    } else {
+        app.stage.addChildAt(root, Math.min(...indices));
+    }
+}
+
+/** Keeps the overlay, then the stand-in, on top of the app stage. */
+function raiseJumpFade(app: PIXI.Application, overlay: PIXI.DisplayObject) {
+    const snapshot = jumpBarSnapshot(app);
+    const top = snapshot ? [overlay, snapshot] : [overlay];
+    const children = app.stage.children;
+    const first = children.length - top.length;
+    if (top.every((child, i) => children[first + i] === child)) {
+        return;
+    }
+    for (const child of top) {
+        app.stage.addChild(child);
+    }
+}
+
+/**
  * Clears the white-out and takes the overlay off `app`'s stage: for the
  * end of a session. An exit to the title during the white screen has no
  * destination world to clear it, so the title would otherwise come back
  * under a full-white cover until the next Enter Ship (issue #30). A no-op
- * when no session ever jumped.
+ * when no session ever jumped. The status bar's stand-in (barSnapshot)
+ * goes with it.
  */
 export function resetJumpFade(app: PIXI.Application): void {
+    dropBarSnapshot(app);
     const overlay = app.stage.getChildByName(JUMP_FADE_OVERLAY_NAME);
     if (overlay) {
         overlay.alpha = 0;
@@ -114,8 +311,50 @@ function clamp01(value: number) {
 }
 
 const JumpFlashSubscription = new Resource<Subscription>('JumpFlashSubscription');
-/** This world's handle on the app stage's overlay (see jumpFadeOverlay). */
-const JumpFadeOverlayResource = new Resource<PIXI.Graphics>('JumpFadeOverlay');
+
+/**
+ * A world's handle on the app stage's overlay (see jumpFadeOverlay), and
+ * its part in the status bar's handover: the stand-in it took at its own
+ * departure (which only a LATER world may release), and how long it has
+ * waited for its own bar to settle: in all, and with no interface swap in
+ * flight.
+ */
+interface JumpFadeState {
+    overlay: JumpFadeOverlay;
+    tookSnapshot?: PIXI.Sprite;
+    handoverWaitMs: number;
+    handoverIdleMs: number;
+}
+const JumpFadeOverlayResource = new Resource<JumpFadeState>('JumpFadeOverlay');
+
+/**
+ * Drops the departing bar's stand-in once this (destination) world's own
+ * bar has settled, or this world has no bar, or it has waited
+ * BAR_HANDOVER_TIMEOUT_MS with no swap in flight (or
+ * BAR_HANDOVER_HARD_TIMEOUT_MS in all). Returns the stand-in still up,
+ * if any.
+ */
+function releaseBarSnapshot(app: PIXI.Application, state: JumpFadeState,
+    bar: StatusBar | undefined, shipId: string | undefined,
+    gameData: SimulationGameDataInterface | undefined,
+    deltaMs: number): PIXI.Sprite | undefined {
+    const snapshot = jumpBarSnapshot(app);
+    if (!snapshot || snapshot === state.tookSnapshot) {
+        // Nothing to hand over, or this is still the departing world.
+        return snapshot;
+    }
+    state.handoverWaitMs += deltaMs;
+    if (!bar?.reloading) {
+        state.handoverIdleMs += deltaMs;
+    }
+    if (bar && !barSettled(bar, shipId, gameData, app.screen.width)
+        && state.handoverIdleMs < BAR_HANDOVER_TIMEOUT_MS
+        && state.handoverWaitMs < BAR_HANDOVER_HARD_TIMEOUT_MS) {
+        return snapshot;
+    }
+    dropBarSnapshot(app);
+    return undefined;
+}
 
 /**
  * Drives the white overlay from the player ship's synced jump stages.
@@ -124,19 +363,23 @@ const JumpFadeOverlayResource = new Resource<PIXI.Graphics>('JumpFadeOverlay');
  * the FinishJumpEvent subscription below snaps it to full white at the
  * departure instant. Between the two worlds (while the destination
  * loads) no player entity exists, this system doesn't run, and the
- * overlay stays white in both modes.
+ * overlay stays white in both modes. It also hands the status bar over
+ * from the departing world's stand-in to this world's own bar
+ * (releaseBarSnapshot) and keeps the bar's rectangle out of the white.
  */
 export const JumpFadeSystem = new System({
     name: 'JumpFadeSystem',
     args: [TimeResource, PixiAppResource, JumpFadeOverlayResource,
-        Optional(JumpComponent), PlayerShipSelector] as const,
-    step(time, app, overlay, jump) {
-        // Keep the overlay above every display world's stage.
-        if (app.stage.children[app.stage.children.length - 1] !== overlay) {
-            app.stage.addChild(overlay);
-        }
-        overlay.width = app.screen.width;
-        overlay.height = app.screen.height;
+        Optional(JumpComponent), Optional(ShipComponent),
+        Optional(StatusBarResource), Optional(SimulationGameDataResource),
+        PlayerShipSelector] as const,
+    step(time, app, state, jump, ship, bar, gameData) {
+        const { overlay } = state;
+        const snapshot = releaseBarSnapshot(app, state, bar, ship?.id,
+            gameData, time.delta_ms);
+        // Keep the overlay (and the stand-in) above every display world's
+        // stage.
+        raiseJumpFade(app, overlay);
 
         let rate: number;
         if (jumpVisualSetting.mode === 'fade') {
@@ -153,6 +396,10 @@ export const JumpFadeSystem = new System({
         }
         overlay.alpha = clamp01(overlay.alpha + rate * time.delta_s);
         overlay.visible = overlay.alpha > 0;
+        if (overlay.visible) {
+            overlay.cover(app.screen,
+                snapshot ? snapshotRect(snapshot) : barRect(bar));
+        }
     },
     // #156 pin (shared: JumpSequence, time): JumpFadePlugin registers after
     // ShipAnimationPlugin.
@@ -169,8 +416,11 @@ export const JumpFadePlugin: Plugin = {
         // The app stage's overlay (made on the first world), re-added so
         // it starts this world on top; JumpFadeSystem keeps it there.
         const overlay = jumpFadeOverlay(app);
-        app.stage.addChild(overlay);
-        world.resources.set(JumpFadeOverlayResource, overlay);
+        raiseJumpFade(app, overlay);
+        const state: JumpFadeState = {
+            overlay, handoverWaitMs: 0, handoverIdleMs: 0,
+        };
+        world.resources.set(JumpFadeOverlayResource, state);
         world.addSystem(JumpFadeSystem);
 
         // The departure instant: the sim removed the jumping ship this
@@ -183,8 +433,13 @@ export const JumpFadePlugin: Plugin = {
                 if (!data.entity.components.has(PlayerShipSelector)) {
                     return;
                 }
-                overlay.width = app.screen.width;
-                overlay.height = app.screen.height;
+                // The bar is copied as it stands, to stay on screen
+                // through the load (barSnapshot); the white goes round it.
+                const bar = world.resources.get(StatusBarResource);
+                state.tookSnapshot = takeBarSnapshot(app, bar);
+                raiseJumpFade(app, overlay);
+                overlay.cover(app.screen, state.tookSnapshot
+                    ? snapshotRect(state.tookSnapshot) : barRect(bar));
                 overlay.alpha = 1;
                 overlay.visible = true;
             });
@@ -232,6 +487,7 @@ export const JumpFadePlugin: Plugin = {
         // The overlay intentionally stays attached to the app stage:
         // the display world is removed mid-jump, and the white cover
         // must persist until the destination world clears it (or the
-        // session's end does, with resetJumpFade).
+        // session's end does, with resetJumpFade). So does the status
+        // bar's stand-in, until the destination's own bar replaces it.
     }
 };

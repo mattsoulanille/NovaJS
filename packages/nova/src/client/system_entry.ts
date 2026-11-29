@@ -40,6 +40,7 @@ import {
 } from '../communication/worker_room_communicator.js';
 import { Display } from '../display/display_plugin.js';
 import { GateArrivalAnticipationEvent } from '../display/gate_animation_plugin.js';
+import { addBelowJumpFade } from '../display/jump_fade_plugin.js';
 import { setArrivalRoute } from '../display/status_message_plugin.js';
 import { PixiAppResource } from '../display/pixi_app_resource.js';
 import { DisplayRoot } from '../display/stage_resource.js';
@@ -428,7 +429,10 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     if (!root) {
         throw new Error('World did not have Pixi Stage');
     }
-    app.stage.addChild(root);
+    // Under a jump's white-out and the departing status bar's stand-in:
+    // this world draws from now on but steps only once it is live, and
+    // until then its bar is at the seed position with the default ïntf.
+    addBelowJumpFade(app, root);
     root.visible = true;
     // Hand the fresh world the current scales and viewport sizes: the UI
     // layer's transform, the DisplayScale resource the camera reads, and
