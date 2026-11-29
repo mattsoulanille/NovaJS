@@ -1470,20 +1470,40 @@ const USAGE = `novaref — drive the original EV Nova on the reference Mac
   recover [--baseline novaref/backups/<ts>-manual]   reconcile after a dead run
   record start [--fps N] [--window] | record stop [out.mp4]
   run <scenario.json> [--out dir] [--pilot local-pilot] [--retries N]
-  lock [status]                                    who holds the drive lock
+  lock [status]                                    who holds the drive lock, and the waiting queue
+  priority [<owner> <n>|<owner> clear]             show / set a waiter owner's queue priority (higher first; default 0)
 Every command that drives the old Mac holds an exclusive lock (${"~/.config/novaref/lock"});
 --lock-wait <s> (or NOVAREF_LOCK_WAIT) waits for it instead of failing.
 config: ${CONFIG_PATH}`;
 
 /** Commands that never drive the old Mac, so they run without the lock. */
-const LOCK_FREE = new Set(["status", "info", "pilot-make", "plugin-make", "lock", undefined]);
+const LOCK_FREE = new Set(["status", "info", "pilot-make", "plugin-make", "lock", "priority", undefined]);
 const LOCK_PATH = expandHome(cfg.lockPath ?? "~/.config/novaref/lock");
 
 async function cmdLock(args) {
     const { lockStatus } = await import("./lock.mjs");
     const sub = args[0] ?? "status";
     if (sub !== "status") throw new NovarefError("usage: novaref lock [status]");
-    return { ok: true, cmd: "lock", ...lockStatus({ lockPath: LOCK_PATH }) };
+    const { listWaiters, readPriorities } = await import("./lock.mjs");
+    return {
+        ok: true, cmd: "lock", ...lockStatus({ lockPath: LOCK_PATH }),
+        priorities: readPriorities(LOCK_PATH),
+        queue: listWaiters({ lockPath: LOCK_PATH }).map((w) => ({
+            owner: w.owner, priority: w.priority, pid: w.pid,
+            waiting_s: Math.round((Date.now() - w.enqueued) / 1000), cmd: w.cmd,
+        })),
+    };
+}
+
+/** `novaref priority [<owner> <n>|<owner> clear]`: the hub's queue order. */
+async function cmdPriority(args) {
+    const { readPriorities, setPriority } = await import("./lock.mjs");
+    if (args.length === 0) return { ok: true, cmd: "priority", priorities: readPriorities(LOCK_PATH) };
+    const [owner, value] = args;
+    if (!owner || value === undefined) throw new NovarefError("usage: novaref priority [<owner> <n>|<owner> clear]");
+    const n = value === "clear" ? null : Number(value);
+    if (n !== null && !Number.isFinite(n)) throw new NovarefError(`priority must be a number or "clear": ${value}`);
+    return { ok: true, cmd: "priority", priorities: setPriority(owner, n, LOCK_PATH) };
 }
 
 async function main(argv) {
@@ -1517,6 +1537,7 @@ async function dispatch(argv) {
     const [cmd, ...args] = argv;
     switch (cmd) {
         case "status": return cmdStatus();
+        case "priority": return cmdPriority(args);
         case "shot": return cmdShot(args);
         case "keys": return cmdKeys(args);
         case "click": return cmdClick(args);

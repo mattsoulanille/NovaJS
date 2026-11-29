@@ -133,7 +133,16 @@ The file holds `{pid, owner, host, cmd, start}`; `owner` is
   waits for the holder to finish.
 - A lock whose pid is dead, or reused by something that isn't novaref, is
   stale and is taken over automatically (logged to stderr).
-- `novaref lock` shows the current holder and whether it is held or stale.
+- `novaref lock` shows the current holder and whether it is held or stale,
+  plus the waiting queue.
+- **Waiting is a priority queue.** Every `--lock-wait` caller registers in
+  `~/.config/novaref/waiters/`, and only the best live waiter may take a
+  free lock: the highest priority first, then first come, first served.
+  Agents do nothing special. The hub reorders the queue with
+  `novaref priority <owner> <n>` (owner = NOVAREF_OWNER; default 0; higher
+  goes first; `novaref priority <owner> clear` resets it). An older novaref
+  that doesn't register just races, as before, so restart long-running
+  queues on a novaref that has this.
 - A `run` holds the lock for its whole duration, so nobody can slip in
   between its steps.
 

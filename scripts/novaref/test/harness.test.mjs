@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 
 import { frameAt, parseFfmpegStart, stepEntersShip, syncEvents } from "../frame_sync.mjs";
-import { acquireLock, lockStatus, lockVerdict } from "../lock.mjs";
+import { acquireLock, listWaiters, lockStatus, lockVerdict, setPriority } from "../lock.mjs";
 import { changeFrames, frameDiffs } from "../analysis/panel_hits.mjs";
 import { largestBlob } from "../analysis/blob_offset.mjs";
 import { blobs, leadFrame } from "../analysis/fleet_groups.mjs";
@@ -67,6 +67,42 @@ test("acquireLock waits for a held lock when asked", async () => {
         commandOf: () => "novaref" });
     assert.equal(lockStatus({ lockPath }).record.owner, "second");
     b.release();
+});
+
+test("acquireLock: a free lock goes to the highest-priority waiter, then FIFO", async () => {
+    const lockPath = tmpLock();
+    const live = { isAlive: () => true, commandOf: () => "node novaref.mjs" };
+    const a = await acquireLock({ lockPath, owner: "holder", ...live });
+    const order = [];
+    const wait = (owner, pid) => acquireLock({ lockPath, owner, pid, waitMs: 5000, pollMs: 20, ...live })
+        .then((l) => { order.push(owner); setTimeout(() => l.release(), 60); });
+    const early = wait("early", 900001);
+    await new Promise((r) => setTimeout(r, 40));
+    const late = wait("late", 900002);
+    await new Promise((r) => setTimeout(r, 40));
+    const urgent = wait("urgent", 900003);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.deepEqual(listWaiters({ lockPath, ...live }).map((w) => w.owner), ["early", "late", "urgent"]);
+    setPriority("urgent", 5, lockPath);
+    assert.deepEqual(listWaiters({ lockPath, ...live }).map((w) => w.owner), ["urgent", "early", "late"]);
+    a.release();
+    await Promise.all([early, late, urgent]);
+    assert.deepEqual(order, ["urgent", "early", "late"]);
+    assert.deepEqual(listWaiters({ lockPath, ...live }), []);
+});
+
+test("acquireLock: a dead waiter's entry is swept and blocks nobody", async () => {
+    const lockPath = tmpLock();
+    const dir = path.join(path.dirname(lockPath), "waiters");
+    fs.mkdirSync(dir, { recursive: true });
+    const dead = deadPid();
+    fs.writeFileSync(path.join(dir, `${os.hostname()}-${dead}.json`),
+        JSON.stringify({ pid: dead, owner: "ghost", host: os.hostname(), enqueued: 0 }));
+    setPriority("ghost", 99, lockPath);
+    const l = await acquireLock({ lockPath, owner: "me", waitMs: 2000, pollMs: 20 });
+    assert.equal(lockStatus({ lockPath }).record.owner, "me");
+    assert.deepEqual(fs.readdirSync(dir), []);
+    l.release();
 });
 
 test("parseFfmpegStart reads the avfoundation input start", () => {

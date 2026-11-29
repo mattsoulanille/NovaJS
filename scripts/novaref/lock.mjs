@@ -8,6 +8,15 @@
  * start}. A lock whose pid is no longer a live novaref process on this host
  * is stale and is taken over (and the takeover is reported). Node builtins
  * only.
+ *
+ * WAITING IS A PRIORITY QUEUE (2026-11-28). Every waiter registers a file
+ * in `<lock dir>/waiters/` and only the best live waiter may take a free
+ * lock, so the hub can reorder the queue without the agents doing anything:
+ * `novaref priority <owner> <n>` writes `<lock dir>/priority.json`
+ * ({owner: n}), which waiters re-read on every poll. Higher n goes first;
+ * equal n goes in enqueue order (FIFO). Owners default to 0. A waiter
+ * file whose pid is gone, or is no longer novaref, is ignored and swept.
+ * A novaref too old to register simply races as before.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -69,6 +78,60 @@ function readRecord(lockPath) {
     }
 }
 
+function waitersDirOf(lockPath) { return path.join(path.dirname(lockPath), "waiters"); }
+function priorityPathOf(lockPath) { return path.join(path.dirname(lockPath), "priority.json"); }
+
+/** The hub's priority table ({owner: n}); {} if absent or unreadable. */
+export function readPriorities(lockPath = DEFAULT_LOCK_PATH) {
+    try {
+        const t = JSON.parse(fs.readFileSync(priorityPathOf(lockPath), "utf8"));
+        return t && typeof t === "object" && !Array.isArray(t) ? t : {};
+    } catch {
+        return {};
+    }
+}
+
+/** Sets (n a number) or clears (n null) one owner's priority. */
+export function setPriority(owner, n, lockPath = DEFAULT_LOCK_PATH) {
+    const table = readPriorities(lockPath);
+    if (n === null || n === undefined) delete table[owner];
+    else table[owner] = n;
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+    const tmp = `${priorityPathOf(lockPath)}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(table, null, 1) + "\n");
+    fs.renameSync(tmp, priorityPathOf(lockPath));
+    return table;
+}
+
+/**
+ * The live waiters, best first: priority (higher first), then enqueue
+ * time, then pid. Dead or non-novaref entries are swept.
+ */
+export function listWaiters({ lockPath = DEFAULT_LOCK_PATH, isAlive, commandOf, hostname = os.hostname(), selfPid = null } = {}) {
+    const dir = waitersDirOf(lockPath);
+    const prio = readPriorities(lockPath);
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { return []; }
+    const out = [];
+    for (const name of names) {
+        if (!name.endsWith(".json")) continue;
+        const file = path.join(dir, name);
+        let rec;
+        try { rec = JSON.parse(fs.readFileSync(file, "utf8")); } catch { continue; }
+        // A caller always counts itself as live (its own command line need
+        // not say "novaref", e.g. under the specs).
+        const self = selfPid !== null && rec.pid === selfPid && rec.host === hostname;
+        if (!self && lockVerdict(rec, { isAlive, commandOf, hostname }) !== "held") {
+            try { fs.rmSync(file, { force: true }); } catch { /* raced */ }
+            continue;
+        }
+        const p = Number(prio[rec.owner]);
+        out.push({ ...rec, priority: Number.isFinite(p) ? p : 0 });
+    }
+    out.sort((a, b) => (b.priority - a.priority) || (a.enqueued - b.enqueued) || (a.pid - b.pid));
+    return out;
+}
+
 /**
  * Takes the lock or throws an Error whose `.holder` is the current record.
  * Waits up to `waitMs` (polling) for a held lock to be released. Returns
@@ -85,7 +148,37 @@ export async function acquireLock({
     };
     const deadline = Date.now() + waitMs;
     let tookOverStale = null;
+    // Join the queue (see the header). Only a caller that is willing to
+    // wait queues; a no-wait caller just tries once, as before.
+    const waitersDir = waitersDirOf(lockPath);
+    const waiterFile = path.join(waitersDir, `${hostname}-${pid}.json`);
+    const queued = waitMs > 0;
+    const leaveQueue = () => { try { fs.rmSync(waiterFile, { force: true }); } catch { /* gone */ } };
+    if (queued) {
+        fs.mkdirSync(waitersDir, { recursive: true });
+        fs.writeFileSync(waiterFile, JSON.stringify({
+            pid, owner: record.owner, host: hostname, cmd: record.cmd, enqueued: Date.now(),
+        }) + "\n");
+        process.once("exit", leaveQueue);
+    }
+    const myTurn = () => {
+        if (!queued) return true;
+        const best = listWaiters({ lockPath, isAlive, commandOf, hostname, selfPid: pid })[0];
+        return !best || (best.pid === pid && best.host === hostname);
+    };
+    try {
     for (;;) {
+        if (!myTurn()) {
+            if (Date.now() >= deadline) {
+                const existing = readRecord(lockPath) ?? {};
+                const err = new Error(`the old Mac is queued: waited ${Math.round(waitMs / 1000)} s behind higher-priority or earlier waiters` +
+                    ` (holder: pid ${existing.pid ?? "?"}, ${existing.owner ?? "?"})`);
+                err.holder = existing;
+                throw err;
+            }
+            await new Promise((r) => setTimeout(r, pollMs));
+            continue;
+        }
         // Write the whole record to a private temp file, then hard-link it
         // into place: link() fails with EEXIST if the lock exists, and a
         // contender can never read a half-written (empty) lock file. The
@@ -131,6 +224,9 @@ export async function acquireLock({
             throw err;
         }
         await new Promise((r) => setTimeout(r, pollMs));
+    }
+    } finally {
+        if (queued) { leaveQueue(); process.removeListener("exit", leaveQueue); }
     }
     let released = false;
     const release = () => {
