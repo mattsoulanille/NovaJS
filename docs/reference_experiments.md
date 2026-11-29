@@ -28301,6 +28301,146 @@ plug-ins, and a lock race that moved this run's plug-ins mid-run).
   hold space; aux ships; a live special ship that is NOT disabled. (All
   but goal 5 and aux ships: see the remeasure of 2026-11-28.)
 
+### Boarding a Drifting Derelict: përs Flags 0x4000 does NOT stop a board offer; a warship, an interceptor and a freighter were all offered the Derelict Decoy's trap; a second board after the accept is "You can't board this ship." (2026-11-28)
+
+**Question** (Matthew's playtest, `img/derelict_board_1128.webp`): target
+"Drifting Derelict" (Disabled / Derelict), boarding showed "Select what to
+plunder from this ship:" (Credits 5,000, Energy 500, Capture Odds 0%)
+instead of a derelict mission. The stock derelicts are përs 155-158, 167
+and 179-184 (gövt 160 Derelicts, which start disabled; përs Flags 0x0200,
+"offer LinkMission when boarding"). Seven link mïsn 134 "Passengers for
+<DST>". The other four, 156 / 157 / 182 / 183, link mïsn 133 "Derelict
+Decoy" and also set 0x4000, which the Bible words "Don't offer if player
+is flying a warship (aiType 3)". NovaJS refused the offer on that bit,
+and counted AI 4 as a warship too. A headless NovaJS board of a natural
+përs 183 from a Raven (AI 3) reproduced the screenshot exactly (the
+plunder dialog, Credits 5,000, Energy 500, Capture Odds 0%). Does the
+original refuse the offer to a warship?
+
+**Rig** (no kit ids; the kit plus one run-only plug-in per run,
+`evidence/20261128-derelict/plugins/dd_<label>.mjs`, `dd_common.mjs`). The
+stock përs 225 (alive in every pilot; the kit's sÿst 1488 Kit Bits Person
+lists it in its Person slot at 100%) becomes a byte copy of përs 156:
+LinkMission 133, Flags 0x4620 (0x0020 | 0x0200 | 0x0400 | 0x4000), its
+distress HailQuote. It is linked to sÿst 1488 and flies wave 45's Kit
+Prize Hull (shïp 889, the magenta pointer) as a neutral AI 1 trader of
+gövt 363, so it flies in to the port the player starts on. The player's
+hull is the kit's Kit Capture Boarder (shïp 890), rebuilt by the plug-in
+with InherentAI 1, 3 or 4. Pilot `pilots/dd.json` (w45_cu's weapons and
+outfits, at spöb 1167). Each run, `scen/dd_ai<n>.json`: Enter Ship, wait
+15 s, Tab, disable the person with the turret (`loops/disable.mjs`), five
+3 s quote watches, `loops/board.mjs` (sweep), Return (the offer's only
+button), wait 8 s, `b` again.
+
+The first attempts (`runs/*_v1_lost`, `*_v2_radar`) used an immobile
+derelict hull, which spawned far off. `board.mjs` then chased a phantom
+radar blip, a constant dim pixel on the radar box's top row at (-20, -88),
+2,978 px north. Waves 43-44's lost R16 hulks show the same 2,978 px.
+Fixed in `loops/board.mjs` (blips on the box's edge are dropped).
+`ai1_v3_locktimeout` never got the lock.
+
+| run | player InherentAI | the board | after Return | `b` again |
+|---|---|---|---|---|
+| `ai3` | 3 (warship) | the mïsn 133 offer, "After easily moving alongside, you board the derelict vessel ... You have fallen into a trap!", one Okay button (`60-dialog`) | four pirates jump in and attack (`62-after-8s`) | "You can't board this ship." (`64-board-again-2`) |
+| `ai4` | 4 (interceptor) | the same offer (`37-dialog`) | the same | "You can't board this ship." (`41-board-again-2`) |
+| `ai1` | 1 (wimpy freighter) | the same offer (`34-dialog`) | the same | "You can't board this ship." (`38-board-again-2`) |
+
+The distress quote ("Derelict vessel: This is an emergency distress call
+...", 0x0020 "only when disabled" + 0x0400) did NOT show on any run's
+status line, AI 1 included: `analysis/region_lit.mjs` on the status
+strip, from the disable to the first board press, about 40 s each. So
+these runs say nothing about whether 0x4000 affects the quote.
+
+**Finding.**
+1. **përs Flags 0x4000 does not gate a board offer.** A 0x4000 derelict
+   offered its LinkMission to AI 3 and AI 4 player hulls, as to an AI 1
+   hull. Matthew's derelict must have offered the trap.
+2. Accepting the board offer spends the hulk's board: the next `b` is
+   "You can't board this ship." (3/3). Unmeasured: a refused (refusable)
+   offer, e.g. mïsn 134.
+3. Side finding (harness): `board.mjs`'s radar fallback picked the frame
+   pixel; fixed.
+
+**NovaJS before (05989378): mismatch.** `N/spaceport/ship_mission_offer.ts`
+`shipOffers` refused on 0x1000 (player AI 1), 0x2000 (AI 2) and 0x4000
+(AI >= 3). Headless: a Raven board of përs 156 / 183 opened the plunder
+dialog (3/3); a Shuttle board was offered the trap.
+
+**Applied** (fc5fd08a): `shipOffers` = LinkMission + trigger + mission
+available; the three bits are carried, not applied. GUESS, not measured:
+0x1000 / 0x2000 behave like 0x4000, and so does the hail trigger (that
+changes the hail offers of the Escort Merchant / Refuel Trader përs with
+0x1000 and the cargo-run përs, mïsn 135-139, with 0x4000). Specs:
+`spaceport/ship_mission_accept_test.ts` (përs 156/157/182/183 from Raven,
+Viper and Argosy hulls), `spaceport/synthetic_mission_accept_test.ts`
+(the synthetic Hollow Wreck, now 0x4000, from every synthetic hull),
+`spaceport/ship_mission_offer_test.ts`. Headless after: Raven (AI 3) 4/4
+boards and Viper (AI 4) 1/1 offered the trap (no console errors).
+
+**Not applied (finding 2):** NovaJS hands the hulk's plunder back after an
+offer-only board, so once the offer is spent, a second board opens the
+plunder dialog. The original refused that second board. This touches
+the "offer replaces the plunder dialog" ruling
+(`N/display/boarding_plugin.ts`), so it is left for Matthew.
+
+Confidence: high for 1 (three hulls, one board each, unambiguous dialogs);
+medium for 2 (3/3, accepted case only).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-derelict/`
+(`runs/ai1`, `runs/ai3`, `runs/ai4`; `plugins/`, `scen/`, `pilots/`,
+`tools/`).
+
+### The plunder dialog's keys: no keyboard selection at all (no highlight; Down / Up / Tab / Right / Space / m / c / e do nothing), and Return closes it taking nothing, as Abort does (2026-11-28)
+
+**Question** (Matthew: "Energy has a red box around it"). NovaJS's plunder
+dialog drew a translucent dark-red box behind a keyboard-selected row,
+Energy by default; the arrows moved it and `a` took that row. Does the
+original have any keyboard selection, and which keys work there?
+`ui_screenshots/original_macos_screenshots/space/board_ship.png` already
+shows no box.
+
+**Rig.** As in the Drifting Derelict section, with `dd_plunder.mjs`: the
+same person with LinkMission -1 (so a board opens the plunder dialog),
+Credits 5,000, the player in the AI 3 Kit Capture Boarder. After the
+board (the sweep's Abort click moved to a harmless spot), one key at a
+time, each followed by a window shot 900 ms later: Down, Up, Tab, Right,
+Space, `m`, `c`, `e`, Return, Return, then a click on Abort. Escape was
+not pressed: the harness never presses it in flight.
+
+**Finding** (`runs/plunder/*-dd_plunder/37-k0-open` .. `48-k9-abort`;
+pixel diffs of the dialog area between consecutive shots):
+1. **No selection indicator**, before or after any key (`37-k0-open`:
+   Energy, Credits, Capture Ship and Abort lit, Cargo and Ammo grey, no
+   box). The kit hull's offer showed Credits 3,500, Energy 340, Capture
+   Odds 75%.
+2. **Down, Up, Tab, Right, Space, `m`, `c` and `e` change nothing**: 0
+   changed pixels in the dialog after each.
+3. **Return closes the dialog and takes nothing**: the player's credits
+   stayed at 12,345 and the fuel bar was unchanged (Energy 340 not
+   taken). That is Abort's effect. The second Return and the Abort click
+   then did nothing.
+Unmeasured: Escape and `d`; `a`; whether the Return-closed hulk can be
+boarded again.
+
+**NovaJS before (05989378): mismatch.** `N/display/boarding_plugin.ts`
+`PlunderDialog`: the dark-red 0x8b0000 box (since the first boarding
+commit 1c600426), Up / Down moving it, `a` taking the selected row, and
+Return doing nothing (no default button).
+
+**Applied:** the box, the selection and the `a` / arrow handlers are gone,
+and Return presses Abort (`MenuControls.defaultButton`). Escape / `d`
+(depart) still close the dialog, as before (unmeasured). Spec:
+`N/display/plunder_dialog_keys_test.ts`. Headless browser: no box on
+Energy; Down and `a` take nothing and the dialog stays up; Enter closes
+it with credits unchanged (3/3, no console errors).
+
+Confidence: high for 1 and 2 (one run, every shot identical); high for 3
+(one press; both credits and fuel unchanged).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-derelict/runs/plunder/`
+(and `plunder_v2_aborted`, whose sweep closed the dialog before the
+probes but shows it with no box at `35-sw-25`).
+
 ### Reliability notes (for anyone running the reference)
 
 - **Never read the original's compiled code (Matthew, 2026-11-28):** no
