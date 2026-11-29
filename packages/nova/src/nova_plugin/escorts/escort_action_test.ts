@@ -17,7 +17,9 @@ import {
     replaceEscortShipClass,
 } from './escort_action.js';
 import { CargoComponent, cargoUsed } from '../ship/index.js';
-import { EscortCommandComponent, NO_DEAL } from '../player/index.js';
+import {
+    EscortCommandComponent, MissionShipComponent, NO_DEAL,
+} from '../player/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
 import { GovtComponent } from '../core/index.js';
 import { ArmorComponent, ShieldComponent } from '../ship/index.js';
@@ -199,6 +201,27 @@ describe('manageableEscort', () => {
     it('refuses somebody else\'s escort', async () => {
         const escort = await fixture.addEscort();
         expect(manageableEscort(escort, 'someone-else')).toBeFalse();
+    });
+
+    it('refuses a MISSION\'s escort (ShipBehav 1) flying in the player\'s '
+        + 'formation — it belongs to its mission (reference "Mission '
+        + 'escorts, missionescort": no Release)', async () => {
+            const escort = await fixture.addEscort();
+            escort.components.set(MissionShipComponent,
+                { mission: 'nova:929', owner: PLAYER });
+            expect(manageableEscort(escort, PLAYER)).toBeFalse();
+        });
+
+    it('ignores a RELEASE record naming a mission escort', async () => {
+        const escort = await fixture.addEscort();
+        escort.components.set(MissionShipComponent,
+            { mission: 'nova:929', owner: PLAYER });
+        applyEscortAction(fixture.world, PEER,
+            { kind: 'releaseEscort', target: ESCORT });
+        expect(escort.components.get(FormationComponent)?.leader)
+            .toBe(PLAYER);
+        expect(escort.components.get(PlayerEscortComponent)?.player)
+            .toBe(PLAYER);
     });
 });
 

@@ -12,7 +12,7 @@ import {
     isPort, displayName, SystemIdResource,
 } from '../nova_plugin/core/index.js';
 import {
-    DisabledComponent, SourceComponent, FuelComponent, OutfitsStateComponent, ShipDataComponent,
+    DisabledComponent, FuelComponent, OutfitsStateComponent, ShipDataComponent,
     TargetComponent,
 } from '../nova_plugin/ship/index.js';
 import { escortParent, EscortAction } from '../nova_plugin/escorts/index.js';
@@ -24,6 +24,7 @@ import {
     mercyAcceptedText, mercyLoweredText, mercyRefusedText, MISC_STRING_TABLE, miscString, noNeedResponseText,
     NO_NEED_RESPONSE_FALLBACK, NO_RESPONSE_FALLBACK, NO_RESPONSE_INDEX, planetTakesBribes,
     shipNoResponseText, assistWillingness, assistRefusedText, justAnEscortText,
+    ownFighterRefusalText, ownFighterOpenText, missionEscortOpenText,
     assistForPayText, assistPaidText, rudeGreetingText,
     shipHailResponse, shipIsFighting, shipTakesBribes, stellarBribeOfferText,
     stellarBribeRefusedText, stellarChannelOpenText, STELLAR_RESPONSE_TABLE,
@@ -43,7 +44,8 @@ import {
 } from '../nova_plugin/reputation/index.js';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import {
-    HailAction, hailTargetBelongsToAnotherPlayer, isSomeoneElsesEscort,
+    HailAction, hailTargetBelongsToAnotherPlayer, isOwnBayFighter,
+    isSomeoneElsesEscort,
     PlayerHailMessage, tributeDemandOutcome, tributeReleasedText,
     tributeResponseText,
 } from '../nova_plugin/encounters/index.js';
@@ -77,6 +79,7 @@ import {
     EscortManagement, EscortPressAction, escortReadout, HailContext,
     HailDialog, HOSTILE_STATUS_LINE, queuedDealKind,
     STELLAR_STATUS_DOMINATED_WORD, STELLAR_STATUS_FORBIDDEN_WORD,
+    ESCORT_STATUS_WORD,
     TributePressAnswer,
 } from '../spaceport/hail_dialog.js';
 import {
@@ -793,8 +796,16 @@ async function loadStrings(
  * name); the government line and the Status line only appear when there is
  * something to say. Pure, so the wording is pinned in specs.
  */
-export function shipIdentityBlock({ persName, shipClass, govtName, hostile }: {
+export function shipIdentityBlock({
+    persName, shipClass, govtName, hostile, status,
+}: {
     persName?: string, shipClass?: string, govtName?: string, hostile: boolean,
+    /**
+     * A non-hostile Status word: "Escort" (STR# 2002 index 167) for a
+     * mission's protect-the-player ship flying with the player (wave 11's
+     * `07-hail.png`: "Status: Escort" in green). Hostility wins.
+     */
+    status?: string,
 }): string {
     const lines: string[] = [];
     if (persName) {
@@ -807,6 +818,8 @@ export function shipIdentityBlock({ persName, shipClass, govtName, hostile }: {
     }
     if (hostile) {
         lines.push(HOSTILE_STATUS_LINE);
+    } else if (status) {
+        lines.push(`Status: ${status}`);
     }
     return lines.join('\n');
 }
@@ -950,6 +963,23 @@ export async function computeContext(world: World,
             missionName: missionShip?.name,
             shipClass: shipData?.name ?? '',
         });
+        // A MISSION'S ESCORT is not the player's to manage. A ShipBehav 1
+        // (protect the player) special ship flies in the player's formation,
+        // so the parent chain below reaches the player, but nobody hired it:
+        // the original opens the ORDINARY ship comm for it (reference
+        // "Reviving a disabled ally, wave 11": "What do you need?", Status:
+        // Escort, Greetings / Request Assistance / Close Channel; and
+        // "Mission escorts, missionescort"), never the escort box with its
+        // wage and Release (Matthew 2026-11-28, ARPIA's Pirate Raid I).
+        const missionEscort = missionShip !== undefined
+            && escortParent(shipTarget) === player.uuid;
+        // THE PLAYER'S OWN LAUNCHED BAY FIGHTER answers on the same ordinary
+        // comm (reference "Mission escorts and bay-fighter hails,
+        // missionescort": "What can I help you with, sir?", Class: Kit Bay
+        // Disc, Status: Escort, Greetings / Request Assistance / Close
+        // Channel; Greetings "Greetings.", Request Assistance "Sorry sir, I
+        // can't do that."), not an escort box: it has nothing to manage.
+        const ownBayFighter = isOwnBayFighter(shipTarget, player.uuid);
         const heading = shipIdentityBlock({
             persName: identity.named ? displayName(identity.name) : undefined,
             shipClass: shipData ? commClassName(shipData) : undefined,
@@ -957,6 +987,8 @@ export async function computeContext(world: World,
             // The ship's IFF alone (ruling #297): "A ship of an unfriendly
             // government may show as neutral when hailed".
             hostile: iffHostile,
+            status: missionEscort || ownBayFighter
+                ? ESCORT_STATUS_WORD : undefined,
         });
 
         // ANOTHER PLAYER'S OWN SHIP (ruling #332): "hailing a player should
@@ -999,7 +1031,8 @@ export async function computeContext(world: World,
         // Is this the player's own direct escort? (one parent hop) Carrier-bay
         // fighters ALSO have a parent link pointed at the player, so they'd
         // match here too — but they are NOT
-        // hired escorts and have no management dialog. The discriminator is
+        // hired escorts and have no management dialog (they take the
+        // ordinary comm: ownBayFighter above). The discriminator is
         // SourceComponent: bay fighters set it (bay_plugin), hired escorts
         // (spawnHiredEscorts) and captures (convertToEscort) do not.
         // This reads the DISPLAY world, so SourceComponent has to be
@@ -1011,33 +1044,7 @@ export async function computeContext(world: World,
         // took no orders was exactly these predicates disagreeing, so the
         // hail dialog asks the same question the command system does.
         const isOwnFlock = escortParent(shipTarget) === player.uuid;
-        const isBayFighter = shipTarget.components.has(SourceComponent);
-        const isEscort = isOwnFlock && !isBayFighter;
-
-        if (isOwnFlock && isBayFighter) {
-            // A carrier-launched fighter from the player's own bay: label it as
-            // such (not "Hired Escort:") and show no management buttons — a bay
-            // fighter has no salary, upgrade price, or resale value to manage.
-            const fighterName = displayName(shipData?.name ?? '') || 'Fighter';
-            const fighterClass = shipData?.subtitle?.trim();
-            return {
-                context: {
-                    variant: 'escort', image,
-                    // The whole identity block goes in the LOWER well, the way
-                    // hail_escort.png stacks "Hired Escort: / Terrapin /
-                    // Standard" there. The UPPER well is the reference's
-                    // Upgrade Cost / daily Pay readout, which has no backing
-                    // state here (documented content gap) — so it stays empty
-                    // rather than borrowing the identity lines.
-                    heading: fighterClass
-                        ? `Fighter:\n ${fighterName}\n ${fighterClass}`
-                        : `Fighter:\n ${fighterName}`,
-                    body: '',
-                },
-                target: shipTargetUuid, isEscort: false,
-                replies: ASSIST_REPLIES_FALLBACK,
-            };
-        }
+        const isEscort = isOwnFlock && !ownBayFighter && !missionEscort;
 
         if (isEscort) {
             // ESCORT MANAGEMENT BOX (hail/hail_escort.png for a hire,
@@ -1122,7 +1129,9 @@ export async function computeContext(world: World,
         // "Sorry sir, I'm just an escort." (ruling #332's screenshot of the
         // original) and does nothing; applyHail refuses it the same way.
         const escortLine = isSomeoneElsesEscort(shipTarget, player.uuid)
-            ? justAnEscortText(shipStrings, shipSeed) : undefined;
+            ? justAnEscortText(shipStrings, shipSeed)
+            : ownBayFighter ? ownFighterRefusalText(shipStrings, shipSeed)
+                : undefined;
 
         const response = shipHailResponse(govt, iffHostile, aiType, shipData);
         if (response.kind === 'cantHail') {
@@ -1209,7 +1218,13 @@ export async function computeContext(world: World,
         // after the button. So the body opens with the channel-open line and
         // the greeting is held in reserve for the button — the planet dialog
         // below has always worked this way through STR# 3002's own group.
-        const body = channelOpenText(shipStrings, shipSeed);
+        // A ship flying WITH the player opens with its own group instead:
+        // the "sir" lines for the player's own bay fighter, "What do you
+        // need?" for a mission's escort (hail.ts's OWN_FIGHTER_OPEN /
+        // MISSION_ESCORT_OPEN).
+        const body = ownBayFighter ? ownFighterOpenText(shipStrings, shipSeed)
+            : missionEscort ? missionEscortOpenText(shipStrings, shipSeed)
+                : channelOpenText(shipStrings, shipSeed);
         // The Greetings answer: a përs quote, else a real line from the
         // govt's greeting STR#, else the stock generic group (STR# 3000
         // 45-49 — "Greetings." is what the govt-less Terrapin on

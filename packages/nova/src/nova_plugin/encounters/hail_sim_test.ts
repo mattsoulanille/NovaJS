@@ -30,7 +30,8 @@ import {
 } from '../npc/index.js';
 import { JumpComponent } from '../travel/index.js';
 import {
-    applyHail, bribedShipLeaves, isSomeoneElsesEscort, SentHailComponent,
+    applyHail, bribedShipLeaves, isOwnBayFighter, isSomeoneElsesEscort,
+    SentHailComponent,
     steerToward,
 } from './hail_plugin.js';
 import { FormationComponent } from '../npc/index.js';
@@ -1320,6 +1321,39 @@ describe('applyHail: an unfriendly ship refuses or charges; an escort '
                 .toBeFalse();
             expect(target(world).components.get(FormationComponent))
                 .toEqual({ leader: 'flagship', slot: 0 });
+        });
+
+    it('leaves the player\'s OWN launched bay fighter alone — "Sorry sir, I '
+        + 'can\'t do that." (reference "Mission escorts and bay-fighter '
+        + 'hails, missionescort")', async () => {
+            const { world, addShip } = await makeWorld();
+            player(world).components.set(DisabledComponent, { repairAt: null });
+            await addShip('target', 150, 0, ship => {
+                ship.components.set(GovtComponent, { id: 'test:meek' });
+                ship.components.set(NpcComponent, { aiType: 3 });
+                ship.components.set(FormationComponent,
+                    { leader: 'player', slot: 0 });
+                ship.components.set(SourceComponent, 'player');
+            });
+            applyHail(world, PEER,
+                { kind: 'requestAssistance', target: 'target' });
+            expect(target(world).components.has(AssistingComponent))
+                .toBeFalse();
+        });
+
+    it('isOwnBayFighter: only a launched fighter whose escort parent is the '
+        + 'hailer', () => {
+            const mine = new Entity()
+                .addComponent(FormationComponent, { leader: 'player', slot: 0 })
+                .addComponent(SourceComponent, 'player');
+            const hired = new Entity().addComponent(FormationComponent,
+                { leader: 'player', slot: 0 });
+            const carriers = new Entity()
+                .addComponent(OwnerComponent, { owner: 'carrier' })
+                .addComponent(SourceComponent, 'carrier');
+            expect(isOwnBayFighter(mine, 'player')).toBeTrue();
+            expect(isOwnBayFighter(hired, 'player')).toBeFalse();
+            expect(isOwnBayFighter(carriers, 'player')).toBeFalse();
         });
 
     it('isSomeoneElsesEscort: a fleet escort, another player\'s escort and '

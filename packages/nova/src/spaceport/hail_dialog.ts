@@ -518,6 +518,14 @@ export const COMM_DOMINATED_COLOR = 0x1fb714;
 /** STR# 2002 index 171, "Dominated" (the stellar status word). */
 export const STELLAR_STATUS_DOMINATED_WORD = 'Dominated';
 /**
+ * A mission escort's status value: "Escort" (STR# 2002 index 167) in pure
+ * green, 0x00ff00, sampled off the original's comm for a ShipBehav-1 /
+ * ShipGoal-3 mission ship (reference "Reviving a disabled ally, wave 11",
+ * `07-hail.png`: every "Escort" glyph pixel is 0,255,0).
+ */
+export const ESCORT_STATUS_WORD = 'Escort';
+export const COMM_ESCORT_COLOR = 0x00ff00;
+/**
  * A refusing stellar's "Forbidden" (STR# 2002 index 172) is ORANGE, not the
  * hostile red: 0xff6600, sampled off the original's P'ar Aed and Spacedock
  * VI comms beside a "Hostile" at 0xdd0806 (reference "Refusing stellar
@@ -572,7 +580,8 @@ export interface CommTextRun {
  *
  * Pure and total, and it never alters the text: concatenating the runs back
  * together reproduces the block exactly. Only the Status line is coloured:
- * red, or green for a dominated stellar's "Status: Dominated" (#353).
+ * red, green for a dominated stellar's "Status: Dominated" (#353), pure
+ * green for a mission escort's "Status: Escort".
  */
 export function identityRuns(block: string): CommTextRun[][] {
     return block.split('\n').map(line => {
@@ -610,6 +619,7 @@ export function identityRuns(block: string): CommTextRun[][] {
             {
                 text: value,
                 color: !status ? COMM_VALUE_COLOR
+                    : value === ESCORT_STATUS_WORD ? COMM_ESCORT_COLOR
                     : value === STELLAR_STATUS_DOMINATED_WORD
                         ? COMM_DOMINATED_COLOR
                         : value === STELLAR_STATUS_FORBIDDEN_WORD

@@ -1,6 +1,7 @@
 import 'jasmine';
 import {
-    COMM_HOSTILE_COLOR, COMM_LABEL_COLOR, COMM_VALUE_COLOR, identityRuns,
+    COMM_ESCORT_COLOR, COMM_HOSTILE_COLOR, COMM_LABEL_COLOR, COMM_VALUE_COLOR,
+    identityRuns,
 } from './hail_dialog.js';
 
 /**
@@ -33,6 +34,16 @@ describe('identityRuns (the comm identity block\'s coloured runs)', () => {
         expect(COMM_HOSTILE_COLOR).toBe(0xdd0806);
         expect(COMM_LABEL_COLOR).toBe(0x808080);
     });
+
+    it('paints an escort\'s "Escort" status pure green (wave 11\'s '
+        + '07-hail.png: 0,255,0)', () => {
+            const [line] = identityRuns('Status: Escort');
+            expect(line).toEqual([
+                { text: 'Status: ', color: COMM_LABEL_COLOR },
+                { text: 'Escort', color: COMM_ESCORT_COLOR },
+            ]);
+            expect(COMM_ESCORT_COLOR).toBe(0x00ff00);
+        });
 
     it('splits the hostile block the way hail_hostile.png reads', () => {
         expect(identityRuns(

@@ -35,6 +35,8 @@ import {
     NO_RESPONSE_FALLBACK, NO_RESPONSE_INDEX, STELLAR_RESPONSE_TABLE, LegalRecordsComponent,
     ASSIST_FOR_PAY_FALLBACK, ASSIST_PAID_FALLBACK, ASSIST_REFUSED_FALLBACK,
     JUST_AN_ESCORT_FALLBACK, MERCY_REFUSED_FIRST_INDEX, fuelSaleTerms,
+    MISSION_ESCORT_OPEN_FALLBACK, OWN_FIGHTER_OPEN_FALLBACK,
+    OWN_FIGHTER_REFUSAL_FALLBACK,
     planetRefusesBribe, planetLowerPriceCounters, bribeDay,
     MERCY_LOWERED_FIRST_INDEX, NO_MERCY_HAGGLE, shipBribePrice,
     fuelSaleMoodText, hashString,
@@ -164,8 +166,11 @@ describe('computeContext: bay fighters vs hired escorts (SourceComponent)',
                 expect(result?.isEscort).toBeTrue();
             });
 
-        it('labels a carrier-bay fighter (has SourceComponent) "Fighter:", ' +
-            'not "Hired Escort:", with no management buttons', async () => {
+        it('opens the ORDINARY comm for the player\'s own launched bay '
+            + 'fighter: "Status: Escort", a "sir" opening line, Greetings '
+            + 'and Request Assistance live, and the refusal "Sorry sir, I '
+            + 'can\'t do that." (reference "Mission escorts and '
+            + 'bay-fighter hails, missionescort")', async () => {
                 const { world, gameData } = makeWorld(target => {
                     // Bay fighters carry BOTH formation/owner links to the
                     // player AND a SourceComponent (the launching carrier).
@@ -174,14 +179,69 @@ describe('computeContext: bay fighters vs hired escorts (SourceComponent)',
                     target.components.set(OwnerComponent, { owner: PLAYER });
                     target.components.set(SourceComponent, PLAYER);
                 });
+                // Even a player who really needs help.
+                world.entities.get(PLAYER)!.components
+                    .set(DisabledComponent, { repairAt: null });
                 const result = await computeContext(world, gameData);
-                expect(result?.context.heading.split('\n')[0])
-                    .toBe('Fighter:');
-                expect(result?.isEscort).toBeFalse();
-                // No escort-management seam buttons for a bay fighter.
-                expect(result?.context.escort).toBeFalsy();
+                const context = result!.context;
+                expect(context.variant).toBe('ship');
+                expect(result!.isEscort).toBeFalse();
+                expect(context.escort).toBeUndefined();
+                expect(context.heading)
+                    .toBe('Class: Target Class\nStatus: Escort');
+                expect(context.body).toBe(OWN_FIGHTER_OPEN_FALLBACK);
+                expect(commButtonSlots('ship', context))
+                    .toEqual(['greetings', 'assist', 'close']);
+                expect(assistAnswer(world, TARGET, result!.replies)).toEqual({
+                    line: OWN_FIGHTER_REFUSAL_FALLBACK, dispatch: false,
+                    haggle: false,
+                });
             });
     });
+
+/**
+ * A mission's protect-the-player ship (mïsn ShipBehav 1, ShipGoal 3: ARPIA's
+ * Pirate Raid I) flies in the player's formation but is not the player's
+ * escort: the original opens the ordinary comm for it — "What do you
+ * need?", Status: Escort (green), Greetings / Request Assistance / Close
+ * Channel (reference "Reviving a disabled ally, wave 11") — never the escort
+ * box with its wage and Release (Matthew 2026-11-28).
+ */
+describe('computeContext: a mission escort', () => {
+    function missionEscortWorld() {
+        return makeWorld(target => {
+            target.components.set(FormationComponent,
+                { leader: PLAYER, slot: 0 });
+            target.components.set(MissionShipComponent,
+                { mission: 'nova:930', owner: PLAYER });
+        });
+    }
+
+    it('opens the ordinary ship comm with "Status: Escort", no escort box',
+        async () => {
+            const { world, gameData } = missionEscortWorld();
+            const result = await computeContext(world, gameData);
+            const context = result!.context;
+            expect(context.variant).toBe('ship');
+            expect(result!.isEscort).toBeFalse();
+            expect(context.escort).toBeUndefined();
+            expect(context.heading)
+                .toBe('Class: Target Class\nStatus: Escort');
+            expect(context.body).toBe(MISSION_ESCORT_OPEN_FALLBACK);
+            expect(commButtonSlots('ship', context))
+                .toEqual(['greetings', 'assist', 'close']);
+        });
+
+    it('keeps a hostile mission ship\'s "Status: Hostile"', async () => {
+        // A ShipBehav 0 ship is not in formation: no escort status at all.
+        const { world, gameData } = makeWorld(target => {
+            target.components.set(MissionShipComponent,
+                { mission: 'nova:930', owner: PLAYER });
+        });
+        const result = await computeContext(world, gameData);
+        expect(result!.context.heading).not.toContain('Escort');
+    });
+});
 
 /**
  * ============================================================================
@@ -1433,6 +1493,16 @@ describe('shipIdentityBlock', () => {
     it('stays readable with nothing known', () => {
         expect(shipIdentityBlock({ hostile: false }))
             .toBe('Class: Unidentified ship');
+    });
+
+    it('adds a non-hostile status word ("Status: Escort")', () => {
+        expect(shipIdentityBlock({
+            shipClass: 'Kit Escort', govtName: 'Kit Escort Govt',
+            hostile: false, status: 'Escort',
+        })).toBe('Class: Kit Escort\n(Kit Escort Govt)\nStatus: Escort');
+        expect(shipIdentityBlock({
+            shipClass: 'Kit Escort', hostile: true, status: 'Escort',
+        })).toBe('Class: Kit Escort\nStatus: Hostile');
     });
 
     it('never leaves a Status line on a friendly ship', () => {

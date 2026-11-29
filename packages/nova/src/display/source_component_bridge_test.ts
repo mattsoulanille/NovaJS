@@ -28,9 +28,9 @@ import {
  * the marker that tells a carrier-launched bay fighter apart from a hired
  * escort — is read by two DISPLAY-world consumers:
  *
- *   - hail_dialog_plugin: `components.has(SourceComponent)` decides
- *     "Fighter:" vs "Hired Escort:" (and whether the escort-management
- *     buttons appear).
+ *   - hail_dialog_plugin (through hail_plugin's isOwnBayFighter):
+ *     `components.has(SourceComponent)` decides the ordinary comm with
+ *     "Status: Escort" vs the "Hired Escort:" management box.
  *   - ship_animation_plugin's ActiveBeamsQuery: keeps a ship's weapon glow
  *     on while a beam it fired is still being emitted.
  *
@@ -103,7 +103,8 @@ describe('SourceComponent sim -> display wiring', () => {
         return decoded.right;
     }
 
-    it('keeps a mirrored bay fighter labelled "Fighter:", not "Hired Escort:"',
+    it('keeps a mirrored bay fighter on the ordinary comm ("Status: Escort"), '
+        + 'not the "Hired Escort:" box',
         async () => {
             const PLAYER = 'player-uuid';
             const TARGET = 'fighter-uuid';
@@ -130,9 +131,13 @@ describe('SourceComponent sim -> display wiring', () => {
             displayWorld.entities.set(TARGET, mirror(simFighter));
 
             const result = await computeContext(displayWorld, gameData);
-            // `heading` is the comm frame's LOWER-well identity block: the
-            // label on its first line, the ship's class indented under it.
-            expect(result?.context.heading.split('\n')[0]).toBe('Fighter:');
+            // The player's own bay fighter takes the ordinary ship comm
+            // (reference "Mission escorts and bay-fighter hails,
+            // missionescort"); without the mirrored SourceComponent it would
+            // open the hired-escort box instead.
+            expect(result?.context.variant).toBe('ship');
+            expect(result?.context.heading.split('\n').at(-1))
+                .toBe('Status: Escort');
             expect(result?.isEscort).toBeFalse();
             expect(result?.context.escort).toBeFalsy();
         });

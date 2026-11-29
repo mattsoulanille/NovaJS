@@ -1321,6 +1321,34 @@ export const JUST_AN_ESCORT_FIRST_INDEX = 113;
 export const JUST_AN_ESCORT_COUNT = 2;
 export const JUST_AN_ESCORT_FALLBACK = "Sorry sir, I'm just an escort.";
 
+/**
+ * "Sorry sir, I can't do that." — what the player's OWN launched bay
+ * fighter answers Request Assistance with (reference "Mission escorts and
+ * bay-fighter hails, missionescort": two hails of a Kit Bay Disc, both
+ * answered "Sorry sir, I can't do that.", index 111 or 112). The group is
+ * a GUESS: the three "Sorry sir, I can't ..." lines (110-112) beside the
+ * two "just an escort" lines (113-114) someone else's escort says; only
+ * "can't do that" was seen.
+ */
+export const OWN_FIGHTER_REFUSAL_FIRST_INDEX = 110;
+export const OWN_FIGHTER_REFUSAL_COUNT = 3;
+export const OWN_FIGHTER_REFUSAL_FALLBACK = "Sorry sir, I can't do that.";
+
+/**
+ * The channel a ship flying WITH the player opens with, instead of "Channel
+ * open." (0-4):
+ *  - the player's own launched bay fighter: the "sir" group, 25-29 ("What
+ *    can I help you with, sir?", "What do you need, sir?": reference
+ *    "Mission escorts and bay-fighter hails, missionescort", two hails);
+ *  - a mission's protect-the-player escort: 20-24 (wave 11's mission
+ *    escort said "What do you need?", index 22; the group is a GUESS from
+ *    that one line).
+ */
+export const OWN_FIGHTER_OPEN_FIRST_INDEX = 25;
+export const OWN_FIGHTER_OPEN_FALLBACK = 'What can I help you with, sir?';
+export const MISSION_ESCORT_OPEN_FIRST_INDEX = 20;
+export const MISSION_ESCORT_OPEN_FALLBACK = 'What do you need?';
+
 /** "... but it'll cost you." — a 'forPay' ship's price, before paying. */
 export const ASSIST_FOR_PAY_FIRST_INDEX = 140;
 export const ASSIST_FOR_PAY_COUNT = RESPONSE_GROUP_SIZE;
@@ -1530,6 +1558,27 @@ export function assistRefusedText(strings: readonly string[] | undefined,
     seed = 0): string {
     return responseText(strings, ASSIST_REFUSED_FIRST_INDEX,
         ASSIST_REFUSED_FALLBACK, seed, ASSIST_REFUSED_COUNT);
+}
+
+/** The player's own bay fighter, asked for help (STR# 3000 110-112). */
+export function ownFighterRefusalText(strings: readonly string[] | undefined,
+    seed = 0): string {
+    return responseText(strings, OWN_FIGHTER_REFUSAL_FIRST_INDEX,
+        OWN_FIGHTER_REFUSAL_FALLBACK, seed, OWN_FIGHTER_REFUSAL_COUNT);
+}
+
+/** The opening line of the player's own bay fighter (STR# 3000 25-29). */
+export function ownFighterOpenText(strings: readonly string[] | undefined,
+    seed = 0): string {
+    return responseText(strings, OWN_FIGHTER_OPEN_FIRST_INDEX,
+        OWN_FIGHTER_OPEN_FALLBACK, seed);
+}
+
+/** The opening line of a mission's escort (STR# 3000 20-24). */
+export function missionEscortOpenText(strings: readonly string[] | undefined,
+    seed = 0): string {
+    return responseText(strings, MISSION_ESCORT_OPEN_FIRST_INDEX,
+        MISSION_ESCORT_OPEN_FALLBACK, seed);
 }
 
 /** Someone else's escort, asked for help (STR# 3000 indices 113-114). */

@@ -62,7 +62,7 @@ import {
 import { ActiveRanksComponent } from '../ncb/index.js';
 import { ranksAllowAssistance, ranksGiveFreeFuel } from '../ncb/index.js';
 import { OutfitsStateComponent } from '../ship/index.js';
-import { ShipDataComponent } from '../ship/index.js';
+import { ShipDataComponent, SourceComponent } from '../ship/index.js';
 import {
     alliedEitherWay, localLawIn, shipDisposition,
 } from '../reputation/index.js';
@@ -266,6 +266,19 @@ export function isSomeoneElsesEscort(target: Entity,
     hailerUuid: string): boolean {
     const parent = escortParent(target);
     return parent !== undefined && parent !== hailerUuid;
+}
+
+/**
+ * Whether the hailed ship is one of the hailer's OWN launched bay fighters
+ * (SourceComponent, which bay_plugin stamps, with the hailer as its escort
+ * parent). It answers on the ordinary ship comm (Status: Escort) and turns
+ * Request Assistance down — "Sorry sir, I can't do that." (reference
+ * "Mission escorts and bay-fighter hails, missionescort", rendered by the
+ * dialog) — and nothing else happens to it.
+ */
+export function isOwnBayFighter(target: Entity, hailerUuid: string): boolean {
+    return target.components.has(SourceComponent)
+        && escortParent(target) === hailerUuid;
 }
 
 /** The server's uuid when a world has no communicator (simulation_input's
@@ -596,7 +609,8 @@ export function applyHail(world: World, peerId: string | undefined,
         }
         // SOMEONE ELSE'S ESCORT: "Sorry sir, I'm just an escort." (ruling
         // #332, rendered by the dialog) — and nothing else happens to it.
-        if (isSomeoneElsesEscort(target, found.uuid)) {
+        if (isSomeoneElsesEscort(target, found.uuid)
+            || isOwnBayFighter(target, found.uuid)) {
             return;
         }
         // NO NEED, NO ERRAND. The button is offered to every non-hostile ship

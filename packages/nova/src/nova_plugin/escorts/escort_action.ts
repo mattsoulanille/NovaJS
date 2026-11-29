@@ -3,7 +3,7 @@ import { ShipData } from 'novadatainterface/ship_data';
 import { Entity } from 'nova_ecs/entity';
 import { World } from 'nova_ecs/world';
 import { DisabledComponent } from '../ship/index.js';
-import { EscortCommandComponent } from '../player/index.js';
+import { EscortCommandComponent, MissionShipComponent } from '../player/index.js';
 import { escortParent } from './escort_command_plugin.js';
 import { FiringGroupComponent } from '../ship/index.js';
 import { flockParent } from '../combat/index.js';
@@ -184,12 +184,17 @@ export function escortUpgradeTarget(escort: Entity): string | undefined {
  *    which bay_plugin stamps and neither spawnHiredEscorts nor
  *    convertToEscort does). A launched fighter has no wage, no resale value
  *    and no upgrade path — it is ammunition, and selling it would sell a
- *    round out of the player's own magazine.
+ *    round out of the player's own magazine;
+ *  - it is not a MISSION's ship (MissionShipComponent): a ShipBehav-1
+ *    protector flies in the player's formation but belongs to its mission,
+ *    and the original offers no escort box for it at all (reference
+ *    "Mission escorts, missionescort": the ordinary comm, no Release).
  */
 export function manageableEscort(escort: Entity, playerUuid: string): boolean {
     return escort.components.has(ShipComponent)
         && !escort.components.has(ControlledByComponent)
         && !escort.components.has(SourceComponent)
+        && !escort.components.has(MissionShipComponent)
         && escortParent(escort) === playerUuid;
 }
 
