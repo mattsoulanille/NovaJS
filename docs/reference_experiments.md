@@ -31575,6 +31575,152 @@ nav panel showing the selection).
 `pilot-after/`; `scen/ab_main.json`, `pilots/ab_main.json`, `build/`,
 `tools/` (ask.mjs, bars.mjs, radar.mjs)).
 
+### Stacked systems and exploration (stackexplore): exploring a copy of a system explores the HIGHER-numbered systems at the same exact map coordinates, at the same level (1 or 2), whatever their names (never downward in id); the pilot file is rewritten to say so (hidden copies included); a copy 4 map units off does not count; the map then shows the swapped-in copy labeled with its OWN stellar and services, and `Exxx` on a copy never visited is true; a swap of the system you are in moves you only at the next landing (2026-11-28)
+
+**Question** (Matthew): "Culuria frequently swaps systems to change text
+on the planet, I think. This seems to be causing the system to be
+un-discovered. Is that supposed to happen?" ARPIA's Residio is 13 sÿst
+copies at (-332, -227) (arpia:769, 770, 832-837, 840-844), each holding
+its own Culuria (arpia:518 / 519 / 565-569) and most the HG-Residio gate,
+picked by Visibility; NovaJS kept exploration per sÿst id, so every swap
+showed a copy the pilot had "never visited". Does the original carry
+exploration across stacked copies, and if so by position or by name?
+
+**Rig** (`scripts/novaref/kits/sx_stackexplore.mjs`, a standalone run-only
+plug-in; the base pilot's stock Shuttle). sÿst 1560 SX Home (`!b9391`) and
+1570 SX Home (`b9391`) at (700, 450), ports 1340 SX Home Port / 1350 SX Home
+Moon. Four groups linked to both homes, copy A `!b9390`, copy B `b9390`,
+each copy with its OWN port (A: "... Port", Flags 0x43; B: "... Moon",
+0x4D, outfitter + shipyard): 1 same spot, same name (SX Alpha 1561 / 1562
+at (660, 410), Residio's case); 2 same name, B 4 map units east and 2
+south (SX Beta 1563 at (740, 410) / 1564 at (744, 412)); 3 same spot,
+different name (SX Gamma 1565 / SX Delta 1566 at (660, 490)); 4 as 1 but A
+only level 1 (SX Eps 1567 / 1568 at (740, 490)). sÿst 1569 SX Far, linked
+to 1561 and 1562 only. mïsn 1063 SX Swap Groups (landing dialog at SX Home
+Port, OnAccept `b9390`); BBS jobs anywhere gated `E1562`, `E1561`, `E1569`,
+`E1570`. Pilot `sx_main`: start at SX Home Port, exploration 1561 2, 1563 2,
+1565 2, 1567 1, nothing else of the rig (the home copy A unexplored too).
+Hand-driven (`loops/interactive.mjs`), recorded; pilot pulls after each
+Leave (`pilot-p1`, `pilot-p2`, `pilot-after`), read with
+`tools/explored.mjs`.
+
+**Run 1** (`runs/main/20261128-221904-sx_main/`):
+
+| step | map / BBS | pilot file exploration (sÿst: level) |
+|---|---|---|
+| pushed pilot | - | 1561:2 1563:2 1565:2 1567:1 |
+| Enter Ship, map in flight (`02`-`04`) | A copies drawn: Alpha (Goods "None", Services "None Available": level 2), Beta, Gamma, Eps (Goods / Services `<Unknown>`: level 1); SX Far the dim ring; SX Home labeled | - |
+| land at SX Home Port, accept SX Swap Groups (`b9390`), BBS (`07`) | **SX E B1 1562, SX E A1 1561, SX E HomeB 1570 listed; SX E Far 1569 not** | - |
+| Leave (`pilot-p1`), map in flight (`08`) | still the A copies (stale: the visibility is re-read at a landing, wave 44) | 1560:**2** 1561:2 **1562:2** 1563:2 1565:2 **1566:2** 1567:1 **1568:1** **1570:1** (1564 absent) |
+| land again (no dialog; see notes), BBS (`10`): same list; Leave (`pilot-p2`), map (`11`) | **B copies drawn: SX Alpha labeled blue, SX Delta labeled, SX Eps labeled; SX Beta's B copy the dim UNLABELED ring**; SX Far still drawn | as p1, but **1570:2** |
+| click SX Alpha (`12`) | "SX Alpha", Ports **SX Alpha Moon**, Goods "None", Services **Outfitting, Shipyard** (B's own port) | - |
+| click SX Delta (`13`) / SX Eps (`14`) | Delta: Ports SX Delta Moon, Outfitting / Shipyard (level 2); Eps: Ports SX Eps Moon, Goods / Services `<Unknown>` (level 1) | - |
+| click Beta's B (`15`) | "Destination System: `<Unknown>`", Ports `<Unknown>` | - |
+| shift-click Alpha, then Far (`17`) | a route Home - Alpha (B) - Far | - |
+
+**Findings.**
+1. **Exploration is shared by the systems at the same EXACT map
+   coordinates** (upward in sÿst id only: run 2, finding 5), at the level
+   reached: Alpha's level 2 reached its
+   never-visited B copy (1562:2), Eps's level 1 reached 1568 as 1, and the
+   map drew each newly visible B copy labeled. The NAME plays no part: SX
+   Delta, a differently named copy at Gamma's spot, got 1566:2. A copy 4
+   map units east and 2 south did NOT (1564 stayed 0; the map drew it as
+   the dim unexplored ring). The Bible's sÿst Visibility note already ties
+   copies together by "the exact same coordinates (that's how Nova knows
+   to update the hyper links, etc.)".
+2. **The original writes it into the pilot file**: the hidden copies'
+   own entries are set (1562, 1566, 1568, 1570 while hidden), and the copy
+   happens at a LANDING, not live: the home copy A was entered (level 1)
+   at Enter Ship and landed in (level 2); after that first landing its
+   hidden copy 1570 held 1 (copied as the landing began), and only the
+   NEXT landing raised it to 2. 1562 / 1566 / 1568 had their levels by the
+   first Leave.
+3. **The map shows the copy that is visible now**, with its own stellar
+   ("SX Alpha Moon") and its own services (Outfitting, Shipyard), never
+   the explored copy's; a route plots through it like any explored system.
+4. **`Exxx` reads the same record**: E1562 and E1570 (never visited) were
+   true at the first landing; E1569 (SX Far, never explored) false.
+
+**NovaJS before:** exploration per sÿst id only
+(`N/nova_plugin/player/discovery_store.ts` `level`), so a swap showed the
+new copy as the unlabeled dim ring with `<Unknown>` properties, and `Exxx`
+on it was false. **Mismatch; fixed** (with run 2's direction rule, see
+below): `discovery.ts` `systemStacks` groups systems by exact coordinates
+and `stackedLevel` answers the best level a system carries; the client's
+store reads through the stacks
+(`DiscoveryStore.setStacks`, loaded from the game data in `browser.ts`),
+so the star map, the gate map, the status bar's unexplored gate and the
+NCB `Exxx` all see it. The pilot's record is NOT rewritten: NovaJS
+computes it on every read, so it does not reproduce finding 2's lag (a
+hidden copy at the old level until the next landing).
+
+**Run 2** (`runs/swap/20261128-230310-sx_swap/`; kit
+`sx_stackexplore2.mjs`, the same rig with mïsn 1073 gated `!b9391` alone).
+Pilot `sx_swap`: b9390 preset (the B copies visible), exploration 1561 1 /
+1562 2, 1565 2 / 1566 1, 1567 2 / 1568 0 (the hidden copy higher in two
+groups, lower in one), the home copies unexplored; start at SX Home Port.
+
+| step | map | pilot file exploration |
+|---|---|---|
+| pushed pilot | - | 1561:1 1562:2 1565:2 1566:1 1567:2 |
+| Enter Ship, map BEFORE any landing (`02`-`05`) | SX Eps (B, own 0) labeled, Ports SX Eps Moon, **Outfitting / Shipyard** (level 2, from the hidden 1567); SX Delta (B, own 1) also level 2 (from the hidden 1565); SX Alpha (B, own 2) level 2 | - |
+| land at SX Home Port: SX Swap Home offered (`06`), accept (`b9391`, hides the home copy you are in); Leave (`pilot-p1`), map (`09`) | still "Current System: SX Home", Ports **SX Home Port**, Services None Available (the old copy) | 1560:2 **1561:1** 1562:2 1565:2 **1566:2** 1567:2 **1568:2** **1570:1** |
+| land again (`10`): the spaceport is still **SX Home Port**; Leave (`pilot-p2`), map (`11`) | "Current System: SX Home", Ports **SX Home Moon**, Services Outfitting / Shipyard: now in copy 1570, explored at level 2 | as p1, but **1570:2** |
+| `l` (`13`) | "Welcome to SX Home Moon." | - |
+
+**Findings (run 2).**
+5. **The carry runs only UPWARD in sÿst id.** The hidden copies' levels
+   reached the visible higher-numbered ones (1565's 2 lifted 1566 from 1;
+   1567's 2 lifted 1568 from 0), and before the first landing; but 1562's
+   level 2 did NOT reach the lower-numbered 1561, which stayed 1 through
+   Enter Ship, a landing, an accept and a Leave. Every carry in both runs
+   went from a lower id to a higher one (1560 to 1570, 1561 to 1562, 1565
+   to 1566, 1567 to 1568), whichever copy was visible. Rule that fits all
+   of them: a system is explored at least as well as each LOWER-numbered
+   system at its exact coordinates. (One test against the downward
+   direction; a symmetric "best copy at the spot" and a "visible copy
+   decides" rule each contradict a cell.)
+6. **An in-system swap takes effect at the NEXT landing**: after the accept
+   and Leave the pilot was still in the old copy (its port, its services);
+   the next landing still docked at the OLD port (SX Home Port), and only
+   after that Leave was the pilot in the new copy (SX Home Moon targeted by
+   `l`, the map's Current System showing the new copy's port). The new copy
+   was explored (1570:1 after the first landing, 2 after the second), so
+   the player never sees an unexplored current system.
+7. The `b9390 & !b9391` gate of run 1's mïsn 1073 was the reason it was
+   never offered there (run 2's `!b9391` was offered on the first landing);
+   whether the original rejects `&` with `!` here was not pursued.
+
+**NovaJS after the fix** follows 1-5: `systemStacks` gives each system the
+copies it carries (itself and the lower-numbered copies at its exact
+spot), `stackedLevel` takes their best level. It does not reproduce the
+pilot-file write or its lag to the next landing (finding 2), nor finding
+6's one-landing delay before the player is moved into the new copy (NovaJS
+re-reads the bits when the map or the system is built). Specs:
+`discovery_test.ts` "stacked systems" (run 1's and run 2's measured
+levels, ids 1560-1570), `discovery_store_test.ts`,
+`stacked_exploration_test.ts` (ARPIA: exploring the opening Residio 769
+explores all 13 copies; Residio;f first explores 840-844 but not 769 or
+832-836). A browser check (fresh pilot lands in stock Sol nova:130; the
+save edited to hold b147, which shows Sol nova:531 instead) drew the
+never-visited nova:531 labeled with its properties known.
+
+**Confidence:** high for 1-4 and 6 (two runs, pilot-file reads at every
+Leave agree with the map and the BBS); medium for 5's direction rule (one
+cell against the downward carry, every other cell consistent; a cell with
+a higher-numbered copy explored before a landing IN it would firm it up).
+
+**Notes.** Run 1's second and third landings did not offer mïsn 1073
+(finding 7). In the map shots (run 1 `13`, run 2 `04`) the status bar's
+hyperspace line read "SX Gamma" for the selected SX Delta: the status bar
+names the hidden copy at the spot (not changed in NovaJS).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-stackexplore/`
+(`runs/main/*/NN-*.png`, `recording.mp4`, `pilot-p1/`, `pilot-p2/`,
+`pilot-after/`; `runs/swap/*/`; `pilotspecs/`, `scen/`, `tools/ask.mjs`,
+`tools/explored.mjs`).
+
 ## Pending
 
 | id | question | status |
