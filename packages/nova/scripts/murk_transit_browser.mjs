@@ -28,6 +28,23 @@
  * no such frame (a wormhole tears its world down at once; a jump's
  * departing world is under the hyperspace layer).
  *
+ * THE BLANK STAGE (wormhole blank screen, 2026-11-29): every frame also
+ * records how many display worlds the stage draws and the renderer's
+ * background. From the transit's first frame to the arrival the summary
+ * counts `emptyStageFrames` (no world and no jump cover: a blank screen;
+ * exit code 1 if any), `multiRootFrames`, and `entryToArrivalMs`.
+ * Optional levers (wormhole mode):
+ *   EXIT_MID=<n>  press Escape on the transit's n-th drawn frame (the game
+ *                 is entered from the title for it: a deep-linked entry
+ *                 has no exit), then check the title's stage (no world
+ *                 left, black background) and that Enter Ship flies again.
+ *                 A transit shorter than n frames misses (no title).
+ *   MAP_OPEN=1    open the full map (`m`) just before the wormhole: the
+ *                 frame records whether the last in-space world's map is
+ *                 still up, and after the arrival `m` must open the
+ *                 destination's.
+ * The frames go to OUT/<mode>_frames.json.
+ *
  *   PORT=<server port> MODE=gate OUT=<dir> [VIEWPORT=1920x1080]
  *       node scripts/murk_transit_browser.mjs
  *   (from packages/nova, with `PORT=<port> node dist/server.js` running)
@@ -53,9 +70,13 @@ const [WIDTH, HEIGHT] = (process.env.VIEWPORT ?? '1920x1080').split('x').map(Num
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 fs.mkdirSync(OUT, { recursive: true });
 
-/** Page side: one sample per drawn frame. */
-function installSampler() {
+/**
+ * Page side: one sample per drawn frame. `exitAfter` (EXIT_MID): press
+ * Escape (exit to title) on the Nth drawn frame of the transit state.
+ */
+function installSampler(exitAfter) {
     const rec = window.__murk = { frames: [] };
+    let transitFrames = 0;
     const byName = map => {
         const out = {};
         for (const [key, value] of map) {
@@ -80,7 +101,21 @@ function installSampler() {
                 // a torn-down world and the next).
                 roots: stage?.children?.filter(c => c.name === 'DisplayRoot'
                     && c.visible).length,
+                background: window.app?.renderer?.background?.backgroundColor?.toNumber?.(),
             };
+            // The last in-space world's full map: still up (MAP_OPEN)?
+            if (state?.kind === 'inSpace') {
+                rec.originMap = window.novaStarmap;
+            }
+            const originMap = rec.originMap?.container;
+            sample.originMap = !!originMap && !originMap.destroyed
+                && originMap.visible && !!originMap.parent;
+            if (state?.kind === 'transit' && exitAfter >= 0 && rec.armed
+                && transitFrames++ === exitAfter) {
+                sample.escape = true;
+                document.dispatchEvent(new KeyboardEvent('keydown',
+                    { key: 'Escape', code: 'Escape', bubbles: true }));
+            }
             if (world) {
                 const resources = byName(world.resources);
                 const murk = resources.Murk;
@@ -152,13 +187,20 @@ const browser = await puppeteer.launch({
 });
 const errors = [];
 const page = await browser.newPage();
+const warnings = [];
 page.on('console', m => {
+    if (m.type() === 'warn' || m.type() === 'warning' || m.type() === 'error') {
+        warnings.push(`${m.type()}: ${m.text().slice(0, 300)}`);
+    }
     if (m.type() === 'error') {
         errors.push(m.text().slice(0, 300));
     }
 });
 page.on('pageerror', e => errors.push(String(e).slice(0, 300)));
-await page.evaluateOnNewDocument(installSampler);
+const MAP_OPEN = process.env.MAP_OPEN === '1';
+const EXIT_MID = process.env.EXIT_MID === undefined
+    ? -1 : Number(process.env.EXIT_MID);
+await page.evaluateOnNewDocument(installSampler, EXIT_MID);
 
 async function boot(url) {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
@@ -230,6 +272,22 @@ async function tap(code, ms = 100) {
 
 const url = `http://localhost:${PORT}/?mute=1&enter=1`;
 await boot(`${url}&reset=1&ship=${SHIP}&system=${SYSTEM}`);
+if (EXIT_MID >= 0) {
+    // Escape leaves for the title only in a game entered FROM the title
+    // (a deep-linked ?enter has no title flow behind it): save, reload
+    // bare, and Enter Ship.
+    await page.evaluate(() => window.novaSaveNow());
+    await page.goto(`http://localhost:${PORT}/?mute=1`,
+        { waitUntil: 'domcontentloaded', timeout: 120000 });
+    await page.waitForFunction(() => window.novaTitle
+        && window.novaClientState?.().kind === 'title',
+    { timeout: 180000, polling: 100 });
+    await sleep(1000);
+    await page.evaluate(() => window.novaTitle.action.next('enterShip'));
+    await page.waitForFunction(() => window.novaClientState?.().kind === 'inSpace'
+        && window.displayWorld, { timeout: 180000, polling: 100 });
+    await sleep(3000);
+}
 let from = 0;
 let to;
 
@@ -251,7 +309,10 @@ if (MODE === 'gate') {
         throw new Error(`no hypergate in ${SYSTEM}`);
     }
     console.log(`gate ${gate.id}`);
-    from = await page.evaluate(() => performance.now());
+    from = await page.evaluate(() => {
+        window.__murk.armed = true; // EXIT_MID counts from here
+        return performance.now();
+    });
     // Approach (clicking the gate once it is on screen: clickStellar),
     // with a shot every few seconds, until the gate map is up.
     await page.evaluate(u => window.novaAutopilot.navigateTo(u), gate.uuid);
@@ -297,7 +358,10 @@ if (MODE === 'gate') {
     }
     console.log(`wormhole ${hole.id}`);
     await shot('launch');
-    from = await page.evaluate(() => performance.now());
+    from = await page.evaluate(() => {
+        window.__murk.armed = true; // EXIT_MID counts from here
+        return performance.now();
+    });
     await page.evaluate(u => window.novaAutopilot.navigateTo(u), hole.uuid);
     // Fly in (re-engaging the autopilot if anything cancels it), with a
     // shot every few seconds, then as fast as possible once it is close.
@@ -324,13 +388,24 @@ if (MODE === 'gate') {
                         m.position.y - hole.position.y);
                 }
             }
-            return { system: f?.system, player: f?.player, d };
+            return {
+                system: f?.system, player: f?.player, d,
+                escaped: window.__murk.frames.some(g => g.escape),
+            };
         }, hole.uuid, SYSTEM);
         if (s.system && s.system !== SYSTEM && s.player) {
             break;
         }
+        if (s.escaped) {
+            break; // EXIT_MID: on to the title checks below.
+        }
         if (s.d < 400 && !clicked) {
             clicked = await clickStellar(hole.uuid);
+            if (MAP_OPEN) {
+                // The full map up as the ship goes in (the autopilot
+                // flies on under it): what does the transit do with it?
+                await tap('KeyM', 80);
+            }
         }
         if (s.d < 400 || s.system !== SYSTEM) {
             await shot('transit');
@@ -354,7 +429,10 @@ if (MODE === 'gate') {
     await tap('Escape', 80);
     await sleep(800);
     await shot('launch');
-    from = await page.evaluate(() => performance.now());
+    from = await page.evaluate(() => {
+        window.__murk.armed = true; // EXIT_MID counts from here
+        return performance.now();
+    });
     await page.keyboard.down('ArrowUp');
     await page.waitForFunction(() => {
         for (const entity of window.displayWorld?.entities.values() ?? []) {
@@ -383,26 +461,75 @@ if (MODE === 'gate') {
     throw new Error(`unknown MODE ${MODE}`);
 }
 
-// Arrival.
-await page.waitForFunction(start => {
-    const f = window.__murk.frames.at(-1);
-    return f?.kind === 'inSpace' && f.system !== start && f.player
-        && f.white === 0 && !f.hyperspace;
-}, { timeout: 180000, polling: 'raf' }, SYSTEM);
-await shot('arrived');
-await sleep(1500);
-await shot('arrived_later');
+let exitReport;
+let mapAfterArrival;
+if (EXIT_MID >= 0) {
+    // Exit to title mid-transit: the title must come up with nothing of
+    // either world left on the stage, and Enter Ship must fly again.
+    await page.waitForFunction(() => window.novaClientState().kind === 'title',
+        { timeout: 60000, polling: 'raf' }).catch(async e => {
+        console.log(JSON.stringify(await page.evaluate(() => ({
+            kind: window.novaClientState().kind,
+            kinds: window.__murk.frames.filter(f => f.kind !== 'inSpace')
+                .slice(-12).map(f => `${f.kind}${f.escape ? ' ESC' : ''}`),
+        }))));
+        console.log(warnings.slice(-15).join('\n'));
+        throw e;
+    });
+    await sleep(1500);
+    exitReport = await page.evaluate(() => ({
+        roots: window.app.stage.children.filter(c => c.name === 'DisplayRoot').length,
+        visibleRoots: window.app.stage.children
+            .filter(c => c.name === 'DisplayRoot' && c.visible).length,
+        stage: window.app.stage.children.map(c => `${c.name}${c.visible ? '' : '(hidden)'}`),
+        background: window.app.renderer.background.backgroundColor.toNumber(),
+    }));
+    await shot('title');
+    await page.evaluate(() => window.novaTitle.action.next('enterShip'));
+    await page.waitForFunction(() => window.novaClientState().kind === 'inSpace',
+        { timeout: 120000, polling: 100 });
+    await sleep(2000);
+    exitReport.reentered = await page.evaluate(() => ({
+        kind: window.novaClientState().kind,
+        system: window.novaClientState().system?.systemId,
+        visibleRoots: window.app.stage.children
+            .filter(c => c.name === 'DisplayRoot' && c.visible).length,
+    }));
+    await shot('reentered');
+} else {
+    // Arrival.
+    await page.waitForFunction(start => {
+        const f = window.__murk.frames.at(-1);
+        return f?.kind === 'inSpace' && f.system !== start && f.player
+            && f.white === 0 && !f.hyperspace;
+    }, { timeout: 180000, polling: 'raf' }, SYSTEM);
+    await shot('arrived');
+    await sleep(1500);
+    await shot('arrived_later');
+    if (MAP_OPEN) {
+        // The keyboard must be the destination's: `m` opens ITS map.
+        await tap('KeyM', 80);
+        await sleep(800);
+        mapAfterArrival = await page.evaluate(() => ({
+            system: window.novaClientState().system?.systemId,
+            destinationMapOpen: !!window.novaStarmap?.container?.visible,
+        }));
+        await shot('map_after_arrival');
+    }
+}
 
-const { frames, error } = await page.evaluate(() => window.__murk);
+const { frames, error } = await page.evaluate(
+    () => ({ frames: window.__murk.frames, error: window.__murk.error }));
 await browser.close();
 
 const after = frames.filter(f => f.t >= from);
+fs.writeFileSync(path.join(OUT, `${MODE}_frames.json`), JSON.stringify(after));
 const covered = f => f.white >= 0.999 || f.hyperspace;
 // Group the frames into runs of the same (kind, system, player, covered).
 const runs = [];
 for (const f of after) {
     const key = `${f.kind} ${f.system} player=${f.player} covered=${covered(f)}`
-        + ` murk=${f.murk} roots=${f.roots}`;
+        + ` murk=${f.murk} roots=${f.roots}${f.originMap ? ' originMap' : ''}`;
     const run = runs.at(-1);
     if (run?.key === key) {
         run.frames++;
@@ -425,10 +552,38 @@ for (const f of bad.slice(0, 8)) {
     console.log(`  unmurked at ${Math.round(f.t)} ms (${f.kind}): `
         + f.farWho.slice(0, 4).join('; '));
 }
+// THE BLANK-STAGE CHECK (wormhole blank screen, 2026-11-29): from the
+// transit's first frame (the client state's `transit`) to the
+// arrival (in space in another system, a world on the stage, uncovered),
+// how many frames had no display world on the stage and no jump cover
+// either — an empty screen.
+const entryIndex = after.findIndex(f => f.kind === 'transit');
+let arrivalIndex = after.findIndex((f, i) => i > entryIndex && entryIndex >= 0
+    && f.kind === 'inSpace' && f.system !== SYSTEM && f.roots > 0
+    && !covered(f));
+if (EXIT_MID >= 0) {
+    // Exiting: the transit ends where the title (or its teardown) begins.
+    arrivalIndex = after.findIndex((f, i) => i > entryIndex && entryIndex >= 0
+        && (f.kind === 'title' || f.kind === 'tearingDown'));
+}
+if (arrivalIndex < 0) {
+    arrivalIndex = after.length;
+}
+const transit = entryIndex < 0 ? [] : after.slice(entryIndex, arrivalIndex);
+const emptyStage = transit.filter(f => !f.roots && !covered(f));
+const backgrounds = [...new Set(transit.map(f => f.background))];
 console.log(JSON.stringify({
     mode: MODE, system: SYSTEM, to, out: OUT, samplerError: error,
+    transitFrames: transit.length,
+    entryToArrivalMs: entryIndex < 0 || arrivalIndex >= after.length
+        ? undefined : Math.round(after[arrivalIndex].t - after[entryIndex].t),
+    emptyStageFrames: emptyStage.length,
+    multiRootFrames: transit.filter(f => f.roots > 1).length,
+    transitBackgrounds: backgrounds.map(b => b?.toString(16)),
+    exit: exitReport, mapAfterArrival,
     framesSampled: after.length, unmurkedFrames: bad.length,
     unmurkedKinds: [...new Set(bad.map(f => `${f.kind}/${f.system}/player=${f.player}`))],
     consoleErrors: errors.length, errors: errors.slice(0, 10),
 }));
-process.exit(bad.length === 0 && errors.length === 0 && !error ? 0 : 1);
+process.exit(bad.length === 0 && errors.length === 0 && !error
+    && emptyStage.length === 0 ? 0 : 1);
