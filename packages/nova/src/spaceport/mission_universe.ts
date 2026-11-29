@@ -279,7 +279,7 @@ export class MissionUniverse {
                 if (planet && !this.stellarKeyById.has(planetId)) {
                     const [x, y] = system.position;
                     this.stellarKeyById.set(planetId,
-                        `${planet.name}|${x}|${y}`);
+                        `${displayName(planet.name)}|${x}|${y}`);
                 }
             }
         }
@@ -338,7 +338,8 @@ export class MissionUniverse {
     }
 
     /** Whether two system ids are stacked duplicates of one system: same
-     * name and map coordinates (see systemIdOfPlanet). */
+     * name and map coordinates (see systemIdOfPlanet). The name is the
+     * DISPLAYED one, "; note" suffix stripped (see sameStellar). */
     sameSystem(a: string, b: string): boolean {
         if (a === b) {
             return true;
@@ -346,7 +347,7 @@ export class MissionUniverse {
         const sa = this.systemsById.get(a);
         const sb = this.systemsById.get(b);
         return sa !== undefined && sb !== undefined
-            && sa.name === sb.name
+            && displayName(sa.name) === displayName(sb.name)
             && sa.position[0] === sb.position[0]
             && sa.position[1] === sb.position[1];
     }
@@ -541,6 +542,18 @@ export class MissionUniverse {
      * Duplicate stellars are stacked at one system position under
      * mutually-exclusive Visibility bits, so name + containing-system
      * coordinates uniquely identifies a stellar across its copies.
+     *
+     * "Identical name" is the name the player SEES: the text before a
+     * "; note" authoring suffix (displayName), which the original never
+     * shows. Plug-ins tell their copies apart with it: ARPIA stacks six
+     * Residios ("Residio", "Residio;b" ... "Residio;f", one per riddle
+     * variant bit) holding "Culuria", "Culuria;b" ... "Culuria;f", and
+     * its "Silent Mission - Find Residio" (mïsn arpia:925) names only the
+     * first — ReturnStel "Culuria" (arpia:518), ShipSyst "Residio"
+     * (arpia:769). Comparing raw names left five of the six variants
+     * unwinnable: the observed ship never spawned and the landing never
+     * completed (playtest 2026-11-28). Inferred from that data, not
+     * measured on the original.
      */
     sameStellar(a: string, b: string): boolean {
         if (a === b) {

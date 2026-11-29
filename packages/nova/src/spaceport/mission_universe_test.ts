@@ -68,6 +68,67 @@ describe('MissionUniverse.systemIdOfPlanet across stacked duplicate systems', ()
 });
 
 /**
+ * Playtest 2026-11-28 ("can't get to Culuria"): ARPIA stacks one Residio
+ * per riddle variant, "Residio" and "Residio;b" ... "Residio;f", holding
+ * "Culuria" and "Culuria;b" ... "Culuria;f", and mïsn arpia:925 names only
+ * the first (ShipSyst Residio, ReturnStel Culuria). The "; note" suffix is
+ * authoring text the player never sees, so the copies are the same system
+ * and the same stellar.
+ */
+describe('MissionUniverse duplicates whose names differ only by a '
+    + '"; note" suffix', () => {
+    async function universe() {
+        const gameData = new MockGameData();
+        for (const [id, name] of [
+            ['test:518', 'Culuria'], ['test:567', 'Culuria;d'],
+            ['test:600', 'Culuria Minor'],
+        ]) {
+            gameData.data.Planet.map.set(id, {
+                ...getDefaultPlanetData(), id, name,
+            });
+        }
+        gameData.data.System.map.set('test:769', {
+            ...getDefaultSystemData(), id: 'test:769', name: 'Residio',
+            planets: ['test:518'], visibility: 'b1 & !b2',
+            position: [-332, -227],
+        });
+        gameData.data.System.map.set('test:835', {
+            ...getDefaultSystemData(), id: 'test:835', name: 'Residio;d',
+            planets: ['test:567'], visibility: 'b2', position: [-332, -227],
+        });
+        // A different stellar in the same place, and a same-named system
+        // somewhere else.
+        gameData.data.System.map.set('test:836', {
+            ...getDefaultSystemData(), id: 'test:836', name: 'Residio;e',
+            planets: ['test:600'], visibility: 'b3', position: [-332, -227],
+        });
+        gameData.data.System.map.set('test:900', {
+            ...getDefaultSystemData(), id: 'test:900', name: 'Residio',
+            planets: [], position: [0, 0],
+        });
+        const u = new MissionUniverse(gameData);
+        await u.load();
+        return u;
+    }
+
+    it('treats "Residio;d" as the same system as "Residio" in the same place',
+        async () => {
+            const u = await universe();
+            expect(u.sameSystem('test:769', 'test:835')).toBeTrue();
+            expect(u.sameSystem('test:835', 'test:769')).toBeTrue();
+            expect(u.sameSystem('test:769', 'test:900')).toBeFalse();
+        });
+
+    it('treats "Culuria;d" as the same stellar as "Culuria" there',
+        async () => {
+            const u = await universe();
+            expect(u.sameStellar('test:518', 'test:567')).toBeTrue();
+            expect(u.sameStellar('test:567', 'test:518')).toBeTrue();
+            expect(u.sameStellar('test:518', 'test:600')).toBeFalse();
+        });
+});
+
+/**
  * #325 and Matthew's ruling on it: "If it's something specific to the
  * player, it should probably consider what systems are active for them."
  * A stellar stacked in NCB-duplicate systems is NAMED by the copy active
