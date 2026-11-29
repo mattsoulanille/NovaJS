@@ -32281,6 +32281,66 @@ without a record stop).
 its recorder going; jrand `recording.mp4` with frame stamps: `j` at
 frames 776 and 2269; jfar shots `17-b-a00` to `46-back-late`).
 
+### Mission escort orders, missionescort: a mission's protect-the-player escort takes every escort order: the panel row of its hull's category follows the order (Attack / Defend / Hold Position / Formation), `v` holds it while the player flies away and `c` brings it back; an attack on a real target was not reached (2026-11-29)
+
+**Question** (Matthew, round 2, 2026-11-28): the mission escort shows in
+the `e` panel and `v` held it (previous section). Which orders does it
+obey, does it keep protecting the player with no order, what happens to its
+goal under an order, and how does the panel show it?
+
+**Rig.** As "Mission escorts and bay-fighter hails" (mïsn 1063, the Kit
+Escort, ShipBehav 1 / ShipGoal 3, Kit Sub Range), plus kit shïp 760 made a
+sitting, unarmed yellow disc (Armor 30,000, Shield 1,000; düde 630, AI 1,
+neutral gövt 363) placed on Kit Sub Mark by mïsn 1118 (bit 9675). Runs
+`orders` (both mission bits set) and `orders2` (the same, landing twice).
+**The target mission was never offered** (neither run, neither landing:
+Tab found no yellow disc), so every order below was given with no
+target; why the original withheld mïsn 1118 was not found.
+
+| order (run) | status line | panel row ("3) Medium Ships") | what the escort did |
+|---|---|---|---|
+| `e` (orders) | | **Formation** before any order | in formation |
+| `f`, no target | "New escort orders assigned:  All ships will attack." | **Attack** | stayed in formation |
+| `c` | "... All ships returning to formation." | Formation | in formation |
+| `d` | "... All ships defending." | **Defend** | in formation (nothing to defend against) |
+| `v`, then the player flies off 0.6 s and brakes | "... All ships holding position." | **Hold Position** | **stayed where it was**, the player about 300 px away |
+| `c` | "... All ships returning to formation." | | flew back into formation within about 6 s |
+
+**Findings.**
+1. A mission escort takes every escort order the player's own escorts
+   take, with the same status lines and the same panel words; the panel
+   lists it under its hull's category (the Kit Escort, EscortType -1 and
+   AI 3, under Medium Ships).
+2. With no order it protects the player (Q2a, wave 3: it engaged the
+   raiders attacking the player and disabled one) and does not defend
+   against its own government's ships (Q3); `c` puts it back.
+3. Its mission goal is untouched by an order: it is still the mission's
+   ship (completion, failure and the end of the mission as in the
+   previous section; disabling it fails the mission, wave 11).
+4. Not reached: `f` on a real target (the target mission never came).
+   NovaJS treats it as a hired escort's attack (GUESS).
+
+**NovaJS (base b6417a8e + the earlier missionescort commits): mismatch.**
+Mission ships carried no EscortCommandComponent, so the escort command
+input skipped them and the panel did not list them. **Applied** (this
+branch): EscortCommandInputSystem orders a mission's special ship in the
+commander's formation too; with no order it keeps no command (the NPC
+protector brain, as Q2 / Q3); Attack / Defend / Hold stamp one (the escort
+brain, as a hired escort's), and Formation, a Return To Bay or an attack
+whose victim is gone take it off (`standDown`). The panel lists it,
+reading Formation while it protects. `escortCategoryOf`: an EscortType -1
+AI 3 hull is Medium (it read Warship). It stays out of the cap, wages,
+Release / Sell, fleet cargo and the jump / landing sweeps. Not done: the
+"New escort orders assigned: ..." status lines are missing for every
+escort in NovaJS (a separate gap).
+
+Confidence: high for the panel and the hold / recall (one run, every shot
+unambiguous); none for an attack on a target (not reached).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-missionescort/runs/{orders,orders2}/<ts>-me_<run>/`
+(orders `05-p0-e.png`, `14-f1.png`, `15-f-e.png`, `20-d1.png`,
+`21-d-e.png`, `23-v1.png` to `28-c5.png`).
+
 ## Pending
 
 | id | question | status |
