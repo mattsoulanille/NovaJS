@@ -1,0 +1,18 @@
+{
+  "name": "novaref-mm",
+  "edits": {
+    "ship": 128,
+    "stellar": 128,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "exploreAll": true,
+    "missionBits": {},
+    "weapons": {},
+    "outfits": {},
+    "nickname": "Probe",
+    "shipName": "mm"
+  }
+}

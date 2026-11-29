@@ -1,0 +1,17 @@
+{
+ "name": "mm_missionmap",
+ "_comment": "missionmap (2026-11-29): does the map open from the mission lists (the `i` active-missions dialog, landed and in flight; the Mission BBS), and what does it highlight? Pilot pilots/mm_missionmap.json (stock Shuttle at Earth, all explored), run-only kits/mm_missionmap.mjs (five BBS jobs at Earth). Lands, then hand-driven (loops/interactive.mjs, inbox ~/.local/share/novaref/inbox/missionmap.jsonl) with the window recorded.",
+ "pilot": { "as": "novaref-scenario" },
+ "plugins": ["../kits/mm_missionmap.mjs"],
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "keys": "l wait 1500 l wait 9000" },
+  { "shot": "landed", "window": true },
+  { "record": "start", "window": true },
+  { "script": "../loops/interactive.mjs", "args": { "inbox": "~/.local/share/novaref/inbox/missionmap.jsonl", "maxMs": 2400000 } },
+  { "record": "stop" },
+  { "shot": "end", "window": true }
+ ],
+ "pull": true
+}
