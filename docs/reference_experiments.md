@@ -32716,6 +32716,152 @@ watched. The BBS's shared-system case is not re-measured.
   - `09-bbsm-pickup.png` to `13-bbsm-hidden.png`;
   - `16-im-hidden.png` to `21-im-pickup.png`.
 
+### Hire fees and the tech-level markdown (hirefee), NOVAREF_OWNER=hirefee: the hire fee is a tenth of what the hull costs AT THAT PORT; a port of TechLevel 5 or less marks a hull below its level down 3% a level, so New Ireland (TechLevel 5) IS cheaper for low-tech hulls, and Earth (7) is not; every ship price is floored to three figures; a ränk PriceMod bends the fee, the ship price and (squared) the trade-in, not outfits or the wage; the wage is floor(1% of the list Cost) (2026-11-29)
+
+**Question** (Matthew): "I vaguely remember that hiring escorts on New
+Ireland is slightly cheaper, although it doesn't seem to be." NovaJS
+charged 10% of the hull's Cost (one sample: a 300,000 Thunderhead for
+30,000) with nothing per port.
+
+**Data first.** New Ireland is spöb 139 (sÿst 185 Tuatha; spöb 506-508 are
+its later-story variants), gövt 144 Wild Geese, TechLevel 5, SpecialTech
+32/55-58/81/100/111, equipment "medium" (0x200), Flags2 0x0200. Nothing
+in its spöb or gövt record is price-related, and the Bible names no hire
+fee anywhere. Two things in the data DO make hiring there cheaper for
+some players: ränk 138 "Knight of Red Branch" (the Wild Geese string's
+rank: AffilGovt 144, PriceMod 50, Salary 750) halves ship prices at
+Wild Geese ports (New Ireland, and Spacedock VI, spöb 154, a bar but no
+shipyard), and SpecialTech 100 puts shïp 191 "Lightning; Wild Geese"
+(350,000, HireRandom 75) in New Ireland's bar only. The run below found a
+third, which no player could see in the data: the tech-level markdown.
+
+**Rig** (no new ids). Run-only plug-in `kits/hf_hirefee.mjs` overrides nine
+stock hulls the test ports never stock (Fed Destroyer, Patrol Boat, Viper,
+Anaconda, Firebird, Phoenix, Manta, Striker, Rebel Viper: TechLevels
+14-19) to TechLevel 1, BuyRandom and HireRandom 100, no Availability /
+Require, ShortName "HF <cost>", Costs 987,655 / 123,456 / 99,999 /
+12,345 / 1,005 / 15, and 12,349 / 12,341 / 7 (first run) or 999 / 500 /
+150 (later runs). Ports: New Ireland, Ryll, Hearth, Earth (and its later variant, spöb 426,
+via bit 147), New England, Rebel I (record 100 in Evlei for its MinStatus
+5) and Soth; arrival and bar mission offers (Earth's United Shipping, the
+first-landfall intro, Jerry Ellsworth, Charengo) were refused. Pilots: the
+base Shuttle (Cost 10,000, TechLevel 3, one
+Light Blaster at 5,000), 900,000 credits, clean records, landed at the
+port; `pilot-make` gained `ranks` (AltPlayerFileDataStruct rankActive)
+for the rank pilots. Each run: Bar, Hire Escort, click every tile (the
+Hiring Price), then the Shipyard (Ship Price, Trade-In) and the first two
+outfitter rows. At New Ireland (no rank and with ränk 138) and Earth (with
+ränk 128 Federation Commander, PriceMod 85, Salary 200): hire HF 12345
+and HF 99999 and leave / land / leave, pulling the pilot after each
+departure.
+
+**Hire fee = a tenth of the port's Ship Price for the hull, floored.** In
+every run each fee was exactly that hull's Ship Price in the shipyard next
+door, divided by 10 and floored, and the Hire Escort click took exactly
+the quoted fee (900,000 - 1,080 - 8,790 = 890,130 at New Ireland).
+
+**Ship Price = floor_shop(Cost x markdown x PriceMod)**:
+
+| port (TechLevel) | rank | Shuttle 10,000 TL3 | Cargo Drone 2,000 TL4 | Viper 80,000 TL4 | HF 12345 TL1 | HF 987655 TL1 | HF 1005 TL1 | HF 15 TL1 |
+|---|---|---|---|---|---|---|---|---|
+| New Ireland (5) | none | fee 940 | 194 | yard 77,600 | 10,800 | 869,000 | 880 | 15 |
+| New Ireland (5) | Knight, PriceMod 50 | | fee 97 | 38,800 | 5,430 | 434,000 | 440 | 7 |
+| Ryll (5) | none | fee 940 | fee 194 | 77,600 | 10,800 | 869,000 | 880 | 15 |
+| Hearth (5) | none | fee 940 | fee 194 | 77,600 | 10,800 | 869,000 | 880 | 15 |
+| Earth, later variant spöb 426 (5) | none | fee 940 | fee 194 | fee 7,760 | 10,800 | 869,000 | 880 | 15 |
+| Soth (3) | none | | | | 11,600 | 928,000 | 940 | 15 |
+| Rebel I (6) | none | fee 1,000 | fee 200 | 80,000 | 12,300 | 987,000 | 1,000 | 15 |
+| New England (6) | none | fee 1,000 | fee 200 | 80,000 | 12,300 | 987,000 | 1,000 | 15 |
+| Earth (7) | none | fee 1,000 | fee 200 | 80,000 | 12,300 | 987,000 | 1,000 | 15 |
+| Earth (7) | Fed Commander, PriceMod 85 | fee 850 | fee 170 | 68,000 | 10,400 | 839,000 | 850 | 12 |
+
+(yard = Ship Price; "fee" where only the bar showed that hull; the fee is a
+tenth of the price in every cell both showed.)
+
+1. **The markdown.** At New Ireland, Ryll (both TechLevel 5) and Soth
+   (TechLevel 3) a hull below the port's TechLevel costs 3% less per level:
+   TechLevel 4 at 97% (Viper, Cargo Drone, Terrapin 145,000 / hire
+   14,500), 3 at 94% (Shuttle 9,400 / hire 940, Asteroid Miner 141,000),
+   1 at 88% (every HF hull), and 1 at Soth (TechLevel 3) at 94%. A hull at
+   the port's level (Lightning, Valkyrie, Starbridge, IDA Frigate,
+   Thunderhead) or above it through a SpecialTech match (the Wild Geese
+   Lightning 350,000 / hire 35,000; Mod Starbridge; the pirate hulls at
+   Soth) sells at its Cost. At New England (6) and Earth (7) NOTHING was
+   marked down: the Shuttle (3 and 4 levels below) at 10,000, the TechLevel-1
+   hulls at their Cost. The switch is the PORT's TechLevel and nothing
+   else that varied: Hearth (5; Federation, no equipment trade), Soth (3;
+   independent, high equipment) and Earth's later-story variant (spöb 426,
+   5, with Earth's SpecialTech 14) mark down like New Ireland (5; Wild
+   Geese, medium equipment) and Ryll (5; low equipment), while New England
+   (6; high equipment), Rebel I (6; Rebels, no SpecialTech 14) and Earth (7;
+   no equipment trade) do not. So a port of TechLevel 5 or less marks down,
+   6 and up does not.
+   Hulls costing 15 and 7 were never marked down (15 / 7 where 88% is 13 /
+   6); one costing 150 was (130 at Ryll, 66 with the rank).
+2. **The shop rounding.** Every Ship Price is floored, with or without a
+   markdown or rank: whole credits below 100 (66, 15), tens from 100 (880,
+   430 = 439.56, 990 = 999), three significant figures from 1,000 (4,990 =
+   4,995; 12,300 = 12,345; 16,900 = 16,975; 869,000 = 869,136). The
+   markdown and PriceMod are applied together and floored once (HF 123456
+   with the rank: 123,456 x 0.88 x 0.5 = 54,320 -> 54,300, not 108,000 / 2
+   = 54,000). Prices of a million and more are shown as "12.00M", so their
+   step was not read.
+3. **ränk PriceMod** bends the Ship Price and with it the fee (the Knight
+   of Red Branch halved both at New Ireland; the Federation Commander took
+   85% at Earth). So a Wild Geese knight hires at New Ireland for HALF, on
+   top of the markdown: the likely source of Matthew's memory. It does NOT
+   touch outfits (Earth's outfitter sold the Light Blaster at 5,000 with
+   the PriceMod-85 rank; Ryll's at 5,000 with a markdown in force).
+4. **The trade-in** is the 25% + 50% valuation (5,000 for the base Shuttle
+   and blaster) times the CURRENT hull's price factor at the port SQUARED,
+   floored to a shop price: 4,410 at New Ireland and Ryll (0.94^2: 4,418),
+   1,100 at New Ireland with the Knight (0.47^2: 1,104), 3,610 at Earth with
+   the Commander (0.85^2: 3,612), 4,410 at Hearth, 5,000 at Earth, New
+   England, Rebel I and Soth (the Shuttle is not marked down at Soth,
+   TechLevel 3).
+5. **The wage** is floor(1% of the hull's LIST Cost) a day, untouched by
+   the markdown or a rank: HF 12345 + HF 99999 drew 123 + 999 = 1,122 at
+   every departure (889,008 / 887,886 / 886,764 at New Ireland); with the
+   Knight the pilot gained 750 - 1,122 = -372 a day (the rank's Salary 750),
+   with the Commander 200 - 1,122 = -922. Wave 37's round Costs could not
+   tell floor from round; 99,999 -> 999 is floor.
+
+**NovaJS (main dbf1c497).** `N/spaceport/escort_fees.ts:145-148` hirePrice
+= round(PriceMod-modified price x 10%): no markdown, no shop rounding,
+rounds where the original floors (HF 12345 at Earth: 1,235 against
+1,230). `escortDailyFee` :174-176 = round(hire fee x 10%) (1,124 a day
+for the pair against 1,122). `N/spaceport/shipyard_rules.ts:260-263`
+shipListPrice = PriceMod only; `tradeInValue` :239-247 ignored PriceMod by
+"judgment call 9". Outfits: no PriceMod (**matches**).
+
+**Applied** (this branch): `N/spaceport/price_mod.ts` techMarkdownPercent
+(3% a level at a stellar of TechLevel 5 or less, Costs from 100) /
+floorShopPrice / stellarShipPrice (the markdown, the rank and the rounding
+in one function); shipListPrice and hirePrice price through it
+with the docked stellar's TechLevel (the shipyard and the hire dialog pass
+it); hirePrice floors a tenth of it; escortDailyFee = floor(1% of the list
+Cost); tradeInValue takes the hull's factor squared (judgment call 9
+rewritten). Specs: `price_mod_test.ts` (every shipyard price above, the
+three trade-ins), `escort_fees_test.ts` (every fee). UI only: no sim or
+wire change.
+
+Confidence: high for the fee = price / 10, the 3% step, the rounding, the
+rank, the trade-in and the wage (exact credits, several hulls and ports);
+medium for the TechLevel-5 edge (four ports at 5 and one at 3 mark down,
+three at 6-7 do not; no port at 4 or above 7 was read) and for the
+cost-100 floor of the markdown (bracketed by 15 and 150). Not measured:
+escort upgrade and sell prices at a port (NovaJS keeps them at list), a
+price of a million or more (its step), the trade-in's rounding with
+nothing bending it (only round valuations were seen).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-hirefee/`
+(`run_<port>/<ts>-hf_<port>/`: `NN-hire_rRcC.png`, `NN-yard_rRcC.png`,
+`NN-outf_rRcC.png` one shot per tile, `sheet_hire.png` / `sheet_yard.png`
+/ `sheet_outf.png` the tiles with their price boxes, `pilot-after1/2/3`
+after each departure; `tools/drive.mjs` the read pass, `tools/sheet.sh`,
+`tools/mkpilots.sh`, `tools/mkscen.mjs`, `tools/queue.sh`). Headless
+NovaJS check: `N/scripts/hire_fee_browser.mjs`.
+
 ## Pending
 
 | id | question | status |
@@ -32837,7 +32983,7 @@ cosmetic or rare.
 | R9 | Outfit resale (NovaJS 50%), and same-visit buy+sell refund | `N/spaceport/outfitter_rules.ts:408-416`, `outfitter.ts:206` | CPl at Kit Port, PD credits | H |
 | R10 | Ship trade-in (25%: are stock outfits double-counted? ammo? clamp?) | `N/spaceport/shipyard_rules.ts:88-121` | CPl buy a kit hull, PD | H |
 | R11 | Cargo when the new hull's hold is smaller | `shipyard_rules.ts:327-340` | **measured (wave 40, "Cargo into a smaller hold (R11), wave 40")**: no refusal; every commodity scaled by capacity / load and floored (100 + 50 t into 20 t -> 13 + 6) (NovaJS jettisons whole commodities by key). **Applied 2026-11-26 (19274270, 4a5612da)**: `cargoForNewShip` scales every commodity and junk by the room / load and floors each; mission cargo is never dropped and comes off the capacity first (GUESS); the ship-storage swap (NovaJS only, nothing destroyed) keeps its fill-to-the-brim rule | L |
-| R12 | Escort daily wage formula | `N/spaceport/escort_fees.ts:122, 179-181`, `daily_budget.ts:82-89` | **measured (wave 37, "Escort wages (R12), wave 37")**: 1% of Cost a day (crew / Strength / mass nothing), charged on leaving the spaceport; an unpaid escort defects. **Wave 38**: paid in roster order, every unaffordable one defects, one plural dialog ("some of your escorts have defected.") | M |
+| R12 | Escort daily wage formula | `N/spaceport/escort_fees.ts:122, 179-181`, `daily_budget.ts:82-89` | **measured (wave 37, "Escort wages (R12), wave 37")**: 1% of Cost a day (crew / Strength / mass nothing), charged on leaving the spaceport; an unpaid escort defects. **Wave 38**: paid in roster order, every unaffordable one defects, one plural dialog ("some of your escorts have defected."). **hirefee**: floored (Cost 99,999 draws 999), no PriceMod or markdown; applied | M |
 | R13 | TravelStel -2 destination selection | `N/nova_plugin/missions/mission_offer.ts:119` | **measured (wave 38, "Random mission destinations (R13), wave 38")**: -2 draws from the whole galaxy (unreachable, unexplored systems too; duplicates possible); a govt-ranged draw never named the offering system, its neighbour or an uninhabited stellar, but did name a system two jumps away. **Applied (wave-38 fixes, 3fb7a0a1)**: the offering system and its neighbours excluded for every random and ranged code, ranged codes need an inhabited port | M |
 | R14 | Is a mission with no offer dësc auto-accepted? | `mission_offer.ts:35-62` | **measured (wave 40, "A mission with no offer text (R14), wave 40")**: Flags 0: an EMPTY No / Yes offer (refusable); Flags 0x0004 | 0x0400: accepted silently (NovaJS auto-accepts every blank offer). **Applied 2026-11-26 (cb33d629, 3bac9036)**: `offerAutoAccepts` needs can't-refuse (0x0004, GUESS: 0x0400 alone not run) as well as a blank text; a refusable blank offer is asked in an empty dialog (spaceport, ship offers) or listed with an empty description (BBS); an offer with blank button labels shows No / Yes (stock Sigma1 too), not Refuse / Accept **Wave 42** ("A text-less offer with Flags 0x0400 alone (R14, ...), wave 42"): 0x0400 alone is OFFERED in the empty No / Yes dialog: only 0x0004 makes it silent (NovaJS's `offerAutoAccepts` matches) | L |
 | R15 | In-flight `S` starts: ShipSyst -6 spawn timing | `N/display/ship_mission_offer_plugin.ts:295-330` | **measured (wave 40, "In-flight `S` starts (R15), wave 40")**: an OnShipDone `S` starts the mission at once, but its ShipSyst -6 ships appear only at the next system entry (a landing's take-off, a jump). **Checked 2026-11-26 (1ce362b0): matches** by construction (OnShipDone runs at the next date advance, before the jump's arrival spawns or the lift-off's; -6 batches are built only at an entry; an in-flight ship-offer accept builds the accepted mission's ships only); a spec pins it. One difference the ships do not show: NovaJS makes the `S`'d mission active at that date advance, the original at the kill | L |
