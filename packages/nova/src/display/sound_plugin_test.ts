@@ -1034,25 +1034,46 @@ describe('display sound while landed', () => {
         expect(env.stopped).toEqual([BLASTER]);
     });
 
-    it('cuts a weapon loop at once on landing, not at its iteration end',
-        async () => {
-            const env = await makeSoundWorld();
-            otherFires(env, 1000);
-            expect(env.live(PULSE_SOUND)).toEqual(1);
-            land(env);
-            // The other ship fires on through the whole visit.
-            for (let t = 1020; t < 1400; t += 20) {
-                otherFires(env, t);
-            }
-            expect(env.live(PULSE_SOUND)).toEqual(0);
-            expect(env.played).toEqual([PULSE_SOUND]);
-            const playback = env.world.resources.get(LoopingSounds)!;
-            expect(playback.playing.size).toEqual(0);
-            expect(playback.finishing.size).toEqual(0);
-            expect(fakeContext.orphans()).toEqual(0);
-        });
+    it('lets a one-shot already playing at the landing finish', async () => {
+        const env = await makeSoundWorld();
+        env.world.emit(SoundEvent, { id: BLASTER });
+        env.world.step();
+        land(env);
+        for (let i = 0; i < 5; i++) {
+            env.world.step();
+        }
+        expect(env.live(BLASTER)).toEqual(1);
+        expect(env.stopped).toEqual([]);
+    });
 
-    it('cuts the tail of a weapon loop let go just before landing',
+    it('lets a weapon loop finish its iteration on landing, then never '
+        + 'restarts it while landed', async () => {
+        // Matthew, 2026-11-28: the original plays out what is sounding at
+        // the landing and starts nothing new.
+        const env = await makeSoundWorld();
+        otherFires(env, 1000);
+        const source = fakeContext.sources[0];
+        land(env);
+        // The other ship fires on through the whole visit.
+        otherFires(env, 1020);
+        // Not cut: the same source plays on, but will not loop again.
+        expect(source.playing).toBeTrue();
+        expect(source.loop).toBeFalse();
+        expect(env.stopped).toEqual([]);
+        fakeContext.endIteration(PULSE_SOUND);
+        expect(env.live(PULSE_SOUND)).toEqual(0);
+        for (let t = 1040; t < 1400; t += 20) {
+            otherFires(env, t);
+        }
+        expect(env.live(PULSE_SOUND)).toEqual(0);
+        expect(env.played).toEqual([PULSE_SOUND]);
+        const playback = env.world.resources.get(LoopingSounds)!;
+        expect(playback.playing.size).toEqual(0);
+        expect(playback.finishing.size).toEqual(0);
+        expect(fakeContext.orphans()).toEqual(0);
+    });
+
+    it('plays out the tail of a weapon loop let go just before landing',
         async () => {
             const env = await makeSoundWorld();
             otherFires(env, 1000);
@@ -1062,6 +1083,10 @@ describe('display sound while landed', () => {
             expect(env.looping(PULSE_SOUND)).toEqual(0);
             land(env);
             env.world.step();
+            expect(env.live(PULSE_SOUND)).toEqual(1);
+            expect(env.stopped).toEqual([]);
+            fakeContext.endIteration(PULSE_SOUND);
+            env.world.step();
             expect(env.live(PULSE_SOUND)).toEqual(0);
         });
 
@@ -1069,15 +1094,32 @@ describe('display sound while landed', () => {
         const env = await makeSoundWorld();
         otherFires(env, 1000);
         land(env);
-        for (let t = 1020; t < 1400; t += 20) {
+        otherFires(env, 1020);
+        fakeContext.endIteration(PULSE_SOUND);
+        for (let t = 1040; t < 1400; t += 20) {
             otherFires(env, t);
         }
+        expect(env.live(PULSE_SOUND)).toEqual(0);
         takeOff(env);
         otherFires(env, 1400);
         expect(env.live(PULSE_SOUND)).toEqual(1);
         expect(env.looping(PULSE_SOUND)).toEqual(1);
         expect(env.played).toEqual([PULSE_SOUND, PULSE_SOUND]);
     });
+
+    it('re-arms a loop still finishing at takeoff, never a second copy',
+        async () => {
+            const env = await makeSoundWorld();
+            otherFires(env, 1000);
+            land(env);
+            otherFires(env, 1020);
+            expect(env.looping(PULSE_SOUND)).toEqual(0);
+            takeOff(env);
+            otherFires(env, 1040);
+            expect(env.live(PULSE_SOUND)).toEqual(1);
+            expect(env.looping(PULSE_SOUND)).toEqual(1);
+            expect(env.played).toEqual([PULSE_SOUND]);
+        });
 
     it('does not restart a loop whose firing ended while landed',
         async () => {
@@ -1086,6 +1128,8 @@ describe('display sound while landed', () => {
             land(env);
             otherFires(env, 1020);
             otherFires(env, 1040, false);
+            // The iteration in progress at the landing plays out.
+            fakeContext.endIteration(PULSE_SOUND);
             for (let t = 1060; t < 3000; t += 20) {
                 env.setSimTime(t);
                 env.world.step();
@@ -1138,15 +1182,16 @@ describe('display sound while landed', () => {
             expect(env.live(PULSE_SOUND)).toEqual(0);
         });
 
-    it('lets an ambient demanded on the landing frame play', async () => {
-        // The landing frame stops every loop; a display demand already
-        // there comes straight back.
+    it('starts the ambient on the landing frame while a weapon loop '
+        + 'plays out', async () => {
         const env = await makeSoundWorld();
         otherFires(env, 1000);
         land(env);
         env.world.emit(UiSoundEvent, { id: AMBIENT, loop: true });
         otherFires(env, 1020);
         expect(env.looping(AMBIENT)).toEqual(1);
-        expect(env.live(PULSE_SOUND)).toEqual(0);
+        // The weapon finishes its iteration and loops no more.
+        expect(env.live(PULSE_SOUND)).toEqual(1);
+        expect(env.looping(PULSE_SOUND)).toEqual(0);
     });
 });
