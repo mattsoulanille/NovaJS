@@ -157,6 +157,50 @@ describe('the tech-level markdown (reference "Hire fees and the tech-level '
         }
     });
 
+    // Reference "The tech-level markdown edge (techedge)": ONE run-only
+    // stellar, independent, no SpecialTech, whose TechLevel alone changed
+    // between runs, selling the same hulls. [stellar TechLevel, the Ship
+    // Price of: T1 100,000 / T1 123,456 / T1 999 / T1 150 / T1 100 / T1 99 /
+    // T2 100,000 / T2 54,321 / T3 100,000 / T3 87,654 / T4 100,000 /
+    // T5 100,000 (absent where the stellar's level is below the hull's)].
+    const TECHEDGE: [number, (number | undefined)[]][] = [
+        [3, [94_000, 116_000, 930, 140, 94, 99, 97_000, 52_600, 100_000,
+            87_600, undefined, undefined]],
+        [4, [91_000, 112_000, 900, 130, 91, 99, 94_000, 51_000, 97_000,
+            85_000, 100_000, undefined]],
+        [5, [88_000, 108_000, 870, 130, 88, 99, 91_000, 49_400, 94_000,
+            82_300, 97_000, 100_000]],
+        [6, [100_000, 123_000, 990, 150, 100, 99, 100_000, 54_300, 100_000,
+            87_600, 100_000, 100_000]],
+        [7, [100_000, 123_000, 990, 150, 100, 99, 100_000, 54_300, 100_000,
+            87_600, 100_000, 100_000]],
+        [8, [100_000, 123_000, 990, 150, 100, 99, 100_000, 54_300, 100_000,
+            87_600, 100_000, 100_000]],
+        [10, [100_000, 123_000, 990, 150, 100, 99, 100_000, 54_300, 100_000,
+            87_600, 100_000, 100_000]],
+    ];
+    const TECHEDGE_HULLS: [number, number][] = [[100_000, 1], [123_456, 1],
+        [999, 1], [150, 1], [100, 1], [99, 1], [100_000, 2], [54_321, 2],
+        [100_000, 3], [87_654, 3], [100_000, 4], [100_000, 5]];
+
+    it('marks down at TechLevel 3, 4 and 5 and never at 6, 7, 8 or 10, on '
+        + 'one stellar whose TechLevel alone changed (techedge)', () => {
+            for (const [level, prices] of TECHEDGE) {
+                TECHEDGE_HULLS.forEach(([cost, hullLevel], i) => {
+                    if (prices[i] === undefined) {
+                        return;
+                    }
+                    expect(stellarShipPrice(cost, hullLevel, level))
+                        .withContext(`TL${level} port, T${hullLevel} ${cost}`)
+                        .toBe(prices[i]!);
+                });
+            }
+            // The cost floor sits exactly at 100: 100 is marked down (88),
+            // 99 never is.
+            expect(techMarkdownPercent(1, 5, 100)).toBe(88);
+            expect(techMarkdownPercent(1, 5, 99)).toBe(100);
+        });
+
     it('floors even a price nothing bends (Earth, no rank)', () => {
         // Earth's shipyard asked these with no markdown and no rank.
         for (const [cost, price] of [[987_655, 987_000], [123_456, 123_000],
@@ -228,6 +272,8 @@ describe('the shipyard ship price', () => {
         // No markdown on the Shuttle at Soth (3) or New England (6).
         expect(tradeInValue({ ...base, stellarTechLevel: 3 })).toBe(5_000);
         expect(tradeInValue({ ...base, stellarTechLevel: 6 })).toBe(5_000);
+        // techedge's one stellar at TechLevel 4: 0.97 squared (4,704.5).
+        expect(tradeInValue({ ...base, stellarTechLevel: 4 })).toBe(4_700);
     });
 });
 

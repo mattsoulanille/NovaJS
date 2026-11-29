@@ -32870,7 +32870,9 @@ port-valued sale). UI only: no sim or wire change.
 Confidence: high for the fee = price / 10, the 3% step, the rounding, the
 rank, the trade-in and the wage (exact credits, several hulls and ports);
 medium for the TechLevel-5 edge (four ports at 5 and one at 3 mark down,
-three at 6-7 do not; no port at 4 or above 7 was read) and for the
+three at 6-7 do not; no port at 4 or above 7 was read) (settled since by "The tech-level
+markdown edge (techedge)": one stellar, its TechLevel alone changed, marks
+down at 3-5 and never at 6, 7, 8 or 10, whatever its govt) and for the
 cost-100 floor of the markdown (bracketed by 15 and 150). Not measured:
 escort upgrade and sell prices at a port (NovaJS keeps them at list), a
 price of a million or more (its step), the trade-in's rounding with
@@ -33498,6 +33500,95 @@ them, `tools/sim1d.mjs` the 1-D fits of candidate rules). Headless NovaJS
 check: `N/scripts/cloak_follow_browser.mjs` (a hired Shuttle behind a
 cloaked 63 px/s Shuttle took its point 2.0 s after `u`, hopped every 8 s,
 and rejoined after the decloak).
+
+### The tech-level markdown edge (techedge), NOVAREF_OWNER=tledge: on ONE stellar whose TechLevel alone changed, hulls below its level are 3% a level cheaper at TechLevel 3, 4 and 5 and full price at 6, 7, 8 and 10; the govt does not matter (independent, Federation and Wild Geese alike at 5, none at 6); Costs from 100 up, 99 never; NovaJS already matched (2026-11-29)
+
+**Question** (Matthew, on hirefee): "That sounds wrong. Is there a govt
+discount or something?" hirefee's "TechLevel 5 or less" rule came from real
+ports that differ in many ways.
+
+**Rig** (run-only `scripts/novaref/kits/te_techedge.mjs`, standalone, no
+test kit: the base pilot's Shuttle flies). sÿst 1620 TE Yard (no links, no
+traffic) with one stellar, spöb 1390 TE Port (Flags 0x4D: land, outfitter,
+shipyard, bar; NO SpecialTech; MinStatus -32767). Per run only its
+TechLevel (3, 4, 5, 6, 7, 8, 10; system and stellar independent) or, at a
+fixed TechLevel, its govt (system and stellar together: Federation 128 or
+Wild Geese 144 at 5, Federation at 6) changed. Fourteen stock hulls the
+port would never stock (TechLevels 14-15) were overridden to TechLevel 1-8
+with Costs 100,000 (one per level 1-6 and 8), 123,456, 54,321, 87,654, 999,
+150, 100 and 99, BuyRandom / HireRandom 100, ShortName "T<level> <cost>";
+every stock hull a TechLevel-5-or-less shipyard could offer at random was
+set to BuyRandom / HireRandom 0. Pilots: the base Shuttle (10,000,
+TechLevel 3, one Light Blaster), 900,000 credits, landed at TE Port. Each
+run: Bar > Hire Escort (every tile), Shipyard (every tile), the first row of
+the outfitter; one run each (`tools/gen.mjs`, `tools/queue.sh`).
+
+**Ship Price by the port's TechLevel** (independent):
+
+| hull (level, Cost) | 3 | 4 | 5 | 6 | 7 | 8 | 10 |
+|---|---|---|---|---|---|---|---|
+| T1 100,000 | 94,000 | 91,000 | 88,000 | 100,000 | 100,000 | 100,000 | 100,000 |
+| T1 123,456 | 116,000 | 112,000 | 108,000 | 123,000 | 123,000 | 123,000 | 123,000 |
+| T1 999 | 930 | 900 | 870 | 990 | 990 | 990 | 990 |
+| T1 150 | 140 | 130 | 130 | 150 | 150 | 150 | 150 |
+| T1 100 | 94 | 91 | 88 | 100 | 100 | 100 | 100 |
+| T1 99 | 99 | 99 | 99 | 99 | 99 | 99 | 99 |
+| T2 100,000 | 97,000 | 94,000 | 91,000 | 100,000 | 100,000 | 100,000 | 100,000 |
+| T2 54,321 | 52,600 | 51,000 | 49,400 | 54,300 | 54,300 | 54,300 | 54,300 |
+| T3 100,000 | 100,000 | 97,000 | 94,000 | 100,000 | 100,000 | 100,000 | 100,000 |
+| T3 87,654 | 87,600 | 85,000 | 82,300 | 87,600 | 87,600 | 87,600 | 87,600 |
+| T4 100,000 | | 100,000 | 97,000 | 100,000 | 100,000 | 100,000 | 100,000 |
+| T5 100,000 | | | 100,000 | 100,000 | 100,000 | 100,000 | 100,000 |
+| T6 100,000 | | | | 100,000 | 100,000 | 100,000 | 100,000 |
+| T8 100,000 | | | | | | 100,000 | 100,000 |
+| Trade-In (Shuttle, T3) | 5,000 | 4,700 | 4,410 | 5,000 | 5,000 | 5,000 | 5,000 |
+
+**The govt alone** (every cell the same hulls): at TechLevel 5 the
+Federation (gövt 128) and the Wild Geese (gövt 144, New Ireland's) stellar
+priced every tile exactly as the independent one (88,000 / 108,000 / 870 /
+130 / 88 / 99 / 91,000 / 49,400 / 94,000 / 82,300 / 97,000 / 100,000,
+Trade-In 4,410); at TechLevel 6 the Federation stellar marked nothing
+down, like the independent one (Trade-In 5,000). The parsed run-only
+plug-in read back govt 144 / TechLevel 5 / no SpecialTech for the Wild
+Geese cell.
+
+1. **The edge is the port's TechLevel, 5 and 6, and nothing else.** One
+   stellar, identical in every field but TechLevel: at 3, 4 and 5 every
+   hull below the port's level is 3% a level cheaper (T1 100,000 at 94, 91
+   and 88%), at 6, 7, 8 and 10 no hull is marked down at all, not one
+   level below (T5 at 6) nor nine (T1 at 10). No cap and no dependence on
+   the hull's own level: at 5 the T1 hulls are 12% off, the T4 3%.
+2. **Not a govt discount.** The Federation and Wild Geese stellars of
+   TechLevel 5 priced every hull to the credit as the independent one, and
+   the Federation one at 6 marked nothing down. (hirefee's ports agree:
+   Hearth and Earth's TechLevel-5 variant are Federation and mark down,
+   Earth at 7 does not.) What a govt can do is a ränk PriceMod on top
+   (hirefee: the Wild Geese Knight of Red Branch halves the price at Wild
+   Geese ports), which is the likely "govt discount" Matthew remembered.
+3. **The cost floor is exactly 100:** T1 100 sold at 94 / 91 / 88 (3 / 4 /
+   5), T1 99 at 99 everywhere (88% would be 87).
+4. **The rest of hirefee holds:** each price floored once to the shop step
+   (whole credits under 100, tens from 100, three figures from 1,000:
+   116,000 = 116,048, 49,400 = 49,432, 130 = 132 or 136.5); the trade-in
+   is the current hull's factor squared (4,700 = 0.97^2 x 5,000 at 4); the
+   hire fee a tenth of the Ship Price (8,800 for T1 100,000 at 5, 10,000
+   at 6; 8,760 for T3 87,654 at 6, 9 for T1 99).
+
+**NovaJS** (`N/spaceport/price_mod.ts` techMarkdownPercent, from hirefee):
+3% a level at a stellar of TechLevel 5 or less, Costs from 100, nothing
+from 6 up: **matches** every cell above, so no rule change. Specs:
+`price_mod_test.ts` now pins the techedge table (every TechLevel row, the
+100 / 99 floor) and the TechLevel-4 trade-in; the module comment cites the
+controlled rig.
+
+Confidence: high (one stellar, one field changed, exact credits, 7
+TechLevels and three govts; each cell one run).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-techedge/`
+(`runs/<cell>/<ts>-te_<cell>/`: `NN-yard_rRcC.png` / `NN-hire_rRcC.png` one
+shot per tile, `sheet_yard.png` / `sheet_hire.png`; `cells/te_<cell>.mjs`
+the per-run plug-in specs, `pilots/`, `scen/`, `tools/gen.mjs`,
+`tools/queue.sh`, `tools/sheet.sh`).
 
 ## Pending
 

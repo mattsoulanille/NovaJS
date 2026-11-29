@@ -145,6 +145,11 @@ export function modifiedPrice(listPrice: number,
  * Viper there for 97%; a TechLevel-1 hull at Soth, TechLevel 3, for 94%).
  * At TechLevel 6 and 7 (New England, Rebel I, Earth) nothing was marked
  * down at all, whatever the gap: {@link TECH_MARKDOWN_MAX_STELLAR_LEVEL}.
+ * Reference "The tech-level markdown edge (techedge)" settled that edge on
+ * ONE stellar whose TechLevel alone changed between runs: marked down at
+ * 3, 4 and 5, never at 6, 7, 8 or 10 (not even a hull one level below), and
+ * at 5 the same for an independent, a Federation and a Wild Geese stellar:
+ * the port's TechLevel, not its govt.
  * It takes the ränk PriceMod on the same figure and floors the result to a
  * "shop" price: three significant figures, but never finer than 10
  * credits from 100 up (884.4 shows as 880, 16,975 as 16,900, 869,136 as
@@ -168,8 +173,8 @@ export const TECH_MARKDOWN_PERCENT_PER_LEVEL = 3;
 export const TECH_MARKDOWN_MIN_COST = 100;
 
 /**
- * Only a stellar of this TechLevel or less marks hulls down (measured at
- * 3 and 5 yes, 6 and 7 no; see above).
+ * Only a stellar of this TechLevel or less marks hulls down (measured on one
+ * stellar at 3, 4 and 5 yes, 6, 7, 8 and 10 no; see above).
  */
 export const TECH_MARKDOWN_MAX_STELLAR_LEVEL = 5;
 
