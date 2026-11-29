@@ -33192,6 +33192,123 @@ pane read twice, before and after the click).
 `a/20261129-111303-idamass_a/` `03-sel-iff.png` (Carbon Fiber),
 `06-sel-r5c3.png`, `07-buy-r5c3.png`, `08-sel-r5c4.png`).
 
+### Escort order status lines (escortorders), NOVAREF_OWNER=escortorders: every order that CHANGES something prints "New escort orders assigned:  <group> <order>" (STR# 2002 133 + 134-138 + 154-158, or 153 "will attack." for an attack with no target) for about 4.5 s; the same order again prints nothing; a grey panel row cannot be selected; fighter launches print nothing (2026-11-29)
+
+**Question** (FEATURE_ESCORT_ORDERS_MESSAGE, Matthew: "yes" to adding it).
+The original prints a status line when the player gives escorts an order;
+NovaJS printed none. What exactly does it say for each order, keys and
+panel rows, for how long, and what shows when there are no escorts or the
+order is refused?
+
+**The strings** (stock STR# 2002 "misc strings", read with novaparse,
+0-based): 133 `New escort orders assigned:  ` (two trailing spaces); the
+groups 134 `Fighters`, 135 `Medium ships`, 136 `Warships`, 137
+`Freighters`, 138 `All ships` (the panel's own row labels are the
+capitalised 139-143); the future forms 149-153 `will return to hangar.`,
+`will return to formation.`, `will hold position.`, `will defend.`, `will
+attack.`; the present forms 154-158 `returning to hangar.`, `returning to
+formation.`, `holding position.`, `defending.`, `attacking target.`.
+
+**Rig** (`evidence/20261129-escortorders/tools/gen.mjs`, testkit only, no
+new kit ids). Pilot `eo_full`: the Kit Lancer at Kit Esc Neutral Port
+(sÿst 1475; its traffic is the neutral Kit Tough Red disc, AI 4), hired
+Esc Medium (shïp 757) and Esc Warship (758), and a Kit Disc Bay (wëap 298)
+with two Kit Bay Discs. Window shots 1.2 s after each press, and the
+recording's status-line rect (x 20-400, y 545-561) read frame by frame
+(`analysis/region_lit.mjs --rect 20,545,380,16`) against the frame-stamped
+presses. Pilot `eo_none` (no escorts) and `eo_mission` (the xe_escorthail
+mission escort) as below.
+
+| press (eo_full) | status line |
+|---|---|
+| `f`, no target, panel closed | "New escort orders assigned:  All ships will attack." |
+| `d` | "...  All ships defending." |
+| `v` | "...  All ships holding position." |
+| `c` | "...  All ships returning to formation." |
+| `e` | (the panel; no new line) |
+| `3` `f` (no target) | "...  Medium ships will attack." |
+| `3` `d` | "...  Medium ships defending." |
+| `4` `v` | "...  Warships holding position." |
+| `2` `d` (Fighters grey: none launched) | "...  **Warships** defending.": the grey row was NOT selected, row 4 stayed lit, and the order went to the Warships |
+| `5` `c` (Freighters grey) | "...  **Warships** returning to formation." (row 4 still selected) |
+| `1` `c` | "...  All ships returning to formation." |
+| `w`, then Ctrl x2 (both fighters launched), Ctrl x2 more (bay empty) | **no line** at any press; the fighters stayed out in formation (no recall by the bay key) |
+| `e` `2` `v` (fighters out: row 2 live) | "...  Fighters holding position." |
+| `2` `c` | "...  Fighters returning to formation." (not "returning to hangar": the fighters stayed out, in formation) |
+| `1` `c` (everyone already in Formation; the panel had closed, so `1` picked stellar 1 and `c` went to every category) | **no line** |
+| Tab to the disc, `f` | "...  All ships attacking target." |
+| `e` `3` `f` (the Medium ship already attacking that disc) | **no line** |
+| `4` `d` | "...  Warships defending." |
+| `1` `c` | "...  All ships returning to formation." |
+
+**How long.** The line came up 2-4 frames after the press and went dark AT
+ONCE (no fade) 133-140 recording frames later: 4.43-4.67 s in the nine lines
+that were not replaced (e.g. `f` at 6.80 s: lit 6.87-11.33 s); with the
+runs below, 14 holds of 4.43-4.90 s, median 4.47 s. A newer order
+replaces the line and restarts the time. That is about half the 8 s of the
+distress lines and the same as the take-off line's 4.3-4.6 s.
+
+**No escorts** (`eo_none`, the same port and disc, no escorts or bay):
+`e` printed "You don't have any escorts." for 133 frames (4.43 s), the same
+short hold; `f`, `d`, `v`, `c` with no target, and `f` with the disc
+targeted ("Kit Tough Red", brackets on it), printed **nothing** (shots and
+the recording: the line stayed dark).
+
+**Mission escort** (`eo_mission`: the xe_escorthail mïsn 1063 Kit Escort,
+ShipBehav 1 / ShipGoal 3, accepted at Kit Sub Port; no other escorts; the
+panel lists it as "3) Medium Ships  Formation", every other row grey): `e`
+`3` `f` "...  Medium ships will attack."; `3` `v` "...  Medium ships holding
+position."; `2` `v` (grey Fighters: row 3 stayed lit, and the escort was
+already holding) **no line**; `1` `c` "...  All ships returning to
+formation."; `d` "...  All ships defending."; `f` "...  All ships will
+attack."; `c` "...  All ships returning to formation.". So a mission escort
+gets exactly the hired escorts' lines. Holds 134, 134, 140 and 147 frames
+(4.47-4.90 s). (The first attempt hit the open_pilot "panel still open"
+flake; `runs/mission-flake1/`.)
+
+**Findings.**
+1. The line is STR# 2002 133 + the group (134-138: the panel row's
+   category, or "All ships" for row 1 and for the keys with the panel
+   closed) + a space + the order's present form (154-158). An attack with no
+   target says "will attack." (153) instead of "attacking target.".
+2. It is printed only when the order changes some escort's order: the same
+   order again printed nothing (`c` with all in Formation; `f` on the
+   target the escort was already attacking).
+3. It stays about 4.5 s, then goes dark at once; so does the panel's "You
+   don't have any escorts.". With no escorts the order keys print nothing.
+   A mission escort gets the same lines as hired escorts.
+4. A grey panel row (no escorts of that category) cannot be selected; the
+   selection, and the next order, stay on the row that was lit.
+5. Launching fighters prints nothing, and the bay key does not recall them;
+   neither `c` nor row 2's `c` docked the player's own fighters (they flew
+   formation), so the "hangar" strings (149, 154) and the "will ..." forms
+   other than "will attack." were never seen.
+6. Orders to one escort through its hail do not exist: the hired escort's
+   box has Upgrade / Sell / Release / Close Channel only, and a mission
+   escort or bay fighter gets the ordinary comm (reference "Mission escorts
+   and bay-fighter hails, missionescort").
+
+**NovaJS (base c9f7ecd5): mismatch** (no line at all). **Applied**
+(this branch, UI only): `display/escort_order_message.ts` builds the line
+from STR# 2002 (stock fallbacks), and the escort panel controller reports
+every order key (`EscortPanelHost.ordered`) with the selected row's
+category; the panel plugin prints it, held ESCORT_ORDER_LINE_HOLD_MS
+(4,500 ms; `StatusLine.setMessage` and `showStatusMessage` take an
+optional hold), only when some addressed escort's order changes; "You
+don't have any escorts." takes the same hold. A grey
+row can no longer be selected (`EscortPanelHost.rowEnabled`). GUESSES: an
+attack on a NEW target counts as a change (not run); NovaJS's own Return
+To Bay (Alt+C) prints "... returning to hangar." (154); a click on a grey
+row is ignored like its key.
+
+Side finding: a grey row of the original's panel shows NO order word (the
+row label only); NovaJS's draws "Formation" there (not changed).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-escortorders/`
+(`runs/{full,none,mission}/<ts>-eo_<run>/`: shots, `recording.mp4`,
+`recording.events.json`; `tools/gen.mjs` builds the pilots and scenarios,
+`tools/queue.sh` runs them).
+
 ## Pending
 
 | id | question | status |
