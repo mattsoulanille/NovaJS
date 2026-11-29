@@ -31822,6 +31822,124 @@ sample.
 `fuelsteps.txt` per run; `plugins/`, `pilotspecs/`, `scen/gen.mjs`,
 `tools/series.mjs`, `tools/sum.sh`).
 
+### Mission pay timing, NOVAREF_OWNER=paytiming: while a completed mission's CompText dialog is up, the status bar still shows the credits, the mission cargo and the free space the ship landed with; after Okay the cargo goes (1 frame), then the pay and the OnSuccess outfit show (the next frame), under the next AvailLoc 3 offer, whose bit OnSuccess had just set; a ReturnStel -1 mission whose destroy goal was met at take-off did NOT complete in flight, nor at the next landing (2026-11-29)
+
+**Question** (Matthew, 2026-11-28: "I think nova pays the player after
+they dismiss the dialog that shows up on mission success (so the player
+can see they were paid)."): does the Credits readout change only after
+the success dialog closes? Is there a pay line? When do the mission's
+other effects land (cargo drop-off, OnSuccess)? The same for a mission
+completed in flight.
+
+**Rig** (run-only plug-in `scripts/novaref/kits/xp_paytiming.mjs`, no new
+kit ids, bits 9740-9744 run-only), all at Kit FF Port (spöb / sÿst 2047):
+- mïsn 1063 (kit "Kit CU cargo job", overridden) "PT landing job":
+  offered on landing (AvailLoc 3) while b9740; 7 t of Food picked up at
+  accept (PickupMode 0) and dropped at the end (DropOffMode 1, no
+  DropCargText); ReturnStel 2047; **PayVal 12,345**; CompGovt 363 /
+  CompReward 50; CompText "PT landing job: COMPLETE ..."; **OnSuccess
+  `b9741 G501`**, kit oütf 501 overridden as PT Hold (ModType 2, +50 t,
+  mass 0), so the outfit grant shows on the status bar's Free.
+- mïsn 967 (wave 52's "Kit NK destroy the prey", overridden) "PT flight
+  job": offered on landing while b9741 (the landing job's OnSuccess bit);
+  OnAccept `!b9741 S1060` starts the kit's anchored hunter (wave 12),
+  which destroys the prey (Kit NK Prey 20, nav default 2) about 0.8 s
+  after the take-off (wave 52); ShipGoal 0, **ReturnStel -1**, PayVal
+  6,789, CompText, OnShipDone b9743, OnSuccess b9742.
+
+Pilot `pt_main`: the Kit Lancer (no weapons, 200 t hold) at Kit FF Port,
+100,000 credits, b9740. One hand-driven run (`scen/pt_main.json`, inbox
+`paytiming.jsonl`), recorded at 30 fps; frame stamps from
+`recording.events.json`.
+
+| moment | dialog | Free | Special | Credits |
+|---|---|---|---|---|
+| landed, landing job offered | offer (No / Yes) | 200 | | 100,000 |
+| accepted | | **193** | **Food** | 100,000 |
+| landed again: CompText up (from about frame 1700 to 2491, about 26 s; shots 05 / 06) | "PT landing job: COMPLETE (mission 1063 CompText, PayVal 12,345)." | **193** | **Food** | **100,000** |
+| Return stamped at frame 2491; frame 2492 | **closed**, spaceport ("Kit FF Port") | 193 | Food | 100,000 |
+| frame 2493 | none | **200** | **none** | 100,000 |
+| frame 2494 on | **the flight job's offer** (No / Yes) | **250** | | **112,345** |
+
+No status line and no second dialog about the pay at any point (the
+landing showed only the CompText, then the offer). In flight, the
+take-off frames show the cyan prey exploding about 0.7 s after the Leave
+(frames 3318-3345); no dialog, no status line, Credits stayed 112,345;
+`i` listed "PT flight job" and "Kit H hunter anchored" still active, and
+landing again at Kit FF Port (the port it was accepted at) completed
+nothing and showed no dialog. The pilot written at the last Leave:
+credits 112,345, b9743 (the flight job's OnShipDone) set, b9742 (its
+OnSuccess) not, both missions active; the landing job's CompReward
+(+50 in gövt 363's systems) applied.
+
+**Findings.**
+1. **The status bar shows a landing's mission outcome only after the
+   success dialog is dismissed.** During the CompText dialog the credits,
+   the mission cargo ("Special: Food", Free 193) and the OnSuccess outfit
+   (none of its +50 t) all read as they were at touch-down. So
+   Matthew's reading is right, for everything the bar shows.
+2. **The order after Okay:** the dialog closes (one frame with the old
+   values), then the mission cargo leaves the hold, then the pay and the
+   OnSuccess outfit appear together, as the next AvailLoc 3 offer goes up.
+   That offer was gated on the completed mission's OnSuccess bit, so the
+   bit was set by the time the landing's offers were drawn.
+3. **No pay line**: the original says nothing about the pay beyond the
+   CompText.
+4. **A ReturnStel -1 mission does not complete when its ship goal is met**
+   (OnShipDone ran: b9743), neither in flight nor at the next landing at
+   the port it was accepted at. So no in-flight completion dialog was
+   measured: the stock in-flight dialogs are ShipDoneText, which pay
+   nothing.
+5. (Supporting, from the old 1920x1080 references) `spaceport/kiniké_
+   delivery_mission_succeed.png`: with a delivery's LoadCargText dialog up
+   ("You head down to the Deliveries Office to pick up your package ..."),
+   the status bar shows "Free: 15" and no "Special:" line, so the package
+   was not yet in the hold while that dialog was up either.
+
+Whether the original's sim runs the completion after the dialog, or only
+redraws the bar then, is not separable from the screen; nothing can be
+done while the modal dialog is up, and the offers after it see the
+outcome either way.
+
+**NovaJS (main bd06a3e9).** `LandedTransaction.processLanding`
+(`N/nova_plugin/missions/mission_landing.ts` `completeMission`) pays,
+unloads and runs OnSuccess in the landing's working copy at touch-down,
+and `DrawDockedStatus` (`N/display/status_bar_docked.ts`) reads that
+working copy, so the bar showed 112,345 / Free 250 under the CompText:
+finding 1 **mismatch**. Finding 2's offers: `rollOfferSets` runs after the
+landing pass: **matches**. Finding 3: **matches** (no line). Finding 4:
+`processLanding` completes a mission only at its return (or travel)
+stellar ("with neither, it can only end by script or abort"):
+**matches**.
+
+**Applied (2026-11-29), display only.** `Spaceport.show` snapshots the
+working copy's credits, own cargo, hull, outfits and missions as the ship
+touches down (`holdReadout`, before `processLanding`) into the new
+`DockedShip.readoutHold`; `DrawDockedStatus` draws credits, Free, the
+manifest and "Special:" from it while it is set (escorts' holds still
+live). It is released when the last landing result dialog
+(`landingResultPopups`: completion, failure, auto-abort, ShipDone and
+cargo texts with a dësc) is dismissed, before any offer, and in the
+popups' `finally` (a throw, or a Leave under them); a landing with no such
+dialog holds nothing. The sim and the working copy still settle at
+touch-down: nothing can be spent under the modal dialog, so no sim change.
+GUESSES: with several result dialogs in one landing, everything shows
+after the LAST one (the original likely settles each mission after its
+own dialog: one dialog was measured); the touch-down snapshot also hides
+an auto-refueller's purchase until then. Spec:
+`N/spaceport/landing_pay_readout_test.ts`.
+
+Confidence: high for 1-3 (frame-exact in a 30 fps recording, two shots
+26 s apart under the dialog); high for 4 (the prey's explosion recorded,
+the mission still listed in flight and after a landing).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-paytiming/`
+(`runs/20261129-003725-pt_main/`: shots `02`-`18`, `recording.mp4`,
+`recording.events.json`, `fr/tile_dismiss.png` (frames 2488-2503),
+`fr/tile_land2.png`, `fr/tile_takeoff.png`, `pilot-after/`;
+`scen/pt_main.json`, `pilots/pt_main.json`, `build/xp_paytiming`,
+`tools/ask.mjs`).
+
 ## Pending
 
 | id | question | status |
