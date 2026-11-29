@@ -211,7 +211,19 @@ export interface EscortPanelHost {
     /** An order key went out (panel open or closed), for the category of
      * the selected row (undefined: every category). */
     ordered?(command: EscortCommand, category: EscortCategory | undefined): void;
+    /** Plays a UI sound (reference "Escort command sounds, escortsounds":
+     * `e` opening or closing the panel plays snd 150, `e` with no escorts
+     * snd 153, picking a row that has escorts snd 152). Optional for specs. */
+    playSound?(id: string): void;
 }
+
+/** snd 150: `e` opened or closed the escort panel. */
+export const ESCORT_PANEL_TOGGLE_SOUND = 'nova:150';
+/** snd 152: a row with escorts was picked (a number key or a click). */
+export const ESCORT_PANEL_ROW_SOUND = 'nova:152';
+/** snd 153 ("can't do that"): `e` with no escorts, with the status line
+ * "You don't have any escorts." (the order keys stay silent then). */
+export const ESCORT_PANEL_REFUSED_SOUND = 'nova:153';
 
 /**
  * The panel's state and its say over the keyboard. `filter` takes one
@@ -303,6 +315,8 @@ export class EscortPanelController {
             && (this.host.rowEnabled?.(row) ?? true)) {
             this.selectedRow = row;
             this.frames = 0;
+            // A grey row is skipped silently (reference escortsounds).
+            this.host.playSound?.(ESCORT_PANEL_ROW_SOUND);
         }
     }
 
@@ -314,12 +328,15 @@ export class EscortPanelController {
     private toggle() {
         if (this.open) {
             this.close();
+            this.host.playSound?.(ESCORT_PANEL_TOGGLE_SOUND);
             return;
         }
         if (!this.host.hasEscorts()) {
             this.host.message(this.strings.noEscorts);
+            this.host.playSound?.(ESCORT_PANEL_REFUSED_SOUND);
             return;
         }
+        this.host.playSound?.(ESCORT_PANEL_TOGGLE_SOUND);
         this.open = true;
         this.selectedRow = 0;
         this.frames = 0;

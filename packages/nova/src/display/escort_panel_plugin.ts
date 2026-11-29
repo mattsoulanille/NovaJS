@@ -24,6 +24,8 @@ import {
 } from './escort_order_message.js';
 import { Stage } from './stage_resource.js';
 import { showStatusMessage } from './status_message_plugin.js';
+import { playUiSound } from './ui_sound.js';
+import { escortOrderVoice, escortVoiceCandidates } from './escort_voice.js';
 
 /**
  * The escort command panel's display-world state: its controller (which
@@ -232,6 +234,8 @@ export const EscortPanelPlugin: Plugin = {
             rowEnabled: (row): boolean => escortPanelRows(
                 playerEscortEntries(world), controller.strings)[row]?.enabled
                 ?? false,
+            // The panel's own beeps (reference escortsounds).
+            playSound: id => playUiSound(world, { id }),
             // "New escort orders assigned:  ..." for an order that changes
             // something (escort_order_message.ts). Read off the display
             // world before the order reaches the simulation; UI only.
@@ -246,6 +250,14 @@ export const EscortPanelPlugin: Plugin = {
                     showStatusMessage(world,
                         escortOrderMessage(orderStrings, order),
                         ESCORT_ORDER_LINE_HOLD_MS);
+                    // ...and one of the escorts it changes answers with an
+                    // acknowledgement from its voice (escort_voice.ts;
+                    // reference escortsounds). Client-local, so random.
+                    const voice = escortOrderVoice(escortVoiceCandidates(world),
+                        command, category, order.target, Math.random);
+                    if (voice !== undefined) {
+                        playUiSound(world, { id: voice });
+                    }
                 }
             },
         });

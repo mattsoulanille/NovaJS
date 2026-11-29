@@ -2,7 +2,7 @@ import { Animation, getDefaultAnimation } from "novadatainterface/animation";
 import { BaseData } from "novadatainterface/base_data";
 import { installedOutfitMass } from "novadatainterface/outfit_data";
 import { getDefaultPictData } from "novadatainterface/pict_data";
-import { ShipData, ShipPhysics, StockWeapon } from "novadatainterface/ship_data";
+import { EscortVoice, ShipData, ShipPhysics, StockWeapon } from "novadatainterface/ship_data";
 import { BayGuidanceSet } from "novadatainterface/weapon_data";
 import {
     builtInAmmoOutfitId, builtInWeaponOutfitId,
@@ -70,6 +70,40 @@ function inheritedJamming(inhJam: readonly number[] | undefined)
     : [number, number, number, number] {
     return [inhJam?.[0] ?? 0, inhJam?.[1] ?? 0, inhJam?.[2] ?? 0,
         inhJam?.[3] ?? 0];
+}
+
+/**
+ * A class's escort speech from its attributes govt's VoiceType (EVN Bible
+ * gövt VoiceType): voice type 0 when the class has no attributes govt, null
+ * when the govt's VoiceType is -1 (or anything outside 0-7 / 1000-1007 /
+ * 2000-2007) or none of the type's snds exist. `sndGlobalId` maps a LOCAL
+ * snd id to its global id, or undefined when there is no such snd.
+ */
+export function escortVoiceFor(voiceType: number,
+    sndGlobalId: (id: number) => string | undefined): EscortVoice | null {
+    const type = voiceType % 1000;
+    if (voiceType < 0 || type > 7 || voiceType >= 3000) {
+        return null;
+    }
+    const set = (offset: number) => {
+        const out: string[] = [];
+        for (let i = 0; i < 10; i++) {
+            const id = sndGlobalId(1000 + 100 * type + offset + i);
+            if (id !== undefined) {
+                out.push(id);
+            }
+        }
+        return out;
+    };
+    const voice: EscortVoice = {
+        voiceType,
+        acknowledge: set(0),
+        target: set(10),
+        victory: set(20),
+        parity: voiceType >= 2000 ? 'even' : voiceType >= 1000 ? 'odd' : 'ship',
+    };
+    return voice.acknowledge.length + voice.target.length + voice.victory.length > 0
+        ? voice : null;
 }
 
 export type ShipPictMap = Promise<{ [index: string]: string }>;
@@ -567,6 +601,11 @@ export async function ShipParse(ship: ShipResource,
         // ability", shïp InherentGovt); the sim adds it to the hull's outfit
         // jamming (jamming_plugin.ts deriveJamming).
         inheritedJamming: inheritedJamming(attributesGovt?.inhJam),
+        // Escort speech: the attributes govt's VoiceType; no attributes
+        // govt at all means voice type 0 (EVN Bible gövt VoiceType). A
+        // dangling attributes govt id counts as none.
+        escortVoice: escortVoiceFor(attributesGovt ? attributesGovt.voiceType : 0,
+            id => ship.idSpace["snd "]?.[id]?.globalID),
         price: ship.cost,
         techLevel: ship.techLevel,
         hireRandom: ship.hireRandom,

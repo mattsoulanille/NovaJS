@@ -368,6 +368,67 @@ describe("ShipParse: jamming inherited from the attributes govt", () => {
     });
 });
 
+describe("ShipParse: escort voice from the attributes govt", () => {
+    // snd 1000-1006 (type 0 acknowledge), 1010-1011 (type 0 target),
+    // 1100-1103 (type 1 acknowledge), 1120 (type 1 victory).
+    const snd: Record<number, { globalID: string }> = {};
+    for (const id of [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1010, 1011, 1100, 1101, 1102, 1103, 1120]) {
+        snd[id] = { globalID: `nova:${id}` };
+    }
+    async function parseWithVoice(inherentGovt: number, voiceType?: number) {
+        return parse({
+            inherentGovt,
+            idSpace: {
+                dësc: {}, bööm: {}, shän: {}, PICT: {}, oütf: {}, wëap: {}, shïp: {},
+                gövt: voiceType === undefined ? {} : { 236: { globalID: "nova:236", voiceType } },
+                "snd ": snd,
+            } as unknown as ShipResource["idSpace"],
+        });
+    }
+
+    it("uses voice type 0 for a class with no attributes govt", async () => {
+        for (const ship of [await parseWithVoice(-1), await parseWithVoice(2236, 1)]) {
+            expect(ship.escortVoice).toEqual({
+                voiceType: 0, parity: "ship",
+                acknowledge: ["nova:1000", "nova:1001", "nova:1002", "nova:1003", "nova:1004", "nova:1005", "nova:1006"],
+                target: ["nova:1010", "nova:1011"], victory: [],
+            });
+        }
+    });
+
+    it("uses the attributes govt's VoiceType (both encodings) and its parity rule", async () => {
+        expect((await parseWithVoice(236, 1))?.escortVoice?.acknowledge)
+            .toEqual(["nova:1100", "nova:1101", "nova:1102", "nova:1103"]);
+        expect((await parseWithVoice(1236, 1001))?.escortVoice).toEqual({
+            voiceType: 1001, parity: "odd",
+            acknowledge: ["nova:1100", "nova:1101", "nova:1102", "nova:1103"],
+            target: [], victory: ["nova:1120"],
+        });
+        expect((await parseWithVoice(236, 2001))?.escortVoice?.parity).toBe("even");
+    });
+
+    it("bakes the stock voices the original was heard to use (escortsounds)", async () => {
+        const np = await stockNovaParse();
+        if (!np) {
+            pending(STOCK_DATA_MISSING);
+            return;
+        }
+        const ships = np.data[NovaDataType.Ship];
+        const ack = async (id: number) => (await ships.get(`nova:${id}`)).escortVoice?.acknowledge;
+        // Fed Patrol Boat (Federation, VoiceType 1): 1102 / 1103 / 1106 heard.
+        expect(await ack(142)).toEqual(["nova:1100", "nova:1101", "nova:1102", "nova:1103", "nova:1104", "nova:1105", "nova:1106"]);
+        // Phoenix (Auroran Empire, VoiceType 4): an 8-sound set, 1402 / 1404 / 1406 heard.
+        expect((await ack(156))?.length).toBe(8);
+        // Viper (no inherent govt): voice type 0, as the kit hulls spoke.
+        expect((await ships.get("nova:167")).escortVoice?.voiceType).toBe(0);
+    });
+
+    it("gives no voice for VoiceType -1 or a type with no snds", async () => {
+        expect((await parseWithVoice(236, -1)).escortVoice).toBeNull();
+        expect((await parseWithVoice(236, 7)).escortVoice).toBeNull();
+    });
+});
+
 describe("ShipParse AI hull flags (data only)", () => {
     it("decodes the Flags / Flags2 AI bits to named booleans", async () => {
         const ship = await parse({ flagsN: 0x0060, flags2N: 0x0083 });

@@ -2,6 +2,7 @@ import 'jasmine';
 import type { ControlEvent } from '../nova_plugin/core/index.js';
 import {
     EscortPanelController, ESCORT_PANEL_FRAME_MS, ESCORT_PANEL_LIFETIME_FRAMES,
+    ESCORT_PANEL_REFUSED_SOUND, ESCORT_PANEL_ROW_SOUND, ESCORT_PANEL_TOGGLE_SOUND,
     ESCORT_PANEL_STRINGS, escortPanelRows,
 } from './escort_panel.js';
 
@@ -199,6 +200,54 @@ describe('EscortPanelController', () => {
         panel.filter([start('escorts')]);
         panel.close();
         expect(panel.open).toBeFalse();
+    });
+});
+
+describe('EscortPanelController sounds (reference escortsounds)', () => {
+    function sounding(hasEscorts = true, enabledRows = [0, 1, 2]) {
+        const sounds: string[] = [];
+        const panel = new EscortPanelController({
+            hasEscorts: () => hasEscorts,
+            message: () => { },
+            playSound: id => sounds.push(id),
+            rowEnabled: row => enabledRows.includes(row),
+        });
+        return { panel, sounds };
+    }
+
+    it('`e` plays snd 150 opening and closing the panel', () => {
+        const { panel, sounds } = sounding();
+        panel.filter([start('escorts')]);
+        panel.filter([start('escorts')]);
+        expect(sounds).toEqual([ESCORT_PANEL_TOGGLE_SOUND, ESCORT_PANEL_TOGGLE_SOUND]);
+        expect(ESCORT_PANEL_TOGGLE_SOUND).toBe('nova:150');
+    });
+
+    it('`e` with no escorts plays snd 153 (and opens nothing)', () => {
+        const { panel, sounds } = sounding(false);
+        panel.filter([start('escorts')]);
+        expect(panel.open).toBeFalse();
+        expect(sounds).toEqual([ESCORT_PANEL_REFUSED_SOUND]);
+        expect(ESCORT_PANEL_REFUSED_SOUND).toBe('nova:153');
+    });
+
+    it('a row with escorts plays snd 152, a grey row nothing', () => {
+        const { panel, sounds } = sounding();
+        panel.filter([start('escorts')]);
+        sounds.length = 0;
+        panel.filter([start('selectStellar2')]);
+        panel.filter([start('selectStellar4')]);
+        panel.selectRow(2);
+        expect(sounds).toEqual([ESCORT_PANEL_ROW_SOUND, ESCORT_PANEL_ROW_SOUND]);
+        expect(ESCORT_PANEL_ROW_SOUND).toBe('nova:152');
+    });
+
+    it('order keys play nothing here (the escort answers: escort_voice.ts)', () => {
+        const { panel, sounds } = sounding();
+        panel.filter([start('escorts')]);
+        sounds.length = 0;
+        panel.filter([start('attack'), start('formation')]);
+        expect(sounds).toEqual([]);
     });
 });
 

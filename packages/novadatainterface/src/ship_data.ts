@@ -183,6 +183,38 @@ export interface StockWeapon {
     ammo: number;
 }
 
+/** A ship class's escort speech (ShipData.escortVoice). */
+export interface EscortVoice {
+    /** The gövt VoiceType it came from (0-7, 1000-1007 or 2000-2007). */
+    voiceType: number;
+    /** Global snd ids of the acknowledgement set (1000 + 100 x type + 0..9). */
+    acknowledge: string[];
+    /** Global snd ids of the targeting set (+10..19). */
+    target: string[];
+    /** Global snd ids of the victory set (+20..29). */
+    victory: string[];
+    /** Which half of an EVEN-sized set a ship may use: each ship picks
+     * ('ship'), odd ids only, or even ids only. */
+    parity: 'ship' | 'odd' | 'even';
+}
+
+/**
+ * The sounds one ship may speak from a voice set: the whole set when it has
+ * an odd number of sounds, otherwise only its odd or even ids (EVN Bible
+ * gövt VoiceType). `shipIsOdd` is that ship's own pick for parity 'ship'.
+ */
+export function shipVoiceSounds(set: readonly string[], parity: EscortVoice['parity'],
+    shipIsOdd: boolean): string[] {
+    if (set.length % 2 !== 0) {
+        return [...set];
+    }
+    const wantOdd = parity === 'odd' || (parity === 'ship' && shipIsOdd);
+    return set.filter(id => {
+        const n = Number(id.slice(id.lastIndexOf(':') + 1));
+        return (n % 2 === 1) === wantOdd;
+    });
+}
+
 export interface ShipData extends SpaceObjectData {
     physics: ShipPhysics;
     /**
@@ -439,6 +471,19 @@ export interface ShipData extends SpaceObjectData {
      * gives all zeroes. Baked at parse time like them.
      */
     inheritedJamming: [number, number, number, number];
+    /**
+     * ESCORT SPEECH, from the class's ATTRIBUTES govt's VoiceType (EVN
+     * Bible gövt VoiceType; shïp InherentGovt: a class with no attributes
+     * govt "will always use voice type 0"), or null when that govt's
+     * VoiceType is -1 (no speech) or the data has none of its snds. The
+     * three sets are the global snd ids present in 1000 + 100 x type
+     * +0..9 (acknowledgement), +10..19 (targeting), +20..29 (victory).
+     * `parity` is VoiceType's even/odd rule: 'ship' (types 0-7, each ship
+     * picks), 'odd' (1000-1007) or 'even' (2000-2007); it applies only to
+     * a set with an even number of sounds (see shipVoiceSounds). Baked at
+     * parse time like the traits above.
+     */
+    escortVoice: EscortVoice | null;
     /** Purchase price in credits (shïp Cost). */
     price: number;
     /**
@@ -633,6 +678,7 @@ export function getDefaultShipData(): ShipData {
         inheritedCantBeHailed: false,
         inheritedNoGreetings: false,
         inheritedJamming: [0, 0, 0, 0],
+        escortVoice: null,
         price: 0,
         techLevel: 0,
         hireRandom: 0,
