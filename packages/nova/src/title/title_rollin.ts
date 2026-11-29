@@ -1,7 +1,8 @@
 /**
  * The title screen's button roll-in: the original's sequence, measured on
- * the reference Mac and read from its code (docs/reference_experiments.md,
- * "Title button roll-in").
+ * the reference Mac (docs/reference_experiments.md, "Title button
+ * roll-in" and "Remeasure: findings that had leaned on the original's
+ * code"). The sounds are a GUESS (the recordings have no audio).
  *
  * Every time the main screen appears (first open and every return from the
  * game) the original plays three "slide" filmstrips over the centre panel,
@@ -12,30 +13,36 @@
  * are drawn instead. The centre emblem (rlëD 8020) stays hidden until all
  * three rows are done and then fades in.
  *
- * The clock is the Mac's TickCount (60.15 Hz). EV Nova's
- * LoadMainScreenAnim gives the rows starting indices -1, trunc(-1 - 11/2)
- * = -6 and trunc(-6 - 10/2) = -11 (each row starts half the previous
- * row's frame count after it: 5 ticks), and MainScreenAnimIdle then, once
- * a tick, advances every unfinished row by one: a row whose index is 0
- * plays snd 602 ("Menu button start") as it steps, and a row that reaches
- * its frame count plays snd 603 ("Menu button end"). A negative index
- * draws nothing (the background's empty slot shows). So:
+ * The clock is the Mac's TickCount (60.15 Hz). One strip frame a tick,
+ * and each row starts 5 ticks after the one above (MEASURED: in every
+ * recorded roll-in the middle row trails the upper by 5 frames and the
+ * lower the middle by 5), written as starting indices -1, -6 and -11
+ * (GUESS for other strips: half the previous row's frame count, which is
+ * 5 for the stock 11 / 10). Every unfinished row advances one a tick; a
+ * negative index draws nothing (the background's empty slot shows). The
+ * sounds are a GUESS from their names: snd 602 "Menu button start" as a
+ * row starts, snd 603 "Menu button end" as it lands. So:
  *
  *   tick  1: upper strip frame 0 shows
  *   tick  2: 602 (upper)            tick 12: 603 (upper), 602 (lower)
  *   tick  7: 602 (middle)           tick 16: 603 (middle)
  *                                   tick 22: 603 (lower): all done
  *
- * and the emblem's alpha (0..32, 4 a tick: MainScreenRolloverIdle) runs
- * up from that last tick, full at tick 29. 22 ticks is 0.37 s, which the
+ * and the emblem's alpha (0..32, 4 a tick) runs up from that last tick,
+ * full at tick 29 (MEASURED: the emblem fades in over about 4 recorded
+ * frames right after the last row lands). 22 ticks is 0.37 s, which the
  * recordings match frame for frame.
  *
- * Input (MainScreenMouse / MainScreenKey): a mouse-down anywhere in the
- * window SKIPS the roll-in (every row jumps to done, with no 603) and is
- * then tracked as a button press as usual; keys never skip, but the six
- * hotkeys act at once. When the app is in the background as the screen
- * appears (`inBackground`), there is no roll-in at all and the emblem is
- * shown at full strength.
+ * Input: a click on the logo mid-roll SKIPS the roll-in (MEASURED,
+ * remeasure 2026-11-28: every row that had not landed showed its buttons
+ * 2-3 recorded frames after the click, a row that had not started never
+ * showed its strip); whether the skip plays 603 is a GUESS (no audio: here
+ * it does not). A click on a button whose row has not landed presses it
+ * too (MEASURED: About Nova, clicked before its row started, opened).
+ * Keys never skip (MEASURED: Space), but the hotkeys act at once
+ * (MEASURED: `a` opened About mid-roll). When the page is in the
+ * background as the screen appears there is no roll-in at all and the
+ * emblem is shown at full strength (GUESS: not measured).
  *
  * Pure (no Pixi, no DOM), so the sequencing is unit-testable; TitleScreen
  * draws it and plays the sounds.
@@ -82,8 +89,9 @@ export interface RollInCue {
 
 /**
  * The rows' starting indices: -1 for the first, then each the previous
- * one plus half the previous row's frame count, truncated toward zero
- * (the original multiplies by the double -0.5 and converts with cvttsd2si).
+ * one plus half the previous row's frame count, truncated toward zero.
+ * MEASURED only for the stock strips (11, 10, 11: rows 5 ticks apart);
+ * the halving and the truncation for other counts are a GUESS.
  */
 export function initialSlideIndices(frameCounts: readonly number[]): number[] {
     const indices: number[] = [];
@@ -111,8 +119,8 @@ export class TitleRollIn {
 
     /**
      * @param background The page is in the background as the title
-     *     appears: no roll-in, emblem at full strength (the original's
-     *     `inBackground` path).
+     *     appears: no roll-in, emblem at full strength (GUESS: not
+     *     measured).
      */
     constructor(rows: readonly SlideRow[] = SLIDE_ROWS, background = false) {
         this.counts = rows.map(row => row.frames);
@@ -145,9 +153,8 @@ export class TitleRollIn {
     }
 
     /**
-     * One Mac tick: advance every unfinished row (MainScreenAnimIdle) and,
-     * once all rows are done, the emblem fade (MainScreenRolloverIdle).
-     * Returns the sound cues this tick raised, in the original's order.
+     * One Mac tick: advance every unfinished row and, once all rows are
+     * done, the emblem fade. Returns the sound cues this tick raised.
      */
     tick(): RollInCue[] {
         const cues: RollInCue[] = [];
@@ -164,9 +171,9 @@ export class TitleRollIn {
             }
             return next;
         });
-        // RolloverIdle runs right after the slide step in the same idle,
-        // with lastRolloverAnimTime zeroed by LoadMainScreenAnim, so the
-        // fade's first step lands on the very tick the last row does.
+        // The fade's first step lands on the very tick the last row does
+        // (the recordings show the emblem coming up from the frame after
+        // the lower row lands).
         if (this.rowsDone) {
             this.alpha = Math.min(EMBLEM_ALPHA_MAX,
                 this.alpha + EMBLEM_ALPHA_STEP);
@@ -175,9 +182,9 @@ export class TitleRollIn {
     }
 
     /**
-     * A click during the roll-in: every row jumps to done with no end
-     * sound (MainScreenMouse sets each index to 32000). The emblem then
-     * fades in as usual. Returns whether anything was still sliding.
+     * A click during the roll-in: every row jumps to done (MEASURED) with
+     * no end sound (GUESS). The emblem then fades in as usual (MEASURED:
+     * about 4 recorded frames). Returns whether anything was still sliding.
      */
     skip(): boolean {
         const wasRunning = !this.rowsDone;
@@ -217,9 +224,12 @@ export class TickClock {
 export const LOGO_TICKS = 5;
 
 /**
- * The logo's next frame: MainScreenAnimIdle draws Rand(frames) until it
- * differs from the current one, so the flames flicker at random rather
- * than cycling in order. `random` returns [0, 1).
+ * The logo's next frame: a random one of the OTHER frames, so the flames
+ * flicker at random rather than cycling in order. MEASURED (remeasure
+ * 2026-11-28, two title recordings): about 270 changes, every 2-3
+ * recorded frames (5 ticks), never to the same frame, and spread over
+ * every possible change rather than a fixed order. `random` returns
+ * [0, 1).
  */
 export function nextLogoFrame(current: number, frames: number,
     random: () => number = Math.random): number {

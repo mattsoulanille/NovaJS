@@ -20,7 +20,8 @@ function runToEnd(rollIn: TitleRollIn, limit = 100) {
 
 describe('title roll-in', () => {
     it('starts the rows at -1, -6 and -11 (half a row apart)', () => {
-        // LoadMainScreenAnim: -1, trunc(-1 + 11 * -0.5), trunc(-6 + 10 * -0.5).
+        // Measured: rows 5 ticks apart for the stock 11 / 10 / 11 strips.
+        // -1, trunc(-1 + 11 * -0.5), trunc(-6 + 10 * -0.5) (the halving: GUESS).
         expect(initialSlideIndices([11, 10, 11])).toEqual([-1, -6, -11]);
         // Truncation is toward zero, not floor.
         expect(initialSlideIndices([1, 3, 3])).toEqual([-1, -1, -2]);

@@ -96,20 +96,23 @@ export interface TitleHost {
  * NOT in a STR# table -- it lives in these two dëscs.
  */
 const ABOUT_DESC_IDS = ['nova:32767', 'nova:32766'];
+/** The acknowledgements dësc the title's `x` key shows on its own. */
+const ACKNOWLEDGEMENTS_DESC_ID = 'nova:32766';
 
 /**
  * Reads the About credits out of the game data. Returns undefined when
  * the data has no About dësc, so the dialog falls back to its built-in
  * text rather than showing an empty box.
  */
-async function loadAboutText(runtime: ClientRuntime):
+async function loadAboutText(runtime: ClientRuntime,
+    ids: readonly string[] = ABOUT_DESC_IDS):
     Promise<{ text: string, pict: string | null } | undefined> {
     const parts: string[] = [];
     // The About box is the game's own desc+pict frame (PICT 8527), so it
     // also carries the dësc's Graphic in the pane on the right — dësc
     // 32767 names PICT 5005, the ship shown in title_screen/about.png.
     let pict: string | null = null;
-    for (const id of ABOUT_DESC_IDS) {
+    for (const id of ids) {
         try {
             const desc = await runtime.displayAssetData.data.Description.get(id);
             if (desc.text.trim()) {
@@ -313,6 +316,21 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             Math.round(width / 2), Math.round(height / 2));
     };
     host.onDisplayScale(centreAbout);
+    const showAcknowledgements = async () => {
+        const thanks = await loadAboutText(runtime,
+            [ACKNOWLEDGEMENTS_DESC_ID]);
+        if (!thanks) {
+            return;
+        }
+        titleUiLayer.addChild(aboutPopup.container);
+        centreAbout();
+        try {
+            await aboutPopup.show(fillAboutPlaceholders(thanks.text),
+                { accept: 'Okay' }, { pict: thanks.pict });
+        } finally {
+            titleUiLayer.removeChild(aboutPopup.container);
+        }
+    };
     const showAbout = async () => {
         const about = await loadAboutText(runtime);
         // Keep the popup above the title art, and only while it is up.
@@ -721,6 +739,12 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             case 'about':
                 await withDialog('about', async () => {
                     await showAbout();
+                    return false;
+                });
+                break;
+            case 'acknowledgements':
+                await withDialog('about', async () => {
+                    await showAcknowledgements();
                     return false;
                 });
                 break;

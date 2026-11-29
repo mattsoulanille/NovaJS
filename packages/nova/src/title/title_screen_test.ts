@@ -9,6 +9,8 @@ describe('title screen hotkeys', () => {
         expect(hotkeyActionFor({ key: 'e' })).toBe('enterShip');
         expect(hotkeyActionFor({ key: 'p' })).toBe('setPrefs');
         expect(hotkeyActionFor({ key: 'a' })).toBe('about');
+        // `x`: the acknowledgements (remeasure rr_title2), no button.
+        expect(hotkeyActionFor({ key: 'x' })).toBe('acknowledgements');
     });
 
     it('is case-insensitive (a capitalized letter still maps)', () => {
@@ -17,7 +19,7 @@ describe('title screen hotkeys', () => {
     });
 
     it('ignores non-hotkey keys', () => {
-        expect(hotkeyActionFor({ key: 'x' })).toBeUndefined();
+        expect(hotkeyActionFor({ key: 'b' })).toBeUndefined();
         expect(hotkeyActionFor({ key: 'Enter' })).toBeUndefined();
         expect(hotkeyActionFor({ key: 'ArrowUp' })).toBeUndefined();
         expect(hotkeyActionFor({ key: ' ' })).toBeUndefined();

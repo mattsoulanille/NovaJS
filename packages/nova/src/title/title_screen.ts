@@ -9,13 +9,19 @@ import {
     RollInCue, SLIDE_ROWS, TickClock, TitleRollIn,
 } from './title_rollin.js';
 
-/** The six title-screen commands, one per corner button. */
+/** The title-screen commands: the six corner buttons, and the
+ * acknowledgements, which only a key reaches. */
 export type TitleAction =
-    'newPilot' | 'openPilot' | 'quit' | 'enterShip' | 'setPrefs' | 'about';
+    'newPilot' | 'openPilot' | 'quit' | 'enterShip' | 'setPrefs' | 'about'
+    | 'acknowledgements';
 
-/** Single-letter hotkeys for the six commands, matching the original
- * EV Nova title screen. Active only while the title owns the keyboard
- * (see `onKeyDown`). */
+/** Single-letter hotkeys, matching the original EV Nova title screen.
+ * Active only while the title owns the keyboard (see `onKeyDown`). `x`
+ * has no button: on the original it opens the acknowledgements, dësc
+ * 32766 ("ATMOS would like to thank ..."), in the About box's frame
+ * (MEASURED, reference "Remeasure: findings that had leaned on the
+ * original's code", rr_title2; Return closed it). Twenty-one other letters
+ * and digits did nothing. */
 const HOTKEYS: { readonly [key: string]: TitleAction } = {
     n: 'newPilot',
     o: 'openPilot',
@@ -23,6 +29,7 @@ const HOTKEYS: { readonly [key: string]: TitleAction } = {
     e: 'enterShip',
     p: 'setPrefs',
     a: 'about',
+    x: 'acknowledgements',
 };
 
 /**
@@ -333,7 +340,9 @@ export class TitleScreen {
             // sprite's bounds gave before), so a button whose row is still
             // sliding in (sprite hidden) can still be pressed: in the
             // original a click there skips the roll-in and is tracked as
-            // that button's press.
+            // that button's press (MEASURED, remeasure rr_title2: a click on
+            // About Nova before its row had started landed every row and
+            // opened About).
             container.hitArea = new PIXI.Rectangle(0, 0,
                 textures[0]?.width ?? 0, textures[0]?.height ?? 0);
             container.interactive = true;
@@ -525,7 +534,7 @@ export class TitleScreen {
         if (!event.repeat && this.isActivationKey(event)) {
             this.playSound(this.downSound);
         }
-        // Letter hotkeys for the six commands (n/o/q/e/p/a).
+        // Letter hotkeys for the six commands (n/o/q/e/p/a), and `x`.
         const action = hotkeyActionFor(event);
         if (action) {
             const button = this.buttons.find(b => b.spec.action === action);
@@ -537,6 +546,10 @@ export class TitleScreen {
                 event.preventDefault();
                 return;
             }
+            // A command with no button (the acknowledgements).
+            this.action.next(action);
+            event.preventDefault();
+            return;
         }
         // Column-major grid: indices 0/1 top row, 2/3 middle, 4/5 bottom.
         // Even indices are the left column, odd the right.
@@ -617,8 +630,8 @@ export class TitleScreen {
      * Shows the title and accepts input, starting the button roll-in (the
      * original plays it on every appearance: first open and every return
      * from the game). Input is live throughout, as in the original. A
-     * page already in the background gets no roll-in (the original's
-     * `inBackground` path).
+     * page already in the background gets no roll-in (GUESS: the
+     * original's background case was not measured).
      */
     show() {
         this.container.visible = true;
