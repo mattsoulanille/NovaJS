@@ -36,7 +36,7 @@ import {
     ASSIST_FOR_PAY_FALLBACK, ASSIST_PAID_FALLBACK, ASSIST_REFUSED_FALLBACK,
     JUST_AN_ESCORT_FALLBACK, MERCY_REFUSED_FIRST_INDEX, fuelSaleTerms,
     MISSION_ESCORT_OPEN_FALLBACK, OWN_FIGHTER_OPEN_FALLBACK,
-    OWN_FIGHTER_REFUSAL_FALLBACK,
+    FLOCK_REFUSAL_FALLBACK,
     planetRefusesBribe, planetLowerPriceCounters, bribeDay,
     MERCY_LOWERED_FIRST_INDEX, NO_MERCY_HAGGLE, shipBribePrice,
     fuelSaleMoodText, hashString,
@@ -193,7 +193,7 @@ describe('computeContext: bay fighters vs hired escorts (SourceComponent)',
                 expect(commButtonSlots('ship', context))
                     .toEqual(['greetings', 'assist', 'close']);
                 expect(assistAnswer(world, TARGET, result!.replies)).toEqual({
-                    line: OWN_FIGHTER_REFUSAL_FALLBACK, dispatch: false,
+                    line: FLOCK_REFUSAL_FALLBACK, dispatch: false,
                     haggle: false,
                 });
             });
@@ -230,6 +230,17 @@ describe('computeContext: a mission escort', () => {
             expect(context.body).toBe(MISSION_ESCORT_OPEN_FALLBACK);
             expect(commButtonSlots('ship', context))
                 .toEqual(['greetings', 'assist', 'close']);
+        });
+
+    it('turns Request Assistance down: "Sorry sir, I can\'t do that."',
+        async () => {
+            const { world, gameData } = missionEscortWorld();
+            world.entities.get(PLAYER)!.components
+                .set(DisabledComponent, { repairAt: null });
+            const result = await computeContext(world, gameData);
+            expect(assistAnswer(world, TARGET, result!.replies)).toEqual({
+                line: FLOCK_REFUSAL_FALLBACK, dispatch: false, haggle: false,
+            });
         });
 
     it('keeps a hostile mission ship\'s "Status: Hostile"', async () => {

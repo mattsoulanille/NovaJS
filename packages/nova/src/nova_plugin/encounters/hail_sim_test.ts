@@ -12,7 +12,9 @@ import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { World } from 'nova_ecs/world';
 import { AggressionComponent, AGGRESSION_WINDOW_MS } from '../combat/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
-import { EscortCommandComponent, PlayerEscortComponent } from '../player/index.js';
+import {
+    EscortCommandComponent, MissionShipComponent, PlayerEscortComponent,
+} from '../player/index.js';
 import { DamagedEvent, ExplodingComponent } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { SourceComponent } from '../combat/index.js';
@@ -1340,6 +1342,21 @@ describe('applyHail: an unfriendly ship refuses or charges; an escort '
             expect(target(world).components.has(AssistingComponent))
                 .toBeFalse();
         });
+
+    it('leaves a MISSION escort flying with the player alone too', async () => {
+        const { world, addShip } = await makeWorld();
+        player(world).components.set(DisabledComponent, { repairAt: null });
+        await addShip('target', 150, 0, ship => {
+            ship.components.set(GovtComponent, { id: 'test:meek' });
+            ship.components.set(NpcComponent, { aiType: 3 });
+            ship.components.set(FormationComponent,
+                { leader: 'player', slot: 0 });
+            ship.components.set(MissionShipComponent,
+                { mission: 'nova:930', owner: 'player' });
+        });
+        applyHail(world, PEER, { kind: 'requestAssistance', target: 'target' });
+        expect(target(world).components.has(AssistingComponent)).toBeFalse();
+    });
 
     it('isOwnBayFighter: only a launched fighter whose escort parent is the '
         + 'hailer', () => {

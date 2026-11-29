@@ -1322,17 +1322,19 @@ export const JUST_AN_ESCORT_COUNT = 2;
 export const JUST_AN_ESCORT_FALLBACK = "Sorry sir, I'm just an escort.";
 
 /**
- * "Sorry sir, I can't do that." — what the player's OWN launched bay
- * fighter answers Request Assistance with (reference "Mission escorts and
- * bay-fighter hails, missionescort": two hails of a Kit Bay Disc, both
- * answered "Sorry sir, I can't do that.", index 111 or 112). The group is
- * a GUESS: the three "Sorry sir, I can't ..." lines (110-112) beside the
- * two "just an escort" lines (113-114) someone else's escort says; only
- * "can't do that" was seen.
+ * "Sorry sir, I can't do that." — what a ship flying with the player that
+ * is not the player's to command answers Request Assistance with: the
+ * player's OWN launched bay fighter and a mission's protect-the-player
+ * escort (reference "Mission escorts and bay-fighter hails, missionescort":
+ * two hails of a Kit Bay Disc and one of the Kit Escort, every answer
+ * "Sorry sir, I can't do that.", index 111 or 112). The group is a GUESS:
+ * the three "Sorry sir, I can't ..." lines (110-112) beside the two "just
+ * an escort" lines (113-114) someone else's escort says; only "can't do
+ * that" was seen.
  */
-export const OWN_FIGHTER_REFUSAL_FIRST_INDEX = 110;
-export const OWN_FIGHTER_REFUSAL_COUNT = 3;
-export const OWN_FIGHTER_REFUSAL_FALLBACK = "Sorry sir, I can't do that.";
+export const FLOCK_REFUSAL_FIRST_INDEX = 110;
+export const FLOCK_REFUSAL_COUNT = 3;
+export const FLOCK_REFUSAL_FALLBACK = "Sorry sir, I can't do that.";
 
 /**
  * The channel a ship flying WITH the player opens with, instead of "Channel
@@ -1560,11 +1562,12 @@ export function assistRefusedText(strings: readonly string[] | undefined,
         ASSIST_REFUSED_FALLBACK, seed, ASSIST_REFUSED_COUNT);
 }
 
-/** The player's own bay fighter, asked for help (STR# 3000 110-112). */
-export function ownFighterRefusalText(strings: readonly string[] | undefined,
+/** The player's own bay fighter or mission escort, asked for help (STR#
+ * 3000 110-112). */
+export function flockRefusalText(strings: readonly string[] | undefined,
     seed = 0): string {
-    return responseText(strings, OWN_FIGHTER_REFUSAL_FIRST_INDEX,
-        OWN_FIGHTER_REFUSAL_FALLBACK, seed, OWN_FIGHTER_REFUSAL_COUNT);
+    return responseText(strings, FLOCK_REFUSAL_FIRST_INDEX,
+        FLOCK_REFUSAL_FALLBACK, seed, FLOCK_REFUSAL_COUNT);
 }
 
 /** The opening line of the player's own bay fighter (STR# 3000 25-29). */

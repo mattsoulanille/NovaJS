@@ -76,7 +76,7 @@ import {
     GameDateComponent, MissionsComponent, PlayerEscortComponent,
 } from '../player/index.js';
 import { GovtsResource, LegalRecordsComponent } from '../reputation/index.js';
-import { findControlledEntity } from '../player/index.js';
+import { findControlledEntity, MissionShipComponent } from '../player/index.js';
 import { ShipComponent } from '../ship/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { applyTributeDemand, applyTributeRelease } from './tribute.js';
@@ -278,6 +278,19 @@ export function isSomeoneElsesEscort(target: Entity,
  */
 export function isOwnBayFighter(target: Entity, hailerUuid: string): boolean {
     return target.components.has(SourceComponent)
+        && escortParent(target) === hailerUuid;
+}
+
+/**
+ * Whether the hailed ship is a MISSION's escort flying with the hailer (a
+ * mïsn ShipBehav-1 special ship in the hailer's formation). Like an own bay
+ * fighter it answers on the ordinary comm (Status: Escort) and turns Request
+ * Assistance down with "Sorry sir, I can't do that." (reference "Mission
+ * escorts and bay-fighter hails, missionescort"), and nothing else happens.
+ */
+export function isOwnMissionEscort(target: Entity,
+    hailerUuid: string): boolean {
+    return target.components.has(MissionShipComponent)
         && escortParent(target) === hailerUuid;
 }
 
@@ -610,7 +623,8 @@ export function applyHail(world: World, peerId: string | undefined,
         // SOMEONE ELSE'S ESCORT: "Sorry sir, I'm just an escort." (ruling
         // #332, rendered by the dialog) — and nothing else happens to it.
         if (isSomeoneElsesEscort(target, found.uuid)
-            || isOwnBayFighter(target, found.uuid)) {
+            || isOwnBayFighter(target, found.uuid)
+            || isOwnMissionEscort(target, found.uuid)) {
             return;
         }
         // NO NEED, NO ERRAND. The button is offered to every non-hostile ship

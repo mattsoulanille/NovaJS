@@ -24,7 +24,7 @@ import {
     mercyAcceptedText, mercyLoweredText, mercyRefusedText, MISC_STRING_TABLE, miscString, noNeedResponseText,
     NO_NEED_RESPONSE_FALLBACK, NO_RESPONSE_FALLBACK, NO_RESPONSE_INDEX, planetTakesBribes,
     shipNoResponseText, assistWillingness, assistRefusedText, justAnEscortText,
-    ownFighterRefusalText, ownFighterOpenText, missionEscortOpenText,
+    flockRefusalText, ownFighterOpenText, missionEscortOpenText,
     assistForPayText, assistPaidText, rudeGreetingText,
     shipHailResponse, shipIsFighting, shipTakesBribes, stellarBribeOfferText,
     stellarBribeRefusedText, stellarChannelOpenText, STELLAR_RESPONSE_TABLE,
@@ -45,6 +45,7 @@ import {
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import {
     HailAction, hailTargetBelongsToAnotherPlayer, isOwnBayFighter,
+    isOwnMissionEscort,
     isSomeoneElsesEscort,
     PlayerHailMessage, tributeDemandOutcome, tributeReleasedText,
     tributeResponseText,
@@ -969,10 +970,11 @@ export async function computeContext(world: World,
         // the original opens the ORDINARY ship comm for it (reference
         // "Reviving a disabled ally, wave 11": "What do you need?", Status:
         // Escort, Greetings / Request Assistance / Close Channel; and
-        // "Mission escorts, missionescort"), never the escort box with its
+        // "Mission escorts and bay-fighter hails, missionescort": Greetings
+        // "Greetings.", Request Assistance "Sorry sir, I can't do that."),
+        // never the escort box with its
         // wage and Release (Matthew 2026-11-28, ARPIA's Pirate Raid I).
-        const missionEscort = missionShip !== undefined
-            && escortParent(shipTarget) === player.uuid;
+        const missionEscort = isOwnMissionEscort(shipTarget, player.uuid);
         // THE PLAYER'S OWN LAUNCHED BAY FIGHTER answers on the same ordinary
         // comm (reference "Mission escorts and bay-fighter hails,
         // missionescort": "What can I help you with, sir?", Class: Kit Bay
@@ -1130,8 +1132,8 @@ export async function computeContext(world: World,
         // original) and does nothing; applyHail refuses it the same way.
         const escortLine = isSomeoneElsesEscort(shipTarget, player.uuid)
             ? justAnEscortText(shipStrings, shipSeed)
-            : ownBayFighter ? ownFighterRefusalText(shipStrings, shipSeed)
-                : undefined;
+            : ownBayFighter || missionEscort
+                ? flockRefusalText(shipStrings, shipSeed) : undefined;
 
         const response = shipHailResponse(govt, iffHostile, aiType, shipData);
         if (response.kind === 'cantHail') {
