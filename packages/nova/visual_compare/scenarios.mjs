@@ -37,6 +37,20 @@ import { hailInfoScenarios } from './scenarios_hail_info.mjs';
 
 import { hudScenarios } from './scenarios_hud.mjs';
 import { dialogScenarios } from './scenarios_dialogs.mjs';
+import path from 'node:path';
+import { NOVAREF_EVIDENCE_DIR } from './config.mjs';
+
+/**
+ * A rectangle of the compact ship-info sheet (PICT 8506), from the frame's
+ * top-left: in a reference-Mac window shot the frame sits at (291, 160) of
+ * the 832x604 window, in ours at (835, 398) of the 1920x1080 screen (both
+ * centred: src/spaceport/ship_info.ts COMPACT_LEFT / COMPACT_TOP).
+ */
+const compactInfo = (id, label, x, y, width, height) => ({
+    id, label,
+    ref: { x: 291 + x, y: 160 + y, width, height },
+    ours: { x: 835 + x, y: 398 + y, width, height },
+});
 
 const region = (id, label, x, y, width, height) => ({
     id, label, ref: { x, y, width, height }, ours: { x, y, width, height },
@@ -1259,6 +1273,55 @@ export const scenarios = [
             region('shipinfo_frame', 'Whole dialog frame', 653, 271, 614, 537),
             region('shipinfo_name_strip', 'Ship name strip', 655, 682, 610, 30),
             region('shipinfo_done', 'Done button', 1168, 780, 90, 24),
+        ],
+    },
+
+    {
+        id: 'shipinfo_compact',
+        title: 'Shipyard ship info — compact sheet (8506), no info picture',
+        description: 'The shipyard Info sheet for a hull with no info '
+            + 'picture (Sigma Expansion\'s Sigma Viper at Earth) against the '
+            + 'reference Mac\'s w62_shipinfoammo 03-info1.png (SIA Echo, a '
+            + 'Shuttle clone with no pictures; an 832x604 window shot, '
+            + 'frame at (291, 160), so every region pairs explicit rects '
+            + 'with ours at (835, 398)). The hulls differ, so only the '
+            + 'chrome, the stat labels, the "Standard Weapons:" heading '
+            + 'and Done compare. Needs the evidence store '
+            + '(NOVAREF_EVIDENCE_DIR) and the Sigma Expansion plug-in.',
+        params: { ship: 'nova:164', system: 'nova:130' },
+        hideDebug: true,
+        setup: async (page, driver) => {
+            await driver.landAt(page, 'planet nova:128');
+            await driver.dismissOfferPopup(page);
+            await driver.clickContainer(page, 'Button:Shipyard');
+            await driver.waitForContainer(page, 'Shipyard');
+            await driver.sleep(400);
+            await driver.clickGridTile(page, 'Shipyard', 'Sigma Viper',
+                { searchRows: 60 });
+            await driver.clickContainer(page, 'Button:Info');
+            await driver.waitForContainer(page, 'ShipInfo');
+            await driver.sleep(1000);
+        },
+        references: [
+            {
+                name: 'w62_sia_echo',
+                file: path.join(NOVAREF_EVIDENCE_DIR, '20261128-shipinfoammo',
+                    'a', '20261128-224331-w62_shipinfoammo', '03-info1.png'),
+            },
+        ],
+        regions: [
+            compactInfo('compact_left_bevel', 'Frame, left bevel', 0, 0, 6, 285),
+            compactInfo('compact_right_bevel', 'Frame, right bevel',
+                244, 0, 6, 285),
+            compactInfo('compact_strip_bevel', 'Name strip\'s lower bevel',
+                0, 26, 250, 7),
+            compactInfo('compact_labels', 'Speed..Turrets labels',
+                5, 32, 46, 92),
+            compactInfo('compact_weapons_heading', '"Standard Weapons:"',
+                5, 128, 100, 14),
+            compactInfo('compact_bottom_band', 'Bottom band left of Done',
+                0, 246, 84, 39),
+            compactInfo('compact_done', 'Done button', 84, 252, 80, 26),
         ],
     },
 

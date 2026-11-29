@@ -4,6 +4,7 @@
 // original-game reference screenshots live, which port to drive) is resolved
 // here so the rest of the harness stays portable.
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -22,6 +23,16 @@ export const OUTPUT_DIR = path.join(here, 'output');
  */
 export const REFERENCE_DIR = process.env.NOVA_REF_DIR
     ?? '/Users/matthew/Projects/NovaJS/ui_screenshots/original_macos_screenshots';
+
+/**
+ * The reference-Mac evidence store (scripts/novaref: run results live under
+ * <dir>/<date>-<slug>/...). Its window shots are 832x604 captures of the
+ * original's window, not 1920x1080 screens, so a scenario that uses one
+ * names it by an absolute path and pairs explicit ref / ours rectangles.
+ * Not committed either. Override with NOVAREF_EVIDENCE_DIR.
+ */
+export const NOVAREF_EVIDENCE_DIR = process.env.NOVAREF_EVIDENCE_DIR
+    ?? path.join(os.homedir(), '.local/share/novaref/evidence');
 
 /** System Chrome. puppeteer-core does not ship a browser. */
 export const CHROME_PATH = process.env.CHROME_PATH

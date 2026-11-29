@@ -87,7 +87,9 @@ async function run() {
 
                 const refEntries = [];
                 for (const ref of scenario.references) {
-                    const refAbs = path.join(REFERENCE_DIR, ref.file);
+                    // An absolute file (a reference-Mac evidence shot) is
+                    // taken as it is.
+                    const refAbs = path.resolve(REFERENCE_DIR, ref.file);
                     if (!fs.existsSync(refAbs)) {
                         console.warn(`  missing reference ${ref.file}, skipping`);
                         continue;
