@@ -32866,6 +32866,140 @@ after each departure; `tools/drive.mjs` the read pass, `tools/sheet.sh`,
 `tools/mkpilots.sh`, `tools/mkscen.mjs`, `tools/queue.sh`). Headless
 NovaJS check: `N/scripts/hire_fee_browser.mjs`.
 
+### Escort cloaking (escortcloak), NOVAREF_OWNER=escortcloak: escorts WITH a cloaking device cloak and decloak with the player (hired and captured alike, about 0.7 s / 1.25 s after it), drop it at once on a hold order and cloak again within about 300 px; the area-cloak bit (oütf 0x1000) never cloaks the player's DEVICELESS escort (it only shimmers) but does cloak an NPC fleet lead's (2026-11-28)
+
+**Questions** (Matthew): "When the parent ship cloaks and escorts have a
+cloak, should they cloak too?" and "there's a flag on cloaking devices that
+makes them cloak your escorts, too, I think? I don't know if it ever
+actually worked in Nova, though." (oütf ModType 17 ModVal 0x1000, "Area
+cloak - ships in formation with a ship carrying this cloaking device will
+also be cloaked", EVN Bible.)
+
+**Rig** (no kit ids: the run-only `scripts/novaref/kits/xc_escortcloak.mjs`,
+sorting after `testkit`, overrides kit hulls for the run). Kit Sub Range
+(sÿst 2045, no traffic); the player in the Kit Lancer (shïp 703, overridden
+to Shield 1,000 with no recharge) with six disc escorts, one colour each
+(shïp 721-726 overridden): red (the stock Wraith Cloaking Device oütf 266,
+ModVal 0x0002, no drain; Flags2 0; hired), green (266, Flags2 0x0800;
+hired), blue (266, Flags2 0; CAPTURED), yellow (no cloak; hired), magenta
+(oütf 632 XC Drain Cloak, 0x0802: 8 shield a second, Shield 100 with no
+recharge; hired), cyan (266, the stock Wraith's Flags2 0x5F00; captured).
+The player's device per run: `own` the Wraith 266; `area` / `areajoin` oütf
+630 XC Area Cloak (0x1000 alone); `areadrain` 631 (0x1800: area + 8 shield
+a second) against its control `plaindrain` 633 (0x0800). Read off 30 fps
+recordings by colour at any brightness (`tools/hue.mjs`, `tools/span.py`)
+and the shield bar's length (`tools/bar.mjs`); key frames from
+`recording.events.json`.
+
+**Findings.**
+
+1. **Escorts with a device cloak with the player** (`own`, two cloak
+   presses): red, blue (captured) and magenta began to fade 24-26 frames
+   after the `u` key, 20-22 frames after the player's own fade began (4
+   frames after the key), and were fully faded within about 1 s. The
+   yellow escort (no device) stayed fully visible. **Decloak:** they
+   reappeared 42 frames after the key (both decloaks; the player's own
+   sprite began to return at 12). The `area` run repeated both numbers
+   (26 frames; 37-47).
+2. **The player's own cloaked escorts are drawn at about 10 %:** a solid
+   255 disc read 24 (all colours) while cloaked, so the player still sees
+   them; a cloaked escort kept its formation slot while the player flew a
+   1 s burn (within about 12 px; magenta sagged 45 px and caught up).
+3. **A hold order (`v`) decloaks them** 15 frames after the key while the
+   player stays cloaked (5-15 in `area`). **Called back (`c`)** they came in
+   visible and began to fade as they came within 290-345 px of the player
+   (three runs: 290 / 305 / 310, 263-297 in `areajoin`), then glided into
+   their slots cloaked.
+4. **Flags2 0x0800** ("cloak when just flying around"): the green and cyan
+   escorts were cloaked from Enter Ship, before the player cloaked, through
+   both of the player's decloaks and through the hold order.
+5. **An escort's own drain does not end its cloak:** magenta (8 shield a
+   second, 100 shield, no recharge) stayed cloaked for 34 s with the player
+   (12.5 s would empty it). `drain3` clicked it (by colour,
+   `loops/click_disc.mjs`, then named `click_colour.mjs`) and read its
+   pane while cloaked: "Shield: 100%" at the cloak, 67 % 4.9 s after the
+   key, 30 % at 9.6 s, then 7 % from 14.3 s on, for 35 s, still cloaked
+   (its disc at 30 throughout) and still 7 % after the decloak: it drains
+   at 8 a second and STOPS at 7 %.
+6. **The area bit on the player never cloaks a deviceless escort.** Under
+   oütf 630 the yellow escort SHIMMERED for as long as the player stayed
+   cloaked: starting with the others' fades it dimmed from 251 to about 119
+   over 22 frames, came back to full over about 14, held 3-4, and began
+   again, a cycle of 37-38 frames (about 1.25 s), never vanishing. It kept
+   its slot (finding 7's parking did not happen). A hold order ended the
+   shimmer; back in formation it did not resume; in `areajoin` (escorts held
+   away, then the cloak, then `c`) the yellow escort passed the player at
+   43 px and never shimmered: only an escort in formation when the player
+   cloaks is caught. The device escorts behaved exactly as in `own`.
+7. **A deviceless escort of a cloaked player loses its slot** (`own`, both
+   legs): left behind by the burn, it came back, overshot and parked
+   150-180 px from the player, off its slot, sitting still until the
+   player decloaked, then glided back (about 30 px a second).
+8. **The area bit costs nothing:** with six escorts aboard the player's
+   shield fell 8.2 a second under 631 (area + 8 a second) and under 633 (8
+   a second, no area), identical bar traces (148 px to 116 px over the
+   same 26 s).
+9. **An NPC fleet lead's area cloak DOES cloak its deviceless escorts**
+   (one run each): Kit Fleet Six (sÿst 1252, flët 312: the white lead 720
+   with red x 2, green x 2, blue, yellow), the lead overridden to AI 1,
+   Flags2 0x0800 and oütf 634 (0x1002, visible on radar), the discs with
+   no cloak. For 90 s no disc was ever on screen, the radar showed ONE
+   moving blip (the lead's) and nine Tab presses found "No Target". The
+   control (`npcctl`, the lead with the plain Wraith 266) showed all six
+   discs and Tab picked "Kit Disc Red" every time; there the escorts SAT
+   STILL in a line for two minutes while their lead flew cloaked
+   (finding 7's lost slot, on a fleet).
+10. **The player keeps its own cloaked escort targeted** (`drain2`, which
+   clicked the blue escort): the target pane read "Kit Disc Blue",
+   "Shield: 100%", "Escort" for the 20 s it was cloaked.
+
+**NovaJS before.** `N/nova_plugin/npc/npc_cloak.ts` `updateNpcCloak`
+returned early for any ship with an EscortCommandComponent, so the player's
+escorts never cloaked; fleet escorts followed only their own hull's 0x0800
+rule (AI 1/2 only); oütf 0x1000 was decoded and ignored ("NOT YET
+simulated"); the display drew every cloaked ship but the player's own at
+alpha 0; DropCloakedTargetSystem dropped the player's lock on its own
+escort when it cloaked.
+
+**NovaJS now** (`N/nova_plugin/npc/escort_cloak.ts`, `npc_cloak.ts`;
+specs `escort_cloak_test.ts`, `display/ship_animation_alpha_test.ts`,
+`display/cloak_display_plugin_test.ts`, `combat/drop_cloaked_target_test.ts`):
+- 1 / 3: a formation follower with a working device cloaks while its
+  leader is cloaked, it holds formation (formation / defend / an attack
+  order with no target; not hold, return-to-bay or off on business of its
+  own) and it is within 300 px; the switch lands 0.7 s after the want
+  (on), 1.25 s (the leader decloaked) or 0.37 s (any other reason), the
+  pending time in the synced `NpcState.cloakSwitchAt`. The same rule for
+  NPC fleets (their delays not measured). A mission's escort in the
+  player's formation counts as a player's escort, ordered or not (GUESS).
+- 4: a 0x0800 follower is cloaked whatever its leader does, except when
+  fighting or leaving.
+- 5: a follower's cloak is HELD (CloakActiveState `held`): its device
+  drains the resource to 7 % of its maximum (ESCORT_CLOAK_DRAIN_FLOOR) and
+  stops there, never dropping the cloak.
+- 2: the display draws the player's own cloaked flock at 24/255.
+- 6: a deviceless player escort in formation at the leader's cloak onset
+  is marked `NpcState.areaCloak` (uncloaked, targetable) and the display
+  shimmers it (`areaShimmerAlpha`: 1 to 119/251 over 0.7 s, back over
+  0.45 s, hold 0.1 s).
+- 9: a deviceless NPC fleet escort is cloaked by its lead's area cloak, and
+  the radar hides a ship cloaked with no device of its own.
+- 10: a lock on a cloaked ship of the targeter's own flock is kept.
+- **Not modelled:** finding 7 (the deviceless escort / fleet escort that
+  loses its cloaked leader); NovaJS escorts keep formation on a cloaked
+  leader.
+
+Confidence: high for 1-4, 6 and 8 (two to three runs each, frame-stamped);
+medium for 9 (one run and one control), for 5's 7 % floor (one hull: 7
+shield of 100, as a fraction or a constant) and for the 300 px figure (it
+is also where the discs came on screen).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-escortcloak/`
+(`runs/<cell>/<ts>-ec_<cell>/recording.mp4`, shots, `hue14.jsonl`;
+`tools/gen.mjs` builds the pilots and scenarios, `tools/queue.sh` runs
+them, `tools/hue.mjs` / `span.py` / `bar.mjs` read them; the plug-ins in
+`build/`).
+
 ## Pending
 
 | id | question | status |
