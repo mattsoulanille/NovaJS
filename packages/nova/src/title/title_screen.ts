@@ -208,6 +208,10 @@ export class TitleScreen {
     /** Keyboard selection index into `buttons` (column-major order). */
     private selected = -1;
     private enabled = false;
+    /** Activation keys whose down snd played (by code): only their
+     * release plays the up snd, so the Return that closes the About box
+     * is not heard again as a button release on the title under it. */
+    private readonly keysDown = new Set<string>();
     private titleFrameIndex = 0;
     private screenW = 1920;
     private screenH = 1080;
@@ -532,6 +536,7 @@ export class TitleScreen {
         // Button-down snd on the initial press of an activation key (not on
         // auto-repeat). The matching up snd fires from onKeyUp.
         if (!event.repeat && this.isActivationKey(event)) {
+            this.keysDown.add(event.code || event.key);
             this.playSound(this.downSound);
         }
         // Letter hotkeys for the six commands (n/o/q/e/p/a), and `x`.
@@ -586,10 +591,11 @@ export class TitleScreen {
         // Button-up snd on release of an activation key, mirroring a mouse
         // release. Gated like onKeyDown so a release into a text field (or
         // once the title stops owning the keyboard) stays silent.
+        const pressedHere = this.keysDown.delete(event.code || event.key);
         if (!this.enabled || isTextEntryActive()) {
             return;
         }
-        if (this.isActivationKey(event)) {
+        if (pressedHere && this.isActivationKey(event)) {
             this.playSound(this.upSound);
         }
     };

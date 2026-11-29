@@ -181,8 +181,8 @@ export class OfferPopup {
      * silently pick one. Bound only while a popup is up, on the shared
      * MenuControls focus stack — so it also mutes the owner's keys, which
      * is why owners no longer need a separate empty "popup blocker".
-     * Optional: a popup built without control events (the About box, the
-     * headless harness) is pointer-only. Owners still hold their own
+     * Optional: a popup built without control events (the headless
+     * harness) is pointer-only. Owners still hold their own
      * empty "blocker" MenuControls around a whole popup SEQUENCE, so a
      * key pressed between two consecutive popups doesn't leak through.
      */
@@ -204,8 +204,18 @@ export class OfferPopup {
      */
     private readonly shield: PIXI.Graphics;
 
+    /** Whether the page keys scroll the text (see listenPageKeys). */
+    private readonly pageKeys: boolean;
+
+    /**
+     * `options.pageKeys` false leaves PageUp / PageDown / Home / End to
+     * the page: the title's About box takes Return and Escape only (the
+     * keys measured on the original's), not the in-game popups' page keys.
+     */
     constructor(private displayAssets: DisplayAssetDataInterface,
-        controlEvents?: Observable<ControlEvent>) {
+        controlEvents?: Observable<ControlEvent>,
+        options: { pageKeys?: boolean } = {}) {
+        this.pageKeys = options.pageKeys ?? true;
         this.container.name = 'OfferPopup';
         this.container.visible = false;
         this.shield = new PIXI.Graphics()
@@ -494,11 +504,12 @@ export class OfferPopup {
      * would change the sim's input schema for a display-only scroll), so
      * the keys are read off the DOM while this popup owns the keyboard:
      * its MenuControls are the focused surface. A popup without control
-     * events (the pointer-only About box) takes no keys at all.
+     * events, or built with `pageKeys` false, takes none of them.
      */
     private listenPageKeys() {
         this.unlistenPageKeys();
-        if (!this.controls || typeof document === 'undefined') {
+        if (!this.controls || !this.pageKeys
+            || typeof document === 'undefined') {
             return;
         }
         const listener = (event: KeyboardEvent) => {

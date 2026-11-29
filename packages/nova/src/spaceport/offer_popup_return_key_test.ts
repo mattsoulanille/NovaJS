@@ -88,8 +88,8 @@ describe('OfferPopup Return key', () => {
 
     it('is pointer-only without control events (no default button)',
         async () => {
-            // The About box and the headless harness build popups without
-            // control events: they never take the keyboard.
+            // The headless harness builds popups without control events:
+            // they never take the keyboard.
             const popup = new OfferPopup(displayAssets());
             raised.push(popup);
             const before = MenuControls.focused;

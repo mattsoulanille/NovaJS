@@ -61,6 +61,7 @@ import {
 } from './title_dialogs.js';
 import { TitleLegalSave, titleLegalStatus } from './title_legal_status.js';
 import { TitleMusic } from './title_music.js';
+import { titlePopupKeyListener } from './title_popup_keys.js';
 import { shipClassLines, TitleScreen, TitleStatus } from './title_screen.js';
 
 /** What the title flow needs from the page. */
@@ -303,8 +304,13 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
     // open. (The pilot and Preferences dialogs ARE native windows in the
     // original, and keep their HTML stand-ins by the project's standing
     // ruling.)
-    const aboutPopup = new OfferPopup(displayAssetData);
+    // Return presses its Okay and Escape closes a one-button box, as on
+    // the original (title_popup_keys.ts); the page keys stay off.
+    const aboutControls = new Subject<ControlEvent>();
+    const aboutPopup = new OfferPopup(displayAssetData, aboutControls,
+        { pageKeys: false });
     aboutPopup.container.name = 'AboutPopup';
+    const onAboutKey = titlePopupKeyListener(aboutControls);
     // Centre in UI-LOGICAL pixels, not renderer.width/height: with
     // autoDensity on a 2x display those are DEVICE pixels, and halving
     // them put the About box in the bottom-right corner (Matthew's
@@ -316,49 +322,43 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             Math.round(width / 2), Math.round(height / 2));
     };
     host.onDisplayScale(centreAbout);
+    /** Shows a box in the About frame, above the title art and only
+     * while it is up, with its keys bound. */
+    const showInAboutFrame = async (text: string,
+        buttons: { accept: string, refuse?: string },
+        pict: string | null) => {
+        titleUiLayer.addChild(aboutPopup.container);
+        centreAbout();
+        document.addEventListener('keydown', onAboutKey);
+        try {
+            return await aboutPopup.show(text, buttons, { pict });
+        } finally {
+            document.removeEventListener('keydown', onAboutKey);
+            titleUiLayer.removeChild(aboutPopup.container);
+        }
+    };
     const showAcknowledgements = async () => {
         const thanks = await loadAboutText(runtime,
             [ACKNOWLEDGEMENTS_DESC_ID]);
         if (!thanks) {
             return;
         }
-        titleUiLayer.addChild(aboutPopup.container);
-        centreAbout();
-        try {
-            await aboutPopup.show(fillAboutPlaceholders(thanks.text),
-                { accept: 'Okay' }, { pict: thanks.pict });
-        } finally {
-            titleUiLayer.removeChild(aboutPopup.container);
-        }
+        await showInAboutFrame(fillAboutPlaceholders(thanks.text),
+            { accept: 'Okay' }, thanks.pict);
     };
     const showAbout = async () => {
         const about = await loadAboutText(runtime);
-        // Keep the popup above the title art, and only while it is up.
-        titleUiLayer.addChild(aboutPopup.container);
-        centreAbout();
-        try {
-            await aboutPopup.show(
-                fillAboutPlaceholders(about?.text ?? ABOUT_TEXT.join('\n')),
-                { accept: 'Okay' }, { pict: about?.pict ?? null });
-        } finally {
-            titleUiLayer.removeChild(aboutPopup.container);
-        }
+        await showInAboutFrame(
+            fillAboutPlaceholders(about?.text ?? ABOUT_TEXT.join('\n')),
+            { accept: 'Okay' }, about?.pict ?? null);
     };
     /**
      * A message the title raises itself (a pilot quarantined by a failed
      * entry), in the same game-drawn frame as About. With `refuse`, a
      * second button; resolves to which was pressed.
      */
-    const showNotice = async (text: string, refuse?: string) => {
-        titleUiLayer.addChild(aboutPopup.container);
-        centreAbout();
-        try {
-            return await aboutPopup.show(text, { accept: 'Okay', refuse },
-                { pict: null });
-        } finally {
-            titleUiLayer.removeChild(aboutPopup.container);
-        }
-    };
+    const showNotice = async (text: string, refuse?: string) =>
+        await showInAboutFrame(text, { accept: 'Okay', refuse }, null);
 
     // ── Pilot history / rollback ───────────────────────────────────────
     // The rollback view (title/rollback_screen.ts) is a PIXI panel over
@@ -496,10 +496,11 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         }
         if (notice !== undefined) {
             const text = notice;
-            // Okay keeps the quarantine (the default, and what Escape or
-            // Enter would pick); Load Anyway enters again, flying the save
-            // without the missing content, and records that in the
-            // pilot's history (Matthew's ruling on #131).
+            // Okay keeps the quarantine (the default, and what Return or
+            // Enter picks; Escape leaves a two-button box up); Load
+            // Anyway enters again, flying the save without the missing
+            // content, and records that in the pilot's history
+            // (Matthew's ruling on #131).
             await withDialog('notice', async () =>
                 await showNotice(text, LOAD_ANYWAY_BUTTON) === 'refuse',
             { loadAnyway: true });

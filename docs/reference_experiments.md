@@ -30370,6 +30370,15 @@ arise this way.
   opens the acknowledgements (dësc 32766 and its Graphic) in the About
   box's frame (`TitleAction` 'acknowledgements', a hotkey with no button).
   Spec in `title_screen_test.ts`.
+- Applied 2026-11-28 (follow-up): the About and acknowledgements boxes
+  took no keys in NovaJS (a click only). `N/title/title_popup_keys.ts`:
+  Return (Enter alike, as in the title's other dialogs) presses their
+  Okay, and Escape closes them (measured for About: the void second
+  trial's Escape closed the About still up; the acknowledgements box is
+  the same frame, its Escape a GUESS); a failed entry's two-button notice
+  in that frame keeps Escape off its choice, as in-game offers do. The
+  page keys stay off there (not measured). Spec in
+  `title_popup_keys_test.ts`.
 - `N/nova_plugin/reputation/hail.ts` `greetingText`: a përs CommQuote is
   spoken before the talkative gate (a 0x0001 govt still answers "No
   response." first, in the dialog). Spec in `hail_test.ts`.
