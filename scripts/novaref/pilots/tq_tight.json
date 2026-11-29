@@ -1,0 +1,12 @@
+{
+  "name": "novaref-tq-tight",
+  "_comment": "REF_TRADE_QUANTITY (2026-11-28): Kit Lancer (200 t hold) at Kit Port, 1,000,000 credits, 194 t of food (6 t free).",
+  "edits": {
+    "ship": 703, "stellar": 2100, "credits": 1000000, "fuel": 3000,
+    "clearMissions": true, "clearMissionBits": true, "clearLegal": true,
+    "explored": { "2100": 2 }, "missionBits": {},
+    "weapons": { "128": 0 }, "outfits": { "128": 0 },
+    "cargo": [194, 0, 0, 0, 0, 0],
+    "nickname": "Probe", "shipName": "tq-tight"
+  }
+}

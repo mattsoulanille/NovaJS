@@ -1,0 +1,191 @@
+{
+ "name": "tq_fleet",
+ "_comment": "REF_TRADE_QUANTITY (pilot tq_fleet: 195 t food in a 200 t ship + a hired 50 t Kit Probe A escort: 5 t free in the ship, 55 in the fleet). Food: opt-Buy dialog (Cancel), Buy x3 (the ship/fleet free lines show where each lands), opt-Sell dialog (Cancel), Sell x2.",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "plugins": [
+  "../kits/testkit.mjs"
+ ],
+ "steps": [
+  {
+   "keys": "e wait 4000"
+  },
+  {
+   "move": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "spaceport",
+   "window": true
+  },
+  {
+   "keys": "t wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "trade-0",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true,
+   "mods": "opt"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 900
+  },
+  {
+   "shot": "buy-opt-dialog",
+   "window": true
+  },
+  {
+   "click": [
+    375,
+    313
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-opt-cancelled",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-plain-1",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-plain-2",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-plain-3",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true,
+   "mods": "opt"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 900
+  },
+  {
+   "shot": "sell-opt-dialog",
+   "window": true
+  },
+  {
+   "click": [
+    375,
+    313
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-opt-cancelled",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-plain-1",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-plain-2",
+   "window": true
+  }
+ ],
+ "pull": false
+}

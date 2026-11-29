@@ -1,0 +1,13 @@
+{
+  "name": "novaref-tq-fleet",
+  "_comment": "REF_TRADE_QUANTITY (2026-11-28): Kit Lancer (200 t hold) at Kit Port, 1,000,000 credits, 195 t of food (5 t free in the ship), one hired Kit Probe A escort (AI 1, 50 t hold): 55 t free in the fleet.",
+  "edits": {
+    "ship": 703, "stellar": 2100, "credits": 1000000, "fuel": 3000,
+    "clearMissions": true, "clearMissionBits": true, "clearLegal": true,
+    "explored": { "2100": 2 }, "missionBits": {},
+    "weapons": { "128": 0 }, "outfits": { "128": 0 },
+    "cargo": [195, 0, 0, 0, 0, 0],
+    "escorts": [{ "ship": 700, "hired": true }],
+    "nickname": "Probe", "shipName": "tq-fleet"
+  }
+}

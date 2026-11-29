@@ -1,0 +1,231 @@
+{
+ "name": "tq_tight",
+ "_comment": "REF_TRADE_QUANTITY (pilot tq_tight: 1,000,000 cr, 194 t food, 6 t free). Food: opt-Buy dialog (Cancel), Buy x2, opt-Sell dialog (Cancel), Sell; then opt-Buy typing 50 + Return and opt-Sell typing 999 + Return (does the dialog clamp?).",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "plugins": [
+  "../kits/testkit.mjs"
+ ],
+ "steps": [
+  {
+   "keys": "e wait 4000"
+  },
+  {
+   "move": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "spaceport",
+   "window": true
+  },
+  {
+   "keys": "t wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "trade-0",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true,
+   "mods": "opt"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 900
+  },
+  {
+   "shot": "buy-opt-dialog",
+   "window": true
+  },
+  {
+   "click": [
+    375,
+    313
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-opt-cancelled",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-plain-1",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-plain-2",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true,
+   "mods": "shift"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-shift",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true,
+   "mods": "opt"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 900
+  },
+  {
+   "shot": "sell-opt-dialog",
+   "window": true
+  },
+  {
+   "click": [
+    375,
+    313
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-opt-cancelled",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-plain-1",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true,
+   "mods": "opt"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 900
+  },
+  {
+   "keys": "5 0 wait 400"
+  },
+  {
+   "shot": "buy-50-typed",
+   "window": true
+  },
+  {
+   "keys": "Return wait 900"
+  },
+  {
+   "shot": "buy-50-done",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true,
+   "mods": "opt"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 900
+  },
+  {
+   "keys": "9 9 9 wait 400"
+  },
+  {
+   "shot": "sell-999-typed",
+   "window": true
+  },
+  {
+   "keys": "Return wait 900"
+  },
+  {
+   "shot": "sell-999-done",
+   "window": true
+  }
+ ],
+ "pull": false
+}

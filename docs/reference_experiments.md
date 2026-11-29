@@ -32026,6 +32026,107 @@ Confidence: high for 1-3 (pilot reads and shots agree; one run each).
 (`a/`, `b/`, `c/`: each `<ts>-sc_<x>/` with shots `NN-*.png`,
 `*.pane.png` crops of the cargo pane, `pilot-after/`; `pilots/`).
 
+### Trade Center quantities, NOVAREF_OWNER=tradeqty: every Buy / Sell click moves 10 tons (plain, shift, command and control alike; the `b` / `s` keys too), or what there is room, money or cargo for when that is less; only an option-click asks, prefilled with the most allowed, and an entry above that is refused and the max put back; Return is Done (2026-11-28)
+
+**Question** (Matthew): "The default quantity to buy / sell in the trade
+center is 10 units." NovaJS bought as much as fit and was affordable on a
+plain Buy and sold the whole holding on a plain Sell. That came from the
+first Trade Center commit (f902a8de, 2026-07-19), whose comment called it
+"the original's one-click behavior" with no measurement or screenshot
+behind it. (The reference screenshot `trade_center/buy_lots_of_cargo.png`
+shows 10 tons of every commodity, which fits the 10-ton click.)
+
+**Rig** (stock kit, no new ids). The Kit Lancer (shïp 703, a 200 t hold) at
+Kit Port (spöb 2100: Food Low 60, Industrial Med 350). Pilots
+`scripts/novaref/pilots/tq_{big,tight,poor,fleet}.json`, scenarios
+`scenarios/tq_{mods,tight,poor,fleet}.json` (window coordinates: Buy
+312,409, Sell 418,409, the dialog's Cancel 375,313). A window shot after
+every action; the In Hold column, the free-space line and the status bar's
+Free / Credits give each action's tons.
+
+| run | start | action | tons moved |
+|---|---|---|---|
+| `tq_mods` | 1,000,000 cr, 50 t food, 150 t free | Buy: plain, plain, shift, command, control | **10 each** (50 -> 60 -> 70 -> 80 -> 90 -> 100; 600 cr each) |
+| | | option-click Buy | dialog "Enter quantity:" prefilled **100** (= free space), selected; Cancel: nothing |
+| | | Sell: plain, plain, shift, command, control | **10 each** (100 -> 50) |
+| | | option-click Sell | prefilled **50** (= held); Cancel: nothing |
+| | | key `b`, then `s` | Buy **10**, then Sell **10** |
+| | | Return | **Done**: closes the exchange (nothing traded) |
+| `tq_tight` | 1,000,000 cr, 194 t food, **6 t free** | option-click Buy | prefilled **6** |
+| | | plain Buy | **6** (194 -> 200, 360 cr); Buy then greyed; more clicks and a shift-click: nothing |
+| | | option-click Sell | prefilled **200** |
+| | | plain Sell | **10** (200 -> 190) |
+| | | option-click Buy (10 free), type 50, Return | **nothing bought**: the dialog stays up and the field reads **10** again, selected |
+| | | (same dialog) type 999, Return | the same: nothing, field back to 10 |
+| `tq_poor` | **500 cr** (8 t of food at 60), 4 t industrial | option-click Buy (food) | prefilled **8** |
+| | | plain Buy | **8** (20 cr left); Buy then greyed (20 < 60); more clicks: nothing |
+| | | option-click Sell (industrial) | prefilled **4** |
+| | | plain Sell | **4** (credits 20 -> 1,420); Sell then greyed |
+| `tq_fleet` | 195 t food in the ship (5 t free) + a hired Kit Probe A (AI 1, 50 t hold): 55 t free in the fleet | "In Fleet:" header; the two lines read **ship 55, fleet 55**; status bar Free 55 |
+| | | option-click Buy | prefilled **55** (the fleet's room) |
+| | | plain Buy x3 | **10 each** (195 -> 205 -> 215 -> 225; both lines 45, 35, 25) |
+| | | option-click Sell | prefilled **225** (the fleet's holding) |
+| | | plain Sell x2 | **10 each** (225 -> 215 -> 205; both lines 35, 45) |
+
+**Findings.**
+1. **One click is 10 tons.** A plain click, shift-, command- and
+   control-click all move 10; so do the `b` (Buy) and `s` (Sell) keys. The
+   modifiers other than option mean nothing.
+2. **Fewer than 10 trades what there is.** With 6 t free a click bought 6;
+   with money for 8 it bought 8; with 4 held it sold 4. Nothing is
+   refused for being short of 10.
+3. **Option-click asks**, prefilled with the most allowed (free space and
+   money for Buy, the holding for Sell), the field selected. The button
+   that opened it is greyed while it is up.
+4. **An entry above the max is refused, not clamped.** The field keeps the
+   typed digits; Return trades nothing, leaves the dialog up and puts the
+   max back, selected.
+5. **Return is Done** in the exchange (no default Buy).
+6. No status line: the strip under the list stayed empty after every trade.
+7. **The fleet follows the same rules over the pooled hold.** A click is
+   10 tons of the FLEET's room (past the ship's own 5 free tons), the
+   dialog offers the fleet's room / holding.
+8. **Side finding, the "in your ship" line.** With 195 t aboard a 200 t
+   hull and a 50 t escort, the original printed "Free cargo space in your
+   ship: 55 tons", the same as the fleet line, and both fell together as
+   it bought. So the ship line is min(the ship's capacity, the fleet's
+   free space): the escorts' room is used FIRST, and the ship's own space
+   is the last to go (the earth_trade_center.png 15 / 390 reading fits it
+   too). NovaJS fills the ship first (`fleetBuyQuantity`'s documented
+   DECISION) and would print ship 5 / fleet 55 here: **mismatch**, left for
+   the fleet-cargo work (BUG_HIRED_ESCORT_CARGO is changing
+   `fleet_cargo.ts`). The quantities above do not depend on it.
+
+**NovaJS (main 9c68f8ed, before this change).** Plain Buy = the max,
+plain Sell = everything: **mismatch** (1, 2). `b` / `s` run the same
+paths: mismatch. Option-click prefill: matches (3), but the clicked button
+stayed lit: mismatch. The dialog clamped an over-entry as it was typed and
+traded the max: **mismatch** (4). Return = Done: matches. The fleet
+prefills (7): match. NovaJS prints
+"Bought 10 tons of Food." in that strip: a departure, left as is.
+
+**Applied (this branch).** `TRADE_CLICK_TONS` = 10
+(`N/nova_plugin/economy/trade_logic.ts`); `buyGood` / `sellGood` and the
+fleet's `fleetBuy` / `fleetSell` (`N/spaceport/fleet_cargo.ts`) trade it,
+clamped as before to room / money / holding, which is what the trade
+center's plain click, shift-click and `b` / `s` keys call. The quantity
+dialog has `overMax: 'reset'` (`N/spaceport/quantity_dialog.ts`), which the
+trade center passes: the field keeps the over-entry and Return puts the max
+back instead of answering. The outfitter and the bar's bet keep the
+default `'clamp'` (not measured here). `TradeCenter.askQuantity` greys
+the opening button while the dialog is up. Specs: `trade_logic_test.ts`
+(buyGood / sellGood), `fleet_cargo_test.ts`,
+`trade_center_fleet_integration_test.ts`, `quantity_dialog_test.ts`.
+
+Confidence: high (every number read off the In Hold column and the status
+bar, each action shot on its own).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-tradeqty/`
+(`runs/<ts>-tq_<run>/NN-<action>.png`, contact sheets in `sheets/`, made by
+`sheet.sh`; `queue1.sh`). The first `tq_fleet` attempt
+(`runs/20261129-000629-tq_fleet`) lost its ssh helper while landing ("no
+JSON from remote helper"); the rerun is `runs/20261129-004237-tq_fleet`.
+
 ## Pending
 
 | id | question | status |
@@ -32190,6 +32291,7 @@ cosmetic or rare.
 | K7 | Escort command keys (escortCmd 0-3 = f/d/v/c, escort menu e), from the prefs | escort commands | **answered (wave 2, E-view)** | M |
 | K8 | Radar centre arrow range and hypergate ring vs dot (#358) | `N/display/status_bar_radar.ts:209-225,646-668` | VID flying out from a kit stellar. **Answered (wave 22)**: every station (spöb Flags 0x0010, the working hypergates too) is a 2 x 2 dot; a planet rings from 89-96 px. **Applied in 4c6a58ab** (threshold 96; wormholes rings, unmeasured). **Wave 23**: a wormhole is a 2 x 2 dot; applied 2026-11-24 by the wormhole flag (not 0x0020: Jupiter is a ring; see "K8 wormhole on the radar, wave 23"). Centre arrow range not asked **Wave 43** ("The radar's centre arrow (K8), wave 43"): drawn whenever the system CENTRE is off the radar (onset at about 84 of 88 radar px, about 2,750 px), whatever stellars are on the radar (a port 4,000 px from an empty centre: the arrow from the start); NovaJS gates on "no stellar on the radar": mismatch, proposed gate on the centre's offset **Wave 44** ("The centre arrow's onset (K8 leftover), wave 44"): the gate is the centre's DISTANCE, a circle of 2,404-2,650 px, not per axis (NovaJS after a5bb1c25: per axis at 2,864 px: mismatch) **Applied 2026-11-27 (a2256069)**: `centerArrowShown` = the centre's distance (squared) > `CENTER_ARROW_RADIUS` 2,500 px (GUESS inside 2,404-2,650), a fixed world radius, not a share of the radar's span (GUESS: only the stock status bar measured); `CENTER_ARROW_ONSET` and the unused `RadarPane.range` removed **Wave 45** ("The centre arrow's onset radius (K8 leftover), wave 45"): no arrow at 2,450-2,600 px: the radius is 2,601-2,650 (main's 2,500 is low; proposed 2,625). **Applied 2026-11-27 (716dc346)**: `CENTER_ARROW_RADIUS` 2,500 -> 2,625 (GUESS, the middle of 2,601-2,650); the hypot gate kept | L |
 | K10 | Target bracket corners: distance from the centre, shape, what sets them | `N/display/target_corners_plugin.ts:98-117,180`, `N/display/planet_corners_plugin.ts:36` | **answered (wave 9)**: base frame + 15 px per side, square from max(w, h), fixed glyphs, additive fly-in. **Mismatch** (NovaJS: +-0.354 x the largest layer, inside the sprite); fix applied in c43cddcc | L |
+| K12 | Trade Center: tons per Buy / Sell click, modifier clicks, `b` / `s`, Return, the option-click dialog | `N/spaceport/trade_center.ts`, `N/spaceport/quantity_dialog.ts` | **answered (2026-11-28, "Trade Center quantities")**: 10 tons a click (shift / command / control too; `b` / `s` too), fewer when short; option-click asks (prefill = the max; an over-entry is refused and the max put back); Return = Done. **Applied** on the tradeqty branch | M |
 | K11 | Do `y` / `n` answer a mission offer (default and renamed buttons)? | `N/spaceport/menu_controls.ts` answerButtons | **open**: rig ready, not run ("y / n in a mission offer (K11)"); NovaJS applies them behind `enhYesNoKeys` | L |
 | DT | dësc conditional blocks beyond the Bible: `{oXXX ...}` (Extra Outfits' Inertial Damper), other letters, compound and malformed blocks | `N/nova_plugin/ncb/desc_text.ts` (every dësc reader) | **answered (wave 54, "dësc test operators, wave 54")**: one b / g / p term, reached by skipping ANY other characters (across the text; none left: the text ends at the "{"), sticky `!`, measured string rules. **Mismatch** (NovaJS printed such blocks raw, and the landing text ignored the bits); fix applied on this branch | M |
 
