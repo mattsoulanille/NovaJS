@@ -5,6 +5,7 @@ import { Resource } from 'nova_ecs/resource';
 import { CreditsComponent } from '../nova_plugin/player/index.js';
 import { LegalRecordsComponent } from '../nova_plugin/reputation/index.js';
 import type { LandedTransaction } from '../spaceport/landed_transaction.js';
+import { PendingHire, pendingHires } from '../spaceport/pending_escorts.js';
 
 /**
  * A live snapshot of the docked player's spendable state, pushed by whichever
@@ -105,6 +106,19 @@ export class DockedShip {
         return this.transaction
             ? this.transaction.playerComponent(component)
             : this.ship.components.get(component);
+    }
+
+    /**
+     * THIS LANDING'S HIRES, each with its hold — the ones committed onto
+     * the hull and, while the bar is open, the ones hired since
+     * (LandedTransaction.pendingHires). They have no entity until lift-off,
+     * so the status bar's fleet cargo finds them here rather than on the
+     * landed roster. Without a transaction, the hull's committed list.
+     */
+    pendingHires(): PendingHire[] {
+        return this.transaction && !this.transaction.isClosed
+            ? this.transaction.pendingHires()
+            : pendingHires(this.ship);
     }
 
     /**

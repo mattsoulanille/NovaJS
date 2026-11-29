@@ -9,7 +9,9 @@ import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { OwnerComponent } from '../nova_plugin/combat/index.js';
 import { FormationComponent } from '../nova_plugin/npc/index.js';
 import { PlayerEscortComponent, ControlledByComponent, NO_DEAL } from '../nova_plugin/player/index.js';
+import { CargoComponent } from '../nova_plugin/ship/index.js';
 import { CarriedEscort } from '../spaceport/landed_escorts.js';
+import { PendingHire } from '../spaceport/pending_escorts.js';
 import {
     buildHiredEscort, FleetBridge, insertEscortBatch, insertPlayerAndFleet,
 } from './fleet_insertion.js';
@@ -65,6 +67,11 @@ function stubBridge(options: { rejectUuids?: string[], rejectCalls?: number[] }
     return { bridge, inserted };
 }
 
+/** A hire of this landing with an empty (or the given) hold. */
+function hire(shipId: string, cargo: [string, number][] = []): PendingHire {
+    return { shipId, cargo: new Map(cargo) };
+}
+
 function minter() {
     let n = 0;
     return () => `minted:${n++}`;
@@ -84,7 +91,7 @@ describe('fleet insertion', () => {
                 const result = await insertPlayerAndFleet({
                     bridge, playerUuid: PLAYER, player,
                     escorts: [escort('e1'), escort('e2')],
-                    hires: ['test:ship'],
+                    hires: [hire('test:ship')],
                     missionShips: [mission],
                     ownerUuid: PEER, baseSlot: 3, mintUuid: minter(),
                     getShip: async () => getDefaultShipData(),
@@ -121,7 +128,7 @@ describe('fleet insertion', () => {
                 const { bridge, inserted } = stubBridge();
                 await insertPlayerAndFleet({
                     bridge, playerUuid: PLAYER, player: ship('player'),
-                    escorts: [escort('e1')], hires: ['test:ship'],
+                    escorts: [escort('e1')], hires: [hire('test:ship')],
                     missionShips: [ship('mission')],
                     ownerUuid: PEER, baseSlot: 0, mintUuid: minter(),
                     getShip: async () => getDefaultShipData(),
@@ -140,7 +147,7 @@ describe('fleet insertion', () => {
                     { rejectUuids: [PLAYER] });
                 await expectAsync(insertPlayerAndFleet({
                     bridge, playerUuid: PLAYER, player: ship('player'),
-                    escorts: [escort('e1')], hires: ['test:ship'],
+                    escorts: [escort('e1')], hires: [hire('test:ship')],
                     ownerUuid: PEER, baseSlot: 0, mintUuid: minter(),
                     getShip: async () => getDefaultShipData(),
                 })).toBeRejectedWithError(/rejected player-uuid/);
@@ -204,7 +211,7 @@ describe('fleet insertion', () => {
                 spyOn(console, 'warn');
                 const result = await insertPlayerAndFleet({
                     bridge, playerUuid: PLAYER, player: ship('player'),
-                    escorts: [], hires: ['test:ship', 'test:ship'],
+                    escorts: [], hires: [hire('test:ship'), hire('test:ship')],
                     ownerUuid: PEER, baseSlot: 0, mintUuid: minter(),
                     getShip: async () => getDefaultShipData(),
                 });
@@ -228,7 +235,7 @@ describe('fleet insertion', () => {
                 const warn = spyOn(console, 'warn');
                 const result = await insertPlayerAndFleet({
                     bridge, playerUuid: PLAYER, player: ship('player'),
-                    escorts: [], hires: ['missing', 'test:ship'],
+                    escorts: [], hires: [hire('missing'), hire('test:ship')],
                     ownerUuid: PEER, baseSlot: 0, mintUuid: minter(),
                     getShip: async id => {
                         if (id === 'missing') {
@@ -258,6 +265,33 @@ describe('fleet insertion', () => {
                 expect(hired.components.get(MultiplayerData))
                     .toEqual({ owner: PEER });
             });
+
+        it('carries the hold the trade center filled while docked, and '
+            + 'never mission cargo', () => {
+                const leader = ship('player');
+                const loaded = buildHiredEscort(getDefaultShipData(), PLAYER,
+                    leader, 0, PEER, new Map([['cargo:0', 40],
+                        ['mission:x', 5], ['cargo:1', 0]]))!;
+                expect(loaded.components.get(CargoComponent))
+                    .toEqual(new Map([['cargo:0', 40]]));
+                // An empty hold leaves the component to ShipCargoProvider.
+                const empty = buildHiredEscort(getDefaultShipData(), PLAYER,
+                    leader, 1, PEER, new Map())!;
+                expect(empty.components.has(CargoComponent)).toBeFalse();
+            });
+
+        it('rides the lift-off insertion with its hold aboard', async () => {
+            const { bridge, inserted } = stubBridge();
+            await insertPlayerAndFleet({
+                bridge, playerUuid: PLAYER, player: ship('player'),
+                escorts: [], hires: [hire('test:ship', [['cargo:3', 25]])],
+                baseSlot: 0, mintUuid: minter(),
+                getShip: async () => getDefaultShipData(),
+            });
+            expect(inserted.length).toBe(2);
+            expect(inserted[1]!.entity.components.get(CargoComponent))
+                .toEqual(new Map([['cargo:3', 25]]));
+        });
 
         it('cannot be placed on a leader with no movement state', () => {
             expect(buildHiredEscort(getDefaultShipData(), PLAYER,

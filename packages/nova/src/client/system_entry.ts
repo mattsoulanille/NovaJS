@@ -62,7 +62,9 @@ import {
     takeEscortsForTransition,
 } from '../spaceport/landed_escorts.js';
 import { takeMissingAmmoStock } from '../spaceport/escort_restock.js';
-import { PendingEscortsComponent } from '../spaceport/pending_escorts.js';
+import {
+    restorePendingHires, takePendingHires,
+} from '../spaceport/pending_escorts.js';
 import { resetOfferRolls } from '../spaceport/mission_offers.js';
 import { claimActiveSystem } from './active_system_claim.js';
 import {
@@ -514,8 +516,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // before the player is encoded (display-side bookkeeping), and put
     // back if the player's own insertion rejects (fleet_insertion.ts's
     // failure policy). Every other transit finds none: a launch pops them.
-    const hires = entity.components.get(PendingEscortsComponent) ?? [];
-    entity.components.delete(PendingEscortsComponent);
+    const hires = takePendingHires(entity);
     // Mission ships whose spawn system this is (or that follow the
     // player) jump in with the player. Prepared before the player entity
     // is encoded into its insertion record. Unconditional on purpose:
@@ -545,9 +546,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
             mintUuid: v4, getShip: id => gameData.data.Ship.get(id),
         });
     } catch (e) {
-        if (hires.length > 0) {
-            entity.components.set(PendingEscortsComponent, hires);
-        }
+        restorePendingHires(entity, hires);
         throw e;
     }
     window.myShip = entity;

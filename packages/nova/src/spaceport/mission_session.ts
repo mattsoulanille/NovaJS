@@ -28,7 +28,9 @@ import { MissionUniverse } from './mission_universe.js';
 import { OutfitData } from 'novadatainterface/outfit_data';
 import { ShipData } from 'novadatainterface/ship_data';
 import { settleDailyBudget } from './daily_budget.js';
-import { PendingEscortsComponent } from './pending_escorts.js';
+import {
+    PendingEscortCargoComponent, PendingEscortsComponent,
+} from './pending_escorts.js';
 import { missionEventLabel, requestCheckpoint } from './checkpoint_requests.js';
 import { takeShipDoneTextShown } from './ship_done_shown.js';
 import { loadOrSkip } from './skip_failed_loads.js';
@@ -1185,8 +1187,9 @@ async function heldHullChanger(entity: Entity,
 /**
  * The in-place hull swap itself (see heldHullChanger): `entity` becomes a
  * hull of `newShip`, its components replaced by rehullShip's. The bar's
- * not-yet-spawned hires (PendingEscortsComponent, spaceport-only) ride
- * along too, as they do on the shipyard's swap.
+ * not-yet-spawned hires (PendingEscortsComponent, spaceport-only) and
+ * their holds (PendingEscortCargoComponent) ride along too, as they do on
+ * the shipyard's swap.
  */
 export function changeHeldHull(entity: Entity, newShip: ShipData,
     outfits: ReadonlyMap<string, number>,
@@ -1195,6 +1198,7 @@ export function changeHeldHull(entity: Entity, newShip: ShipData,
     const next = rehullShip(entity, newShip,
         outfitsAfterShipChange(newShip, outfits, getOutfit, mode));
     const hires = entity.components.get(PendingEscortsComponent);
+    const hireHolds = entity.components.get(PendingEscortCargoComponent);
     for (const component of [...entity.components.keys()]) {
         entity.components.delete(component);
     }
@@ -1203,6 +1207,9 @@ export function changeHeldHull(entity: Entity, newShip: ShipData,
     }
     if (hires) {
         entity.components.set(PendingEscortsComponent, hires);
+    }
+    if (hireHolds) {
+        entity.components.set(PendingEscortCargoComponent, hireHolds);
     }
     entity.name = next.name;
     ensurePlayerStateComponents(entity);

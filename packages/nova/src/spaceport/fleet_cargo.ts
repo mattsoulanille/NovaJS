@@ -2,12 +2,18 @@ import { ShipData } from 'novadatainterface/ship_data';
 import { Entity } from 'nova_ecs/entity';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { ReturnWhenTargetRemovedComponent } from '../nova_plugin/escorts/index.js';
-import { Cargo, CargoComponent, cargoUsed, ShipComponent } from '../nova_plugin/ship/index.js';
+import {
+    Cargo, CargoComponent, cargoUsed, deriveShipOutfits, OutfitsStateComponent,
+    ShipComponent,
+} from '../nova_plugin/ship/index.js';
 import { MissionShipComponent } from '../nova_plugin/player/index.js';
 import {
     TradeGood, TradeWorkingState, freeCargoSpace,
 } from '../nova_plugin/economy/index.js';
 import { computeCargoCapacity } from './mission_session.js';
+import {
+    PendingHire, pendingHires, setPendingHireCargo,
+} from './pending_escorts.js';
 
 /**
  * ============================================================================
@@ -85,12 +91,28 @@ import { computeCargoCapacity } from './mission_session.js';
  * mid-visit joins the fleet on the next visit (deliberate: a working
  * trade session cannot grow a hold underneath itself).
  *
- * DOCUMENTED GAP: an escort HIRED at the bar during this same landing is
- * still only a ship id on PendingEscortsComponent — it has no entity, and
- * so no hold, until it spawns beside the player at lift-off. Its space is
- * therefore available from the next landing on, not this one. Closing that
- * would mean materializing hired escorts while docked, which is a bigger
- * change than the space is worth.
+ * AND THIS LANDING'S HIRES TRADE AT ONCE. An escort HIRED at the bar
+ * during this landing is still only a ship id on PendingEscortsComponent —
+ * it has no entity until it spawns beside the player at lift-off — but
+ * its hold joins the fleet the moment it is hired (Matthew 2026-11-28:
+ * "After hiring an escort (e.g. terrapin), its cargo does not get added to
+ * my fleet's available cargo until I depart" — that was this module's old
+ * "documented gap", now closed). The hold is that hull's stock capacity
+ * (its freeCargo plus its default outfits', which is what the lift-off
+ * builds), the cargo-carrying rule is the same InherentAI 1 / 2 test, and
+ * the goods wait in PendingEscortCargoComponent (pending_escorts.ts) until
+ * client/fleet_insertion.ts's buildHiredEscort puts them aboard the escort
+ * it builds — inside the same addEntity record, so every peer sees the
+ * escort arrive loaded. A hire's hold comes AFTER the landed escorts' in
+ * the fill and drain order ({@link collectPendingHireHolds}).
+ *
+ * WHO POOLS is unchanged by where the escort came from: the Bible's rule is
+ * about "the player's escorts", and NovaJS applies it to hired and
+ * captured escorts alike (the hangar's stored ships that come out as
+ * escorts join the landed roster at the click, so they already counted).
+ * The reference agrees for hires: wave 49's `cu90_a` read "Free: 100" in
+ * flight from a 50 t hull and a HIRED AI 1 Kit Trader's 50 t
+ * (docs/reference_experiments.md).
  *
  * DETERMINISM. Nothing here runs in the simulation. Holds are edited on
  * client-local roster entities while docked and are re-inserted with the
@@ -125,7 +147,10 @@ export function isMissionCargoKey(key: string): boolean {
  * unset by unit tests, which only exercise the arithmetic.
  */
 export interface FleetHold {
-    /** The escort's uuid — the tie-break for fill order. */
+    /**
+     * The escort's uuid — the tie-break for fill order. A hire of this
+     * landing has none yet and is keyed `hire:<index>`.
+     */
     uuid: string;
     /** Tons this escort can hold in total. */
     capacity: number;
@@ -133,6 +158,11 @@ export interface FleetHold {
     cargo: Cargo;
     /** The landed-roster entity to commit back onto, when there is one. */
     entity?: Entity;
+    /**
+     * For a hire of this landing (no entity yet): the docked hull whose
+     * PendingEscortCargoComponent holds it, and its index there.
+     */
+    pendingHire?: { hull: Entity, index: number };
 }
 
 /**
@@ -475,6 +505,66 @@ export async function collectFleetHolds(
     return holds;
 }
 
+/**
+ * The holds of the pilots hired at the bar this landing and committed onto
+ * `hull` (PendingEscortsComponent), in hire order, each a WORKING COPY of
+ * what the trade center already put aboard it (PendingEscortCargoComponent);
+ * {@link commitFleetHolds} writes them back there.
+ *
+ * Capacity is the hull's STOCK capacity — freeCargo plus its default
+ * outfits' (deriveShipOutfits), the loadout buildHiredEscort's escort gets
+ * from ShipOutfitsProvider at lift-off — through the same
+ * computeCargoCapacity the landed escorts use. A hire whose ship data
+ * cannot be loaded is skipped, as for the roster.
+ *
+ * These come AFTER the roster's holds: the escorts already flying with
+ * the player fill first, then the new hires, in the order they were hired.
+ * The Bible is silent on the order (as for the roster's uuid order); hire
+ * order is deterministic and is the order the lift-off builds them in.
+ */
+export async function collectPendingHireHolds(hull: Entity,
+    gameData: SimulationGameDataInterface): Promise<FleetHold[]> {
+    const holds: FleetHold[] = [];
+    const hires = pendingHires(hull);
+    for (const [index, hire] of hires.entries()) {
+        const capacity = await pendingHireCapacity(hire, gameData);
+        if (capacity === undefined) {
+            continue;
+        }
+        holds.push({
+            uuid: `hire:${index}`,
+            capacity,
+            cargo: hire.cargo,
+            pendingHire: { hull, index },
+        });
+    }
+    return holds;
+}
+
+/**
+ * A hire's hold size, or undefined when it carries no cargo (a hull whose
+ * InherentAI is not 1 or 2) or its ship data will not load. A fresh hire
+ * is neither a bay fighter nor a mission ship, so the class is the whole
+ * test.
+ */
+export async function pendingHireCapacity(hire: PendingHire,
+    gameData: SimulationGameDataInterface): Promise<number | undefined> {
+    let shipData: ShipData;
+    try {
+        shipData = await gameData.data.Ship.get(hire.shipId);
+    } catch (e) {
+        console.warn(`Fleet cargo: no ship data for hire ${hire.shipId}:`, e);
+        return undefined;
+    }
+    if (!carriesCargo(shipData)) {
+        return undefined;
+    }
+    const stub = new Entity()
+        .addComponent(ShipComponent, { id: hire.shipId })
+        .addComponent(OutfitsStateComponent, deriveShipOutfits(shipData));
+    return computeCargoCapacity(stub, gameData);
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // The hold LEASE
 // ─────────────────────────────────────────────────────────────────────────
@@ -506,12 +596,14 @@ export async function collectFleetHolds(
 
 /**
  * Commits each hold's working cargo back onto its roster entity, so the
- * escort lifts off (and is saved) carrying it. Mission cargo is dropped
+ * escort lifts off (and is saved) carrying it — or, for a hire of this
+ * landing, onto the docked hull's PendingEscortCargoComponent, which the
+ * lift-off puts aboard the escort it builds. Mission cargo is dropped
  * defensively: it must never ride an escort, whatever put it there.
  */
 export function commitFleetHolds(holds: readonly FleetHold[]) {
     for (const hold of holds) {
-        if (!hold.entity) {
+        if (!hold.entity && !hold.pendingHire) {
             continue;
         }
         const cargo: Cargo = new Map();
@@ -520,6 +612,11 @@ export function commitFleetHolds(holds: readonly FleetHold[]) {
                 cargo.set(key, tons);
             }
         }
-        hold.entity.components.set(CargoComponent, cargo);
+        if (hold.entity) {
+            hold.entity.components.set(CargoComponent, cargo);
+        } else if (hold.pendingHire) {
+            setPendingHireCargo(hold.pendingHire.hull,
+                hold.pendingHire.index, cargo);
+        }
     }
 }

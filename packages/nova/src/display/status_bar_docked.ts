@@ -8,7 +8,10 @@ import { SimulationGameDataResource } from "../nova_plugin/core/index.js";
 import { CreditsComponent, MissionsComponent } from "../nova_plugin/player/index.js";
 import { sumFleetCargo } from "../spaceport/fleet_cargo.js";
 import { DockedShipResource } from "./docked_ship.js";
-import { cargoCapacityOf, cargoDisplayOf, DrawStatusBarCargo, fleetCargoMembers } from "./status_bar_cargo.js";
+import {
+    cargoCapacityOf, cargoDisplayOf, DrawStatusBarCargo, fleetCargoMembers,
+    pendingHireCargoMembers,
+} from "./status_bar_cargo.js";
 import { StatusBarResource } from "./status_bar_resource.js";
 
 /**
@@ -57,10 +60,13 @@ export const DrawDockedStatus = new System({
             return; // Ship/outfit data not cached yet.
         }
         // Docked, the fleet's escorts are on the client's landed roster
-        // rather than in any world. A venue that publishes working cargo
-        // (only the trade center) has ALREADY summed its holds into it —
-        // it has to, because those holds are uncommitted — so the roster
-        // is folded in only for the venues that don't.
+        // rather than in any world, and this landing's hires are not even
+        // entities yet (DockedShip.pendingHires) — their holds count from
+        // the hire, not from the lift-off (Matthew 2026-11-28). A venue
+        // that publishes working cargo (only the trade center) has ALREADY
+        // summed its holds, hires' included, into it — it has to, because
+        // those holds are uncommitted — so the roster and the hires are
+        // folded in only for the venues that don't.
         const fleet = live.cargo !== undefined
             ? { cargo: live.cargo, capacity }
             : sumFleetCargo([
@@ -71,6 +77,7 @@ export const DrawDockedStatus = new System({
                             || player === docked.playerUuid)
                         .map(({ entity: escort }) => escort),
                     gameData),
+                ...pendingHireCargoMembers(docked.pendingHires(), gameData),
             ]);
         const { free, lines, special } =
             cargoDisplayOf(fleet.cargo, fleet.capacity, gameData, {

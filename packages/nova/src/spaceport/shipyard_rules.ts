@@ -35,7 +35,9 @@ import {
 import {
     PlayerShipSelector, CreditsComponent, DiscoveryAccess,
 } from '../nova_plugin/player/index.js';
-import { PendingEscortsComponent } from './pending_escorts.js';
+import {
+    PendingEscortCargoComponent, PendingEscortsComponent,
+} from './pending_escorts.js';
 import { DeployedOutfitCounts } from './deployed_outfits.js';
 import { ensurePlayerStateComponents } from './mission_session.js';
 import { OUTFIT_RESALE_FRACTION, outfitPrice } from './outfitter_rules.js';
@@ -416,6 +418,9 @@ export const CARRIED_COMPONENTS: readonly Component<any>[] = [
     // round 6 finding; the loss predated the shipyard-economy rework.)
     // Docked-only: the lift-off pops it before the hull is encoded.
     PendingEscortsComponent,
+    // ... and those hires' holds, which the trade center may already have
+    // filled (pending_escorts.ts): the goods are paid for too.
+    PendingEscortCargoComponent,
 ];
 
 /**

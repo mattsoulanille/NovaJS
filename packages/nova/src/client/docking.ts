@@ -35,7 +35,9 @@ import {
 import { displayNameOf } from '../nova_plugin/core/index.js';
 import { PlanetTargetComponent } from '../nova_plugin/travel/index.js';
 import { TargetComponent } from '../nova_plugin/ship/index.js';
-import { PendingEscortsComponent } from '../spaceport/pending_escorts.js';
+import {
+    restorePendingHires, takePendingHires,
+} from '../spaceport/pending_escorts.js';
 import {
     PendingDeparture, PendingDepartureComponent,
 } from '../spaceport/landed_departure.js';
@@ -239,9 +241,8 @@ export async function runDockingFrame(runtime: ClientRuntime,
         // Escorts hired in the bar spawn alongside the relaunched player
         // ship. The pending list is display-side bookkeeping; pop it
         // before the entity is encoded into the addEntity input record.
-        const pendingEscorts =
-            launching.components.get(PendingEscortsComponent) ?? [];
-        launching.components.delete(PendingEscortsComponent);
+        // Each hire carries the hold the trade center filled while docked.
+        const pendingEscorts = takePendingHires(launching);
         // Escorts that landed with the player take off with them, still
         // carrying their damage, outfits, and (for deployed bay fighters)
         // their bay identity. Escorts that never made it down are
@@ -329,10 +330,7 @@ export async function runDockingFrame(runtime: ClientRuntime,
             // fleet was gone from the session and from the next save.
             fleet.landed.push(...returningEscorts);
             fleet.lost.push(...lostEscorts);
-            if (pendingEscorts.length > 0) {
-                launching.components.set(PendingEscortsComponent,
-                    pendingEscorts);
-            }
+            restorePendingHires(launching, pendingEscorts);
             throw e;
         }
         if (launching.components.has(PlayerShipSelector)) {

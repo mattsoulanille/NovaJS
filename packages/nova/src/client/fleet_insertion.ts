@@ -8,7 +8,9 @@ import {
     NO_DEAL, TurretAimComponent,
 } from '../nova_plugin/player/index.js';
 import { enhancementEnabled } from '../enhancements.js';
-import { FiringGroupComponent, ShipDataComponent } from '../nova_plugin/ship/index.js';
+import {
+    Cargo, CargoComponent, FiringGroupComponent, ShipDataComponent,
+} from '../nova_plugin/ship/index.js';
 import {
     FormationComponent, formationSlotPosition, formationSpacing,
 } from '../nova_plugin/npc/index.js';
@@ -16,6 +18,7 @@ import { makeNpcShip } from '../nova_plugin/spawn/index.js';
 import {
     CarriedEscort, GateEmergence, prepareCarriedEscorts,
 } from '../spaceport/landed_escorts.js';
+import type { PendingHire } from '../spaceport/pending_escorts.js';
 
 /**
  * ============================================================================
@@ -84,8 +87,12 @@ export interface FleetInsertion {
      * the caller is a lift-off (escort_restock.ts).
      */
     escorts: readonly CarriedEscort[];
-    /** Ship ids hired at the bar this landing. */
-    hires?: readonly string[];
+    /**
+     * The pilots hired at the bar this landing, each with whatever the
+     * trade center put in its hold while docked (pending_escorts.ts's
+     * takePendingHires).
+     */
+    hires?: readonly PendingHire[];
     /** Mission ships, already built by prepareMissionShips. */
     missionShips?: readonly Entity[];
     /**
@@ -125,9 +132,17 @@ export interface FleetInsertionResult {
  * group, with the durable 'hired' provenance that makes the comm dialog
  * charge a daily wage and refuse to sell it (it was never the player's —
  * see player_escort.ts's provenance and spaceport/escort_fees.ts).
+ *
+ * `cargo` is the hire's hold as the trade center filled it while docked
+ * (pending_escorts.ts's PendingEscortCargoComponent): set on the entity
+ * here, so it rides the addEntity record like every other docked edit.
+ * Mission cargo is dropped defensively (it never rides an escort —
+ * fleet_cargo.ts). An empty hold sets nothing and ShipCargoProvider
+ * supplies the empty Map, as it always has.
  */
 export function buildHiredEscort(shipData: ShipData, leaderUuid: string,
-    leader: Entity, slot: number, ownerUuid?: string): Entity | undefined {
+    leader: Entity, slot: number, ownerUuid?: string,
+    cargo?: ReadonlyMap<string, number>): Entity | undefined {
     const movement = leader.components.get(MovementStateComponent);
     if (!movement) {
         return undefined;
@@ -159,6 +174,11 @@ export function buildHiredEscort(shipData: ShipData, leaderUuid: string,
             deal: NO_DEAL });
     if (ownerUuid) {
         escort.components.set(MultiplayerData, { owner: ownerUuid });
+    }
+    const hold: Cargo = new Map([...cargo ?? []].filter(([key, tons]) =>
+        tons > 0 && !key.startsWith('mission:')));
+    if (hold.size > 0) {
+        escort.components.set(CargoComponent, hold);
     }
     return escort;
 }
@@ -243,12 +263,12 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
     const failed = [...escortResult.failed];
     const { reinserted } = escortResult;
     let slot = escortResult.nextSlot;
-    for (const shipId of hires) {
+    for (const { shipId, cargo } of hires) {
         let escort: Entity | undefined;
         try {
             const shipData = await getShip(shipId);
             escort = buildHiredEscort(shipData, playerUuid, player, slot,
-                ownerUuid);
+                ownerUuid, cargo);
         } catch (e) {
             console.warn(`Failed to build hired escort ${shipId}:`, e);
             continue;

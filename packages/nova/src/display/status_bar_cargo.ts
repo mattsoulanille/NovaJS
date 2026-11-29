@@ -8,7 +8,8 @@ import { System } from "nova_ecs/system";
 import * as PIXI from "pixi.js";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
 import {
-    CargoComponent, OutfitsState, OutfitsStateComponent, sumOutfitField, ShipComponent,
+    CargoComponent, deriveShipOutfits, OutfitsState, OutfitsStateComponent,
+    sumOutfitField, ShipComponent,
 } from '../nova_plugin/ship/index.js';
 import { displayName, SimulationGameDataResource } from "../nova_plugin/core/index.js";
 import {
@@ -19,8 +20,9 @@ import {
     MissionsComponent,
 } from '../nova_plugin/player/index.js';
 import {
-    entityCarriesFleetCargo, FleetMemberCargo, sumFleetCargo,
+    carriesCargo, entityCarriesFleetCargo, FleetMemberCargo, sumFleetCargo,
 } from "../spaceport/fleet_cargo.js";
+import type { PendingHire } from "../spaceport/pending_escorts.js";
 import {
     abbreviateCargoName, CargoLine, formatCredits, specialCargoSummary,
     standardCargoIndex,
@@ -382,6 +384,36 @@ export function fleetCargoMembers(escorts: Iterable<Entity>,
         }
         members.push(
             { cargo: entity.components.get(CargoComponent), capacity });
+    }
+    return members;
+}
+
+/**
+ * This landing's hires (pending_escorts.ts — ship ids that have no entity
+ * until lift-off) as {@link FleetMemberCargo} contributions to the docked
+ * readout: a cargo-carrying hull (shïp InherentAI 1 / 2) adds its STOCK
+ * capacity — freeCargo plus its default outfits', what the lift-off builds
+ * — and whatever the trade center has put aboard it. The same rule and
+ * capacity as the exchange's (fleet_cargo.ts collectPendingHireHolds), so
+ * the bar's "Free:" and the exchange's fleet line agree from the moment of
+ * the hire.
+ *
+ * Uncached data is skipped for a frame, as in {@link fleetCargoMembers}.
+ */
+export function pendingHireCargoMembers(hires: Iterable<PendingHire>,
+    gameData: SimulationGameDataInterface): FleetMemberCargo[] {
+    const members: FleetMemberCargo[] = [];
+    for (const { shipId, cargo } of hires) {
+        const shipData = gameData.data.Ship.getCached(shipId);
+        if (!shipData || !carriesCargo(shipData)) {
+            continue;
+        }
+        const capacity = cargoCapacityOf(shipId, deriveShipOutfits(shipData),
+            gameData);
+        if (capacity === undefined) {
+            continue;
+        }
+        members.push({ cargo, capacity });
     }
     return members;
 }

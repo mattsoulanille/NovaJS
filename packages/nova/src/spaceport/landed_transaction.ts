@@ -23,7 +23,8 @@ import {
 } from './escort_deals.js';
 import { EscortWageSettlement, settleEscortWages } from './escort_wages.js';
 import {
-    collectFleetHolds, commitFleetHolds, FleetEscortEntry, FleetHold,
+    collectFleetHolds, collectPendingHireHolds, commitFleetHolds,
+    FleetEscortEntry, FleetHold,
 } from './fleet_cargo.js';
 import {
     advanceEntityDate, drainPendingMissionNotices, MissionSession,
@@ -34,7 +35,9 @@ import {
     visitOfferSets,
 } from './mission_offers.js';
 import { MissionUniverse } from './mission_universe.js';
-import { commitPendingEscorts } from './pending_escorts.js';
+import {
+    commitPendingEscorts, PendingHire, pendingHires,
+} from './pending_escorts.js';
 import { buildChangedShip } from './shipyard_rules.js';
 import { warmChangeShipTargets } from './change_ship_targets.js';
 import {
@@ -468,6 +471,18 @@ export class LandedTransaction {
     /** The escort holds checked out to the open trade visit, if any. */
     get holds(): readonly FleetHold[] {
         return this.leasedHolds;
+    }
+
+    /**
+     * Every pilot hired this landing, as the docked readers count them
+     * (the status bar's fleet cargo): the ones committed onto the hull,
+     * with what is in their holds, then the bar's still-open visit's
+     * ({@link hired}, empty holds) — so a hire's space shows the moment
+     * the Hire button is pressed, not only from the bar's Leave on.
+     */
+    pendingHires(): PendingHire[] {
+        return [...pendingHires(this.hull),
+            ...this.hired.map(shipId => ({ shipId, cargo: new Map() }))];
     }
 
     /**
@@ -913,6 +928,13 @@ export class LandedTransaction {
      * savepoint's. Leasing again under the same visit replaces the lease
      * and says so — a venue that opens twice without a Done in between
      * means its close path was skipped.
+     *
+     * THIS LANDING'S HIRES are leased too, after the roster's escorts
+     * (fleet_cargo's collectPendingHireHolds): the ones on the hull's
+     * PendingEscortsComponent, i.e. every hire the bar's Leave has
+     * committed. The bar is a venue of its own, so by the time another
+     * venue leases, its hires are on the hull; a hire still only on
+     * {@link hired} (the bar's own visit open) has no hold to lease yet.
      */
     async leaseFleetHolds(escorts: readonly FleetEscortEntry[],
         playerUuid: string | undefined): Promise<FleetHold[]> {
@@ -921,8 +943,10 @@ export class LandedTransaction {
             throw new Error('leaseFleetHolds needs an open savepoint: the '
                 + 'lease lives as long as the visit that opened it.');
         }
-        const holds = await collectFleetHolds(escorts, playerUuid,
-            this.gameData);
+        const holds = [
+            ...await collectFleetHolds(escorts, playerUuid, this.gameData),
+            ...await collectPendingHireHolds(this.hull, this.gameData),
+        ];
         if (this.leaseOwner !== undefined) {
             console.warn('leaseFleetHolds: replacing a lease the visit '
                 + `"${this.leaseOwner.label}" never released.`);
