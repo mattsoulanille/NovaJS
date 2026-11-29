@@ -34,6 +34,9 @@ const { PNG } = createRequire(import.meta.url)("pngjs");
 
 export const CX = 318, CY = 302, PLAY_W = 636, PLAY_H = 604;
 const WORLD_PER_RADAR_PX = 33;
+/** Radar px from the centre at which the box's frame starts (RADAR spans
+ * -88..+88 / -88..+86): a "blip" there is the frame, not a ship. */
+const RADAR_EDGE = 86;
 
 export const isMagenta = (r, g, b) => r > 170 && b > 170 && g < 90;
 
@@ -275,7 +278,13 @@ export default async function board(api, args = {}) {
         // square than a ship's 1-2 px dot (wave 6: the dead-reckoned
         // stellar position alone was off by more than 3 radar px after a
         // 900 px leg, leaving two candidates).
-        let blips = radarOf(png).filter((b) => Math.hypot(b.x, b.y) > 4);
+        // The radar box's top row holds a constant dim pixel at (-20, -88)
+        // (rgb 57,49,57) on every shot (derelict-board runs, 2026-11-28):
+        // being the blip farthest from the stellar it always won, sending the
+        // walk 2,978 px north (waves 43-44's lost R16 hulks too). Blips on the
+        // box's edge rows / columns are frame, not ships.
+        let blips = radarOf(png).filter((b) => Math.hypot(b.x, b.y) > 4
+            && Math.abs(b.x) < RADAR_EDGE && Math.abs(b.y) < RADAR_EDGE);
         if (blips.length > 1) blips = blips.filter((b) => Math.hypot(b.x - st[0], b.y - st[1]) > 3);
         if (blips.length > 1) blips = blips.filter((b) => b.n <= 2);
         if (blips.length > 1) blips.sort((a, b) => Math.hypot(b.x - st[0], b.y - st[1]) - Math.hypot(a.x - st[0], a.y - st[1]));
