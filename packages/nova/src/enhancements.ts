@@ -32,6 +32,7 @@ export type EnhancementKey =
     | 'enhShieldArmorTotals'
     | 'enhShopScrollWheel'
     | 'enhTextScrollWheel'
+    | 'enhBbsScrollBar'
     | 'enhShopSearch'
     | 'enhMiniMapHiddenNoClicks'
     | 'enhGateMapLanes'
@@ -93,6 +94,18 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'its pane (which gets a scroll bar).',
         original: 'The wheel does nothing; use the arrows or the keys. A '
             + 'shop description too long for its pane is cut off.',
+    },
+    {
+        // spaceport/list_scroll_bar.ts, bound in mission_board.ts. The
+        // original's BBS with more jobs than its twelve rows is not yet
+        // measured; off keeps the list NovaJS had (keys only).
+        key: 'enhBbsScrollBar',
+        label: 'Mission list scroll bar',
+        novajs: 'A Mission BBS list too long for its pane gets a scroll '
+            + 'bar (drag it, click its track to page) and scrolls under '
+            + 'the wheel.',
+        original: 'No scroll bar and no wheel: the list follows the '
+            + 'selection the arrow keys move.',
     },
     {
         key: 'enhShopSearch',

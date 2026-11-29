@@ -28,6 +28,11 @@ import {
     BBS, LINE_HEIGHT, ROW_HEIGHT, ROW_TEXT_DY, SELECTION_COLOR, listRowY,
 } from './dialog_layout.js';
 import { wrapToSelectable } from './list_selection.js';
+import {
+    clampListTop, ListScrollBar, ListWheelStepper, scrollRowIntoView,
+} from './list_scroll_bar.js';
+import { SCROLL_BAR_GUTTER } from './scroll_text_pane.js';
+import { enhancementEnabled } from '../enhancements.js';
 
 /**
  * The original's body font: Geneva 9, whose advance widths our outline
@@ -125,6 +130,12 @@ export class MissionBoard extends Menu<Entity> {
     /** Full-width transparent click targets, one per selectable row. */
     private rowHits: PIXI.Container[] = [];
     private listContainer = new PIXI.Container();
+    /** The first row the list shows (it scrolls by whole rows). */
+    private listTop = 0;
+    /** The list's scroll bar, drawn only while the rows overflow the pane
+     * and the "Mission list scroll bar" enhancement is on. */
+    private scrollBar = new ListScrollBar(BBS.list, ROW_HEIGHT);
+    private listWheel = new ListWheelStepper(ROW_HEIGHT);
     private highlight = new PIXI.Graphics();
     private buttons: {
         accept: Button, done: Button,
@@ -193,7 +204,35 @@ export class MissionBoard extends Menu<Entity> {
             BBS.statusText.x, BBS.statusText.y);
         this.container.addChild(this.highlight, this.text.header,
             this.text.date, this.text.title, this.listContainer,
-            this.text.description, this.text.status);
+            this.scrollBar.graphics, this.text.description,
+            this.text.status);
+
+        // The wheel over the list: the rows' hit targets (a list that
+        // overflows fills the pane with them) bubble it to the list
+        // container, which PIXI notifies only while it is interactive. An
+        // interactive parent makes its children hit-testable too, so the
+        // row captions are eventMode 'none' (refreshList): a caption would
+        // otherwise take the click meant for its row's target. The wheel
+        // scrolls the list only; the description pane never scrolls
+        // (below).
+        this.listContainer.eventMode = 'static';
+        this.listContainer.on('wheel', (event: PIXI.FederatedWheelEvent) => {
+            const native = event.nativeEvent as WheelEvent & {
+                wheelDeltaY?: number };
+            if (this.onListWheel({
+                deltaX: event.deltaX, deltaY: event.deltaY,
+                deltaMode: event.deltaMode, ctrlKey: event.ctrlKey,
+                wheelDeltaY: typeof native?.wheelDeltaY === 'number'
+                    ? native.wheelDeltaY : undefined,
+                timeStamp: event.timeStamp,
+            })) {
+                event.stopPropagation();
+            }
+        });
+        this.scrollBar.scrolled.subscribe(top => {
+            this.listTop = top;
+            this.refreshList();
+        });
 
         // Clip the list, the name pane and the description to their panes.
         // The description NEVER scrolls, on purpose: the original clips an
@@ -328,6 +367,12 @@ export class MissionBoard extends Menu<Entity> {
             return input; // Torn down while opening; nothing edited yet.
         }
         this.visit = this.transaction.savepoint('mission board');
+        // Headless-harness hook, like window.novaHailDialog: the BBS checks
+        // reach the open board's rows (a long list without a port that
+        // happens to roll one).
+        if (typeof window !== 'undefined') {
+            window.novaMissionBoard = this;
+        }
         this.closingBriefing = undefined;
         // The system visit's rolls (mission_offers.ts OfferRolls): closing
         // and reopening the board does not reroll a 10% mission. The
@@ -349,6 +394,8 @@ export class MissionBoard extends Menu<Entity> {
         this.buildRows();
         this.selectedIndex = this.rows.findIndex(
             row => row.kind !== 'header');
+        this.listTop = 0;
+        this.scrollSelectionIntoView();
         this.text.status.text = '';
         this.refreshHeader();
         this.refreshList();
@@ -455,10 +502,17 @@ export class MissionBoard extends Menu<Entity> {
         this.rowHits = [];
         this.highlight.clear();
 
-        // A simple window keeps the selection visible.
-        const start = Math.max(0, Math.min(
-            this.selectedIndex - (BBS.list.rows - 2),
-            this.rows.length - BBS.list.rows));
+        // The rows from listTop: the keys scroll the selection into view
+        // (moveSelection); the bar and the wheel scroll the list alone.
+        const start = this.listTop = clampListTop(this.listTop,
+            this.rows.length, BBS.list.rows);
+        this.scrollBar.update(start, this.rows.length, BBS.list.rows,
+            this.scrollBarEnabled);
+        // While the bar shows, the selection bar and the rows' hit targets
+        // stop short of it (a 2px gap), so a press on the bar never
+        // selects the row beside it.
+        const rowWidth = this.scrollBar.shown
+            ? BBS.list.width - SCROLL_BAR_GUTTER : BBS.list.width;
         const visible = this.rows.slice(start, start + BBS.list.rows);
         visible.forEach((row, i) => {
             const index = start + i;
@@ -470,10 +524,11 @@ export class MissionBoard extends Menu<Entity> {
                 style = LIST_FONT_HEADER;
             }
             if (index === this.selectedIndex && row.kind !== 'header') {
-                // The original's full-width selection bar.
+                // The original's full-width selection bar (short of the
+                // scroll bar while that shows).
                 this.highlight.beginFill(SELECTION_COLOR)
                     .drawRect(BBS.list.x, listRowY(BBS.list.y, i),
-                        BBS.list.width, ROW_HEIGHT)
+                        rowWidth, ROW_HEIGHT)
                     .endFill();
             }
             if (row.kind !== 'header') {
@@ -485,7 +540,7 @@ export class MissionBoard extends Menu<Entity> {
                 hit.interactive = true;
                 hit.cursor = 'pointer';
                 hit.hitArea = new PIXI.Rectangle(
-                    0, i * ROW_HEIGHT, BBS.list.width, ROW_HEIGHT);
+                    0, i * ROW_HEIGHT, rowWidth, ROW_HEIGHT);
                 hit.on('pointerdown', () => {
                     this.selectedIndex = index;
                     this.refreshList();
@@ -495,6 +550,8 @@ export class MissionBoard extends Menu<Entity> {
                 this.rowHits.push(hit);
             }
             const text = new PIXI.Text(label, style);
+            // Never a hit target: clicks go to the row's target above.
+            text.eventMode = 'none';
             text.position.set(BBS.listTextX,
                 i * ROW_HEIGHT + ROW_TEXT_DY);
             this.listContainer.addChild(text);
@@ -516,8 +573,46 @@ export class MissionBoard extends Menu<Entity> {
         if (this.rows[index]?.kind !== 'header') {
             this.selectedIndex = index;
         }
+        this.scrollSelectionIntoView();
         this.refreshList();
         this.refreshDescription();
+    }
+
+    /** The "Mission list scroll bar" NovaJS Enhancement: the bar and the
+     * wheel over the list. Off, the list moves only with the selection. */
+    private get scrollBarEnabled(): boolean {
+        return enhancementEnabled('enhBbsScrollBar');
+    }
+
+    /** Scrolls the list just far enough to show the selected row. */
+    private scrollSelectionIntoView() {
+        if (this.selectedIndex >= 0) {
+            this.listTop = scrollRowIntoView(this.listTop,
+                this.selectedIndex, this.rows.length, BBS.list.rows);
+        }
+    }
+
+    /**
+     * One wheel event over the list: whole rows, three a notch, when the
+     * rows overflow and the enhancement is on. The selection stays where
+     * it is (it may scroll out of sight, as in a Mac list). True when the
+     * list claims the event. Public for the specs.
+     */
+    onListWheel(sample: Parameters<ListWheelStepper['rows']>[0]): boolean {
+        if (!this.scrollBarEnabled || this.rows.length <= BBS.list.rows) {
+            return false;
+        }
+        const rows = this.listWheel.rows(sample);
+        if (rows === 0) {
+            return true;
+        }
+        const top = clampListTop(this.listTop + rows, this.rows.length,
+            BBS.list.rows);
+        if (top !== this.listTop) {
+            this.listTop = top;
+            this.refreshList();
+        }
+        return true;
     }
 
     private substitutionsFor(offer: MissionOffer,
@@ -625,6 +720,7 @@ export class MissionBoard extends Menu<Entity> {
         }
         this.selectedIndex = Math.min(this.selectedIndex,
             this.rows.length - 1);
+        this.scrollSelectionIntoView();
         this.refreshHeader();
         this.refreshList();
         this.refreshDescription();

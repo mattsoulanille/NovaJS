@@ -28,6 +28,7 @@ import type { DEBUG_FLAGS } from './debug_flags.js';
 import type { ScaleLayout } from './display/display_scale.js';
 import type { EscortPanelRow } from './display/escort_panel.js';
 import type { HailDialog } from './spaceport/hail_dialog.js';
+import type { MissionBoard } from './spaceport/mission_board.js';
 import type { OfferPopup } from './spaceport/offer_popup.js';
 import type { GateMap } from './spaceport/gate_map.js';
 import type { Starmap } from './spaceport/starmap.js';
@@ -151,6 +152,8 @@ declare global {
         novaMiniMap?: MiniMapHooks;
         /** The most recent mission offer popups (offer_popup). */
         novaOfferPopups?: OfferPopup[];
+        /** The Mission BBS (or bar board) last opened (mission_board). */
+        novaMissionBoard?: MissionBoard;
         /** Live particle budget counters (particles_plugin). */
         novaParticleStats?: () => ReturnType<GpuParticleSystem['stats']>;
     }
