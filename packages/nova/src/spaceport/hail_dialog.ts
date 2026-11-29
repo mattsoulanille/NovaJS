@@ -59,6 +59,10 @@ import { MenuControls } from './menu_controls.js';
  * off at next shipyard" (STR# 2002 291/294, the game's own wording, kept
  * although the settlement no longer waits for a shipyard). Only Release
  * happens over the channel, and only Release closes it.
+ *
+ * Its keys (Matthew 2026-11-28, from the original): `u` presses the top row
+ * (Upgrade Escort / Cancel Upgrade), `r` Release, Return Close Channel;
+ * Sell Escort's key is unmeasured, so it has none.
  */
 
 /** Comms-dialog background PICT ids (see novajs-spaceport-ui memory map). */
@@ -1033,8 +1037,14 @@ export class HailDialog {
      * The buttons the letter keys press, as the current page drew them:
      * 'g' the Greetings row, 'r' the offer slot under it (Request
      * Assistance / Beg For Mercy on a ship, Offer Bribe / Demand Tribute
-     * at a stellar). Empty on the haggle page and in the escort box, which
-     * have neither row, so the keys do nothing there.
+     * at a stellar). Empty on the haggle page, which has neither row, so
+     * the keys do nothing there.
+     *
+     * The escort box has `escortUpgrade` (its top row, Upgrade Escort or
+     * Cancel Upgrade as drawn: 'u') and `escortRelease` (Release: 'r')
+     * instead — Matthew 2026-11-28, from the original: "When hailing an
+     * escort, `u` upgrades, and `r` releases." Sell Escort has no key: the
+     * original's key for it (if any) is unmeasured.
      *
      * `bribe` is the offer slot again, set only while it is drawn as Offer
      * Bribe: 'o' presses it then and does nothing otherwise.
@@ -1047,6 +1057,7 @@ export class HailDialog {
      */
     private keyedButtons: {
         greetings?: Button, offer?: Button, bribe?: Button, tribute?: Button,
+        escortUpgrade?: Button, escortRelease?: Button,
     } = {};
     /**
      * What Return presses on the page as drawn (MenuControls.defaultButton):
@@ -1080,6 +1091,12 @@ export class HailDialog {
         // convenience (untested on the original), as the cancel button
         // (MenuControls.cancelButton), so it stays apart from `d`.
         //
+        // THE ESCORT BOX's keys (Matthew 2026-11-28, from the original:
+        // "When hailing an escort, `u` upgrades, and `r` releases."): `u`
+        // presses the top row (Upgrade Escort, or Cancel Upgrade while one
+        // is queued) and `r` Release; Return closes the channel as on the
+        // comm. Sell Escort's key is UNMEASURED, so it has none.
+        //
         // `d` CLOSES the channel, as Escape does, on every page (the
         // haggle popup too) — Matthew 2026-11-27: "make `d` close the open
         // hail window since `esc` always exits fullscreen". A NovaJS
@@ -1093,7 +1110,14 @@ export class HailDialog {
             // AS DRAWN (see keyedButtons), so a key can never do what its
             // button would not, and a greyed button ignores its key.
             gamble: () => this.keyedButtons.greetings?.activate(),
-            recharge: () => this.keyedButtons.offer?.activate(),
+            // In the escort box (no offer slot) 'r' presses Release.
+            recharge: () => (this.keyedButtons.offer
+                ?? this.keyedButtons.escortRelease)?.activate(),
+            // 'u' (the 'cloak' action, KeyU, in flight) presses the escort
+            // box's Upgrade Escort / Cancel Upgrade row, as drawn. The
+            // focused dialog keeps the press out of the simulation
+            // (client/game_session.ts), so it never also cloaks.
+            cloak: () => this.keyedButtons.escortUpgrade?.activate(),
             // 'o' (the 'outfitter' action, KeyO) presses Offer Bribe
             // (Matthew, 2026-11-24): the offer slot again, but only while
             // it reads Offer Bribe, so on a ship's Request Assistance or
@@ -1703,8 +1727,14 @@ export class HailDialog {
             } else {
                 button.state = 'grey';
             }
+            // The keys press the button AS DRAWN (see keyedButtons), so a
+            // greyed row ignores its key.
             if (slot === 'close') {
                 this.defaultPress = () => button.activate();
+            } else if (slot === 'upgradeEscort' || slot === 'cancelUpgrade') {
+                this.keyedButtons.escortUpgrade = button;
+            } else if (slot === 'release') {
+                this.keyedButtons.escortRelease = button;
             }
             this.content.addChild(button.container);
         });

@@ -18860,6 +18860,14 @@ three 0x0001 ships (one calm, two hostile).
 (`sheet.png`, `credits.png`), `k5s_a/` (`s1.png` the 0x0001 freighter,
 `s2.png`..`s4.png`), `k5h_a/s.png` (the hostile 0x0001 warships).
 
+**The escort box (not measured in K5):** Matthew 2026-11-28, from the
+original: "When hailing an escort, `u` upgrades, and `r` releases."
+NovaJS (`N/spaceport/hail_dialog.ts`, keyedButtons) has `u` (KeyU, the
+in-flight 'cloak' action) press the top row as drawn (Upgrade Escort, or
+Cancel Upgrade while one is queued; nothing while greyed) and `r` press
+Release; Return closes the channel as on the comm. Sell Escort's key, if
+it has one, is **unmeasured**, so NovaJS gives it none.
+
 ### Pirate plunder share (A9), wave 39: the credits taken are WHOLE STEPS OF 0.3% of the purse, 17 to 35 steps in eighteen draws (5.1% to 10.5%), at any purse from 10,000 to 5,000,000 (2026-11-26)
 
 **Rig.** Wave 38's A9 rig unchanged: mïsn 1019 (bit 9252) puts the

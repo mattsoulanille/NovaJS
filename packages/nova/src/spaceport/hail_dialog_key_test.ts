@@ -5,7 +5,7 @@ import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data
 import { ControlAction, ControlEvent } from '../nova_plugin/core/index.js';
 import { Button } from './button.js';
 import {
-    HAIL_SND_BUTTON, HailCallbacks, HailContext, HailDialog,
+    EscortManagement, HAIL_SND_BUTTON, HailCallbacks, HailContext, HailDialog,
 } from './hail_dialog.js';
 import { installHeadlessPixi } from './headless_pixi_fixture.js';
 import { MenuControls } from './menu_controls.js';
@@ -497,6 +497,176 @@ describe('the hail dialog\'s other keys (K5, wave 39)', () => {
         // With no surface claiming it, Escape is left to 'depart'.
         expect(MenuControls.pressCancelButton({ key: 'Escape' })).toBeFalse();
     });
+});
+
+/**
+ * Matthew 2026-11-28, from the original: "When hailing an escort, `u`
+ * upgrades, and `r` releases." `u` is the 'cloak' action (KeyU) in flight and
+ * `r` 'recharge' (KeyR, also 'nearestTarget'), routed through the dialog's
+ * MenuControls like every other letter. Each presses the escort box's BUTTON
+ * AS DRAWN. Sell Escort has no key (unmeasured).
+ */
+describe('the escort box\'s keys (u upgrades, r releases)', () => {
+    let controls: Subject<ControlEvent>;
+    let callbacks: jasmine.SpyObj<HailCallbacks>;
+    let dialog: HailDialog;
+
+    const UPGRADABLE: EscortManagement = {
+        provenance: 'hired',
+        upgrade: { toShip: 'nova:137', cost: 50_000, canAfford: true },
+        dailyFee: 1_500,
+    };
+    const CAPTURED: EscortManagement = {
+        provenance: 'captured',
+        upgrade: { toShip: 'nova:167', cost: 35_000, canAfford: true },
+        sell: { value: 11_000 },
+    };
+    function escortContext(escort: EscortManagement): HailContext {
+        return {
+            variant: 'escort', heading: 'Hired Escort:\n Terrapin',
+            image: null, body: 'Escort here.', escort,
+        };
+    }
+
+    beforeAll(() => installHeadlessPixi());
+
+    beforeEach(() => {
+        controls = new Subject<ControlEvent>();
+        callbacks = jasmine.createSpyObj<HailCallbacks>('callbacks', [
+            'requestAssistance', 'bribe', 'messagePlayer', 'escortAction',
+            'playSound',
+        ]);
+        dialog = new HailDialog(DISPLAY_ASSETS, controls, callbacks);
+    });
+
+    afterEach(() => {
+        dialog.dismiss();
+    });
+
+    async function open(context: HailContext) {
+        void dialog.show(context);
+        await settle();
+        expect(dialog.container.visible).toBeTrue();
+    }
+
+    /** A fresh dialog for the next case in a loop. */
+    function reopen() {
+        dialog.dismiss();
+        dialog = new HailDialog(DISPLAY_ASSETS, controls, callbacks);
+    }
+
+    /** Every action a physical key is bound to, as the relay emits them. */
+    async function key(...actions: ControlAction[]) {
+        for (const action of actions) {
+            controls.next({ action, state: 'start' });
+        }
+        await settle();
+    }
+
+    it('u (KeyU, the \'cloak\' action) presses Upgrade Escort, then the '
+        + 'Cancel Upgrade it became', async () => {
+            await open(escortContext(UPGRADABLE));
+            await key('cloak');
+            expect(callbacks.escortAction).toHaveBeenCalledOnceWith(
+                'queueUpgrade');
+            // The channel stays open and the row is now Cancel Upgrade.
+            expect(dialog.container.visible).toBeTrue();
+            expect(drawnText(dialog)).toContain('Cancel Upgrade');
+            await key('cloak');
+            expect(callbacks.escortAction.calls.allArgs())
+                .toEqual([['queueUpgrade'], ['cancelUpgrade']]);
+            expect(drawnText(dialog)).toContain('Upgrade Escort');
+        });
+
+    it('u is ignored by a GREYED Upgrade Escort (no upgrade, or one the '
+        + 'player cannot afford)', async () => {
+            for (const escort of [
+                { ...UPGRADABLE, upgrade: undefined },
+                { ...UPGRADABLE, upgrade: { ...UPGRADABLE.upgrade!,
+                    canAfford: false } },
+            ]) {
+                await open(escortContext(escort));
+                await key('cloak');
+                expect(dialog.container.visible).toBeTrue();
+                reopen();
+            }
+            expect(callbacks.escortAction).not.toHaveBeenCalled();
+            expect(callbacks.playSound).not.toHaveBeenCalledWith(
+                HAIL_SND_BUTTON);
+        });
+
+    it('r (KeyR: \'recharge\' and \'nearestTarget\') presses Release and '
+        + 'closes the channel, hired or captured', async () => {
+            for (const escort of [UPGRADABLE, CAPTURED]) {
+                const shown = dialog.show(escortContext(escort));
+                await settle();
+                expect(dialog.container.visible).toBeTrue();
+                await key('recharge', 'nearestTarget');
+                await shown;
+                expect(dialog.container.visible).toBeFalse();
+                expect(MenuControls.focused).toBeUndefined();
+            }
+            expect(callbacks.escortAction.calls.allArgs())
+                .toEqual([['release'], ['release']]);
+        });
+
+    it('r releases with a deal queued too (Release is live regardless)',
+        async () => {
+            await open(escortContext({ ...CAPTURED, queuedDeal: 'sale' }));
+            await key('recharge');
+            expect(callbacks.escortAction).toHaveBeenCalledOnceWith('release');
+            expect(dialog.container.visible).toBeFalse();
+        });
+
+    it('no key sells: Sell Escort\'s key is unmeasured', async () => {
+        await open(escortContext(CAPTURED));
+        // KeyS's actions, and the other letters the comm box answers.
+        await key('sell', 'shipyard', 'resetSecondary', 'gamble',
+            'outfitter', 'tradeCenter', 'hail', 'board');
+        expect(callbacks.escortAction).not.toHaveBeenCalled();
+        expect(drawnText(dialog)).toContain('Sell Escort');
+        expect(dialog.container.visible).toBeTrue();
+    });
+
+    it('u does nothing on a ship\'s or a port\'s comm', async () => {
+        for (const context of [SHIP, HOSTILE, PORT_BRIBE, PORT_TRIBUTE]) {
+            await open(context);
+            const before = drawnText(dialog);
+            await key('cloak');
+            expect(drawnText(dialog)).toEqual(before);
+            expect(dialog.container.visible).toBeTrue();
+            reopen();
+        }
+        expect(callbacks.playSound).not.toHaveBeenCalledWith(HAIL_SND_BUTTON);
+        expect(callbacks.bribe).not.toHaveBeenCalled();
+        expect(callbacks.requestAssistance).not.toHaveBeenCalled();
+    });
+
+    it('keeps u and r from everything under it (so the ship never also '
+        + 'cloaks or retargets)', async () => {
+            const below = new MenuControls(controls, {
+                cloak: jasmine.createSpy('below cloak'),
+                nearestTarget: jasmine.createSpy('below nearestTarget'),
+                recharge: jasmine.createSpy('below recharge'),
+            });
+            below.bind();
+            try {
+                await open(escortContext(UPGRADABLE));
+                // The gate client/game_session.ts reads to keep a press
+                // out of the simulation.
+                expect(MenuControls.focused).toBeDefined();
+                expect(MenuControls.focused).not.toBe(below);
+                await key('cloak');
+                await key('recharge', 'nearestTarget');
+                expect(below.controls.cloak).not.toHaveBeenCalled();
+                expect(below.controls.nearestTarget).not.toHaveBeenCalled();
+                expect(below.controls.recharge).not.toHaveBeenCalled();
+                expect(dialog.container.visible).toBeFalse();
+                expect(MenuControls.focused).toBe(below);
+            } finally {
+                below.unbind();
+            }
+        });
 });
 
 describe('Button.activate (a keyboard press of a button)', () => {
