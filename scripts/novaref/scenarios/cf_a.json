@@ -1,0 +1,417 @@
+{
+ "name": "cf_a",
+ "_comment": "cargofirst: Kit Lancer (200 t) + hired red disc (AI 1, 50 t) + blue disc (AI 1, 30 t), 70 t food in the pool. Trade center: Buy food x3, Buy medical x2, Sell food x3, Sell medical x2 (read the ship / fleet free lines after each), Done, Leave; in flight click the red escort, hail (y), release (r); land again and read the exchange.",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "plugins": [
+  "../kits/testkit.mjs",
+  "../kits/xf_cargofirst.mjs"
+ ],
+ "steps": [
+  {
+   "keys": "e wait 4000"
+  },
+  {
+   "move": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "spaceport",
+   "window": true
+  },
+  {
+   "keys": "t wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "trade-0",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-food-1",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-food-2",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-food-3",
+   "window": true
+  },
+  {
+   "click": [
+    300,
+    231
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sel-med",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-med-1",
+   "window": true
+  },
+  {
+   "click": [
+    312,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "buy-med-2",
+   "window": true
+  },
+  {
+   "click": [
+    300,
+    207
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sel-food",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-food-1",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-food-2",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-food-3",
+   "window": true
+  },
+  {
+   "click": [
+    300,
+    231
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sel-med-2",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-med-1",
+   "window": true
+  },
+  {
+   "click": [
+    418,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "sell-med-2",
+   "window": true
+  },
+  {
+   "click": [
+    524,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "done",
+   "window": true
+  },
+  {
+   "record": "start",
+   "window": true
+  },
+  {
+   "click": [
+    650,
+    511
+   ],
+   "win": true
+  },
+  {
+   "wait": 3000
+  },
+  {
+   "pull": "leave1"
+  },
+  {
+   "wait": 4000
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "flight-0",
+   "window": true
+  },
+  {
+   "script": "../loops/click_disc.mjs",
+   "args": {
+    "colour": "red",
+    "label": "click-red"
+   }
+  },
+  {
+   "keys": "y wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "hail",
+   "window": true
+  },
+  {
+   "keys": "r wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "released",
+   "window": true
+  },
+  {
+   "wait": 3000
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "after-release",
+   "window": true
+  },
+  {
+   "record": "stop"
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "spaceport-2",
+   "window": true
+  },
+  {
+   "keys": "t wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "trade-after-release",
+   "window": true
+  },
+  {
+   "click": [
+    524,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "done-2",
+   "window": true
+  },
+  {
+   "click": [
+    650,
+    511
+   ],
+   "win": true
+  },
+  {
+   "wait": 3000
+  },
+  {
+   "pull": "leave2"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "flight-2",
+   "window": true
+  }
+ ],
+ "pull": false
+}

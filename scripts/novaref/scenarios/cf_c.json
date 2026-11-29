@@ -1,0 +1,249 @@
+{
+ "name": "cf_c",
+ "_comment": "cargofirst: what a released escort takes. Kit Lancer (200 t) + hired red disc (AI 1, 50 t) + blue disc (AI 1, 30 t); pool food 21 / industrial 14 / medical 35. Land and read the exchange, leave, release red (click, y, r), land and read, leave; hand-driven (inbox cargofirst_c.jsonl) release of blue; land and read, leave. Pilot pulls after every Leave.",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "plugins": [
+  "../kits/testkit.mjs",
+  "../kits/xf_cargofirst.mjs"
+ ],
+ "steps": [
+  {
+   "keys": "e wait 4000"
+  },
+  {
+   "move": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "spaceport-0",
+   "window": true
+  },
+  {
+   "keys": "t wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "trade-0",
+   "window": true
+  },
+  {
+   "click": [
+    524,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "done-0",
+   "window": true
+  },
+  {
+   "click": [
+    650,
+    511
+   ],
+   "win": true
+  },
+  {
+   "wait": 3000
+  },
+  {
+   "pull": "leave0"
+  },
+  {
+   "wait": 4000
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "flight-0",
+   "window": true
+  },
+  {
+   "script": "../loops/click_disc.mjs",
+   "args": {
+    "colour": "red",
+    "label": "click-red"
+   }
+  },
+  {
+   "keys": "y wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "hail-red",
+   "window": true
+  },
+  {
+   "keys": "r wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "released-red",
+   "window": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "spaceport-1",
+   "window": true
+  },
+  {
+   "keys": "t wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "trade-1",
+   "window": true
+  },
+  {
+   "click": [
+    524,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "done-1",
+   "window": true
+  },
+  {
+   "click": [
+    650,
+    511
+   ],
+   "win": true
+  },
+  {
+   "wait": 3000
+  },
+  {
+   "pull": "leave1"
+  },
+  {
+   "wait": 4000
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "flight-1",
+   "window": true
+  },
+  {
+   "script": "../loops/interactive.mjs",
+   "args": {
+    "inbox": "~/.local/share/novaref/inbox/cargofirst_c.jsonl",
+    "maxMs": 1800000
+   }
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "spaceport-2",
+   "window": true
+  },
+  {
+   "keys": "t wait 2500"
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "trade-2",
+   "window": true
+  },
+  {
+   "click": [
+    524,
+    409
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "done-2",
+   "window": true
+  },
+  {
+   "click": [
+    650,
+    511
+   ],
+   "win": true
+  },
+  {
+   "wait": 3000
+  },
+  {
+   "pull": "leave2"
+  },
+  {
+   "wait": 4000
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 700
+  },
+  {
+   "shot": "flight-2",
+   "window": true
+  }
+ ],
+ "pull": false
+}

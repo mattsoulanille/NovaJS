@@ -1,0 +1,28 @@
+{
+ "name": "cf_b",
+ "_comment": "cargofirst: the cf_a pilot (Kit Lancer 200 t + hired red 50 t / blue 30 t AI 1 discs, 70 t food in the pool). Landed: the exchange's free lines, then the player-info Cargo page (is food in the escorts 'aboard'?), then hand-driven (inbox cargofirst.jsonl): Jettison / OK when offered, the exchange again, Leave and a pilot pull.",
+ "pilot": { "as": "novaref-scenario" },
+ "plugins": ["../kits/testkit.mjs", "../kits/xf_cargofirst.mjs"],
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "keys": "l wait 1500 l wait 9000" },
+  { "shot": "spaceport", "window": true },
+  { "keys": "t wait 2500" },
+  { "move": true },
+  { "wait": 700 },
+  { "shot": "trade-0", "window": true },
+  { "click": [524, 409], "win": true },
+  { "move": true },
+  { "wait": 700 },
+  { "keys": "p wait 800" },
+  { "shot": "p", "window": true },
+  { "click": [366, 209], "win": true },
+  { "move": true },
+  { "wait": 600 },
+  { "shot": "p-cargo", "window": true },
+  { "script": "../loops/interactive.mjs", "args": { "inbox": "~/.local/share/novaref/inbox/cargofirst.jsonl", "maxMs": 2400000 } },
+  { "shot": "end", "window": true }
+ ],
+ "pull": false
+}

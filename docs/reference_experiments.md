@@ -32111,6 +32111,8 @@ Free / Credits give each action's tons.
    DECISION) and would print ship 5 / fleet 55 here: **mismatch**, left for
    the fleet-cargo work (BUG_HIRED_ESCORT_CARGO is changing
    `fleet_cargo.ts`). The quantities above do not depend on it.
+   **Measured and applied 2026-11-29**: "Fleet cargo fill and drain order
+   (cargofirst)" below.
 
 **NovaJS (main 9c68f8ed, before this change).** Plain Buy = the max,
 plain Sell = everything: **mismatch** (1, 2). `b` / `s` run the same
@@ -33015,6 +33017,129 @@ is also where the discs came on screen).
 `tools/gen.mjs` builds the pilots and scenarios, `tools/queue.sh` runs
 them, `tools/hue.mjs` / `span.py` / `bar.mjs` read them; the plug-ins in
 `build/`).
+
+### Fleet cargo fill and drain order (cargofirst), NOVAREF_OWNER=cargofirst: the fleet's goods are ONE POOL; the escorts fill first and the player's own hold takes only the overflow ("Free cargo space in your ship" = the hull less max(0, pool - escort holds), whichever good is sold); a released escort takes floor(held x its hold / the fleet's hold) of EACH good; Jettison empties the whole pool; the player-info Cargo page speaks for the fleet (2026-11-29)
+
+**Question** (Matthew 2026-11-29, after the tradeqty side finding that
+the original's ship line read 55 where NovaJS read 5). "I think we want to
+fill escorts first to allow space for missions, which can only store in
+your ship's cargo." Which hold does a purchase fill first, which does a
+sale empty first, which escort first, and what happens to the goods when
+an escort leaves?
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/xf_cargofirst.mjs`: the
+kit's escort discs 721 red and 723 blue made InherentAI 1 cargo carriers
+of **50 t** and **30 t**. Pilots (`pilot-make`, `scripts/novaref/pilots/
+cf_a.json`, `cf_c.json`): the Kit Lancer (shïp 703, **200 t**) at Kit Port
+(Kit Range, no traffic), 1,000,000 credits, both discs HIRED. The pilot
+file holds ONE six-commodity cargo array (PlayerFileDataStruct 0x0004) and
+nothing per escort, so the starting goods are a pool by construction:
+cf_a / cf_b 70 t food, cf_c 21 food / 14 industrial / 35 medical.
+Scenarios `scripts/novaref/scenarios/cf_a.json` (exchange clicks, then a
+release), `cf_b.json` (the player-info Cargo page and a docked Jettison,
+hand-driven), `cf_c.json` (two releases, the second hand-driven). A pilot
+pull after every Leave reads the pool the game saved.
+
+| run | action | "In Fleet:" | ship line | fleet line | bar Free |
+|---|---|---|---|---|---|
+| cf_a | landed | food 70 | **200** | 210 | 210 |
+| | Buy food (10 a click) x3 | 80, 90, 100 | **200**, 190, 180 | 200, 190, 180 | same |
+| | Buy medical x2 | med 10, 20 | 170, 160 | 170, 160 | same |
+| | Sell food x3 | 90, 80, 70 | 170, 180, **190** | 170, 180, 190 | same |
+| | Sell medical x2 | med 10, 0 | **200**, 200 | 200, 210 | same |
+| | Leave (pilot pull) | cargo [70,0,0,0,0,0] | | | |
+| | flight: click red, `y` (escort box: "This ship class cannot be upgraded.", Pay 100 a day, Release / Close Channel), `r` | HUD Food 70 -> **58** | | | 210 -> **172** |
+| | land again; Leave (pull) | cargo [**58**,0,...]; escorts: blue only | | | |
+| cf_b | landed | food 70 | 200 | 210 | 210 |
+| | `p`, Cargo page | "Current cargo in your fleet:" / "70 tons of food." / "Free cargo space in your fleet: 210 tons (200 tons free in your ship)", Jettison Cargo shown | | | |
+| | Jettison Cargo, OK | "You don't have any cargo aboard your fleet's ships" (centred, no button) | | | **280** |
+| | exchange; Leave (pull) | all 0; ship 200 / fleet 280; cargo [0,...]; both escorts still hired | | | |
+| cf_c | landed | 21 / 14 / 35 | 200 | 210 | 210 |
+| | release red (50 of 280); land | **18 / 12 / 29** (pull agrees) | 171 | 171 | 171 |
+| | release blue (30 of 230); land | **16 / 11 / 26** (pull agrees); "In Hold:", one line | | 147 (solo) | 147 |
+
+**Findings.**
+1. **The fleet's goods are one pool, and the escorts' room is used first.**
+   The ship line held at the whole hull until the pool passed the escorts'
+   80 t, then fell ton for ton (80 -> 200, 90 -> 190, 120 -> 160).
+2. **Sales give the ship its room back first, whatever is sold.** With
+   100 food + 20 medical, selling 30 FOOD left the ship line at 190, the
+   pool (90) less the escorts' 80: no hold "keeps" a commodity, so the
+   rule is ship free = capacity - max(0, pool - escort holds). (A
+   per-hold store with no re-stow would have read 180.)
+3. **Which escort is "first" cannot be seen**: the original has no
+   per-escort goods. NovaJS's hold order is a DECISION.
+4. **A released escort takes floor(held x its hold / the fleet's hold) of
+   each good** (the player's hull counted in the fleet): 70 food, 50 of
+   280 -> 12.5 -> 12 taken (58 left); 21 / 14 / 35, 50 of 280 -> 3.75 /
+   2.5 / 6.25 -> 3 / 2 / 6 taken; then 18 / 12 / 29, 30 of 230 -> 2.35 /
+   1.57 / 3.78 -> 2 / 1 / 3 taken. Every point fits; rounding the KEPT
+   share to the nearest would have left 17 food, not 18. Not "its own
+   goods" (that would have left 20 t in cf_a). A DESTROYED escort was not
+   measured (killing one's own escort needs a rig of its own).
+5. **Jettison empties the whole pool**, escorts' share included; the
+   escorts stay hired.
+6. **The player-info Cargo page speaks for the fleet** when cargo escorts
+   are along: "Current cargo in your fleet:", the pool's goods, "Free cargo
+   space in your fleet: N tons (M tons free in your ship)", and with
+   nothing aboard "You don't have any cargo aboard your fleet's ships"
+   (no period, no Jettison button).
+
+**NovaJS (main c9f7ecd5, before this change).** Buys filled the player's
+own hold first (`fleetBuyQuantity`'s documented DECISION) and sales drained
+it first: cf_a's ship line would have read 130 at the start, not 200
+(**mismatch**, 1). No re-stow (2: mismatch). An escort's hold was lost
+whole with it (4: mismatch, 12 vs 50 t). Jettison emptied the player's own
+hold only (5: mismatch). The Cargo page was the ship's ("Current cargo in
+your ship:", "Free cargo space: N tons") and hid Jettison with goods only
+in escorts (6: mismatch).
+
+**Applied (this branch).**
+- `N/nova_plugin/ship/fleet_pool.ts` (new): the pool arithmetic over
+  per-ship holds, kept in the pool's SHAPE (trade goods in the escorts as
+  far as they go, the player's hold the overflow): `stowPool`,
+  `addToPool` (escorts first), `removeFromPool` (the player's hold first,
+  then the escorts last-filled first, then re-stow), `keptAfterLeaving`
+  (finding 4), `leavePool`. Mission cargo never moves.
+- `N/spaceport/fleet_cargo.ts`: `fleetBuyQuantity` / `fleetSellQuantity`
+  on the pool; `stowFleetCargo` when the exchange opens;
+  `stowLandedFleet` as the player lands, before the landing pass and the
+  venues (`spaceport.ts`), so a hire's empty hold or booty taken in flight
+  moves into escort room before the BBS reads the ship's space;
+  `jettisonLandedFleet` for a docked Jettison.
+- `N/nova_plugin/ship/fleet_holds.ts` (new) + `escorts/fleet_cargo_members.ts`
+  (new): in flight, a released escort (`escort_action.ts`) and a dead one
+  (`FleetCargoEscortDeathSystem`, a GUESS by finding 4) take their share
+  and the rest is repacked escorts-first; Jettison (`jettison_cargo.ts`)
+  empties the in-world cargo escorts too; a pirate boarding the disabled
+  player chooses from the pool (`npc_plunder_board.ts`, a GUESS by
+  consistency: otherwise goods in escorts would be out of its reach).
+- `N/spaceport/player_info.ts` + `display/player_info_plugin.ts`: the
+  fleet Cargo page (finding 6), Jettison shown for goods anywhere in the
+  fleet. The empty line is drawn left-aligned (the original centres it).
+- Not changed: booty (`boarding_plugin.ts`) and scooped debris
+  (`asteroid_plugin.ts`) still go into the player's own hold, sized by its
+  own room, as fleet_cargo.ts's "fleet space is for goods bought at an
+  exchange" note has it; the next landing's stow moves them into escort
+  room. Whether the original's booty uses the fleet's room in flight is
+  unmeasured. A sold captured escort (`escort_deals.ts`) still leaves with
+  its whole hold (finding 4 measured a release only).
+- Specs: `ship/fleet_pool_test.ts`, `spaceport/fleet_cargo_test.ts`
+  (cf_a click by click, the re-stow, mission room, the landing stow, the
+  docked jettison), `escorts/fleet_cargo_members_test.ts` (cf_a and cf_c
+  releases, a death, a fighter, the in-flight jettison),
+  `npc/npc_boarding_test.ts` (the pirate's take from the pool),
+  `spaceport/player_info_fleet_cargo_test.ts`.
+
+Confidence: high for 1, 2, 4 and 5 (every number read off the exchange
+and the pulled pilot, seven release readings on one formula), high for 6
+(one run each way); 3 is unobservable by construction.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-cargofirst/`
+(`runs/<ts>-cf_<run>/NN-<action>.png` and `pilot-leave*/`; contact sheets in
+`sheets/` made by `sheet.sh`; `pilotcargo.mjs` reads a pulled pilot's
+cargo array; `queue.sh` ran them; `tools/gen_cf_a.mjs` / `gen_cf_c.mjs`
+wrote the scenarios).
 
 ## Pending
 
