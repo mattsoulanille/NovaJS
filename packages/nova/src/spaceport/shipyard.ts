@@ -478,8 +478,8 @@ export class Shipyard extends Menu<Entity> {
     override show(input: Entity): Promise<Entity> {
         this.visit = this.transaction?.savepoint('shipyard');
         const shown = super.show(input);
-        // Buy Ship on the class you fly follows Option LIVE while the
-        // shipyard is up (refreshTradeState; modifier_keys.ts).
+        // The quote and Buy Ship follow Option LIVE while the shipyard is
+        // up (refreshTradeState; modifier_keys.ts).
         const option = optionHeldChanges.subscribe(() => {
             if (this.alive && this.container.visible) {
                 this.refreshTradeState();
@@ -547,18 +547,23 @@ export class Shipyard extends Menu<Entity> {
         }
         const stockCheck = canBuyStockShip(ship, this.stockContext());
         const shipStorage = enhancementEnabled('enhShipStorage');
+        // While Option is held with ship storage on, a click on Buy Ship
+        // is a buy-and-keep (buyShip): the full price, nothing traded in.
+        // So for EVERY hull the pane quotes that and Buy Ship follows its
+        // rules (canBuyAndKeep), greyed when only the trade-in is
+        // affordable, rather than quote a trade-in the click won't make.
+        // Releasing Option (or the window losing focus) puts the trade-in
+        // quote back. Storage off: Option changes nothing.
+        const keep = shipStorage && isOptionHeld();
         // The class you already fly: greyed, its price pane blank and no
         // caption, as in the original (reference "Buy Ship on the class
         // you fly", 2026-11-28; canBuyShip refuses the trade), but live
-        // while Option is held with ship storage on, since an Option-click
-        // then buys a second one and stores yours (buyShip), quoted at the
-        // full price. Releasing Option (or the window losing focus) greys
-        // it again.
+        // under that buy-and-keep, which buys a second one and stores
+        // yours.
         const ownClass = isOwnShipClass(ship, context);
-        const keepOwn = ownClass && shipStorage && isOptionHeld();
-        this.setPriceText(ownClass && !keepOwn ? undefined
-            : shipyardPriceReadout(ship, context, keepOwn));
-        const check = keepOwn
+        this.setPriceText(ownClass && !keep ? undefined
+            : shipyardPriceReadout(ship, context, keep));
+        const check = keep
             ? canBuyAndKeep(ship, context) : canBuyShip(ship, context);
         this.buttons.buy.state =
             (stockCheck.allowed && check.allowed) ? 'normal' : 'grey';

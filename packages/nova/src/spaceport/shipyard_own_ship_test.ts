@@ -280,9 +280,97 @@ describe('Buy Ship on the class you fly', () => {
             expect(quote()).toBe('2,500 cr / 37,500 cr');
             option(true);
             expect(buy()).toBe('normal');
+            // Quoted as the buy-and-keep an Option-click makes.
+            expect(quote()).toBe('0 cr / 40,000 cr');
             shipyard.dismiss();
             await shown;
         });
+
+    describe('Option on any other hull (FIX_OPTION_PRICE_QUOTE)', () => {
+        it('quotes the buy-and-keep while Option is held, and the trade-in '
+            + 'again on the release or a window blur', async () => {
+                const { shipyard, shown, buy, hint, status, quote } =
+                    await open(player(), 2);
+                expect(quote()).toBe('2,500 cr / 37,500 cr');
+                option(true);
+                expect(quote()).toBe('0 cr / 40,000 cr');
+                expect(buy()).toBe('normal');
+                expect(status()).toBe('');
+                expect(hint()).toBe(KEEP_HINT);
+                option(false);
+                expect(quote()).toBe('2,500 cr / 37,500 cr');
+                option(true);
+                releaseModifierKeys();
+                expect(quote()).toBe('2,500 cr / 37,500 cr');
+                expect(buy()).toBe('normal');
+                shipyard.dismiss();
+                await shown;
+            });
+
+        it('greys Buy Ship while Option is held when only the trade-in is '
+            + 'affordable, and says why, as the Option-click refuses',
+            async () => {
+                // 38,000: the 37,500 trade-in, not the 40,000 full price.
+                const entity = player(38_000);
+                const { shipyard, shown, purchased, buy, hint, status,
+                    quote } = await open(entity, 2);
+                expect(buy()).toBe('normal');
+                expect(hint()).toBe(KEEP_HINT);
+                option(true);
+                expect(quote()).toBe('0 cr / 40,000 cr');
+                expect(buy()).toBe('grey');
+                expect(status())
+                    .toBe("You can't afford this ship without a trade-in!");
+                expect(hint()).toBe('');
+                // What the Option-click does then: nothing bought, no
+                // prompt, the same caption.
+                await shipyard.buyShip({ option: true, shift: false });
+                expect(shipyard.namePrompt.alert.shown).toBeFalse();
+                expect(purchased.length).toBe(0);
+                expect(status())
+                    .toBe("You can't afford this ship without a trade-in!");
+                option(false);
+                expect(buy()).toBe('normal');
+                expect(status()).toBe('');
+                expect(quote()).toBe('2,500 cr / 37,500 cr');
+                shipyard.dismiss();
+                const final = await shown;
+                expect(final.components.get(CreditsComponent)?.credits)
+                    .toBe(38_000);
+            });
+
+        it('an Option-click charges exactly the quoted full price',
+            async () => {
+                const { shipyard, shown, purchased, quote } =
+                    await open(player(), 2);
+                option(true);
+                expect(quote()).toBe('0 cr / 40,000 cr');
+                const buying = shipyard.buyShip({ option: true, shift: false });
+                await settle();
+                shipyard.namePrompt.alert.type('Heavy');
+                shipyard.namePrompt.alert.confirm();
+                await buying;
+                expect(purchased.length).toBe(1);
+                expect(purchased[0].components.get(CreditsComponent)!.credits)
+                    .toBe(1_000_000 - 40_000);
+                expect(purchased[0].components.get(StoredShipsComponent)
+                    ?.map(record => record.ship)).toEqual([OWN]);
+                shipyard.dismiss();
+                await shown;
+            });
+
+        it('with ship storage OFF, Option changes nothing', async () => {
+            overrideEnhancements({ enhShipStorage: false });
+            const { shipyard, shown, buy, status, quote } =
+                await open(player(38_000), 2);
+            option(true);
+            expect(quote()).toBe('2,500 cr / 37,500 cr');
+            expect(buy()).toBe('normal');
+            expect(status()).toBe('');
+            shipyard.dismiss();
+            await shown;
+        });
+    });
 });
 
 describe('modifier_keys', () => {
