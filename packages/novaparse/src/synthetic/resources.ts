@@ -473,7 +473,9 @@ export function buildSyntheticResources(): ResourceSpec[] {
         add("shïp", def.id, def.name, ship(def));
         add("shän", def.id, def.name, shan(def.animation));
         add("dësc", shipDesc(def.id), def.name, desc(def.desc, def.infoPict));
-        add("dësc", pilotDesc(def.id), `${def.name} pilot`, desc(def.pilotDesc));
+        // The hire dësc carries the info picture too, as stock does.
+        add("dësc", pilotDesc(def.id), `${def.name} pilot`,
+            desc(def.pilotDesc, def.infoPict));
     }
     for (const def of DUDES) add("düde", def.id, def.name, dude(def));
     for (const def of FLETS) add("flët", def.id, def.name, flet(def));

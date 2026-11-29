@@ -48,6 +48,18 @@ describe('ship info pict against real Nova data', () => {
         }
     });
 
+    it('reads the hire dialog\'s picture from the hire dësc (14000 + id - '
+        + '128), which stock gives the shipyard dësc\'s Graphic', async () => {
+        // w63_compactinfo_b: the hire Info follows the HIRE dësc. In stock
+        // the two always agree; a hull with neither gets null.
+        for (const id of ['nova:128', 'nova:361', 'nova:380']) {
+            const data = await ship(id);
+            expect(data.hireInfoPict).withContext(id).toBeTruthy();
+            expect(data.hireInfoPict).withContext(id).toBe(data.infoPict);
+        }
+        expect((await ship('nova:188')).hireInfoPict).toBeNull();
+    });
+
     it('leaves infoPict null for a ship whose dësc defines no graphic',
         async () => {
             // shïp 188 is a second "Shuttle" entry whose dësc Graphic is

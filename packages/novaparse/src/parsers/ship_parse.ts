@@ -163,10 +163,15 @@ export async function ShipParse(ship: ShipResource,
     // 5000 + id - 128 and the 128x64 HUD target render at 3000 + id - 128.
     // Only 97 of the 288 stock ships resolve one (99 have a dësc, two of
     // which set graphic <= 0); the rest, and plug-in ships, which
-    // routinely omit it, fall back to the browse pict.
-    const infoGraphic = descResource?.graphic ?? -1;
-    const infoPict = infoGraphic > 0
-        ? (ship.idSpace.PICT[infoGraphic]?.globalID ?? null) : null;
+    // routinely omit it, get the compact sheet (PICT 8506) instead.
+    const pictOfGraphic = (graphic: number) => graphic > 0
+        ? (ship.idSpace.PICT[graphic]?.globalID ?? null) : null;
+    const infoPict = pictOfGraphic(descResource?.graphic ?? -1);
+    // The bar's hire dialog takes its Info picture from the HIRE dësc
+    // (14000 + id - 128), the same dësc as pilotDesc below (reference
+    // w63_compactinfo_b; ShipData.hireInfoPict).
+    const hireInfoPict = pictOfGraphic(
+        ship.idSpace.dësc[ship.id - 128 + 14000]?.graphic ?? -1);
 
     // The ship's two bööm references, resolved through its own id space.
     var initialExplosionID: string | null = null;
@@ -476,6 +481,7 @@ export async function ShipParse(ship: ShipResource,
         physics,
         pict: pictID,
         infoPict,
+        hireInfoPict,
         targetPict,
         desc: desc,
         outfits,

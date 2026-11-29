@@ -196,10 +196,21 @@ export interface ShipData extends SpaceObjectData {
      * different art from `pict` rather than a scaled copy of it (see the
      * shipyard/*_info.png reference screenshots).
      *
-     * Null when the ship has no dedicated info picture, in which case the
-     * dialog falls back to `pict`. Plug-ins routinely omit it.
+     * The shipyard dësc's (13000 + id - 128) Graphic. Null when the ship
+     * has no dedicated info picture, in which case the dialog shows the
+     * original's compact sheet (PICT 8506) instead. Plug-ins routinely
+     * omit it.
      */
     infoPict: string | null;
+    /**
+     * The same picture for the bar's hire dialog, whose Info reads the
+     * HIRE dësc's (14000 + id - 128) Graphic, not the shipyard dësc's
+     * (reference w63_compactinfo / _b: a hull with only the shipyard
+     * Graphic got the compact sheet in the hire dialog, one with only the
+     * hire Graphic the picture sheet there). Every hireable stock hull
+     * gives both dëscs the same Graphic. Null when there is none.
+     */
+    hireInfoPict: string | null;
     /**
      * The 128x64 HUD target render the original's target display shows
      * (PICT 3000 + shïp id - 128; a later ship with the same base sprite
@@ -591,6 +602,7 @@ export function getDefaultShipData(): ShipData {
         physics: getDefaultShipPhysics(),
         pict: "default",
         infoPict: null,
+        hireInfoPict: null,
         targetPict: null,
         desc: "default",
         outfits: {},
