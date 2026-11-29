@@ -33309,6 +33309,79 @@ row label only); NovaJS's draws "Formation" there (not changed).
 `recording.events.json`; `tools/gen.mjs` builds the pilots and scenarios,
 `tools/queue.sh` runs them).
 
+### Escort command sounds, NOVAREF_OWNER=escortsounds: an order that CHANGES some escort's order makes ONE of them say an acknowledgement from its voice (snd 1000 + 100 x VoiceType + 0..9) within a frame of the key; an order that changes nothing is silent and prints nothing; `e` beeps snd 150 opening and closing the panel and snd 153 with no escorts; a row with escorts snd 152, a grey row nothing (2026-11-29)
+
+**Capability: recording the original's sound (BlackHole on seal).** Matthew
+approved a loopback audio device (not the microphone). The GitHub releases of
+ExistentialAudio/BlackHole carry no installer, so it was **built from source**
+on the MacBook: tag **v0.7.1**, commit `e2b22aaaba4e507a097131704bf96dabc004d9cf`,
+Xcode 16.2 / SDK 15.2, `xcodebuild -project BlackHole.xcodeproj -configuration
+Release -target BlackHole MACOSX_DEPLOYMENT_TARGET=10.13 ARCHS=x86_64
+CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
+ENABLE_HARDENED_RUNTIME=NO PRODUCT_BUNDLE_IDENTIFIER=audio.existential.BlackHole2ch
+GCC_PREPROCESSOR_DEFINITIONS='$GCC_PREPROCESSOR_DEFINITIONS kNumber_Of_Channels=2
+kPlugIn_BundleID="audio.existential.BlackHole2ch" kDriver_Name="BlackHole"'`
+(the definitions are upstream's `Installer/create_installer.sh` ones),
+ad-hoc signed, binary SHA-256 `8b40fabfea856f4f6801ef8ffc66511ff2cdc37eb3128203be999a5ee7a4f52f`. Matthew installed it
+(`/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver`, root:wheel, coreaudiod
+restarted); the device is "BlackHole 2ch" (48 kHz stereo). Seal's output
+before and after every run: Built-in Output for the default and the system
+output (volume 25, muted). `record start --audio` / a scenario's
+`"audio": true` route the default output to the loopback and back (scripts/
+novaref README "Audio"); every run here routed before the game launched.
+Two lessons: one ffmpeg capturing the screen AND the loopback lost about 30%
+of the audio buffers, so the audio has its own ffmpeg; that one still drops
+about 4% (10.7 ms each, at timestamps it records), which the mux pads with
+silence. `analysis/snd_match.mjs --head 0.6` (each snd's first 0.6 s)
+identifies speech at NCC 0.5-0.8.
+
+**Runs** (`scen/es_a.json`: two hired kit discs, a captured disc, a captured
+Kit Fighter, a 4-fighter Kit bay, quiet Kit Range, all kit hulls with no
+inherent govt; `scen/es_b.json`: stock hired escorts Fed Patrol Boat (Federation
+VoiceType 1), Pirate Valkyrie (5), Phoenix (Auroran 4), Rebel Viper (2), Fed
+Carrier (1), the Kit bay, in Kit Assist Stay; `scen/es_0.json`: no escorts).
+Keys 3-4 s apart, sound and video frame-stamped.
+
+| input | sound (time after the key) | status line |
+|---|---|---|
+| `f` / `d` / `v` / `c` that changes an escort's order (panel open or closed, all ships or one row) | ONE escort's acknowledgement, +0.03-0.05 s, about 1 s long: kit hulls 1002-1006 (voice type 0, 11 of 11 orders); stock fleet 1102, 1103, 1106 (Federation) and 1402, 1404, 1406 (Auroran: EVEN ids only, the 8-sound set split per ship); 1002 once from the player's own bay fighter (a Kit Fighter, voice 0) | "New escort orders assigned: Fighters will attack." (the escortorders reference) |
+| the same order again (c x6 on escorts in formation, v x3 after v) | nothing | nothing |
+| an order to the Fighters row with only the captured Kit Fighter in it | its acknowledgement (1005) | yes |
+| `e` opening the panel, `e` closing it | snd 150 (Beep1) | |
+| `e` with no escorts | snd 153 (Beep4, "can't do that") | "You don't have any escorts." |
+| `f` / `d` / `v` / `c` with no escorts | nothing | nothing |
+| `2` (Fighters, has escorts) with the panel open | snd 152 (Beep3) | |
+| `4` (Warships, grey) with the panel open | nothing; the selection stayed on row 2 | |
+| bay launch (secondary fire with the bay) | the bay weapon's own sound (wëap Sound: Kit bay 221) | |
+
+Over 7 stock-fleet orders only the Federation (3) and Auroran (3) hulls and
+the bay fighter (1) spoke; the speaker looks random. Not measured: whether
+`f` WITH a target uses the targeting set (1010+; the fight's weapons masked
+the first second after every order there), and victory speech. Side
+observation: in es_a the panel stayed open 11 s after its last row key while
+orders changed (the wave-4 timer said 8.3 s; unchecked here).
+
+**Same rules as the status line (escortorders):** sound and line go
+together. An order that changes something gets both; the same order again,
+any order with no escorts, and a fighter launch get neither (a launch plays
+only its bay weapon's own firing sound); a grey row is skipped silently.
+
+**NovaJS (this change):** `ShipData.escortVoice` (attributes-govt VoiceType,
+voice 0 without one, null for -1, the snd ids present per set, the Bible's
+even / odd parity) and `display/escort_voice.ts`: the escort panel plugin's
+`ordered` handler, which prints the escortorders line only when the order
+changes something, also plays one random changed escort's acknowledgement
+on the UI sound channel; `display/escort_panel.ts` plays 150 / 153 / 152 as
+above. Headless check: every case in the table emitted the expected
+UiSoundEvent (Fed Patrol Boat 1100 / 1102, Phoenix 1405, Viper 1002; repeats
+silent).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-escortsounds/`
+(`runs/20261129-111623-es_a`, `runs/20261129-112417-es_b`,
+`runs/20261129-114114-es_0`: `recording.mp4`, `recording-av.mp4` (re-muxed with
+gap filling), `recording.audio.mka`, `snd_match_head.json`; the first es_a /
+es_0 runs are the single-process captures with 30% buffer loss).
+
 ## Pending
 
 | id | question | status |
@@ -33368,7 +33441,7 @@ row label only); NovaJS's draws "Formation" there (not changed).
 | Wave 53 leftovers | NB: whether the nebula rect's left / right / bottom edges are strict like the top (y > YPos measured twice); when exactly OnExplore runs (it ran by a landing with the map never opened); a nëbu with 4-7 or unsorted PICTs | open |
 | Jump flash leftovers | A second (and third) hypergate transit at 60 fps (`jf_gate`, one run so far: one white refresh); a jump into a much heavier system (a big stock fleet battle) to see whether the white ever reaches three refreshes; whether a wormhole's frozen last origin frame (50-83 ms) grows with the destination's load | Open (2026-11-28, `20261128-jumpflash/scen/jf_gate.json` and `jf_worm.json` are ready to rerun) |
 | BBS-long | A Mission BBS with more jobs than its twelve list rows (a kit port offering 20+ jobs): does the original's list show a scroll bar or arrows; do the wheel, PageUp / PageDown / Home / End move it; does Down past the last row shown scroll it by one row (and where does the selection sit); does Up from the first job wrap to the last? NovaJS (2026-11-28) puts a scroll bar and the wheel behind the `enhBbsScrollBar` NovaJS Enhancement (`N/spaceport/list_scroll_bar.ts`, `N/spaceport/mission_board.ts`); off, the list only follows the selection the arrow keys move, scrolled into view a row at a time, which is unmeasured. | not run |
-| Escort command sounds (escortsounds) | Which snd each escort command plays (the `e`-panel commands and the f / d / v / c keys, launch / recall fighters, a refused or invalid order) and whether a status line comes with it. The Bible's gövt VoiceType says escorts speak from snd 1000-1729 (acknowledgement / targeting / victory per voice type; NovaJS parses VoiceType but plays no voices). Tooling is ready: `record start --audio` / a run's `"audio": true` route the default output to the BlackHole loopback and back (scripts/novaref README "Audio"), and `analysis/snd_match.mjs` cross-correlates every decoded snd against the recording (a synthetic mix of snd 150 / 1000 / 1011 / 150 came back at the right times, NCC 0.72-0.98, no false matches). The old Mac's output before any change: Built-in Output for both default and system output (volume 25, muted). | **blocked 2026-11-29:** BlackHole is not installed. Its GitHub releases carry no installer (the project links its signed pkg on existential.audio), and the download from there was refused by the agent's permission check. |
+| Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech?) and victory speech, masked by weapons fire. |
 
 ## Catalogue
 
