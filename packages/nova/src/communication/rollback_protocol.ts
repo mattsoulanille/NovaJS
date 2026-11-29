@@ -1431,6 +1431,24 @@ export const STATE_HASH_INTERVAL = 60;
 //    wire schema fingerprint changes (a89451263799a727 ->
 //    3db2d82e95ba0da8), and the join gate keeps older and newer builds
 //    apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): a deviceless escort loses its cloaked leader
+//    (reference "A deviceless escort following a cloaked leader
+//    (cloakfollow)"). NpcState gains four optional numbers:
+//    `leaderCloakedAt` (when the follower first saw its leader cloaked),
+//    `lostGoalX` / `lostGoalY` (the point it flies to and holds once it has
+//    lost the leader) and `leaderBackAt` (when the lost leader decloaked).
+//    Sim-rule change alongside (npc/lost_leader.ts, called from
+//    FormationSystem): a formation follower with no working cloaking device
+//    of its own, not cloaked itself and not in the area-cloak shimmer,
+//    loses a cloaked leader 1.85 s after first seeing it cloaked, brakes
+//    where it is, and whenever the leader is more than 365 px off flies to
+//    the leader's position and stops there; 1.25 s after the leader
+//    decloaks it takes up formation again. No input or message kind
+//    changes. The derived wire schema fingerprint changes
+//    (3db2d82e95ba0da8 -> 9b7a8cd9ad9f708e), and the join gate keeps older
+//    and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

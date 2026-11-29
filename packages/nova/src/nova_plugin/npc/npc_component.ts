@@ -146,6 +146,21 @@ export const NpcState = t.intersection([t.type({
      * cloaked (npc/escort_cloak.ts): the area cloak catches it only at the
      * leader's cloak onset. Set only while the leader is cloaked. */
     leaderWasCloaked: t.boolean,
+    /** Sim time (ms) a formation follower with no cloaking device first
+     * saw its leader cloaked (npc/lost_leader.ts): it loses the leader
+     * LOST_LEADER_HALT_DELAY_MS later. Set only while the leader is
+     * cloaked or the follower is still holding its lost-leader point. */
+    leaderCloakedAt: t.number,
+    /** The point (world px) a formation follower that has lost its cloaked
+     * leader flies to and holds (npc/lost_leader.ts): where it braked to
+     * at the loss, then where it last saw the leader. Both set together,
+     * only while the leader is lost. */
+    lostGoalX: t.number,
+    lostGoalY: t.number,
+    /** Sim time (ms) the lost leader decloaked (npc/lost_leader.ts): the
+     * follower holds its point LOST_LEADER_REJOIN_DELAY_MS longer, then
+     * takes up formation again. */
+    leaderBackAt: t.number,
 })]);
 export type NpcState = t.TypeOf<typeof NpcState>;
 export const NpcComponent = new Component<NpcState>('NpcComponent');

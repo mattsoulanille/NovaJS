@@ -7,7 +7,10 @@ import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { Query } from 'nova_ecs/query';
 import { ShipData } from 'novadatainterface/ship_data';
 import { System } from 'nova_ecs/system';
-import { BayFighterComponent, DisabledComponent } from '../ship/index.js';
+import {
+    BayFighterComponent, CloakActiveComponent, CloakComponent,
+    DisabledComponent, isCloaked,
+} from '../ship/index.js';
 import { EscortCommandComponent } from '../player/index.js';
 import { JumpComponent } from '../travel/index.js';
 import { NpcComponent } from './npc_component.js';
@@ -17,6 +20,8 @@ import {
     offFormationBusiness, steerFormation,
 } from './npc_formation.js';
 import { EscortLandingComponent } from '../player/index.js';
+import { lostLeaderGoal, steerLostLeaderHold } from './lost_leader.js';
+import { inertialessPhysics } from './inertialess_steering.js';
 import { ShipDataComponent, ShipPhysicsComponent, unchargedTurnRate } from '../ship/index.js';
 
 /**
@@ -160,6 +165,30 @@ export const FormationSystem = new System({
         // hull is flown by a controller of its own (heading plus throttle,
         // steerInertialessFormation), which converts a speed change into a
         // throttle with the acceleration the integrator will apply.
+        // A follower with no cloaking device loses a cloaked leader and
+        // hops after it (npc/lost_leader.ts): it flies to and holds a point
+        // instead of its station.
+        if (npc) {
+            const own = entity.components;
+            const goal = lostLeaderGoal(npc, time.time,
+                own.get(CloakComponent)?.canCloak !== true
+                && !isCloaked(own.get(CloakActiveComponent))
+                && npc.areaCloak !== true,
+                isCloaked(leaderEntity?.components.get(CloakActiveComponent)),
+                movement, leader, physics.acceleration);
+            if (goal) {
+                const inertialess = inertialessPhysics(movementPhysics,
+                    physics);
+                steerLostLeaderHold(movement, inertialess
+                    ? { ...inertialess, inertialess: true }
+                    : {
+                        acceleration: physics.acceleration,
+                        turnRate: unchargedTurnRate(physics.turnRate),
+                        speed: physics.speed,
+                    }, goal, time.delta_s);
+                return;
+            }
+        }
         steerFormation(movement, leader, formation,
             physics.acceleration, time.delta_s,
             rank < 0 ? formation.slot : rank,

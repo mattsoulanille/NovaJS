@@ -58,9 +58,10 @@ import { NpcState } from './npc_component.js';
  *    radar and not Tab-able, where the control run (the same lead with a
  *    plain cloak) showed and targeted them: the bit cloaks them there.
  *
- * Not modelled: a deviceless escort of a cloaked leader stops keeping its
- * slot (the player's parked 150-180 px off it until the player decloaked;
- * a fleet's sat dead still for two minutes), see the reference.
+ * A deviceless escort of a cloaked leader (no area shimmer) stops keeping
+ * its slot and hops after the leader from one last-seen point to the next:
+ * npc/lost_leader.ts (reference "A deviceless escort following a cloaked
+ * leader (cloakfollow)").
  */
 
 /** The escort's cloak engages this long after its leader's. Reference: 25

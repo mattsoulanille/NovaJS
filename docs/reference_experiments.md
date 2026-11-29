@@ -33003,9 +33003,11 @@ specs `escort_cloak_test.ts`, `display/ship_animation_alpha_test.ts`,
 - 9: a deviceless NPC fleet escort is cloaked by its lead's area cloak, and
   the radar hides a ship cloaked with no device of its own.
 - 10: a lock on a cloaked ship of the targeter's own flock is kept.
-- **Not modelled:** finding 7 (the deviceless escort / fleet escort that
-  loses its cloaked leader); NovaJS escorts keep formation on a cloaked
-  leader.
+- **Not modelled** at the time: finding 7 (the deviceless escort / fleet
+  escort that loses its cloaked leader). Since modelled: see "A deviceless
+  escort following a cloaked leader (cloakfollow)", which also re-reads
+  finding 9's control: the fleet did not sit still for two minutes but sat
+  8-12 s at a time and moved off between.
 
 Confidence: high for 1-4, 6 and 8 (two to three runs each, frame-stamped);
 medium for 9 (one run and one control), for 5's 7 % floor (one hull: 7
@@ -33381,6 +33383,121 @@ silent).
 `runs/20261129-114114-es_0`: `recording.mp4`, `recording-av.mp4` (re-muxed with
 gap filling), `recording.audio.mka`, `snd_match_head.json`; the first es_a /
 es_0 runs are the single-process captures with 30% buffer loss).
+
+### A deviceless escort following a cloaked leader (cloakfollow), NOVAREF_OWNER=tledge: about 1.85 s after the player cloaks, an escort with no cloaking device brakes to a halt where it is; it sits there for as long as the player stays within about 365 px, and once the player is farther it flies to where it saw the player, on the player's own track (not its slot), and stops again; so a moving player is followed in hops, about every 8.4 s at 44 px/s; whether the cloak shows on the radar changes nothing; a decloak brings the flock back about 1.3 s after the key (2026-11-29)
+
+**Question** (Matthew, on escortcloak finding 7): "I think under 'radar
+visible cloak' at least, they might still follow with gradual updates, and
+they sort of go to the last known position on radar and then stop,
+repeating this periodically."
+
+**Rig** (no kit ids: the run-only `scripts/novaref/kits/xf_cloakfollow.mjs`,
+sorting after `testkit`, overrides kit hulls for the run; oütf 635 is
+run-only). Kit Sub Range (sÿst 2045, no traffic). The player in the Kit
+Lancer (shïp 703, inertialess, Speed overridden to 300 or 100: a steady
+132 or 44 px/s after one Up pulse, the speed read off the resting escorts'
+drift) with six hired disc escorts: red (721) carries the stock Wraith
+Cloaking Device (oütf 266) as the control that cloaks with the player;
+green, blue, yellow, magenta and cyan (722-726) carry NO cloak. The
+player's device: the stock Wraith device (oütf 266, ModVal 0x0002, visible
+on radar; runs `vis`, `vis2`, `visslow`) or oütf 635 XF Radar Hidden (266 with
+ModVal 0: hidden from radar, no drain; `hid`, `hidslow`). Each run: Enter
+Ship, one Up pulse, 6 s flying in formation, `u`, 30 s cloaked on a straight
+line, `u`, 10 s. `hops`: the cloak at rest, then hops of about 155, 404 and
+800 px (Up held 1.17 / 3.06 / 6.07 s, Down brakes the inertialess hull),
+sitting 14-16 s after each. Read off the 30 fps window recordings by colour
+(`tools/track.mjs`, positions relative to the player at (318,302); the
+radar's grey blips beyond the screen), turned into world positions with the
+player's steady velocity (`tools/world.mjs`, `tools/stops.mjs`: every rest
+spell of 0.6 s or more, and when the player was at that point).
+
+**Findings.**
+
+1. **The halt.** In all five straight-line runs the five deviceless discs
+   began to slow 1.80-1.90 s after the `u` key, together, and came to rest
+   about 1 s later (132 px/s) where they were, about on their slots. The red
+   control cloaked and kept its slot throughout.
+2. **No time-based updates.** After the 155 px hop (the player still,
+   190-250 px from the discs) not one disc moved in 14 s.
+3. **The hop.** Once the player was farther than about 365 px (five hops of
+   the slow runs: 357-368 px from the disc's resting point to the player,
+   measured at the instant the disc was later found to have flown for),
+   each disc flew off at full speed (about 250 px/s) and stopped ON THE
+   PLAYER'S TRACK (1-11 px off it, fourteen rests in the four runs), not on
+   its slot: the flock bunched at one point. Each disc went on its own
+   (the one left farther behind first), so in the slow runs the hops were
+   0.5-2.3 s apart across the flock.
+4. **Where it stops.** From the 44 px/s player the point was the player's
+   position as the disc set off, give or take half a second (it rested
+   about 227 px behind the player), and the cycle was 8.22-8.46 s per disc
+   (365 px at 44 px/s), ten intervals in two runs. From the 132 px/s
+   player the discs came up to 70-150 px behind it, rested there about
+   1-2 s and set off again every 9.1-9.2 s (three runs: the rests began
+   11.0-11.2 s and 20.1-20.2 s after the cloak key in all three). After the 404 and
+   800 px hops, which STOPPED the player, they came to rest 120-250 px PAST
+   it on the line it had moved (lateral 0-35 px): the point they fly for is
+   led along the leader's motion; how far depends on the case (none seen at
+   44 px/s), so it is no single constant.
+5. **The radar bit does not matter.** `hid` / `hidslow` (hidden from radar)
+   repeated `vis` / `visslow` / `vis2`: the same halt at 1.8-1.9 s, the same
+   returns to the screen at 25.0 / 34.2 / 43.4 s in `vis` and `hid`, the
+   same 8.3-8.5 s hops in both slow runs.
+6. **The decloak.** The discs, at rest when the player decloaked, set off
+   for their slots about 1.3-1.4 s after the key (two fast runs), as escorts
+   with a device take to decloak, and were back in formation about 6-7 s
+   later.
+7. **Re-reading escortcloak's NPC fleet control** (`npcctl`, a cloaked AI 1
+   lead): its deviceless discs did NOT sit still for two minutes, as that
+   section says: they sat 8-12 s at a time and moved off between, out of the
+   screen and back at new places, which fits the same hops (the lead's moves
+   were not measured).
+
+So Matthew's picture is right except for the clock: the escort goes to
+the last place it saw the leader and stops; what sends it again is the
+leader getting about 365 px away, not a timer, and the radar bit plays no
+part.
+
+**NovaJS before** (main c9f7ecd5): a deviceless escort kept formation on a
+cloaked leader (`escort_cloak.ts` "Not modelled").
+
+**NovaJS now** (`N/nova_plugin/npc/lost_leader.ts`, FormationSystem in
+`npc_formation_system.ts`; specs `lost_leader_test.ts`): a formation
+follower holding formation whose leader is cloaked, with no working cloak of
+its own, not cloaked itself and not in the area-cloak shimmer, loses its
+leader 1.85 s after first seeing it cloaked (`NpcState.leaderCloakedAt`).
+It then flies to and holds a point (`NpcState.lostGoalX` / `lostGoalY`):
+its own stopping point at the loss, then, on every tick the leader is
+farther than 365 px from it, the leader's position (the last place it saw
+it). FormationSystem flies it there with a stop-on-the-point steering of its
+own (`steerLostLeaderHold`: straight at the point, no faster than it can
+stop from after a half turn; formation station-keeping, with its quarter-
+thrust trim, overshot a 400 px hop by 70-200 px and came back). After the
+leader decloaks the follower holds its point 1.25 s more
+(`NpcState.leaderBackAt`), then takes up formation. The same rule covers NPC
+fleet escorts (GUESS, finding 7). Schema: four new optional NpcState numbers
+(rollback_protocol.ts "Also under 8"). A headless check of the rule with a
+disc-like hull: from a 44 px/s leader it rests about 4.6 s and hops every 9.4
+s (the original: about 4 s and 8.4 s).
+
+**Not modelled:** what brought the original's flock up close to a FAST
+leader (70-150 px behind it, every 9.1 s) and past one that had stopped
+(120-250 px): the point those runs flew for lay ahead of where the leader
+was when it passed 365 px, led along its motion, but no single lead fits
+them and the slow runs, whose points had none. NovaJS's flock chases a fast
+leader about 365 px behind instead, and reaches a stopped one on its spot.
+
+Confidence: high for the halt delay, the 365 px trigger (five slow hops
+and the 14 s with no move), the stop on the leader's track and the radar
+bit; medium for the decloak delay (two runs); the fast-leader case is open.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-cloakfollow/`
+(`runs/<cell>/<ts>-xf_<cell>/recording.mp4`, `track.jsonl`;
+`tools/gen.mjs` builds the plug-ins, pilots and scenarios, `tools/queue.sh`
+runs them, `tools/track.mjs` / `table.mjs` / `world.mjs` / `stops.mjs` read
+them, `tools/sim1d.mjs` the 1-D fits of candidate rules). Headless NovaJS
+check: `N/scripts/cloak_follow_browser.mjs` (a hired Shuttle behind a
+cloaked 63 px/s Shuttle took its point 2.0 s after `u`, hopped every 8 s,
+and rejoined after the decloak).
 
 ## Pending
 
