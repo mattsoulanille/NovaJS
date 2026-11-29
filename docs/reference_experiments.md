@@ -32586,6 +32586,136 @@ DropCargText, `73-land2.png` CompText; `plugins/`, `scen/gen.mjs`,
 `tools/queue.sh`). A fourth run (`all2`: `all` with the big port) was
 queued and cancelled once `sdt` and `lct` had answered its questions.
 
+### Mission list -> map (missionmap): `m` in the `i` active-missions dialog opens the star map OVER it, docked and in flight, and the selected mission's current destination is drawn with a GREEN arrow instead of orange, but only for a mïsn with Flags 0x0100 (a flagless selection changes nothing); closing the map (`m` or Done) returns to the dialog with the same row; the plotted route is kept; the Mission BBS's `m` does the same over the board; every arrow, orange or green, marks a mission's CURRENT leg only (2026-11-29)
+
+**Question** (Matthew, 2026-11-28: "I think I should be able to open the
+map after I open the missions list, and it should highlight the selected
+mission's destination (check original nova, though)"; the hub clarified
+he means the `i` list of active missions). Can the map be opened from
+the `i` dialog (and from the Mission BBS), what does it highlight and how,
+what happens to the plotted route, and where does closing the map leave
+you?
+
+**Rigs** (`NOVAREF_OWNER=missionmap`). Two run-only, standalone plug-ins
+(stock data, no kit ids: mïsn 1100-1105 / dësc 4972-4977, not stock), each
+putting Mission BBS jobs at Earth. Pilot
+`scripts/novaref/pilots/mm_missionmap.json` (stock Shuttle at Earth,
+everything explored). Both scenarios land, then are hand-driven with the
+window recorded.
+- Round 1, `kits/mm_missionmap.mjs` / `scenarios/mm_missionmap.json`.
+  Five jobs, all Flags 0 except as noted:
+  - MM Pickup Return: TravelStel Tau Prime (Tau Ceti), 1 t picked up
+    there, ReturnStel Fermia (Arcturus).
+  - MM Ship Arrow: Flags 0x0200, ShipSyst Centauri, ReturnStel Serenity
+    (Lotus).
+  - MM Ship Plain: ShipSyst Wolf 359, ReturnStel Las Vegas (Vega).
+  - MM Plain: ReturnStel Spica.
+  - MM Hidden: Flags 0x0002, ReturnStel Sirius Prime.
+
+  A stock "Ferry Passengers to Gem" (Fomalhaut) was accepted too. Stock
+  Ferry and Delivery jobs carry Flags 0x0100; 232 of the 358 stock BBS
+  jobs do.
+- Round 2, `kits/mm_missionmap2.mjs` / `scenarios/mm_missionmap2.json`.
+  The same kinds of jobs, now WITH 0x0100:
+  - MG Pickup Return: 0x0100.
+  - MG Ship Arrow: 0x0300.
+  - MG Ship Plain: 0x0100.
+  - MG Spica Green: 0x0100, to Spica.
+  - MG Spica Plain: Flags 0, ALSO to Spica.
+  - MG Hidden Green: 0x0102, to Sirius.
+
+**Results, round 1** (flagless kit jobs plus the stock 0x0100 Ferry):
+
+| where | action | result |
+|---|---|---|
+| Mission BBS, a stock Ferry job selected | `m` | the map opens over the board with a **green** arrow on the job's system (Fomalhaut). The arrow is cicn 15001 art, up-right of the dot, pointing down-left at it. |
+| Mission BBS, MM Pickup Return (Flags 0) selected | `m` | the map opens with **no green anywhere** |
+| Mission BBS | `m` again | the map closes; back in the BBS, same row |
+| spaceport `i`, MM Hidden (row 1) selected | `m` | **the map opens over the dialog**. Orange arrows on Tau Ceti, Centauri, Lotus, Vega, Spica and Fomalhaut. None on Arcturus, Wolf 359 or Sirius. No green. |
+| spaceport `i`, Ferry to Gem selected | `m` | the same map, except that Fomalhaut's arrow is **green** (up-right) and its orange (up-left) is **gone**. It stays static over 90 frames (no blink). |
+| spaceport `i`, MM Pickup Return or MM Ship Arrow selected | `m` | identical to the MM Hidden map |
+| map opened from `i` | `m` again, or the map's Done | back in the `i` dialog, same row selected |
+| spaceport, after shift-clicking the route Sol -> Tau Ceti -> Merrynne | `i`, Ferry, `m` | the route is drawn as before, with the green Ferry arrow beside it. After closing, the plain map still has the route. |
+| in flight (after Leave), `i`, Ferry selected | `m` | as when docked: the map over the dialog, green on Fomalhaut, the route kept (Destination System: Tau Ceti, Clear Route live); `m` returns to the dialog |
+| in flight, a click on the list's empty rows | | the selection stays (the list has no "nothing selected" state); `m` then marks the same row |
+| in flight, plain `m` (no dialog) | | orange on Fomalhaut, no green |
+
+**Results, round 2** (0x0100 jobs). In each row, the selected job's
+system turned green.
+
+| selected | BBS listing, `m` | `i` row, `m` |
+|---|---|---|
+| MG Pickup Return (before the pickup) | green on Tau Ceti (the pickup) only, none on Arcturus | the same; Tau Ceti's orange gone |
+| MG Ship Arrow (0x0300) | green on Lotus (the return) only, **none on Centauri** (the ShipSyst) | green on Lotus; **Centauri keeps its orange** |
+| MG Ship Plain | green on Vega | green on Vega; its orange gone |
+| MG Spica Green | green on Spica | green on Spica, and **no orange on Spica at all**, although MG Spica Plain (Flags 0, also active) goes there; with MG Spica Plain selected, Spica is orange |
+| MG Hidden Green (0x0102) | **green on Sirius** | **green on Sirius** (it never has an orange) |
+
+**Findings.**
+1. `m` in the `i` dialog opens the map, landed and in flight, as a layer
+   over the dialog. There is no Map button. Closing the map (`m` or Done)
+   returns to the dialog with its selection. The BBS's `m` works the same
+   way: wave 10's "the BBS has no map button" stands, because it is a key.
+2. The selected mission is marked GREEN only when its mïsn has Flags
+   0x0100 ("Show green arrow on map in initial briefing"). A flagless
+   selection leaves the map exactly as a plain `m` draws it.
+3. The green arrow marks the selection's CURRENT leg's system only:
+   - the pickup's system before the pickup;
+   - never the ShipSyst;
+   - even under 0x0002, which hides only the orange.
+4. In the `i` dialog the green system is drawn green INSTEAD of orange:
+   - no orange there, not even another active mission's;
+   - the selection's other orange arrows, such as its ShipSyst's, stay.
+
+   In the BBS the listing is not active. Matthew's capture notes
+   (mission_bbs/notes.txt) have green and orange sharing a system there;
+   no shared case came up in these runs.
+5. The orange arrows mark each active mission's CURRENT leg. MM Pickup
+   Return, before its pickup, has an arrow on Tau Ceti only, none on
+   Arcturus. Flags 0x0200 adds the same orange arrow on the ShipSyst
+   (Centauri); without it, Wolf 359 stays unmarked. 0x0002 hides the
+   orange (Sirius).
+6. The plotted route is untouched by opening the map from a list. The
+   list cannot change while the map is up, because the map is modal.
+   Reopening the map after a new selection shows the new one.
+
+**NovaJS (base 84c1ee07).** Before the fix:
+- the `i` dialog ignored `m`;
+- the BBS's `m` opened the map but drew every listing's travel and
+  return systems green, with no 0x0100 test, beside the orange;
+- the orange arrows covered both the travel and the return systems.
+
+Fixed on branch `worktree-agent-a83557c8ac8e3f3bf`:
+- `N/spaceport/mission_info.ts`: MissionInfoOpenMap and
+  missionInfoMapMarks;
+- `N/display/mission_info_plugin.ts`: the flight map;
+- `N/spaceport/spaceport.ts`: the docked map;
+- `N/nova_plugin/missions/mission_map_marks.ts`: missionMarksOf and
+  selectedMissionMarks;
+- `N/spaceport/starmap_marks.ts`: orangeMarksBeside.
+
+`m` in the dialog now opens the flight or docked map over it. Both the
+green and the orange arrows follow findings 2-5. There is no toggle,
+because the original does this itself.
+
+Confidence: high for findings 1, 2, 4 and 6 (each seen docked and in
+flight, or several times), and for 3 (the BBS and `i` agree on every
+job). Finding 5's "current leg" rests on pickup jobs before their
+pickup. The switch to the return after the pickup is inferred, not
+watched. The BBS's shared-system case is not re-measured.
+
+**Evidence:**
+- Round 1: `~/.local/share/novaref/evidence/20261129-missionmap/run/20261129-004602-mm_missionmap/`:
+  - `05-bbs-m-row1.png` and `07-bbs-m-pickupreturn.png`;
+  - `16-port-i-m.png`, `19-port-i-ferry-m.png`, `21-port-i-pickup-m.png`
+    and `22-port-i-arrow-m.png`;
+  - `24-route-set.png` to `26-route-after.png`;
+  - `28-flight-i-ferry-m.png` and `33-flight-map-done-click.png`;
+  - `recording.mp4`.
+- Round 2: `.../run2/20261129-012758-mm_missionmap2/`:
+  - `09-bbsm-pickup.png` to `13-bbsm-hidden.png`;
+  - `16-im-hidden.png` to `21-im-pickup.png`.
+
 ## Pending
 
 | id | question | status |
