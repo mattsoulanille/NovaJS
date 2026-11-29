@@ -202,19 +202,26 @@ interface SpawnContext {
  *
  * A mission's ESCORT that FOLLOWS the player — ShipSyst -6 ("whatever
  * system the player is in") with ShipBehav 1 (protect the player) or
- * ShipGoal 3 (escort them), so it flies in the player's formation — JUMPS
- * IN WITH THE PLAYER instead of being re-placed by its ShipStart roll
- * (Matthew 2026-11-28: "When jumping to subsequent systems, it's not
- * placed in formation. It appears somewhere in the system currently").
+ * ShipGoal 3 (escort them), so it flies in the player's formation — and
+ * that does not "appear randomly" (ShipStart 0 or 2) JUMPS IN WITH THE
+ * PLAYER instead of being re-placed by its ShipStart roll (Matthew
+ * 2026-11-28: "When jumping to subsequent systems, it's not placed in
+ * formation. It appears somewhere in the system currently").
  *
  * MEASURED (reference "Mission escorts across a jump, missionescort"):
- * the original's Kit Escort (ShipStart 1 and -2) appeared in the new
- * system within 0.5 s of the player, on the player's own arrival lane,
- * BEHIND the player by about the distance it had been trailing when the
- * player jumped (about 750 px at the jump, 880 px on arrival, while the
- * player's ship raced ahead at full speed), and flew back into formation;
- * one held off by a Hold order arrived far behind (off the radar). Never
- * at a random place, never at its ShipStart's nav default.
+ *  - ShipStart 1 ("jump in from hyperspace", ARPIA's Pirate Raid escort):
+ *    the original's Kit Escort appeared within 0.5 s of the player, on the
+ *    player's own arrival lane, BEHIND the player by about the distance it
+ *    had been trailing when the player jumped (about 750 px at the jump,
+ *    880 px on arrival, the player's ship racing ahead at full speed), and
+ *    flew back into formation;
+ *  - ShipStart -2 (nav default 2), held off by a Hold order: it was in the
+ *    new system (Tab found it) but NOT at the nav default (on the radar)
+ *    nor anywhere on the radar: far off, as the trailing reading predicts
+ *    (GUESS: treated like ShipStart 1);
+ *  - ShipStart 0 ("appear randomly"): it appeared about 1,500 px AHEAD of
+ *    the arriving player, just past the system's centre, and flew to it:
+ *    a random place, as at any entry. So ShipStart 0 / 2 keep their roll.
  *
  * NovaJS puts it ON ITS FORMATION STATION around the arrival point,
  * coasting at the player's arrival velocity: exactly how the player's
@@ -391,6 +398,8 @@ async function buildShip(ctx: SpawnContext, missionId: string,
     // FormationComponent gets below.
     const arrival = ctx.arrival && options.follows && !options.aux
         && !options.replace && formsOnOwner(options)
+        && options.shipStart !== 0
+        && options.shipStart !== SHIP_START_RANDOM_CLOAKED
         ? ctx.arrival : undefined;
     const state = arrival
         ? {

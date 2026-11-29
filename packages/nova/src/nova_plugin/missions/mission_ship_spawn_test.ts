@@ -927,10 +927,10 @@ describe('buildMissionShipSpawns: a following escort jumps in with the '
             return ship.components.get(MovementStateComponent)!;
         }
 
-        it('puts a ShipBehav-1 escort on its formation station, coasting at '
-            + 'the player\'s arrival velocity, whatever its ShipStart',
-            async () => {
-                for (const shipStart of [0, 1, -2]) {
+        it('puts a ShipBehav-1 escort that does not appear randomly '
+            + '(ShipStart 1, -2) on its formation station, coasting at the '
+            + 'player\'s arrival velocity', async () => {
+                for (const shipStart of [1, -2]) {
                     const [ship] = await spawnWith({
                         goal: GOAL_ESCORT, behavior: 1, shipStart,
                     });
@@ -950,18 +950,29 @@ describe('buildMissionShipSpawns: a following escort jumps in with the '
         it('places it as before with no arrival (a lift-off, a gate)',
             async () => {
                 const [withArrival] = await spawnWith(
-                    { goal: GOAL_ESCORT, behavior: 1, shipStart: 0 });
+                    { goal: GOAL_ESCORT, behavior: 1, shipStart: -2 });
                 const [without] = await spawnWith(
-                    { goal: GOAL_ESCORT, behavior: 1, shipStart: 0 }, false);
+                    { goal: GOAL_ESCORT, behavior: 1, shipStart: -2 }, false);
                 expect(stateOf(without).position.x)
                     .not.toBeCloseTo(stateOf(withArrival).position.x, 0);
                 expect(stateOf(without).velocity.x).toBe(0);
             });
 
+        it('lets a ShipStart 0 escort appear randomly, as the original\'s '
+            + 'did (about 1,500 px ahead of the arriving player)', async () => {
+                const [withArrival] = await spawnWith(
+                    { goal: GOAL_ESCORT, behavior: 1, shipStart: 0 });
+                const [without] = await spawnWith(
+                    { goal: GOAL_ESCORT, behavior: 1, shipStart: 0 }, false);
+                expect(stateOf(withArrival).position.x)
+                    .toBe(stateOf(without).position.x);
+                expect(stateOf(withArrival).velocity.x).toBe(0);
+            });
+
         it('leaves a mission ship that does not FOLLOW the player, or does '
             + 'not fly in formation, to its ShipStart', async () => {
                 const [fixedSystem] = await spawnWith({
-                    goal: GOAL_ESCORT, behavior: 1, shipStart: 0,
+                    goal: GOAL_ESCORT, behavior: 1, shipStart: -2,
                     systemId: 'nova:129',
                 });
                 const [hunter] = await spawnWith({
