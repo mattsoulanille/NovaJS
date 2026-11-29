@@ -25,7 +25,9 @@ import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { PopupChoice } from '../spaceport/offer_popup.js';
+import { DockedShipResource } from './docked_ship.js';
 import { FlightOverlaysResource } from './flight_overlays.js';
+import { spaceAudible } from './sound_plugin.js';
 import {
     GateMapPlugin, LeaveGateMapEvent, OpenGateMapEvent,
 } from './gate_map_plugin.js';
@@ -387,6 +389,77 @@ describe('in-flight overlays at a docking', () => {
                 f.press('depart');
                 expect(await asked).toBe('accept');
             }
+        });
+
+    /**
+     * Matthew, 2026-11-28: only the spaceport dock silences space. The
+     * original paused space under the map, the info dialogs, a hail and
+     * the hypergate map too, but NovaJS keeps space running AND showing
+     * under them, so its sounds go on as well (display/sound_plugin.ts
+     * spaceAudible, keyed to the docked holder only the spaceport sets).
+     */
+    it('keeps space audible under every overlay and the gate map; only the '
+        + 'spaceport dock silences it', async () => {
+            const f = await flight();
+            const audible = () => spaceAudible(
+                f.world.resources.get(DockedShipResource));
+            expect(audible()).withContext('in flight').toBeTrue();
+
+            for (const [key, container, name] of [
+                ['map', f.starmap.container, 'the map'],
+                ['missions', f.missionInfo.container, 'mission info'],
+                ['properties', f.playerInfo.container, 'player info'],
+            ] as const) {
+                f.press(key);
+                await waitFor(() => container.visible, `${name} opened`);
+                f.world.step();
+                expect(audible()).withContext(`under ${name}`).toBeTrue();
+                f.press(key);
+                await waitFor(() => !container.visible
+                    && MenuControls.focused === undefined,
+                    `${name} closed`);
+            }
+
+            const hail = f.world.resources.get(HailDialogResource)!;
+            const channel = hail.show({
+                variant: 'ship', heading: 'Pirate Viper', image: null,
+                body: 'Channel open.',
+            });
+            await waitFor(() => hail.container.visible, 'channel open');
+            f.world.step();
+            expect(audible()).withContext('under a hail').toBeTrue();
+            hail.withdraw();
+            await channel;
+
+            // The hypergate dock: the ship is out of the world, as at a
+            // spaceport, but space plays on.
+            f.world.entities.delete('player');
+            let lifted = false;
+            f.world.events.get(LeaveGateMapEvent)
+                .subscribe(() => { lifted = true; });
+            f.world.emit(OpenGateMapEvent, {
+                gateSpob: SYNTHETIC.planets.kestrelGate,
+                systemId: SYNTHETIC.systems.kestrel, ship: f.ship,
+            });
+            f.world.step();
+            await waitFor(() => MenuControls.focused !== undefined,
+                'the gate map opened');
+            expect(audible()).withContext('at the gate map').toBeTrue();
+            await waitFor(() => {
+                f.press('depart');
+                f.world.step();
+                return lifted && MenuControls.focused === undefined;
+            }, 'the gate map let go');
+            f.world.entities.set('player', f.ship);
+            f.world.step();
+
+            // The spaceport dock is the one that silences it.
+            const spaceport = f.land();
+            expect(audible()).withContext('docked at the spaceport')
+                .toBeFalse();
+            await waitFor(() => spaceport.onMainScreen, 'main screen');
+            await f.leave();
+            expect(audible()).withContext('after the lift-off').toBeTrue();
         });
 
     it('closes the map at a hypergate dock; `m` works after the lift-off',
