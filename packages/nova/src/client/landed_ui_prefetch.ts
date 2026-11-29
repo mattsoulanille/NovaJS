@@ -71,7 +71,7 @@ import { OUTFITTER_PICT } from '../spaceport/outfitter.js';
 import {
     meetsTechLevel, SELL_REFUSAL_TABLE, stellarOf, stellarStocks,
 } from '../spaceport/outfitter_rules.js';
-import { SHIP_INFO_PICT } from '../spaceport/ship_info.js';
+import { SHIP_INFO_PICT, SHIP_INFO_STRINGS_TABLE } from '../spaceport/ship_info.js';
 import { SHIPYARD_PICT } from '../spaceport/shipyard.js';
 import { compareShipIds } from '../spaceport/shipyard_stock_rules.js';
 import { changeShipTargets } from '../spaceport/change_ship_targets.js';
@@ -143,10 +143,14 @@ export function planLandedUi(planets: readonly (PlanetData | undefined)[]):
         }
     }
     if (venues.bar) {
-        for (const id of [BAR_PICT, HIRE_DIALOG_PICT, ...GAMBLE_PICTS]) {
+        // SHIP_INFO_PICT: the hire dialog's Info opens the shipyard's
+        // ship-info sheet, and builds it with the bar.
+        for (const id of [BAR_PICT, HIRE_DIALOG_PICT, SHIP_INFO_PICT,
+            ...GAMBLE_PICTS]) {
             picts.add(id);
         }
         stringTables.add(NO_SHIPS_FOR_HIRE_TABLE);
+        stringTables.add(SHIP_INFO_STRINGS_TABLE);
     }
     if (venues.outfitter) {
         picts.add(OUTFITTER_PICT);
@@ -155,6 +159,8 @@ export function planLandedUi(planets: readonly (PlanetData | undefined)[]):
     if (venues.shipyard) {
         picts.add(SHIPYARD_PICT);
         picts.add(SHIP_INFO_PICT);
+        // The sheet's Standard Weapons captions (STR# 2002 #240 / #241).
+        stringTables.add(SHIP_INFO_STRINGS_TABLE);
     }
     if (venues.trade) {
         picts.add(TRADE_CENTER_PICT);

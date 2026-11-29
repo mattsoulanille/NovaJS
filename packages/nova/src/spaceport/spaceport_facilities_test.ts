@@ -128,11 +128,11 @@ describe('spaceport venues by facility (#373)', () => {
         expect(venues.missionComputer).toBeDefined();
         expect(venues.outfitter).toBeUndefined();
         expect(venues.shipyard).toBeUndefined();
-        // Neither the outfitter's frame (PICT 8502) nor the shipyard's
-        // ship-info dialog was ever loaded. (The shipyard's own frame,
-        // 8501, is the bar's hire dialog's too.)
+        // The outfitter's frame (PICT 8502) was never loaded. The
+        // shipyard's frame (8501) and its ship-info sheet (8507) are the
+        // bar's hire dialog's too (its Info pill opens the sheet).
         expect(drawn).not.toContain(OUTFITTER_PICT);
-        expect(drawn).not.toContain(SHIP_INFO_PICT);
+        expect(drawn).toContain(SHIP_INFO_PICT);
         expect(drawn).toContain(BAR_PICT);
         expect(drawn).toContain(TRADE_CENTER_PICT);
         // The buttons are as they were: the missing facilities' hidden.

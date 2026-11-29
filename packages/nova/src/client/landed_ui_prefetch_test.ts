@@ -231,7 +231,9 @@ describe('landed-UI prefetch (#369)', () => {
             expect(meter.stats.requests)
                 .withContext(`game-data requests at landing: ${JSON.stringify(meter.stats)}`)
                 .toBe(0);
-            expect(assets.drawn).not.toContain(SHIP_INFO_PICT);
+            // The ship-info sheet IS drawn, and warm: the bar's hire
+            // dialog opens it from its Info pill.
+            expect(assets.drawn).toContain(SHIP_INFO_PICT);
             expect(assets.drawn).not.toContain(TRADE_CENTER_PICT);
             expect(assets.drawn).toContain(BAR_PICT);
             expect(assets.drawn).toContain(OUTFITTER_PICT);
@@ -336,7 +338,8 @@ describe('landed-UI prefetch (#369)', () => {
             expect(plan.picts).toContain('a-landscape');
             expect(plan.picts).toContain('b-landscape');
             expect(plan.picts).not.toContain(OUTFITTER_PICT);
-            expect(plan.picts).not.toContain(SHIP_INFO_PICT);
+            // The bar's hire dialog opens the ship-info sheet from Info.
+            expect(plan.picts).toContain(SHIP_INFO_PICT);
         });
 
         it('ignores stellars that cannot be landed on, gates included', () => {
