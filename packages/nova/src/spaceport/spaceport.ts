@@ -17,7 +17,7 @@ import {
     stellarHasTradeCenter, stellarNeedsJunksForTrade,
 } from '../nova_plugin/economy/index.js';
 import {
-    ArmorComponent, FUEL_PER_JUMP, FuelComponent, IonizationComponent, ShieldComponent,
+    FUEL_PER_JUMP, FuelComponent,
     ShipComponent, ShipPhysicsComponent, WeaponsStateComponent, OutfitsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import {
@@ -43,6 +43,7 @@ import {
 } from './escort_deals.js';
 import { escortWageReport } from './escort_wages.js';
 import { LandedTransaction } from './landed_transaction.js';
+import { repairForLiftOff } from './lift_off_repair.js';
 import {
     departureRequested, PendingDeparture, PendingDepartureComponent,
 } from './landed_departure.js';
@@ -1815,18 +1816,9 @@ export class Spaceport extends Menu<Entity> {
                 movement.position = new Position(...this.data.position);
                 movement.velocity = new Vector(0, 0);
             }
-            const shield = this.input.components.get(ShieldComponent);
-            if (shield) {
-                shield.current = shield.max;
-            }
-            const armor = this.input.components.get(ArmorComponent);
-            if (armor) {
-                armor.current = armor.max;
-            }
-            const ionization = this.input.components.get(IonizationComponent);
-            if (ionization) {
-                ionization.current = 0;
-            }
+            // Repaired against the capacity the hull lifts off with, not
+            // the one it landed with (lift_off_repair.ts).
+            repairForLiftOff(this.input, this.simulationData);
         }
         super.done();
     }

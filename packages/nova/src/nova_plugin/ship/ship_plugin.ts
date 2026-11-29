@@ -250,7 +250,7 @@ export const ShipMovementPhysicsProvider = Provide({
  */
 
 /** A ship stat's bounds and recharge, as its physics dictates them. */
-interface StatBounds {
+export interface StatBounds {
     max: number;
     min: number;
     recharge: number;
@@ -377,24 +377,38 @@ const ShipCollisionInteractionProvider = Provide({
     before: [ShipDataProvider],
 });
 
-const ShipShieldProvider = shipStatSystem(
-    "ShipShieldProvider", ShieldComponent,
-    physics => ({
+/**
+ * A ship's shield bounds from its (outfitted) physics: what
+ * ShipShieldProvider keeps the Shield stat at, and what the spaceport's
+ * lift-off repair fills against (spaceport/lift_off_repair.ts).
+ */
+export function shipShieldBounds(physics: ShipPhysics): StatBounds {
+    return {
         max: physics.shield,
         min: shieldFloor(physics.shield),
         recharge: physics.shieldRecharge,
-    }),
+    };
+}
+
+/** A ship's armor bounds from its physics; see {@link shipShieldBounds}. */
+export function shipArmorBounds(physics: ShipPhysics): StatBounds {
+    return {
+        max: physics.armor,
+        min: 0,
+        recharge: physics.armorRecharge,
+    };
+}
+
+const ShipShieldProvider = shipStatSystem(
+    "ShipShieldProvider", ShieldComponent,
+    shipShieldBounds,
     physics => physics.shield,
     // #237 pin (shared: ShipPhysicsComponent).
     [ShipMovementPhysicsProvider]);
 
 const ShipArmorProvider = shipStatSystem(
     "ShipArmorProvider", ArmorComponent,
-    physics => ({
-        max: physics.armor,
-        min: 0,
-        recharge: physics.armorRecharge,
-    }),
+    shipArmorBounds,
     physics => physics.armor,
     // #237 pin (shared: ShipPhysicsComponent).
     [ShipShieldProvider]);
