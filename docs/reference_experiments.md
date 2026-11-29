@@ -31483,6 +31483,98 @@ grey state read once with Option up and down).
 `21-own-shuttle-released.png`, `22-own-plain-click.png`,
 `23-own-option-click.png`).
 
+### Armor and shield outfits around a landing, and a disabled ship's `l` / `j`, NOVAREF_OWNER=armorbuy: the original does NOT repair on landing and a purchase does not fill, but the ship always lifts off at 100 % shield and armor against its NEW capacity (seven +1000 armor outfits bought at 30 % never disable it); a sale clamps; a disabled ship's `l` only selects the port and its `j` does nothing, both silently (2026-11-28)
+
+**Question** (Matthew's playtest, 2026-11-28: "I bought a bunch of matrix
+steel, pushing my current armor percentage less than 33%. Then, I left the
+spaceport, but my armor wasn't repaired, so I was immediately disabled."
+and "while disabled, I was able to land again"): when does the original
+repair a landed ship, do armor (ModType 6) and shield (ModType 4) outfits
+bought or sold while docked change the current values, and what do `l`
+and `j` do for a disabled player?
+
+**Rig** (run-only plug-in `scripts/novaref/kits/ub_armorbuy.mjs`, no new
+ids: kit oütf 501 / 502 overridden as AB Armor / AB Shield, +1000 armor /
+shield each, max 10, the outfitter's first two cells; kit wëap 370 the Kit
+Blast Bomb at 300 damage, one Space tap = one muzzle blast on the player
+(B1); Kit Range linked to Kit Trader Home). Pilot `ab_main`: the Kit
+Lancer Lite (shïp 710: shield 1500, armor 3000, no recharge, the default
+33 % disable) at Kit Port, 1,000,000 credits. One hand-driven run
+(`scen/ab_main.json`, inbox `armorbuy.jsonl`), Player Info (`p`, which
+works docked too) read at every step.
+
+| step | Player Info shield / armor | status bar |
+|---|---|---|
+| Enter Ship | 100 % / 100 % | full |
+| 7 taps of the blast | **0 % / 69 %** | shield empty, armor 106 / 151 px |
+| landed (`l l`), main spaceport screen | **0 % / 69 %**: no repair on landing | |
+| outfitter: 7 AB Armor, 7 AB Shield, Done | **0 % / 20 %** (2,070 of 10,000; the shield 0 of 8,500): the purchase raises the max only | |
+| Leave | **100 % / 100 %**, flying (thrust worked) | full |
+| landed again (at full) | 100 % / 100 % | |
+| outfitter: sell all 7 + 7 | **100 % / 100 %**: clamped to the new max | |
+| outfitter: 7 AB Armor again (from full), Done | 100 % / **30 %** (3,000 of 10,000) | |
+| Leave | **100 % / 100 %**, not disabled | full |
+
+Then, 1,390 px from Kit Port (beyond the 1,000 px no-jump zone) with
+"Hyperspace / Kit Trader Home" selected (`\`), 27 taps disabled the ship
+("Ship disabled.", armor 48 / 151 px). **`j`**: no line, no turn, no jump
+(shots 0.5 s and 5 s later); **`l`** (twice): the nav panel switched to
+"Stellar Navigation / Kit Port", no line (no "too far"), no movement; a
+second **`j`**: nothing.
+
+**Findings.**
+1. **No repair on landing.** The docked ship keeps its flight damage; Player
+   Info shows it.
+2. **A purchase or sale while docked changes only the capacity.** Bought
+   armor or shields lower the percentage (69 % -> 20 %, 100 % -> 30 %);
+   a sale below the current value clamps it (100 %).
+3. **The take-off repairs, against the capacity the ship lifts off with:**
+   100 % shield and armor after both purchases, whatever the docked
+   percentage (20 % and 30 %, under the 33 % line). The ship is never
+   disabled by an outfit change.
+4. **A disabled ship's `j` does nothing, silently**, even with a route and
+   outside the no-jump zone.
+5. **A disabled ship's `l` only selects the nearest port, silently**, far
+   out too (wave 37's A10 saw the same ON the port).
+6. (Side reading, unconfirmed) 2,070-ish / 10,000 read **20 %**, not 21:
+   Player Info may truncate (2,055-2,099 is all that 69 % of 3,000 allows;
+   20 % needs truncation for most of it). NovaJS rounds
+   (`player_info.ts` `healthStatus`). Not changed.
+
+**NovaJS (main 8487a273).** `N/spaceport/spaceport.ts` `done()` set
+`current = max` on the docked Shield / Armor Stats, whose `max` was still
+the LANDED capacity (nothing re-derives stats while docked); after the
+insertion `ShipShieldProvider` / `ShipArmorProvider` (`ship_plugin.ts`
+`reconcileStat`) raised the max and never the current: finding 3
+**mismatch** (Matthew's bug; reproduced headless on a fresh pilot: three
+Carbon Fiber, lift-off at armor 30 / 150, disabled). Findings 1 and 2
+**match** (the docked Player Info divides by the derived capacity,
+`dialogShipPhysics`; a sale clamps in `reconcileStat`). Finding 4
+**matches** (`jumpBlocker` 'disabled'; no line). Finding 5: **mismatch**:
+`AttemptLandingSystem` (`planet_plugin.ts`) had no disabled check, so a
+ship disabled in the window of a port it was cleared for landed.
+
+**Applied (2026-11-28).** `spaceport/lift_off_repair.ts`
+`repairForLiftOff`: the lift-off re-derives the outfitted physics from the
+hull's current outfits (`deriveShipPhysics`), writes the providers' own
+bounds (`shipShieldBounds` / `shipArmorBounds`, now exported) and fills to
+that max (if the physics can't be derived, it drops the two Stats and the
+providers rebuild them full on insertion). `AttemptLandingSystem`: a
+disabled ship's `l` only selects the nearest port when nothing is
+selected, with no clearance, request, line, landing, docking, hypergate
+entry or wormhole transit (GUESS for gates: none was measured disabled).
+No schema change. Specs: `lift_off_repair_test.ts`, `planet_plugin_test.ts`
+"AttemptLandingSystem with a disabled ship".
+
+Confidence: high for 1-3 (every reading on Player Info and the bars, two
+lift-offs under the line), high for 4-5 (one ship, several presses, the
+nav panel showing the selection).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-armorbuy/`
+(`runs/20261128-232353-ab_main/` shots `02`-`40`, `recording.mp4`,
+`pilot-after/`; `scen/ab_main.json`, `pilots/ab_main.json`, `build/`,
+`tools/` (ask.mjs, bars.mjs, radar.mjs)).
+
 ## Pending
 
 | id | question | status |

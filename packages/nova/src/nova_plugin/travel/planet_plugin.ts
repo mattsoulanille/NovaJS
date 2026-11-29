@@ -912,8 +912,11 @@ const AttemptLandingSystem = new System({
         // silently: no traffic-control line, no clearance, no landing
         // (MEASURED: reference "A disabled player (A10), wave 37", finding
         // 1: on Kit Port, `l` "only selected the port (no landing, no
-        // line)"). A wormhole's first press, which would otherwise attempt
-        // the transit at once, only selects it too.
+        // line)"; and "Armor and shield outfits around a landing, and a
+        // disabled ship's `l` / `j`", 2026-11-28: 1,390 px out, two `l`
+        // selected Kit Port with no "too far" line). A wormhole's first
+        // press, which would otherwise attempt the transit at once, only
+        // selects it too (GUESS: no gate was measured disabled).
         const isDisabled = disabled !== undefined;
         // A started jump cannot be stopped by the player: `l` is ignored
         // for the whole sequence (reference "Jump phases and fuel (U8),

@@ -25,6 +25,15 @@ import {
  * here from the hull's CURRENT outfits, by the same functions the
  * providers use, so the providers find nothing to change after insertion.
  *
+ * MEASURED (reference "Armor and shield outfits around a landing, and a
+ * disabled ship's `l` / `j`", 2026-11-28): the original does NOT repair on
+ * landing (Player Info while docked: shield 0 %, armor 69 %, as in flight),
+ * a purchase does not fill (seven +1000 armor outfits: armor 69 % -> 20 %;
+ * from full, 100 % -> 30 %), and the ship lifts off at 100 % shield and
+ * armor against the new capacity, never disabled. Selling to below the
+ * current value clamps (100 % docked after selling all seven). So the
+ * repair belongs here, at the lift-off, and nowhere earlier.
+ *
  * Selling armor or shield outfits lowers the max the same way, and the
  * fill is to that lower max, so a sale can never leave `current` above it.
  *

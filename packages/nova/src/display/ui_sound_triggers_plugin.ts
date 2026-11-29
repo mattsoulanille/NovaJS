@@ -231,9 +231,11 @@ function playerJumpRefusal(world: World): JumpBlocker | undefined {
 /**
  * The status line a refused jump press prints with its beep (reference
  * "Jump phases and fuel (U8), wave 38", finding 5: the original prints
- * both at once). Only the two the reference measured have a line: a
- * disabled ship's press keeps just the beep (GUESS: not tested; the
- * disable already printed "Ship disabled.").
+ * both at once). Only those two have a line: a disabled ship's press prints
+ * nothing and does not jump (MEASURED: reference "Armor and shield outfits
+ * around a landing, and a disabled ship's `l` / `j`", 2026-11-28: disabled
+ * 1,390 px out with a route selected, `j` twice, no line and no jump). It
+ * keeps the beep (GUESS: the recordings have no audio).
  */
 export function jumpRefusalMessage(blocker: JumpBlocker): string | undefined {
     switch (blocker) {
