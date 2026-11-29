@@ -370,6 +370,12 @@ describe('boarding in a live world', () => {
             expect(boardingBlockedMessage('notAligned')).toEqual('');
         });
 
+        it('answers a press on a ship that is not disabled with the '
+            + 'original\'s catch-all (remeasure rr_w61_b1 / b2)', () => {
+            expect(boardingBlockedMessage('notDisabled'))
+                .toEqual("You can't board this ship.");
+        });
+
         it('freezes the money booty from ONE seeded draw per board',
             async () => {
                 const { world, boarder, target } = await boardingWorld();

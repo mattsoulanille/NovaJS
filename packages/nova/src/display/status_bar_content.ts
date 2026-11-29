@@ -387,9 +387,9 @@ export const CAPTURE_REPELLED_MESSAGE =
  * and the hulk's one plunder must not already have been spent.
  *
  * The 'tooFar' and 'tooFast' lines are the stock strings verbatim (STR#
- * 2002 indices 130 and 131); the rest have no stock equivalent, since the
- * original lumps every other refusal into index 129, "You can't board
- * this ship."
+ * 2002 indices 130 and 131); 'notDisabled' and 'alreadyBoarded' are
+ * index 129, "You can't board this ship.", the original's catch-all; the
+ * rest have no stock equivalent.
  *
  * 'notAligned' is the EMPTY string: the original answers a misaligned
  * press inside the range with nothing at all — it clears the status line
@@ -403,7 +403,12 @@ export function boardingBlockedMessage(reason:
         case 'noTarget':
             return 'You have no ship targeted to board.';
         case 'notDisabled':
-            return 'You can only board a disabled ship.';
+            // The original's catch-all (STR# 2002 129): MEASURED for a live
+            // mission ship that was not disabled yet (remeasure 2026-11-28,
+            // rr_w61_b1 / b2: six presses on top of it, every one "You
+            // can't board this ship."); GUESS that an ordinary ship answers
+            // the same (the stock strings have no other line for it).
+            return ALREADY_BOARDED_MESSAGE;
         case 'noCrew':
             return 'There is no one left aboard to board.';
         case 'tooFar':
