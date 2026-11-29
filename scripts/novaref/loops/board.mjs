@@ -198,7 +198,8 @@ export function sweepKeys(i, { repeat = 3, turnMs = 115, between = null, waitMs 
  * shot and closed with Abort (`sweep.abort`, default the plunder dialog's
  * Abort button), so the next press can open it again. With
  * `sweep.dialogClicks` those buttons are clicked instead (each followed by
- * a shot) the first `sweep.clickTimes` times a dialog opens.
+ * a shot) the first `sweep.clickTimes` times a dialog opens. With
+ * `sweep.dialogKeys` (and no clicks due) those keys close it instead.
  */
 async function runSweep(api, shoot, sweep, basePng, dialogClicks, stopWhenEnabled = false) {
     const base = brightShare(basePng);
@@ -218,7 +219,12 @@ async function runSweep(api, shoot, sweep, basePng, dialogClicks, stopWhenEnable
                 await api.step({ wait: 1000 });
                 await shoot(`sw-${label}`);
             }
-            if (!clicks.length) {
+            if (!clicks.length && sweep.dialogKeys) {
+                // A text dialog (a mission's ShipDoneText) has no Abort:
+                // close it with keys, e.g. "Return wait 1500", and shoot.
+                await api.step({ keys: sweep.dialogKeys });
+                await shoot("sw-keys");
+            } else if (!clicks.length) {
                 await api.step({ click: sweep.abort ?? [418, 380], win: true });
                 await api.step({ wait: 1000 });
                 await shoot("sw-abort");
