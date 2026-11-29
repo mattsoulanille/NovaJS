@@ -79,9 +79,11 @@ import { SweepPlanetCornersSystem } from "./planet_corners_plugin.js";
  * 134's offer text opens "You match velocities with the derelict ship and
  * dock with it. Passing through the airlock you are surprised to encounter
  * the surviving crew..." — it IS the boarding, whole, and a plunder screen
- * either side of it reads as nonsense. The hulk's one plunder is handed
- * back by the sim so a LATER boarding, once the offer is spent, can still
- * rob it.
+ * either side of it reads as nonsense. An ACCEPTED board offer spends
+ * the hulk's board: a later board is refused ("You can't board this
+ * ship.", measured 3 of 3, Matthew's ruling 2026-11-28). A DECLINED one
+ * hands the plunder back, so a later board offers again (unmeasured: the
+ * original's decline was never tried).
  *
  * HOW IT REACHES THE SIMULATION. Not directly, ever. Accept resolves the
  * whole acceptance against a DETACHED COPY of the player's state
@@ -236,17 +238,26 @@ async function expandOfferText(world: World, universe: MissionUniverse,
 export { statusQuoteLine };
 
 /**
+ * What presenting a ship's offer came to: `false` when no offer was made
+ * (so a caller can test it for truth), 'accepted' when the accept record
+ * was sent, 'declined' when the offer was refused, withdrawn by a landing,
+ * or its accept refused locally (the offer then stays the ship's).
+ */
+export type ShipOfferResult = false | 'accepted' | 'declined';
+
+/**
  * Shows `target`'s LinkMission offer if it has one for this player right
- * now, and returns whether it did. Both triggers call this; the hail
- * plugin uses the answer to decide whether to open the comm dialog
- * instead, and the boarding plugin to decide whether to hold the plunder
- * dialog back.
+ * now, and says what came of it (ShipOfferResult). Both triggers call
+ * this; the hail plugin uses the answer to decide whether to open the
+ * comm dialog instead, and the boarding plugin to decide whether to hold
+ * the plunder dialog back and how to end the session (an ACCEPTED board
+ * offer spends the hulk's board: see BoardingUi).
  *
  * Resolves only when the player has finished with the popup, so a caller
  * that awaits it knows the screen is clear.
  */
 export async function presentShipOffer(world: World, targetUuid: string,
-    trigger: ShipOfferTrigger): Promise<boolean> {
+    trigger: ShipOfferTrigger): Promise<ShipOfferResult> {
     const popup = world.resources.get(ShipOfferPopupResource);
     const gameData = world.resources.get(SimulationGameDataResource);
     const player = getPlayerShip(world);
@@ -285,9 +296,9 @@ export async function presentShipOffer(world: World, targetUuid: string,
         // (offerAutoAccepts): straight to the accept a click would run,
         // ships, briefing and all. No përs in the stock data or the
         // installed plug-ins links one today.
-        await acceptShipOffer(world, player, target, targetUuid, pers, offer,
-            gameData, universe, popup, systemId);
-        return true;
+        return await acceptShipOffer(world, player, target, targetUuid, pers,
+            offer, gameData, universe, popup, systemId)
+            ? 'accepted' : 'declined';
     }
     // A refusable one with no text is asked in an EMPTY dialog, as the
     // spaceport asks it (R14, wave 40; GUESS that a ship's offer does the
@@ -312,17 +323,17 @@ export async function presentShipOffer(world: World, targetUuid: string,
     if (choice === 'withdrawn') {
         // The player landed with the offer up (display/flight_overlays.ts):
         // neither accepted nor refused, so the offer is still the ship's.
-        return true;
+        return 'declined';
     }
     if (choice !== 'accept') {
         // See the module note: OnRefuse runs, the offer stays on the table.
         await refuseShipOffer(world, player, targetUuid, offer, gameData,
             universe, popup, pers, systemId);
-        return true;
+        return 'declined';
     }
-    await acceptShipOffer(world, player, target, targetUuid, pers, offer,
-        gameData, universe, popup, systemId);
-    return true;
+    return await acceptShipOffer(world, player, target, targetUuid, pers,
+        offer, gameData, universe, popup, systemId)
+        ? 'accepted' : 'declined';
 }
 
 /**
@@ -373,12 +384,13 @@ async function refuseShipOffer(world: World,
     }
 }
 
-/** The accept half: resolve, build the ships, dispatch, show the brief. */
+/** The accept half: resolve, build the ships, dispatch, show the brief.
+ * Resolves whether the accept record was sent. */
 async function acceptShipOffer(world: World,
     player: { uuid: string, entity: Entity }, target: Entity,
     targetUuid: string, pers: PersData, offer: MissionOffer,
     gameData: SimulationGameDataInterface, universe: MissionUniverse,
-    popup: OfferPopup, systemId: string | undefined): Promise<void> {
+    popup: OfferPopup, systemId: string | undefined): Promise<boolean> {
     const consequence = shipOfferConsequence(pers);
     const accept = await buildShipMissionAccept(player.entity, offer,
         gameData, universe, {
@@ -394,7 +406,7 @@ async function acceptShipOffer(world: World,
         // presentOffers does on the boards.
         await popup.show('You cannot take on this mission right now.',
             { accept: POPUP_OKAY });
-        return;
+        return false;
     }
 
     // The mission's own ships, spawned into the system the player is
@@ -461,6 +473,7 @@ async function acceptShipOffer(world: World,
         await popup.show(brief, { accept: POPUP_OKAY },
             { pict: offer.data.briefPict, style: 'briefing' });
     }
+    return true;
 }
 
 /**

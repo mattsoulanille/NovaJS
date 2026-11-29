@@ -80,6 +80,7 @@ import { TargetComponent } from '../ship/index.js';
 import { makeNpcShip, PersComponent } from '../spawn/index.js';
 import {
     applyInFlightSetString, rehullShip, SetStringEffectsType,
+    ShipOfferSpentComponent,
 } from '../missions/index.js';
 import {
     findControlledEntity, PlayerNamesComponent, sanitizeShipName,
@@ -788,12 +789,11 @@ const BoardingGateSystem = new System({
         // session. The sim cannot see them — përs/mïsn data is display-
         // side game data — so the session opens exactly as it does for
         // any other hulk, and the DISPLAY decides what the player sees:
-        // it shows the offer in place of the plunder dialog and then
-        // sends 'plunderOfferOnly', which ends the session and gives the
-        // hulk its one plunder back (see endBoardingForOffer). Capture is
-        // deliberately independent of the offer: a derelict whose mission
-        // is already taken must still be plunderable and capturable,
-        // which is what that hand-back guarantees.
+        // it shows the offer in place of the plunder dialog and then ends
+        // the session: 'plunderDone' after an ACCEPT (the board is spent,
+        // and the next one is refused here as alreadyBoarded, as on the
+        // original), 'plunderOfferOnly' after a decline, which hands the
+        // hulk its one plunder back (see endBoardingForOffer).
         //
         // The session is seeded from whatever the hulk has already given
         // up. With the one-plunder rule above there is nothing left to
@@ -911,11 +911,20 @@ function markBootyTaken(target: Entity, boarderUuid: string,
  * produced an offer is not a plunder at all — the player never saw a
  * plunder screen — so charging it the one-per-life-segment plunder would
  * mean a mission derelict could NEVER be robbed. Restoring the flag leaves
- * the derelict plunderable by a later boarding, once its offer is spent
- * (accepted) and there is no mission left to show. That is the "leave the
- * plundered flag untouched" half of the ruling: the gate refuses to open a
+ * the derelict boardable again after a DECLINED offer (unmeasured on the
+ * original; NovaJS's earlier behaviour). The gate refuses to open a
  * session at all while `plunderSpent`, so the value being restored is
  * provably `false`.
+ *
+ * NEVER AFTER AN ACCEPT. Once the hull's offer has been taken
+ * (ShipOfferSpentComponent, stamped by applyAcceptMission) the plunder is
+ * NOT handed back: the original refuses a second board of a hulk whose
+ * board offer was accepted, "You can't board this ship." (reference
+ * "Boarding a Drifting Derelict", 3 of 3; Matthew's ruling 2026-11-28).
+ * The display ends an accepted offer's session with 'plunderDone' anyway;
+ * this covers the other order, the accept record applied before a
+ * 'plunderOfferOnly' (the accept is staged asynchronously, so the two
+ * inputs are not ordered), and a client that sends the wrong edge.
  *
  * The rest of the record is left alone: `boarder` and the four booty flags
  * are untouched (nothing was taken — the plunder dialog never opened), and
@@ -938,7 +947,8 @@ function endBoardingForOffer(entity: Entity,
     // spent plunder — that would be a credit farm, and for a mission
     // ship would un-credit a ShipGoal 2/5 boarding (review r13 MEDIUM).
     // For a non-përs target this is just an ordinary session end.
-    if (boarded && target?.components.has(PersComponent)) {
+    if (boarded && target?.components.has(PersComponent)
+        && !target.components.has(ShipOfferSpentComponent)) {
         boarded.plundered = false;
     }
     endBoardingSession(entity, target);

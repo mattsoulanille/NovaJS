@@ -85,6 +85,7 @@ import {
 } from '../player/index.js';
 import { ShipComponent, ShipDataComponent } from '../ship/index.js';
 import { PersComponent } from '../spawn/index.js';
+import { ShipOfferSpentComponent } from '../missions/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { WeaponsStateComponent } from '../ship/index.js';
 
@@ -2333,6 +2334,117 @@ describe('boarding in a live world', () => {
                     .toBeTrue();
                 press(world, BOARDER, 'board');
                 expect(boarder.components.has(BoardingComponent)).toBeFalse();
+            });
+
+        describe('an ACCEPTED board offer spends the board (reference '
+            + '"Boarding a Drifting Derelict", Matthew\'s ruling 2026-11-28)',
+            () => {
+                // On the original, after the Derelict Decoy's offer was
+                // accepted, the next board answered "You can't board this
+                // ship." (3 of 3) and never opened the plunder dialog.
+                async function boardedAndAccepted() {
+                    const env = await boardingWorld();
+                    env.target.components.set(PersComponent, {
+                        id: SYNTHETIC.persons.wreck, name: 'Hollow Wreck',
+                        subtitle: '',
+                    });
+                    const reasons: string[] = [];
+                    env.world.addSystem(new System({
+                        name: 'CollectBlocked',
+                        events: [BoardingBlockedEvent],
+                        args: [BoardingBlockedEvent] as const,
+                        step: ({ reason }) => { reasons.push(reason); },
+                    }));
+                    press(env.world, BOARDER, 'board');
+                    // What applyAcceptMission stamps on the offering hull.
+                    env.target.components.set(ShipOfferSpentComponent,
+                        { missionId: SYNTHETIC.missions.salvage });
+                    return { ...env, reasons };
+                }
+
+                it('refuses the next board after the display\'s '
+                    + '\'plunderDone\'', async () => {
+                        const { world, boarder, target, reasons } =
+                            await boardedAndAccepted();
+                        press(world, BOARDER, 'plunderDone');
+                        expect(target.components.get(BoardedComponent)
+                            ?.plundered).toBeTrue();
+                        press(world, BOARDER, 'board');
+                        expect(boarder.components.has(BoardingComponent))
+                            .toBeFalse();
+                        expect(reasons).toEqual(['alreadyBoarded']);
+                        expect(boardingBlockedMessage('alreadyBoarded'))
+                            .toEqual("You can't board this ship.");
+                    });
+
+                it('does not hand the plunder back on a \'plunderOfferOnly\' '
+                    + 'either (the accept applied first)', async () => {
+                        // The accept record is staged asynchronously, so it
+                        // can land before or after the session's end; the
+                        // spent marker decides, not the order.
+                        const { world, boarder, target, reasons } =
+                            await boardedAndAccepted();
+                        press(world, BOARDER, 'plunderOfferOnly');
+                        expect(boarder.components.has(BoardingComponent))
+                            .toBeFalse();
+                        expect(target.components.get(BoardedComponent)
+                            ?.plundered).toBeTrue();
+                        press(world, BOARDER, 'board');
+                        expect(boarder.components.has(BoardingComponent))
+                            .toBeFalse();
+                        expect(reasons).toEqual(['alreadyBoarded']);
+                    });
+
+                it('still refuses when the accept lands AFTER the '
+                    + 'session\'s end', async () => {
+                        const { world, boarder, target, reasons } =
+                            await boardingWorld().then(async env => {
+                                env.target.components.set(PersComponent, {
+                                    id: SYNTHETIC.persons.wreck,
+                                    name: 'Hollow Wreck', subtitle: '',
+                                });
+                                const reasons: string[] = [];
+                                env.world.addSystem(new System({
+                                    name: 'CollectBlocked',
+                                    events: [BoardingBlockedEvent],
+                                    args: [BoardingBlockedEvent] as const,
+                                    step: ({ reason }) => {
+                                        reasons.push(reason);
+                                    },
+                                }));
+                                return { ...env, reasons };
+                            });
+                        press(world, BOARDER, 'board');
+                        // The display sends 'plunderDone' for an accepted
+                        // offer whatever the record's timing.
+                        press(world, BOARDER, 'plunderDone');
+                        target.components.set(ShipOfferSpentComponent,
+                            { missionId: SYNTHETIC.missions.salvage });
+                        press(world, BOARDER, 'board');
+                        expect(boarder.components.has(BoardingComponent))
+                            .toBeFalse();
+                        expect(reasons).toEqual(['alreadyBoarded']);
+                    });
+            });
+
+        it('a DECLINED board offer hands the plunder back, so the next '
+            + 'board opens a session again (unmeasured on the original)',
+            async () => {
+                // No ShipOfferSpentComponent: the offer stays the ship's,
+                // and NovaJS's earlier behaviour stands (the display
+                // offers it again on that next board).
+                const { world, boarder, target } = await boardingWorld();
+                target.components.set(PersComponent, {
+                    id: SYNTHETIC.persons.wreck, name: 'Hollow Wreck',
+                    subtitle: '',
+                });
+                press(world, BOARDER, 'board');
+                press(world, BOARDER, 'plunderOfferOnly');
+                expect(target.components.get(BoardedComponent)?.plundered)
+                    .toBeFalsy();
+                press(world, BOARDER, 'board');
+                expect(boarder.components.get(BoardingComponent)?.target)
+                    .toEqual(TARGET);
             });
 
         it('takes no booty on the offer-only ending, and repeats harmlessly',

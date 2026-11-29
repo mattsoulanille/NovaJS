@@ -47,7 +47,7 @@ import {
     boardShipDoneStatusOf, presentBoardShipDone, ShipDoneBoardStatus,
 } from './mission_ship_done_plugin.js';
 import { ScreenSize, screenCentre } from './screen_size_plugin.js';
-import { presentShipOffer } from './ship_mission_offer_plugin.js';
+import { presentShipOffer, ShipOfferResult } from './ship_mission_offer_plugin.js';
 import { Stage } from './stage_resource.js';
 import { SpaceportAmbientSystem } from "./spaceport_plugin.js";
 
@@ -352,12 +352,27 @@ export function plunderDialogContent(boarding: BoardingState,
  * (rob the people you just rescued?). mïsn 133's trap does the same.
  *
  * This used to render 'plunder' the moment the offer resolved. It now
- * ends the session instead, and the sim hands the hulk's one plunder back
- * (see boarding_plugin's endBoardingForOffer), so the derelict is still
- * robbable on a LATER boarding once its offer has been taken and there is
- * no mission left to show. An ordinary hulk — no përs, no mission, offer
- * already spent — never reaches 'offerOnly' at all: presentShipOffer
- * resolves false and the very next frame renders 'plunder' as before.
+ * ends the session instead. How depends on the answer:
+ *
+ *  - ACCEPTED: 'plunderDone', so the hulk's board stays spent and a later
+ *    board is refused with "You can't board this ship." — what the
+ *    original did after the Derelict Decoy's accept, 3 of 3 (reference
+ *    "Boarding a Drifting Derelict"; Matthew's ruling 2026-11-28: it never
+ *    falls back to the plunder dialog). The sim enforces it too:
+ *    endBoardingForOffer never hands back the plunder of a hull marked
+ *    ShipOfferSpentComponent, whichever of the two inputs lands first.
+ *  - DECLINED (refused, withdrawn by a landing, or its accept refused
+ *    locally): 'plunderOfferOnly', and the sim hands the hulk's one
+ *    plunder back (endBoardingForOffer), so a later board offers again.
+ *    UNMEASURED: the original's decline was never tried (the Decoy has no
+ *    Refuse); this keeps NovaJS's earlier behaviour. It covers the
+ *    refusable mïsn 134 "Passengers" offer: refuse it and the next board
+ *    asks again; accept it and the next board is refused, as for the
+ *    Decoy (a GUESS for 134 by analogy).
+ *
+ * An ordinary hulk — no përs, no mission, offer already spent — never
+ * reaches 'offerOnly' at all: presentShipOffer resolves false and the very
+ * next frame renders 'plunder' as before.
  *
  * Pure, so the ordering is pinned without a PIXI stage — the same split
  * plunderDialogContent uses for the dialog's rules.
@@ -786,7 +801,7 @@ export class CaptureAssignmentDialog {
  * A hull with neither a përs offer nor a completing goal reaches neither
  * path and gets the plunder dialog exactly as before.
  */
-class BoardingUi {
+export class BoardingUi {
     readonly plunder: PlunderDialog;
     readonly assignment: CaptureAssignmentDialog;
     /** Targets a board-trigger offer has already been attempted for. */
@@ -796,6 +811,9 @@ class BoardingUi {
     /** Targets whose offer was actually MADE (and answered): the boarding
      * is over for them, and no plunder dialog is owed. */
     private made = new Set<string>();
+    /** Of those, the targets whose offer was ACCEPTED: their session ends
+     * with 'plunderDone', which keeps the hulk's board spent. */
+    private acceptedOffer = new Set<string>();
     /** Targets whose session we have already asked the sim to end. */
     private ended = new Set<string>();
     /** Targets a ShipDoneText presentation has been started for. */
@@ -820,7 +838,7 @@ class BoardingUi {
         /** Presents a boarding-triggered offer; the plugin wires this to
          * presentShipOffer. Omitted in specs that only drive the dialogs. */
         private offerMission?:
-            (targetUuid: string) => Promise<boolean>,
+            (targetUuid: string) => Promise<ShipOfferResult>,
         /** The mission ShipDoneText half (see the class note); the plugin
          * wires it to mission_ship_done_plugin. Omitted in specs that
          * only drive the dialogs. */
@@ -909,6 +927,9 @@ class BoardingUi {
                     // boarding is finished (see the class note).
                     this.made.add(uuid);
                 }
+                if (offered === 'accepted') {
+                    this.acceptedOffer.add(uuid);
+                }
             }).catch(e => {
                 console.warn('Board-offered mission failed:', e);
             }).finally(() => {
@@ -961,11 +982,12 @@ class BoardingUi {
                 this.plunder.close();
                 this.assignment.close();
                 // A new session against the same hull is possible again
-                // once the offer is spent (the sim hands the plunder
-                // back), and these are per-display-world sets anyway, so
-                // there is no reason to grow them across sessions.
+                // after a declined offer (the sim hands the plunder back),
+                // and these are per-display-world sets anyway, so there is
+                // no reason to grow them across sessions.
                 this.offered.clear();
                 this.made.clear();
+                this.acceptedOffer.clear();
                 this.ended.clear();
                 this.shipDoneTried.clear();
                 this.settleFrames = 0;
@@ -994,7 +1016,14 @@ class BoardingUi {
                 this.assignment.close();
                 if (!this.ended.has(boarding!.target)) {
                     this.ended.add(boarding!.target);
-                    this.send('plunderOfferOnly');
+                    // An ACCEPTED offer spends the hulk's board, as the
+                    // original refuses a second board of it ("You can't
+                    // board this ship.", 3 of 3; Matthew's ruling
+                    // 2026-11-28): end the session the ordinary way, with
+                    // the plunder record left spent. Only a DECLINED offer
+                    // (or a ShipDoneText) hands the plunder back.
+                    this.send(this.acceptedOffer.has(boarding!.target)
+                        ? 'plunderDone' : 'plunderOfferOnly');
                 }
                 return;
             case 'capture':
