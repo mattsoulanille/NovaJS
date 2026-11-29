@@ -30353,8 +30353,9 @@ loop's own before / after offsets (`tools/legs.py`). Summaries
    nose on its attacker, firing its guns from there (`so_long`,
    `so_mid`, `so_missile`, `krypt1`, `phoenix1`); the control without the
    flag (same hull, same 1,200 px gun) made attack passes inside 260 px.
-2. **The hold distance is about 500 px, or nearer when the SHORTEST gun
-   reaches less**: 490-515 (1,200 px gun), 450-510 (700), 430-470 (1,200
+2. (SUPERSEDED by round 2 below: the LONGEST weapon decides, and the hold
+   is wherever the hull stops within its reach.) **The hold distance is
+   about 500 px, or nearer when the SHORTEST gun reaches less**: 490-515 (1,200 px gun), 450-510 (700), 430-470 (1,200
    px missile), 166 (the Krypt Pod's 187 px Nanites: 0.89 of the reach),
    360-400 (the Phoenix: its Hail Chaingun reaches 360 px beside a 2,200 px
    railgun; the radar's grain is 33 px). Waves 16 / 17's 900 px turret:
@@ -30417,6 +30418,119 @@ consistent) and 4; medium for 3 (three short-weapon runs, one Krypt Pod) and 7 (
 (`runs/<v>/<ts>-standoff_<v>/recording.mp4` and shots, `runs/<v>.summary.txt`,
 `runs/<v>/<v>_track.json` / `_bolts.json`; NovaJS headless before / after
 under `browser/`).
+
+### Standoff attacks, round 2 (NOVAREF_OWNER=standoff): a shot standoff hull backs off about 3.7 s of top speed and then holds still ANYWHERE within reach of its LONGEST weapon, submunitions included (a disc with the stock Nanites held 900-960 px, its nanites homing in from there); the swarming Krypt Pod alone crept in to its turret's own 166 px; the round-1 "shortest gun" reading was wrong (2026-11-28)
+
+**Question** (Matthew, on the round-1 fix): "Krypt pods have submunitions
+that go much farther." "They should try to be within range of their
+longest range weapon, if I remember correctly. We may need to account for
+submunition distance in that calculation." "Also, I think krypt pod weapon
+submunitions are firing out but they're supposed to start facing towards
+the player? Not sure on this one to be honest."
+
+**The data** (raw stock fields, read with `resource_fork`): the Krypt Pod's
+wëap 163 Nanites is a turret (Guidance 4), Speed 1250, Duration 15
+(187.5 px), **Inaccuracy 180**, **GuidedTurn 0**, **Flags2 0x0010**
+("Submunitions fire toward nearest valid target", EVN Bible ~:3297),
+SubCount 1, SubType 229, SubTheta 0; wëap 229 is the guided nanite: Speed
+1000 (300 px/s), Duration 225 (7.5 s, 2,250 px), GuidedTurn 60. So a Nanites
+shot leaves in any direction, flies 187 px without turning, and its nanite
+should then start out at the nearest valid target. shïp 176 Krypt Pod
+Flags2 0x0043 (swarm, standoff, inertialess); shïp 306 Phoenix (Frunch'ek)
+Flags2 0x008B; its chaingun (155) and railgun (156) are Guidance 7.
+
+**Rig.** Round 1's `ai_retal` (the player sitting on the port, a Kit
+Tickler shot every 10 s), now a 200 s passive watch (`scen/<v>.json` from
+`tools/mkscen2.py`; plug-ins `plugins/zz_<v>.mjs` from
+`tools/round2_plugins.py`; new run-only wëap 358 SO Turret 187, a turret of
+187 px). Analysis as in round 1 (`runs/<v>.summary.txt`). Three of the five
+subjects had already flown to Kit Market (900 px east, an AI 3 subject's
+first stop) when the first tickle reached them, so those runs show what a
+standoff hull does when it is shot from far away; the radar dot then sits
+on the Market's, read off the shots.
+
+| run | hull and weapons | when first shot | then (distance from the player) |
+|---|---|---|---|
+| `krypt_long` | stock Krypt Pod (Nanites) | 154 px | straight off to 790-825 px (4 s), still to 45 s, then **crept in at about 4 px/s** (726 -> 166 px, 45-178 s) and **held 166 px** to the end (as round 1's `krypt1`) |
+| `mix_short_long` | disc 0x0002: 150 px fixed gun + 1,200 px fixed gun | about 900 px (at the Market) | **held about 900-960 px for 200 s**, long-gun bolts at the player every 1.8 s; no passes |
+| `phoenix_stay` | stock Phoenix (Frunch'ek) with Flags2 0x000B (0x0080 off so it stays) | about 900 px | **held 990 px, drifting out to 1,130** (0.8 px/s); missile and railgun fire at 20-28 s |
+| `mix_t187_long` | disc 0x0002: 187 px turret + 1,200 px fixed gun | close | backed off to 462 px, **held 462 -> 528 px** (drift out) |
+| `disc_nanite` | disc 0x0002 with the stock Nanites only | about 900 px | **held about 900-960 px for 200 s**; a max projection shows the nanite trails fanning out from it and converging on the player, whose armor fell |
+
+**Findings.**
+1. **The hold is set by the LONGEST weapon, not the shortest** (round 1's
+   reading was wrong): with a short gun or turret beside a 1,200 px gun the
+   disc held 460-960 px (a short-weapon rule would have made passes or held
+   168 px).
+2. **Submunitions count**: the disc whose only weapon is the stock Nanites
+   (187 px, its nanite 2,250 px more) sat 900-960 px out for three minutes
+   and hit the player from there. Matthew's memory was right.
+3. **There is no fixed hold distance**: a standoff hull shot from close by
+   flies straight off for about 3.7 s of top speed (round 1: discs 430-515
+   px at 135 px/s, the Phoenix 360-400 px at 101 px/s; here 462 px), and
+   one shot from farther out (900-1,000 px) simply stays there. Inside its
+   reach it then drifts out very slowly (0.3-0.8 px/s; round 1's 491 -> 513
+   px, 449 -> 512 px and 429 -> 472 px, here 990 -> 1,130 and 462 -> 528).
+4. **The Krypt Pod is the exception**: in both runs it overshot to about
+   790 px and then crept in to 166 px, 0.89 of the Nanites turret's OWN
+   reach, ignoring the nanite's. It is the only swarm hull (Flags2 0x0001)
+   with a weapon this short; the swarm + standoff discs (round 1) and the
+   Phoenix (also 0x0003) were well inside their own reach anyway. GUESS:
+   the swarm bit pulls a standoff hull in to its own reach (it is also
+   inertialess).
+5. **Nanite submunitions**: the data's Flags2 0x0010 says each nanite
+   starts out at the nearest valid target; the recordings show the trails
+   converging on the player from wherever the parent shot ended (the
+   initial heading itself is too quick to read at 30 fps).
+6. Round 1's short-weapon passes still stand (a 150 / 250 px fixed gun or a
+   150 px turret as the ONLY weapon made passes), now read as "the longest
+   weapon is short".
+
+**NovaJS before (main c11c76b2).** The hold was 0.9 of the SHORTEST
+weapon's reach, capped at 500 px: the Krypt Pod held about 168 px (right,
+by the wrong rule), a disc with a short turret beside a long gun would have
+held 168 px (wrong), the Nanites disc 168 px (wrong). Submunitions never
+counted, and every submunition burst inherited its parent's heading, so a
+Krypt Pod's nanite started wherever its 180-degree-inaccurate parent had
+been thrown and turned round from there.
+
+**NovaJS after.**
+- `standoffBand` (`N/nova_plugin/npc/npc_steering.ts`): `near` =
+  `STANDOFF_RETREAT_SECONDS` 3.7 x top speed, `far` =
+  `STANDOFF_REACH_FRACTION` 0.9 x the LONGEST weapon's reach, its
+  submunitions' (`WeaponState.subReach`, `weaponEffectiveReach` in
+  `N/nova_plugin/ship/weapon_range.ts`: the parent's flight plus the
+  farthest sub chain, recursively, cycles and recursive subs cut, 4
+  generations) unless the hull swarms (GUESS, finding 4). Closer than
+  `near`: straight away at top speed (an inertial hull lets go its
+  stopping distance early); between: stop where it is and face the target;
+  beyond `far`: crawl in at `STANDOFF_CREEP_SPEED` 4.5 px/s within 1,000 px
+  of it (`STANDOFF_CREEP_RANGE`, GUESS), at top speed farther out. The
+  300 / 160 px no-standoff cut-offs now read that longest weapon. The slow
+  outward drift is not modelled.
+- `fireSubs` (`N/nova_plugin/combat/fire_weapon_plugin.ts`): a wëap Flags2
+  0x0010 burst launches on the bearing to the nearest valid target (the
+  parent's target, or a ship hostile to the owner; never the owner's flock,
+  nor an exploding, disabled, cloaked or untargetable ship; GUESS for
+  "valid") and locks onto it.
+- Wire schema fingerprint 0a228911221214e6 -> be7c635ec8bcb322 (WeaponState
+  `subReach`), still protocol 8.
+Headless after (port 8467, K-004 vs a Raven): the Krypt Pods hold 169 /
+298 / 670 px (p10 / 50 / 90 over attack samples; the far ones are crawling
+in at 4-5 px/s after the player's respawns), and their nanites start
+straight at the player (angle between a new nanite's flight and the bearing
+to the player: median 0 degrees, p90 150 where another ship was nearer or
+the player had just died). Specs: `npc_hull_ai_test.ts` "standoff",
+`weapon_range_test.ts` "weaponEffectiveReach", `submunition_nearest_test.ts`.
+
+Confidence: high for 1 and 2 (three and one runs, unambiguous), medium for
+3 (the 3.7 s fits four hull speeds; the "stays where it is" two runs), 4
+(two Krypt runs, one explanation of several) and 5 (data, not frames).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-standoff/runs/{krypt_long,mix_short_long,phoenix_stay,mix_t187_long,disc_nanite}/`
+and `.summary.txt`; `tools/round2_plugins.py`, `tools/mkscen2.py`,
+`fastqueue.sh` (a queue that watches the lock file every 50 ms: the stock
+1 s poll lost the lock to chained queues for 90 minutes).
 
 ## Pending
 
