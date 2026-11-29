@@ -525,9 +525,9 @@ describe('the seams between landed venues', () => {
             };
             gamble: {
                 container: PIXI.Container,
-                select(index: number): void,
-                bet(amount: number): Promise<void>,
-                runRace(winner: number): Promise<void>,
+                bet(racer: number, amount: number): Promise<void>,
+                runRace(winner: number, movieFile: string): Promise<void>,
+                popup: { container: PIXI.Container },
             };
             controls: MenuControls;
         }
@@ -579,9 +579,15 @@ describe('the seams between landed venues', () => {
                     'the gamble dialog opened');
                 bar.gamble.runRace = async () => undefined;
                 const random = spyOn(Math, 'random').and.returnValue(0.99);
-                bar.gamble.select(0);
-                await bar.gamble.bet(5_000);
+                const betting = bar.gamble.bet(0, 5_000);
+                // The stake leaves at once; the race's result popup then
+                // waits for its Okay.
+                await waitFor(() => bar.gamble.popup.container.visible,
+                    'the race result came up');
                 random.and.callThrough();
+                expect(transaction.credits.credits).toBe(5_000);
+                await bar.press('accept');
+                await betting;
                 expect(transaction.credits.credits).toBe(5_000);
                 await bar.press('depart'); // closes the gamble dialog
                 // Nothing reached the entity yet.

@@ -27,6 +27,7 @@ import type { MultiRoom } from './communication/multi_room_communicator.js';
 import type { DEBUG_FLAGS } from './debug_flags.js';
 import type { ScaleLayout } from './display/display_scale.js';
 import type { EscortPanelRow } from './display/escort_panel.js';
+import type { GambleDialog } from './spaceport/gamble.js';
 import type { HailDialog } from './spaceport/hail_dialog.js';
 import type { MissionBoard } from './spaceport/mission_board.js';
 import type { OfferPopup } from './spaceport/offer_popup.js';
@@ -154,6 +155,8 @@ declare global {
         novaOfferPopups?: OfferPopup[];
         /** The Mission BBS (or bar board) last opened (mission_board). */
         novaMissionBoard?: MissionBoard;
+        /** The bar's racing dialog last opened (gamble). */
+        novaGambleDialog?: GambleDialog;
         /** Live particle budget counters (particles_plugin). */
         novaParticleStats?: () => ReturnType<GpuParticleSystem['stats']>;
     }

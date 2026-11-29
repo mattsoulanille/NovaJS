@@ -48,6 +48,9 @@ const BUTTON_Y = 42;
 const BUTTON_WIDTH = 70;
 const BUTTON_HEIGHT = 21;
 
+/** The field's default label (STR# 2002 index 370). */
+const ENTER_QUANTITY = 'Enter quantity:';
+
 /** Longest quantity the field accepts (999,999,999 is beyond any cap). */
 const MAX_DIGITS = 9;
 
@@ -123,6 +126,12 @@ export function clampQuantity(text: string, max: number): number {
 export interface QuantityRequest {
     /** The confirm button's caption: 'Buy', 'Sell', 'Bet'... */
     verb: string;
+    /**
+     * The field's label. Defaults to the shops' "Enter quantity:" (STR#
+     * 2002 index 370); the bar's racing dialog asks "Amount to bet:"
+     * (index 371).
+     */
+    label?: string;
     /** What the field starts out showing (already clamped by caller). */
     initial: number;
     /** The most the player may enter; larger entries clamp to this. */
@@ -153,6 +162,7 @@ export class QuantityDialog {
     private controls: MenuControls;
     private result = new Subject<number | undefined>();
     private valueText = new PIXI.Text('', ALERT_LABEL_FONT);
+    private label = new PIXI.Text(ENTER_QUANTITY, ALERT_LABEL_FONT);
     private selection = new PIXI.Graphics();
     private caret = new PIXI.Graphics();
     private confirmButton: AquaButton;
@@ -192,9 +202,8 @@ export class QuantityDialog {
         panel.interactive = true;
         this.container.addChild(panel);
 
-        const label = new PIXI.Text('Enter quantity:', ALERT_LABEL_FONT);
-        label.position.set(left + LABEL_X, top + TEXT_Y);
-        this.container.addChild(label);
+        this.label.position.set(left + LABEL_X, top + TEXT_Y);
+        this.container.addChild(this.label);
 
         this.selection.beginFill(SELECTION_COLOR)
             .drawRect(fieldLeft + SELECTION_INSET_LEFT,
@@ -316,6 +325,7 @@ export class QuantityDialog {
         this.max = Math.max(0, Math.floor(request.max));
         this.overMax = request.overMax ?? 'clamp';
         this.confirmButton.setLabel(request.verb);
+        this.label.text = request.label ?? ENTER_QUANTITY;
         // The prefill opens selected, so the first digit typed replaces
         // it (trade_center/buy_quantity.png).
         this.setField({

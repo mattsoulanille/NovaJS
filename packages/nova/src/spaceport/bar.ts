@@ -11,7 +11,7 @@ import { LOCATION_BAR } from '../nova_plugin/missions/index.js';
 import { Button } from './button.js';
 import { BAR, LINE_HEIGHT } from './dialog_layout.js';
 import { FleetEscortEntry } from './fleet_cargo.js';
-import { GambleDialog } from './gamble.js';
+import { canGamble, GambleDialog, notEnoughCreditsText } from './gamble.js';
 import {
     escortsHeld, HireEscortDialog, MAX_ESCORTS, noShipsForHire,
 } from './hire_escort.js';
@@ -56,9 +56,8 @@ const FALLBACK_DESC = 'The bar is quiet tonight. A tired bartender '
  * transaction's own credits object and hire list, so a fee and a bet come
  * off the same balance the outfitter next door spends from.
  *
- * The Holovid's QuickTime short ("Race N.mov") is unplayable in the
- * browser (documented gap), so its button shows the news feed the
- * original played alongside it.
+ * The Holovid button shows the news feed. (The "Race N.mov" QuickTime
+ * shorts are the Gamble dialog's race holovids: gamble.ts plays them.)
  */
 export class Bar extends Menu<Entity> {
     /**
@@ -126,8 +125,7 @@ export class Bar extends Menu<Entity> {
         this.buttons.hireEscort.click.subscribe(
             () => void this.showHireEscort());
         this.buttons.gamble.click.subscribe(() => void this.showGamble());
-        // The Holovid's movie is unplayable in the browser; the button
-        // opens the news feed instead (see class doc).
+        // The Holovid button opens the news feed (see class doc).
         this.buttons.holovid.click.subscribe(() => void this.showNews());
         this.buttons.leave.click.subscribe(this.done.bind(this));
         this.addButtons(this.buttons);
@@ -304,8 +302,16 @@ export class Bar extends Menu<Entity> {
             return;
         }
         this.controls.unbind();
-        // Bets settle straight into the landing's ledger.
-        await this.gamble.show(transaction.credits);
+        if (!canGamble(transaction.credits.credits)) {
+            // No credits: the original says so instead of opening the
+            // racing dialog (gamble.ts canGamble).
+            await this.offerPopup.show(
+                await notEnoughCreditsText(this.displayAssets),
+                { accept: POPUP_OKAY }, { style: 'briefing' });
+        } else {
+            // Bets settle straight into the landing's ledger.
+            await this.gamble.show(transaction.credits);
+        }
         this.rebindControls();
     }
 
@@ -381,11 +387,11 @@ export class Bar extends Menu<Entity> {
     /**
      * Money moved from outside the bar while it is open (see
      * Outfitter.creditsChanged): the hire dialog's "You Have:" line and
-     * Hire gate, and the gamble dialog's bet buttons, follow it.
+     * Hire gate follow it (the gamble dialog checks a bet against the
+     * balance when it is placed).
      */
     creditsChanged() {
         this.hireEscort.creditsChanged();
-        this.gamble.creditsChanged();
     }
 
     /**

@@ -263,9 +263,9 @@ export const dialogScenarios = [
         description: 'The Gamble button\'s racing dialog. Compared '
             + 'against bar/gamble/gamble.png: the four 100x100 racer '
             + 'PICTs (8530-8533) blitted 1:1 at 115px centres, and the '
-            + 'Help / Cancel row. Our betting model differs from the '
-            + 'original (which stakes a fixed 1,000 on the click), so '
-            + 'only the unchosen base dialog is comparable.',
+            + 'Help / Cancel row: the dialog as it opens, before a '
+            + 'racer is clicked (a click bets 1,000 and plays the race '
+            + 'holovid).',
         params: { ship: 'nova:164', system: EARTH.system },
         hideDebug: true,
         setup: async (page, driver) => {
