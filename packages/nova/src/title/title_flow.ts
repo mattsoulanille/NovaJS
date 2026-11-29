@@ -5,10 +5,10 @@
  *
  * Shows the title screen (the game's entry experience) and runs the flow
  * the player picks: Enter Ship, the pilot dialogs (new / open, with the
- * rollback panel inside the latter), Preferences, About. Everything
- * here is client-only — the sim/room is only joined once the player
- * enters the game via startGame, and Escape while flying brings the
- * title back through teardownGame.
+ * rollback panel and the pilot fork inside the latter), Preferences,
+ * About. Everything here is client-only — the sim/room is only joined
+ * once the player enters the game via startGame, and Escape while flying
+ * brings the title back through teardownGame.
  *
  * The title's own `entering` / `inGame` flags are gone: the client state
  * machine (client/client_state.ts) says whether a game can be entered
@@ -50,6 +50,7 @@ import {
     exportPilot, getActivePilot, importOriginalPilot, importPilot,
     ImportResult, listPilots, selectPilot,
 } from './pilot_registry.js';
+import { runPilotFork } from './pilot_fork.js';
 import {
     LOAD_ANYWAY_BUTTON, pilotQuarantineNote, quarantineOnEntryFailure,
     releaseActivePilotQuarantine,
@@ -57,7 +58,8 @@ import {
 import { ROLLBACK_PANEL, RollbackScreen } from './rollback_screen.js';
 import {
     ABOUT_TEXT, DisplayScaleHandle, fillAboutPlaceholders, PilotDialogActions,
-    PilotEntry, showNewPilotDialog, showOpenPilotDialog, showPreferencesDialog,
+    PilotEntry, showForkPilotDialog, showNewPilotDialog, showOpenPilotDialog,
+    showPreferencesDialog,
 } from './title_dialogs.js';
 import { TitleLegalSave, titleLegalStatus } from './title_legal_status.js';
 import { TitleMusic } from './title_music.js';
@@ -368,13 +370,17 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
     // lazily: it loads every system for its map on first use.
     const rollbackControls = new Subject<ControlEvent>();
     let rollbackScreen: RollbackScreen | undefined;
+    // While a fork's name prompt is up over the rollback view, its keys
+    // (Escape above all, which would close the view under the prompt)
+    // belong to the prompt.
+    let forkPromptOpen = false;
     const rollbackKeyActions: Record<string, ControlAction> = {
         ArrowUp: 'up', ArrowDown: 'down', PageUp: 'left', PageDown: 'right',
         Escape: 'depart',
     };
     const onRollbackKey = (event: KeyboardEvent) => {
         const action = rollbackKeyActions[event.key];
-        if (!action) {
+        if (!action || forkPromptOpen) {
             return;
         }
         event.preventDefault();
@@ -389,6 +395,31 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             Math.round(Math.max(0, (height - ROLLBACK_PANEL.height) / 2)));
     };
     host.onDisplayScale(centreRollback);
+    /**
+     * Forks pilot `id` at `at` (a checkpoint, or 'current') through the
+     * name prompt; resolves the status line. Title-only by construction:
+     * it is reached from the Open Pilot dialog and the rollback view,
+     * which exist only while no game is running.
+     */
+    const forkWithPrompt = async (id: string, at: number | 'current') => {
+        forkPromptOpen = true;
+        try {
+            return (await runPilotFork(id, at, (defaultName) => {
+                const pilot = listPilots().find(p => p.id === id);
+                const label = typeof at === 'number'
+                    ? loadHistory(pilot?.saveKey ?? '')?.checkpoints[at]?.label
+                    : undefined;
+                return showForkPilotDialog(defaultName, label === undefined
+                    ? `${pilot?.name ?? 'This pilot'}, as it stands now, `
+                    + 'with its whole history.'
+                    : `${pilot?.name ?? 'This pilot'} at "${label}". The `
+                    + 'copy keeps the history up to there; the original '
+                    + 'is not changed.');
+            })).message;
+        } finally {
+            forkPromptOpen = false;
+        }
+    };
     /**
      * Opens the rollback view for a pilot; resolves a status line for the
      * Open Pilot dialog. A rewind installs the chosen checkpoint's save
@@ -407,6 +438,10 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         rollbackScreen ??= new RollbackScreen(displayAssetData, gameData,
             rollbackControls);
         state.apply(s => openRollback(s, id));
+        // The last fork's outcome, for the Open Pilot dialog's status line
+        // when the view closes without a rewind (its list then shows the
+        // new pilot).
+        let lastFork = '';
         titleUiLayer.addChild(rollbackScreen.container);
         centreRollback();
         document.addEventListener('keydown', onRollbackKey);
@@ -419,6 +454,11 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                     if (copy) {
                         downloadText(copy.text, exportFileName(copy.name));
                     }
+                },
+                onFork: async (index) => {
+                    const message = await forkWithPrompt(id, index);
+                    lastFork = message || lastFork;
+                    return message;
                 },
             });
             if (result.action === 'rewind') {
@@ -434,7 +474,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                 }
                 return 'The rewind could not be written.';
             }
-            return '';
+            return lastFork;
         } finally {
             document.removeEventListener('keydown', onRollbackKey);
             titleUiLayer.removeChild(rollbackScreen.container);
@@ -704,6 +744,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         },
                         onDelete: (id) => { deletePilot(id); },
                         onRollback: openRollbackView,
+                        onFork: id => forkWithPrompt(id, 'current'),
                     };
                     const chosen =
                         await showOpenPilotDialog(listEntries(), actions);

@@ -5,7 +5,7 @@
  * route, a scrollable list of every checkpoint (date · place · label),
  * detail panes for the selected one (ship, credits, outfits, missions and
  * mission events, escorts; control bits behind a toggle), and Rewind /
- * Export copy / Cancel.
+ * Fork… / Export copy / Cancel.
  *
  * Built like the landed menus (Button, MenuControls, the list-selection
  * wrap-around, the starmap's SystemGraph) but on a drawn panel rather
@@ -23,7 +23,7 @@ import { firstValueFrom, Observable, Subject } from 'rxjs';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { ControlEvent, displayName, systemIsInhabited } from '../nova_plugin/core/index.js';
-import { Button } from '../spaceport/button.js';
+import { Button, buttonLabelWidth } from '../spaceport/button.js';
 import { wrapIndex } from '../spaceport/list_selection.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
@@ -41,6 +41,12 @@ export interface RollbackScreenInput {
     history: PilotHistory;
     /** Downloads checkpoint `index` as its own pilot file. */
     onExport?: (index: number) => void;
+    /**
+     * Copies checkpoint `index` into a new pilot (title/pilot_fork.ts),
+     * asking for its name; resolves the status line to show. The view
+     * stays up, and ignores its buttons, until it settles.
+     */
+    onFork?: (index: number) => Promise<string>;
 }
 
 export type RollbackResult =
@@ -57,6 +63,8 @@ const LIST = {
 } as const;
 const EVENTS = { x: 490, y: 430, width: 494, height: 250 } as const;
 const BUTTON_Y = 700;
+/** The cap Button draws on either side of the width it is given. */
+const BUTTON_CAP = 13;
 const PATH_LENGTH = 8;
 
 const HEADER_FONT = {
@@ -128,6 +136,8 @@ export class RollbackScreen {
     private scrollTop = 0;
     private bitsShown = false;
     private rewindArmed = false;
+    /** A fork's name prompt is up: the panel's own actions stand down. */
+    private forking = false;
 
     private header = new PIXI.Text('', HEADER_FONT);
     private status = new PIXI.Text('', STATUS_FONT);
@@ -140,7 +150,8 @@ export class RollbackScreen {
     private detailPane!: ScrollTextPane;
     private eventsPane!: ScrollTextPane;
     private buttons: {
-        rewind: Button, exportCopy: Button, bits: Button, cancel: Button,
+        rewind: Button, fork: Button, exportCopy: Button, bits: Button,
+        cancel: Button,
     };
 
     constructor(private displayAssets: DisplayAssetDataInterface,
@@ -222,20 +233,37 @@ export class RollbackScreen {
         });
         this.container.addChild(this.eventsPane.container);
 
+        // Five buttons under the list, each as wide as the longest
+        // caption it shows ("Confirm?" on an armed Rewind, "Hide bits"),
+        // spread so the first starts at the list's left edge and the last
+        // ends at its right. A Button draws a 13 px cap on either side of
+        // the width it is given.
+        const captions = [['Rewind', 'Confirm?'], ['Fork…'],
+            ['Export copy'], ['Show bits', 'Hide bits'], ['Cancel']];
+        const widths = captions.map(labels => Math.ceil(Math.max(
+            ...labels.map(buttonLabelWidth))) + 12);
+        const outer = widths.map(w => w + 2 * BUTTON_CAP);
+        const gap = (LIST.width - outer.reduce((a, b) => a + b, 0))
+            / (outer.length - 1);
+        const buttonAt = (slot: number) => ({
+            x: Math.round(LIST.x + outer.slice(0, slot)
+                .reduce((a, b) => a + b + gap, 0)),
+            y: BUTTON_Y,
+        });
+        const make = (slot: number, label: string) =>
+            new Button(displayAssets, label, widths[slot], buttonAt(slot));
         this.buttons = {
-            rewind: new Button(displayAssets, 'Rewind', 90,
-                { x: LIST.x, y: BUTTON_Y }),
-            exportCopy: new Button(displayAssets, 'Export copy', 90,
-                { x: LIST.x + 125, y: BUTTON_Y }),
-            bits: new Button(displayAssets, 'Show bits', 90,
-                { x: LIST.x + 250, y: BUTTON_Y }),
-            cancel: new Button(displayAssets, 'Cancel', 90,
-                { x: LIST.x + 375, y: BUTTON_Y }),
+            rewind: make(0, 'Rewind'),
+            fork: make(1, 'Fork…'),
+            exportCopy: make(2, 'Export copy'),
+            bits: make(3, 'Show bits'),
+            cancel: make(4, 'Cancel'),
         };
         for (const button of Object.values(this.buttons)) {
             this.container.addChild(button.container);
         }
         this.buttons.rewind.click.subscribe(() => this.rewind());
+        this.buttons.fork.click.subscribe(() => void this.fork());
         this.buttons.exportCopy.click.subscribe(() => this.exportCopy());
         this.buttons.bits.click.subscribe(() => this.toggleBits());
         this.buttons.cancel.click.subscribe(() => this.cancel());
@@ -277,6 +305,7 @@ export class RollbackScreen {
         this.scrollTop = 0;
         this.bitsShown = false;
         this.rewindArmed = false;
+        this.forking = false;
         this.header.text = `Pilot history — ${input.pilotName}`;
         this.status.text = '';
         this.buttons.bits.setLabel('Show bits');
@@ -527,6 +556,8 @@ export class RollbackScreen {
     private refreshButtons() {
         const has = this.rows.length > 0;
         this.buttons.rewind.state = has ? 'normal' : 'grey';
+        this.buttons.fork.state = has && !!this.input?.onFork
+            ? 'normal' : 'grey';
         this.buttons.exportCopy.state = has && !!this.input?.onExport
             ? 'normal' : 'grey';
         this.buttons.bits.state = has ? 'normal' : 'grey';
@@ -584,7 +615,7 @@ export class RollbackScreen {
      */
     private rewind() {
         const row = this.rows[this.selectedRow];
-        if (!row) {
+        if (!row || this.forking) {
             return;
         }
         if (!this.rewindArmed) {
@@ -607,9 +638,33 @@ export class RollbackScreen {
         }
     }
 
+    /**
+     * Copies the selected checkpoint into a new pilot. The caller asks for
+     * the name (an HTML prompt over the canvas) and does the copy; the
+     * view stays up so the player can fork again or rewind, and shows
+     * the outcome on its status line.
+     */
+    private async fork() {
+        const row = this.rows[this.selectedRow];
+        const onFork = this.input?.onFork;
+        if (!row || !onFork || this.forking) {
+            return;
+        }
+        this.disarmRewind();
+        this.forking = true;
+        try {
+            this.status.text = await onFork(row.index);
+        } catch (e) {
+            console.warn('Pilot fork failed:', e);
+            this.status.text = 'Could not copy the pilot.';
+        } finally {
+            this.forking = false;
+        }
+    }
+
     private exportCopy() {
         const row = this.rows[this.selectedRow];
-        if (!row || !this.input?.onExport) {
+        if (!row || !this.input?.onExport || this.forking) {
             return;
         }
         this.input.onExport(row.index);
@@ -617,6 +672,9 @@ export class RollbackScreen {
     }
 
     private cancel() {
+        if (this.forking) {
+            return;
+        }
         this.disarmRewind();
         this.results.next({ action: 'cancel' });
     }

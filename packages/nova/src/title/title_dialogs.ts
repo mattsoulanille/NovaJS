@@ -280,6 +280,71 @@ export function showNewPilotDialog(
 }
 
 // ---------------------------------------------------------------------------
+// Fork pilot: the name prompt.
+// ---------------------------------------------------------------------------
+
+/**
+ * "Copy as a new pilot" — asks for the fork's name (title/pilot_fork.ts),
+ * in the New Pilot dialog's style: one Name field, pre-filled and
+ * selected, Cancel / Copy, Return / Escape. `detail` says what is being
+ * copied. Resolves the trimmed text (empty is allowed: the registry names
+ * that pilot as New Pilot does), or null on Cancel.
+ *
+ * It sits OVER the dialog or panel that opened it, whose own keys must
+ * stand down until this resolves: it listens on the document like every
+ * title dialog, and a key reaches the listeners in the order they were
+ * added, so the opener's would otherwise see Return / Escape first.
+ */
+export function showForkPilotDialog(defaultName: string, detail: string):
+    Promise<string | null> {
+    return new Promise((resolve) => {
+        const modal = makeModal('fork-pilot-dialog');
+        const title = document.createElement('div');
+        title.textContent = 'Copy as a new pilot:';
+        Object.assign(title.style, {
+            fontWeight: '600', marginBottom: '6px',
+        } as Partial<CSSStyleDeclaration>);
+        modal.panel.appendChild(title);
+        const what = document.createElement('div');
+        what.textContent = detail;
+        what.dataset.testid = 'fork-pilot-detail';
+        Object.assign(what.style, {
+            fontSize: '11px', color: '#444', marginBottom: '6px',
+        } as Partial<CSSStyleDeclaration>);
+        modal.panel.appendChild(what);
+
+        const nameField = field('Name:');
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.value = defaultName;
+        nameInput.dataset.testid = 'fork-pilot-name';
+        nameInput.style.flex = '1';
+        nameField.row.appendChild(nameInput);
+        modal.panel.appendChild(nameField.row);
+
+        const cancel = button('Cancel', 'fork-pilot-cancel', false);
+        const ok = button('Copy', 'fork-pilot-ok', true);
+        modal.panel.appendChild(buttonRow(cancel, ok));
+
+        const cleanup = () => {
+            document.removeEventListener('keydown', onKey);
+            modal.close();
+        };
+        const submit = () => { cleanup(); resolve(nameInput.value.trim()); };
+        const abort = () => { cleanup(); resolve(null); };
+        const onKey = (e: KeyboardEvent) => {
+            if (isReturnPress(e)) { e.preventDefault(); submit(); }
+            else if (e.key === 'Escape') { e.preventDefault(); abort(); }
+        };
+        ok.addEventListener('click', submit);
+        cancel.addEventListener('click', abort);
+        document.addEventListener('keydown', onKey);
+        nameInput.focus();
+        nameInput.select();
+    });
+}
+
+// ---------------------------------------------------------------------------
 // Open Pilot.
 // ---------------------------------------------------------------------------
 
@@ -320,6 +385,14 @@ export interface PilotDialogActions {
      * the History button is not shown.
      */
     onRollback?(id: string): Promise<string>;
+    /**
+     * Copies the pilot, as it stands, into a new pilot under a name it
+     * asks for (title/pilot_fork.ts). The dialog stands down from the
+     * keyboard until the promise settles (the name prompt sits over it),
+     * then refreshes with the returned status message. Optional: without
+     * it the Fork button is not shown.
+     */
+    onFork?(id: string): Promise<string>;
 }
 
 /**
@@ -371,6 +444,9 @@ export function showOpenPilotDialog(entries: PilotEntry[],
         const importBtn = button('Import…', 'open-pilot-import', false);
         const deleteBtn = button('Delete', 'open-pilot-delete', false);
         const historyBtn = button('History…', 'open-pilot-history', false);
+        const forkBtn = button('Fork…', 'open-pilot-fork', false);
+        forkBtn.title = 'Copy this pilot, as it stands, into a new pilot '
+            + '(History… copies an earlier checkpoint).';
         // While the rollback view owns the screen, this dialog is hidden
         // and its Enter/Escape handling stands down.
         let suspended = false;
@@ -386,7 +462,8 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 row.style.background = rid === id ? '#2b6cff' : 'transparent';
                 row.style.color = rid === id ? '#fff' : '#111';
             }
-            for (const btn of [open, exportBtn, deleteBtn, historyBtn]) {
+            for (const btn of [open, exportBtn, deleteBtn, historyBtn,
+                forkBtn]) {
                 setEnabled(btn, id !== undefined);
             }
         };
@@ -511,6 +588,22 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                     });
                 });
             }
+            if (actions.onFork) {
+                const onFork = actions.onFork.bind(actions);
+                forkBtn.addEventListener('click', () => {
+                    if (!selectedId || suspended) { return; }
+                    // The name prompt opens over this dialog, which stays
+                    // in view but ignores Return / Escape until it closes.
+                    suspended = true;
+                    onFork(selectedId).then(
+                        message => refresh(message),
+                        e => {
+                            console.warn('Pilot fork failed:', e);
+                            refresh('Could not copy the pilot.');
+                        },
+                    ).finally(() => { suspended = false; });
+                });
+            }
         }
 
         // File operations only exist when the caller wired them up.
@@ -520,7 +613,8 @@ export function showOpenPilotDialog(entries: PilotEntry[],
         } as Partial<CSSStyleDeclaration>);
         if (actions) {
             const fileButtons = [importBtn, exportBtn, deleteBtn,
-                ...(actions.onRollback ? [historyBtn] : [])];
+                ...(actions.onRollback ? [historyBtn] : []),
+                ...(actions.onFork ? [forkBtn] : [])];
             for (const b of fileButtons) {
                 b.style.marginLeft = '0';
                 b.style.marginRight = '8px';
