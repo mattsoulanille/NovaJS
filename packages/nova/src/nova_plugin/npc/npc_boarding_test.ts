@@ -630,7 +630,13 @@ describe('NPC plunder: overkill is clamped (gövt Flags 0x1000)', () => {
     /** One overkill hit from a shot the pirate fired, on a victim at
      * `armor` / 1500. */
     async function overkillHit(options: Parameters<typeof plunderWorld>[0]
-        & { mission?: boolean }, armor = 1500) {
+        & {
+            mission?: boolean,
+            /** Hits landing in the same tick, as a volley's bolts do. */
+            hits?: number,
+            /** Each hit's armor damage (default 3000). */
+            armorDamage?: number,
+        }, armor = 1500) {
         const { world, hulk } = await plunderWorld({
             disabled: false, xenophobicPirate: true, ...options,
         });
@@ -651,10 +657,14 @@ describe('NPC plunder: overkill is clamped (gövt Flags 0x1000)', () => {
         const armorFloor = plunderArmorFloor(PIRATE, hulk,
             id => world.entities.get(id),
             world.resources.get(SimulationGameDataResource));
-        world.emit(DamagedEvent, {
-            damage: overkill, damager: SHOT,
-            ...(armorFloor === undefined ? {} : { armorFloor }),
-        }, [HULK]);
+        for (let i = 0; i < (options?.hits ?? 1); i++) {
+            world.emit(DamagedEvent, {
+                damage: { ...overkill,
+                    armor: options?.armorDamage ?? overkill.armor },
+                damager: SHOT,
+                ...(armorFloor === undefined ? {} : { armorFloor }),
+            }, [HULK]);
+        }
         world.step();
         return hulk;
     }
@@ -701,6 +711,22 @@ describe('NPC plunder: overkill is clamped (gövt Flags 0x1000)', () => {
                 .withContext(label).toBeTrue();
         }
     });
+
+    it('clamps a hit from above the disable line and a whole volley',
+        async () => {
+            // MEASURED: two_trp (900 a hit: 1500 -> 600, 40% and still
+            // flying, then 600 -> the floor) and volley_trp (four 400
+            // bolts landing together on 1500: the floor, not -100).
+            const fromForty = await overkillHit({ controlled: true,
+                armorDamage: 900 }, 600);
+            expect(armorLeft(fromForty)).toEqual(NPC_PLUNDER_ARMOR_FLOOR);
+            expect(fromForty.components.has(ExplodingComponent)).toBeFalse();
+            const volley = await overkillHit({ controlled: true, hits: 4,
+                armorDamage: 400 });
+            expect(armorLeft(volley)).toEqual(NPC_PLUNDER_ARMOR_FLOOR);
+            expect(volley.components.has(DisabledComponent)).toBeTrue();
+            expect(volley.components.has(ExplodingComponent)).toBeFalse();
+        });
 
     it('never heals a hull already below the floor', async () => {
         const hulk = await overkillHit({ controlled: true }, 0.5);

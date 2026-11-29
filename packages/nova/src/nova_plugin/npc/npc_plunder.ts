@@ -269,13 +269,16 @@ export function npcBoardArrived(boarder: MovementState,
  * destroyed."). So the clamp comes from the plunderer, not from a general
  * "no single hit kills from above the disable line" rule: the Bible's
  * "plunder ... before destroying them" holds even against overkill.
+ * Nine plunder runs in all, never a kill: a hit from 40% armor to below
+ * zero, a four-bolt volley landing together, a warship-type (AI 3) player
+ * hull, and the stock Pirate govt 137 were all clamped and plundered.
  *
  * NovaJS: a hit whose FIRING SHIP would plunder the victim floors the
  * victim's armor at NPC_PLUNDER_ARMOR_FLOOR instead of 0. The victim ends
  * up disabled and gets boarded rather than destroyed. The weapon
  * collision handlers ask combat/plunder_spare.ts and put the floor on
- * DamagedEvent.armorFloor; ship/death_plugin.ts's DamageSystem applies it. The test is
- * npcPlunderEligible, asked as if the victim were already disabled and
+ * DamagedEvent.armorFloor; ship/death_plugin.ts's DamageSystem applies
+ * it. The test is npcPlunderEligible, asked as if the victim were already disabled and
  * hostile (the shot is the hostility). Scope, as measured:
  *  - the firer is an AI 3 of a 0x1000 govt (MEASURED).
  *  - the victim is the player (MEASURED), or a non-mission AI 1/2 NPC
@@ -296,10 +299,10 @@ export function npcPlunderSparesVictim(firer: {
 }
 
 /**
- * The least armor a plunderer's hit leaves. MEASURED only as "under
- * about 10 points of 1500": after the 3000-damage hit, the original's
- * armor bar showed no lit pixel past its edge. 1 point, the same as a
- * disable-only weapon's floor (DISABLE_ONLY_ARMOR_FLOOR), is a GUESS.
- * The 30-armor-hull runs, where one point reads as 5 px, will settle it.
+ * The least armor a plunderer's hit leaves: MEASURED, 1 point. On a
+ * 30-armor hull (5 px of the bar a point) the 3000-damage hit left 4 px
+ * past the bar's edge, where the non-plunder control's kill left none
+ * (reference "Plunder overkill (A9)", weak_trp / weak_trc). The same as a
+ * disable-only weapon's floor (DISABLE_ONLY_ARMOR_FLOOR).
  */
 export const NPC_PLUNDER_ARMOR_FLOOR = 1;
