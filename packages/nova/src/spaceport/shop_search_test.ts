@@ -13,7 +13,8 @@ import { ShipComponent } from '../nova_plugin/ship/index.js';
 import { installHeadlessPixi } from './headless_pixi_fixture.js';
 import { ItemGrid, itemMatches } from './item_grid.js';
 import {
-    editSearchText, isFocusShortcut, searchKeyAction, ShopSearchField,
+    editSearchText, isFocusShortcut, SEARCH_FIELD_SIZE, searchKeyAction,
+    ShopSearchField,
 } from './shop_search.js';
 import { Shipyard } from './shipyard.js';
 
@@ -237,4 +238,39 @@ describe('the shipyard\'s search field', () => {
             menu.dismiss();
             await shown;
         });
+
+    it('moves between the arrows and Info while Your Ships is up, and '
+        + 'back to the rail\'s left end while it is not', async () => {
+        const menu = shipyard();
+        await menu.buildPromise;
+        const search = searchOf(menu);
+        let shown = menu.show(player());
+        expect(search.container.position.x).toBe(-183);
+        expect(search.fieldWidth).toBe(50);
+        menu.dismiss();
+        await shown;
+
+        overrideEnhancements({ enhShipStorage: false });
+        shown = menu.show(player());
+        expect(search.container.position.x).toBe(-370);
+        expect(search.fieldWidth).toBe(SEARCH_FIELD_SIZE.width);
+        menu.dismiss();
+        await shown;
+    });
+});
+
+describe('ShopSearchField width', () => {
+    beforeAll(() => installHeadlessPixi());
+
+    it('answers clicks across the width it was placed at', () => {
+        const field = new ShopSearchField();
+        const hit = () => (field.container.children[0] as PIXI.Graphics)
+            .hitArea as PIXI.Rectangle;
+        expect(hit().width).toBe(SEARCH_FIELD_SIZE.width);
+        field.placeAt(10, 20, 50);
+        expect(field.fieldWidth).toBe(50);
+        expect(hit().width).toBe(50);
+        expect(field.container.position.x).toBe(10);
+        expect(field.container.position.y).toBe(20);
+    });
 });

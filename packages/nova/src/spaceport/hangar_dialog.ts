@@ -44,8 +44,8 @@ import {
  * The shipyard's hangar: "Your Ships" (ship storage, docs/ship_storage.md)
  * ============================================================================
  *
- * Opened from the shipyard's Your Ships button. On the hire dialog's frame
- * (PICT 8501, the shop frame with the small price pane) and in the
+ * Opened from the shipyard's Your Ships button. On the shipyard's own frame
+ * (PICT 8501, which the hire dialog shares) and in the
  * shipyard's own layout: the ships in a tile grid on the left, the selected
  * ship's figures in the description pane, its picture top right, its
  * whereabouts in the pane below. The tiles are captioned like the

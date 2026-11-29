@@ -74,7 +74,7 @@ export function shopScenarios() {
                 // on purpose: the geometry there matches, but we decode
                 // that highlight brighter than the original (lum 132/118/
                 // 112 against 84/76/66) -- a PICT colour question for the
-                // whole 8502/8500 chrome, not this grid's layout.
+                // whole 8501/8502/8500 chrome, not this grid's layout.
                 region('grid_rule_right', 'Right rule down three rows',
                     917, 385, 3, 167),
             ],

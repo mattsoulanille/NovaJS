@@ -27,12 +27,13 @@ import { HangarDialog } from './hangar_dialog.js';
 import { buyAndKeep, canBuyAndKeep } from './ship_storage.js';
 import { ButtonClick } from './button.js';
 import {
-    HANGAR_BUTTON,
     SHIPYARD_BUTTONS,
     SHIPYARD_PRICE_COLUMNS,
     SHIPYARD_PRICE_LABELS,
     SHIPYARD_PRICE_ROWS,
+    SHIPYARD_SCROLL_ARROWS,
     ShipyardButtonSpec,
+    shipyardRailLayout,
     ShipyardPriceReadout,
     shipyardPriceReadout,
 } from './shipyard_content.js';
@@ -58,9 +59,17 @@ import {
     visibleShips,
 } from './shipyard_stock_rules.js';
 
-/** The shop frame the shipyard draws in (PICT 8502, shared with the
- * outfitter). */
-export const SHIPYARD_PICT = 'nova:8502';
+/**
+ * The shop frame the shipyard draws in: PICT 8501, the frame the hire
+ * escort dialog and the hangar share, NOT the outfitter's 8502 (Matthew
+ * 2026-11-28: the shipyard was on the outfitter's background). The two
+ * frames' panes are within a few pixels of each other but their metal
+ * differs, and matching each against the originals settles it: the
+ * rail of shipyard/earth_spaceport.png is 8501 placed at (578, 379)
+ * (mean RGB error 49 against 93 for 8502), and that of
+ * outfitter/earth_outfitter.png is 8502 (55 against 90).
+ */
+export const SHIPYARD_PICT = 'nova:8501';
 
 /**
  * The status line under a buyable ship while ship storage is on: how to buy
@@ -198,8 +207,10 @@ export class Shipyard extends Menu<Entity> {
 
         buttons.info.click.subscribe(() => void this.showInfo());
 
-        this.scrollUpArrow.container.position.set(-229, 138.5);
-        this.scrollDownArrow.container.position.set(-199, 138.5);
+        const arrows = SHIPYARD_SCROLL_ARROWS;
+        this.scrollUpArrow.container.position.set(arrows.up.x, arrows.up.y);
+        this.scrollDownArrow.container.position.set(arrows.down.x,
+            arrows.down.y);
         this.scrollUpArrow.click.subscribe(() => {
             this.itemGrid?.scrollUp();
             this.updateArrows();
@@ -210,10 +221,10 @@ export class Shipyard extends Menu<Entity> {
         });
         this.container.addChild(this.scrollUpArrow.container,
             this.scrollDownArrow.container);
-        // The search field (NovaJS Enhancements, "Shop search"): the
-        // frame's bottom strip, left of the scroll arrows and under the
-        // grid's left edge, its middle level with the arrows'.
-        this.search.placeAt(-370, 130);
+        // The search field (NovaJS Enhancements, "Shop search"): on the
+        // frame's bottom rail under the grid, where depends on whether the
+        // Your Ships pill is up (shipyardRailLayout; placed per visit in
+        // setInput).
         this.container.addChild(this.search.container);
         this.search.query.subscribe(query => {
             this.itemGrid?.setFilter(query);
@@ -229,7 +240,9 @@ export class Shipyard extends Menu<Entity> {
         this.container.addChild(this.shipInfo.container);
         this.namePrompt = new ShipNamePrompt(controlEvents);
 
-        this.hangarButton = makeButton(HANGAR_BUTTON);
+        // The only place the pill is ever shown (it is hidden while ship
+        // storage is off).
+        this.hangarButton = makeButton(shipyardRailLayout(true).hangar!);
         this.hangarButton.click.subscribe(() => void this.showHangar());
         this.container.addChild(this.hangarButton.container);
         this.hangar = new HangarDialog(displayAssets, simulationData,
@@ -458,12 +471,14 @@ export class Shipyard extends Menu<Entity> {
 
     protected override setInput(input: Entity) {
         super.setInput(input);
+        // Ship storage (NovaJS Enhancements, enhancements.ts): OFF hides
+        // the Your Ships pill, and the search field gets its spot back.
+        const shipStorage = enhancementEnabled('enhShipStorage');
+        this.hangarButton.container.visible = shipStorage;
+        const { search } = shipyardRailLayout(shipStorage);
+        this.search.placeAt(search.x, search.y, search.width);
         // A fresh visit: an empty search, shown when the enhancement is on.
         this.search.open(enhancementEnabled('enhShopSearch'));
-        // Ship storage (NovaJS Enhancements, enhancements.ts): OFF hides
-        // the Your Ships pill and nothing else.
-        this.hangarButton.container.visible =
-            enhancementEnabled('enhShipStorage');
         this.text.status.text = "";
         this.currentShipData = undefined;
         const shipId = input.components.get(ShipComponent)?.id;

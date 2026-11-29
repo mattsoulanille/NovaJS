@@ -25,7 +25,8 @@ import { beginPixiTextEntry } from '../input_focus.js';
  * the field takes no keys at all, so the shop's keys work as before.
  */
 
-/** The well, in the shop container's coordinates (see placeAt). */
+/** The well, in the shop container's coordinates (see placeAt). The
+ * width is the default; a shop with less room passes its own to placeAt. */
 export const SEARCH_FIELD_SIZE = { width: 122, height: 17 } as const;
 const MAX_LENGTH = 30;
 const FIELD_FONT: Partial<PIXI.ITextStyle> = {
@@ -101,6 +102,10 @@ export class ShopSearchField {
      * Cmd/Ctrl+F shortcut stand down, though the well stays drawn. */
     private suspended = false;
     private releaseTextEntry?: () => void;
+    /** The well's width (placeAt). */
+    private width: number = SEARCH_FIELD_SIZE.width;
+    /** The query's clip, the well's interior. */
+    private readonly clip = new PIXI.Graphics();
     /** Set by the well's own pointerdown, so the page-level listener that
      * runs after it knows the click was on the field. */
     private pressedField = false;
@@ -119,8 +124,6 @@ export class ShopSearchField {
         this.container.visible = false;
         this.well.eventMode = 'static';
         this.well.cursor = 'text';
-        this.well.hitArea = new PIXI.Rectangle(0, 0, SEARCH_FIELD_SIZE.width,
-            SEARCH_FIELD_SIZE.height);
         this.well.on('pointerdown', () => {
             this.pressedField = true;
             this.focus();
@@ -128,19 +131,31 @@ export class ShopSearchField {
         this.text.position.set(4, 2);
         // A long query scrolls out of sight at the right edge rather than
         // spilling over the frame.
-        const clip = new PIXI.Graphics()
+        this.text.mask = this.clip;
+        this.container.addChild(this.well, this.text, this.caret, this.clip);
+        this.placeAt(0, 0);
+    }
+
+    /**
+     * Puts the well's top-left corner at (x, y) in the shop's frame, `width`
+     * wide (the shipyard narrows it while its Your Ships pill takes the
+     * field's usual place, shipyard_content.ts's shipyardRailLayout).
+     */
+    placeAt(x: number, y: number, width: number = SEARCH_FIELD_SIZE.width) {
+        this.container.position.set(x, y);
+        this.width = width;
+        const { height } = SEARCH_FIELD_SIZE;
+        this.well.hitArea = new PIXI.Rectangle(0, 0, width, height);
+        this.clip.clear()
             .beginFill(0xffffff)
-            .drawRect(1, 1, SEARCH_FIELD_SIZE.width - 2,
-                SEARCH_FIELD_SIZE.height - 2)
+            .drawRect(1, 1, width - 2, height - 2)
             .endFill();
-        this.text.mask = clip;
-        this.container.addChild(this.well, this.text, this.caret, clip);
         this.draw();
     }
 
-    /** Puts the well's top-left corner at (x, y) in the shop's frame. */
-    placeAt(x: number, y: number) {
-        this.container.position.set(x, y);
+    /** The well's width, as last placed. */
+    get fieldWidth(): number {
+        return this.width;
     }
 
     /** Whether the field has the keyboard. */
@@ -272,7 +287,8 @@ export class ShopSearchField {
     }
 
     private draw() {
-        const { width, height } = SEARCH_FIELD_SIZE;
+        const { width } = this;
+        const { height } = SEARCH_FIELD_SIZE;
         this.well.clear()
             .lineStyle(1, this.focused ? RULE_FOCUSED : RULE_DIM, 1, 0)
             .beginFill(0x000000)
@@ -282,7 +298,7 @@ export class ShopSearchField {
         this.text.text = value || (this.focused ? '' : PLACEHOLDER);
         this.text.style.fill = value ? 0xffffff : PLACEHOLDER_GREY;
         // Keep the end of a long query (and the caret) in view.
-        const room = SEARCH_FIELD_SIZE.width - 10;
+        const room = width - 10;
         const textWidth = value ? this.text.width : 0;
         this.text.position.x = 4 - Math.max(0, textWidth - room);
         this.caret.clear();

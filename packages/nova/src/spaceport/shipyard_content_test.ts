@@ -10,9 +10,13 @@ import {
     SHIPYARD_BUTTONS,
     SHIPYARD_PRICE_COLUMNS,
     SHIPYARD_PRICE_LABELS,
+    SHIPYARD_PRICE_PANE,
     SHIPYARD_PRICE_ROWS,
+    SHIPYARD_SCROLL_ARROWS,
     shipyardPriceReadout,
+    shipyardRailLayout,
 } from './shipyard_content.js';
+import { SEARCH_FIELD_SIZE } from './shop_search.js';
 import {
     buildPurchasedShip,
     purchaseContextFrom,
@@ -315,5 +319,86 @@ describe('shipyard price pane', () => {
             });
             expect(after).not.toEqual(before!);
         });
+    });
+});
+
+describe('shipyard rail layout (search field, Your Ships)', () => {
+    /** A [left, right) span on the rail. */
+    type Span = [number, number];
+    const BUTTON_HEIGHT = 25;
+    const overlaps = (a: Span, b: Span) => a[0] < b[1] && b[0] < a[1];
+    const arrowSpans: Span[] = [SHIPYARD_SCROLL_ARROWS.up,
+        SHIPYARD_SCROLL_ARROWS.down].map(c => [
+        c.x - SHIPYARD_SCROLL_ARROWS.halfWidth,
+        c.x + SHIPYARD_SCROLL_ARROWS.halfWidth]);
+    const pillSpans: Span[] = Object.values(SHIPYARD_BUTTONS).map(b =>
+        [b.x, buttonRightEdge(b)]);
+    /** The 8501 frame's inner edge on the left (PICT x 8). */
+    const FRAME_LEFT = -374;
+
+    for (const shipStorage of [false, true]) {
+        describe(`with ship storage ${shipStorage ? 'on' : 'off'}`, () => {
+            const layout = shipyardRailLayout(shipStorage);
+            const searchSpan: Span = [layout.search.x,
+                layout.search.x + layout.search.width];
+
+            it('keeps the search field on the rail, clear of the arrows '
+                + 'and the original\'s pills', () => {
+                expect(searchSpan[0]).toBeGreaterThanOrEqual(FRAME_LEFT);
+                for (const other of [...arrowSpans, ...pillSpans]) {
+                    expect(overlaps(searchSpan, other)).toBeFalse();
+                }
+                // Its middle level with the arrows', as the outfitter's.
+                expect(Math.abs(layout.search.y
+                    + SEARCH_FIELD_SIZE.height / 2
+                    - SHIPYARD_SCROLL_ARROWS.up.y)).toBeLessThanOrEqual(1);
+            });
+
+            it('puts nothing in the price pane', () => {
+                const boxes: { x: number, y: number, width: number,
+                    height: number }[] = [{ ...layout.search,
+                    height: SEARCH_FIELD_SIZE.height }];
+                if (layout.hangar) {
+                    boxes.push({ x: layout.hangar.x, y: layout.hangar.y,
+                        width: buttonRightEdge(layout.hangar)
+                            - layout.hangar.x,
+                        height: BUTTON_HEIGHT });
+                }
+                for (const box of boxes) {
+                    const inside = box.x < SHIPYARD_PRICE_PANE.right
+                        && SHIPYARD_PRICE_PANE.left < box.x + box.width
+                        && box.y < SHIPYARD_PRICE_PANE.bottom
+                        && SHIPYARD_PRICE_PANE.top < box.y + box.height;
+                    expect(inside).toBeFalse();
+                }
+            });
+        });
+    }
+
+    it('gives the search field its usual 122px while the pill is hidden',
+        () => {
+            const layout = shipyardRailLayout(false);
+            expect(layout.hangar).toBeUndefined();
+            expect(layout.search).toEqual(
+                { x: -370, y: 130, width: SEARCH_FIELD_SIZE.width });
+        });
+
+    it('puts Your Ships at the rail\'s left end, on the pills\' row, and '
+        + 'the search field between the arrows and Info', () => {
+        const { hangar, search } = shipyardRailLayout(true);
+        expect(hangar).toEqual(
+            { label: 'Your Ships', width: 83, x: -370, y: 128 });
+        const hangarSpan: Span = [hangar!.x, buttonRightEdge(hangar!)];
+        for (const other of [...arrowSpans, ...pillSpans]) {
+            expect(overlaps(hangarSpan, other)).toBeFalse();
+        }
+        expect(hangar!.y).toBe(SHIPYARD_BUTTONS.info.y);
+        expect(hangarSpan[0]).toBeGreaterThanOrEqual(FRAME_LEFT);
+        // Right of the down arrow, left of Info, and still wide enough
+        // for the "Search" placeholder and a few letters.
+        expect(search.x).toBeGreaterThan(arrowSpans[1]![1]);
+        expect(search.x + search.width)
+            .toBeLessThan(SHIPYARD_BUTTONS.info.x);
+        expect(search.width).toBe(50);
     });
 });

@@ -661,7 +661,7 @@ export const scenarios = [
         title: 'Earth shipyard — browse pane and price readout',
         description: 'The shipyard opened from the Earth spaceport, with a '
             + 'ship selected so the price pane under the ship picture is '
-            + 'filled in. Compare the 8502 frame and the price pane against '
+            + 'filled in. Compare the 8501 frame and the price pane against '
             + 'shipyard/earth_spaceport.png, whose pane reads "Ship Price: / '
             + 'Trade-In: / Final Price: / You Have:". The label column and '
             + 'row rhythm should line up; the AMOUNTS legitimately differ '
@@ -684,7 +684,7 @@ export const scenarios = [
             { name: 'earth_shipyard', file: 'shipyard/earth_spaceport.png' },
         ],
         regions: [
-            region('shipyard_frame', 'Whole dialog frame', 578, 380, 765, 321),
+            region('shipyard_frame', 'Whole dialog frame (PICT 8501)', 578, 379, 765, 323),
             region('shipyard_grid', 'Ship grid pane', 585, 388, 335, 278),
             // The info box under the ship picture: the four price rows.
             region('shipyard_price_pane', 'Price / trade-in pane',

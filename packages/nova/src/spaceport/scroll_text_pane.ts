@@ -65,9 +65,9 @@ export const SCROLL_BAR = {
 export const SCROLL_BAR_GUTTER = SCROLL_BAR.width + SCROLL_BAR.inset + 2;
 
 /**
- * The middle description pane of the shop frames — the shipyard's and
- * outfitter's 8502, and the hire dialog's and hangar's 8501, which share
- * it — in dialog coordinates: its black interior, measured off a render,
+ * The middle description pane of the shop frames — the outfitter's 8502,
+ * and the shipyard's, hire dialog's and hangar's 8501, whose panes agree
+ * to a pixel — in dialog coordinates: its black interior, measured off a render,
  * runs x -34..166 and y -153..116. The description text sits at (-27,
  * -150), so a text taller than 267 px reaches the frame's bottom rail.
  */

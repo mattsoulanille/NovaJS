@@ -128,8 +128,9 @@ describe('spaceport venues by facility (#373)', () => {
         expect(venues.missionComputer).toBeDefined();
         expect(venues.outfitter).toBeUndefined();
         expect(venues.shipyard).toBeUndefined();
-        // Neither shop frame (the outfitter and shipyard share PICT 8502)
-        // nor the shipyard's ship-info dialog was ever loaded.
+        // Neither the outfitter's frame (PICT 8502) nor the shipyard's
+        // ship-info dialog was ever loaded. (The shipyard's own frame,
+        // 8501, is the bar's hire dialog's too.)
         expect(drawn).not.toContain(OUTFITTER_PICT);
         expect(drawn).not.toContain(SHIP_INFO_PICT);
         expect(drawn).toContain(BAR_PICT);
