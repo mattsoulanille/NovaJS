@@ -51,6 +51,13 @@ export interface ClientRuntime {
     /** Page-lifetime Caps Lock state tracker for the room 2x speed vote (#371). */
     readonly capsLock: CapsLockTracker;
     /**
+     * Whether this page collects performance stats at all: the server's
+     * `ClientConfig.perfStats` (false on a production server, which has
+     * no route for them). False: no sampler, no per-frame hooks, no
+     * sends, and no "Send performance stats" preference.
+     */
+    readonly perfStats: boolean;
+    /**
      * Pushes the current display scale into a freshly built display
      * world (or the live one when called with nothing): the UI layer's
      * transform, the DisplayScale resource, one ResizeEvent.

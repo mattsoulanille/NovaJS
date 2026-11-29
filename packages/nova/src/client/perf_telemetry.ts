@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Performance telemetry: every player's client, as they play
+ * Performance telemetry: a development server's clients, as they play
  * ============================================================================
  *
  * Samples how the game runs while a session is open and sends a compact
@@ -8,6 +8,10 @@
  * space and every ~30 s landed, unless the player switched "Send
  * performance stats" off (Preferences > Display). docs/perf_stats.md has
  * the whole story, the server side and the report.
+ *
+ * DEVELOPMENT ONLY: game_session.ts makes one only when the server's page
+ * says it takes stats (ClientRuntime.perfStats, common/client_config.ts).
+ * Under a production server none is made and nothing here runs.
  *
  * What it measures, and where:
  * - Frame times: the interval between ticker frames, taken by a listener

@@ -45,7 +45,7 @@ import { CommunicatorClient } from "./communication/communicator_client.js";
 import { MultiRoom } from "./communication/multi_room_communicator.js";
 import { SocketChannelClient } from "./communication/socket_channel_client.js";
 import { defaultWireSendPolicy } from "./communication/wire_send_policy.js";
-import { readClientConfig } from "./common/client_config.js";
+import { defaultPerfStats, readClientConfig } from "./common/client_config.js";
 import { BUILD_VERSION } from "./common/generated_build_version.js";
 import { DEBUG_FLAGS } from "./debug_flags.js";
 import {
@@ -329,6 +329,10 @@ const clientConfig = readClientConfig(document);
 const wireSendPolicy = clientConfig?.wireSendPolicy ?? defaultWireSendPolicy();
 console.log(`wire send policy: ${wireSendPolicy} `
     + `(${clientConfig ? 'announced by the server' : 'this bundle\'s default'})`);
+// Performance stats are the server's call too: a production server has
+// no route for them, and says so here, so even a development bundle it
+// serves never samples (client/game_session.ts) or offers the preference.
+const perfStats = clientConfig?.perfStats ?? defaultPerfStats();
 const channel = new SocketChannelClient({
     buildVersion: BUILD_VERSION,
     onVersionMismatch,
@@ -357,6 +361,7 @@ const runtime: ClientRuntime = {
     controlsSubject: new Subject<ControlEvent>(),
     transitions: new SessionTransitions(),
     state, fleet, saves, capsLock,
+    perfStats,
     applyDisplayScale,
     autopilot: undefined,
 };

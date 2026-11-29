@@ -734,9 +734,14 @@ function aquaButton(label: string, testid: string, primary: boolean):
  * The display scales are the odd one out: they are MACHINE-local rather
  * than per-pilot, they apply live rather than on OK, and they persist
  * themselves through the handle (see DisplayScaleHandle).
+ *
+ * `options.perfStats` is whether this page collects performance stats
+ * (ClientRuntime.perfStats): the Display tab offers "Send performance
+ * stats" only then, i.e. never under a production server.
  */
 export function showPreferencesDialog(baseControls: Record<string, unknown>,
-    displayScale?: DisplayScaleHandle):
+    displayScale: DisplayScaleHandle | undefined,
+    options: { perfStats: boolean }):
     Promise<void> {
     return new Promise((resolve) => {
         const modal = makeModal('preferences-dialog', PREFS_PLACEMENT);
@@ -793,8 +798,8 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
         // The scales the dialog opened with, so Cancel can undo a live
         // preview. Untouched (and unrestored) when there is no handle.
         const scalesOnOpen = displayScale?.get();
-        // Likewise "Send performance stats" and "Show debug buttons",
-        // which also apply at once.
+        // Likewise "Send performance stats" (when offered) and "Show
+        // debug buttons", which also apply at once.
         const perfStatsOnOpen = loadPerfStatsEnabled();
         const debugButtonsOnOpen = loadDebugButtonsShown();
 
@@ -816,7 +821,7 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
                 content.appendChild(buildGameSettings(settings));
             } else if (index === displayIndex) {
                 content.appendChild(buildDisplayTab(displayScale,
-                    baseControls, controlsOverride,
+                    options.perfStats, baseControls, controlsOverride,
                     (release) => { activeCapture = release; }));
             } else {
                 content.appendChild(buildControlTab(
@@ -890,7 +895,8 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
             if (scalesOnOpen) {
                 displayScale?.set(scalesOnOpen);
             }
-            if (loadPerfStatsEnabled() !== perfStatsOnOpen) {
+            if (options.perfStats
+                && loadPerfStatsEnabled() !== perfStatsOnOpen) {
                 savePerfStatsEnabled(perfStatsOnOpen);
             }
             if (loadDebugButtonsShown() !== debugButtonsOnOpen) {
@@ -1278,10 +1284,20 @@ function buildDebugButtonsRow(): HTMLElement {
         debugButtonsShown(), saveDebugButtonsSetting);
 }
 
+/** The Display tab's checkboxes, "Send performance stats" only when
+ * this page collects them. */
+function appendDisplayCheckboxRows(wrap: HTMLElement,
+    perfStats: boolean): void {
+    if (perfStats) {
+        wrap.appendChild(buildPerfStatsRow());
+    }
+    wrap.appendChild(buildDebugButtonsRow());
+}
+
 /**
  * The Display tab: the Fullscreen button, the two scale sliders, "Send
- * performance stats", "Show debug buttons", then the hotkeys that move
- * the scales.
+ * performance stats" (only when `perfStats`: never under a production
+ * server), "Show debug buttons", then the hotkeys that move the scales.
  *
  * The sliders apply LIVE (the point of a display setting is seeing what
  * it does), and the client persists each move; Cancel restores whatever
@@ -1289,7 +1305,8 @@ function buildDebugButtonsRow(): HTMLElement {
  * reaches the save.
  */
 function buildDisplayTab(displayScale: DisplayScaleHandle | undefined,
-    baseControls: Record<string, unknown>, override: ControlsOverride,
+    perfStats: boolean, baseControls: Record<string, unknown>,
+    override: ControlsOverride,
     setCapture: (release: (() => void) | undefined) => void): HTMLElement {
     const wrap = document.createElement('div');
     Object.assign(wrap.style, {
@@ -1302,8 +1319,7 @@ function buildDisplayTab(displayScale: DisplayScaleHandle | undefined,
         none.textContent = 'Display scaling is unavailable.';
         none.style.color = '#aaa';
         wrap.appendChild(none);
-        wrap.appendChild(buildPerfStatsRow());
-        wrap.appendChild(buildDebugButtonsRow());
+        appendDisplayCheckboxRows(wrap, perfStats);
         return wrap;
     }
 
@@ -1360,8 +1376,7 @@ function buildDisplayTab(displayScale: DisplayScaleHandle | undefined,
         'Everything, including the flight view — a bigger view shows '
         + 'less of the system.');
 
-    wrap.appendChild(buildPerfStatsRow());
-    wrap.appendChild(buildDebugButtonsRow());
+    appendDisplayCheckboxRows(wrap, perfStats);
 
     const note = document.createElement('div');
     note.textContent = 'These are saved for this browser, not for this '

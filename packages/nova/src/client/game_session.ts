@@ -779,17 +779,22 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     // Performance stats (client/perf_telemetry.ts, docs/perf_stats.md):
     // display-side timing and counts, sent every ~12 s unless the player
     // switched "Send performance stats" off. Its disposer sends what the
-    // last window holds.
-    const perfTelemetry = new PerfTelemetry({
-        app, state: () => state.state, buildVersion: BUILD_VERSION,
-    });
-    pump.perf = perfTelemetry;
-    window.novaPerfTelemetry = perfTelemetry;
-    const stopPerfTelemetry = perfTelemetry.install();
-    sessionDisposers.push(() => {
-        pump.perf = undefined;
-        stopPerfTelemetry();
-    });
+    // last window holds. Development servers only: under a production
+    // server (runtime.perfStats false) nothing is made, so the pump has
+    // no probe, no ticker hook or PerformanceObserver is added, and
+    // nothing is ever sent.
+    if (runtime.perfStats) {
+        const perfTelemetry = new PerfTelemetry({
+            app, state: () => state.state, buildVersion: BUILD_VERSION,
+        });
+        pump.perf = perfTelemetry;
+        window.novaPerfTelemetry = perfTelemetry;
+        const stopPerfTelemetry = perfTelemetry.install();
+        sessionDisposers.push(() => {
+            pump.perf = undefined;
+            stopPerfTelemetry();
+        });
+    }
 
     // The teardown returned to the title orchestrator: reverse everything
     // this session set up, so the player can be dropped back on the title

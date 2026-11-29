@@ -15,8 +15,7 @@ import { Worker } from "worker_threads";
 import { CommunicatorServer } from "./src/communication/communicator_server.js";
 import { MultiRoom } from './src/communication/multi_room_communicator.js';
 import { SocketChannelServer } from "./src/communication/socket_channel_server.js";
-import { wireSendPolicyFor } from "./src/communication/wire_send_policy.js";
-import { ClientConfig } from "./src/common/client_config.js";
+import { ClientConfig, clientConfigFor } from "./src/common/client_config.js";
 import { SimulationGameDataResource } from './src/nova_plugin/core/index.js';
 import { makeShip } from "./src/nova_plugin/ship/index.js";
 import { SIMULATION_STEP_MS } from "./src/nova_plugin/make_system.js";
@@ -29,9 +28,7 @@ import { GameDataAggregator } from "./src/server/parsing/game_data_aggregator.js
 import { NovaParseWorkerApi } from "./src/server/parsing/nova_parse_worker.js";
 import { setupRoutes } from "./src/server/setup_routes.js";
 import { registerVersionRoute } from "./src/server/version_route.js";
-import {
-    perfStatsSinkFromEnv, registerPerfStatsRoute,
-} from "./src/server/perf_stats_route.js";
+import { installPerfStats } from "./src/server/perf_stats_route.js";
 import { BUILD_VERSION } from "./src/common/generated_build_version.js";
 
 const Settings = t.partial({
@@ -69,12 +66,11 @@ const httpServer = http.createServer(app);
 console.log("build version: " + BUILD_VERSION);
 
 // The dev/production switch is NODE_ENV (`npm run start:prod` sets it).
-// The socket layer follows it here, and the same policy is announced to
-// every client in the page it serves (setupRoutes below), so both ends of
-// the wire always agree without a rebuild. See wire_send_policy.ts.
-const clientConfig: ClientConfig = {
-    wireSendPolicy: wireSendPolicyFor(process.env.NODE_ENV),
-};
+// The socket layer and the performance stats follow it here, and the same
+// config is announced to every client in the page it serves (setupRoutes
+// below), so both ends always agree without a rebuild. See
+// common/client_config.ts and wire_send_policy.ts.
+const clientConfig: ClientConfig = clientConfigFor(process.env.NODE_ENV);
 console.log(`wire send policy: ${clientConfig.wireSendPolicy} `
     + `(NODE_ENV=${process.env.NODE_ENV ?? ''})`);
 
@@ -85,13 +81,16 @@ console.log(`wire send policy: ${clientConfig.wireSendPolicy} `
 // same stamp.
 registerVersionRoute(app, BUILD_VERSION);
 
-// Every player's performance stats (docs/perf_stats.md): POST /perf_stats,
-// validated and rate-limited, to perf_stats/<date>.jsonl locally or as
-// structured stdout lines on Cloud Run. Before setupRoutes' catch-all too.
-const perfStats = perfStatsSinkFromEnv(process.env,
-    path.join(__dirname, "../perf_stats"));
-registerPerfStatsRoute(app, { sink: perfStats.sink });
-console.log(`perf stats: ${perfStats.description}`);
+// Performance stats (docs/perf_stats.md), DEVELOPMENT SERVERS ONLY: POST
+// /perf_stats, validated and rate-limited, to perf_stats/<date>.jsonl (or
+// stdout, per NOVA_PERF_STATS). A production server makes no sink and
+// refuses the route, and its page tells the client not to sample (the
+// clientConfig above). Before setupRoutes' catch-all too.
+console.log(`perf stats: ${installPerfStats(app, {
+    enabled: clientConfig.perfStats,
+    env: process.env,
+    defaultDir: path.join(__dirname, "../perf_stats"),
+})}`);
 
 // The title screen streams the original's theme, `Nova Music.mp3`, straight
 // from the game data. It's a plain ~9 MB mp3 (not a `snd` resource), so it

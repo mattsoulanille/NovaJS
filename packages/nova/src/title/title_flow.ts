@@ -711,7 +711,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         await gameData.getSettings?.('controls.json');
                     await showPreferencesDialog(
                         (controlsJson as Record<string, unknown>) ?? {},
-                        host.displayScale);
+                        host.displayScale, { perfStats: runtime.perfStats });
                     // Rebindings take effect right away rather than at
                     // the next game entry.
                     await host.applyControls();

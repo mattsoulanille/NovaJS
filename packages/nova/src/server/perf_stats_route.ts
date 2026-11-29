@@ -11,6 +11,9 @@ import {
  * The server's end of the performance telemetry
  * ============================================================================
  *
+ * Development servers only: a production server never mounts it
+ * (installPerfStats, at the bottom).
+ *
  * `POST /perf_stats` takes one PerfSample (common/perf_stats.ts) as JSON,
  * validates it (bounded numbers, capped strings and arrays, unknown keys
  * stripped), rate-limits it, answers at once (204) and hands it to a sink:
@@ -318,4 +321,32 @@ export function registerPerfStatsRoute(app: Express,
                 : (err?.status && err.status >= 400 && err.status < 500
                     ? err.status : 400)).end();
         });
+}
+
+/**
+ * Wires the performance stats into this server, or keeps them out.
+ *
+ * `enabled` is the server's mode (`ClientConfig.perfStats`: NODE_ENV is
+ * not `production`), the same value the page it serves announces to the
+ * bundle. Enabled: the sink perfStatsSinkFromEnv picks, behind
+ * registerPerfStatsRoute, as before. Disabled (a production server): no
+ * sink is made, so nothing reaches disk, stdout or Cloud Logging, and
+ * `POST /perf_stats` answers 404 before its body is read. The 404 is
+ * explicit because setupRoutes' catch-all `/` would otherwise answer the
+ * POST with the page. MUST be called before that catch-all, like
+ * registerPerfStatsRoute. Returns what to log.
+ */
+export function installPerfStats(app: Express, options: {
+    enabled: boolean, env: NodeJS.ProcessEnv, defaultDir: string,
+}): string {
+    if (!options.enabled) {
+        app.post(PERF_STATS_PATH, (_req: Request, res: Response) => {
+            res.status(404).end();
+        });
+        return 'off (production: no /perf_stats route)';
+    }
+    const { sink, description } = perfStatsSinkFromEnv(options.env,
+        options.defaultDir);
+    registerPerfStatsRoute(app, { sink });
+    return description;
 }

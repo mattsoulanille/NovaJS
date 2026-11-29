@@ -5,8 +5,10 @@ import * as t from 'io-ts';
  * Performance telemetry: the sample a client sends, and how it is checked
  * ============================================================================
  *
- * Every player's client (unless they switch "Send performance stats" off
- * in Preferences > Display) sends one compact summary of how the game ran
+ * Under a DEVELOPMENT server (a production one takes none: no route, and
+ * its page tells the client not to sample; common/client_config.ts),
+ * every client (unless they switch "Send performance stats" off in
+ * Preferences > Display) sends one compact summary of how the game ran
  * every ~12 s in space and every ~30 s landed: frame times, the main
  * thread's split, the simulation worker's step cost, what was in the
  * system and on screen, and the context to read it in (build, system, room

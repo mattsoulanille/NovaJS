@@ -5,7 +5,9 @@ import * as http from 'http';
 import { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { injectClientConfig, WIRE_SEND_POLICY_META } from '../common/client_config.js';
+import {
+    injectClientConfig, PERF_STATS_META, WIRE_SEND_POLICY_META,
+} from '../common/client_config.js';
 import { Gettable } from 'novadatainterface/gettable';
 import { GameDataInterface } from 'novadatainterface/game_data_interface';
 import { NovaIDNotFoundError } from 'novadatainterface/nova_id_not_found_error';
@@ -238,7 +240,7 @@ describe('GameDataServer request routes', () => {
             '/nonexistent/html', '/nonexistent/bundle',
             '/nonexistent/bundle.map', '/nonexistent/worker',
             '/nonexistent/worker.map', '/nonexistent/settings',
-            { wireSendPolicy: 'strict' });
+            { wireSendPolicy: 'strict', perfStats: true });
 
         server = await new Promise<http.Server>(resolve => {
             const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -371,7 +373,7 @@ describe('GameDataServer index route', () => {
             path.join(htmlDir, 'index.html'), '/nonexistent/bundle',
             '/nonexistent/bundle.map', '/nonexistent/worker',
             '/nonexistent/worker.map', '/nonexistent/settings',
-            { wireSendPolicy: 'recover' });
+            { wireSendPolicy: 'recover', perfStats: false });
         server = await new Promise<http.Server>(resolve => {
             const s = app.listen(0, '127.0.0.1', () => resolve(s));
         });
@@ -390,8 +392,10 @@ describe('GameDataServer index route', () => {
         expect(resp.headers.get('content-type')).toContain('text/html');
         expect(resp.headers.get('cache-control')).toContain('no-cache');
         const html = await resp.text();
-        expect(html).toBe(injectClientConfig(page, { wireSendPolicy: 'recover' }));
+        expect(html).toBe(injectClientConfig(page,
+            { wireSendPolicy: 'recover', perfStats: false }));
         expect(html).toContain(`<meta name="${WIRE_SEND_POLICY_META}" content="recover">`);
+        expect(html).toContain(`<meta name="${PERF_STATS_META}" content="off">`);
     });
 
     it('serves it for any unclaimed path, as before', async () => {

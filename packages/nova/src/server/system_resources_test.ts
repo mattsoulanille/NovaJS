@@ -221,7 +221,7 @@ describe('system resources route (#370)', () => {
             '/nonexistent/html', '/nonexistent/bundle',
             '/nonexistent/bundle.map', '/nonexistent/worker',
             '/nonexistent/worker.map', '/nonexistent/settings',
-            { wireSendPolicy: 'strict' });
+            { wireSendPolicy: 'strict', perfStats: true });
         server = await new Promise<http.Server>(resolve => {
             const s = app.listen(0, '127.0.0.1', () => resolve(s));
         });

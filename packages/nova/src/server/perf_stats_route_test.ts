@@ -8,7 +8,8 @@ import * as path from 'path';
 import { PERF_STATS_PATH } from '../common/perf_stats.js';
 import { makePerfSample } from '../test_support/perf_sample_fixture.js';
 import {
-    DEFAULT_PERF_STATS_LIMITS, FilePerfStatsSink, NullPerfStatsSink,
+    DEFAULT_PERF_STATS_LIMITS, FilePerfStatsSink, installPerfStats,
+    NullPerfStatsSink,
     PERF_STATS_LOG_TYPE, PerfStatsRateLimiter, PerfStatsRecord,
     perfStatsRecord, perfStatsSinkFromEnv, registerPerfStatsRoute,
     StdoutPerfStatsSink, TeePerfStatsSink,
@@ -147,6 +148,75 @@ describe('PerfStatsRateLimiter', () => {
             expect(limiter.allowSession('c', 2000)).toBeTrue();
             expect(limiter.sessionCount).toBe(1);
         });
+});
+
+describe('installPerfStats (development servers only)', () => {
+    let server: http.Server | undefined;
+    let dir: string;
+
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'perf-stats-mode-'));
+    });
+
+    afterEach(async () => {
+        const s = server;
+        server = undefined;
+        if (s) {
+            await new Promise<void>((resolve, reject) =>
+                s.close(err => err ? reject(err) : resolve()));
+        }
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** A server with installPerfStats then the catch-all, as server.ts. */
+    async function start(enabled: boolean) {
+        const app = express();
+        const description = installPerfStats(app, {
+            enabled,
+            env: { NOVA_PERF_STATS: 'file' },
+            defaultDir: path.join(dir, 'perf_stats'),
+        });
+        app.use('/', (_req, res) => { res.status(200).send('index'); });
+        const s = await new Promise<http.Server>(resolve => {
+            const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+        });
+        server = s;
+        const baseUrl = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+        return { baseUrl, description };
+    }
+
+    function post(baseUrl: string) {
+        return fetch(`${baseUrl}${PERF_STATS_PATH}`, {
+            method: 'POST', body: JSON.stringify(makePerfSample()),
+            headers: { 'content-type': 'application/json' },
+        });
+    }
+
+    it('in production, refuses the route with 404 and writes nothing',
+        async () => {
+            const { baseUrl, description } = await start(false);
+            expect(description).toMatch(/^off/);
+            expect((await post(baseUrl)).status).toBe(404);
+            // GET still falls through to the page, as everywhere else.
+            expect(await (await fetch(`${baseUrl}${PERF_STATS_PATH}`)).text())
+                .toBe('index');
+            // No sink was made: not even the directory exists.
+            await new Promise(resolve => setTimeout(resolve, 50));
+            expect(fs.existsSync(path.join(dir, 'perf_stats'))).toBeFalse();
+        });
+
+    it('in development, stores samples exactly as before', async () => {
+        const { baseUrl, description } = await start(true);
+        expect(description).toBe(path.join(dir, 'perf_stats'));
+        expect((await post(baseUrl)).status).toBe(204);
+        const file = path.join(dir, 'perf_stats',
+            `${new Date().toISOString().slice(0, 10)}.jsonl`);
+        for (let i = 0; i < 50 && !fs.existsSync(file); i++) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        expect(fs.readFileSync(file, 'utf8').trim().split('\n').length)
+            .toBe(1);
+    });
 });
 
 describe('perf stats sinks', () => {

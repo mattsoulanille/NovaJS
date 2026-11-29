@@ -1,6 +1,7 @@
 import 'jasmine';
 import {
-    ConfigDocument, injectClientConfig, readClientConfig, WIRE_SEND_POLICY_META,
+    clientConfigFor, ConfigDocument, injectClientConfig, PERF_STATS_META,
+    perfStatsFor, readClientConfig, WIRE_SEND_POLICY_META,
 } from './client_config.js';
 
 const PAGE = `<!DOCTYPE HTML>
@@ -34,28 +35,55 @@ function documentOf(html: string): ConfigDocument {
  * pure halves; setup_routes_test.ts proves the served page carries it.
  */
 describe('client config', () => {
-    it('injects the wire send policy as a <meta> at the top of <head>', () => {
-        const html = injectClientConfig(PAGE, { wireSendPolicy: 'recover' });
+    it('injects the wire send policy and perf stats as <meta>s at the top of <head>', () => {
+        const html = injectClientConfig(PAGE, { wireSendPolicy: 'recover', perfStats: false });
         const meta = `<meta name="${WIRE_SEND_POLICY_META}" content="recover">`;
-        expect(html).toContain(meta);
-        // Before anything else in <head>, and before the bundle's script.
-        expect(html.indexOf(meta)).toBeGreaterThan(html.indexOf('<head>'));
-        expect(html.indexOf(meta)).toBeLessThan(html.indexOf('<title>'));
-        expect(html.indexOf(meta)).toBeLessThan(html.indexOf('<script'));
+        const perf = `<meta name="${PERF_STATS_META}" content="off">`;
+        for (const tag of [meta, perf]) {
+            expect(html).toContain(tag);
+            // Before anything else in <head>, and before the bundle's script.
+            expect(html.indexOf(tag)).toBeGreaterThan(html.indexOf('<head>'));
+            expect(html.indexOf(tag)).toBeLessThan(html.indexOf('<title>'));
+            expect(html.indexOf(tag)).toBeLessThan(html.indexOf('<script'));
+        }
         // The rest of the page is untouched.
-        expect(html.replace(`\n  ${meta}`, '')).toBe(PAGE);
+        expect(html.replace(`\n  ${meta}\n  ${perf}`, '')).toBe(PAGE);
     });
 
     it('refuses a page with no <head> rather than serving it unconfigured', () => {
-        expect(() => injectClientConfig('<html><body></body></html>', { wireSendPolicy: 'strict' }))
+        expect(() => injectClientConfig('<html><body></body></html>',
+            { wireSendPolicy: 'strict', perfStats: true }))
             .toThrowError(/no <head>/);
     });
 
     it('reads back what was injected', () => {
         for (const wireSendPolicy of ['strict', 'recover'] as const) {
-            const html = injectClientConfig(PAGE, { wireSendPolicy });
-            expect(readClientConfig(documentOf(html))).toEqual({ wireSendPolicy });
+            for (const perfStats of [true, false]) {
+                const html = injectClientConfig(PAGE, { wireSendPolicy, perfStats });
+                expect(readClientConfig(documentOf(html)))
+                    .toEqual({ wireSendPolicy, perfStats });
+            }
         }
+    });
+
+    it('takes performance stats in development only', () => {
+        expect(perfStatsFor('production')).toBeFalse();
+        for (const nodeEnv of [undefined, '', 'development', 'test']) {
+            expect(perfStatsFor(nodeEnv)).toBeTrue();
+        }
+        expect(clientConfigFor('production'))
+            .toEqual({ wireSendPolicy: 'recover', perfStats: false });
+        expect(clientConfigFor(undefined))
+            .toEqual({ wireSendPolicy: 'strict', perfStats: true });
+    });
+
+    it('reads a page missing either setting as carrying none', () => {
+        const wireOnly = PAGE.replace('<head>',
+            `<head>\n  <meta name="${WIRE_SEND_POLICY_META}" content="recover">`);
+        expect(readClientConfig(documentOf(wireOnly))).toBeUndefined();
+        const badPerf = injectClientConfig(PAGE, { wireSendPolicy: 'recover', perfStats: false })
+            .replace('content="off"', 'content="maybe"');
+        expect(readClientConfig(documentOf(badPerf))).toBeUndefined();
     });
 
     it('is undefined on a page that carries no config', () => {
@@ -65,7 +93,8 @@ describe('client config', () => {
 
     it('treats a policy this bundle does not know as absent', () => {
         const html = PAGE.replace('<head>',
-            `<head>\n  <meta name="${WIRE_SEND_POLICY_META}" content="lenient">`);
+            `<head>\n  <meta name="${WIRE_SEND_POLICY_META}" content="lenient">`
+            + `\n  <meta name="${PERF_STATS_META}" content="on">`);
         expect(readClientConfig(documentOf(html))).toBeUndefined();
     });
 });
