@@ -31115,7 +31115,7 @@ govt term).
 `runs/m1/*/pilot-after_comp/` (the records after the mission),
 `runs/t_rank/*/pilot-after_rank/`, `tools/gen.mjs`, `pilotspecs/`).
 
-### Plunder overkill (A9), NOVAREF_OWNER=plunder: a plundering pirate's hit NEVER kills the player; a 3000-damage bolt on a 1500-armor hull left him "Ship disabled." at about 0 armor and he was plundered; the same gun in a govt without 0x1000 destroyed him with the same first hit (2026-11-28)
+### Plunder overkill (A9), NOVAREF_OWNER=plunder: a plundering pirate's hit NEVER kills the player; one hit of any size, a 4-bolt volley, or a hit from 40% armor leaves him "Ship disabled." at exactly 1 armor point and he is plundered; any player hull, kit or stock Pirate govt; the same gun in a govt without 0x1000 destroys him with the same first hit (2026-11-28)
 
 **Question** (Matthew): "When pirates are trying to disable your ship, I
 think original nova prevents their weapons from dealing lethal damage."
@@ -31155,6 +31155,14 @@ read frame by frame (`tools/frameseries.mjs`, `tools/changes.mjs`).
 |---|---|---|---|---|
 | `heavy_trp` | 289 (0x1000 \| 0x0001) | heavy (3000) | Fragile Trader 1500 | take-off at 2.77 s; the bolt landed at 2.87 s: armor bar 151 -> **no lit pixel past its edge** (under about 10 points); **"Ship disabled."** at 2.90 s; the pirate sat on him and **"20 tons of cargo and 2,850 credits stolen!"** at 7.07 s (19 steps of 0.3%); then it left; the player stayed disabled to the end (2.7 min) |
 | `heavy_trc` | 270 (0x0001, CONTROL) | heavy (3000) | Fragile Trader 1500 | take-off at 2.80 s; the bolt at 2.93 s: armor bar 151 -> empty; **"Ship destroyed."**; the title screen at 8.2 s (the player killed) |
+| `heavy_trp2` | 289 | heavy (3000) | Fragile Trader 1500 | the repeat: the bolt at 3.13 s, bar 151 -> empty, "Ship disabled." at 3.17 s, the stolen line at 7.80 s, then it left |
+| `two_trp` | 289 | two (900) | Fragile Trader 1500 | first hit at 3.03 s: bar 151 -> 61 (600 armor, 40%, still flying); the second at 6.80 s (600 -> would be -300): bar -> empty, **"Ship disabled."**; "... stolen!" at 13.6 s |
+| `volley_trp` | 289 | volley (4 x 400 together) | Fragile Trader 1500 | one volley at 3.07 s (1500 -> would be -100): bar -> empty in ONE frame, **"Ship disabled."**; "... stolen!" at 6.97 s |
+| `stream_trp` | 289 | stream (150, reload 3) | Fragile Trader 1500 | hits every 0.2-0.27 s (the AI's rate, not the reload's 0.1 s): 151, 136, 121, ... 61, 46 px; "Ship disabled." at 4.57 s at 46 px (about 440 armor, the first reading under 495) and **no further damage** after it (bar 46 px to the end); "... stolen!" at 8.97 s |
+| `weak_trp` | 289 | heavy (3000) | Fragile Trader cut to **30** armor (5 px a point) | bar 151 -> **6 px** = the 2 px edge + 4 px: **1 point** (0.8 by the bar); "Ship disabled."; "... stolen!" at 7.27 s |
+| `weak_trc` | 270 (CONTROL) | heavy (3000) | the same 30-armor hull | bar 151 -> 2 (the bare edge: 0); **"Ship destroyed."**; the title screen at 10.1 s |
+| `heavy_wrp` | 289 | heavy (3000) | **warship-type** Kit Self Disable (AI 3) 2500 | bar -> empty, **"Ship disabled."** at 3.27 s, "... stolen!" at 7.73 s |
+| `heavy_trs` | **stock Pirate govt 137** (düde 511) | heavy (3000) | Fragile Trader 1500 | bar -> empty, **"Ship disabled."** at 3.10 s, **"20 tons of cargo and 4,650 credits stolen!"** at 8.53 s |
 
 **Findings.**
 1. **A plundering pirate's hit does not kill the player, however large it
@@ -31164,10 +31172,25 @@ read frame by frame (`tools/frameseries.mjs`, `tools/changes.mjs`).
    So the clamp comes from the plunderer, not from a general "no single hit
    kills from above the disable line" rule. The Bible's "plunder ... before
    destroying them" holds even against overkill.
-2. **The floor is near zero**, not just under the disable line (495 would
-   be about 50 px of the bar). The bar showed no lit pixel past its left
-   edge, so the armor left was under about 10 points of 1500. The
-   30-armor-hull runs (`weak_*`) are queued to read it to a point.
+2. **The floor is exactly 1 armor point**, not just under the disable line
+   (495 would be about 50 px of the 1500 bar). On the 30-armor hull, where
+   a point is 5 px, the hit left 4 px past the bar's 2 px edge (1 point;
+   the control's 0 left the bare edge). On 1500 / 2500 hulls the point is
+   under a pixel.
+3. **It covers every way a plunderer's fire reaches overkill that was
+   tried**: a single hit from full armor (twice over, and on a 30-armor
+   hull), a hit from 40% armor (above the line) to below zero, and four
+   bolts of one volley landing together. Each left him disabled at the
+   floor.
+4. **Any player hull, any plundering govt**: the warship-type Kit Self
+   Disable (AI 3) and the stock Pirate govt 137 (0xf2b3) were clamped and
+   plundered alike.
+5. **Once he is disabled, no more damage lands** (`stream_trp`: about 440
+   armor at "Ship disabled.", the same to the end). The pirate stops firing
+   at the disable, as in wave 38. The stream rig was point-blank, so few
+   bolts were in flight to test a late hit: whether an in-flight bolt would
+   have been clamped too is not separately measured, and NovaJS clamps it
+   (the floor is per hit).
 
 **NovaJS (main c11c76b2, before this change)**: only wëap Flags2 0x1000
 ("can disable but not destroy") floored armor. A plundering pirate's
@@ -31179,7 +31202,7 @@ overkill destroyed the player: **mismatch**.
 firing ship (the weapon's SourceComponent) would plunder the victim, the
 projectile, beam and blast handlers put `armorFloor` on the DamagedEvent.
 DamageSystem (`N/nova_plugin/ship/death_plugin.ts`) then floors the
-victim's armor at 1 point (GUESS within "under about 10") instead of 0, and
+victim's armor at 1 point (MEASURED, `weak_trp`) instead of 0, and
 never heals a hull already below that floor. The test is
 npcPlunderEligible, asked as if the victim were disabled and hostile:
 - the firer is an AI 3 of a 0x1000 govt (MEASURED).
@@ -31190,18 +31213,11 @@ npcPlunderEligible, asked as if the victim were disabled and hostile:
 No schema change (protocol 8 unchanged). Specs: `npc_boarding_test.ts`
 "NPC plunder: overkill is clamped".
 
-**Still running when this was written** (same rig, queued on seal):
-- `two_trp`: 900 a hit, from 1500 -> 600 (40%) -> -300.
-- `volley_trp` / `stream_trp`: several hits in flight at the disable.
-- `weak_trp` / `weak_trc`: the floor to a point.
-- `heavy_wrp`: a warship-type player hull.
-- `heavy_trs`: the stock Pirate govt 137.
-- `heavy_trp:2`: a repeat.
-
 Not run: an NPC trader as the victim.
 
-Confidence: high for finding 1 (the control differs only in the 0x1000
-bit and the outcome flipped); medium for 2 (bar resolution, one run).
+Confidence: high for findings 1-4 (two controls differ only in the 0x1000
+bit and the outcome flipped; nine plunder runs, every one disabled and
+plundered, never killed); medium for 5's in-flight half.
 
 **Evidence:** `~/.local/share/novaref/evidence/20261128-plunder/`
 (`runs/<run>/<ts>-pn_<run>/recording.mp4` and shots; `tools/gen.mjs`
@@ -33099,7 +33115,7 @@ cosmetic or rare.
 | A6 | Warship (AI 3) vs interceptor (AI 4) engagement thresholds against a criminal player (MaxOdds, strength) | `npc_decision.ts` odds logic | CPg govt MaxOdds variants, CPl rating/strength **Measured (wave 41, "Engagement odds against a criminal player (A6), wave 41")**: MaxOdds 100, Strength-100 NPC: an AI 3 warship attacks a player of Strength 50 and 100 (1.0 inclusive) and leaves a Strength-200 one alone; an AI 4 interceptor attacks at 50 and parks on the port at 200 (NovaJS's oddsFavorable matches) **Wave 42** ("Engagement odds at 1.01 (A6 leftover), wave 42"): Strength 101 against the Strength-100 MaxOdds-100 warship: no attack; the edge is exactly 1.0 inclusive (NovaJS matches) | M |
 | A7 | Brave/wimpy trader transitions: flee vs fight back, and when they calm down | `npc_decision.ts` cases 1/2 | **mostly (waves 3, 7)**: AI 2 fights to shields-down and keeps attacking 130 s after one tickle; AI 1 leaves within 35-40 s even unprovoked; AI 2 whose attacker flies out of reach runs away and leaves the system (wave 7). The last was a mismatch (NovaJS chased); applied in ae475ef8 | M |
 | A8 | How long a ship bribe lasts (NovaJS: 2 min) | `N/nova_plugin/encounters/hail_plugin.ts:278-283, 755-778` | **measured (wave 37, "A paid ship bribe (A8), wave 37")**: non-hostile at once; a mobile ship LEAVES the system within 13-23 s (3 of 3); an anchored one stayed bought 4.5 min; that ship only; a hit ends it at once. **Wave 38**: a bought mission warship was HOSTILE again after a landing and take-off. **Applied 2026-11-26 (870401f4)**: the open dialog drops the Status line and shows Request Assistance right after Accept. **Wave 39:** a bribed provoked FREIGHTER left (No Target) 29 s after the payment (one bribe; an AI 1 freighter leaves anyway) | M |
-| A9 | Do pirates board a disabled player, and what do they take? | `N/nova_plugin/npc/npc_plunder.ts:45-108` | **measured (wave 38, "Pirates and a disabled player (A9), wave 38")**: a xenophobic 0x1000 warship disables the player, docks about 5 s and takes "<N> tons of cargo and <M> credits stolen!" (its hold's worth of cargo; about 8% of 50,000), then turns non-hostile and leaves; any player hull; 0x1000 \| 0x0004 never attacked (wave 37: a plain 0x0004 warship destroys a disabled player). **Applied 2026-11-26 (e6d1aae6)**: the 5 s dock, cargo into the pirate's hold dearest first, 25-28 steps of 0.3% of the cash, the line, then non-hostile and leaving. **Wave 39** ("Pirate plunder share (A9), wave 39"): the credits taken are whole steps of 0.3% of the purse, 17-35 steps over eighteen draws, any purse (main 2c297e21: 25-28). **Applied 2026-11-26 (dbc6363a)**: 17-35 steps, uniform (GUESS). **Overkill, 2026-11-28** ("Plunder overkill (A9)"): a 0x1000 pirate's 3000-damage hit on a 1500-armor player left him disabled at about 0 armor (then plundered); the same gun without 0x1000 destroyed him. **Applied (plunder branch)**: `plunderArmorFloor` / `npcPlunderSparesVictim` floor a plunderer's hit at 1 armor (floor GUESS; weak-hull, volley/stream, warship-hull runs pending) | M |
+| A9 | Do pirates board a disabled player, and what do they take? | `N/nova_plugin/npc/npc_plunder.ts:45-108` | **measured (wave 38, "Pirates and a disabled player (A9), wave 38")**: a xenophobic 0x1000 warship disables the player, docks about 5 s and takes "<N> tons of cargo and <M> credits stolen!" (its hold's worth of cargo; about 8% of 50,000), then turns non-hostile and leaves; any player hull; 0x1000 \| 0x0004 never attacked (wave 37: a plain 0x0004 warship destroys a disabled player). **Applied 2026-11-26 (e6d1aae6)**: the 5 s dock, cargo into the pirate's hold dearest first, 25-28 steps of 0.3% of the cash, the line, then non-hostile and leaving. **Wave 39** ("Pirate plunder share (A9), wave 39"): the credits taken are whole steps of 0.3% of the purse, 17-35 steps over eighteen draws, any purse (main 2c297e21: 25-28). **Applied 2026-11-26 (dbc6363a)**: 17-35 steps, uniform (GUESS). **Overkill, 2026-11-28** ("Plunder overkill (A9)"): a 0x1000 pirate's overkill (one 3000-damage hit, a hit from 40% armor, a 4-bolt volley) leaves the player disabled at exactly 1 armor point, then plundered, on any player hull and with the stock Pirate govt too; the same gun without 0x1000 destroys him. **Applied (4bf51785, floor measured 2026-11-29)**: `plunderArmorFloor` / `npcPlunderSparesVictim` floor a plunderer's hit at 1 armor; NPC trader victims follow the Bible (GUESS, unrun) | M |
 | A10 | Does a disabled player ever recover unaided? | `N/nova_plugin/ship/disabled_component.ts:130-166` | **measured (wave 37, "A disabled player (A10), wave 37")**: NO (290 s, nobody around), and armor recharge is suspended while disabled; "Ship disabled.". **Wave 38**: Repair Droids (ModType 49) repair the disabled player 11-26 s later, to just over a third, "Propulsion systems repaired.". **Applied 2026-11-26 (1d93379f)**: the repair margin 1% (was 10%) and the line **Applied 2026-11-27 (#383, Matthew's ruling "Remove player auto-repair")**: the inherent player repair removed; only a ModType 49 outfit self-repairs | M |
 | A11 | When do NPCs leave a system, and how often do they respawn? (AvgShips ±50%?) | `N/nova_plugin/spawn/npc_spawn_plugin.ts:138,833` | **partly (waves 4-5, 39)**: AI 1 mission ships jump out 30-40 s after appearing (9 of 9); AI 1 traffic lands, lingers about 20 s at a stellar and jumps (wave 5); wave 39: a 6.5-minute radar watch of an avgShips-4 system never showed more than 4 ships, the respawn interval not read (radar range hides departures) **Wave 40** ("Traffic respawn (A11 leftover), wave 40"): not reached (fuel-less traders parked at the port; no arrivals in six minutes at the AvgShips population) **Wave 41** ("Traffic respawn (A11), wave 41"): in a LINKED AvgShips-2 system the population held at 2 and each departure was replaced 4.5-11 s later (median about 7 s; NovaJS 15 s) **Applied 2026-11-26 (cfd6a597)**: a shortfall first seen draws a replacement delay uniform in 4-10 s (GUESS distribution; `NPC_RESPAWN_MIN_MS` / `MAX_MS`, one PRNG draw), the ship spawning when it runs out; the AvgShips target kept; a population a room spawn-bit latch has just admitted keeps its first ship due at once | M |
 | A12 | Do mission goal ships (other than chase-off) linger after the goal completes? | `N/nova_plugin/missions/mission_ship_spawn.ts:95-105` | CPg, VID **Measured (wave 41, "A mission ship with an outstanding goal (A12), wave 41")**: an AI 1 observe-goal ship did NOT wait to be observed: it left about 40 s after the take-off, the mission still active (NovaJS holds every goal ship but chase-off: mismatch for observe) **Applied 2026-11-26 (84263782)**: an observe-goal ship gets no suppressed departure and no missionGoal hold (leaves like ordinary traffic, the mission stays active and respawns it on the next entry); the other goals stay held (GUESS) | L |
