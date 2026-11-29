@@ -693,6 +693,66 @@ export abstract class WeaponEntry {
         return spawned;
     }
 
+    /**
+     * The nearest valid target for a wëap Flags2 0x0010 burst (fireSubs),
+     * from `origin` (where the parent shot ends): a ship that is not the
+     * owner nor in its flock, not exploding, disabled, cloaked from the
+     * owner or shïp-untargetable, and either the parent shot's own target
+     * or a ship the owner would call hostile (hostility.ts, the 'r' key's
+     * rule, from the owner's point of view). GUESS: "valid" is the Bible's
+     * word, unmeasured; this is the point-defense turret's reading of it.
+     * Nearest by distance, ties to the smaller uuid, so every peer picks
+     * the same ship whatever the entity order.
+     */
+    private nearestValidSubTarget(origin: Position, ownerUuid: string,
+        parentTarget: string | undefined, shot: Entity):
+        { uuid: string, bearing: Angle } | undefined {
+        const viewerEntity = this.entities.get(ownerUuid) ?? shot;
+        const myScanner = viewerEntity.components.get(CloakScannerComponent);
+        const getEntity = (uuid: string) => this.entities.get(uuid);
+        let best: { uuid: string, offset: Vector, d2: number } | undefined;
+        for (const [uuid, entity] of this.entities) {
+            if (uuid === ownerUuid || !entity.components.has(ShipComponent)) {
+                continue;
+            }
+            const movement = entity.components.get(MovementStateComponent);
+            if (!movement
+                || entity.components.has(ExplodingComponent)
+                || entity.components.has(DisabledComponent)
+                || !isTargetable(entity.components.get(CloakActiveComponent),
+                    myScanner)
+                || entity.components.get(ShipDataComponent)?.untargetable
+                || isInFlock(uuid, ownerUuid, getEntity)) {
+                continue;
+            }
+            const offset = movement.position.subtract(origin);
+            const d2 = offset.lengthSquared;
+            if (best && (d2 > best.d2 || (d2 === best.d2 && uuid > best.uuid))) {
+                continue;
+            }
+            if (uuid !== parentTarget && !isHostileTarget(uuid, entity, {
+                viewerUuid: ownerUuid,
+                viewerEntity,
+                entities: this.entities,
+                gameData: this.gameData,
+                now: this.time.time,
+                systemId: this.systemId,
+            })) {
+                continue;
+            }
+            best = { uuid, offset, d2 };
+        }
+        if (!best) {
+            return undefined;
+        }
+        return {
+            uuid: best.uuid,
+            bearing: best.d2 > 0 ? best.offset.angle
+                : Angle.fromAngleLike(shot.components
+                    .get(MovementStateComponent)?.rotation ?? new Angle(0)),
+        };
+    }
+
     fireSubs(source: string, end: ShotEnd, position?: Position): Entity[] {
         let [weaponEntries, movement, subCounts, owner, target, sourceEntity]
             = this.runQuery(SubsQuery, source)[0];
@@ -782,12 +842,29 @@ export abstract class WeaponEntry {
             // a burst weapon firing N shots over N frames must still be
             // heard N times, and each of those is a separate fire call.
             let soundPlayed = false;
+            // wëap Flags2 0x0010 (EVN Bible ~:3297, "Submunitions fire
+            // toward nearest valid target"): the burst is launched at the
+            // nearest valid target instead of along the parent shot's
+            // heading, and locks onto it. The stock Krypt Pod's Nanites
+            // need it: the parent turret shot leaves with 180 degrees of
+            // inaccuracy, so its guided nanite would otherwise start out
+            // pointing anywhere (Matthew, 2026-11-28: "supposed to start
+            // facing towards the player"). Without a valid target, as
+            // without the flag: the parent's heading and target.
+            const origin = position ?? movement.position;
+            const nearest = sub.fireAtNearest
+                ? this.nearestValidSubTarget(origin, owner.owner ?? source,
+                    target?.target, sourceEntity)
+                : undefined;
+            const baseHeading = nearest
+                ? nearest.bearing : Angle.fromAngleLike(movement.rotation);
+            const subTarget = nearest ? nearest.uuid : target?.target;
             for (let i = 0; i < sub.count && (replacement || budget > 0);
                 i++) {
                 const angle = angles[i] || new Angle(0);
-                const subEntity = subWeapon.fire(position ?? movement.position,
-                    movement.rotation.add(angle), owner.owner,
-                    target?.target, source, undefined, undefined,
+                const subEntity = subWeapon.fire(origin,
+                    baseHeading.add(angle), owner.owner,
+                    subTarget, source, undefined, undefined,
                     /* silent */ soundPlayed, undefined,
                     /* submunition */ true);
                 if (subEntity) {
