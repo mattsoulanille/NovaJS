@@ -3,7 +3,7 @@ import {
     formatCredits, navReadout, abbreviateCargoName, specialCargoSummary,
     standardCargoIndex, ordinal, formatLongDate, jumpArrivalMessage,
     landingBlockedMessage, bayCaptureMessage, targetGovtLabel,
-    clearanceDeniedMessage, ESCORT_GOVT_LABEL, UNEXPLORED_SYSTEM,
+    clearanceDeniedMessage, ESCORT_GOVT_LABEL, FIGHTER_GOVT_LABEL, UNEXPLORED_SYSTEM,
 } from './status_bar_content.js';
 
 describe('formatCredits', () => {
@@ -252,6 +252,15 @@ describe('targetGovtLabel', () => {
         expect(targetGovtLabel('Fed.', ME, ME)).toBe(ESCORT_GOVT_LABEL);
         expect(ESCORT_GOVT_LABEL).toBe('Escort');
     });
+
+    it('shows "Fighter" for the local player\'s own bay fighter '
+        + '(reference "Mission escorts and bay-fighter hails, '
+        + 'missionescort")', () => {
+            expect(targetGovtLabel('Fed.', ME, ME, true))
+                .toBe(FIGHTER_GOVT_LABEL);
+            expect(FIGHTER_GOVT_LABEL).toBe('Fighter');
+            expect(targetGovtLabel('Fed.', PEER, ME, true)).toBe('Fed.');
+        });
 
     it("shows the real government for ANOTHER player's escort", () => {
         // The per-player half: a peer targeting my escort still sees the

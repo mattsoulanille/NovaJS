@@ -711,6 +711,13 @@ export function contrabandScanMessage(scan: {
  * narrow lower-right govt slot, so the short form is what fits.
  */
 export const ESCORT_GOVT_LABEL = 'Escort';
+/**
+ * ...and for the local player's own launched BAY FIGHTER: "Fighter" (STR#
+ * 2002 index 168), reference "Mission escorts and bay-fighter hails,
+ * missionescort": a targeted Kit Bay Disc read "Fighter" where a hired Esc
+ * Medium read "Escort".
+ */
+export const FIGHTER_GOVT_LABEL = 'Fighter';
 
 /**
  * The government shown in the target pane, which reads "Escort" for the
@@ -730,10 +737,10 @@ export const ESCORT_GOVT_LABEL = 'Escort';
  */
 export function targetGovtLabel(government: string,
     escortOf: string | undefined,
-    localPlayerUuid: string | undefined): string {
+    localPlayerUuid: string | undefined, bayFighter = false): string {
     if (escortOf !== undefined && localPlayerUuid !== undefined
         && escortOf === localPlayerUuid) {
-        return ESCORT_GOVT_LABEL;
+        return bayFighter ? FIGHTER_GOVT_LABEL : ESCORT_GOVT_LABEL;
     }
     return government;
 }

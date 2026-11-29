@@ -20,6 +20,7 @@ import { enhancementEnabled } from "../enhancements.js";
 import { AnimationGraphic } from "./animation_graphic.js";
 import { AnimationGraphicComponent } from "./animation_graphic_plugin.js";
 import { targetGovtLabel } from "./status_bar_content.js";
+import { BayFighterComponent } from "../nova_plugin/escorts/index.js";
 import {
     NO_TARGET_CENTER_BELOW_MIDDLE, StatusBarFonts, TARGET_NAME_Y,
     TARGET_SPRITE_TINT, TARGET_SUBTITLE_Y,
@@ -504,7 +505,8 @@ const TargetQuery = new Query([ShipDataComponent, Optional(ShieldComponent),
     Optional(ArmorComponent), Optional(AnimationGraphicComponent),
     Optional(PersComponent), Optional(DisabledComponent),
     Optional(GovtComponent), Optional(PlayerEscortComponent),
-    Optional(MissionShipComponent), Optional(SystemHoldComponent)] as const);
+    Optional(MissionShipComponent), Optional(SystemHoldComponent),
+    Optional(BayFighterComponent)] as const);
 export const DrawStatusBarTarget = new System({
     name: 'DrawStatusBarTarget',
     args: [StatusBarResource, TargetComponent, RunQuery,
@@ -517,7 +519,7 @@ export const DrawStatusBarTarget = new System({
         const result = runQuery(TargetQuery, target)[0];
         if (result) {
             const [shipData, shield, armor, shipGraphic, pers, disabled, govt,
-                playerEscort, missionShip, hold] = result;
+                playerEscort, missionShip, hold, bayFighter] = result;
             // The government shown lower-right of the target pane. The original
             // shows the gövt's short Target Code (gövt TMPL offset 68) — "Pyro"
             // for "Pyrogenesis Skymining", " Fed." for "Federation" — rather
@@ -528,13 +530,14 @@ export const DrawStatusBarTarget = new System({
             const govtData = govt
                 ? gameData.data.Govt.getCached(govt.id) : undefined;
             // ...except for the local player's OWN escorts, which read
-            // "Escort" instead of their government. Per-player and
+            // "Escort" ("Fighter" for a bay fighter) instead of their
+            // government. Per-player and
             // display-only: `playerUuid` is this client's ship, so a peer
             // targeting the same ship still sees its real government
             // (targetGovtLabel).
             const government = targetGovtLabel(
                 govtData ? govtTargetName(govtData) : "",
-                playerEscort?.player, playerUuid);
+                playerEscort?.player, playerUuid, !!bayFighter);
             // Përs name/subtitle, then a mission special ship's, then the
             // ship class's own — see target_identity.ts for the Bible
             // citations behind that order.
