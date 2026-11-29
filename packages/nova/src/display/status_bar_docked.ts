@@ -47,15 +47,21 @@ export const DrawDockedStatus = new System({
         }
 
         // Credits + cargo: the landing's working copy (DockedShip.component),
-        // with the open venue's live values on top.
-        const credits = live.credits
+        // with the open venue's live values on top — or, while the
+        // landing's mission result dialogs are up, the readout the ship
+        // touched down with (DockedShip.readoutHold: the original pays and
+        // unloads only once the dialog is dismissed).
+        const hold = docked.readoutHold;
+        const credits = hold?.credits ?? live.credits
             ?? docked.component(CreditsComponent)?.credits ?? 0;
-        const ship = docked.component(ShipComponent);
-        if (!ship) {
+        const shipId = hold?.shipId ?? docked.component(ShipComponent)?.id;
+        if (shipId === undefined) {
             return;
         }
-        const capacity = live.cargoCapacity ?? cargoCapacityOf(
-            ship.id, docked.component(OutfitsStateComponent), gameData);
+        const capacity = hold
+            ? cargoCapacityOf(shipId, hold.outfits, gameData)
+            : live.cargoCapacity ?? cargoCapacityOf(
+                shipId, docked.component(OutfitsStateComponent), gameData);
         if (capacity === undefined) {
             return; // Ship/outfit data not cached yet.
         }
@@ -67,10 +73,11 @@ export const DrawDockedStatus = new System({
         // summed its holds, hires' included, into it — it has to, because
         // those holds are uncommitted — so the roster and the hires are
         // folded in only for the venues that don't.
-        const fleet = live.cargo !== undefined
+        const fleet = live.cargo !== undefined && !hold
             ? { cargo: live.cargo, capacity }
             : sumFleetCargo([
-                { cargo: docked.component(CargoComponent), capacity },
+                { cargo: hold?.cargo ?? docked.component(CargoComponent),
+                    capacity },
                 ...fleetCargoMembers(
                     (docked.landedEscorts?.() ?? [])
                         .filter(({ player }) => docked.playerUuid === undefined
@@ -81,7 +88,8 @@ export const DrawDockedStatus = new System({
             ]);
         const { free, lines, special } =
             cargoDisplayOf(fleet.cargo, fleet.capacity, gameData, {
-                missions: docked.component(MissionsComponent),
+                missions: hold?.missions
+                    ?? docked.component(MissionsComponent),
                 ...statusBar.cargo.cargoTables,
             });
         statusBar.cargo.drawCargo(free, credits, lines, special);

@@ -17,7 +17,7 @@ import {
     stellarHasTradeCenter, stellarNeedsJunksForTrade,
 } from '../nova_plugin/economy/index.js';
 import {
-    FUEL_PER_JUMP, FuelComponent,
+    CargoComponent, FUEL_PER_JUMP, FuelComponent,
     ShipComponent, ShipPhysicsComponent, WeaponsStateComponent, OutfitsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import {
@@ -125,6 +125,23 @@ export function autoRefuelPurchase(fuel: { current: number, max: number },
         units,
         cost: Math.ceil(units / FUEL_PER_JUMP * REFUEL_COST_PER_JUMP),
     };
+}
+
+/** The landing pass's event types that raise a result dialog. */
+const LANDING_RESULT_TYPES: ReadonlySet<string> = new Set([
+    'completed', 'failed', 'autoAborted', 'shipDone', 'cargoLoaded',
+    'cargoDropped',
+]);
+
+/**
+ * The landing pass's events that put a dialog up over the spaceport, in
+ * order, before any offer: each mission completion / failure / auto-abort /
+ * ShipDone / cargo text that has a dësc (an event without one is silent).
+ */
+export function landingResultPopups(
+    events: readonly MissionEvent[]): MissionEvent[] {
+    return events.filter(
+        event => event.text && LANDING_RESULT_TYPES.has(event.type));
 }
 
 /** The entity's owned outfits as [id, count] pairs (empty when none). */
@@ -678,10 +695,18 @@ export class Spaceport extends Menu<Entity> {
             // A landed `Pxxx` plays as its string runs (arpia's mïsn 983
             // OnSuccess `P5000`, under its completion text).
             this.transaction.onSound = sound => void this.playSetStringSound(sound);
+            // The readout the ship touched down with, held on the status
+            // bar while the landing's result dialogs are up (see
+            // DockedShip.readoutHold); released when the last is
+            // dismissed, or at once if the landing raised none.
+            this.holdReadout();
             try {
                 events = await this.transaction.processLanding();
             } catch (e) {
                 console.warn('Mission landing processing failed:', e);
+            }
+            if (landingResultPopups(events).length === 0) {
+                this.releaseReadout();
             }
             // Every location's offers are fixed by the touch-down, after
             // the landing pass (#324): a venue opened later in the visit
@@ -731,6 +756,9 @@ export class Spaceport extends Menu<Entity> {
                 // before the spaceport is interactive.
                 await this.shipBuild;
             } finally {
+                // Normally released as the last result dialog closed; this
+                // covers a throw or a departure under the popups.
+                this.releaseReadout();
                 this.popupBlocker.unbind();
                 // Guarded: if the spaceport was departed while the popups
                 // were up, an unconditional bind here left its controls
@@ -969,62 +997,60 @@ export class Spaceport extends Menu<Entity> {
             this.playerComponent(ActiveRanksComponent)
                 ?? entity.components.get(ActiveRanksComponent),
             entity.components.get(PlayerNamesComponent));
-        for (const event of events) {
-            if (!event.text) {
-                continue;
-            }
-            if (event.type === 'completed' || event.type === 'failed'
-                || event.type === 'autoAborted' || event.type === 'shipDone'
-                || event.type === 'cargoLoaded'
-                || event.type === 'cargoDropped') {
-                // Where "here" fits in the mission's shape depends on the
-                // event: completion/failure text fires at the mission's
-                // RETURN stop, so <RST>/<RSY> mean "here" — but the cargo
-                // texts fire at the TRAVEL stop, where "here" is
-                // <DST>/<DSY> and the return tags must name the mission's
-                // actual return planet (still in the player's active
-                // state, since a cargo transfer doesn't end the mission).
-                // (A DropOffMode 1 drop fires at the RETURN stop, right
-                // before completion, and reads like a completion.)
-                const cargoEvent = (event.type === 'cargoLoaded'
-                    || event.type === 'cargoDropped')
-                    && event.stop !== 'return';
-                const active = (this.playerComponent(MissionsComponent)
-                    ?? entity.components.get(MissionsComponent))
-                    ?.get(event.missionId);
-                const here = {
-                    stellar: this.universe.planetName(this.id),
-                    system: this.universe.systemNameOfPlanet(this.id, bits),
-                };
-                const text = expandMissionText(event.text, {
-                    ...identity,
-                    ...(cargoEvent ? {
-                        destinationStellar: here.stellar,
-                        destinationSystem: here.system,
-                        ...(active?.returnPlanet ? {
-                            returnStellar: this.universe.planetName(
-                                active.returnPlanet),
-                            returnSystem: this.universe.systemNameOfPlanet(
-                                active.returnPlanet, bits),
-                        } : {}),
-                    } : {
-                        returnStellar: here.stellar,
-                        returnSystem: here.system,
-                    }),
-                    payment: event.payment,
-                    // <SN>: carried on the event, since the mission is
-                    // already gone from the player's state by the time
-                    // its completion/failure text is shown.
-                    specialShipName: event.specialShipName,
-                }, ctx);
-                // Show the result dësc's graphic beside the text when the
-                // mission set one (completion/fail/shipDone/brief pict);
-                // OfferPopup falls back to the plain briefing frame when
-                // pict is absent.
-                await this.offerPopup.show(text, { accept: POPUP_OKAY },
-                    { pict: event.pict, style: 'briefing' });
-            }
+        for (const event of landingResultPopups(events)) {
+            // Where "here" fits in the mission's shape depends on the
+            // event: completion/failure text fires at the mission's
+            // RETURN stop, so <RST>/<RSY> mean "here" — but the cargo
+            // texts fire at the TRAVEL stop, where "here" is
+            // <DST>/<DSY> and the return tags must name the mission's
+            // actual return planet (still in the player's active
+            // state, since a cargo transfer doesn't end the mission).
+            // (A DropOffMode 1 drop fires at the RETURN stop, right
+            // before completion, and reads like a completion.)
+            const cargoEvent = (event.type === 'cargoLoaded'
+                || event.type === 'cargoDropped')
+                && event.stop !== 'return';
+            const active = (this.playerComponent(MissionsComponent)
+                ?? entity.components.get(MissionsComponent))
+                ?.get(event.missionId);
+            const here = {
+                stellar: this.universe.planetName(this.id),
+                system: this.universe.systemNameOfPlanet(this.id, bits),
+            };
+            const text = expandMissionText(event.text, {
+                ...identity,
+                ...(cargoEvent ? {
+                    destinationStellar: here.stellar,
+                    destinationSystem: here.system,
+                    ...(active?.returnPlanet ? {
+                        returnStellar: this.universe.planetName(
+                            active.returnPlanet),
+                        returnSystem: this.universe.systemNameOfPlanet(
+                            active.returnPlanet, bits),
+                    } : {}),
+                } : {
+                    returnStellar: here.stellar,
+                    returnSystem: here.system,
+                }),
+                payment: event.payment,
+                // <SN>: carried on the event, since the mission is
+                // already gone from the player's state by the time
+                // its completion/failure text is shown.
+                specialShipName: event.specialShipName,
+            }, ctx);
+            // Show the result dësc's graphic beside the text when the
+            // mission set one (completion/fail/shipDone/brief pict);
+            // OfferPopup falls back to the plain briefing frame when
+            // pict is absent.
+            await this.offerPopup.show(text, { accept: POPUP_OKAY },
+                { pict: event.pict, style: 'briefing' });
         }
+
+        // The last result dialog is closed: the status bar catches up with
+        // the landing's pay, cargo and set strings (DockedShip.readoutHold)
+        // before any offer goes up — the original showed the pay under the
+        // next offer's dialog.
+        this.releaseReadout();
 
         // Main-spaceport mission offers, on the landing's transaction: the
         // (post-landing) working copy rolls them and, on accept, holds the
@@ -1357,6 +1383,41 @@ export class Spaceport extends Menu<Entity> {
     private setLiveStatus(source?: () => DockedLiveStatus) {
         if (this.dockedShip) {
             this.dockedShip.liveStatus = source;
+        }
+    }
+
+    /**
+     * Freezes the status bar's credits and cargo at the landing's working
+     * copy as it stands now — the touch-down, before the landing pass pays
+     * and unloads anything — until releaseReadout (DockedShip.readoutHold:
+     * the original shows the pay only once the result dialog is
+     * dismissed). Copies: the landing pass edits the working objects in
+     * place.
+     */
+    private holdReadout() {
+        const transaction = this.transaction;
+        if (!this.dockedShip || !transaction) {
+            return;
+        }
+        const shipId = transaction.playerComponent(ShipComponent)?.id;
+        if (shipId === undefined) {
+            return;
+        }
+        this.dockedShip.readoutHold = {
+            credits: transaction.playerComponent(CreditsComponent)?.credits ?? 0,
+            cargo: new Map(transaction.playerComponent(CargoComponent) ?? []),
+            shipId,
+            outfits: new Map(
+                transaction.playerComponent(OutfitsStateComponent) ?? []),
+            missions: new Map(
+                transaction.playerComponent(MissionsComponent) ?? []),
+        };
+    }
+
+    /** Ends holdReadout's freeze: the bar shows the working copy again. */
+    private releaseReadout() {
+        if (this.dockedShip) {
+            this.dockedShip.readoutHold = undefined;
         }
     }
 

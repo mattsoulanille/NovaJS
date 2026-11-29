@@ -4,6 +4,7 @@ import { EcsEvent } from 'nova_ecs/events';
 import { Resource } from 'nova_ecs/resource';
 import { CreditsComponent } from '../nova_plugin/player/index.js';
 import { LegalRecordsComponent } from '../nova_plugin/reputation/index.js';
+import type { OutfitsState } from '../nova_plugin/ship/index.js';
 import type { LandedTransaction } from '../spaceport/landed_transaction.js';
 import { PendingHire, pendingHires } from '../spaceport/pending_escorts.js';
 
@@ -50,9 +51,48 @@ export interface DockedLiveStatus {
  * entity — read it from here instead. `liveStatus`, when set by the open
  * venue, overrides the entity's own components per-transaction.
  */
+/**
+ * The status bar's credits and cargo readouts AS THE SHIP TOUCHED DOWN,
+ * held on screen while the landing's mission result dialogs are up — see
+ * {@link DockedShip.readoutHold}. Copies, never the working objects (the
+ * landing pass edits those in place).
+ */
+export interface DockedReadoutHold {
+    credits: number;
+    /** The player's own hold (escorts' holds are still read live). */
+    cargo: ReadonlyMap<string, number>;
+    /** The hull and outfits the cargo capacity was derived from. */
+    shipId: string;
+    outfits: OutfitsState;
+    /** The active missions, which name the "Special:" cargo. */
+    missions: ReadonlyMap<string, { cargoType: number }>;
+}
+
 export class DockedShip {
     /** Set by the spaceport while a venue is open; cleared when it closes. */
     liveStatus?: () => DockedLiveStatus;
+    /**
+     * THE TOUCH-DOWN READOUT, set by the spaceport while the landing's
+     * mission result dialogs (completion, failure, cargo texts) are up,
+     * and cleared once the last one is dismissed: the status bar shows
+     * the credits and cargo the ship landed with until then, although the
+     * landing pass has already paid the mission and moved its cargo.
+     *
+     * MEASURED (reference "Mission pay timing, NOVAREF_OWNER=paytiming"):
+     * with a PayVal-12,345 mission's CompText dialog up, the original's
+     * status bar read the old Credits, the 7 t of mission Food still
+     * aboard ("Special: Food", Free 193) and none of its OnSuccess outfit's
+     * +50 t; one frame after Okay the Food was gone, the next the pay and
+     * the outfit showed. Matthew: "nova pays the player after they dismiss
+     * the dialog ... (so the player can see they were paid)". The
+     * reference "_succeed" screenshots agree (kiniké's LoadCargText up with
+     * the package not yet in the hold).
+     *
+     * Display only: the working copy (and so every venue, offer and save)
+     * has the outcome at once; nothing can be spent meanwhile, the
+     * dialogs being modal.
+     */
+    readoutHold?: DockedReadoutHold;
     /**
      * The landing's transaction (spaceport/landed_transaction.ts), set by
      * the spaceport once its landing has opened one, so the client's
