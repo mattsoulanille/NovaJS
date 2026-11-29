@@ -9,7 +9,7 @@ import { Subscription } from 'rxjs';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import {
     ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource, GovtComponent,
-    SoundEvent, isPort, displayName, SystemIdResource,
+    isPort, displayName, SystemIdResource,
 } from '../nova_plugin/core/index.js';
 import {
     DisabledComponent, SourceComponent, FuelComponent, OutfitsStateComponent, ShipDataComponent,
@@ -1870,9 +1870,10 @@ export const HailDialogPlugin: Plugin = {
                 }
                 return answer;
             },
-            // Local client UI beep through the shared display audio path
-            // (SoundEvent → SoundSystem); no simulation involvement.
-            playSound: (id: string) => world.emit(SoundEvent, { id }),
+            // Local client UI beep on the display-local UI channel
+            // (UiSoundEvent → UiSoundSystem), not the space channel a
+            // landing silences; no simulation involvement.
+            playSound: (id: string) => playUiSound(world, { id }),
         });
         stage.addChild(dialog.container);
         // Centred on the live UI size, and kept there through resizes

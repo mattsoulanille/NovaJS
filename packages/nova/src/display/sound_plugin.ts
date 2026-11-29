@@ -23,6 +23,7 @@ import {
 import {
     LoopDemandResource, loopDemand, LoopPlayback, LoopVoice, wantedWeaponLoops,
 } from './looping_sounds.js';
+import { DockedShipHolder, DockedShipResource } from './docked_ship.js';
 
 /**
  * The loops this display world is playing, one per sound id, reconciled
@@ -49,6 +50,38 @@ const SoundLimiterResource =
 const LoopEventsResource = new Resource<Set<string>>('LoopEvents');
 /** Detaches the page visibility/focus listeners at teardown. */
 const DetachListenersResource = new Resource<() => void>('SoundListeners');
+/**
+ * Whether space was silenced (the player landed) as of the last loop
+ * reconciliation: the landing frame is the one that cuts the loops.
+ */
+const SpaceSilencedResource =
+    new Resource<{ silenced: boolean }>('SpaceSilenced');
+
+/**
+ * Whether the sounds of SPACE are heard: not while the player is landed at
+ * a spaceport. The original pauses space for a landing, so nothing out
+ * there makes a sound; ours keeps simulating (multiplayer: other pilots
+ * and NPCs fight on in the system the player is docked in), and its
+ * display world keeps receiving their weapon fire, hits and explosions.
+ * The flight view is hidden for the visit (spaceport_plugin.ts
+ * setSpaceVisible); this is the same rule for the audio, keyed to the
+ * same docked holder, so the two cannot disagree.
+ *
+ * What counts as space: the bridged SoundEvent channel (weapon fire,
+ * impacts, explosions, bay launches — everyone-hears) and the weapon
+ * loops derived from state. The PlayerSoundEvent channel is the local
+ * ship's own (warp, cloak, boarding), and a docked ship is out of the
+ * world, so it has nothing to play. The UiSoundEvent channel is NOT space:
+ * it carries the spaceport's own sounds (the stellar's ambient loop, a
+ * landed set string's `Pxxx`) and the interface beeps, and stays live.
+ *
+ * Nothing silenced is queued: a sound space made while the player was
+ * landed is simply not heard, so a takeoff replays no burst. Exported for
+ * tests.
+ */
+export function spaceAudible(docked: DockedShipHolder | undefined): boolean {
+    return docked?.current === undefined;
+}
 
 /** Owner key a `UiSoundEvent { loop: true }` holds its loop under. */
 function uiLoopOwner(id: string) {
@@ -204,13 +237,21 @@ function handleBridgedSound({ id, loop, stop }: SoundEventData,
     }
 }
 
+/**
+ * The everyone-hears space channel. While landed (spaceAudible) a play is
+ * dropped — never deferred, so nothing bursts out at takeoff — and a stop
+ * still goes through: silencing is always allowed.
+ */
 const SoundSystem = new System({
     name: 'SoundSystem',
     events: [SoundEvent],
     args: [SoundEvent, DisplayAssetDataResource, VolumeResource,
            SoundLimiterResource, TimeResource, LoopEventsResource,
-           SingletonComponent] as const,
-    step(sound, displayAssets, {volume}, limiter, time, loopEvents) {
+           Optional(DockedShipResource), SingletonComponent] as const,
+    step(sound, displayAssets, {volume}, limiter, time, loopEvents, docked) {
+        if (!sound.stop && !spaceAudible(docked)) {
+            return;
+        }
         handleBridgedSound(sound, displayAssets, volume, limiter, time.time,
             loopEvents);
     }
@@ -271,20 +312,39 @@ const BeamsQuery = new Query([BeamDataComponent] as const, 'LoopBeams');
  * playing set match (looping_sounds.ts). Then settle this frame's bridged
  * `{ loop: true }` events: one that the state already covers is the loop
  * just reconciled; any other plays once.
+ *
+ * While landed (spaceAudible) space wants no loop at all: the landing
+ * frame stops every loop outright — a weapon loop does not get to finish
+ * its iteration over the spaceport — and only the display-local demands
+ * (the spaceport ambient) play. At takeoff the weapon loops come back from
+ * state like any other frame: one still firing restarts, one that stopped
+ * while the player was down stays silent.
  */
 export const LoopReconcileSystem = new System({
     name: 'LoopReconcileSystem',
     args: [LoopingSounds, LoopDemandResource, LoopEventsResource, RunQuery,
         SimulationTimeResource, Optional(SimulationGameDataResource),
         DisplayAssetDataResource, VolumeResource, SoundLimiterResource,
-        TimeResource, SingletonComponent] as const,
+        TimeResource, SpaceSilencedResource, Optional(DockedShipResource),
+        SingletonComponent] as const,
     step(playback, demand, loopEvents, runQuery, simTime, gameData,
-        displayAssets, {volume}, limiter, time) {
-        const wanted = wantedWeaponLoops(
+        displayAssets, {volume}, limiter, time, silence, docked) {
+        const audible = spaceAudible(docked);
+        if (!audible && !silence.silenced) {
+            // Weapon loops (and the tails of released ones) stop at once;
+            // a display demand still wanted restarts in the reconcile
+            // below, from the top.
+            playback.stopAll();
+        }
+        silence.silenced = !audible;
+        if (!audible) {
+            loopEvents.clear();
+        }
+        const wanted = audible ? wantedWeaponLoops(
             runQuery(ShipWeaponsQuery).map(([weapons]) => weapons),
             runQuery(BeamsQuery).map(([beam]) => beam),
             simTime.time,
-            id => gameData?.data.Weapon.getCached(id));
+            id => gameData?.data.Weapon.getCached(id)) : new Set<string>();
         // Weapon loops finish their iteration when let go; a display-local
         // demand (the death klaxon, the spaceport ambient) stops at once,
         // and wins if it shares a sound id with a weapon.
@@ -338,6 +398,7 @@ export const SoundPlugin: Plugin = {
         }));
         world.resources.set(SoundLimiterResource, new SoundStartLimiter());
         world.resources.set(LoopEventsResource, new Set());
+        world.resources.set(SpaceSilencedResource, { silenced: false });
         loopDemand(world);
         if (!world.resources.has(SimulationTimeResource)) {
             world.resources.set(SimulationTimeResource,
@@ -378,6 +439,7 @@ export const SoundPlugin: Plugin = {
         world.resources.delete(SoundLimiterResource);
         world.resources.delete(VolumeResource);
         world.resources.delete(LoopEventsResource);
+        world.resources.delete(SpaceSilencedResource);
         // A loop still running when this world is torn down (a system
         // change mid-fire, mid-death) would ring forever with nothing
         // left to reconcile it. Silence them here. One whose stop cannot

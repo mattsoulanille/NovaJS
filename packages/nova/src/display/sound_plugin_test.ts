@@ -14,6 +14,7 @@ import { WeaponsState, WeaponsStateComponent } from "../nova_plugin/ship/index.j
 import { loopDemand } from "./looping_sounds.js";
 import { SimulationTimeResource } from "./simulation_time.js";
 import { LoopingSounds, restartLoops, SoundPlugin } from "./sound_plugin.js";
+import { DockedShip, DockedShipResource } from "./docked_ship.js";
 import { SOUND_EXPLOSION_LOOP, UiSoundEvent } from "./ui_sound.js";
 
 const PLAYER_UUID = 'player ship';
@@ -958,4 +959,194 @@ describe('display loops across a session teardown', () => {
             fakeContext.focus();
             expect(env.live(SOUND_EXPLOSION_LOOP)).toEqual(0);
         });
+});
+
+/**
+ * Matthew, 2026-11-28: "we've hidden space from when you're landed on the
+ * spaceport, but audio from weapons is still playing." The original
+ * pauses space for a landing; ours keeps simulating (other pilots and NPCs
+ * fight on), so the display has to stop LISTENING to it while docked —
+ * keyed to the same docked holder that hides the flight view.
+ */
+describe('display sound while landed', () => {
+    beforeEach(() => fakeContext.reset());
+
+    type SoundWorld = Awaited<ReturnType<typeof makeSoundWorld>>;
+    const AMBIENT = 'nova:9001';
+    const BLASTER = 'nova:200';
+
+    /**
+     * Docks the player as the spaceport does: the ship leaves the display
+     * world and the docked holder names it.
+     */
+    function land(env: SoundWorld) {
+        env.world.entities.delete(PLAYER_UUID);
+        env.world.resources.set(DockedShipResource,
+            { current: new DockedShip(env.player) });
+    }
+
+    /** Depart: the holder clears (CloseSpaceportSystem); the ship relaunches. */
+    function takeOff(env: SoundWorld) {
+        env.world.resources.get(DockedShipResource)!.current = undefined;
+        env.world.entities.set(PLAYER_UUID, env.player);
+    }
+
+    /** One frame of another ship firing (or not) the looping pulse laser. */
+    function otherFires(env: SoundWorld, time: number, firing = true) {
+        env.setSimTime(time);
+        env.arm(env.world.entities.get(OTHER_UUID)!, firing,
+            firing ? time : 1000);
+        if (firing) {
+            env.world.emit(SoundEvent, { id: PULSE_SOUND, loop: true });
+        }
+        env.world.step();
+    }
+
+    it('plays no space one-shot while landed', async () => {
+        const env = await makeSoundWorld();
+        land(env);
+        env.world.emit(SoundEvent, { id: BLASTER });
+        env.world.step();
+        expect(env.played).toEqual([]);
+    });
+
+    it('replays nothing at takeoff, then hears space again', async () => {
+        const env = await makeSoundWorld();
+        land(env);
+        for (let i = 0; i < 10; i++) {
+            env.world.emit(SoundEvent, { id: BLASTER });
+            env.world.step();
+        }
+        takeOff(env);
+        env.world.step();
+        // What happened while the player was down is gone, not queued.
+        expect(env.played).toEqual([]);
+        env.world.emit(SoundEvent, { id: BLASTER });
+        env.world.step();
+        expect(env.played).toEqual([BLASTER]);
+    });
+
+    it('still lets a stop through while landed', async () => {
+        const env = await makeSoundWorld();
+        land(env);
+        env.world.emit(SoundEvent, { id: BLASTER, stop: true });
+        env.world.step();
+        expect(env.stopped).toEqual([BLASTER]);
+    });
+
+    it('cuts a weapon loop at once on landing, not at its iteration end',
+        async () => {
+            const env = await makeSoundWorld();
+            otherFires(env, 1000);
+            expect(env.live(PULSE_SOUND)).toEqual(1);
+            land(env);
+            // The other ship fires on through the whole visit.
+            for (let t = 1020; t < 1400; t += 20) {
+                otherFires(env, t);
+            }
+            expect(env.live(PULSE_SOUND)).toEqual(0);
+            expect(env.played).toEqual([PULSE_SOUND]);
+            const playback = env.world.resources.get(LoopingSounds)!;
+            expect(playback.playing.size).toEqual(0);
+            expect(playback.finishing.size).toEqual(0);
+            expect(fakeContext.orphans()).toEqual(0);
+        });
+
+    it('cuts the tail of a weapon loop let go just before landing',
+        async () => {
+            const env = await makeSoundWorld();
+            otherFires(env, 1000);
+            otherFires(env, 1020, false);
+            // Released: playing out its last iteration.
+            expect(env.live(PULSE_SOUND)).toEqual(1);
+            expect(env.looping(PULSE_SOUND)).toEqual(0);
+            land(env);
+            env.world.step();
+            expect(env.live(PULSE_SOUND)).toEqual(0);
+        });
+
+    it('restarts a loop still firing at takeoff', async () => {
+        const env = await makeSoundWorld();
+        otherFires(env, 1000);
+        land(env);
+        for (let t = 1020; t < 1400; t += 20) {
+            otherFires(env, t);
+        }
+        takeOff(env);
+        otherFires(env, 1400);
+        expect(env.live(PULSE_SOUND)).toEqual(1);
+        expect(env.looping(PULSE_SOUND)).toEqual(1);
+        expect(env.played).toEqual([PULSE_SOUND, PULSE_SOUND]);
+    });
+
+    it('does not restart a loop whose firing ended while landed',
+        async () => {
+            const env = await makeSoundWorld();
+            otherFires(env, 1000);
+            land(env);
+            otherFires(env, 1020);
+            otherFires(env, 1040, false);
+            for (let t = 1060; t < 3000; t += 20) {
+                env.setSimTime(t);
+                env.world.step();
+            }
+            takeOff(env);
+            env.setSimTime(3000);
+            env.world.step();
+            expect(env.live(PULSE_SOUND)).toEqual(0);
+            expect(env.played).toEqual([PULSE_SOUND]);
+        });
+
+    it('plays no loop-flagged event as a one-shot while landed',
+        async () => {
+            // A submunition's loop sound has no WeaponsState behind it and
+            // is otherwise heard as a one-shot per shot.
+            const env = await makeSoundWorld();
+            land(env);
+            env.world.emit(SoundEvent, { id: 'nova:333', loop: true });
+            env.world.step();
+            expect(env.played).toEqual([]);
+        });
+
+    it("plays no warp sound for another ship's jump-in", async () => {
+        const env = await makeSoundWorld();
+        land(env);
+        env.world.emit(PlayerSoundEvent, { id: 'nova:128' }, [OTHER_UUID]);
+        env.world.emit(PlayerSoundEvent, { id: 'nova:130' }, [OTHER_UUID]);
+        env.world.step();
+        expect(env.played).toEqual([]);
+    });
+
+    it('still plays the spaceport sounds: the UI channel and its ambient',
+        async () => {
+            const env = await makeSoundWorld();
+            land(env);
+            // The landing frame itself: the ambient loop starts and a
+            // landed set string's Pxxx plays alongside it.
+            env.world.emit(UiSoundEvent, { id: AMBIENT, loop: true });
+            env.world.emit(UiSoundEvent, { id: 'nova:150' });
+            env.world.step();
+            expect([...env.played].sort()).toEqual(['nova:150', AMBIENT]);
+            expect(env.looping(AMBIENT)).toEqual(1);
+            for (let i = 0; i < 5; i++) {
+                otherFires(env, 1000 + 20 * i);
+            }
+            // Space stays silent and the ambient is never cut.
+            expect(env.looping(AMBIENT)).toEqual(1);
+            expect(env.played.filter(id => id === AMBIENT).length)
+                .toEqual(1);
+            expect(env.live(PULSE_SOUND)).toEqual(0);
+        });
+
+    it('lets an ambient demanded on the landing frame play', async () => {
+        // The landing frame stops every loop; a display demand already
+        // there comes straight back.
+        const env = await makeSoundWorld();
+        otherFires(env, 1000);
+        land(env);
+        env.world.emit(UiSoundEvent, { id: AMBIENT, loop: true });
+        otherFires(env, 1020);
+        expect(env.looping(AMBIENT)).toEqual(1);
+        expect(env.live(PULSE_SOUND)).toEqual(0);
+    });
 });
