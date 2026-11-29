@@ -91,7 +91,9 @@ describe('the Sigma Expansion IDA Frigate Warship (real plug-in data)', () => {
                 .toEqual({ allowed: true });
             // Its shïp Holds is negative ("prevent the player from
             // purchasing mass expansions"), so a Mass Retool is refused for
-            // that reason (the same "Can't hold any ..." caption).
+            // that reason (Buy greyed with no caption, as on the original:
+            // reference "A mass expansion on a negative-Holds hull
+            // (idamass)").
             expect(context.shipData.noMassExpansions).toBeTrue();
             expect(canBuyOutfit(context.getOutfit(MASS_RETOOL)!, context))
                 .toEqual(jasmine.objectContaining(

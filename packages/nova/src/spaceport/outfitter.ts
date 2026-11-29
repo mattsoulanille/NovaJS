@@ -990,12 +990,19 @@ export class Outfitter extends Menu<Entity> {
                     : "Can't have any of this item!";
             case 'mass':
             case 'cargo':
-            // A hull that takes no mass expansions (shïp Holds < 0)
-            // cannot hold the item at all, in exactly these words.
-            case 'noMassExpansions':
                 return owned > 0
                     ? "Can't hold any more!"
                     : "Can't hold any of this item!";
+            // A hull that takes no mass expansions (shïp Holds < 0): the
+            // original greys Buy on a Mass Expansion and says NOTHING, the
+            // pane showing only its price, as for any weightless item
+            // (reference "A mass expansion on a negative-Holds hull
+            // (idamass)", 2026-11-29: a Starbridge with Holds -45 and 66 t
+            // free). The mass wording NovaJS printed here, beside the
+            // Warship's "Available: 0 tons", read as a negative free mass
+            // (BUG_IDA_NEGATIVE_MASS).
+            case 'noMassExpansions':
+                return '';
             // The original greys Buy on every map after one is bought this
             // visit and shows no caption at all (reference "Map outfits
             // ... two maps at Kel'ar Iy", 2026-11-28).

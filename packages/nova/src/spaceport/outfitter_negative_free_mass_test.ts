@@ -81,7 +81,8 @@ describe('the outfitter on a negative free mass', () => {
             { freeMass: -10, freeCargo: -12 })],
     ]);
 
-    function gameData(): SimulationGameDataInterface {
+    function gameData(hullFields: Partial<ShipData> = {}):
+        SimulationGameDataInterface {
         const data = new MockGameData();
         data.data.Planet.map.set(PLANET_ID, {
             ...getDefaultPlanetData(), id: PLANET_ID, name: 'Kit Free Mass',
@@ -101,6 +102,7 @@ describe('the outfitter on a negative free mass', () => {
                 ...getDefaultShipData().physics, freeMass: 15,
                 freeCargo: 100, maxGuns: 4,
             },
+            ...hullFields,
         };
         data.data.Ship.map.set(SHIP_ID, hull);
         for (const [id, item] of OUTFITS) {
@@ -160,9 +162,9 @@ describe('the outfitter on a negative free mass', () => {
     }
 
     /** Lands holding the overload and opens the outfitter. */
-    async function shop() {
+    async function shop(hullFields: Partial<ShipData> = {}) {
         const controlEvents = new Subject<ControlEvent>();
-        const spaceport = new Spaceport(displayAssets(), gameData(),
+        const spaceport = new Spaceport(displayAssets(), gameData(hullFields),
             PLANET_ID, controlEvents);
         await spaceport.buildPromise;
         const entity = pilot();
@@ -225,5 +227,23 @@ describe('the outfitter on a negative free mass', () => {
             expect(buyButton(MASS_RETOOL)).toEqual(
                 { state: 'grey', caption: "Can't have any more!" });
             expect(buyButton(ESCAPE_POD).state).toBe('normal');
+        });
+
+    // BUG_IDA_NEGATIVE_MASS (Matthew, 2026-11-29: "The IDA Frigate Warship
+    // seems to have negative mass"): Sigma Expansion's Warship has a
+    // negative shïp Holds, which takes no mass expansions, and NovaJS
+    // greyed the Mass Retool with the MASS caption beside "Available: 0
+    // tons". The original greys it with no caption at all (reference "A
+    // mass expansion on a negative-Holds hull (idamass)").
+    it('greys a mass expansion on a hull that takes none, with no caption',
+        async () => {
+            const { buyButton } = await shop({ noMassExpansions: true });
+            expect(buyButton(MASS_RETOOL))
+                .toEqual({ state: 'grey', caption: '' });
+            // The hull's other refusals keep their words.
+            expect(buyButton(ESCAPE_POD)).toEqual({ state: 'grey',
+                caption: "Can't hold any of this item!" });
+            expect(buyButton(IFF_DECODER))
+                .toEqual({ state: 'normal', caption: '' });
         });
 });
