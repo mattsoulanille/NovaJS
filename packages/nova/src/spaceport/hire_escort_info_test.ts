@@ -9,7 +9,9 @@ import { Button } from './button.js';
 import { installHeadlessPixi } from './headless_pixi_fixture.js';
 import { HireEscortDialog } from './hire_escort.js';
 import { MenuControls } from './menu_controls.js';
-import { infoDialogName, NO_STANDARD_WEAPONS, STANDARD_WEAPONS } from './ship_info.js';
+import {
+    compactInfoName, infoDialogName, NO_STANDARD_WEAPONS, STANDARD_WEAPONS,
+} from './ship_info.js';
 
 /**
  * The hire dialog's Info pill (Matthew 2026-11-28: "On the hire escort
@@ -122,7 +124,11 @@ describe('hire escort Info', () => {
             await until(() => texts(dialog.shipInfo.container)
                 .includes(STANDARD_WEAPONS));
             const sheet = texts(dialog.shipInfo.container);
-            expect(sheet).toContain(infoDialogName(ship));
+            // The hire dësc's picture decides the sheet (and its title).
+            expect(sheet).toContain(ship.hireInfoPict
+                ? infoDialogName(ship) : compactInfoName(ship));
+            expect(dialog.shipInfo.container.getChildByName(
+                'ShipInfoCompactSheet')?.visible).toBe(!ship.hireInfoPict);
             expect(sheet).toContain('Speed:');
             expect(MenuControls.focused).not.toBe(hireControls);
 

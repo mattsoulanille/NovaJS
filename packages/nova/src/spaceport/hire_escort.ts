@@ -485,7 +485,9 @@ export class HireEscortDialog {
             return;
         }
         this.controls.unbind();
-        await this.shipInfo.show(ship);
+        // The hire dësc's picture, not the shipyard's (ShipData
+        // .hireInfoPict): without one, the compact sheet.
+        await this.shipInfo.show(ship, ship.hireInfoPict);
         this.controls.bind();
     }
 

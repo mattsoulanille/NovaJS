@@ -99,6 +99,74 @@ const DONE_Y = ORIGIN_Y + 508;
 const DONE_X = ORIGIN_X + 503;
 const DONE_WIDTH = 74;
 
+/**
+ * The compact sheet: what the original shows for a hull with NO info
+ * picture (no dësc Graphic: see usesCompactShipInfo), on the "Ship
+ * description" frame (PICT 8506, 250x285) instead of 8507, in the
+ * shipyard and the bar's hire dialog alike. MEASURED
+ * (docs/reference_experiments.md "Compact ship-info sheet"; wave 62's
+ * w62_shipinfoammo shots and the w63_compactinfo / _b rigs): the frame
+ * is centred like the picture sheet (its top-left at window (291, 160) in
+ * the 832x604 window, whose centre is (416, 302)); there is no picture
+ * well, nothing in its place, and no button but Done. The title (the
+ * resource name: compactInfoName) is centred on the frame's own top
+ * strip (rows 4-27) in the picture sheet's 18px Geneva; the two stat
+ * columns follow, the same rows as the picture sheet's (Crew dropped for
+ * a crewless hull) at its 12px pitch and column spacing, 2px further
+ * left, labels grey, values white; "Standard Weapons:" (or "No standard
+ * weapons", alone) takes the ninth row at the labels' x, and the weapons
+ * follow ONE PER LINE, indented 8px, on the same pitch, never wrapped:
+ * text too wide runs over the bevel and is cut at the frame's edge, the
+ * title's too, on both sides. Done is a narrower pill centred on the
+ * bottom band; Return presses it.
+ */
+export const SHIP_INFO_COMPACT_PICT = 'nova:8506';
+const COMPACT_WIDTH = 250;
+const COMPACT_HEIGHT = 285;
+/** The compact frame's top-left, centre-anchored, on whole pixels. */
+export const COMPACT_LEFT = -COMPACT_WIDTH / 2;
+export const COMPACT_TOP = Math.ceil(-COMPACT_HEIGHT / 2);
+/**
+ * Every text position on the compact sheet, from its frame's top-left
+ * (text box tops; our Geneva's ink starts 2px below a 10px box and 4px
+ * below the 18px name's, and at the box's own x). Ink measured on
+ * w62_shipinfoammo 03-info1.png (frame at window (291, 160)): the name's
+ * caps rows 8-20; stat rows' ink tops 37, 49 .. 109; labels from x 9,
+ * values 54, mid labels 139, mid values 184; "Standard Weapons:" ink top
+ * 133 at x 9; the weapon lines 145, 157, 169 at x 17.
+ */
+export const COMPACT_LAYOUT = {
+    /**
+     * The title's centre: 2px left of the frame's (ink centred on x 123
+     * for "SIA Echo" 87-159, "CI Many" 91-155, "CI Hire Pict" 77-169;
+     * our 18px Geneva inks the picture sheet's titles to the original's
+     * pixel, so ink centre is text centre).
+     */
+    nameX: 123,
+    nameY: 4,
+    statsTop: 35,
+    rowHeight: 12,
+    leftLabelX: 9,
+    leftValueX: 54,
+    midLabelX: 139,
+    midValueX: 184,
+    /** "Standard Weapons:" (or "No standard weapons"): the ninth row. */
+    headingRow: 8,
+    /**
+     * The weapon lines (rows 9 on). A hull has at most eight weapon slots,
+     * so at most eight lines, rows 9-16 (ink tops 145 .. 229 on
+     * w63_compactinfo's eight-weapon CI Many): they always fit.
+     */
+    weaponsX: 17,
+    // Done: the pill's red face spans frame x 93..155, y 258..271
+    // (03-info1.png), 25 px narrower than the picture sheet's 74 px
+    // button, which lands its face 7 px right of its x and 4.5 px below
+    // its y.
+    doneX: 86,
+    doneY: 253.5,
+    doneWidth: 49,
+} as const;
+
 const NAME_FONT: Partial<PIXI.ITextStyle> = {
     fontFamily: 'Geneva', fontSize: 18, fill: 0xffffff, align: 'center',
 };
@@ -237,11 +305,45 @@ export function shipInfoStatRows(ship: ShipData): {
 }
 
 /**
+ * Whether the sheet is the compact one: there is no info picture. The
+ * shipyard's picture is the shipyard dësc's Graphic (`infoPict`), the
+ * hire dialog's the hire dësc's (`hireInfoPict`): MEASURED, w63_compactinfo
+ * (a browse PICT alone still gets the compact sheet; a shipyard Graphic
+ * alone gets the picture sheet in the shipyard and the compact one in the
+ * hire dialog) and _b (a hire Graphic alone: the reverse).
+ */
+export function usesCompactShipInfo(picture: string | null): boolean {
+    return !picture;
+}
+
+/**
+ * The compact sheet's title: the shïp's RESOURCE name, its "; note"
+ * stripped, where the picture sheet prints the Long Name
+ * ({@link infoDialogName}). MEASURED (w63_compactinfo / _b): hulls with
+ * distinct name, ShortName, LongName and CommName were titled "CI Many",
+ * "CI Hire Pict" (CommName "CI Hire Pict Comm") and "CI Semi" (resource
+ * "CI Semi;suffix"); the same hulls' picture sheets read "CI Info Long",
+ * "CI Hire Pict Long".
+ */
+export function compactInfoName(ship: { name: string }): string {
+    return displayName(ship.name);
+}
+
+/** One of the sheet's two frames: its art, name strip and Done pill. */
+interface SheetFace {
+    root: PIXI.Container;
+    done: Button;
+}
+
+/**
  * The shipyard's Info dialog (and the bar's hire dialog's, for the
- * selected pilot's ship class): shows the selected ship's rendered
- * picture, full name, stats, and standard-weapon loadout over the
- * shipyard, on the 8507 frame. Pointer- and key-driven; resolves when
- * the player dismisses it. Preserves the shipyard beneath it.
+ * selected pilot's ship class): the selected ship's full name, stats and
+ * standard-weapon loadout over the shipyard. A ship with an info picture
+ * gets the picture sheet (8507: the picture, then the name strip, stats
+ * and a ", "-joined weapon line); one without gets the compact sheet
+ * (8506: no picture, the weapons one per line). Pointer- and key-driven;
+ * resolves when the player dismisses it. Preserves the shipyard beneath
+ * it.
  */
 export class ShipInfoDialog {
     container = new PIXI.Container();
@@ -250,6 +352,12 @@ export class ShipInfoDialog {
     private pictContainer = new PIXI.Container();
     private content = new PIXI.Container();
     private nameText = new PIXI.Text('', NAME_FONT);
+    private picture: SheetFace;
+    private compact: SheetFace;
+    /** The name and the stats, over either frame. */
+    private textLayer = new PIXI.Container();
+    /** The compact frame's rectangle, its text's mask. */
+    private compactClip: PIXI.Graphics;
 
     constructor(private displayAssets: DisplayAssetDataInterface,
         private simulationData: SimulationGameDataInterface,
@@ -266,28 +374,54 @@ export class ShipInfoDialog {
         shield.interactive = true;
         this.container.addChild(shield);
 
-        const background = this.displayAssets.spriteFromPict(SHIP_INFO_PICT);
-        background.position.set(ORIGIN_X, FRAME_TOP);
-        background.interactive = true;
-        this.container.addChild(background);
+        this.picture = this.buildFace('ShipInfoPictureSheet', SHIP_INFO_PICT,
+            { x: ORIGIN_X, y: FRAME_TOP },
+            new Button(displayAssets, 'Done', DONE_WIDTH,
+                { x: DONE_X, y: DONE_Y }));
+        this.compact = this.buildFace('ShipInfoCompactSheet',
+            SHIP_INFO_COMPACT_PICT, { x: COMPACT_LEFT, y: COMPACT_TOP },
+            new Button(displayAssets, 'Done', COMPACT_LAYOUT.doneWidth, {
+                x: COMPACT_LEFT + COMPACT_LAYOUT.doneX,
+                y: COMPACT_TOP + COMPACT_LAYOUT.doneY,
+            }));
 
         this.nameText.anchor.set(0.5, 0);
-        this.nameText.position.set(0, NAME_Y);
-        this.container.addChild(this.pictContainer, this.nameText,
-            this.content);
-
-        const done = new Button(displayAssets, 'Done', DONE_WIDTH,
-            { x: DONE_X, y: DONE_Y });
-        done.click.subscribe(() => this.closed.next());
-        this.container.addChild(done.container);
+        this.textLayer.addChild(this.nameText, this.content);
+        // The compact sheet draws its text unwrapped and clips it to the
+        // frame: a weapon line too long for the well runs on over the
+        // right bevel and stops at the frame's edge (w63_compactinfo
+        // 04-yinfo1.png: "...Of Unusual Length F", the F's arms on frame
+        // columns 248-249, nothing from 250).
+        this.compactClip = new PIXI.Graphics()
+            .beginFill(0xffffff)
+            .drawRect(COMPACT_LEFT, COMPACT_TOP, COMPACT_WIDTH, COMPACT_HEIGHT)
+            .endFill();
+        this.compactClip.name = 'ShipInfoCompactClip';
+        this.container.addChild(this.pictContainer, this.textLayer,
+            this.compactClip);
 
         this.controls = new MenuControls(controlEvents, {
             depart: () => this.closed.next(),
         });
         // Return presses Done: the original's sheet closes on it (the
         // wave-40 rating rig, docs/reference_experiments.md "Ship-info
-        // rating words (E11), wave 40", dismissed each sheet with Return).
+        // rating words (E11), wave 40", dismissed each sheet with Return;
+        // the w63_compactinfo rig closed every compact sheet with it).
         this.controls.defaultButton = () => this.closed.next();
+    }
+
+    private buildFace(name: string, pict: string,
+        at: { x: number, y: number }, done: Button): SheetFace {
+        const root = new PIXI.Container();
+        root.name = name;
+        root.visible = false;
+        const background = this.displayAssets.spriteFromPict(pict);
+        background.position.set(at.x, at.y);
+        background.interactive = true;
+        done.click.subscribe(() => this.closed.next());
+        root.addChild(background, done.container);
+        this.container.addChild(root);
+        return { root, done };
     }
 
     /** STR# 2002 #240 / #241 / #242, read on the first show. */
@@ -316,17 +450,31 @@ export class ShipInfoDialog {
         return this.weaponCaptions;
     }
 
-    /** Shows the dialog for a ship; resolves when it is dismissed. */
-    async show(ship: ShipData): Promise<void> {
+    /**
+     * Shows the dialog for a ship; resolves when it is dismissed. The
+     * picture is the shipyard's (`infoPict`, the default) or the hire
+     * dialog's (`hireInfoPict`); without one the sheet is the compact one.
+     */
+    async show(ship: ShipData,
+        picture: string | null = ship.infoPict): Promise<void> {
         this.pictContainer.removeChildren();
         this.content.removeChildren();
-        this.nameText.text = infoDialogName(ship);
+        const compact = usesCompactShipInfo(picture);
+        this.picture.root.visible = !compact;
+        this.compact.root.visible = compact;
+        // Unmasked, the clip would draw as a white rectangle; masking
+        // turns its rendering off.
+        this.textLayer.mask = compact ? this.compactClip : null;
+        this.compactClip.visible = compact;
+        this.nameText.text = compact
+            ? compactInfoName(ship) : infoDialogName(ship);
+        this.nameText.position.set(
+            compact ? COMPACT_LEFT + COMPACT_LAYOUT.nameX : 0,
+            compact ? COMPACT_TOP + COMPACT_LAYOUT.nameY : NAME_Y);
 
-        // The ship's dedicated info artwork, in the frame's picture well. Falls back to the shipyard browse picture for ships (and
-        // plug-ins) that don't supply one.
-        const infoPict = ship.infoPict ?? ship.pict;
-        if (infoPict) {
-            const pict = this.displayAssets.spriteFromPict(infoPict);
+        if (!compact && picture) {
+            // The ship's info artwork, in the frame's picture well.
+            const pict = this.displayAssets.spriteFromPict(picture);
             pict.position.set(SHIP_INFO_PICT_AREA.x, SHIP_INFO_PICT_AREA.y);
             // 1:1 in the well for stock art; scaled down to fit, never
             // up, and centred for anything else.
@@ -345,7 +493,11 @@ export class ShipInfoDialog {
         }
 
         try {
-            await this.renderStats(ship);
+            if (compact) {
+                await this.renderCompact(ship);
+            } else {
+                await this.renderStats(ship);
+            }
         } catch (e) {
             console.warn('Ship info failed to load stats:', e);
         }
@@ -358,23 +510,24 @@ export class ShipInfoDialog {
     }
 
     private addRows(rows: [string, string][], labelX: number,
-        valueX: number) {
+        valueX: number, top: number) {
         rows.forEach(([label, value], i) => {
             const labelText = new PIXI.Text(label, LABEL_FONT);
-            labelText.position.set(labelX, STATS_TOP + i * ROW_HEIGHT);
+            labelText.position.set(labelX, top + i * ROW_HEIGHT);
             const valueText = new PIXI.Text(value, STAT_FONT);
-            valueText.position.set(valueX, STATS_TOP + i * ROW_HEIGHT);
+            valueText.position.set(valueX, top + i * ROW_HEIGHT);
             this.content.addChild(labelText, valueText);
         });
     }
 
     private async renderStats(ship: ShipData) {
         const { left, mid } = shipInfoStatRows(ship);
-        this.addRows(left, LEFT_LABEL_X, LEFT_VALUE_X);
-        this.addRows(mid, MID_LABEL_X, MID_VALUE_X);
+        this.addRows(left, LEFT_LABEL_X, LEFT_VALUE_X, STATS_TOP);
+        this.addRows(mid, MID_LABEL_X, MID_VALUE_X, STATS_TOP);
 
         const captions = await this.loadWeaponCaptions();
-        const loadout = await this.standardWeapons(ship, captions.ammo);
+        const loadout = standardWeaponsLine(
+            await this.weaponEntries(ship), captions.ammo);
         // No weapons: "No standard weapons" alone, in the heading's place.
         const heading = new PIXI.Text(
             loadout === undefined ? captions.none : captions.heading,
@@ -390,16 +543,35 @@ export class ShipInfoDialog {
         }
     }
 
-    /**
-     * The stock weapon loadout (the shïp's weapon slots, with each slot's
-     * AmmoLoad), as the original's "Standard Weapons" line. Undefined when
-     * the ship has no stock weapons (the sheet then says "No standard
-     * weapons").
-     */
-    private async standardWeapons(ship: ShipData,
-        ammoWord: string): Promise<string | undefined> {
-        return standardWeaponsLine(await standardWeaponEntries(ship,
-            this.simulationData.data.Outfit), ammoWord);
+    /** The compact sheet's stats and its one-a-line weapon list. */
+    private async renderCompact(ship: ShipData) {
+        const L = COMPACT_LAYOUT;
+        const x = (dx: number) => COMPACT_LEFT + dx;
+        const row = (n: number) => COMPACT_TOP + L.statsTop + n * L.rowHeight;
+        const { left, mid } = shipInfoStatRows(ship);
+        this.addRows(left, x(L.leftLabelX), x(L.leftValueX), row(0));
+        this.addRows(mid, x(L.midLabelX), x(L.midValueX), row(0));
+
+        const captions = await this.loadWeaponCaptions();
+        const lines = standardWeaponTexts(
+            await this.weaponEntries(ship), captions.ammo);
+        const heading = new PIXI.Text(
+            lines.length === 0 ? captions.none : captions.heading,
+            STAT_FONT);
+        heading.name = 'ShipInfoWeaponsHeading';
+        heading.position.set(x(L.leftLabelX), row(L.headingRow));
+        this.content.addChild(heading);
+        lines.forEach((line, i) => {
+            const text = new PIXI.Text(line, STAT_FONT);
+            text.name = 'ShipInfoWeaponLine';
+            text.position.set(x(L.weaponsX), row(L.headingRow + 1 + i));
+            this.content.addChild(text);
+        });
+    }
+
+    /** The ship's stock weapon slots, named (see standardWeaponEntries). */
+    private weaponEntries(ship: ShipData) {
+        return standardWeaponEntries(ship, this.simulationData.data.Outfit);
     }
 }
 
@@ -455,7 +627,7 @@ function resourceNumber(globalId: string): number {
 }
 
 /**
- * The Standard Weapons line, as the original builds it (wave 62's
+ * The Standard Weapons entries, as the original builds them (wave 62's
  * w62_shipinfoammo rig, docs/reference_experiments.md "Ship-info Standard
  * Weapons line"):
  * - one entry per stock weapon in ascending wëap id order, NOT slot order
@@ -472,16 +644,16 @@ function resourceNumber(globalId: string): number {
  *   Viper Bay" with 3 -> "3 Vipers", "2 Viper Bays" with 4 -> "4 Vipers",
  *   a load of 0 -> "0 Anaconda");
  * - DefaultItems are not listed, weapons or ammo.
- * The picture sheet joins the entries with ", " (ida_frigate_info.png:
- * "2 Medium Blaster Turrets, 1 Raven Rocket Turret + 100 ammo").
- * Undefined for a hull with no stock weapons.
+ * One string per entry; empty for a hull with no stock weapons. The
+ * picture sheet joins them with ", " ({@link standardWeaponsLine}), the
+ * compact sheet prints one a line.
  *
  * GUESSES (unmeasured): two slots of one wëap merge into one entry,
  * counts and loads summed (the original keeps a hull's weapons per wëap
  * id); a bay's AmmoLoad of -1 reads as 0.
  */
-export function standardWeaponsLine(entries: readonly StandardWeaponEntry[],
-    ammoWord = STANDARD_WEAPONS_AMMO): string | undefined {
+export function standardWeaponTexts(entries: readonly StandardWeaponEntry[],
+    ammoWord = STANDARD_WEAPONS_AMMO): string[] {
     const byWeapon = new Map<string, StandardWeaponEntry>();
     for (const entry of entries) {
         const seen = byWeapon.get(entry.weapon);
@@ -490,9 +662,6 @@ export function standardWeaponsLine(entries: readonly StandardWeaponEntry[],
             count: seen.count + entry.count,
             ammo: Math.max(0, seen.ammo) + Math.max(0, entry.ammo),
         });
-    }
-    if (byWeapon.size === 0) {
-        return undefined;
     }
     const plural = (n: number, name: string) =>
         `${n} ${displayName(name)}${n > 1 ? 's' : ''}`;
@@ -504,5 +673,17 @@ export function standardWeaponsLine(entries: readonly StandardWeaponEntry[],
             }
             const weapon = plural(count, name);
             return ammo > 0 ? `${weapon} + ${ammo} ${ammoWord}` : weapon;
-        }).join(', ');
+        });
+}
+
+/**
+ * The picture sheet's Standard Weapons line: {@link standardWeaponTexts}
+ * joined with ", " (ida_frigate_info.png: "2 Medium Blaster Turrets, 1
+ * Raven Rocket Turret + 100 ammo"). Undefined for a hull with no stock
+ * weapons.
+ */
+export function standardWeaponsLine(entries: readonly StandardWeaponEntry[],
+    ammoWord = STANDARD_WEAPONS_AMMO): string | undefined {
+    const texts = standardWeaponTexts(entries, ammoWord);
+    return texts.length === 0 ? undefined : texts.join(', ');
 }

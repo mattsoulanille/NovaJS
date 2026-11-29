@@ -3,7 +3,7 @@ import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
 import {
     StandardWeaponEntry, STANDARD_WEAPONS_AMMO, STANDARD_WEAPONS_AMMO_INDEX,
-    standardWeaponEntries, standardWeaponsLine,
+    standardWeaponEntries, standardWeaponsLine, standardWeaponTexts,
 } from './ship_info.js';
 
 /**
@@ -25,6 +25,23 @@ describe('ship info Standard Weapons line', () => {
 
     it('is undefined for a hull with no stock weapons', () => {
         expect(standardWeaponsLine([])).toBeUndefined();
+        expect(standardWeaponTexts([])).toEqual([]);
+    });
+
+    it('gives the compact sheet the same entries, one string each, in '
+        + 'the same order (w62 03-info1.png, a sheet with no picture)', () => {
+        // SIA Echo on the compact sheet: "1 Medium Blaster" / "1 Raven
+        // Rocket Turret + 80 ammo" / "3 Vipers", one a line.
+        const entries = [
+            w(149, 'Viper Bay', 1, 3, 'Viper'),
+            w(139, 'Raven Rocket Turret', 1, 80),
+            w(129, 'Medium Blaster', 1, -1),
+        ];
+        expect(standardWeaponTexts(entries)).toEqual([
+            '1 Medium Blaster', '1 Raven Rocket Turret + 80 ammo', '3 Vipers',
+        ]);
+        expect(standardWeaponsLine(entries))
+            .toBe(standardWeaponTexts(entries).join(', '));
     });
 
     it('reads the IDA Frigate as ida_frigate_info.png does', () => {
