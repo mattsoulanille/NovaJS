@@ -32127,6 +32127,160 @@ bar, each action shot on its own).
 (`runs/20261129-000629-tq_fleet`) lost its ssh helper while landing ("no
 JSON from remote helper"); the rerun is `runs/20261129-004237-tq_fleet`.
 
+### Mission escorts and bay-fighter hails, missionescort: a mission's protect-the-player escort is NOT the player's escort box: the ordinary comm ("What do you need?", Status: Escort in green, Greetings / Request Assistance / Close Channel; Request Assistance "Sorry sir, I can't do that."), no wage over three days, not in the pilot's escort list, not stopped by six hires; it IS in the escort command panel and obeys orders; it leaves with its mission. The player's own bay fighter answers the same way ("What can I help you with, sir?", "Sorry sir, I can't do that."), and a hired escort's box has no Request Assistance at all (2026-11-28)
+
+**Question** (Matthew 2026-11-28). "On Arpia `Pirate Raid I`, the player
+can release the escort they've been given by the mission. Also, the escort
+should not charge money per day." and "You should be able to request
+assistance [of a bay escort], but they'll say no in some way (like 'sorry,
+I'm just an escort')."
+
+**The ARPIA mission** (Matthew's data, read with novaparse). mïsn 929
+"Pirate Raid I;Arpia10" (ARPIA2 - Data 1) gives no ship itself: its
+OnAccept `s930` starts the invisible mïsn 930 "Silent Mission - Pirate
+Raid": ShipCount 1, **ShipSyst -6** (follows the player), ShipDude 290,
+**ShipGoal 3** (escort them), **ShipBehav 1** (protect the player),
+**ShipStart 1** (jump in), ShipNameID 25080, ShipSubtitle 25086. Pirate
+Raid I's OnSuccess / OnFailure / OnAbort all `A930` it.
+
+**Rig** (run-only plug-in `scripts/novaref/kits/xe_escorthail.mjs`; pilots
+and scenarios from `evidence/20261128-missionescort/tools/gen.mjs`; new
+loops `hail_probe.mjs`, `port_cycle.mjs`, `click_colour.mjs`). In Kit Sub
+Range (sÿst 2045): the kit's mïsn 1063 overridden as the mïsn 930
+escort (ShipSyst -6, ShipGoal 3, ShipBehav 1, ShipStart -2, düde 600 =
+the Kit Escort shïp 704, gövt 360, made Cost **200,000** so a hired wage
+would be 2,000 a day), ReturnStel the unlandable Kit Sub Mark (never
+completes); 1073 the same completing at Kit Sub Port (CompText set);
+1121 the same with TimeLimit 1. The pilot (Kit Lancer, 500,000 credits)
+lands at Kit Sub Port, accepts the AvailLoc-3 offer and leaves; window
+shots, pulled pilots (`pilot_escorts.mjs`: credits, date, escort array).
+Bay run: the Kit Lancer with a Kit Disc Bay (wëap 298, two green Kit Bay
+Discs) and one hired Esc Medium (shïp 757, Cost 10,000); the fighter and
+the escort targeted by a click (Tab skips both).
+
+| run | what | result |
+|---|---|---|
+| stay | mission escort alone, three days (land / leave x3) | credits **500,000** at every landing and in every pulled pilot (June 24, 25, 26); the pilot's escort array **empty**, the mission active; the escort back beside the player after every take-off. Tab targets it (unlike a hire): pane "Kit Escort", "Shield: 100%", nothing in the lower-right slot. `e`: the panel lists it, **"3) Medium Ships  Formation"** (a shïp EscortType -1 hull), the other rows grey |
+| jfar (and stay's) | hail it | the **ordinary comm**, not the escort box: "What do you need?" (STR# 3000 #22; also wave 11), "Class: Kit Escort", "(Kit Escort Govt)", "Status: **Escort**" (pure green 0,255,0), Greetings / Request Assistance / Close Channel. Greetings: "Greetings."; Request Assistance: **"Sorry sir, I can't do that."** (and the same 1.5 s later). No Upgrade / Sell / **Release**, no "Pay:" line |
+| jfar | `v` (hold), then fly off | "New escort orders assigned:  All ships holding position."; the escort stayed behind (off the screen in 4 s) |
+| six | six HIRED escorts (Cost 10,000) already, then the mission | the offer still came and was accepted; the mission escort spawned as a **seventh** ship (Tab found it among the hires); credits 500,000 -> 499,400 -> 498,800 (**600 a day**: the six hires' 100 each, nothing for the 200,000 mission hull); the pilot's array still the six hires |
+| done | ReturnStel Kit Sub Port | at the next landing the CompText dialog; after the take-off **no escort** (Tab: No Target) and `e` "You don't have any escorts."; mission gone |
+| late | TimeLimit 1 | at the first departure the status line "Time limit exceeded - mission failed."; **no escort** at any take-off; mission gone |
+| bay | the player's own launched Kit Bay Disc, hailed twice | the **ordinary comm**: "What can I help you with, sir?" / "What do you need, sir?" (STR# 3000 #26 / #27), "Class: Kit Bay Disc", "Status: Escort" (green), no govt line; Greetings "Greetings."; Request Assistance **"Sorry sir, I can't do that."** (both hails). Pane lower-right: **"Fighter"** (STR# 2002 #168) |
+| bay | the hired Esc Medium | the escort box: "This ship class cannot be upgraded.", "Pay: 100 credits per day", "Hired Escort:" / "Esc Medium", Upgrade / Sell greyed, Release and Close Channel live: **no Request Assistance at all** (as hail/hail_escort.png); pane "Escort" |
+
+**Findings.**
+1. A mission's ShipBehav-1 / ShipGoal-3 escort is **not managed like an
+   escort**: its hail is the ordinary ship comm with "Status: Escort", so
+   there is no Release, Sell or Upgrade, and no wage line; and **no wage is
+   charged** (three days, and with six hires only the hires were paid). It
+   is not in the pilot's escort array and does not stop the mission (or
+   itself) at six hires.
+2. It does belong to the flock for **orders**: the escort command panel
+   lists it (by its hull's category) and `v` held it.
+3. It goes with its mission: completed or timed out, it is gone at the
+   next take-off (a disabled one fails the mission at once, wave 11).
+4. Request Assistance of a ship flying with the player that is not the
+   player's to manage (the mission escort, the player's own bay fighter)
+   is turned down "Sorry sir, I can't do that." (STR# 3000 110-112's
+   group; two lines of the five are this one, and only it was seen in
+   four asks). Someone else's escort says "I'm just an escort" (#332).
+   Both open with their own line: "What do you need?" (20-24) for the
+   mission escort, the "sir" lines (25-29) for the fighter.
+5. The player's own fighter is "Fighter" in the target pane, a hire
+   "Escort", the mission escort nothing.
+
+**NovaJS (base b6417a8e): mismatches.** A mission escort in the player's
+formation opened the hired-escort box (`N/display/hail_dialog_plugin.ts`
+isOwnFlock): "Hired Escort:", "Pay: 2,000 credits per day" for this
+hull (the payroll itself skipped mission ships, `drawsEscortWage`, so
+nothing was ever charged) and a live Release (refused by the sim:
+`applyEscortAction` needs the ownership marker mission ships never get).
+A bay fighter opened an empty "Fighter:" escort-variant box with no live
+buttons. Request Assistance of either went through the ordinary helper
+logic in the sim (could be sent to help). The pane said "Escort" for
+fighters. The escort panel and the orders skip mission ships (they have
+no EscortCommandComponent).
+
+**Applied** (this branch): 76e3ea45 + e8f9bb8c, the comm for both
+(`missionEscort` / `ownBayFighter` take the ship comm, `Status: Escort`
+drawn 0x00ff00, the opening groups, `flockRefusalText` 110-112), the sim's
+`applyHail` leaves both alone (`isOwnBayFighter`, `isOwnMissionEscort`),
+`manageableEscort` refuses a mission ship; e2b0e106, the pane's
+"Fighter". **Not applied:** the escort panel / orders for a mission
+escort (finding 2): it means giving mission formation ships an
+EscortCommandComponent, which hands them to the escort brain instead of
+the NPC protector logic (`npc_decision.ts`'s protectee rules, measured in
+Q2 / Q3), a behaviour change worth its own look.
+
+Confidence: high for 1, 3 and the boxes (unambiguous shots, pulled
+pilots); medium for 4's string group (four asks, one line); high for 2
+(one hold, one panel per run in three runs).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-missionescort/runs/{stay,six,done,late,bay,jfar}/<ts>-me_<run>/`
+(stay `07`/`21` hails missed: a second Tab untargeted; jfar `06-h1-*`,
+`11-p1-e.png`, `13-hold.png`; bay `05-hf-*`, `12-hf2-*`, `19-hh-hail.png`;
+six `04-esc.png`, `13-d2-landed.png`; late `03-d1-r2.png`).
+
+### Mission escorts across a jump, missionescort: a following (ShipSyst -6) escort with ShipStart 1 comes in WITH the player, on the player's arrival lane, behind it by about the distance it was trailing at the jump, and rejoins formation; a ShipStart 0 one appears at a random place (twice near the system's centre) and flies to the player; a held ShipStart -2 one was in the system but not at its nav default nor on the radar (2026-11-28)
+
+**Question** (Matthew via the hub, 2026-11-28): "When jumping to
+subsequent systems, it's not placed in formation. It appears somewhere in
+the system currently. Should it be in formation when jumping in?"
+
+**Rig.** The kit above plus a jump pair: Kit Sub Range (sÿst 2045) linked
+to a new run-only sÿst 1690 XE Jump B (30 map units east, the same port +
+mark layout, spöb 1395 / 1396); the Kit Escort at Speed 900 / Accel 2000
+so it can keep up. The pilot accepts, waits, flies out 4 s, jumps to B,
+watches 25 s (Down at the end), jumps back to A and watches again.
+Runs: **jin** mïsn 1120 ShipStart 1 (Pirate Raid's value), **jrand** mïsn
+1122 ShipStart 0, **jfar** mïsn 1063 ShipStart -2 with a `v` hold first.
+Positions from the radar per frame (`analysis/radar_dots.mjs`, 4 fps, about
+31.5 px a radar pixel; the 34-px blob that appears late is the off-radar
+arrow to the selected stellar, not a ship).
+
+| run | at the jump | arrival |
+|---|---|---|
+| jin, A -> B | trailing about 24 radar px (about 750 px) as the player accelerated | the escort's dot **0.5 s after the player's first frame**, 28 radar px (about 880 px) BEHIND (the lane the player came in on), then closing to formation in about 12 s while the player raced past the port |
+| jin, B -> A | trailing 16 radar px | 0.5 s after, 26 radar px behind on the lane, closing |
+| jrand, A -> B | trailing 25 radar px | 0.5 s after, about 47 radar px AHEAD (about 1,500 px, just past the system's centre and the port), then flew to the player |
+| jrand, B -> A | in formation, then trailing 15 | 1.5 s after, about 24 radar px ahead, beside the port, then flew to the player |
+| jfar, A -> B and back | held by `v` near A's port, the player 4 s away | no second dot on the radar in B or back in A for 25 s, though Tab found "Kit Escort" in both: far off, and **not** at the nav default (B Mark was on the radar) |
+
+**Findings.** A following mission escort does not get a fresh ShipStart
+roll at every jump, except ShipStart 0: with ShipStart 1 it arrives with
+the player, on the player's arrival lane, about as far behind as it was
+trailing, and flies back to formation (twice); with ShipStart 0 it
+appears at a random place (twice near the centre) and flies to the
+player; a far (held) ShipStart -2 escort arrives far off, not at its nav
+default (GUESS: the ShipStart 1 rule, its trailing distance large).
+
+**NovaJS (base b6417a8e): mismatch.** Every system entry re-built the
+batch with its ShipStart: scatter for 0 and the nav defaults, a random
+jump-in for 1 (`N/nova_plugin/missions/mission_ship_spawn.ts`
+buildShip). **Applied** (495dae7e, c67edcbd): a hyperspace arrival hands
+`buildMissionShipSpawns` the player's arrival station
+(`MissionShipArrival`, `N/client/system_entry.ts`), and a following
+(ShipSyst -6) formation ship (ShipBehav 1 or ShipGoal 3) that does not
+appear randomly (ShipStart not 0 or 2) is put on its formation station
+around it at the player's velocity, as the carried hired escorts are.
+GUESS / simplification: the trailing distance is not carried (the
+hired escorts share that seam); gate transits and lift-offs keep the
+roll. Not run: a përs-0x0040 swapped escort (its ShipStart is the
+përs's place only at the accept; after a jump it is an ordinary special
+ship of its mission, so the rule above should hold); a disabled escort at
+the jump (disabling it fails the mission at once, wave 11, so there is no
+following escort left).
+
+Confidence: high for ShipStart 1 (two arrivals, frame-timed) and 0 (two
+arrivals); low for -2 (shots only: its recording was lost to a scenario
+without a record stop).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-missionescort/runs/{jin,jrand,jfar}/<ts>-me_<run>/`
+(jin `recording-salvaged.mp4`, copied off the old Mac after the run left
+its recorder going; jrand `recording.mp4` with frame stamps: `j` at
+frames 776 and 2269; jfar shots `17-b-a00` to `46-back-late`).
+
 ## Pending
 
 | id | question | status |
