@@ -25,6 +25,7 @@ import {
 import { displayPlayerJumping } from '../client/frame_pump.js';
 import type { PlayerStartOptions } from '../client/player_start.js';
 import type { ClientRuntime } from '../client/runtime.js';
+import { playerLeftByHyperspace } from '../client/transit.js';
 import { isMuted } from '../client/mute.js';
 import { isTextEntryActive } from '../input_focus.js';
 import { resetDiscovery, sanitizePlayerName, sanitizeShipName } from '../nova_plugin/player/index.js';
@@ -550,10 +551,13 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
     // Whether the game may be left for the title right now: the state
     // machine's rule, told whether the player's ship is mid-jump in the
     // system it is leaving (the original drops Escape for the whole jump,
-    // #344; client_state.ts canExitToTitle).
+    // #344; client_state.ts canExitToTitle) — or has just left it by
+    // hyperspace, its ship already gone from the world while the
+    // follow-through lets the starfield paint before the transit begins.
     const exitAllowed = (current: ClientState) =>
         canExitToTitle(current, current.kind === 'inSpace'
-            && displayPlayerJumping(current.system.world));
+            && (displayPlayerJumping(current.system.world)
+                || playerLeftByHyperspace(current.system.world)));
 
     // Escape while flying leaves the game and returns to the title:
     // save, remove the player's ship for every peer, tear the game

@@ -21,6 +21,7 @@
  * into, and the save that stands is the last one written".
  */
 import type { Entity } from 'nova_ecs/entity';
+import type { World } from 'nova_ecs/world';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
@@ -49,7 +50,8 @@ import type {
 import { PlayerNamesComponent } from '../nova_plugin/player/index.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import {
-    activeSystemId, requestGateLaunch, returnToGate, strand, TransitPlan,
+    activeSystemId, liveSystem, requestGateLaunch, returnToGate, strand,
+    TransitPlan,
 } from './client_state.js';
 import type { ClientRuntime } from './runtime.js';
 import { isSessionEnded } from './session_transitions.js';
@@ -59,6 +61,24 @@ import { isSystemLive, jumpTo, WorldWiring } from './system_entry.js';
 export interface DepartingShip {
     entity: Entity;
     uuid: string;
+}
+
+/**
+ * Display worlds the local player has left by HYPERSPACE: from the
+ * FinishJumpEvent until the world is torn down. In that stretch the client
+ * state is still `inSpace` in the origin (the follow-through below yields
+ * frames so the hyperspace starfield paints before the calendar advance
+ * and the teardown), but the player's ship is already gone from it, so
+ * displayPlayerJumping no longer sees a jump. The title's Escape reads
+ * this too: a hyperjump is not interruptible from the jump key to the
+ * arrival (#344; client_state.ts canExitToTitle).
+ */
+const hyperspaceDepartedWorlds = new WeakSet<World>();
+
+/** Whether the local player has left `world` by hyperspace (see
+ * {@link hyperspaceDepartedWorlds}). */
+export function playerLeftByHyperspace(world: World): boolean {
+    return hyperspaceDepartedWorlds.has(world);
 }
 
 /**
@@ -72,6 +92,10 @@ export function followHyperspaceJump(runtime: ClientRuntime,
     // The system being LEFT, captured before the transition clears it. A
     // failed jumpTo has nowhere else to put the ship back.
     const origin = activeSystemId(runtime.state.state);
+    const originWorld = liveSystem(runtime.state.state)?.world;
+    if (originWorld) {
+        hyperspaceDepartedWorlds.add(originWorld);
+    }
     // The WHOLE follow-through is a tracked transition (issue #30), date
     // advance included: an exit-to-title during the (possibly long)
     // advance waits for this to bail rather than letting the jumpTo below
@@ -144,6 +168,12 @@ export function followHyperspaceJump(runtime: ClientRuntime,
     }).catch(e => {
         if (!isSessionEnded(e)) {
             console.error('Jump follow-through failed:', e);
+        }
+    }).finally(() => {
+        // Arrived (the origin is torn down) or given up on: either way the
+        // mark has done its job.
+        if (originWorld) {
+            hyperspaceDepartedWorlds.delete(originWorld);
         }
     });
 }
