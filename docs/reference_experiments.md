@@ -33141,6 +33141,55 @@ and the pulled pilot, seven release readings on one formula), high for 6
 cargo array; `queue.sh` ran them; `tools/gen_cf_a.mjs` / `gen_cf_c.mjs`
 wrote the scenarios).
 
+### A mass expansion on a negative-Holds hull (idamass), NOVAREF_OWNER=idamass: the original refuses it (Buy grey) and says NOTHING: no caption, the pane showing only the price, with 66 tons free (2026-11-29)
+
+**Why.** Matthew (2026-11-29): "The IDA Frigate Warship seems to have
+negative mass (can't buy zero mass outfits)", with no railguns aboard.
+That hull is Sigma Expansion's shïp 572 (FreeMass 0, Holds negative). A new
+one is at exactly 0 t in NovaJS, and a trade-in, a buy-and-keep, spent and
+rebought ammo, a lift-off and a sale all leave it there
+(`N/spaceport/ida_warship_mass_paths_plugin_test.ts`; in the browser a new
+one read 0 t after two landings). What a full Warship refused in NovaJS was
+the Mass Expansion and both Mass Retools, for its negative Holds ("no mass
+expansions allowed", EVN Bible Holds), with the MASS caption "Can't hold
+any of this item!" beside "Available: 0 tons". Does the original refuse a
+mass expansion there, and in what words?
+
+**Rig.** Stock data plus a run-only plug-in
+(`kits/idamass_negholds.mjs`): the stock Starbridge (shïp 133) overridden
+with Holds -45, nothing else. Pilot `ia_a` (pilot-make): that Starbridge at
+Earth with no Light Blaster, 1,000,000 cr (66 t free). Outfitter: select
+Carbon Fiber (r4c4), scroll once, select Mass Expansion (r5c3, oütf 190:
+Mass -10, 15 t of hold), click Buy, select Cargo Retool (r5c4).
+
+| item | pane | Buy |
+|---|---|---|
+| Mass Expansion (-10 t) | Item Price 175,000 cr / You Have 1.00M cr only: no Item Mass, no Available, **no caption** | **grey**; the click bought nothing (no count on the tile) |
+| Cargo Retool (12 t) | Item Mass 12 tons, Available 66 tons | live |
+| Carbon Fiber (1 t, Require Protective Technologies License) | Item Mass 1 ton, Available 66 tons, no caption | grey (the licence) |
+
+**Findings.**
+1. **A negative Holds refuses every mass expansion**, as the Bible says,
+   whatever the free mass (66 t here).
+2. **The refusal has no caption**: the pane is the weightless item's
+   (price only, as in zeromass's finding 3), Buy is grey, and nothing says
+   why.
+
+**NovaJS.** 1 matches (`N/spaceport/outfitter_rules.ts` canBuyOutfit,
+'noMassExpansions'). 2 did not: `N/spaceport/outfitter.ts` denialCaption
+gave 'noMassExpansions' the mass wording, "Can't hold any of this item!",
+which on the Warship's "Available: 0 tons" reads as a negative free mass
+(BUG_IDA_NEGATIVE_MASS). Now it shows no caption
+(`outfitter_negative_free_mass_test.ts` drives the real outfitter).
+
+Confidence: high for 1 (a full Buy click refused at 66 t), high for 2 (the
+pane read twice, before and after the click).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-idamass/`
+(`kits/idamass_negholds.mjs`, `pilots/ia_a.json`, `scen/ia_a.json`;
+`a/20261129-111303-idamass_a/` `03-sel-iff.png` (Carbon Fiber),
+`06-sel-r5c3.png`, `07-buy-r5c3.png`, `08-sel-r5c4.png`).
+
 ## Pending
 
 | id | question | status |
