@@ -28,6 +28,7 @@ import { GameDataAggregator } from "./src/server/parsing/game_data_aggregator.js
 import { NovaParseWorkerApi } from "./src/server/parsing/nova_parse_worker.js";
 import { setupRoutes } from "./src/server/setup_routes.js";
 import { registerVersionRoute } from "./src/server/version_route.js";
+import { registerMovieRoute } from "./src/server/movie_route.js";
 import { installPerfStats } from "./src/server/perf_stats_route.js";
 import { BUILD_VERSION } from "./src/common/generated_build_version.js";
 
@@ -106,6 +107,10 @@ app.get("/title_music.mp3", (_req, res) => {
         }
     });
 });
+
+// The Galactic Racing Network's race movies (the dësc MovieFile field's
+// "Race N.mov"), straight from the same folder: src/server/movie_route.ts.
+registerMovieRoute(app, path.join(novaDataPath, "Nova Files"));
 
 const filesystemDataPath = path.join(__dirname, "../objects");
 const filesystemData = new FilesystemData(filesystemDataPath);

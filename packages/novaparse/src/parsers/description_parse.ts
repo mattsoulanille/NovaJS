@@ -23,5 +23,6 @@ export async function DescriptionParse(desc: DescResource, notFoundFunction: (m:
         ...base,
         text: normalizeLineEndings(desc.text),
         graphic: desc.graphic,
+        movieFile: desc.movieFile,
     };
 }

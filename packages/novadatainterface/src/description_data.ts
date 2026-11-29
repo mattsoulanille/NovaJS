@@ -12,6 +12,13 @@ export interface DescriptionData extends BaseData {
     text: string;
     /** 'PICT' id shown alongside the text; -1 = none. */
     graphic: number;
+    /**
+     * The QuickTime movie file the dësc names (its MovieFile field), a
+     * bare file name in the game's data folder; "" = none. The stock data
+     * uses it only on the Galactic Racing Network's race dëscs
+     * (32760-32763 name "Race 1.mov" .. "Race 4.mov").
+     */
+    movieFile: string;
 }
 
 export function getDefaultDescriptionData(): DescriptionData {
@@ -19,5 +26,6 @@ export function getDefaultDescriptionData(): DescriptionData {
         ...getDefaultBaseData(),
         text: "",
         graphic: -1,
+        movieFile: "",
     };
 }
