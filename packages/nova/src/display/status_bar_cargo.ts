@@ -142,6 +142,16 @@ export class CargoPane {
      * rebuild; the container they sat in is destroyed by StatusBar.reload
      * with the rest of the outgoing tree.
      */
+    /**
+     * Built but not yet drawn: the texts still read their build-time
+     * placeholders ("Free: 0", "Credits: 0"), so the next draw must not
+     * wait out the readout period (after an ïntf reload, notably the one
+     * a jump's destination makes as the player arrives).
+     */
+    get freshBuild(): boolean {
+        return this.texts !== undefined && this.lastCargo === undefined;
+    }
+
     reset() {
         for (const text of this.allTexts) {
             text.destroy();
@@ -424,9 +434,10 @@ export const DrawStatusBarCargo = new System({
         Optional(MissionsComponent), PlayerShipSelector] as const,
     step(statusBar, cargo, credits, ship, outfits, gameData, entities, uuid,
         readoutTime, { time }, entity, missions) {
-        // First draw immediately (a fresh player entity has no stamp),
-        // then at most once per period.
-        if (readoutTime
+        // First draw immediately (a fresh player entity has no stamp, a
+        // freshly rebuilt pane shows placeholders), then at most once per
+        // period.
+        if (readoutTime && !statusBar.cargo.freshBuild
             && time - readoutTime.lastTime < CARGO_READOUT_PERIOD_MS) {
             return;
         }

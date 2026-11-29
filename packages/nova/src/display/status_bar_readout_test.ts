@@ -84,8 +84,9 @@ describe('DrawStatusBarCargo throttle', () => {
         world.resources.set(TimeResource, time as never);
         world.resources.set(SimulationGameDataResource, gameData);
         const drawCargo = jasmine.createSpy('drawCargo');
+        const cargo = { drawCargo, freshBuild: false };
         world.resources.set(StatusBarResource,
-            { cargo: { drawCargo } } as unknown as StatusBar);
+            { cargo } as unknown as StatusBar);
         world.addSystem(DrawStatusBarCargo);
         const player = new Entity('player');
         player.components.set(PlayerShipSelector, undefined);
@@ -95,8 +96,19 @@ describe('DrawStatusBarCargo throttle', () => {
             time.time = ms;
             world.step();
         };
-        return { drawCargo, stepAt };
+        return { drawCargo, stepAt, cargo };
     }
+
+    it('draws a freshly rebuilt pane at once, mid-period', () => {
+        // An ïntf reload (a jump's destination swapping in the player's
+        // interface) leaves the new texts on their placeholders: waiting
+        // the period out showed "Free: 0 / Credits: 0" for up to 200 ms.
+        const { drawCargo, stepAt, cargo } = cargoWorld();
+        stepAt(0);
+        cargo.freshBuild = true;
+        stepAt(16);
+        expect(drawCargo).toHaveBeenCalledTimes(2);
+    });
 
     it('draws on the first frame', () => {
         const { drawCargo, stepAt } = cargoWorld();
