@@ -28385,11 +28385,24 @@ Viper and Argosy hulls), `spaceport/synthetic_mission_accept_test.ts`
 `spaceport/ship_mission_offer_test.ts`. Headless after: Raven (AI 3) 4/4
 boards and Viper (AI 4) 1/1 offered the trap (no console errors).
 
-**Not applied (finding 2):** NovaJS hands the hulk's plunder back after an
-offer-only board, so once the offer is spent, a second board opens the
-plunder dialog. The original refused that second board. This touches
-the "offer replaces the plunder dialog" ruling
-(`N/display/boarding_plugin.ts`), so it is left for Matthew.
+**Finding 2, applied after Matthew's ruling (84b797b1).** NovaJS used to
+hand the hulk's plunder back after any offer-only board, so once the offer
+was spent, a second board opened the plunder dialog; the original refused
+it. Matthew's ruling (2026-11-28): after an ACCEPTED board offer, a second
+board is refused with "You can't board this ship." and never falls back to
+the plunder dialog. Now:
+- the display ends an accepted offer's session with `plunderDone` (the
+  plunder record stays spent, and the gate answers the next board
+  `alreadyBoarded`);
+- the sim's `endBoardingForOffer` never hands back the plunder of a hull
+  marked `ShipOfferSpentComponent`, whichever input lands first.
+
+A DECLINED offer still hands the plunder back, so the next board offers
+again. That is UNMEASURED (the Decoy has no Refuse) and keeps NovaJS's
+earlier behaviour. It covers mïsn 134 "Passengers": refuse it and the next
+board asks again; accept it and the next board is refused (GUESS for 134,
+by analogy with the Decoy). Specs: `N/nova_plugin/encounters/boarding_plugin_test.ts`,
+`N/display/board_offer_session_end_test.ts`.
 
 Confidence: high for 1 (three hulls, one board each, unambiguous dialogs);
 medium for 2 (3/3, accepted case only).
