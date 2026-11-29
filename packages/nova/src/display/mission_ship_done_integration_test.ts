@@ -14,6 +14,9 @@ import {
     ControlEvent, ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource,
 } from '../nova_plugin/core/index.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
+import {
+    missionShipBoard, retrieveRescueCargo,
+} from '../nova_plugin/encounters/index.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
 import { startMissionById, buildMissionShipSpawns } from '../nova_plugin/missions/index.js';
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
@@ -117,7 +120,7 @@ async function acceptAndSpawn(gameData: GameDataAggregator,
  * (now carrying shipDonePending) with the boarded hull's uuid.
  */
 async function boardTheSpecialShip(gameData: GameDataAggregator,
-    missionId: string) {
+    missionId: string, how: 'record' | 'retrieve' = 'record') {
     const { owner, ships, systemId, universe } =
         await acceptAndSpawn(gameData, missionId);
     const world = await makeSystem(systemId, gameData, undefined,
@@ -131,10 +134,25 @@ async function boardTheSpecialShip(gameData: GameDataAggregator,
     await completeEntity(world, ships[0]);
     world.entities.set(shipUuid, ships[0]);
 
-    // The durable record BoardingGateSystem stamps the instant a plunder
-    // session opens; MissionShipTrackSystem credits the goal off it.
-    world.entities.get(shipUuid)!.components.set(BoardedComponent,
-        { boarder: 'owner', plundered: true });
+    if (how === 'retrieve') {
+        // The board as the boarding system runs it for a LIVE special
+        // ship: classified by missionShipBoard (PickupMode 2 -> the
+        // retrieval) and settled by retrieveRescueCargo, with no plunder
+        // session and no dialog (encounters/rescue_board.ts).
+        world.step();
+        const board = missionShipBoard(world.entities.get(shipUuid)!,
+            shipUuid, 'owner', world.entities);
+        if (board.kind !== 'retrieve') {
+            throw new Error(`a PickupMode-2 board retrieves, not ${board.kind}`);
+        }
+        retrieveRescueCargo(board, shipUuid, world.entities.get(shipUuid)!);
+    } else {
+        // The durable record BoardingGateSystem stamps the instant a
+        // plunder session opens; MissionShipTrackSystem credits the goal
+        // off it.
+        world.entities.get(shipUuid)!.components.set(BoardedComponent,
+            { boarder: 'owner', plundered: true });
+    }
     for (let i = 0; i < 5; i++) {
         world.step();
     }
@@ -172,6 +190,14 @@ async function displayWorldFor(gameData: GameDataAggregator, owner: Entity,
     world.entities.set('owner', owner);
     world.entities.set(shipUuid, shipEntity);
     return { world, popup };
+}
+
+/** Lets the presentation's awaits (mission universe, player identity)
+ * settle. */
+async function settle(times = 12) {
+    for (let i = 0; i < times; i++) {
+        await new Promise(resolve => setImmediate(resolve));
+    }
 }
 
 /** The 'shipDone' notices the next date advance queued for the spaceport. */
@@ -231,6 +257,49 @@ describe('a mission ship goal completing in flight', () => {
             expect(owner.components.get(MissionsComponent)!
                 .get(HYPERIOID_MISSION)!.shipObjective!.shipDonePending)
                 .withContext('OnShipDone has run').toBeFalse();
+            expect(shipDoneNotices(owner)).toEqual([]);
+        }, 180_000);
+
+    it('shows the Hyperioid text by itself the moment the pod is retrieved, '
+        + 'with no plunder session (BUG_BOARD_PICKUP_TEXT)', async () => {
+            // Matthew 2026-11-29: the text came up docked at Port Kane,
+            // the next landing, instead of at the board. The board of a
+            // live special ship is the retrieval, which opens no dialog,
+            // so the boarding dialog never asks for the text: the
+            // in-flight sweep must present it unprompted.
+            const gameData = await getPluginGameData(HYPERIOID_PLUGIN);
+            if (!gameData) {
+                pending('More Blasters CHEAT plug-in not installed');
+                return;
+            }
+            const mission =
+                await gameData.data.Mission.get(HYPERIOID_MISSION);
+            expect(mission.pickupMode).withContext('the premise').toBe(2);
+            const { owner, shipUuid, shipEntity, universe } =
+                await boardTheSpecialShip(gameData, HYPERIOID_MISSION,
+                    'retrieve');
+            expect(owner.components.get(MissionsComponent)!
+                .get(HYPERIOID_MISSION)!.cargoLoaded)
+                .withContext('the pod is aboard').toBeTrue();
+            const { world, popup } = await displayWorldFor(gameData, owner,
+                shipUuid, shipEntity);
+            for (let i = 0; i < 6 && popup.shows.length === 0; i++) {
+                world.step();
+                await settle();
+            }
+            expect(popup.shows.length).toBe(1);
+            expect(popup.shows[0].text)
+                .toContain("You take one of the hyperioid's pods");
+            expect(popup.shows[0].pict).toBe(`${HYPERIOID_PLUGIN}:6392`);
+            // Stepping on raises no second popup.
+            for (let i = 0; i < 3; i++) {
+                world.step();
+                await settle();
+            }
+            expect(popup.shows.length).toBe(1);
+
+            // And the landing does not repeat it.
+            await advanceEntityDate(owner, 1, universe, gameData);
             expect(shipDoneNotices(owner)).toEqual([]);
         }, 180_000);
 

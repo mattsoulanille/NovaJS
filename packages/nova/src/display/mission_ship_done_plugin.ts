@@ -1,4 +1,5 @@
 import { GetWorld } from 'nova_ecs/arg_types';
+import { Optional } from 'nova_ecs/optional';
 import { Entity } from 'nova_ecs/entity';
 import { Plugin } from 'nova_ecs/plugin';
 import { Resource } from 'nova_ecs/resource';
@@ -17,7 +18,9 @@ import {
     makeDescTextContext, playerGender, ActiveRanksComponent, ControlBitsComponent,
 } from '../nova_plugin/ncb/index.js';
 import { expandMissionText } from '../nova_plugin/missions/index.js';
-import { ShipComponent } from '../nova_plugin/ship/index.js';
+import {
+    BoardingComponent, BoardingState, ShipComponent,
+} from '../nova_plugin/ship/index.js';
 import { activeAsOffer, offerSubstitutions } from '../spaceport/mission_offers.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { OfferPopup, POPUP_OKAY } from '../spaceport/offer_popup.js';
@@ -74,32 +77,32 @@ import { showStatusMessage } from './status_message_plugin.js';
  * presented exactly once regardless.
  *
  * ============================================================================
- * BOARD AND RESCUE GOALS GO THROUGH THE BOARDING DIALOG INSTEAD
+ * BOARD AND RESCUE GOALS: THE RETRIEVAL, AND THE RARE PLUNDER SESSION
  * ============================================================================
  *
  * ShipGoal 2 ("board them") and ShipGoal 5 ("rescue them") complete by
- * BOARDING, and a boarding already owns the screen: boarding_plugin's
- * BoardingUi is deciding, that same frame, whether to raise the plunder
- * table. Two independent presenters racing for that moment would show
- * the text behind the plunder dialog, so the sweep below deliberately
- * SKIPS those two goals and boarding_plugin drives them, through
- * `boardShipDoneStatus` / `presentBoardShipDone` — showing the text IN
- * PLACE OF the plunder dialog and ending the boarding with it, exactly as
- * a board-offered mission does (see boardingDialogPhase).
+ * BOARDING. A live mission's special ship is never plundered: its board
+ * is the PickupMode-2 RETRIEVAL (encounters/rescue_board.ts), which opens
+ * no dialog of its own, only the status line "You retrieved ... from
+ * this ship.", and credits the goal. The sweep below presents that
+ * completion's ShipDoneText on the spot, which is what the original does
+ * (reference "A board mission's texts at the retrieval"): the More
+ * Blasters Hyperioid's "You take one of the hyperioid's pods, knowing
+ * that it will regenerate it and be fine in a few days" comes up the
+ * moment the pod is taken, not at the next landing.
  *
- * Matthew's ruling for the boarding case: for a mission ship whose
- * boarding completes the goal, the mission text is what should appear.
- * The Hyperioid's text — "You take one of the hyperioid's pods, knowing
- * that it will regenerate it and be fine in a few days" — IS the
- * boarding, and a plunder table asking what to steal from the creature
- * you just sampled reads as nonsense, the same argument mïsn 134's
- * derelict already won.
- *
- * A RESCUE goal is that case only for the deferred auto-abort's përs
- * replacement, the one rescue ship still boarded through a plunder
- * session. Every other live rescue ship's board only retrieves its
- * mission cargo — no dialog, as on the original (encounters/
- * rescue_board.ts) — so its text is presented by the sweep below.
+ * Should a goal ever complete inside an open PLUNDER session on the
+ * mission's own ship, BoardingUi owns the screen that frame, deciding
+ * whether to raise the plunder table; two presenters racing for that
+ * moment would show the text behind the plunder dialog. So the sweep
+ * skips exactly that case (boardingPresents) and boarding_plugin drives
+ * it, through `boardShipDoneStatus` / `presentBoardShipDone`, showing the
+ * text IN PLACE OF the plunder dialog and ending the boarding with it, as
+ * a board-offered mission does (see boardingDialogPhase). Matthew's
+ * ruling: a plunder table asking what to steal from the creature you
+ * just sampled reads as nonsense, the same argument mïsn 134's derelict
+ * already won. The once-guard below keeps the two presenters from ever
+ * showing one text twice.
  *
  * If the boarding ends before the text is presented (the hulk is
  * destroyed under you, the session is closed from the simulation side),
@@ -415,15 +418,30 @@ export const MISSION_FAILED_MESSAGE = 'Mission failed.';
 
 /**
  * Whether a completed goal's ShipDoneText is the boarding dialog's to
- * present (see the module note): a BOARD goal only. No rescue is boarded
- * through a plunder session any more — the cargo retrieval and the
- * deferred auto-abort's board (the Refuel Traders, `autoAbortOnBoard`)
- * both open no dialog at all (encounters/rescue_board.ts) — so a rescue's
- * text is the sweep's like any other goal's (GUESS for a deferred one: no
- * stock deferred rescue has a ShipDoneText).
+ * present (see the module note): only while the local player has a
+ * PLUNDER SESSION open on one of this mission's special ships, the one
+ * case where BoardingUi owns the screen and shows the text in place of
+ * the plunder table.
+ *
+ * Keyed on the open session and NOT on the goal. A live mission's special
+ * ship is never plundered (encounters/rescue_board.ts, reference
+ * "Boarding live mission ships, wave 61"): a board goal completes by the
+ * PickupMode-2 RETRIEVAL, which opens no dialog at all, only the status
+ * line "You retrieved ...". Skipping every board goal here, as this did,
+ * left nobody to present that text in flight, so the Hyperioid's "You
+ * take one of the hyperioid's pods ..." (More Blasters CHEAT mïsn 1000,
+ * ShipGoal 2, PickupMode 2) waited for the next landing's deferred
+ * 'shipDone' event (Matthew's report, BUG_BOARD_PICKUP_TEXT 2026-11-29).
+ * The original shows it at the board (reference "A board mission's texts
+ * at the retrieval").
  */
-function boardingPresents(objective: ShipObjective): boolean {
-    return objective.goal === GOAL_BOARD;
+function boardingPresents(world: World, missionId: string,
+    boarding: BoardingState | undefined): boolean {
+    if (!boarding) {
+        return false;
+    }
+    return world.entities.get(boarding.target)?.components
+        .get(MissionShipComponent)?.mission === missionId;
 }
 
 /**
@@ -431,16 +449,19 @@ function boardingPresents(objective: ShipObjective): boolean {
  * just completed and shows their ShipDoneText — and for ship goals it has
  * just FAILED, which get MISSION_FAILED_MESSAGE on the status line.
  *
- * BOARD GOALS (and boarded rescues) ARE SKIPPED — boarding_plugin presents
- * those, in place of the plunder dialog (see the module note and
- * boardingPresents). Sorted by mission id so two goals completing on the
- * same frame queue in a stable order.
+ * A goal completed inside an open plunder session on the mission's own
+ * ship is SKIPPED — boarding_plugin presents that one, in place of the
+ * plunder dialog (see the module note and boardingPresents); every other
+ * completion, the board goal's retrieval included, is presented here.
+ * Sorted by mission id so two goals completing on the same frame queue in
+ * a stable order.
  */
 export const MissionShipDoneSystem = new System({
     name: 'MissionShipDoneSystem',
     args: [ShipDoneStateResource, SimulationGameDataResource,
-        PlayerShipSelector, MissionsComponent, GetWorld] as const,
-    step(state, gameData, _player, missions, world) {
+        PlayerShipSelector, MissionsComponent, Optional(BoardingComponent),
+        GetWorld] as const,
+    step(state, gameData, _player, missions, boarding, world) {
         const universe = MissionUniverse.shared(gameData);
         const due: string[] = [];
         for (const [missionId, active] of missions) {
@@ -461,7 +482,7 @@ export const MissionShipDoneSystem = new System({
             const hasText = shipDoneTextKnown(state, universe, missionId);
             if (!objective.shipDonePending || hasText !== true
                 || state.shown.has(missionId)
-                || boardingPresents(objective)) {
+                || boardingPresents(world, missionId, boarding)) {
                 continue;
             }
             due.push(missionId);

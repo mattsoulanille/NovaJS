@@ -28,7 +28,7 @@ import { StatusLineResource } from './status_message_plugin.js';
 import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
 import { ScreenSize } from './screen_size_plugin.js';
 import { Stage } from './stage_resource.js';
-import { BoardingState } from '../nova_plugin/ship/index.js';
+import { BoardingComponent, BoardingState } from '../nova_plugin/ship/index.js';
 
 /**
  * ============================================================================
@@ -347,23 +347,64 @@ describe('presenting a ShipDoneText in flight', () => {
             expect(MISSION_FAILED_MESSAGE).toBe('Mission failed.');
         });
 
-    it('leaves boarding goals to the boarding dialog', async () => {
-        // The sweep must not race BoardingUi for the same moment: a board
-        // goal's text replaces the plunder dialog, so only the boarding
-        // dialog may present it.
-        const { world, player, popup } = await displayWorld();
-        player.components.get(MissionsComponent)!.set('nova:741',
-            activeMission('nova:741', objective({
-                goal: GOAL_BOARD, complete: true, satisfied: 1,
-                shipDonePending: true,
-            })));
-        for (let i = 0; i < 5; i++) {
-            world.step();
-            await settle(4);
-        }
-        expect(popup.shows.length).toBe(0);
-        expect(takeShipDoneTextShown('nova:741')).toBeFalse();
-    });
+    it('shows a board goal\'s text at the retrieval, which opens no dialog '
+        + '(BUG_BOARD_PICKUP_TEXT)', async () => {
+            // A live special ship's board is the PickupMode-2 retrieval:
+            // a status line, no plunder session. Nobody else presents the
+            // text, so the sweep must, at once (the Hyperioid's pod text
+            // used to wait for the next landing).
+            const { world, player, popup } = await displayWorld();
+            player.components.get(MissionsComponent)!.set('nova:741',
+                activeMission('nova:741', objective({
+                    goal: GOAL_BOARD, complete: true, satisfied: 1,
+                    shipDonePending: true,
+                })));
+            for (let i = 0; i < 5; i++) {
+                world.step();
+                await settle(4);
+            }
+            expect(popup.shows.length).toBe(1);
+            expect(popup.shows[0].text).toContain('Heraan Prisoners');
+            expect(takeShipDoneTextShown('nova:741')).toBeTrue();
+        });
+
+    it('leaves a goal completed inside a plunder session on the mission\'s '
+        + 'own ship to the boarding dialog', async () => {
+            // The sweep must not race BoardingUi for the same moment: that
+            // text replaces the plunder dialog, so only the boarding
+            // dialog may present it.
+            const { world, player, popup } = await displayWorld();
+            player.components.get(MissionsComponent)!.set('nova:741',
+                activeMission('nova:741', objective({
+                    goal: GOAL_BOARD, complete: true, satisfied: 1,
+                    shipDonePending: true,
+                })));
+            const ship = new Entity('Heraan prisoners');
+            ship.components.set(MissionShipComponent,
+                { mission: 'nova:741', owner: 'player' });
+            world.entities.set('special', ship);
+            player.components.set(BoardingComponent, {
+                target: 'special', creditsAvailable: 0, ammoAvailable: 0,
+                captureOdds: 0, cargoTaken: false, creditsTaken: false,
+                fuelTaken: false, ammoTaken: false, capture: 'none',
+                crimeApplied: false,
+            } as BoardingState);
+            for (let i = 0; i < 5; i++) {
+                world.step();
+                await settle(4);
+            }
+            expect(popup.shows.length).toBe(0);
+            expect(takeShipDoneTextShown('nova:741')).toBeFalse();
+
+            // A session on some OTHER hulk does not hold it back.
+            world.entities.set('hulk', new Entity('hulk'));
+            player.components.get(BoardingComponent)!.target = 'hulk';
+            for (let i = 0; i < 5; i++) {
+                world.step();
+                await settle(4);
+            }
+            expect(popup.shows.length).toBe(1);
+        });
 
     it('presents it for the boarded hull, and only for the owner\'s own',
         async () => {
