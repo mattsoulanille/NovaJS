@@ -9,14 +9,14 @@ import {
 } from './client_prefs.js';
 import {
     checkpointState, historyKeyFor, historyQuarantineKeyFor, loadHistory,
-    recordCheckpoint,
+    MAX_CHECKPOINTS, recordCheckpoint, rewindPilotSave,
 } from './pilot_history.js';
 import {
     applyActivePilot, createPilot, deletePilot, exportCheckpointFile,
-    exportFileName, exportPilot, getActivePilot, importPilot, listPilots,
-    loadPilotControls, loadRegistry, PILOT_REGISTRY_KEY,
-    PILOT_REGISTRY_QUARANTINE_KEY, PILOT_SAVE_KEY_PREFIX, savePilotControls,
-    selectPilot, uniquePilotName,
+    exportFileName, exportPilot, forkDefaultName, forkPilot, getActivePilot,
+    importPilot, listPilots, loadPilotControls, loadRegistry,
+    PILOT_REGISTRY_KEY, PILOT_REGISTRY_QUARANTINE_KEY, PILOT_SAVE_KEY_PREFIX,
+    savePilotControls, selectPilot, uniquePilotName, updatePilot,
 } from './pilot_registry.js';
 
 /** An in-memory PrefsStorage for testing without a browser. */
@@ -45,6 +45,15 @@ const OTHER_SAVE: SaveData = {
     outfits: [],
     system: 'nova:131',
     credits: 999,
+};
+
+/** A save that has moved on past a pilot's newest checkpoint. */
+const LATEST_SAVE: SaveData = {
+    ...saveDefaults(),
+    ship: 'nova:130',
+    outfits: [],
+    system: 'nova:132',
+    credits: 424242,
 };
 
 function profile(name: string): PilotProfile {
@@ -542,6 +551,255 @@ describe('pilot registry', () => {
             importPilot(text, store);
             expect(getActivePilot(store)?.id).toBe(a.id);
         });
+    });
+
+    describe('forking', () => {
+        /** A pilot with three checkpoints (one, two, three), then a save
+         * that has moved on past the newest. */
+        function pilotWithHistory(store: MemoryStorage, name = 'Forker') {
+            const a = createPilot(profile(name), store);
+            savePilotControls({ accelerate: 'KeyW' }, store);
+            updatePilot(a.id, { settings: { enhShopSearch: false } }, store);
+            for (const [save, label] of [[SAMPLE_SAVE, 'one'],
+            [OTHER_SAVE, 'two'], [SAMPLE_SAVE, 'three']] as const) {
+                store.setItem(a.saveKey, encodeSave(save));
+                recordCheckpoint(a.saveKey, JSON.parse(encodeSave(save)),
+                    { label }, store);
+            }
+            store.setItem(a.saveKey, encodeSave(LATEST_SAVE));
+            return listPilots(store).find(p => p.id === a.id)!;
+        }
+
+        /** A storage whose setItem throws the browser's quota error for
+         * the keys `full` picks. */
+        class FullStorage extends MemoryStorage {
+            full: (key: string) => boolean = () => false;
+            error = () => {
+                const e = new Error('The quota has been exceeded.');
+                e.name = 'QuotaExceededError';
+                return e;
+            };
+            override setItem(key: string, value: string) {
+                if (this.full(key)) {
+                    throw this.error();
+                }
+                super.setItem(key, value);
+            }
+        }
+
+        it('forks a middle checkpoint into a new pilot under a new name, '
+            + 'leaving the original untouched', () => {
+                const store = new MemoryStorage();
+                const a = pilotWithHistory(store);
+                const before = new Map(store.keys().map(k => [k, store.raw(k)]));
+                const registryBefore = loadRegistry(store).pilots
+                    .find(p => p.id === a.id);
+
+                const result = forkPilot(a.id, 1, 'Second Chance', store);
+                expect(result.ok).withContext(JSON.stringify(result)).toBeTrue();
+                if (!result.ok) { return; }
+                const fork = result.pilot;
+                expect(fork.name).toBe('Second Chance');
+                expect(result.renamed).toBeFalse();
+                expect(fork.id).not.toBe(a.id);
+                expect(fork.saveKey).toBe(`${PILOT_SAVE_KEY_PREFIX}${fork.id}`);
+                // Its save is the checkpoint's state...
+                expect(store.raw(fork.saveKey))
+                    .toBe(JSON.stringify(JSON.parse(encodeSave(OTHER_SAVE))));
+                // ...its history stops there...
+                const history = loadHistory(fork.saveKey, store)!;
+                expect(history.checkpoints.map(c => c.label))
+                    .toEqual(['one', 'two']);
+                // ...and it carries the original's profile, controls and
+                // settings.
+                expect(fork.profile).toEqual(a.profile);
+                expect(fork.controls).toEqual({ accelerate: 'KeyW' });
+                expect(fork.settings).toEqual({ enhShopSearch: false });
+                // Not made active: the player picks it with Open.
+                expect(getActivePilot(store)?.id).toBe(a.id);
+                // Every one of the original's keys is byte-identical, and
+                // its record is unchanged.
+                for (const [key, value] of before) {
+                    if (key === PILOT_REGISTRY_KEY) { continue; }
+                    expect(store.raw(key)).withContext(key).toBe(value);
+                }
+                expect(loadRegistry(store).pilots.find(p => p.id === a.id))
+                    .toEqual(registryBefore);
+                expect(listPilots(store).map(p => p.name))
+                    .toEqual(['Forker', 'Second Chance']);
+            });
+
+        it('gives the fork a past of its own to rewind within', () => {
+            const store = new MemoryStorage();
+            const a = pilotWithHistory(store);
+            const originalHistory = store.raw(historyKeyFor(a.saveKey));
+            const result = forkPilot(a.id, 2, 'Branch', store);
+            expect(result.ok).toBeTrue();
+            if (!result.ok) { return; }
+            expect(rewindPilotSave(result.pilot.saveKey, 0, store, 1))
+                .toBeTrue();
+            expect(store.raw(result.pilot.saveKey))
+                .toBe(JSON.stringify(JSON.parse(encodeSave(SAMPLE_SAVE))));
+            expect(loadHistory(result.pilot.saveKey, store)!.checkpoints
+                .map(c => c.label))
+                .toEqual(['one', 'Before rewind', 'Rewound to: one']);
+            // The original's own history and save never moved.
+            expect(store.raw(historyKeyFor(a.saveKey))).toBe(originalHistory);
+            expect(store.raw(a.saveKey)).toBe(encodeSave(LATEST_SAVE));
+        });
+
+        it('forks the CURRENT state: the save as it stands and the whole '
+            + 'history', () => {
+                const store = new MemoryStorage();
+                const a = pilotWithHistory(store);
+                const result = forkPilot(a.id, 'current', 'Twin', store);
+                expect(result.ok).toBeTrue();
+                if (!result.ok) { return; }
+                // Ahead of the newest checkpoint: the live save.
+                expect(store.raw(result.pilot.saveKey))
+                    .toBe(JSON.stringify(JSON.parse(encodeSave(LATEST_SAVE))));
+                expect(loadHistory(result.pilot.saveKey, store)!.checkpoints
+                    .map(c => c.label)).toEqual(['one', 'two', 'three']);
+            });
+
+        it('names an empty fork as New Pilot and import do, and '
+            + 'disambiguates a taken name', () => {
+                const store = new MemoryStorage();
+                const a = pilotWithHistory(store);
+                const unnamed = forkPilot(a.id, 0, '   ', store);
+                expect(unnamed.ok).toBeTrue();
+                if (!unnamed.ok) { return; }
+                expect(unnamed.pilot.name).toBe('Unnamed Pilot');
+                const taken = forkPilot(a.id, 0, 'Forker', store);
+                expect(taken.ok).toBeTrue();
+                if (!taken.ok) { return; }
+                expect(taken.pilot.name).toBe('Forker (2)');
+                expect(taken.renamed).toBeTrue();
+                // The pilot already called that is not overwritten.
+                expect(store.raw(a.saveKey)).toBe(encodeSave(LATEST_SAVE));
+            });
+
+        it('offers "<pilot> (<checkpoint label>)", or "(copy)" for the '
+            + 'current state, unique in the registry', () => {
+                const store = new MemoryStorage();
+                const a = pilotWithHistory(store);
+                expect(forkDefaultName(a.id, 1, store)).toBe('Forker (two)');
+                expect(forkDefaultName(a.id, 'current', store))
+                    .toBe('Forker (copy)');
+                // The same name as exportCheckpointFile gives the copy.
+                expect(exportCheckpointFile(a.id, 1, store)!.name)
+                    .toBe('Forker (two)');
+                expect(forkPilot(a.id, 1, 'Forker (two)', store).ok).toBeTrue();
+                expect(forkDefaultName(a.id, 1, store))
+                    .toBe('Forker (two) (2)');
+                expect(forkDefaultName(a.id, 9, store)).toBeUndefined();
+                expect(forkDefaultName('nope', 'current', store))
+                    .toBeUndefined();
+            });
+
+        it('refuses an unknown pilot or checkpoint and writes nothing', () => {
+            const store = new MemoryStorage();
+            const a = pilotWithHistory(store);
+            const keys = store.keys().sort();
+            const registry = store.raw(PILOT_REGISTRY_KEY);
+            expect(forkPilot(a.id, 3, 'X', store).ok).toBeFalse();
+            expect(forkPilot(a.id, -1, 'X', store).ok).toBeFalse();
+            expect(forkPilot('nope', 'current', 'X', store).ok).toBeFalse();
+            expect(store.keys().sort()).toEqual(keys);
+            expect(store.raw(PILOT_REGISTRY_KEY)).toBe(registry);
+        });
+
+        it('refuses to copy a current save that is not JSON (it would '
+            + 'make a pilot that never played)', () => {
+                const store = new MemoryStorage();
+                const a = pilotWithHistory(store);
+                store.setItem(a.saveKey, '{{ torn');
+                const result = forkPilot(a.id, 'current', 'X', store);
+                expect(result.ok).toBeFalse();
+                expect(listPilots(store).length).toBe(1);
+            });
+
+        for (const [what, failing] of [
+            ['the save', (key: string) => key.startsWith(PILOT_SAVE_KEY_PREFIX)
+                && !key.endsWith(':history')],
+            ['the history', (key: string) => key.endsWith(':history')],
+            ['the registry', (key: string) => key === PILOT_REGISTRY_KEY],
+        ] as const) {
+            it(`fails cleanly when the storage is full writing ${what}: `
+                + 'no half-written pilot', () => {
+                    const store = new FullStorage();
+                    const a = pilotWithHistory(store);
+                    const before = new Map(
+                        store.keys().map(k => [k, store.raw(k)]));
+                    // Only the NEW pilot's writes fail (and the
+                    // registry). Exact keys: a pilot minted in the same
+                    // millisecond is "<id>-1", whose keys START with the
+                    // original's save key.
+                    const original = new Set([a.saveKey,
+                        historyKeyFor(a.saveKey)]);
+                    store.full = key => failing(key) && !original.has(key);
+                    const result = forkPilot(a.id, 1, 'Doomed', store);
+                    expect(result.ok).toBeFalse();
+                    if (result.ok) { return; }
+                    expect(result.reason)
+                        .toContain('not enough browser storage');
+                    // Storage is exactly as it was: no save, no history,
+                    // no record for the fork.
+                    expect(new Map(store.keys().map(k => [k, store.raw(k)])))
+                        .toEqual(before);
+                    expect(listPilots(store).map(p => p.name))
+                        .toEqual(['Forker']);
+                });
+        }
+
+        it('says so plainly for a storage failure that is not the quota',
+            () => {
+                const store = new FullStorage();
+                const a = pilotWithHistory(store);
+                store.full = key => key === PILOT_REGISTRY_KEY;
+                store.error = () => new Error('disk on fire');
+                const result = forkPilot(a.id, 0, 'Doomed', store);
+                expect(result.ok).toBeFalse();
+                if (result.ok) { return; }
+                expect(result.reason).toBe('Could not write the copy.');
+                expect(listPilots(store).length).toBe(1);
+            });
+
+        it('forks the middle of a very long history', () => {
+            const store = new MemoryStorage();
+            const a = createPilot(profile('Veteran'), store);
+            for (let i = 0; i < MAX_CHECKPOINTS; i++) {
+                const save = encodeSave({ ...SAMPLE_SAVE, credits: i });
+                store.setItem(a.saveKey, save);
+                recordCheckpoint(a.saveKey, JSON.parse(save),
+                    { label: `day ${i}` }, store);
+            }
+            const result = forkPilot(a.id, 150, 'Halfway', store);
+            expect(result.ok).toBeTrue();
+            if (!result.ok) { return; }
+            const history = loadHistory(result.pilot.saveKey, store)!;
+            expect(history.checkpoints.length).toBe(151);
+            expect(history.checkpoints[150].label).toBe('day 150');
+            expect(JSON.parse(store.raw(result.pilot.saveKey)!).data.credits)
+                .toBe(150);
+            // Every checkpoint of the fork still holds what it held.
+            expect((checkpointState(history, 99) as unknown as { data: SaveData })
+                .data.credits).toBe(99);
+            expect(loadHistory(a.saveKey, store)!.checkpoints.length)
+                .toBe(MAX_CHECKPOINTS);
+        });
+
+        it('makes import all or nothing too: a full registry leaves no '
+            + 'orphaned save', () => {
+                const store = new FullStorage();
+                const a = pilotWithHistory(store);
+                const text = exportPilot(a.id, store)!;
+                const fresh = new FullStorage();
+                fresh.full = key => key === PILOT_REGISTRY_KEY;
+                const result = importPilot(text, fresh);
+                expect(result.ok).toBeFalse();
+                expect(fresh.keys()).toEqual([]);
+            });
     });
 
     describe('export filenames', () => {

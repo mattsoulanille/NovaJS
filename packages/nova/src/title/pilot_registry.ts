@@ -37,9 +37,9 @@ import {
     saveControlsOverride, saveGameSettings,
 } from './client_prefs.js';
 import {
-    appendCheckpoint, checkpointState, decodeHistoryValue, loadHistory,
-    PilotHistory, PilotHistoryCodec, removeHistory, saveHistory,
-    truncateAfter,
+    appendCheckpoint, checkpointState, decodeHistoryValue, historyKeyFor,
+    loadHistory, PilotHistory, PilotHistoryCodec, removeHistory,
+    truncateAfter, writeHistory,
 } from './pilot_history.js';
 import {
     convertOriginalPilotBytes, OriginalPilotContext,
@@ -345,6 +345,17 @@ function quarantineRegistry(raw: string, store: PrefsStorage,
     return migrated;
 }
 
+/**
+ * Writes the registry to `store`, THROWING what the storage throws (a
+ * quota error, above all). For the callers that must roll their other
+ * writes back when it fails (commitNewPilot); everything else wants
+ * saveRegistry.
+ */
+function writeRegistry(registry: PilotRegistry, store: PrefsStorage): void {
+    store.setItem(PILOT_REGISTRY_KEY,
+        JSON.stringify(PilotRegistry.encode(registry)));
+}
+
 /** Persists the registry. Never throws. */
 export function saveRegistry(registry: PilotRegistry,
     storage?: PrefsStorage): void {
@@ -353,8 +364,7 @@ export function saveRegistry(registry: PilotRegistry,
         return;
     }
     try {
-        store.setItem(PILOT_REGISTRY_KEY,
-            JSON.stringify(PilotRegistry.encode(registry)));
+        writeRegistry(registry, store);
     } catch (e) {
         console.warn('Failed to write the pilot registry', e);
     }
@@ -576,13 +586,23 @@ export function savePilotSettings(settings: GameSettingsOverride,
 // Import / export.
 // ---------------------------------------------------------------------------
 
+/** The settings fields a pilot file carries over from its record. */
+function recordPrefs(record: PilotRecord):
+    Pick<PilotFile, 'profile' | 'controls' | 'settings'> {
+    return {
+        ...(record.profile ? { profile: record.profile } : {}),
+        ...(record.controls ? { controls: record.controls } : {}),
+        ...(record.settings ? { settings: record.settings } : {}),
+    };
+}
+
 /**
- * Serializes a pilot to the JSON text of an export file. Returns
- * undefined for an unknown id. The save envelope rides along verbatim —
- * escort blobs included — so a round trip is byte-identical.
+ * The export-file shape of a whole pilot (exportPilot), or undefined for
+ * an unknown id. `saveUnreadable` says the pilot HAS a save whose text is
+ * not JSON, which the file then leaves out.
  */
-export function exportPilot(id: string, storage?: PrefsStorage):
-    string | undefined {
+function pilotFile(id: string, storage?: PrefsStorage):
+    { file: PilotFile, saveUnreadable: boolean } | undefined {
     const store = getStorage(storage);
     const registry = loadRegistry(storage);
     const record = registry.pilots.find(p => p.id === id);
@@ -590,6 +610,7 @@ export function exportPilot(id: string, storage?: PrefsStorage):
         return undefined;
     }
     let save: unknown = null;
+    let saveUnreadable = false;
     if (store) {
         let raw: string | null = null;
         try {
@@ -602,6 +623,7 @@ export function exportPilot(id: string, storage?: PrefsStorage):
                 save = JSON.parse(raw);
             } catch {
                 save = null;
+                saveUnreadable = true;
             }
         }
     }
@@ -612,25 +634,38 @@ export function exportPilot(id: string, storage?: PrefsStorage):
         format: PILOT_FILE_FORMAT,
         version: PILOT_FILE_VERSION,
         name: record.name,
-        ...(record.profile ? { profile: record.profile } : {}),
-        ...(record.controls ? { controls: record.controls } : {}),
-        ...(record.settings ? { settings: record.settings } : {}),
+        ...recordPrefs(record),
         ...(save ? { save: save as PilotFile['save'] } : {}),
         ...(history ? { history: PilotHistoryCodec.encode(history) } : {}),
     };
-    return JSON.stringify(file, null, 2);
+    return { file, saveUnreadable };
 }
 
 /**
- * Serializes ONE CHECKPOINT of a pilot as its own export file: the same
- * shape as exportPilot, with the checkpoint's state as the save and the
- * history truncated at that checkpoint (so the copy can itself be
- * rewound within its own past). Undefined for an unknown pilot or
- * checkpoint. The name gets the checkpoint's label appended so an
- * import lands beside, not on top of, the live pilot.
+ * Serializes a pilot to the JSON text of an export file. Returns
+ * undefined for an unknown id. The save envelope rides along verbatim —
+ * escort blobs included — so a round trip is byte-identical.
  */
-export function exportCheckpointFile(id: string, checkpointIndex: number,
-    storage?: PrefsStorage): { text: string, name: string } | undefined {
+export function exportPilot(id: string, storage?: PrefsStorage):
+    string | undefined {
+    const built = pilotFile(id, storage);
+    return built && JSON.stringify(built.file, null, 2);
+}
+
+/**
+ * The name a copy of a pilot taken at a checkpoint goes by unless the
+ * player picks another: "<pilot> (<checkpoint label>)".
+ */
+export function checkpointCopyName(pilotName: string, label: string): string {
+    return `${pilotName} (${label})`;
+}
+
+/**
+ * The export-file shape of ONE CHECKPOINT of a pilot
+ * (exportCheckpointFile), or undefined for an unknown pilot or checkpoint.
+ */
+function checkpointPilotFile(id: string, checkpointIndex: number,
+    storage?: PrefsStorage): { file: PilotFile, name: string } | undefined {
     const store = getStorage(storage);
     const registry = loadRegistry(storage);
     const record = registry.pilots.find(p => p.id === id);
@@ -650,18 +685,32 @@ export function exportCheckpointFile(id: string, checkpointIndex: number,
     // is the same deep copy cloneJson makes, without pretending its
     // `unknown`-typed base and patch values are known to be JsonValue.)
     const truncated = structuredClone(truncateAfter(history, checkpointIndex));
-    const name = `${record.name} (${checkpoint.label})`;
+    const name = checkpointCopyName(record.name, checkpoint.label);
     const file: PilotFile = {
         format: PILOT_FILE_FORMAT,
         version: PILOT_FILE_VERSION,
         name,
-        ...(record.profile ? { profile: record.profile } : {}),
-        ...(record.controls ? { controls: record.controls } : {}),
-        ...(record.settings ? { settings: record.settings } : {}),
+        ...recordPrefs(record),
         save: save as PilotFile['save'],
         history: PilotHistoryCodec.encode(truncated),
     };
-    return { text: JSON.stringify(file, null, 2), name };
+    return { file, name };
+}
+
+/**
+ * Serializes ONE CHECKPOINT of a pilot as its own export file: the same
+ * shape as exportPilot, with the checkpoint's state as the save and the
+ * history truncated at that checkpoint (so the copy can itself be
+ * rewound within its own past). Undefined for an unknown pilot or
+ * checkpoint. The name gets the checkpoint's label appended so an
+ * import lands beside, not on top of, the live pilot.
+ */
+export function exportCheckpointFile(id: string, checkpointIndex: number,
+    storage?: PrefsStorage): { text: string, name: string } | undefined {
+    const built = checkpointPilotFile(id, checkpointIndex, storage);
+    return built && {
+        text: JSON.stringify(built.file, null, 2), name: built.name,
+    };
 }
 
 /** A filesystem-safe filename for an exported pilot. */
@@ -677,6 +726,61 @@ export function exportFileName(name: string): string {
 export type ImportResult =
     | { ok: true; pilot: PilotRecord; renamed: boolean; notes?: string[] }
     | { ok: false; reason: string };
+
+/** Whether `e` is the storage's out-of-space error (any browser's). */
+function isQuotaError(e: unknown): boolean {
+    const name = (e as { name?: unknown } | null)?.name;
+    const code = (e as { code?: unknown } | null)?.code;
+    return name === 'QuotaExceededError'
+        || name === 'NS_ERROR_DOM_QUOTA_REACHED'
+        || code === 22 || code === 1014;
+}
+
+/**
+ * Writes a NEW pilot all or nothing: its save (when it has one), its
+ * history (when it has one), then the registry with `record` appended.
+ * The registry goes LAST, so until it lands no record points at the new
+ * keys; if any write throws (a full localStorage, above all) the keys
+ * already written are removed again and the registry is left as it was —
+ * never a pilot without the save or history it was made with, never a
+ * save no record points at. Returns undefined on success, else the
+ * reason to show. `what` names the pilot in that reason ("imported
+ * pilot", "copy").
+ */
+function commitNewPilot(registry: PilotRegistry, record: PilotRecord,
+    saveText: string | undefined, history: PilotHistory | undefined,
+    store: PrefsStorage, what: string): string | undefined {
+    const written: string[] = [];
+    try {
+        if (saveText !== undefined) {
+            written.push(record.saveKey);
+            store.setItem(record.saveKey, saveText);
+        }
+        if (history) {
+            written.push(historyKeyFor(record.saveKey));
+            writeHistory(record.saveKey, history, store);
+        }
+        writeRegistry({ ...registry, pilots: [...registry.pilots, record] },
+            store);
+    } catch (e) {
+        for (const key of written) {
+            try {
+                store.removeItem(key);
+            } catch {
+                // Best effort: the record was never written, so the key
+                // is unreachable either way, and makePilotId never hands
+                // an occupied slot out again.
+            }
+        }
+        console.warn(`Failed to write the ${what}`, e);
+        return isQuotaError(e)
+            ? `There is not enough browser storage for the ${what}. `
+            + 'Delete or export a pilot to make room, then try again.'
+            : `Could not write the ${what}.`;
+    }
+    invalidateEnhancements();
+    return undefined;
+}
 
 /**
  * Imports an ORIGINAL EV Nova pilot file's bytes as a new pilot
@@ -721,11 +825,6 @@ export function importOriginalPilot(bytes: Uint8Array, fileName: string,
         updated: now,
     };
     if (store) {
-        try {
-            store.setItem(record.saveKey, saveText);
-        } catch (e) {
-            return { ok: false, reason: 'Could not write the imported save.' };
-        }
         const history = appendCheckpoint(undefined, JSON.parse(saveText), {
             label: 'Imported from EV Nova pilot',
             kind: 'import',
@@ -734,10 +833,15 @@ export function importOriginalPilot(bytes: Uint8Array, fileName: string,
             ...(converted.lastStellar ? { stellar: converted.lastStellar } : {}),
             at: now,
         });
-        saveHistory(record.saveKey, history, store);
+        const failed = commitNewPilot(registry, record, saveText, history,
+            store, 'imported pilot');
+        if (failed !== undefined) {
+            return { ok: false, reason: failed };
+        }
+    } else {
+        registry.pilots.push(record);
+        saveRegistry(registry, storage);
     }
-    registry.pilots.push(record);
-    saveRegistry(registry, storage);
     return {
         ok: true, pilot: record, renamed: name !== requested,
         notes: converted.notes,
@@ -745,22 +849,12 @@ export function importOriginalPilot(bytes: Uint8Array, fileName: string,
 }
 
 /**
- * Validates and adds an exported pilot file.
- *
- * The embedded save goes through save_game's own `decodeSave`, so the
- * version range and shape rules are exactly the ones the live save path
- * enforces. An undecodable save is REFUSED — nothing is written — rather
- * than imported and quarantined later. A name that collides with an
- * existing pilot is disambiguated, never overwritten.
+ * Validates and adds a pilot file's PARSED JSON as a new pilot: the
+ * internals of importPilot and forkPilot. `what` names the pilot in a
+ * failure reason.
  */
-export function importPilot(text: string, storage?: PrefsStorage):
-    ImportResult {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(text);
-    } catch {
-        return { ok: false, reason: 'That file is not valid JSON.' };
-    }
+function addPilotFromFile(parsed: unknown, storage: PrefsStorage | undefined,
+    what: string): ImportResult {
     const decoded = PilotFile.decode(parsed);
     if (isLeft(decoded)) {
         return { ok: false, reason: 'That file is not a NovaJS pilot file.' };
@@ -790,6 +884,19 @@ export function importPilot(text: string, storage?: PrefsStorage):
             };
         }
     }
+    // The history is optional and decoded on its own terms: an
+    // unreadable one is dropped (the pilot still imports), a readable one
+    // is written beside the save. Taken from the RAW parsed JSON for the
+    // same Map/Set reason as the save above.
+    const rawHistory = (parsed as { history?: unknown }).history;
+    let history: PilotHistory | undefined;
+    if (rawHistory !== undefined) {
+        history = decodeHistoryValue(rawHistory);
+        if (!history) {
+            console.warn('Imported pilot had an unreadable history; '
+                + 'importing without it.');
+        }
+    }
 
     const store = getStorage(storage);
     const registry = loadRegistry(storage);
@@ -807,28 +914,126 @@ export function importPilot(text: string, storage?: PrefsStorage):
         created: now,
         updated: now,
     };
-    if (saveText !== undefined && store) {
-        try {
-            store.setItem(record.saveKey, saveText);
-        } catch (e) {
-            return { ok: false, reason: 'Could not write the imported save.' };
+    if (store) {
+        const failed = commitNewPilot(registry, record, saveText, history,
+            store, what);
+        if (failed !== undefined) {
+            return { ok: false, reason: failed };
         }
+    } else {
+        registry.pilots.push(record);
+        saveRegistry(registry, storage);
     }
-    // The history is optional and decoded on its own terms: an
-    // unreadable one is dropped (the pilot still imports), a readable one
-    // is written beside the save. Taken from the RAW parsed JSON for the
-    // same Map/Set reason as the save above.
-    const rawHistory = (parsed as { history?: unknown }).history;
-    if (rawHistory !== undefined && store) {
-        const history = decodeHistoryValue(rawHistory);
-        if (history) {
-            saveHistory(record.saveKey, history, store);
-        } else {
-            console.warn('Imported pilot had an unreadable history; '
-                + 'importing without it.');
-        }
-    }
-    registry.pilots.push(record);
-    saveRegistry(registry, storage);
     return { ok: true, pilot: record, renamed: name !== requested };
+}
+
+/**
+ * Validates and adds an exported pilot file.
+ *
+ * The embedded save goes through save_game's own `decodeSave`, so the
+ * version range and shape rules are exactly the ones the live save path
+ * enforces. An undecodable save is REFUSED — nothing is written — rather
+ * than imported and quarantined later. A name that collides with an
+ * existing pilot is disambiguated, never overwritten. The writes are all
+ * or nothing (commitNewPilot): a full storage refuses the import cleanly.
+ */
+export function importPilot(text: string, storage?: PrefsStorage):
+    ImportResult {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        return { ok: false, reason: 'That file is not valid JSON.' };
+    }
+    return addPilotFromFile(parsed, storage, 'imported pilot');
+}
+
+// ---------------------------------------------------------------------------
+// Forking.
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a fork is taken: a checkpoint's index into the pilot's history, or
+ * 'current' for the pilot's save as it stands (which may be ahead of the
+ * newest checkpoint).
+ */
+export type ForkPoint = number | 'current';
+
+/**
+ * The name a fork is offered under: "<pilot> (<checkpoint label>)" for a
+ * checkpoint (exportCheckpointFile's name), "<pilot> (copy)" for the
+ * current state, made unique against the registry so the prompt shows
+ * the name the pilot will really get. Undefined for an unknown pilot or
+ * checkpoint.
+ */
+export function forkDefaultName(id: string, at: ForkPoint,
+    storage?: PrefsStorage): string | undefined {
+    const registry = loadRegistry(storage);
+    const record = registry.pilots.find(p => p.id === id);
+    if (!record) {
+        return undefined;
+    }
+    let name: string;
+    if (at === 'current') {
+        name = `${record.name} (copy)`;
+    } else {
+        const store = getStorage(storage);
+        const label = store
+            ? loadHistory(record.saveKey, store)?.checkpoints[at]?.label
+            : undefined;
+        if (label === undefined) {
+            return undefined;
+        }
+        name = checkpointCopyName(record.name, label);
+    }
+    return uniquePilotName(name, registry.pilots);
+}
+
+/**
+ * FORKS a pilot: adds a NEW pilot made from pilot `id` at `at`, leaving
+ * the original untouched. The fork is exactly what exporting that point
+ * (exportCheckpointFile, or exportPilot for 'current') and importing the
+ * file would make — the same file shape and the same validation — so it
+ * gets its own save key, the profile, controls and settings of the
+ * original, and a history truncated at the fork point (a 'current' fork
+ * keeps the whole history), so it can rewind within its own past. It is
+ * not made active.
+ *
+ * `name` is the new pilot's name: empty becomes "Unnamed Pilot" and a
+ * taken name is disambiguated (" (2)"), as import does (`renamed` says
+ * so). The writes are all or nothing (commitNewPilot): a full storage
+ * fails with a reason and leaves no partial pilot.
+ *
+ * Title-only, as rewinding is: the caller is the title's pilot dialogs,
+ * so the original is never in flight while its save is read.
+ */
+export function forkPilot(id: string, at: ForkPoint, name: string,
+    storage?: PrefsStorage): ImportResult {
+    let file: PilotFile;
+    if (at === 'current') {
+        const built = pilotFile(id, storage);
+        if (!built) {
+            return { ok: false, reason: 'That pilot no longer exists.' };
+        }
+        if (built.saveUnreadable) {
+            // Forking would silently make a pilot that never played.
+            return {
+                ok: false,
+                reason: 'That pilot\'s save could not be read, so it was '
+                    + 'not copied.',
+            };
+        }
+        file = built.file;
+    } else {
+        const built = checkpointPilotFile(id, at, storage);
+        if (!built) {
+            return { ok: false, reason: 'That checkpoint no longer exists.' };
+        }
+        file = built.file;
+    }
+    // Through JSON, as an export file reaches import: the save and the
+    // history are then plain RAW JSON, which is what addPilotFromFile
+    // validates and writes (it never re-encodes a decoded value).
+    const parsed: unknown = JSON.parse(JSON.stringify({ ...file, name }));
+    return addPilotFromFile(parsed, storage, 'copy');
 }

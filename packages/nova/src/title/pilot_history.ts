@@ -475,6 +475,21 @@ export function loadHistory(saveKey: string, storage?: HistoryStorage):
     return result.history;
 }
 
+/**
+ * Writes `history` beside `saveKey` in `store`, THROWING what the storage
+ * throws (a quota error, above all). For a caller that must not leave a
+ * half-written pilot behind (pilot_registry's import and fork); everything
+ * else wants saveHistory.
+ */
+export function writeHistory(saveKey: string, history: PilotHistory,
+    store: HistoryStorage): void {
+    // Always at the current version: a history in memory has been
+    // migrated to it, whatever version it was read at.
+    store.setItem(historyKeyFor(saveKey), JSON.stringify(
+        PilotHistoryCodec.encode(
+            { ...history, version: PILOT_HISTORY_VERSION })));
+}
+
 /** Persists `history` beside `saveKey`. Never throws. */
 export function saveHistory(saveKey: string, history: PilotHistory,
     storage?: HistoryStorage): void {
@@ -483,11 +498,7 @@ export function saveHistory(saveKey: string, history: PilotHistory,
         return;
     }
     try {
-        // Always at the current version: a history in memory has been
-        // migrated to it, whatever version it was read at.
-        store.setItem(historyKeyFor(saveKey), JSON.stringify(
-            PilotHistoryCodec.encode(
-                { ...history, version: PILOT_HISTORY_VERSION })));
+        writeHistory(saveKey, history, store);
     } catch (e) {
         console.warn('Failed to write the pilot history', e);
     }
