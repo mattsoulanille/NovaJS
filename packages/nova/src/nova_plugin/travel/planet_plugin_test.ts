@@ -48,7 +48,9 @@ import { StoredShipsComponent } from '../player/index.js';
 import {
     alwaysDominatedStellars, DominatedComponent, releaseStellar,
 } from '../player/index.js';
-import { ShipComponent, ShipDataComponent } from '../ship/index.js';
+import {
+    ArmorComponent, DisabledComponent, ShipComponent, ShipDataComponent,
+} from '../ship/index.js';
 import { buildPurchasedShip } from '../../spaceport/shipyard_rules.js';
 import { swapWithStored } from '../../spaceport/ship_storage.js';
 import {
@@ -2875,4 +2877,108 @@ describe('planets and stations, wave 31: the clearance square, the cleared '
                     emergenceAngle: 0 },
             })).toBe(WORMHOLE_LAND_RANGE_CAP);
         });
+});
+
+// A disabled ship cannot land, dock or enter a gate (Matthew's playtest,
+// 2026-11-28: "while disabled, I was able to land again", sitting on the
+// port he had just lifted off from). MEASURED: reference "A disabled player
+// (A10), wave 37", finding 1: disabled ON Kit Port, `l` "only selected the
+// port (no landing, no line)".
+describe('AttemptLandingSystem with a disabled ship', () => {
+    const PORT = `planet ${SYNTHETIC.planets.port}`;
+    const KESTREL_GATE = `planet ${SYNTHETIC.planets.kestrelGate}`;
+    const OSSORY_RIFT = `planet ${SYNTHETIC.planets.ossoryRift}`;
+
+    /** A harness in `systemId` whose ship the sim has disabled (armor 1). */
+    async function disabledHarness(systemId: string = SYSTEM) {
+        const { world, ship } = await makeHarness(getSyntheticGameData(),
+            systemId);
+        ship.components.get(ArmorComponent)!.current = 1;
+        world.step();
+        expect(ship.components.has(DisabledComponent)).toBeTrue();
+        return { world, ship };
+    }
+
+    function pressLandRecordingAll(world: World) {
+        const cleared: unknown[] = [];
+        const requests: unknown[] = [];
+        const subs = [
+            world.events.get(LandingClearedEvent)
+                .subscribe(({ data }) => cleared.push(data)),
+            world.events.get(LandingRequestEvent)
+                .subscribe(({ data }) => requests.push(data)),
+        ];
+        const { lands, blocked } = pressLand(world);
+        subs.forEach(s => s.unsubscribe());
+        return { lands, blocked, cleared, requests };
+    }
+
+    function stellarAt(world: World, uuid: string) {
+        const found = stellars(world).find(p => p.uuid === uuid);
+        expect(found).toBeDefined();
+        return found!;
+    }
+
+    const NOTHING = { lands: [], blocked: [], cleared: [], requests: [] };
+
+    it('does not land on the cleared port it sits on, and says nothing',
+        async () => {
+            const { world, ship } = await disabledHarness();
+            const port = stellarAt(world, PORT);
+            selectCleared(world, ship, port.uuid);
+            place(ship, port.position);
+
+            expect(pressLandRecordingAll(world)).toEqual(NOTHING);
+            expect(ship.components.get(PlanetTargetComponent)!.target)
+                .toEqual(port.uuid);
+        }, 30_000);
+
+    it('only selects the nearest port when nothing is selected: no '
+        + 'clearance, no request, no line', async () => {
+            const { world, ship } = await disabledHarness();
+            const port = stellarAt(world, PORT);
+            place(ship, port.position);
+
+            expect(pressLandRecordingAll(world)).toEqual(NOTHING);
+            const target = ship.components.get(PlanetTargetComponent)!;
+            expect(target.target).toEqual(port.uuid);
+            expect(target.cleared).toBeUndefined();
+            // ... and a second press still does nothing.
+            expect(pressLandRecordingAll(world)).toEqual(NOTHING);
+        }, 30_000);
+
+    it('does not enter a cleared hypergate', async () => {
+        const { world, ship } = await disabledHarness(
+            SYNTHETIC.systems.kestrel);
+        const gate = stellarAt(world, KESTREL_GATE);
+        selectCleared(world, ship, gate.uuid);
+        place(ship, gate.position);
+
+        expect(pressLandRecordingAll(world)).toEqual(NOTHING);
+    }, 30_000);
+
+    it('does not go through a wormhole on the first `l` in its window: '
+        + 'the press only selects it', async () => {
+            const { world, ship } = await disabledHarness(
+                SYNTHETIC.systems.ossory);
+            const rift = stellarAt(world, OSSORY_RIFT);
+            place(ship, rift.position);
+
+            expect(pressLandRecordingAll(world)).toEqual(NOTHING);
+            expect(ship.components.get(PlanetTargetComponent)!.target)
+                .toEqual(rift.uuid);
+        }, 30_000);
+
+    it('lands once the ship is no longer disabled', async () => {
+        const { world, ship } = await disabledHarness();
+        const port = stellarAt(world, PORT);
+        const armor = ship.components.get(ArmorComponent)!;
+        armor.current = armor.max;
+        world.step();
+        expect(ship.components.has(DisabledComponent)).toBeFalse();
+        selectCleared(world, ship, port.uuid);
+        place(ship, port.position);
+
+        expect(pressLand(world).lands.map(l => l.uuid)).toEqual([port.uuid]);
+    }, 30_000);
 });

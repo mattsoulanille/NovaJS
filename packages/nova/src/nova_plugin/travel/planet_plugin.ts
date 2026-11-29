@@ -30,7 +30,7 @@ import { SimulationGameDataResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
 import { SystemIdResource } from '../core/index.js';
 import { PlayerShipSelector } from '../player/index.js';
-import { ExplodingFinishedSystem, ShipComponent, ShipDataComponent } from '../ship/index.js';
+import { DisabledComponent, ExplodingFinishedSystem, ShipComponent, ShipDataComponent } from '../ship/index.js';
 import { Target } from '../ship/index.js';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { OutfitsState, OutfitsStateComponent } from '../ship/index.js';
@@ -897,13 +897,24 @@ const AttemptLandingSystem = new System({
         Optional(ActiveRanksComponent), Optional(MissionsComponent),
         SimulationGameDataResource, Optional(GovtsResource),
         Optional(TimeResource), Optional(SystemIdResource),
-        Optional(JumpComponent), Optional(DominatedComponent)] as const,
+        Optional(JumpComponent), Optional(DominatedComponent),
+        Optional(DisabledComponent)] as const,
     step(planets, playerUuid, { position, velocity }, planetTarget,
         controls, emit, records, shipData, outfits, bribes, ranks, missions,
-        gameData, govts, time, systemId, jump, dominated) {
+        gameData, govts, time, systemId, jump, dominated, disabled) {
         if (controls.get('land') !== 'start') {
             return;
         }
+        // A DISABLED ship cannot land, dock or enter a gate, even sitting
+        // on the port it just lifted off from (Matthew's playtest,
+        // 2026-11-28: "while disabled, I was able to land again"). The
+        // press only SELECTS the nearest port when nothing is selected,
+        // silently: no traffic-control line, no clearance, no landing
+        // (MEASURED: reference "A disabled player (A10), wave 37", finding
+        // 1: on Kit Port, `l` "only selected the port (no landing, no
+        // line)"). A wormhole's first press, which would otherwise attempt
+        // the transit at once, only selects it too.
+        const isDisabled = disabled !== undefined;
         // A started jump cannot be stopped by the player: `l` is ignored
         // for the whole sequence (reference "Jump phases and fuel (U8),
         // wave 38", finding 4, u8_x3). Without this a ship holding still
@@ -1100,7 +1111,9 @@ const AttemptLandingSystem = new System({
             for (const [uuid, { position: planetPosition }, { id }, planetData]
                 of planets) {
                 if (uuid === planetTarget.target) {
-                    attempt(uuid, planetPosition, id, planetData);
+                    if (!isDisabled) {
+                        attempt(uuid, planetPosition, id, planetData);
+                    }
                     return;
                 }
             }
@@ -1146,7 +1159,7 @@ const AttemptLandingSystem = new System({
             }
         }
         selectPlanetTarget(planetTarget, closest?.[0]);
-        if (!closest) {
+        if (!closest || isDisabled) {
             return;
         }
         const [closestUuid, closestPosition, closestId, closestData] = closest;
