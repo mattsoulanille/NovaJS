@@ -6,6 +6,9 @@ import {
 } from '../../communication/simulation_test_fixture.js';
 import { novaDataInstalled, requireNovaData } from '../../test_support/nova_data_gate.js';
 import { LegalRecords } from './reputation.js';
+import {
+    applyCompletionReward, LegalGeography, lawSystemOf,
+} from './system_records.js';
 import { ranksAllowLanding } from '../ncb/index.js';
 import {
     clearanceDenial, contributeBits, govtRequirementsMet, isMissionDestination,
@@ -276,6 +279,51 @@ describe('planetClearance', () => {
             }).cleared).toBeTrue();
         });
 
+    // Measured on the original (docs/reference_experiments.md, "Whose record
+    // a stellar of another govt reads, stellarowner"): a gate and a planet of
+    // govt G, MinStatus 45, in an INDEPENDENT system X were refused with +60
+    // in G's own systems (also after a CompGovt G +60 mission) and cleared
+    // with +60 in X; in G's own systems a gate reads the record exactly as a
+    // planet does (MinStatus 0 at -500: "Hypergate usage denied."; MinStatus
+    // -32767 at -500: cleared); a ränk 0x0200 of G cleared both at -500.
+    describe('a stellar of govt G outside G\'s systems, and gates '
+        + '(reference "stellarowner")', () => {
+            const g = govt({ id: 'g', initialRecord: 0, crimeTol: 10 });
+            const independent = govt({ id: 'nova:128', initialRecord: 0 });
+            const gate = stellar({ minStatus: 45 });
+            const records: LegalRecords = new Map([
+                ['sys:gHome', 60], ['sys:x', 0]]);
+            it('reads the CURRENT system\'s record, not G\'s home record', () => {
+                expect(planetClearance({
+                    planet: gate, planetGovt: g, records,
+                    systemId: 'sys:x', systemStatusGovt: independent,
+                })).toEqual({ cleared: false, reason: 'hostile' });
+                expect(planetClearance({
+                    planet: gate, planetGovt: g,
+                    records: new Map([['sys:x', 60]]),
+                    systemId: 'sys:x', systemStatusGovt: independent,
+                }).cleared).toBeTrue();
+            });
+            it('refuses a gate in G\'s own system to a record below its '
+                + 'MinStatus, and opens a -32767 one at any record', () => {
+                    const hostile: LegalRecords = new Map([['sys:g', -500]]);
+                    expect(planetClearance({
+                        planet: stellar({ minStatus: 0 }), planetGovt: g,
+                        records: hostile, systemId: 'sys:g', systemStatusGovt: g,
+                    })).toEqual({ cleared: false, reason: 'hostile' });
+                    expect(planetClearance({
+                        planet: stellar({ minStatus: MIN_STATUS_IGNORED }),
+                        planetGovt: g, records: hostile,
+                        systemId: 'sys:g', systemStatusGovt: g,
+                    }).cleared).toBeTrue();
+                    expect(planetClearance({
+                        planet: gate, planetGovt: g, records: hostile,
+                        systemId: 'sys:g', systemStatusGovt: g,
+                        rankLandingOverride: true,
+                    }).cleared).toBeTrue();
+                });
+        });
+
     it("reads an absent record as the system's status govt InitialRec", () => {
         expect(stellarRecord(new Map(), 'sys:here',
             govt({ initialRecord: 7 }))).toEqual(7);
@@ -478,4 +526,66 @@ describe('gövt Require against real plug-in data (arpia travel permit)', () => 
         expect(govtRequirementsMet(gasGiant.require,
             contributeBits(undefined, [keycard.contribute]))).toBeTrue();
     });
+});
+
+/**
+ * Matthew's ARPIA plug-in (the Culuria route, 2026-11-28): HG-P-153
+ * (arpia:522), a gate of ARPIA (arpia:197) with MinStatus 45 in the
+ * INDEPENDENT P-153 (arpia:771), after "Pirate Hunt VI" (arpia:924,
+ * CompGovt ARPIA +45). Measured on the original (reference "Whose record a
+ * stellar of another govt reads, stellarowner", m1 / m2): a CompReward
+ * raises the CompGovt's OWN systems only, and the gate reads the record in
+ * its own (independent) system, so the original keeps this gate shut after
+ * the mission too. The ränk the mission grants (arpia:162, Flags 0x0200)
+ * is affiliated with arpia:196, which owns the network's other gates, not
+ * this one.
+ */
+describe('ARPIA HG-P-153 after Pirate Hunt VI (reference "stellarowner")', () => {
+    it('stays shut: the CompReward never reaches the independent P-153',
+        async () => {
+            const gameData = await getPluginGameData('arpia');
+            if (!gameData) {
+                pending('SKIPPED, not passed: the arpia plug-in is not '
+                    + 'installed under packages/nova/Nova_Data/Plug-ins. The '
+                    + 'rule itself is pinned by planetClearance\'s '
+                    + '"stellarowner" specs above.');
+                return;
+            }
+            const gate = await gameData.data.Planet.get('arpia:522');
+            const pHunt = await gameData.data.Mission.get('arpia:924');
+            const p153 = await gameData.data.System.get('arpia:771');
+            expect(gate.govt).toBe('arpia:197');
+            expect(gate.minStatus).toBe(45);
+            expect(p153.govt).toBeNull();
+            expect(p153.planets).toContain('arpia:522');
+            expect(pHunt.compGovt).toBe(197);
+            expect(pHunt.compReward).toBe(45);
+
+            const ids = await gameData.ids;
+            const systems = await Promise.all([...ids.System].sort()
+                .map(id => gameData.data.System.get(id)));
+            const govts = await Promise.all([...ids.Govt].sort()
+                .map(async id => [id, await gameData.data.Govt.get(id)] as const));
+            const geography = new LegalGeography(
+                systems.map(lawSystemOf), govts);
+            const arpia = await gameData.data.Govt.get('arpia:197');
+            const records: LegalRecords = new Map();
+            applyCompletionReward(records, geography, 'arpia:197', arpia,
+                pHunt.compReward);
+            // ARPIA's own Recompense (arpia:774) gains the 45 ...
+            expect(records.get('arpia:774')).toBe(45);
+            // ... P-153 does not.
+            expect(records.has('arpia:771')).toBeFalse();
+            const independent = await gameData.data.Govt.get('nova:128');
+            expect(planetClearance({
+                planet: gate, planetGovt: arpia, records,
+                systemId: 'arpia:771', systemStatusGovt: independent,
+            })).toEqual({ cleared: false, reason: 'hostile' });
+            // The gate opens once the record IN P-153 reaches 45.
+            records.set('arpia:771', 45);
+            expect(planetClearance({
+                planet: gate, planetGovt: arpia, records,
+                systemId: 'arpia:771', systemStatusGovt: independent,
+            }).cleared).toBeTrue();
+        });
 });
