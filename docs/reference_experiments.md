@@ -26789,10 +26789,9 @@ negative figure; it is now floored at 0 (`N/spaceport/outfitter.ts`
 figure. Ship storage's swaps follow the mass rule instead (the hull is kept,
 not traded in), so a swap never leaves a hull over-full.
 
-Not measured: whether the original lets a weightless item (a licence) be
-bought while free mass is negative (NovaJS refuses it: `outfitter_rules.ts`
-compares 0 t with the negative free mass); speed or acceleration effects of
-the overload.
+Not measured here: speed or acceleration effects of the overload. (A
+weightless item on a negative free mass: measured since, see "Buying on a
+negative free mass (zeromass)": the original sells it, and NovaJS now does.)
 
 Confidence: high for 1 and 3 (two purchases, the pulled pilot); medium-high
 for 2 (inferred from the 3 t sale leaving 0).
@@ -32421,6 +32420,59 @@ Viper against w62's 03-info1.png).
 (`04-yinfo1.png` .. `15-yinfo6.png`, `19-hinfo1.png` .. `25-hinfo6.png`),
 `~/.local/share/novaref/evidence/20261128-compactinfo/b/20261129-011948-w63_compactinfo_b/`
 (`04-yinfo1.png` .. `11-yinfo4.png`, `15-hinfo1.png` .. `19-hinfo4.png`).
+
+### Buying on a negative free mass (zeromass), NOVAREF_OWNER=zeromass: the outfitter sells an item that weighs nothing or FREES mass whatever the free mass, even below zero; only an item that takes space is refused ("Can't hold any of this item!"); a 0 t item's pane shows no Item Mass / Available lines (2026-11-29)
+
+**Why.** Matthew (2026-11-29): "Can't hold any more mass expansions because
+I have negative free mass because arpia mission gave me two 100mm railguns.
+Let's still allow buying anything that's 0 mass." NovaJS compared every
+item's tons with the free mass, so below zero even a licence or a Mass
+Retool was refused. The persist-mass section above left this open ("Not
+measured: whether the original lets a weightless item ... be bought while
+free mass is negative").
+
+**Rig.** Stock data, no plug-in. Pilot `zm_a` (pilot-make): a stock
+Starbridge (shïp 133) at Earth, no Light Blaster, the persistent Fed
+Cloaking Device (oütf 211, 15 t) and five Cargo Expansions (oütf 189, 15 t
+and +10 t of hold each), 1,000,000 cr: the cloak alone read Available 51
+in the persist-mass run, so 51 - 75 = -24 t (confirmed below). Run a
+(scripted): select each Earth outfitter item, Buy the Gravimetric Sensors.
+Run b (hand-driven): scroll to Mass Expansion (oütf 190: Mass -10, 15 t of
+hold), Buy three times, reading a 1 t Escape Pod's Available after each.
+
+| state | item | pane | Buy |
+|---|---|---|---|
+| -24 t | Gravimetric Sensors (0 t), IFF Decoder (0 t) | price only, no Item Mass / Available, no caption | **live**; bought: count 1, then "Can't have any more!" (Max 1) |
+| -24 t | Escape Pod (1 t), Fission Reactor (10 t) | Item Mass, "Available: 0 tons", "Can't hold any of this item!" | grey |
+| -24 t | Mass Expansion (-10 t) | price only | **live**; bought |
+| -14 t, -4 t | Mass Expansion | | **live**; bought (two more) |
+| -14 t, -4 t | Escape Pod | "Available: 0 tons", "Can't hold any of this item!" | grey |
+| +6 t (three bought) | Escape Pod | **"Available: 6 tons"** | live |
+
+**Findings.**
+1. **An item whose mass is zero or negative is never refused on mass**, at
+   any free mass: a 0 t item and a Mass Expansion both bought from -24 t.
+   An item with mass is refused while it does not fit, the free mass shown
+   floored at 0.
+2. The three Mass Expansions took Available from 0 (floored) to 6: the
+   start really was -24 t, so the cloak and the Cargo Expansions counted in
+   full.
+3. Side reading: a 0 t item's pane shows no Item Mass / Available lines at
+   all (Gravimetric Sensors, IFF Decoder, Mass Expansion before purchase).
+
+**NovaJS.** 1 did not match: `N/spaceport/outfitter_rules.ts` canBuyOutfit
+compared every item's installed tons with the free mass. Now `massRefuses`
+refuses only an item whose installed mass is above zero and above the free
+mass (no room rule: it is the original's behaviour). 2 matches
+(`formatAvailableMass` floors at 0). 3 not checked against NovaJS here.
+
+Confidence: high (two runs, five items, the 6-ton read pins the start).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-zeromass/`
+(`pilots/zm_a.json`, `scen/zm_a.json`, `scen/zm_b.json`, `tools/ask.mjs`;
+`a/20261129-012603-zeromass_a/` `06-sel-r4c3.png`, `07-sel-r4c4.png`,
+`10-sel-r5c3.png`, `13-buy-r4c3.png`; `b/20261129-020551-zeromass_b/`
+`04-me-sel.png`, `05-me-buy1.png`, `08-pod-after2.png`, `10-pod-after3.png`).
 
 ## Pending
 

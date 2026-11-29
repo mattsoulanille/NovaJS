@@ -946,6 +946,28 @@ export function requirementsMet(outfit: OutfitData,
     return (require & playerContribute(context)) === require;
 }
 
+/**
+ * The free-mass gate of a purchase: one unit must fit in what the hull has
+ * left. Only an item that TAKES space is ever refused: one whose installed
+ * mass is zero or negative (a licence, a map, a Mass Expansion or Mass
+ * Retool) is sold whatever the free mass, even below zero, where a mission's
+ * Gxxx grant (which bypasses every shop check) or persistent outfits
+ * carried onto a smaller hull can leave it. Measured (reference "Buying on
+ * a negative free mass (zeromass)", 2026-11-29): a stock Starbridge at
+ * -24 t bought a 0 t Gravimetric Sensors and three Mass Expansions (-10 t
+ * each, Buy live at -24, -14 and -4 t), Available then reading 6 tons,
+ * while a 1 t Escape Pod and a 10 t Fission Reactor read "Can't hold any
+ * of this item!". NovaJS compared every item's tons with the free mass,
+ * which refused both (Matthew, 2026-11-29: an arpia mission's two 100mm
+ * railguns left him unable to buy the Mass Retools that would fix it).
+ * The item's other limits (Max, hardpoints, the hold a retool takes,
+ * Require, credits) still apply.
+ */
+function massRefuses(outfit: OutfitData, context: OutfitterContext): boolean {
+    const mass = installedMass(outfit, context.shipData);
+    return mass > 0 && mass > freeMass(context);
+}
+
 /** Checks every purchase requirement for buying one of this outfit. */
 export function canBuyOutfit(outfit: OutfitData,
     context: OutfitterContext): OutfitterCheck<BuyDenialReason> {
@@ -1013,7 +1035,7 @@ export function canBuyOutfit(outfit: OutfitData,
         }
     }
 
-    if (installedMass(outfit, context.shipData) > freeMass(context)) {
+    if (massRefuses(outfit, context)) {
         return denied('mass', 'You don\'t have enough free mass.');
     }
 

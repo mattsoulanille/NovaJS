@@ -168,6 +168,106 @@ describe('canBuyOutfit', () => {
             { allowed: false, reason: 'mass' }));
     });
 
+    /**
+     * Matthew's playtest (2026-11-29): an arpia mission's Gxxx grant of two
+     * 100mm Fixed Railguns (oütf 171, 15 t each) left his free mass
+     * negative, and the Mass Retool (oütf 192: Mass -10, 12 t of hold, Max
+     * 5, three owned) read "Can't hold any more!" -- the MASS denial, not
+     * the Max one ("Can't have any more!"). The original sells an item that
+     * weighs nothing or frees mass at any free mass (reference "Buying on a
+     * negative free mass (zeromass)": a 0 t item and three Mass Expansions
+     * bought from -24 t), and refuses only items that take space.
+     */
+    describe('on a negative free mass', () => {
+        const railgun = makeOutfit('nova:171', { max: 6, fixedGun: true },
+            { freeMass: 15 });
+        const massRetool = makeOutfit('nova:192', { max: 5 },
+            { freeMass: -10, freeCargo: -12 });
+        const iffDecoder = makeOutfit('nova:185', { max: 1 },
+            { freeMass: 0 });
+        const escapePod = makeOutfit('nova:188', { max: 1 },
+            { freeMass: 1 });
+        /** A 15 t hull with three retools (+30 t) and four railguns aboard
+         * (60 t, the last two a mission's grant): -15 t free, below even
+         * what one more retool would free. */
+        function overloaded(credits?: number) {
+            return makeContext({
+                ship: makeShip({ freeMass: 15, freeCargo: 100,
+                    maxGuns: 4 }),
+                outfits: [railgun, massRetool, iffDecoder, escapePod],
+                owned: [['nova:171', 4], ['nova:192', 3]],
+                credits,
+            });
+        }
+
+        it('sells a weightless or mass-freeing item, and refuses one with '
+            + 'mass', () => {
+            const context = overloaded();
+            expect(freeMass(context)).toBe(-15);
+            expect(canBuyOutfit(iffDecoder, context))
+                .toEqual({ allowed: true });
+            expect(canBuyOutfit(massRetool, context))
+                .toEqual({ allowed: true });
+            expect(canBuyOutfit(escapePod, context)).toEqual(
+                jasmine.objectContaining({ allowed: false, reason: 'mass' }));
+        });
+
+        it('refuses an item with mass on exactly 0 t free, and sells it '
+            + 'once there is room (the reference Escape Pod)', () => {
+            const level = { ...overloaded(),
+                shipData: makeShip({ freeMass: 30, freeCargo: 100,
+                    maxGuns: 4 }) };
+            expect(freeMass(level)).toBe(0);
+            expect(canBuyOutfit(escapePod, level)).toEqual(
+                jasmine.objectContaining({ allowed: false, reason: 'mass' }));
+            expect(canBuyOutfit(iffDecoder, level))
+                .toEqual({ allowed: true });
+            const roomy = { ...level, shipData: makeShip({ freeMass: 36,
+                freeCargo: 100, maxGuns: 4 }) };
+            expect(canBuyOutfit(escapePod, roomy)).toEqual({ allowed: true });
+        });
+
+        it('keeps every other limit', () => {
+            const context = overloaded();
+            // Max: the fifth retool is the last.
+            const fullRetools = { ...context, outfits: new Map([
+                ['nova:171', 4], ['nova:192', 5]]) };
+            expect(canBuyOutfit(massRetool, fullRetools)).toEqual(
+                jasmine.objectContaining(
+                    { allowed: false, reason: 'maxCount' }));
+            // The hold a retool takes: 12 t, with only 10 t of hold left.
+            const smallHold = { ...context,
+                shipData: makeShip({ freeMass: 15, freeCargo: 46,
+                    maxGuns: 4 }) };
+            expect(freeCargo(smallHold)).toBe(10);
+            expect(canBuyOutfit(massRetool, smallHold)).toEqual(
+                jasmine.objectContaining({ allowed: false, reason: 'cargo' }));
+            // A hull that takes no mass expansions (shïp Holds < 0).
+            const noExpansions = { ...context, shipData: {
+                ...makeShip({ freeMass: 15, freeCargo: 100, maxGuns: 4 }),
+                noMassExpansions: true } };
+            expect(canBuyOutfit(massRetool, noExpansions)).toEqual(
+                jasmine.objectContaining(
+                    { allowed: false, reason: 'noMassExpansions' }));
+            // Credits.
+            expect(canBuyOutfit({ ...massRetool, price: 275_000 },
+                overloaded(274_999))).toEqual(jasmine.objectContaining(
+                { allowed: false, reason: 'credits' }));
+            // Require.
+            const licensed = makeOutfit('nova:185', { max: 1,
+                require: '0x2' }, { freeMass: 0 });
+            expect(canBuyOutfit(licensed, context)).toEqual(
+                jasmine.objectContaining(
+                    { allowed: false, reason: 'require' }));
+        });
+
+        it('bulk-buys the mass-freeing item up to its other limits', () => {
+            // Two more retools fit under Max 5; mass never binds.
+            expect(maxBuyCount(massRetool, overloaded())).toBe(2);
+            expect(maxBuyCount(iffDecoder, overloaded())).toBe(1);
+        });
+    });
+
     it('requires a free gun hardpoint for fixed guns', () => {
         const gun = makeOutfit('nova:200', { fixedGun: true });
         const full = makeContext({
