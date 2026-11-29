@@ -32,7 +32,9 @@ import { isAttackingPlayer } from '../nova_plugin/combat/index.js';
 import { contrabandDetectedBy } from '../nova_plugin/npc/index.js';
 import { SimulationTimeResource } from './simulation_time.js';
 import { PersComponent } from '../nova_plugin/spawn/index.js';
-import { offerSubstitutions } from '../spaceport/mission_offers.js';
+import {
+    offerRollsForSystem, offerSubstitutions,
+} from '../spaceport/mission_offers.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import {
     OfferPopup, offerButtons, POPUP_OKAY,
@@ -286,8 +288,12 @@ export async function presentShipOffer(world: World, targetUuid: string,
     // mission context borrows a stellar from it, and the mission's own
     // ships are then spawned into it (see buildShipMissionOffer).
     const systemId = world.resources.get(SystemIdResource);
+    // The visit's AvailRandom rolls (mission_offers.ts OfferRolls), shared
+    // with the HailQuote advertisement below, so a person who said "hail
+    // me" makes the offer when hailed.
     const offer = await buildShipMissionOffer(player.entity, pers, trigger,
-        gameData, universe, { systemId });
+        gameData, universe,
+        { systemId, rolls: offerRollsForSystem(systemId) });
     if (!offer) {
         return false;
     }
@@ -585,17 +591,20 @@ async function sayHailQuote(world: World, state: HailQuoteState,
 
     const gates = await shipOfferGates(world, target, gameData);
     // 0x0400 needs the mission's availability, which is a full offer
-    // resolution. Done once per person and cached, and with the
-    // AvailRandom roll forced to PASS: the bit asks whether the mission
-    // is available to this player at all, not whether this particular
-    // percentage roll came up — an advertisement that flickered with a
-    // 40% roll every frame would be noise, not information.
+    // resolution. Done once per person and cached, against the SYSTEM
+    // VISIT's AvailRandom roll (mission_offers.ts OfferRolls): the very
+    // roll the hail then reads (presentShipOffer). It used to force the
+    // roll to pass while the hail rolled afresh, so a person whose mission
+    // failed its roll (mïsn 135-139: AvailRandom 30) said "hail me if
+    // you're interested" and then answered the hail with the plain comm
+    // dialog: Matthew's 2026-11-28 "Deep Rover" (përs 188) report.
     let missionAvailable = true;
     if (pers.flags.hailOnlyWhenMissionAvailable) {
         const cached = state.missionAvailable.get(persId);
         if (cached === undefined) {
             const player = getPlayerShip(world);
             const trigger = shipOfferTrigger(pers);
+            const systemId = world.resources.get(SystemIdResource);
             if (!player || !trigger) {
                 state.said.add(persId);
                 return;
@@ -604,8 +613,8 @@ async function sayHailQuote(world: World, state: HailQuoteState,
                 const offer = await buildShipMissionOffer(player.entity,
                     pers, trigger, gameData,
                     MissionUniverse.shared(gameData), {
-                    systemId: world.resources.get(SystemIdResource),
-                    random: () => 0,
+                    systemId,
+                    rolls: offerRollsForSystem(systemId),
                 });
                 missionAvailable = offer !== null;
                 state.missionAvailable.set(persId, missionAvailable);

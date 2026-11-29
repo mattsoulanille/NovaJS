@@ -31,6 +31,7 @@ import {
 import { warmChangeShipTargets } from './change_ship_targets.js';
 import { buildChangedShip } from './shipyard_rules.js';
 import { MissionUniverse } from './mission_universe.js';
+import type { OfferRolls } from './mission_offers.js';
 import {
     shipOffers, ShipOfferTrigger, shipOfferTrigger,
 } from './ship_mission_offer.js';
@@ -215,6 +216,9 @@ export async function buildShipMissionOffer(player: Entity, pers: PersData,
     options: {
         /** The system the player (and the offering ship) is in. */
         systemId?: string,
+        /** The system visit's AvailRandom rolls (mission_offers.ts
+         * OfferRolls). Without them every call rolls afresh. */
+        rolls?: OfferRolls,
         random?: () => number,
     } = {}): Promise<MissionOffer | null> {
     const random = options.random ?? Math.random;
@@ -232,12 +236,29 @@ export async function buildShipMissionOffer(player: Entity, pers: PersData,
     if (!missionMatchesLocation(mission, LOCATION_SHIP, ctx)) {
         return null;
     }
-    // AvailRandom, rolled per encounter exactly as the boards roll it
-    // per opening. The original re-offers a refused mission on the next
-    // hail, so a fresh roll per hail is the faithful behaviour.
-    if (mission.availRandom < 100
-        && random() * 100 >= mission.availRandom) {
-        return null;
+    // AvailRandom, rolled ONCE PER SYSTEM VISIT, as the spaceport rolls
+    // it (the Bible: "Mission randomizing values are recalculated each
+    // time you warp into a system"). With the visit's `rolls` the roll is
+    // kept, so the përs's HailQuote advertisement (0x0400 "Don't show
+    // quote when ship's LinkMission is not available", which asks this
+    // same function) and the hail after it give ONE answer. A fresh roll
+    // per call made "hail me if you're interested" lead to the plain comm
+    // dialog 70% of the time for mïsn 135-139 (AvailRandom 30): Matthew's
+    // 2026-11-28 "Deep Rover" report. A refused offer is still made again
+    // on the next hail: the roll that passed stays passed for the visit.
+    // GUESS (unmeasured on the original): that a ship offer's roll is
+    // per visit like the boards' (measured, reference #324 wave 22), and
+    // keyed by the MISSION, so every përs in the system linking one
+    // mission shares its roll.
+    if (mission.availRandom < 100) {
+        let roll = options.rolls?.get(mission.id);
+        if (roll === undefined) {
+            roll = random() * 100;
+            options.rolls?.set(mission.id, roll);
+        }
+        if (roll >= mission.availRandom) {
+            return null;
+        }
     }
     const offer = makeMissionOffer(mission, ctx);
     if (!offer || !offer.acceptable) {

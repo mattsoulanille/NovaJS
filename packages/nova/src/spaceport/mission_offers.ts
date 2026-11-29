@@ -160,9 +160,9 @@ export function autoAcceptOffers(session: MissionSession,
  *
  * With `rolls` (the visit's — see OfferRolls) each mission's AvailRandom
  * roll is made once and reused for the rest of the system visit; without
- * it every call rolls afresh, which is what the in-flight përs offer
- * wants (ship_mission_accept.ts: the original re-offers a refused
- * mission on the next hail) and what the older specs exercise.
+ * it every call rolls afresh, which is what the older specs exercise.
+ * The in-flight përs offer reads the same visit's rolls
+ * (ship_mission_accept.ts buildShipMissionOffer).
  */
 export function rollOffers(session: MissionSession,
     universe: MissionUniverse, location: number,

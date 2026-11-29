@@ -264,6 +264,88 @@ describe('buildShipMissionOffer (what a përs is offering right now)', () => {
     });
 });
 
+describe('AvailRandom on a ship offer: one roll per system visit '
+    + '(Matthew\'s 2026-11-28 "Deep Rover" report)', () => {
+    // "Deep Rover dude said he had missions for me if I hailed him. He did
+    // not (just showed regular hail)." përs 188 Deep Rover advertises mïsn
+    // 135 (AvailRandom 30) with 0x0400 ("Don't show quote when ship's
+    // LinkMission is not available"). The quote's availability check used
+    // to force the roll to pass while the hail rolled afresh, so 70% of
+    // hails after "hail me if you're interested" opened the plain comm
+    // dialog. Both now read the visit's roll (OfferRolls).
+    const ROVER = 'nova:188';
+    const RUSH = 'nova:135';
+
+    async function rover() {
+        const { gameData, universe } = await universeFor();
+        const pers = await gameData.data.Pers.get(ROVER);
+        // An Argosy: mïsn 135 is not offered to a hold that cannot take
+        // its 5-15 t (mïsn Flags2 0x0001).
+        const player = await makePlayer({ shipId: ARGOSY });
+        return { gameData, universe, pers, player };
+    }
+
+    it('pins the data: Deep Rover advertises a 30% mission on a hail',
+        async () => {
+            const { pers, universe } = await rover();
+            expect(pers.name).toEqual('Deep Rover');
+            expect(pers.linkMission).toEqual(RUSH);
+            expect(pers.flags.offerMissionOnBoarding).toBeFalse();
+            expect(pers.flags.hailOnlyWhenMissionAvailable).toBeTrue();
+            expect(pers.hailQuote).toContain('hail me if you\'re interested');
+            expect(universe.getMission(RUSH)!.availRandom).toEqual(30);
+        });
+
+    it('a roll that failed for the visit fails every hail of it',
+        async () => {
+            const { gameData, universe, pers, player } = await rover();
+            const rolls = new Map([[RUSH, 30]]);
+            for (let hail = 0; hail < 3; hail++) {
+                // A fresh draw would pass (0 < 30); the visit's roll wins.
+                expect(await buildShipMissionOffer(player, pers, 'hail',
+                    gameData, universe,
+                    { systemId: HERE, rolls, random: () => 0 }))
+                    .withContext(`hail ${hail}`).toBeNull();
+            }
+        });
+
+    it('a roll that passed for the visit offers on every hail of it',
+        async () => {
+            const { gameData, universe, pers, player } = await rover();
+            const rolls = new Map([[RUSH, 29.9]]);
+            for (let hail = 0; hail < 3; hail++) {
+                // A fresh draw would fail (99 >= 30); the visit's roll wins.
+                const offer = await buildShipMissionOffer(player, pers,
+                    'hail', gameData, universe,
+                    { systemId: HERE, rolls, random: () => 0.99 });
+                expect(offer?.data.id).withContext(`hail ${hail}`)
+                    .toEqual(RUSH);
+            }
+        });
+
+    it('the first resolution rolls and keeps it: the advertisement and the '
+        + 'hail agree', async () => {
+            const { gameData, universe, pers, player } = await rover();
+            for (const draw of [0.1, 0.9]) {
+                const rolls = new Map<string, number>();
+                // The advertisement's check (the 0x0400 gate) comes first
+                // and makes the visit's draw...
+                const quoted = await buildShipMissionOffer(player, pers,
+                    'hail', gameData, universe,
+                    { systemId: HERE, rolls, random: () => draw });
+                expect(rolls.get(RUSH)).toEqual(draw * 100);
+                // ...and a hail, whatever it would draw, gets its answer.
+                const hailed = await buildShipMissionOffer(player, pers,
+                    'hail', gameData, universe,
+                    { systemId: HERE, rolls, random: () => 1 - draw });
+                expect(hailed !== null).withContext(`draw ${draw}`)
+                    .toEqual(quoted !== null);
+                expect(quoted !== null).withContext(`draw ${draw}`)
+                    .toEqual(draw * 100 < 30);
+            }
+        });
+});
+
 describe('buildShipMissionAccept (the input record)', () => {
     it('bakes the Refuel Trader\'s deferred auto-abort into the mission',
         async () => {
