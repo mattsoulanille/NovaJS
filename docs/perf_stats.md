@@ -1,9 +1,27 @@
-# Performance stats from every player
+# Performance stats (development servers only)
 
-NovaJS collects a compact performance summary from every player's client
-while they play, so slowdowns seen on someone else's machine (the "a frame
-every few seconds with lots on screen" kind) can be read off real sessions
-instead of reproduced.
+A development server collects a compact performance summary from every
+client while they play, so slowdowns seen on someone else's machine (the
+"a frame every few seconds with lots on screen" kind) can be read off real
+sessions instead of reproduced.
+
+**Production has no telemetry** (Matthew, 2026-11-28: nothing was reading
+the Cloud Run samples). A server started with `NODE_ENV=production`
+(`npm run start:prod`, and the novajs.net image, whose Dockerfile sets it)
+mounts no route, makes no sink and writes nothing anywhere; a `POST
+/perf_stats` gets a 404. It also tells the page it serves
+(`<meta name="nova-perf-stats" content="off">`, `common/client_config.ts`),
+so the client never creates the sampler (no per-frame hooks, no
+`PerformanceObserver`, no sends) and Preferences > Display has no "Send
+performance stats" row. The SERVER's mode decides, not the bundle's: a
+production server serving a development bundle still gets nothing. A page
+with no config at all (a static host) falls back to the bundle's own
+`NODE_ENV`. Everything below describes a development server, which is
+unchanged.
+
+`scripts/perf_stats_mode_browser.mjs` checks a running server end to end
+against the mode it should be in (`EXPECT=on` for a dev server,
+`EXPECT=off` for `NODE_ENV=production`).
 
 ## What a client sends
 
@@ -55,9 +73,8 @@ and a failed send is dropped.
 
 **Privacy.** No pilot name, no chat, no position, nothing from the save. The
 only id is `sid`, a random UUID made once per page load. The server stores
-the validated sample and the time it arrived, nothing about the request
-(Cloud Run's own request log still records the requesting address, as it
-does for every request). Players switch the whole thing off with
+the validated sample and the time it arrived, nothing about the request.
+Players switch the whole thing off with
 **Preferences > Display > Send performance stats** (on by default; saved for
 the browser, like the display scales).
 
@@ -71,15 +88,19 @@ once; the write happens after. An HTTP route rather than a socket message:
 no wire-schema change, nothing on the relay's message path, and a beacon can
 carry the last window as the page closes.
 
-The sink follows `NOVA_PERF_STATS` (`file`, `stdout`, `both`, `off`):
+The sink follows `NOVA_PERF_STATS` (`file`, `stdout`, `both`, `off`),
+read by a development server only (production ignores it):
 
-- **Local server** (default `file`): one JSON line per sample appended to
+- **Default `file`**: one JSON line per sample appended to
   `packages/nova/perf_stats/<UTC date>.jsonl` (gitignored; override the
   directory with `NOVA_PERF_STATS_DIR`), capped at 256 MB a day and 1 GB a
   process.
-- **Cloud Run** (default `stdout` when `K_SERVICE` is set): one structured
-  JSON line per sample, which Cloud Logging keeps as a `jsonPayload`
-  (`logType: "novajs_perf_stats"`). Export them with:
+- **`stdout`** (the default when `K_SERVICE` is set, i.e. a server on Cloud
+  Run that is NOT in production mode): one structured JSON line per
+  sample, which Cloud Logging keeps as a `jsonPayload`
+  (`logType: "novajs_perf_stats"`). The deployed novajs.net service runs in
+  production mode, so it logs none; samples it logged before 2026-11-28
+  can still be exported with:
 
 ```
 gcloud logging read 'resource.type="cloud_run_revision" AND
