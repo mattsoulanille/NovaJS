@@ -33673,6 +33673,70 @@ probe shots and pilots agree).
 Trade Center button); `tools/cronstate.mjs` reads the pilots' bits and
 crön slot).
 
+### The bar's Galactic Racing Network (gamble), NOVAREF_OWNER=gamble: a click on a racer bets 1,000 at once (all that is left below that, nothing at 0); the race is the WINNER's "Race N.mov" (768x384, centred, skippable) and racer i always wins Race i+1; the dësc commentary in the text popup, "Your winnings: N credits." (4x) on a win, paid at the Okay; WINS / disabled art after, a click resets; Option asks "Amount to bet:" up to 10,000; 0 credits: the Gamble button says "Sorry, you don't have enough credits to bet today." (2026-11-29)
+
+**Question** (Matthew, FIX_GAMBLE_UI: "Let's fix the bar gambling UI"):
+what the original's racing dialog does between its five reference captures
+(race flow and timing, help, bet limits, too few credits, payout, odds).
+
+**Rig:** stock data, base pilot at Earth (spöb 128) with 30,000 credits
+(`pilots/gb_rich.json`) and 1,500 (`gb_poor.json`), hand-driven through
+`loops/interactive.mjs`; three recordings of races.
+
+**Findings:**
+
+- The dialog (PICT 8529, racers 8530-8533) opens on Help / Cancel. A
+  racer's art turns to its "clicked" PICT (8540 + i) on the press; the
+  RELEASE places a 1,000 bet at once and the credits drop at once. There are
+  no bet buttons (STR# 150's "Bet 1000" / "Bet 5000" captions are unused).
+  With 500 credits a click bet the 500 (0 left); at 0 credits a click does
+  nothing.
+- The race is a QuickTime movie, the race dësc's MovieFile: Race 1-4.mov,
+  768x384 H.264 at its own size, centred on the window (content x 32..799,
+  y 110..493) over the whole spaceport, 4.5 s (its own length) from the
+  release; a click or Return cuts it short. The movie is chosen by the
+  winner: Zed Flagstaff's Race 1 (dësc 32760) always ends BLUE WINS,
+  Delores Reitz's Race 2 GREEN, Freddy Bard's Race 3 YELLOW, Olar
+  Grymswiler's Race 4 RED (every race of the session).
+- Then the generic text popup with Okay: the dësc text, and on a win a
+  blank line and "Your winnings: 4,000 credits." (STR# 2002 index 369 +
+  ": N credits."). The status bar keeps the post-bet credits under the
+  popup and shows the winnings after the Okay (Return presses it).
+- After the popup the board shows the winner's "<COLOUR> WINS" PICT
+  (8550 + i) and the disabled PICTs (8560 + i) for the rest, and Cancel
+  reads Done. A click on any racer resets the board (no bet); the next click
+  bets.
+- Payout 4x the stake (1,000 -> 4,000; 9,000 -> 36,000; 4,000 -> 16,000).
+  Odds even: of 35 races with a readable winner, blue won 9, green 9,
+  yellow 8 and red 9, whichever racer was bet on.
+- Option-click opens the native "Amount to bet:" dialog (STR# 2002 index
+  371; Cancel / Bet), prefilled with min(10,000, credits) selected (10000
+  at 24,000-36,500, 9500 at 9,500, 0 at 0). 2,000 / 2,500 / 4,000 / 6,000 /
+  9,000 bet; 15,000 / 36,000 / 50,000 were refused (the field went back to
+  10000 and the dialog stayed); 0 closed it with no bet; Cancel bet nothing
+  and left the board unclicked.
+- Help shows dësc 32764 ("Racing help text") in the same popup; Return
+  closes it.
+- Return on the dialog presses Cancel / Done (back to the bar); Escape
+  closes it too.
+- With 0 credits the bar's Gamble button does not open the dialog: the text
+  popup says "Sorry, you don't have enough credits to bet today." (STR#
+  2002 index 360). Not measured: Gamble with 1-999 credits (NovaJS opens
+  the dialog, as a 500-credit click bets, GUESS).
+
+**NovaJS before:** select a racer, then Bet 1000 / Bet 5000 buttons; a
+sprite sprint inside the dialog; result text over the header strip; no
+WINS art, no movie, no help text, Return did nothing, "Enter quantity:"
+clamped to the credits. **Applied (this branch):** gamble.ts rebuilt on the
+above; dësc MovieFile carried to the client (DescriptionData.movieFile) and
+the race movies served from the game data at `/movies/<name>.mov`.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-gamble/`
+(`run_rich/20261129-142425-gb_rich/`: shots 05-117, recording-race1/2,
+recording-skip, recording-escape; `run_poor/20261129-150815-gb_poor/`:
+shots 02-34, recording-poor, recording-zero; `pilots/`, `scen/`,
+`inbox_*.jsonl`).
+
 ## Pending
 
 | id | question | status |
