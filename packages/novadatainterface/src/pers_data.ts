@@ -50,6 +50,14 @@ export interface PersFlags {
     offerMissionOnBoarding: boolean;
     hailOnlyWhenMissionAvailable: boolean;
     leavesAfterMissionAccepted: boolean;
+    /**
+     * 0x1000 / 0x2000 / 0x4000, the Bible's "Don't offer if player is
+     * flying a wimpy freighter / beefy freighter / warship". Despite the
+     * wording, on the original 0x4000 did not stop a board offer from an
+     * AI 3 or AI 4 player hull (measured); 0x1000 / 0x2000 are assumed to
+     * behave alike (GUESS). Carried, not applied: see
+     * nova/src/spaceport/ship_mission_offer.ts.
+     */
     noMissionIfWimpyTrader: boolean;
     noMissionIfBeefyTrader: boolean;
     noMissionIfWarship: boolean;

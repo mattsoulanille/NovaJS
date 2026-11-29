@@ -158,8 +158,10 @@ export function missionMatchesLocation(mission: MissionData,
     if (!requireMet(mission.require, ctx.playerContribute ?? 0n)) {
         return false;
     }
-    // Board/rescue ship goals need boarding, which is unimplemented;
-    // offering such a mission would make it impossible to complete.
+    // A special-ship goal the engine cannot evaluate would make the
+    // mission impossible to complete. Every ShipGoal is supported today
+    // (board and rescue included), so this refuses nothing; it stays as
+    // the one place a future unsupported goal would be listed.
     if (!shipGoalOfferable(mission)) {
         return false;
     }

@@ -1888,7 +1888,7 @@ export const PERS_FLAGS = {
     keepsGrudge: 0x0001, hailOnlyWhenLikesPlayer: 0x0008,
     replaceWithSpecialShip: 0x0040, hailOnlyOnce: 0x0080,
     deactivateAfterMission: 0x0100, offerMissionOnBoarding: 0x0200,
-    leavesAfterMissionAccepted: 0x0800,
+    leavesAfterMissionAccepted: 0x0800, noMissionIfWarship: 0x4000,
 } as const;
 /** LinkSyst "systems not belonging to govt": 20000 + (govt - 128). */
 export const notGovtSystems = (govt: number) => 20000 + (govt - 128);
@@ -1939,12 +1939,17 @@ export const PERSONS: PersDef[] = [
     },
     {
         // A derelict (its govt's ships start disabled): offers its
-        // mission when BOARDED, and grants a little on boarding.
+        // mission when BOARDED, and grants a little on boarding. 0x4000
+        // ("Don't offer if player is flying a warship") as on the stock
+        // Derelict Decoys: on the original it did not stop a board offer
+        // from a warship, so a warship boarding the wreck is still offered
+        // the salvage.
         id: PERS.wreck, name: "Hollow Wreck", linkSystem: SYST.ossory,
         govt: GOVT.wrecks, aiType: 1, aggression: 1, cowardice: 0,
         ship: SHIP.warden, weapons: [], credits: 12000, shieldMod: 100,
         commQuote: -1, hailQuote: -1, linkMission: MISN.salvage,
-        flags: PERS_FLAGS.offerMissionOnBoarding, activeOn: "",
+        flags: PERS_FLAGS.offerMissionOnBoarding
+            | PERS_FLAGS.noMissionIfWarship, activeOn: "",
         grantClass: -1, grantCount: 0, grantChance: 0,
         subtitle: "Adrift", color: 0x00606060,
     },

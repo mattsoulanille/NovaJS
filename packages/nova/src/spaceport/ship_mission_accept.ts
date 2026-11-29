@@ -243,18 +243,9 @@ export async function buildShipMissionOffer(player: Entity, pers: PersData,
     if (!offer || !offer.acceptable) {
         return null;
     }
-    // The three "not for a ship like yours" bits need the PLAYER's hull
-    // (shipOffers' note); resolved last, since it is the only gate that
-    // cannot be answered from the përs and the mission alone.
-    let playerShip: ShipData | undefined;
-    try {
-        const shipId = player.components.get(ShipComponent)?.id;
-        playerShip = shipId
-            ? await gameData.data.Ship.get(shipId) : undefined;
-    } catch {
-        // Unknown hull: the hull-shaped gates simply don't fire.
-    }
-    if (!shipOffers(pers, { trigger, missionAvailable: true, playerShip })) {
+    // The player's hull plays no part here: përs Flags 0x1000 / 0x2000 /
+    // 0x4000 do not gate the offer (measured for 0x4000; shipOffers' note).
+    if (!shipOffers(pers, { trigger, missionAvailable: true })) {
         return null;
     }
     return offer;

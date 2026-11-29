@@ -62,6 +62,10 @@ async function makePlayer(overrides: {
 
 /** shïp nova:138 "Argosy", InherentAI 2 (a "beefy freighter"). */
 const ARGOSY = 'nova:138';
+/** shïp nova:164 "Raven", InherentAI 3 (a warship). */
+const RAVEN = 'nova:164';
+/** shïp nova:167 "Viper", InherentAI 4 (an interceptor). */
+const VIPER = 'nova:167';
 /** The system to stand the in-flight offer context in: sÿst nova:128
  * (Sol), whose Port Kane is the stellar stellarInSystem picks for it. */
 const HERE = 'nova:128';
@@ -140,9 +144,8 @@ describe('buildShipMissionOffer (what a përs is offering right now)', () => {
         + '(mïsn 132 AvailRating 10)', async () => {
             // The one stock ship-offered mission with a combat-rating
             // gate. A fresh pilot is refused it; a blooded one is not.
-            // Flown in an Argosy: përs 128 also sets 0x1000, "don't offer
-            // if player is flying a wimpy freighter (aiType 1)", and the
-            // chär's Shuttle is exactly that.
+            // (Flown in an Argosy, so the spec does not lean on përs 128's
+            // 0x1000, which no longer gates the offer; see below.)
             const { gameData, universe } = await universeFor();
             const pers = await gameData.data.Pers.get('nova:128');
             // AvailRandom 40, so force the roll to pass either way.
@@ -157,22 +160,46 @@ describe('buildShipMissionOffer (what a përs is offering right now)', () => {
             expect(offer!.data.id).toEqual('nova:132');
         });
 
-    it('keeps a job away from the wrong kind of PLAYER hull '
-        + '(përs Flags 0x1000)', async () => {
+    it('makes the offer whatever the PLAYER flies (përs Flags 0x1000)',
+        async () => {
             // "Don't offer if player is flying a wimpy freighter (aiType
-            // 1)". përs 128 sets it; the chär's Shuttle is InherentAI 1,
-            // the Argosy is 2. The one gate on a përs that IS about the
-            // offer rather than about its hail quote.
+            // 1)": përs 128 sets it and the chär's Shuttle is InherentAI
+            // 1. GUESS by analogy with the measured board case (0x4000 on
+            // the Derelict Decoy did not stop the offer from any hull).
             const { gameData, universe } = await universeFor();
             const pers = await gameData.data.Pers.get('nova:128');
             expect(pers.flags.noMissionIfWimpyTrader).toBeTrue();
             const roll = { random: () => 0 };
             expect(await buildShipMissionOffer(
                 await makePlayer({ combatRating: 500 }), pers, 'hail',
-                gameData, universe, roll)).toBeNull();
-            expect(await buildShipMissionOffer(
-                await makePlayer({ combatRating: 500, shipId: ARGOSY }),
-                pers, 'hail', gameData, universe, roll)).not.toBeNull();
+                gameData, universe, roll)).not.toBeNull();
+        });
+
+    it('springs the Derelict Decoy on a WARSHIP and an INTERCEPTOR '
+        + '(përs Flags 0x4000; the 2026-11-28 playtest report)',
+        async () => {
+            // The playtest: a disabled "Drifting Derelict" boarded from a
+            // combat hull opened the plunder dialog. përs 156/157/182/183
+            // all set 0x4000 ("Don't offer if player is flying a warship"),
+            // but on the original, boarded from AI 1, AI 3 and AI 4 hulls,
+            // the decoy offered the trap every time (reference "Boarding a
+            // Drifting Derelict").
+            const { gameData, universe } = await universeFor();
+            for (const id of ['nova:156', 'nova:157', 'nova:182',
+                'nova:183']) {
+                const decoy = await gameData.data.Pers.get(id);
+                expect(decoy.flags.noMissionIfWarship).withContext(id)
+                    .toBeTrue();
+                for (const shipId of [RAVEN, VIPER, ARGOSY]) {
+                    const hull = await gameData.data.Ship.get(shipId);
+                    const offer = await buildShipMissionOffer(
+                        await makePlayer({ shipId }), decoy, 'board',
+                        gameData, universe, { systemId: HERE });
+                    expect(offer?.data.id)
+                        .withContext(`${id} in AI ${hull.inherentAI}`)
+                        .toEqual('nova:133');
+                }
+            }
         });
 
     it('is not offered below 100 units of fuel (mïsn Flags 0x0008)',

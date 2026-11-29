@@ -1,6 +1,5 @@
 import 'jasmine';
 import { getDefaultPersData, PersData } from 'novadatainterface/pers_data';
-import { getDefaultShipData, ShipData } from 'novadatainterface/ship_data';
 import { getIntegrationGameData } from '../communication/simulation_test_fixture.js';
 import { deferredAutoAbort } from '../nova_plugin/missions/index.js';
 import {
@@ -29,10 +28,7 @@ function pers(overrides: Partial<PersData> = {},
 }
 
 function ctx(overrides: Partial<ShipOfferContext> = {}): ShipOfferContext {
-    return {
-        trigger: 'hail', missionAvailable: true,
-        playerShip: undefined, ...overrides,
-    };
+    return { trigger: 'hail', missionAvailable: true, ...overrides };
 }
 
 function gates(overrides: Partial<ShipOfferGates> = {}): ShipOfferGates {
@@ -41,9 +37,6 @@ function gates(overrides: Partial<ShipOfferGates> = {}): ShipOfferGates {
         holdsGrudge: false, likesPlayer: false, ...overrides,
     };
 }
-
-const playerShip = (inherentAI: number): ShipData =>
-    ({ ...getDefaultShipData(), inherentAI });
 
 describe('shipOfferTrigger (përs Flags 0x0200)', () => {
     it('offers on hailing by default', () => {
@@ -91,20 +84,21 @@ describe('shipOffers', () => {
             ctx({ trigger: 'board' }))).toBeTrue();
     });
 
-    it('keeps a job away from the wrong kind of PLAYER ship', () => {
-        // 0x1000/0x2000/0x4000 are about the player's hull, not the
-        // përs's: the Bible's way of not offering a courier run to a
-        // battleship. AIType 1-2 are its "Freighters", 3+ warships.
-        expect(shipOffers(pers({}, { noMissionIfWarship: true }),
-            ctx({ playerShip: playerShip(3) }))).toBeFalse();
-        expect(shipOffers(pers({}, { noMissionIfWarship: true }),
-            ctx({ playerShip: playerShip(1) }))).toBeTrue();
-        expect(shipOffers(pers({}, { noMissionIfWimpyTrader: true }),
-            ctx({ playerShip: playerShip(1) }))).toBeFalse();
-        expect(shipOffers(pers({}, { noMissionIfBeefyTrader: true }),
-            ctx({ playerShip: playerShip(2) }))).toBeFalse();
-        expect(shipOffers(pers({}, { noMissionIfBeefyTrader: true }),
-            ctx({ playerShip: playerShip(1) }))).toBeTrue();
+    it('makes the offer whatever the PLAYER flies (përs Flags 0x1000 / '
+        + '0x2000 / 0x4000)', () => {
+        // The Bible words them "Don't offer if player is flying ...", but
+        // on the original a 0x4000 Derelict Decoy boarded from AI 1, AI 3
+        // and AI 4 hulls offered its trap every time (reference "Boarding
+        // a Drifting Derelict"). 0x1000 / 0x2000 and the hail trigger:
+        // GUESS, by analogy.
+        for (const flag of ['noMissionIfWimpyTrader', 'noMissionIfBeefyTrader',
+            'noMissionIfWarship'] as const) {
+            expect(shipOffers(pers({}, { [flag]: true }), ctx()))
+                .withContext(flag).toBeTrue();
+            expect(shipOffers(
+                pers({}, { [flag]: true, offerMissionOnBoarding: true }),
+                ctx({ trigger: 'board' }))).withContext(flag).toBeTrue();
+        }
     });
 });
 

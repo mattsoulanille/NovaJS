@@ -1,5 +1,4 @@
 import { PersData } from 'novadatainterface/pers_data';
-import { ShipData } from 'novadatainterface/ship_data';
 
 /**
  * ============================================================================
@@ -47,8 +46,8 @@ export function shipOfferTrigger(pers: PersData): ShipOfferTrigger | null {
 }
 
 /**
- * The four ENCOUNTER facts the përs QUOTE bits test, resolved by whoever
- * is looking at the world (the display plugins read them off synced
+ * The ENCOUNTER facts the përs QUOTE bits test, resolved by whoever is
+ * looking at the world (the display plugins read them off synced
  * components; specs state them outright).
  *
  * These gate the HAIL QUOTE ONLY — never the offer. The Bible names each
@@ -60,15 +59,11 @@ export function shipOfferTrigger(pers: PersData): ShipOfferTrigger | null {
  *   0x0010  "Only show HailQuote when ship begins to attack the player"
  *   0x0020  "Only show HailQuote when ship is disabled"
  *
- * An earlier reading of this module applied them to the OFFER as well,
- * on the theory that they describe when the person is willing to talk at
- * all. The stock data says otherwise, decisively: all 78 përs behind
- * mïsn 132 ("Escort Merchant") and all 63 behind the four Refuel Trader
- * missions set 0x0008, and their government is Civvies (gövt 157), which
- * allies with nobody the player can belong to — so gating the offer on
- * those bits made every one of those 141 missions unobtainable while
- * leaving the quote (which does advertise them) on screen. Only 0x1000 /
- * 0x2000 / 0x4000 are worded as offer gates ("Don't offer if...").
+ * An earlier reading of this module applied them to the OFFER as well;
+ * the stock data says otherwise: all 78
+ * përs behind mïsn 132 ("Escort Merchant") and all 63 behind the four
+ * Refuel Trader missions set 0x0008, and their government is Civvies
+ * (gövt 157), which allies with nobody the player can belong to.
  */
 export interface ShipOfferGates {
     /** The përs ship is currently disabled (përs Flags 0x0020). */
@@ -88,8 +83,6 @@ export interface ShipOfferContext {
     /** The player already has this mission, or it is not offerable to
      * them right now (NCB / AvailRandom / cargo space). */
     missionAvailable: boolean;
-    /** The PLAYER's ship class, for the three "no mission if..." bits. */
-    playerShip: ShipData | undefined;
 }
 
 /**
@@ -97,42 +90,34 @@ export interface ShipOfferContext {
  *
  * THREE THINGS DECIDE IT, and no others: the përs has a LinkMission, the
  * trigger that fired is the one this përs uses (0x0200), and the mission
- * is available to this player right now. Everything else the Bible
- * attaches to a përs is about the quote (see ShipOfferGates) — with one
- * exception, the three "no mission if..." bits:
+ * is available to this player right now; when it is not, a board falls
+ * through to the plunder dialog.
+ *
+ * NOT THE PLAYER'S HULL. The Bible lists three përs bits worded as offer
+ * gates:
  *
  *   0x1000  "Don't offer if player is flying a wimpy freighter (aiType 1)"
  *   0x2000  "Don't offer if player is flying a beefy freighter (aiType 2)"
  *   0x4000  "Don't offer if player is flying a warship (aiType 3)"
  *
- * Note they are about the PLAYER'S ship, not the përs's — the Bible's way
- * of keeping a courier job away from a battleship — and are resolved from
- * the player's shïp InherentAI, whose 1/2/3 are exactly the aiTypes the
- * flags name. 4 (interceptor) is not mentioned by any of the three; it is
- * counted with the warships, since an interceptor is no more a freighter
- * than a warship is.
+ * and this module used to refuse the offer on them. That made the four
+ * Derelict Decoy hulks (përs 156/157/182/183, all 0x4000) open the
+ * plunder dialog for any player in a warship or an interceptor —
+ * Matthew's 2026-11-28 playtest report. MEASURED on the original
+ * (docs/reference_experiments.md, "Boarding a Drifting Derelict"): a copy
+ * of përs 156 (0x4000) boarded from an InherentAI 3 hull, an AI 4 hull and
+ * an AI 1 hull offered mïsn 133 every time. So 0x4000 does not gate a
+ * board offer, and none of the three is read here. GUESS, not measured:
+ * that 0x1000 / 0x2000 behave the same, and that the HAIL trigger does
+ * too. What, if anything, the three bits do on the original is unknown
+ * (the runs did not hear the decoy's quote from any hull, so they say
+ * nothing about the quote), and NovaJS gives them no effect.
  */
 export function shipOffers(pers: PersData, ctx: ShipOfferContext): boolean {
     if (!pers.linkMission || shipOfferTrigger(pers) !== ctx.trigger) {
         return false;
     }
-    if (!ctx.missionAvailable) {
-        return false;
-    }
-    const flags = pers.flags;
-    const playerAi = ctx.playerShip?.inherentAI;
-    if (playerAi !== undefined) {
-        if (flags.noMissionIfWimpyTrader && playerAi === 1) {
-            return false;
-        }
-        if (flags.noMissionIfBeefyTrader && playerAi === 2) {
-            return false;
-        }
-        if (flags.noMissionIfWarship && playerAi >= 3) {
-            return false;
-        }
-    }
-    return true;
+    return ctx.missionAvailable;
 }
 
 /**
@@ -147,7 +132,7 @@ export function shipOffers(pers: PersData, ctx: ShipOfferContext): boolean {
  * targeted anything — so it belongs on the bottom-left status line, not
  * in a dialog.
  *
- * WHICH BITS GATE IT — all six, and they gate NOTHING ELSE (Bible,
+ * WHICH BITS GATE IT — these six, and they gate NOTHING ELSE (Bible,
  * përs Flags, verbatim):
  *
  *   0x0004  "HailQuote only shown when ship has a grudge against the
