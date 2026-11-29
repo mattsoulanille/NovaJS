@@ -31417,6 +31417,72 @@ AmmoLoad of -1 reads "0".
 `~/.local/share/novaref/evidence/20261128-shipinfoammo/a/20261128-224331-w62_shipinfoammo/`
 (`03-info1.png` .. `09-info4.png`).
 
+### Buy Ship on the class you fly, NOVAREF_OWNER=buyown: the class you are flying is LISTED, with Buy Ship greyed, the price pane blank and no caption; Option held or not, a click or an Option-click does nothing (no name prompt); the "used" Shuttle (another shïp) and the Heavy Shuttle stay buyable (2026-11-28)
+
+**Question** (Matthew, BUG_BUY_OWN_SHIP): "I think the original game
+prevents you from buying your own ship." Is Buy Ship greyed when the
+selected hull is the class you fly? Is there a caption? What does a click
+(and an Option-click) do? Does a sibling hull count?
+
+**Rig** (stock data, no plug-ins). Pilot `novaref-buyown`
+(`scripts/novaref/pilots/buyown_shuttle.json`: a stock Shuttle, shïp 128,
+at Earth, spöb 128, 5,000,000 credits, clean bits and records). Scenario
+`scripts/novaref/scenarios/buyown_yard.json`: Enter Ship, land, `s`, then
+hand-driven steps (`loops/interactive.mjs`). Earth's Shuttle has BuyRandom
+35, so it was NOT stocked on the first day; Done, Return (Leave), land, `s`
+was repeated (one day each) until the new Shuttle was the first cell: day
+13 (it had also been stocked on days 3, 4 and 6, so the class you fly is
+not hidden). Option was held with `down:alt` / `up:alt`; the Option-click
+is a click with `mods: opt`.
+
+| step | Buy Ship | price pane | caption | result |
+|---|---|---|---|---|
+| "Shuttle - used -" (shïp 362) selected | **live** | 60,000 / 5,000 / 55,000 / 5.00M | none | |
+| Heavy Shuttle selected | **live** | 17,500 / 5,000 / 12,500 / 5.00M | none | |
+| Shuttle (shïp 128, the class flown) selected | **greyed** | **blank** (no labels, no values) | **none** | description and picture shown, Info live |
+| the same, Option held | greyed | blank | none | |
+| Option released | greyed | blank | none | |
+| a plain click on Buy Ship | greyed | blank | none | **nothing** (no name prompt, no dialog) |
+| an Option-click on Buy Ship | greyed | blank | none | **nothing** |
+
+**Findings.**
+1. **The class you fly is listed but cannot be bought**: Buy Ship is
+   greyed and the price pane (Ship Price, Trade-In, Final Price, You Have)
+   is left blank, labels and all, as with nothing selected. There is no
+   caption saying why.
+2. **Option changes nothing** in the original (the button stays greyed; an
+   Option-click does nothing, where on a buyable hull it is an ordinary
+   purchase: wave 16, finding 4).
+3. **Only the very same shïp counts.** The "used" Shuttle (shïp 362, its
+   own resource with the same name) and the Heavy Shuttle are bought as
+   usual.
+
+**NovaJS (main b6417a8e, before this change)**: the Shuttle's Buy Ship was
+live with a trade-in quote (a Shuttle traded for a Shuttle); with ship
+storage on an Option-click bought and kept a second one: **mismatch**.
+
+**Applied (BUG_BUY_OWN_SHIP branch).** `isOwnShipClass` (the same shïp id)
+and the `ownShip` refusal in `canBuyShip` (`N/spaceport/shipyard_rules.ts`,
+no caption: `OWN_SHIP_MESSAGE` ''); the shipyard greys Buy Ship and blanks
+the price pane for it. NovaJS's departure (Matthew 2026-11-28): with ship
+storage on (`enhShipStorage`), holding Option un-greys Buy Ship LIVE,
+quoted as a buy-and-keep (Trade-In 0, the full price), and an Option-click
+buys a second one and stores yours; releasing Option or a window blur
+greys it again (`N/modifier_keys.ts`, fed by the session's capture-phase
+key listeners). With storage on, the hint "You fly this ship. Option-click
+Buy Ship to buy another and keep yours in storage." stands where
+KEEP_HINT does (the original has no text of its own). With storage off it
+is greyed, Option or not. Specs: `shipyard_own_ship_test.ts`.
+
+Confidence: high (screenshots; the new Shuttle seen on four days, the
+grey state read once with Option up and down).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-buyown/yard/20261128-223509-buyown_yard/`
+(`03-shuttle-used.png`, `05-heavy-shuttle.png`, `06-day1.png` ..
+`18-day13.png`, `19-own-shuttle.png`, `20-own-shuttle-alt.png`,
+`21-own-shuttle-released.png`, `22-own-plain-click.png`,
+`23-own-option-click.png`).
+
 ## Pending
 
 | id | question | status |

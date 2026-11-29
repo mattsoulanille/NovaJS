@@ -1,0 +1,17 @@
+{
+ "name": "buyown_yard",
+ "_comment": "BUG_BUY_OWN_SHIP: land at Earth in a Shuttle, open the shipyard, then hand-driven steps (inbox ~/.local/share/novaref/inbox/buyown.jsonl): select the Shuttle / Heavy Shuttle, shots with Option held (down:alt) and released, plain and Option clicks on Buy Ship (any name prompt is Cancelled).",
+ "pilot": { "as": "novaref-buyown" },
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "keys": "l wait 1000 l wait 8000" },
+  { "move": true },
+  { "shot": "spaceport", "window": true },
+  { "keys": "s wait 2500" },
+  { "shot": "yard", "window": true },
+  { "script": "../loops/interactive.mjs", "args": { "inbox": "~/.local/share/novaref/inbox/buyown.jsonl", "maxMs": 1200000 } },
+  { "keys": "up:alt" },
+  { "shot": "end", "window": true }
+ ],
+ "pull": true
+}
