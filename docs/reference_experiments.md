@@ -28504,7 +28504,9 @@ probes but shows it with no box at `35-sw-25`).
   10000`, shot, `Return`, shot, `Return`, repeated: a Return that finds
   no offer leaves, so the loop heals itself); a visit asks only some of
   them (six of ten, two of four), so give each offer you must see its own
-  run.
+  run. NOT GENERAL (2026-11-29, onedaylater): an AUTO-ABORT setter's bit
+  was asked on the next re-landing, from the bar and from the main
+  spaceport alike; these rigs' setters stayed active.
 - **A bw_rest attempt found foreign plug-ins (2026-11-28):** its first
   attempt died at launch ("EV Nova is not running"), and the retry found
   `testkit` and `w61_g0bm1` in Plug-ins under our lock, refused to run and
@@ -33592,6 +33594,84 @@ TechLevels and three govts; each cell one run).
 shot per tile, `sheet_yard.png` / `sheet_hire.png`; `cells/te_<cell>.mjs`
 the per-run plug-in specs, `pilots/`, `scen/`, `tools/gen.mjs`,
 `tools/queue.sh`, `tools/sheet.sh`).
+
+### A next-day AvailLoc 3 mission on a re-landing (onedaylater), NOVAREF_OWNER=onedaylater: a main-spaceport mission that an accept opened IS asked on the next day's re-landing in the same system, no jump between; the window crön (PreHoldoff 1, Duration 1) activates the day after its bit, runs OnStart a day later and OnEnd the day after that (2026-11-29)
+
+**Question** (a playtester's ARPIA pilot, `pilots_debug/w_cant_get_mission_one_day_later.plt`:
+"One of the missions tells him to come back exactly one day later. He
+leaves and lands, but it doesn't fire."). ARPIA's "Silent mission - X4"
+(arpia:1021, Las Vegas trade center, AvailLoc 4, auto-abort, can't refuse,
+invisible, TimeLimit 1, OnAccept b20065) says "Be in the spaceport
+tomorrow, no later"; "Silent mission - X5" (arpia:1022, Las Vegas, AvailLoc
+3, AvailBits `b20065 & !((b20066 | b20125) | b20138)`) is the meeting, and
+crön arpia:392 "X5 Mission Avail Cron" (EnableOn `b20065 & !(b20137 |
+b20138)`, Random 100, PreHoldoff 1, Duration 1, OnStart b20137, OnEnd
+`b20138 & !b20137`) closes it; crön arpia:407 "X5 Missed Cron" then aborts
+the investigation (A1017) and resets the chain. NovaJS froze every
+location's offer set for the system visit (#324 wave 22, finding 4), so a
+take-off and re-landing never asked X5; only a game load (a new visit)
+did, which is how the playtester got it in the end. Does the original ask
+X5 on the re-landing, and when does the window crön run?
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/xo_onedaylater.mjs` (sorts
+after the test kit): ARPIA's three resources copied onto Kit FF Port (spöb
+2047) with bits 9760-9764 — mïsn 1063 "OD trade tip" (X4's fields, but
+AvailLoc 1: the port shows no Trade Center button, first run), mïsn 967
+"OD next day" (X5's), crön 600 (arpia:392's, "&" and all) — and dësc 2047
+as a PROBE printing each bit with `{bXXXX "SET" "clear"}` on every landing.
+Control `xo_onedaylater_b.mjs`: the tip at the main spaceport (AvailLoc 3).
+Kit Lancer pilot `pilots/od_main.json` (b9760 only). Hand-driven: land,
+tip, then Leave / pull / land, repeated.
+
+| run | step (date) | probe at the landing | offer | pilot after the Leave (crön 600 slot) |
+|---|---|---|---|---|
+| A (bar tip) | land (June 23), bar: tip, Okay | all clear | - | - |
+| A | Leave, land (June 24) | tip SET, start clear, end clear | **OD NEXT DAY, No / Yes** (No) | June 24: bits 9760 9761, duration 1, holdoff 1 |
+| A | Leave, land (June 25) | start SET, end clear, met SET | none (met) | June 25: + 9762 9763, duration 1, holdoff 0 |
+| A | Leave, land (June 26) | | none | June 26: 9763 cleared, **9764 set**, slots -1 |
+| B (spaceport tip) | land (June 23): tip asked on landing, Okay | all clear | (the tip) | - |
+| B | Leave, land (June 24) | tip SET | **OD NEXT DAY, No / Yes** | June 24: 9760 9761, duration 1, holdoff 1 |
+
+**Findings.**
+1. **The re-landing asks a main-spaceport mission that an accept made
+   available during the visit**, whether the accept was in the bar (A) or
+   at the main spaceport itself (B). So "AvailLoc 3 offers chained by bits
+   need a jump" (side findings of "Offer buttons fit their labels" and
+   "Special cargo that weighs nothing") is not general: those rigs' setters
+   were inert missions that stayed ACTIVE (this tip auto-aborts), and that
+   run's "a few offers per visit, then none" is still unexplained.
+2. **The window crön:** activated on the first day after the bit (the
+   take-off's day: holdoff 1 / duration 1 in the pilot), OnStart the day
+   after, OnEnd the day after that; the OnEnd's `&` does nothing and its
+   `!b9763` applies. So X5 is open on the tip's day and the next two
+   days. A jump out and back (a take-off day plus a day per jump, more for
+   a heavy hull) lands on the third day, after the OnEnd: ARPIA's
+   "tomorrow" means a plain take-off and re-landing.
+
+**NovaJS before (main bacb3881).** Crön timing **matches**
+(`runCronsForDays`: pre on D+1, OnStart D+2, OnEnd D+3; landing, not
+take-off, advances the day, the same count). The offer: **mismatch**, the
+main spaceport's set was frozen for the visit (`rollLandingOffers`,
+`N/spaceport/mission_offers.ts`), reproduced headless on the playtester's
+pilot (a copy with b20065 cleared and crön 392 idle: X4 in the trade
+center, Leave, land: no X5; with the fix: X5's "The day has come ...").
+
+**Applied (onedaylater).** `rollLandingOffers` adds, at every touch-down,
+the AvailLoc 3 missions that qualify now and are not in the visit's set
+(`addNewlyQualifying`): offers already there keep their frozen choices,
+AvailRandom answers stay the visit's. The other locations stay frozen per
+visit (wave 22's venues, wave 21's bar and BBS). Specs:
+`N/spaceport/landing_offers_test.ts` (a re-landing asks the follow-up; the
+bar stays frozen; frozen choices kept), `N/nova_plugin/missions/cron_logic_test.ts`
+(arpia:392's measured timing). Confidence: high for 1 and 2 (two runs,
+probe shots and pilots agree).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-onedaylater/`
+(`runs/20261129-145541-od_main/` A: `03-bar0`, `06-land1`, `08-land2`,
+`pilot-leave1..4/`; `runs/20261129-150612-od_b/` B: `02-land0`, `04-land1`,
+`pilot-leave1/`; `runs/20261129-145220-od_main/` the first attempt (no
+Trade Center button); `tools/cronstate.mjs` reads the pilots' bits and
+crön slot).
 
 ## Pending
 

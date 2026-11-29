@@ -306,12 +306,14 @@ export function rollLandingOffers(landing: LandingOffers,
  * and an outfitter offer that an accept made available waited for the
  * next system entry). Withdrawals stay live at every read (landingOffers).
  *
- * KNOWN DIFFERENCE: three earlier side findings saw an AvailLoc 3 offer
- * whose bit was set DURING the visit go unasked on re-landings ("Offer
- * buttons fit their labels" side finding 1, "Special cargo that weighs
- * nothing" finding 4); in those rigs the bit came from an accept at the
- * main spaceport itself, here from the bar. See the reference entry's
- * control run for which way that went.
+ * The control run moved the tip to the main spaceport itself (AvailLoc
+ * 3, accepted on the first landing): the follow-up was asked on the
+ * next-day re-landing all the same. KNOWN DIFFERENCE: two earlier side
+ * findings saw a bit-chained AvailLoc 3 offer go unasked on re-landings
+ * ("Offer buttons fit their labels" side finding 1, "Special cargo that
+ * weighs nothing" finding 4); those rigs' setters were inert missions
+ * that stayed ACTIVE (this one auto-aborts), and that run's "a few
+ * offers, then none" was not explained either. Not separated.
  */
 function addNewlyQualifying(frozen: MissionOffer[], session: MissionSession,
     universe: MissionUniverse, location: number, rolls?: OfferRolls): void {
