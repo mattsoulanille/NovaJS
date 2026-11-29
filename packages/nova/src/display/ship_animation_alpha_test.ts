@@ -24,7 +24,9 @@ import {
     CLOAKED_ALPHA_OWN_ESCORT, ShipAnimationSystem,
 } from './ship_animation_plugin.js';
 import { FormationComponent, NpcComponent } from '../nova_plugin/npc/index.js';
-import { MurkFadeSystem, MurkResource } from './system_environment_plugin.js';
+import {
+    MurkCentreResource, MurkFadeSystem, MurkResource,
+} from './system_environment_plugin.js';
 
 /**
  * A ship graphic's CONTAINER alpha has two contributors — the system's
@@ -89,6 +91,7 @@ async function alphaWorld({ murk, withMurkSystem = true, murkSystemFirst = false
         { time: 1000, delta_ms: 16, delta_s: 0.016 } as never);
     world.resources.set(SimulationGameDataResource, gameData);
     world.resources.set(MurkResource, { systemMurk: murk, murkReduction: 0 });
+    world.resources.set(MurkCentreResource, {});
     // The display derives the player's scanner from their synced outfits.
     await world.addPlugin(CloakDisplayPlugin);
     // Insertion order is the topological sort's tiebreak, so a world that

@@ -1,3 +1,4 @@
+import type { Position } from "nova_ecs/datatypes/position";
 import { Optional } from "nova_ecs/optional";
 import { Plugin } from "nova_ecs/plugin";
 import { MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
@@ -139,10 +140,35 @@ const PlayerPositionQuery =
     new Query([MovementStateComponent, PlayerShipSelector] as const);
 
 /**
+ * Where the murk is measured from: the player's ship while it is in the
+ * world, and where it last was while it is not.
+ *
+ * Docked at a HYPERGATE the ship is out of the world (client/docking.ts,
+ * as at a spaceport) while the gate map is drawn over this system's space,
+ * which keeps running behind it until the pick's white-out or the
+ * lift-off. The camera stays where the ship was (CenterShipSystem only
+ * moves it with a ship), and so does the murk: measuring from "no player"
+ * drew every object at full alpha, and the murk vanished the moment the
+ * ship landed on the gate (Matthew, 2026-11-29: "Murk seems to disappear
+ * when landing on a hypergate."; scripts/murk_transit_browser.mjs). A
+ * hyperjump leaves its world under the hyperspace layer and a wormhole
+ * tears its world down at once, so neither shows such a frame. Undefined
+ * until this world first has the player's ship (a destination world
+ * before the ship is inserted, under the jump white or the hyperspace
+ * layer).
+ */
+export interface MurkCentre {
+    position?: Position;
+}
+export const MurkCentreResource = new Resource<MurkCentre>('MurkCentre');
+
+/**
  * Fades each space object into the background colour based on its distance
- * from the player's ship. The player's own ship is at distance zero, so it
- * always renders fully. Runs every frame after ObjectDrawSystem so pooled
- * graphics reacquired by new entities pick up the right alpha immediately.
+ * from the player's ship (or, while the ship is out of the world, from
+ * where it last was: MurkCentre). The player's own ship is at distance
+ * zero, so it always renders fully. Runs every frame after
+ * ObjectDrawSystem so pooled graphics reacquired by new entities pick up
+ * the right alpha immediately.
  *
  * Alpha ownership: this system owns every graphic's CONTAINER alpha.
  * Systems that fade specific entities further (e.g. DebrisDrawSystem)
@@ -157,17 +183,20 @@ const PlayerPositionQuery =
  */
 export const MurkFadeSystem = new System({
     name: 'MurkFadeSystem',
-    args: [MurkResource, AnimationGraphicComponent, MovementStateComponent,
-        PlayerPositionQuery] as const,
-    step(murk, graphic, movementState, players) {
+    args: [MurkResource, MurkCentreResource, AnimationGraphicComponent,
+        MovementStateComponent, PlayerPositionQuery] as const,
+    step(murk, centre, graphic, movementState, players) {
         const player = players[0];
-        if (!player) {
+        if (player) {
+            // Position is immutable, so keeping the reference is safe.
+            centre.position = player[0].position;
+        }
+        if (!centre.position) {
             graphic.container.alpha = graphic.cloakAlpha;
             return;
         }
-        const [{ position: playerPosition }] = player;
         const distance = movementState.position
-            .subtract(playerPosition).length;
+            .subtract(centre.position).length;
         graphic.container.alpha = murkAlpha(distance, murk) * graphic.cloakAlpha;
     },
     after: [ObjectDrawSystem, ShipAnimationSystem],
@@ -262,6 +291,7 @@ export const SystemEnvironmentPlugin: Plugin = {
             murkReduction: 0,
         };
         world.resources.set(MurkResource, murkState);
+        world.resources.set(MurkCentreResource, {});
 
         // A negative murk value hides the starfield (Bible: "less than zero
         // is equivalent to zero murk but also hides the starfield").
@@ -319,5 +349,6 @@ export const SystemEnvironmentPlugin: Plugin = {
         }
         world.resources.delete(MurkHazeResource);
         world.resources.delete(MurkResource);
+        world.resources.delete(MurkCentreResource);
     }
 };

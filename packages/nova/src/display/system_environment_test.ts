@@ -1,9 +1,21 @@
 import "jasmine";
+import { Position } from "nova_ecs/datatypes/position";
+import { Entity } from "nova_ecs/entity";
+import {
+    MovementState, MovementStateComponent,
+} from "nova_ecs/plugins/movement_plugin";
+import { World } from "nova_ecs/world";
 import { getIntegrationGameData } from "../communication/simulation_test_fixture.js";
+import { PlayerShipSelector } from "../nova_plugin/player/index.js";
+import type { AnimationGraphic } from "./animation_graphic.js";
+import { AnimationGraphicComponent } from "./animation_graphic_plugin.js";
 import {
     effectiveMurk,
     FULL_MURK_VANISH_DISTANCE,
+    MurkCentreResource,
     murkAlpha,
+    MurkFadeSystem,
+    MurkResource,
     MurkState,
     starfieldMurkAlpha,
 } from "./system_environment_plugin.js";
@@ -133,5 +145,82 @@ describe("starfieldMurkAlpha", () => {
     it("brightens when an outfit reduces murk", () => {
         expect(starfieldMurkAlpha(0, murk(50, 25)))
             .toBeGreaterThan(starfieldMurkAlpha(0, murk(50)));
+    });
+});
+
+describe("MurkFadeSystem", () => {
+    // Murk 100: everything past FULL_MURK_VANISH_DISTANCE is gone.
+    const FAR = FULL_MURK_VANISH_DISTANCE * 3;
+    let world: World;
+    let player: Entity;
+    let npc: Entity;
+    let graphic: { container: { alpha: number }, cloakAlpha: number };
+
+    function at(x: number, y: number) {
+        return { position: new Position(x, y) } as unknown as MovementState;
+    }
+
+    beforeEach(() => {
+        world = new World("murk fade test");
+        world.resources.set(MurkResource, { systemMurk: 100, murkReduction: 0 });
+        world.resources.set(MurkCentreResource, {});
+        world.addSystem(MurkFadeSystem);
+        player = new Entity("player");
+        player.components.set(MovementStateComponent, at(0, 0));
+        player.components.set(PlayerShipSelector, undefined);
+        graphic = { container: { alpha: 1 }, cloakAlpha: 1 };
+        npc = new Entity("npc");
+        npc.components.set(MovementStateComponent, at(FAR, 0));
+        npc.components.set(AnimationGraphicComponent,
+            graphic as unknown as AnimationGraphic);
+        world.entities.set("npc", npc);
+    });
+
+    it("hides an object beyond the murk around the player's ship", () => {
+        world.entities.set("player", player);
+        world.step();
+        expect(graphic.container.alpha).toBe(0);
+    });
+
+    // Matthew, 2026-11-29: "Murk seems to disappear when landing on a
+    // hypergate." Docking at a gate takes the player's ship out of the
+    // world while the gate map still shows this system's space around
+    // it: the murk stays where the ship was.
+    it("keeps the murk where the player's ship was once it leaves the world",
+        () => {
+            world.entities.set("player", player);
+            world.step();
+            world.entities.delete("player");
+            world.step();
+            expect(graphic.container.alpha).toBe(0);
+            // Another object right where the ship docked stays in view.
+            npc.components.set(MovementStateComponent, at(10, 0));
+            world.step();
+            expect(graphic.container.alpha).toBe(1);
+        });
+
+    it("follows the ship again when it comes back", () => {
+        world.entities.set("player", player);
+        world.step();
+        world.entities.delete("player");
+        world.step();
+        player.components.set(MovementStateComponent, at(FAR - 10, 0));
+        world.entities.set("player", player);
+        world.step();
+        expect(graphic.container.alpha).toBe(1);
+    });
+
+    it("multiplies in the cloak fade", () => {
+        world.entities.set("player", player);
+        npc.components.set(MovementStateComponent, at(10, 0));
+        graphic.cloakAlpha = 0.25;
+        world.step();
+        expect(graphic.container.alpha).toBe(0.25);
+    });
+
+    it("draws objects unfaded before the world has ever had the ship", () => {
+        graphic.cloakAlpha = 0.5;
+        world.step();
+        expect(graphic.container.alpha).toBe(0.5);
     });
 });
