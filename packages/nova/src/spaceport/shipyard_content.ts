@@ -235,14 +235,18 @@ export function buttonRightEdge(spec: ShipyardButtonSpec): number {
  * valuation, which is the same reason canBuyShip is refused there.
  */
 export function shipyardPriceReadout(newShip: ShipData | undefined,
-    context: ShipPurchaseContext | undefined): ShipyardPriceReadout | undefined {
+    context: ShipPurchaseContext | undefined,
+    /** A buy-and-keep (ship storage): nothing traded in, the full price. */
+    keep = false): ShipyardPriceReadout | undefined {
     if (!newShip || !context) {
         return undefined;
     }
+    const listPrice = shipListPrice(newShip, context);
     return {
-        shipPrice: formatPrice(shipListPrice(newShip, context)),
-        tradeIn: formatPrice(tradeInValue(context)),
-        finalPrice: formatPrice(shipPurchasePrice(newShip, context)),
+        shipPrice: formatPrice(listPrice),
+        tradeIn: formatPrice(keep ? 0 : tradeInValue(context)),
+        finalPrice: formatPrice(keep ? listPrice
+            : shipPurchasePrice(newShip, context)),
         youHave: formatPrice(context.credits),
     };
 }

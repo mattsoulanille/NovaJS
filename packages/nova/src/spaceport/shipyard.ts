@@ -22,6 +22,7 @@ import { ScrollArrow } from './scroll_arrow.js';
 import { ScrollTextPane, shopDescriptionPane } from './scroll_text_pane.js';
 import { ShopSearchField } from './shop_search.js';
 import { enhancementEnabled } from '../enhancements.js';
+import { isOptionHeld, optionHeldChanges } from '../modifier_keys.js';
 import { ShipInfoDialog } from './ship_info.js';
 import { HangarDialog } from './hangar_dialog.js';
 import { buyAndKeep, canBuyAndKeep } from './ship_storage.js';
@@ -41,6 +42,7 @@ import {
     buildPurchasedShip,
     canBuyShip,
     deployedUnitCount,
+    isOwnShipClass,
     purchaseContextFrom,
     runShipTradeSetStrings,
     ShipPurchaseContext,
@@ -77,6 +79,15 @@ export const SHIPYARD_PICT = 'nova:8501';
  */
 export const KEEP_HINT =
     'Option-click Buy Ship to keep your ship in storage (no trade-in).';
+
+/**
+ * KEEP_HINT's counterpart for the class the player already flies, whose
+ * Buy Ship is greyed (the original's, which says nothing) until Option is
+ * held: then a buy-and-keep buys a second one.
+ */
+export const OWN_SHIP_HINT =
+    'You fly this ship. Option-click Buy Ship to buy another and keep '
+    + 'yours in storage.';
 
 export class Shipyard extends Menu<Entity> {
     private pictContainer = new PIXI.Container();
@@ -466,7 +477,15 @@ export class Shipyard extends Menu<Entity> {
      */
     override show(input: Entity): Promise<Entity> {
         this.visit = this.transaction?.savepoint('shipyard');
-        return super.show(input);
+        const shown = super.show(input);
+        // Buy Ship on the class you fly follows Option LIVE while the
+        // shipyard is up (refreshTradeState; modifier_keys.ts).
+        const option = optionHeldChanges.subscribe(() => {
+            if (this.alive && this.container.visible) {
+                this.refreshTradeState();
+            }
+        });
+        return shown.finally(() => option.unsubscribe());
     }
 
     protected override setInput(input: Entity) {
@@ -516,18 +535,31 @@ export class Shipyard extends Menu<Entity> {
     private refreshTradeState() {
         const ship = this.itemGrid?.selection;
         const context = this.purchaseContext();
-        this.setPriceText(shipyardPriceReadout(ship, context));
         // Info is greyed until a hull is picked, as Buy Ship is: both
         // pills are dark on the R8 wave-5 05-shipyard.png, which opens
         // with nothing selected.
         this.buttons.info.state = ship ? 'normal' : 'grey';
         this.keepHint.visible = false;
         if (!ship || !context) {
+            this.setPriceText(shipyardPriceReadout(ship, context));
             this.buttons.buy.state = 'grey';
             return;
         }
         const stockCheck = canBuyStockShip(ship, this.stockContext());
-        const check = canBuyShip(ship, context);
+        const shipStorage = enhancementEnabled('enhShipStorage');
+        // The class you already fly: greyed, its price pane blank and no
+        // caption, as in the original (reference "Buy Ship on the class
+        // you fly", 2026-11-28; canBuyShip refuses the trade), but live
+        // while Option is held with ship storage on, since an Option-click
+        // then buys a second one and stores yours (buyShip), quoted at the
+        // full price. Releasing Option (or the window losing focus) greys
+        // it again.
+        const ownClass = isOwnShipClass(ship, context);
+        const keepOwn = ownClass && shipStorage && isOptionHeld();
+        this.setPriceText(ownClass && !keepOwn ? undefined
+            : shipyardPriceReadout(ship, context, keepOwn));
+        const check = keepOwn
+            ? canBuyAndKeep(ship, context) : canBuyShip(ship, context);
         this.buttons.buy.state =
             (stockCheck.allowed && check.allowed) ? 'normal' : 'grey';
         if (stockCheck.allowed) {
@@ -536,9 +568,11 @@ export class Shipyard extends Menu<Entity> {
             this.text.status.text = stockCheck.message;
         }
         // Ship storage's buy-and-keep, said where a buyable hull's denial
-        // would otherwise be.
-        this.keepHint.visible = this.buttons.buy.state === 'normal'
-            && enhancementEnabled('enhShipStorage');
+        // would otherwise be; for your own class, how to buy it at all.
+        this.keepHint.text = ownClass ? OWN_SHIP_HINT : KEEP_HINT;
+        this.keepHint.visible = shipStorage && stockCheck.allowed
+            && this.text.status.text === ''
+            && (ownClass || this.buttons.buy.state === 'normal');
     }
 
     /**
@@ -718,7 +752,10 @@ export class Shipyard extends Menu<Entity> {
      * KEEPS: full price, no trade-in, the current hull put into storage
      * under its own name (ship_storage.ts buyAndKeep), through the same
      * name prompt, whose Cancel buys nothing here too. The keyboard's buy
-     * is always the ordinary trade-in.
+     * is always the ordinary trade-in. The class the player already flies
+     * is bought ONLY that way (canBuyShip refuses it; the button is live
+     * just while Option is held), so a click whose Option was let go
+     * before the release buys nothing.
      */
     async buyShip(click?: ButtonClick): Promise<void> {
         if (this.naming) {

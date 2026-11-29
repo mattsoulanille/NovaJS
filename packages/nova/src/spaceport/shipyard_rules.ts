@@ -273,7 +273,7 @@ export function shipPurchasePrice(newShip: ShipData,
     return Math.max(0, shipListPrice(newShip, context) - tradeInValue(context));
 }
 
-export type ShipDenialReason = 'fightersDeployed' | 'credits';
+export type ShipDenialReason = 'ownShip' | 'fightersDeployed' | 'credits';
 
 export type ShipyardCheck =
     | { allowed: true }
@@ -297,17 +297,43 @@ export function deployedUnitCount(
 }
 
 /**
- * Whether the player can buy `newShip` right now: no bay fighters may be
- * deployed (judgment call 8 — the trade would hand over their hangar),
- * and the charge must not exceed the player's credits, so a trade can
- * never drive the balance negative.
+ * The original's own caption under a greyed Buy Ship for the class you
+ * already fly: none. Measured (reference "Buy Ship on the class you fly",
+ * 2026-11-28): a Shuttle pilot at Earth sees the Shuttle listed with Buy
+ * Ship greyed, the price pane blank and no caption, Option held or not;
+ * a click or an Option-click does nothing (no name prompt). The "used"
+ * Shuttle (another shïp) and the Heavy Shuttle stay buyable.
+ */
+export const OWN_SHIP_MESSAGE = '';
+
+/**
+ * Whether `newShip` is the very class the player is flying: the same shïp
+ * resource, so a sibling hull (the Heavy Shuttle to a Shuttle, a "used"
+ * copy) is another class.
+ */
+export function isOwnShipClass(newShip: ShipData,
+    context: Pick<ShipPurchaseContext, 'currentShip'>): boolean {
+    return newShip.id === context.currentShip.id;
+}
+
+/**
+ * Whether the player can buy `newShip` right now: not the class they
+ * already fly (a trade-in of a hull for its twin; the original greys Buy
+ * Ship for it, OWN_SHIP_MESSAGE), no bay fighters may be deployed
+ * (judgment call 8 — the trade would hand over their hangar), and the
+ * charge must not exceed the player's credits, so a trade can never drive
+ * the balance negative. Ship storage's buy-and-keep (ship_storage.ts
+ * canBuyAndKeep) is the one way to buy a second of your class.
  *
- * The fighter check comes first because it is structural: coming back with
- * more money does not make the trade safe, whereas recalling the fighters
- * does.
+ * The class and fighter checks come first because they are structural:
+ * coming back with more money does not make the trade possible, whereas
+ * recalling the fighters does.
  */
 export function canBuyShip(newShip: ShipData,
     context: ShipPurchaseContext): ShipyardCheck {
+    if (isOwnShipClass(newShip, context)) {
+        return { allowed: false, reason: 'ownShip', message: OWN_SHIP_MESSAGE };
+    }
     if (deployedUnitCount(context) > 0) {
         return {
             allowed: false, reason: 'fightersDeployed',

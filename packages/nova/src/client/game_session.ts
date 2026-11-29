@@ -45,6 +45,7 @@ import {
 import { EscortPanelResource } from '../display/escort_panel_plugin.js';
 import { AddEnemyEvent, DebugActionEvent } from '../display/status_bar.js';
 import { isTextEntryActive } from '../input_focus.js';
+import { installModifierTracking } from '../modifier_keys.js';
 import {
     ControlEvent, displayNameOf, EcsControlEvent, Controls,
     SimulationGameDataResource,
@@ -478,6 +479,10 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     const releaseKeys = () => controlRouter.releaseKeys();
     window.addEventListener('blur', releaseKeys);
     sessionDisposers.push(() => window.removeEventListener('blur', releaseKeys));
+    // Whether Option is held, for landed UI that follows it live (the
+    // shipyard's Buy Ship on the hull you fly: modifier_keys.ts). Its own
+    // capture listeners and blur, ahead of every handler below.
+    sessionDisposers.push(installModifierTracking(window));
 
     const controlSinks: ControlSinks = {
         controlEvents: emitControlEvents,
