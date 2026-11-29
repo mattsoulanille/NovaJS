@@ -7,6 +7,7 @@ import { Plugin } from "nova_ecs/plugin";
 import { MovementStateComponent, MovementSystem } from "nova_ecs/plugins/movement_plugin";
 import { Resource } from "nova_ecs/resource";
 import { System } from "nova_ecs/system";
+import type { World } from "nova_ecs/world";
 import * as PIXI from "pixi.js";
 import RBush, { BBox } from "rbush";
 import seedrandom from 'seedrandom';
@@ -34,7 +35,7 @@ interface Star extends BBox {
     seen: number,
 }
 
-class Starfield {
+export class Starfield {
     private textures: PIXI.Texture[];
     private positionFactorRange: [number, number];
     container = new PIXI.Container();
@@ -229,6 +230,28 @@ const StarfieldResize = new System({
     // after the screen-size plugin's own.
     after: [ResizeSystem],
 });
+
+/**
+ * Hands `world`'s starfield over to a new owner, which then draws and
+ * destroys it: the jump's in-hyperspace layer (jump_starfield.ts) keeps
+ * flying the departing ship over these very stars while the world they
+ * belonged to is torn down. The world forgets it — its systems and its
+ * resource go, so neither its teardown (SystemEnvironmentPlugin's
+ * re-brightening, this plugin's removeChild) nor a late resize touches
+ * the stars again — and the container comes off the world layer.
+ * Undefined when the world has no starfield.
+ */
+export function takeStarfield(world: World): Starfield | undefined {
+    const starfield = world.resources.get(StarfieldResource);
+    if (!starfield) {
+        return undefined;
+    }
+    world.removeSystem(StarfieldSystem);
+    world.removeSystem(StarfieldResize);
+    world.resources.delete(StarfieldResource);
+    starfield.container.parent?.removeChild(starfield.container);
+    return starfield;
+}
 
 export function starfield({ density = 0.00002,
     positionFactorRange = [0, 0.5] as [number, number] } = {}): Plugin {

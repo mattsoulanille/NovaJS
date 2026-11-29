@@ -13,6 +13,10 @@ import { DisplayAssetDataResource, SimulationGameDataResource } from '../nova_pl
 import { FinishJumpEvent, JumpComponent, jumpBurnMs, WARP_OUT_SOUND, WARP_UP_FAST_SOUND, WARP_UP_SOUND } from '../nova_plugin/travel/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { ShipComponent } from '../nova_plugin/ship/index.js';
+import {
+    dropJumpStarfield, jumpStarfield, ScreenCover, ScreenRect,
+    startJumpStarfield,
+} from './jump_starfield.js';
 import { PixiAppResource } from './pixi_app_resource.js';
 import { ShipBaseSetAnimationSystem } from "./ship_animation_plugin.js";
 import type { StatusBar } from './status_bar.js';
@@ -22,18 +26,20 @@ import { StatusBarResource } from './status_bar_resource.js';
 /**
  * How the origin -> destination transition is drawn.
  * - 'flash': the reference engine's behavior — no fade during the
- *   departure burn; the space view goes full white right at the
- *   transition (a jump or a hypergate; never a wormhole) and the
- *   destination's first frame clears it outright, a hard cut. MEASURED
- *   (reference "The hyperspace white flash, 2026-11-28"): the original
- *   draws ONE white frame between the departing system's last frame and
- *   the destination's first, with no ramp either way: one 60 Hz refresh
- *   (16.7 ms) in 19 of 20 jumps into empty systems, one or two (16.7-33
- *   ms, about 25 ms on average) into stock systems with traffic, never
- *   more; its frame is about 18 ms (56 fps on the reference iMac).
- *   NovaJS's destination takes longer than that to load (a worker, a
- *   room, the assets: always several drawn frames), and the white simply
- *   stays up through the load.
+ *   departure burn, and a hard white flash at the transition (a jump or
+ *   a hypergate; never a wormhole). MEASURED (reference "The hyperspace
+ *   white flash, 2026-11-28"): the original draws ONE white frame
+ *   between the departing system's last frame and the destination's
+ *   first, with no ramp either way: one 60 Hz refresh (16.7 ms) in 19 of
+ *   20 jumps into empty systems, one or two (16.7-33 ms, about 25 ms on
+ *   average) into stock systems with traffic, never more; its frame is
+ *   about 18 ms (56 fps on the reference iMac). NovaJS's destination
+ *   takes longer than that to load (a worker, a room, the assets: always
+ *   several drawn frames, about a second). A HYPERJUMP spends the load
+ *   in hyperspace (jump_starfield.ts: the ship flying on over the stars
+ *   it left) and then shows the one white frame on the destination's
+ *   first frame; a HYPERGATE's white stays up through the load, and the
+ *   destination's first frame clears it.
  * - 'fade': a gentler alternative — the screen gradually whitens over
  *   the departure burn and fades back in over the arrival
  *   deceleration.
@@ -83,54 +89,23 @@ const JUMP_BAR_SNAPSHOT_NAME = 'JumpStatusBarSnapshot';
 const BAR_HANDOVER_TIMEOUT_MS = 2000;
 const BAR_HANDOVER_HARD_TIMEOUT_MS = 10000;
 
-/** A rectangle in app-stage (= app.screen) coordinates. */
-export interface ScreenRect {
-    x: number, y: number, width: number, height: number,
-}
+export type { ScreenRect } from './jump_starfield.js';
 
 /**
- * The white cover: everything but the status bar. The reference engine
- * whitens the space view and leaves the bar as it was (the arrival frame
- * of the 2026-11-28 jumpflash recording is white across the play area,
- * x 0-639 of the 832 px window, while the bar beside it keeps its normal
- * luma), so the bar's rectangle is cut out of the white. Below the bar,
- * on a screen taller than it, is space, and whitens (a GUESS: the
- * reference window was no taller than its bar). Redrawn only when the
- * geometry changes.
+ * The white cover: everything but the status bar (ScreenCover's hole).
+ * The reference engine whitens the space view and leaves the bar as it
+ * was.
  */
-export class JumpFadeOverlay extends PIXI.Graphics {
-    private geometryKey = '';
-    /** The rectangle left uncovered, as last drawn (for specs). */
-    hole: ScreenRect | undefined;
-
-    cover(screen: { width: number, height: number }, hole?: ScreenRect) {
-        const key = hole
-            ? `${screen.width},${screen.height},${hole.x},${hole.y},`
-                + `${hole.width},${hole.height}`
-            : `${screen.width},${screen.height}`;
-        if (key === this.geometryKey) {
-            return;
-        }
-        this.geometryKey = key;
-        this.hole = hole && { ...hole };
-        this.clear();
-        this.beginFill(0xffffff);
-        this.drawRect(0, 0, screen.width, screen.height);
-        if (hole) {
-            this.beginHole();
-            this.drawRect(hole.x, hole.y, hole.width, hole.height);
-            this.endHole();
-        }
-        this.endFill();
-    }
-}
+export class JumpFadeOverlay extends ScreenCover {}
 
 /**
  * The white overlay is OWNED BY THE PIXI APP'S ROOT STAGE, not by the
  * per-system display world: display worlds are torn down and rebuilt
- * across a system transition, and the screen must stay white from the
- * moment the departing world vanishes until the destination world has
- * loaded and the arriving ship is visible again. So it lives exactly as
+ * across a system transition, and the screen must stay covered (white,
+ * or a hyperjump's starfield, jump_starfield.ts, which lives the same
+ * way) from the moment the departing world vanishes until the
+ * destination world has loaded and the arriving ship is visible again.
+ * So it lives exactly as
  * long as it is attached there — found by name on every world build,
  * made on the first, and taken down by {@link resetJumpFade} when the
  * session ends (browser.ts's teardownGame). No module state: a second
@@ -261,8 +236,8 @@ export function addBelowJumpFade(app: PIXI.Application,
     if (root.parent === app.stage) {
         app.stage.removeChild(root);
     }
-    const indices = [app.stage.getChildByName(JUMP_FADE_OVERLAY_NAME),
-        jumpBarSnapshot(app)]
+    const indices = [jumpStarfield(app),
+        app.stage.getChildByName(JUMP_FADE_OVERLAY_NAME), jumpBarSnapshot(app)]
         .filter((child): child is PIXI.DisplayObject =>
             !!child && child.parent === app.stage)
         .map(child => app.stage.getChildIndex(child));
@@ -273,10 +248,13 @@ export function addBelowJumpFade(app: PIXI.Application,
     }
 }
 
-/** Keeps the overlay, then the stand-in, on top of the app stage. */
+/**
+ * Keeps the hyperspace layer, the overlay, then the stand-in, on top of
+ * the app stage, in that order.
+ */
 function raiseJumpFade(app: PIXI.Application, overlay: PIXI.DisplayObject) {
-    const snapshot = jumpBarSnapshot(app);
-    const top = snapshot ? [overlay, snapshot] : [overlay];
+    const top = [jumpStarfield(app), overlay, jumpBarSnapshot(app)]
+        .filter((child): child is PIXI.DisplayObject => !!child);
     const children = app.stage.children;
     const first = children.length - top.length;
     if (top.every((child, i) => children[first + i] === child)) {
@@ -293,10 +271,11 @@ function raiseJumpFade(app: PIXI.Application, overlay: PIXI.DisplayObject) {
  * destination world to clear it, so the title would otherwise come back
  * under a full-white cover until the next Enter Ship (issue #30). A no-op
  * when no session ever jumped. The status bar's stand-in (barSnapshot)
- * goes with it.
+ * and a hyperjump's starfield (jump_starfield.ts) go with it.
  */
 export function resetJumpFade(app: PIXI.Application): void {
     dropBarSnapshot(app);
+    dropJumpStarfield(app);
     const overlay = app.stage.getChildByName(JUMP_FADE_OVERLAY_NAME);
     if (overlay) {
         overlay.alpha = 0;
@@ -306,13 +285,17 @@ export function resetJumpFade(app: PIXI.Application): void {
 }
 
 /**
- * Whether the hyperspace white-out still covers any of the screen: from
- * the departure instant until the destination world has drawn the
- * arriving ship and the flash has cleared. The client's control router
- * uses it as "the player cannot see the new system yet" (the held-j
- * route jump, client/control_routing.ts).
+ * Whether the jump still hides the new system — the hyperjump's
+ * starfield up, or the white-out covering any of the screen: from the
+ * departure instant until the destination world has drawn the arriving
+ * ship and the flash has cleared. The client's control router uses it as
+ * "the player cannot see the new system yet" (the held-j route jump,
+ * client/control_routing.ts).
  */
 export function jumpFadeCovering(app: PIXI.Application): boolean {
+    if (jumpStarfield(app)) {
+        return true;
+    }
     const overlay = app.stage.getChildByName(JUMP_FADE_OVERLAY_NAME);
     return overlay instanceof PIXI.Graphics && overlay.visible
         && overlay.alpha > 0;
@@ -376,13 +359,17 @@ function releaseBarSnapshot(app: PIXI.Application, state: JumpFadeState,
 /**
  * Drives the white overlay from the player ship's synced jump stages.
  * In 'fade' mode the alpha ramps up over the departure burn and down
- * over the arrival deceleration; in 'flash' mode the departure
- * subscription below snaps it to full white and the destination's first
- * step clears it at once. Between the two worlds (while the destination
- * loads) no player entity exists, this system doesn't run, and the
- * overlay stays white in both modes. It also hands the status bar over
- * from the departing world's stand-in to this world's own bar
- * (releaseBarSnapshot) and keeps the bar's rectangle out of the white.
+ * over the arrival deceleration. In 'flash' mode a HYPERJUMP's departure
+ * puts up the hyperspace starfield (jump_starfield.ts) with no white,
+ * and the destination's first step takes it down for exactly ONE white
+ * frame, cleared by its second step (the original's single white frame);
+ * a hypergate's departure (whiteOutDeparture) snaps the overlay to full
+ * white and the destination's first step clears it at once. Between the
+ * two worlds (while the destination loads) no player entity exists, this
+ * system doesn't run, and the starfield or the white stays up. It also
+ * hands the status bar over from the departing world's stand-in to this
+ * world's own bar (releaseBarSnapshot) and keeps the bar's rectangle out
+ * of the white.
  */
 export const JumpFadeSystem = new System({
     name: 'JumpFadeSystem',
@@ -408,11 +395,19 @@ export const JumpFadeSystem = new System({
         }
         const snapshot = releaseBarSnapshot(app, state, bar, ship?.id,
             gameData, time.delta_ms);
+        // The first frame with the arriving ship after a hyperjump (or
+        // with the ship put back after a failed one): out of hyperspace,
+        // into the one white frame.
+        const whiteFrame = !state.departed && dropJumpStarfield(app);
         // Keep the overlay (and the stand-in) above every display world's
         // stage.
         raiseJumpFade(app, overlay);
 
         if (jumpVisualSetting.mode === 'fade') {
+            if (whiteFrame) {
+                // Only if the mode changed mid-jump.
+                overlay.alpha = 1;
+            }
             let rate: number;
             if (jump?.stage === 'accelerating') {
                 rate = 1000 / jumpBurnMs(jump);
@@ -424,9 +419,11 @@ export const JumpFadeSystem = new System({
             }
             overlay.alpha = clamp01(overlay.alpha + rate * time.delta_s);
         } else if (!state.departed) {
-            // The original's hard cut: the destination's first frame
-            // shows no white at all.
-            overlay.alpha = 0;
+            // The original's hard cut both ways. After a hyperjump this
+            // frame is the white one, and the next shows the destination;
+            // after a hypergate (white through the load) this one already
+            // does.
+            overlay.alpha = whiteFrame ? 1 : 0;
         }
         overlay.visible = overlay.alpha > 0;
         if (overlay.visible) {
@@ -446,7 +443,11 @@ export const JumpFadeSystem = new System({
  * destination world's JumpFadeSystem clears it. The original draws the
  * same single white frame for a hyperspace jump and a HYPERGATE transit,
  * and none for a wormhole (reference "The hyperspace white flash,
- * 2026-11-28"). A no-op on a world without JumpFadePlugin.
+ * 2026-11-28"). A hypergate (client/transit.ts leaveGateMap) and a
+ * 'fade' mode jump come here; a 'flash' mode HYPERJUMP spends the load in
+ * hyperspace instead (departIntoHyperspace), since its ship is still
+ * flying when it leaves, where a gate's has docked. A no-op on a world
+ * without JumpFadePlugin.
  */
 export function whiteOutDeparture(world: World): void {
     const app = world.resources.get(PixiAppResource);
@@ -455,17 +456,46 @@ export function whiteOutDeparture(world: World): void {
         return;
     }
     const { overlay } = state;
-    // The bar is copied as it stands, to stay on screen through the load
-    // (barSnapshot); the white goes round it.
-    const bar = world.resources.get(StatusBarResource);
-    state.tookSnapshot = takeBarSnapshot(app, bar);
+    const hole = depart(app, world, state);
     raiseJumpFade(app, overlay);
-    overlay.cover(app.screen, state.tookSnapshot
-        ? snapshotRect(state.tookSnapshot) : barRect(bar));
+    overlay.cover(app.screen, hole);
     overlay.alpha = 1;
     overlay.visible = true;
+}
+
+/**
+ * The local player's HYPERJUMP has left `world` ('flash' mode): no white
+ * yet. The ship flies on over this system's stars (startJumpStarfield)
+ * until the destination world's first frame, which is the one white
+ * frame (JumpFadeSystem). `uuid` is the player ship's, whose display
+ * entity is still in `world` as last drawn.
+ */
+function departIntoHyperspace(world: World, uuid: string): void {
+    const app = world.resources.get(PixiAppResource);
+    const state = world.resources.get(JumpFadeOverlayResource);
+    if (!app || !state) {
+        return;
+    }
+    const hole = depart(app, world, state);
+    startJumpStarfield(app, world, uuid, hole);
+    state.overlay.alpha = 0;
+    state.overlay.visible = false;
+    raiseJumpFade(app, state.overlay);
+}
+
+/**
+ * What every departure does to `world`'s jump state: the bar is copied
+ * as it stands, to stay on screen through the load (barSnapshot), and
+ * the world is marked as left. Returns the rectangle the covers go round.
+ */
+function depart(app: PIXI.Application, world: World, state: JumpFadeState):
+    ScreenRect | undefined {
+    const bar = world.resources.get(StatusBarResource);
+    state.tookSnapshot = takeBarSnapshot(app, bar);
     state.departed = true;
     state.stepsSinceDepartureMs = 0;
+    return state.tookSnapshot ? snapshotRect(state.tookSnapshot)
+        : barRect(bar);
 }
 
 export const JumpFadePlugin: Plugin = {
@@ -492,7 +522,12 @@ export const JumpFadePlugin: Plugin = {
         // A wormhole has none: the original cuts straight to the exit.)
         const subscription = world.events.get(FinishJumpEvent)
             .subscribe(({ data }) => {
-                if (data.entity.components.has(PlayerShipSelector)) {
+                if (!data.entity.components.has(PlayerShipSelector)) {
+                    return;
+                }
+                if (jumpVisualSetting.mode === 'flash') {
+                    departIntoHyperspace(world, data.uuid);
+                } else {
                     whiteOutDeparture(world);
                 }
             });

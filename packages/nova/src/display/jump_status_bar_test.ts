@@ -13,6 +13,7 @@ import {
     addBelowJumpFade, jumpBarSnapshot, JumpFadeOverlay, JumpFadePlugin,
     resetJumpFade, ScreenRect,
 } from './jump_fade_plugin.js';
+import { jumpStarfield } from './jump_starfield.js';
 import { PixiAppResource } from './pixi_app_resource.js';
 import type { StatusBar } from './status_bar.js';
 import { DEFAULT_STATUS_BAR_ID } from './status_bar_interface.js';
@@ -160,14 +161,23 @@ describe('the status bar across a jump', () => {
         return undefined;
     }
 
+    /** Neither the white nor the hyperspace layer covers the bar. */
     function expectBarUncovered(a: PIXI.Application, rect: ScreenRect) {
         const o = overlay(a);
+        const covers: [string, ScreenRect | undefined][] = [];
         if (o?.visible && o.alpha > 0) {
-            expect(o.hole).withContext('the white goes round the bar')
+            covers.push(['the white', o.hole]);
+        }
+        const hyperspace = jumpStarfield(a);
+        if (hyperspace) {
+            covers.push(['hyperspace', hyperspace.backdrop.hole]);
+        }
+        for (const [what, hole] of covers) {
+            expect(hole).withContext(`${what} goes round the bar`)
                 .toBeDefined();
             for (const key of ['x', 'y', 'width', 'height'] as const) {
-                expect(o.hole?.[key])
-                    .withContext(`the white goes round the bar: ${key}`)
+                expect(hole?.[key])
+                    .withContext(`${what} goes round the bar: ${key}`)
                     .toBeCloseTo(rect[key], PRECISION);
             }
         }
@@ -230,10 +240,11 @@ describe('the status bar across a jump', () => {
             };
             check('before the departure', origin.statusBar);
 
-            // The departure instant: white, and the bar copied as it is.
+            // The departure instant: into hyperspace, and the bar copied
+            // as it is.
             origin.world.emit(FinishJumpEvent,
                 { entity: ship, uuid: 'player', to: 'nova:129' });
-            expect(overlay(a).alpha).toBe(1);
+            expect(jumpStarfield(a)).toBeDefined();
             expect(generated.length).toBe(1);
             expect(generated[0].x).toBeCloseTo(home.x, PRECISION);
             check('the departure', origin.statusBar);
@@ -270,8 +281,11 @@ describe('the status bar across a jump', () => {
             check('live, no player yet', destination.statusBar);
 
             // The player arrives; the bar is still civilian and unresized.
+            // This is the one white frame.
             destination.world.entities.set('player', player());
             destination.world.step();
+            expect(jumpStarfield(a)).toBeUndefined();
+            expect(overlay(a).alpha).toBe(1);
             check('the player arrives', destination.statusBar);
 
             // Its first ResizeEvent anchors it flush right ...
