@@ -356,12 +356,16 @@ export async function ShipParse(ship: ShipResource,
     // Mass 3 that weigh 180 t each on it) came out of the shipyard 354 t
     // over, at -174 t free.
     //
-    // GUESS (unmeasured): the stock AmmoLoad rounds count as part of the
-    // "stock weapons" too, so a new ship shows FreeMass with them aboard
-    // and selling them frees their mass. The other reading (FreeMass
-    // leaves no room for them) would put eleven stock NPC hulls below zero
-    // when captured, the Rebel Starbridge nova:341 (FreeMass 24, forty
-    // 1 t Gravimetric Missiles) at -16 among them.
+    // The stock AmmoLoad rounds count as part of the "stock weapons" too,
+    // so a new ship shows exactly FreeMass with them aboard and selling
+    // them frees their mass. Measured (docs/reference_experiments.md "Free
+    // mass with stock items ... wave 42"): a stock Rebel Starbridge
+    // (FreeMass 20, 15 stock 1 t Gravimetric Missiles) read Available 20,
+    // then 35 with the 15 sold. The other reading (FreeMass leaves no room
+    // for them) would have put eleven stock NPC hulls below zero when
+    // captured. So no hull starts below zero unless its own FreeMass is
+    // negative (arpia's Uhngys, -1); a FreeMass-0 hull (Sigma Expansion's
+    // IDA Frigate "Warship") starts full, at exactly 0.
     var freeMass = ship.freeSpace;
     for (let outfitID in outfits) {
         // Implicit built-in-weapon outfits have no oütf resource behind
