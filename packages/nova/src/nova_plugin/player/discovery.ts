@@ -54,6 +54,75 @@ export function toDiscoveryLevel(value: unknown): DiscoveryLevel {
     return value >= DISCOVERY_LANDED ? DISCOVERY_LANDED : DISCOVERY_ENTERED;
 }
 
+/**
+ * Stacked copies of a system: each system id that shares its EXACT map
+ * coordinates with at least one other, mapped to every id at that spot
+ * (itself included). Systems alone at their spot are absent.
+ *
+ * WHY. Plug-ins (and the stock story: 270 of 545 stock systems sit on 128
+ * shared spots) swap a system for an edited copy by stacking copies at one
+ * position and picking one by Visibility (Bible, sÿst Visibility: "as long
+ * as they have the exact same coordinates (that's how Nova knows to update
+ * the hyper links, etc.)"). ARPIA's Residio is 13 copies, arpia:769-844,
+ * each with its own Culuria, and its missions swap them while the player
+ * is landed there.
+ *
+ * WHAT THE ORIGINAL DOES (reference "Stacked systems and exploration",
+ * 2026-11-28, docs/reference_experiments.md): exploring one copy explores
+ * every system at the same coordinates, at the same level — the pilot file
+ * it writes holds the level on the hidden copies too, the star map shows a
+ * newly visible copy labeled with its own stellar and services, and `Exxx`
+ * on a never-visited copy is true. The NAME plays no part (a copy named
+ * differently counted); a copy four map units away did NOT count.
+ */
+export function systemStacks(
+    systems: Iterable<{ id: string, position: readonly number[] }>)
+    : Map<string, readonly string[]> {
+    const bySpot = new Map<string, string[]>();
+    for (const system of systems) {
+        const spot = `${system.position[0]},${system.position[1]}`;
+        let ids = bySpot.get(spot);
+        if (!ids) {
+            ids = [];
+            bySpot.set(spot, ids);
+        }
+        ids.push(system.id);
+    }
+    const stacks = new Map<string, readonly string[]>();
+    for (const ids of bySpot.values()) {
+        if (ids.length > 1) {
+            for (const id of ids) {
+                stacks.set(id, ids);
+            }
+        }
+    }
+    return stacks;
+}
+
+/**
+ * `levelOf` read through the stacks ({@link systemStacks}): a system is
+ * known as well as the best-known copy at its spot. The original copies
+ * the level onto the other copies in the pilot file (at a landing); NovaJS
+ * computes it on every read instead and leaves the record as the player
+ * made it, so the answer is the same without rewriting the pilot.
+ */
+export function stackedLevel(levelOf: (systemId: string) => DiscoveryLevel,
+    stacks: ReadonlyMap<string, readonly string[]>, systemId: string)
+    : DiscoveryLevel {
+    const mates = stacks.get(systemId);
+    if (!mates) {
+        return levelOf(systemId);
+    }
+    let best: DiscoveryLevel = DISCOVERY_UNKNOWN;
+    for (const id of mates) {
+        const level = levelOf(id);
+        if (level > best) {
+            best = level;
+        }
+    }
+    return best;
+}
+
 /** Undirected hyperspace adjacency: system id -> the systems it links to. */
 export type SystemAdjacency = ReadonlyMap<string, readonly string[]>;
 

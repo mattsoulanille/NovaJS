@@ -1,8 +1,9 @@
 import { Resource } from 'nova_ecs/resource';
+import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
 import { latestVersion, migrateRaw, Migration } from '../../common/migrations.js';
 import {
     DISCOVERY_ENTERED, DISCOVERY_UNKNOWN, DiscoveryAccess, DiscoveryLevel,
-    toDiscoveryLevel,
+    stackedLevel, systemStacks, toDiscoveryLevel,
 } from './discovery.js';
 
 /**
@@ -170,6 +171,8 @@ function mergeEntries(entries: readonly unknown[],
 export class DiscoveryStore {
     private storageKey: string;
     private cache: CacheEntry | undefined;
+    /** The galaxy's stacked copies (discovery.ts systemStacks). */
+    private stacks: ReadonlyMap<string, readonly string[]> = new Map();
 
     constructor(readonly storage?: DiscoveryStorage,
         saveKey: string = DEFAULT_SAVE_KEY) {
@@ -291,9 +294,27 @@ export class DiscoveryStore {
         }
     }
 
-    /** How much the player knows about `systemId`. */
+    /**
+     * The galaxy's stacked copies (discovery.ts systemStacks), which
+     * {@link level} reads through. GAME DATA, not the pilot's: it survives
+     * a pilot switch and {@link reset}, and the client sets it once its game
+     * data has loaded (browser.ts). Until then (and with none), every
+     * system answers for itself.
+     */
+    setStacks(stacks: ReadonlyMap<string, readonly string[]> | undefined) {
+        this.stacks = stacks ?? new Map();
+    }
+
+    /**
+     * How much the player knows about `systemId`: the best level of any
+     * copy stacked at its map position (discovery.ts stackedLevel), as the
+     * original's map, its `Exxx` and its pilot file all answer. The record
+     * itself ({@link entries}, the save) keeps only what the player did.
+     */
     level(systemId: string): DiscoveryLevel {
-        return this.load().get(systemId) ?? DISCOVERY_UNKNOWN;
+        const levels = this.load();
+        return stackedLevel(id => levels.get(id) ?? DISCOVERY_UNKNOWN,
+            this.stacks, systemId);
     }
 
     /**
@@ -480,6 +501,19 @@ export const playerDiscovery: DiscoveryAccess = {
         defaultDiscoveryStore().mark(id, DISCOVERY_ENTERED);
     },
 };
+
+/**
+ * Reads every system's map position from `gameData` and hands the stacked
+ * copies to `store` (the client's by default), so its levels read through
+ * them (DiscoveryStore.setStacks). Resolves once they are in place.
+ */
+export async function loadDiscoveryStacks(
+    gameData: SimulationGameDataInterface,
+    store: DiscoveryStore = defaultDiscoveryStore()): Promise<void> {
+    const ids = (await gameData.ids).System;
+    const systems = await Promise.all(ids.map(id => gameData.data.System.get(id)));
+    store.setStacks(systemStacks(systems));
+}
 
 /** Forgets everything the client's store knows (a brand-new pilot). */
 export function resetDiscovery() {

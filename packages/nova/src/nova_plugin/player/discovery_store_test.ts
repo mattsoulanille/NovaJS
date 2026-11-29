@@ -1,6 +1,6 @@
 import 'jasmine';
 import {
-    DISCOVERY_ENTERED, DISCOVERY_LANDED, DISCOVERY_UNKNOWN,
+    DISCOVERY_ENTERED, DISCOVERY_LANDED, DISCOVERY_UNKNOWN, systemStacks,
 } from './discovery.js';
 import {
     defaultDiscoveryStore, DISCOVERY_MIGRATIONS, DISCOVERY_VERSION,
@@ -216,6 +216,54 @@ describe('the discovery store', () => {
         expect(store.systems()).toEqual([]);
         // The legacy set would otherwise migrate itself straight back in.
         expect(storage.getItem(LEGACY_EXPLORED_KEY)).toBeNull();
+    });
+
+    describe('over stacked copies of a system', () => {
+        // nova:130 and nova:531 share a spot (two copies of Sol); nova:131
+        // is alone at its own.
+        const stacks = () => systemStacks([
+            { id: 'nova:130', position: [0, 0] },
+            { id: 'nova:531', position: [0, 0] },
+            { id: 'nova:131', position: [10, 0] },
+        ]);
+
+        it('knows a copy the player has never been to', () => {
+            store.setStacks(stacks());
+            store.mark('nova:130', DISCOVERY_LANDED);
+            expect(store.level('nova:531')).toBe(DISCOVERY_LANDED);
+            expect(store.access.level('nova:531')).toBe(DISCOVERY_LANDED);
+            expect(store.level('nova:131')).toBe(DISCOVERY_UNKNOWN);
+        });
+
+        it('keeps the record to what the player did', () => {
+            store.setStacks(stacks());
+            store.mark('nova:130', DISCOVERY_ENTERED);
+            expect(store.entries()).toEqual([['nova:130', DISCOVERY_ENTERED]]);
+            expect(store.systems()).toEqual(['nova:130']);
+        });
+
+        it('still records a visit to the other copy', () => {
+            store.setStacks(stacks());
+            store.mark('nova:130', DISCOVERY_ENTERED);
+            // Landing in the newly visible copy raises it (and so both).
+            expect(store.mark('nova:531', DISCOVERY_LANDED)).toBeTrue();
+            expect(store.level('nova:130')).toBe(DISCOVERY_LANDED);
+        });
+
+        it('keeps the stacks through a pilot reset and switch', () => {
+            store.setStacks(stacks());
+            store.reset();
+            store.setSaveKey(OTHER_PILOT_KEY);
+            store.mark('nova:531', DISCOVERY_ENTERED);
+            expect(store.level('nova:130')).toBe(DISCOVERY_ENTERED);
+        });
+
+        it('answers per system again once the stacks are cleared', () => {
+            store.setStacks(stacks());
+            store.mark('nova:130', DISCOVERY_ENTERED);
+            store.setStacks(undefined);
+            expect(store.level('nova:531')).toBe(DISCOVERY_UNKNOWN);
+        });
     });
 
     it('exposes the NCB operators\' view of itself', () => {

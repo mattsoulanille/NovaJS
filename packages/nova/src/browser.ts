@@ -65,6 +65,7 @@ import { disablePixiAccessibility } from "./display/pixi_accessibility.js";
 import { Stage } from "./display/stage_resource.js";
 import { showStatusMessage } from "./display/status_message_plugin.js";
 import { ControlEvent, Controls, SavedControls } from './nova_plugin/core/index.js';
+import { loadDiscoveryStacks } from "./nova_plugin/player/index.js";
 import { GateDestinationResolver } from "./nova_plugin/travel/index.js";
 import {
     DisplaySettings, loadDisplaySettings, mergeControls, saveDisplaySettings,
@@ -85,6 +86,13 @@ const simulationGameData = new SimulationGameData();
 const gateDestinationResolver = new GateDestinationResolver(simulationGameData);
 const displayAssetData = new DisplayAssetData(simulationGameData.ids);
 window.simulationGameData = simulationGameData;
+// Exploring one copy of a stacked system explores them all (discovery.ts
+// systemStacks): the pilot's record reads through the galaxy's stacks.
+// Read after the preload, off the title's critical path. (Main-thread
+// cache only: a system entry's worker seed takes just the ids it lists.)
+void simulationGameData.loaded.then(() =>
+    loadDiscoveryStacks(simulationGameData)).catch(e =>
+    console.warn('Failed to read the stacked systems:', e));
 window.displayAssetData = displayAssetData;
 window.PIXI = PIXI;
 // Debug switches (see debug_flags.ts): e.g. `debugFlags.tradeOverride`.

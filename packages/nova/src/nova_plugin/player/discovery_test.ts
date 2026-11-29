@@ -3,7 +3,7 @@ import {
     DISCOVERY_ENTERED, DISCOVERY_LANDED, DISCOVERY_UNKNOWN, DiscoveryAccess,
     DiscoveryLevel, discoveryNCBOperators, drawnSystems, knownSystemProperties,
     linkKnown, MapOutfitSystem, mapOutfitSystems, resetDiscoveryNCBWarnings,
-    SystemAdjacency, toDiscoveryLevel,
+    stackedLevel, SystemAdjacency, systemStacks, toDiscoveryLevel,
 } from './discovery.js';
 
 /**
@@ -315,4 +315,63 @@ describe('the Exxx / Xxxx NCB operators', () => {
             // fill the console with the same complaint every day.
             expect(warn.calls.count()).toBe(2);
         });
+});
+
+/**
+ * Stacked copies of a system (reference "Stacked systems and exploration",
+ * 2026-11-28): the original explored every copy at a spot together, the
+ * renamed copy included, and not the copy four map units off.
+ */
+describe('stacked systems', () => {
+    // The reference rig's layout: Alpha copies A/B at one spot, Gamma and
+    // Delta (a renamed copy) at another, Beta's B copy 4 units off its A.
+    const SYSTEMS = [
+        { id: 'alphaA', position: [660, 410] },
+        { id: 'alphaB', position: [660, 410] },
+        { id: 'gamma', position: [660, 490] },
+        { id: 'delta', position: [660, 490] },
+        { id: 'betaA', position: [740, 410] },
+        { id: 'betaB', position: [744, 412] },
+        { id: 'home', position: [700, 450] },
+    ];
+
+    it('groups the systems at one exact map position', () => {
+        const stacks = systemStacks(SYSTEMS);
+        expect(stacks.get('alphaA')).toEqual(['alphaA', 'alphaB']);
+        expect(stacks.get('alphaB')).toEqual(['alphaA', 'alphaB']);
+        // The name plays no part: Gamma and Delta are one place.
+        expect(stacks.get('delta')).toEqual(['gamma', 'delta']);
+    });
+
+    it('leaves a system alone at its spot, and a near miss, out', () => {
+        const stacks = systemStacks(SYSTEMS);
+        expect(stacks.has('home')).toBeFalse();
+        expect(stacks.has('betaA')).toBeFalse();
+        expect(stacks.has('betaB')).toBeFalse();
+    });
+
+    it('knows a copy as well as the best-known copy at its spot', () => {
+        const stacks = systemStacks(SYSTEMS);
+        const levels = new Map<string, DiscoveryLevel>([
+            ['alphaA', DISCOVERY_LANDED],
+            ['gamma', DISCOVERY_ENTERED],
+            ['betaA', DISCOVERY_LANDED],
+        ]);
+        const levelOf = (id: string) => levels.get(id) ?? DISCOVERY_UNKNOWN;
+        // Landed in one copy: the other's goods and services are known too.
+        expect(stackedLevel(levelOf, stacks, 'alphaB')).toBe(DISCOVERY_LANDED);
+        expect(stackedLevel(levelOf, stacks, 'delta')).toBe(DISCOVERY_ENTERED);
+        expect(stackedLevel(levelOf, stacks, 'betaB')).toBe(DISCOVERY_UNKNOWN);
+        // Never below the system's own record.
+        levels.set('delta', DISCOVERY_LANDED);
+        expect(stackedLevel(levelOf, stacks, 'delta')).toBe(DISCOVERY_LANDED);
+        expect(stackedLevel(levelOf, stacks, 'gamma')).toBe(DISCOVERY_LANDED);
+    });
+
+    it('answers for the system itself with no stacks', () => {
+        const levelOf = (id: string) =>
+            id === 'alphaA' ? DISCOVERY_LANDED : DISCOVERY_UNKNOWN;
+        expect(stackedLevel(levelOf, new Map(), 'alphaB'))
+            .toBe(DISCOVERY_UNKNOWN);
+    });
 });
