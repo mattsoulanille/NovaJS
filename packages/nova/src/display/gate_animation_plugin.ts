@@ -1,13 +1,15 @@
-import { GetWorld, RunQuery, UUID } from 'nova_ecs/arg_types';
+import { GetEntity, GetWorld, RunQuery, UUID } from 'nova_ecs/arg_types';
 import { Component } from 'nova_ecs/component';
 import { AddEvent, EcsEvent } from 'nova_ecs/events';
 import { Plugin } from 'nova_ecs/plugin';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { Provide } from 'nova_ecs/provide';
 import { Query } from 'nova_ecs/query';
 import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
+import { SingletonComponent } from 'nova_ecs/world';
 import {
     PlanetComponent, PlanetDataComponent, PlanetTargetComponent,
     holdsGateClearance, stellarClearanceFor, StellarBribesComponent,
@@ -18,13 +20,16 @@ import { ActiveRanksComponent } from '../nova_plugin/ncb/index.js';
 import {
     OutfitsStateComponent, ShipComponent, ShipDataComponent,
 } from '../nova_plugin/ship/index.js';
-import { DominatedComponent, MissionsComponent } from '../nova_plugin/player/index.js';
+import {
+    ControlledByComponent, DominatedComponent, MissionsComponent, PlayerShipSelector,
+} from '../nova_plugin/player/index.js';
 import { LegalRecordsComponent } from '../nova_plugin/reputation/index.js';
 import { GATE_NPC_OPEN_RANGE, NpcComponent } from '../nova_plugin/npc/index.js';
 import { defaultSimulationTime, SimulationTimeResource } from './simulation_time.js';
 import { AnimationGraphicComponent, AnimationGraphicInsert, ObjectDrawSystem } from './animation_graphic_plugin.js';
 import { BoardingUiSystem } from "./boarding_plugin.js";
 import { TargetShipBeepSystem } from "./ui_sound_triggers_plugin.js";
+import { LeaveGateMapEvent, OpenGateMapEvent } from './gate_map_plugin.js';
 
 /**
  * Hypergate open/close animation (display-only, player-local).
@@ -53,13 +58,31 @@ import { TargetShipBeepSystem } from "./ui_sound_triggers_plugin.js";
  *   request lines, wave 29", "only the clearance OPENS the gate").
  * - DESELECTED: the sequence plays BACKWARDS from wherever it is, back to
  *   closed. Mid-animation reversals continue from the current frame.
- * - ARRIVAL: the gate also opens when a ship is about to arrive through it.
- *   For the local player the browser announces the destination gate the
- *   moment the room switch starts (GateArrivalAnticipationEvent), giving the
- *   opening a head start of roughly the room join + insertion latency.
- *   Remote ships' arrivals carry no advance information (the sim consumes
- *   the arrival marker within a tick, before any delta reaches this peer),
- *   so their gates open when the ship appears at the emergence point.
+ * - ARRIVAL: a ship comes out of a gate that is ALREADY OPEN. MEASURED
+ *   (reference "Hypergate emergence, wave 59", run g1, and wave 56's
+ *   gate_a recording, 30 fps): the stock gate stood fully open, flickering,
+ *   within two recorded frames of the new system's first, with no opening
+ *   sequence on screen. So an arrival hold puts the gate straight into its
+ *   open flicker (openGateAtOnce) instead of playing the 3.4 s opening from
+ *   the closed sprite: playing it made the gate look closed as the player
+ *   came out (Matthew, 2026-11-28: "a hypergate started in its closed
+ *   state when I left it"). For the local player the browser announces the
+ *   destination gate the moment the room switch starts
+ *   (GateArrivalAnticipationEvent); remote ships' arrivals carry no
+ *   advance information (the sim consumes the arrival marker within a
+ *   tick, before any delta reaches this peer), so their gates open when the
+ *   ship appears at the emergence point, and an escort or another player
+ *   coming out later re-opens or extends the hold the same way. The hold
+ *   then runs out and the gate plays its closing sequence.
+ * - DOCKED (the gate map): the gate the local player has docked at stays
+ *   open behind the map (wave 59 g1 / wave 56 gate_a: the departure gate
+ *   stood open on the frames between Return and the white flash), so a
+ *   pick leaves through an open gate and Done ("Hypergate jump
+ *   cancelled.") plays the closing sequence from open as the ship lifts
+ *   back off (reference "Wave-24 leftovers, wave 25"). Without the hold
+ *   the gate began closing the moment the docked ship left the world (its
+ *   landing target went with it), and the pilot lifted off from a closed
+ *   gate.
  *
  * Selection visibility: PlanetTargetComponent is per-ship, delta-synced
  * simulation state, so every ship's landing target — including other
@@ -74,9 +97,11 @@ import { TargetShipBeepSystem } from "./ui_sound_triggers_plugin.js";
  * gate is 0 (unset; the Bible's unit is 30ths of a second), so the rate is
  * tuned to feel. */
 export const GATE_FRAME_MS = 80;
-/** How long an announced/observed arrival holds the gate open. Covers the
- * full stock opening (~3.4s) plus a beat of flicker while the arriving ship
- * pulls away. */
+/** How long an announced/observed arrival holds the gate open (it opens at
+ * once, openGateAtOnce). Sized when an arrival still played the ~3.4 s
+ * opening first; kept, so the arriving ship pulls well away before the gate
+ * closes. (The original closed sooner: about 1.2 s after a Leviathan came
+ * out in wave 59's g1, 0.3 s after a Starbridge in wave 56's gate_a.) */
 export const GATE_ARRIVAL_HOLD_MS = 5000;
 
 export interface GateAnimationState {
@@ -158,6 +183,21 @@ export function stepGateAnimation(state: GateAnimationState, wantOpen: boolean,
     }
 }
 
+/**
+ * Shows the gate fully open (its flicker) at once, from wherever it is: a
+ * ship is coming out of it (reference "Hypergate emergence, wave 59").
+ * Already flickering, it is left alone so the flicker keeps its rhythm.
+ */
+export function openGateAtOnce(state: GateAnimationState, frames: number,
+    now: number) {
+    if (frames < 2 || state.mode === 'flicker') {
+        return;
+    }
+    state.mode = 'flicker';
+    state.frame = frames - 1;
+    state.lastAdvance = now;
+}
+
 export const GateAnimationComponent =
     new Component<GateAnimationState>('GateAnimation');
 
@@ -191,6 +231,43 @@ export const GateArrivalAnticipationEvent =
 export const GateAnticipationResource =
     new Resource<Map<string, number>>('GateAnticipation');
 
+/**
+ * spöb global id -> display-clock time (ms) until which the gate the local
+ * player docked at holds open: Infinity while the gate map is up, a short
+ * tail after a pick (in case the transit fails and the ship lifts back off
+ * here), dropped on Done so the gate closes as the ship lifts off. Unlike
+ * an arrival, a dock hold never jumps the animation: the gate was already
+ * open for the cleared ship that docked.
+ */
+export const GateDockHoldResource =
+    new Resource<Map<string, number>>('GateDockHold');
+
+const DockAtGateSystem = new System({
+    name: 'GateAnimationDockAtGate',
+    events: [OpenGateMapEvent],
+    args: [OpenGateMapEvent, GateDockHoldResource, SingletonComponent] as const,
+    step({ gateSpob }, holds) {
+        holds.set(gateSpob, Infinity);
+    },
+});
+
+const LeaveGateSystem = new System({
+    name: 'GateAnimationLeaveGate',
+    events: [LeaveGateMapEvent],
+    args: [LeaveGateMapEvent, GateDockHoldResource, TimeResource,
+        SingletonComponent] as const,
+    step({ destinationSpob }, holds, time) {
+        // Only the local player docks, at one gate at a time.
+        for (const spob of [...holds.keys()]) {
+            if (destinationSpob === null) {
+                holds.delete(spob);
+            } else {
+                holds.set(spob, time.time + GATE_ARRIVAL_HOLD_MS);
+            }
+        }
+    },
+});
+
 const AnticipateArrivalSystem = new System({
     name: 'AnticipateArrivalSystem',
     events: [GateArrivalAnticipationEvent],
@@ -216,13 +293,26 @@ export const GATE_ARRIVAL_SIGHTING_RADIUS = 600;
 /**
  * A ship appearing out of nowhere at a gate just arrived through it (remote
  * players' transits give this peer no earlier signal): hold that gate open.
+ * NOT the local player's own ship: its gate arrivals are announced
+ * (GateArrivalAnticipationEvent), and its other appearances at a gate are
+ * no arrival: the lift-off after the gate map's Done, where the original
+ * plays the closing sequence at once (reference "Wave-24 leftovers, wave
+ * 25"), or a pilot that starts on a gate, whose closed sprite shows under
+ * the ship (reference "Hypergates, wave 30").
  */
 const ShipArrivedAtGateSystem = new System({
     name: 'ShipArrivedAtGateSystem',
     events: [AddEvent],
-    args: [ShipComponent, MovementStateComponent, GateAnticipationResource,
-        TimeResource, RunQuery] as const,
-    step(_ship, movement, anticipation, time, runQuery) {
+    args: [ShipComponent, MovementStateComponent,
+        Optional(ControlledByComponent), GateAnticipationResource,
+        TimeResource, RunQuery, GetEntity, GetWorld] as const,
+    step(_ship, movement, controlledBy, anticipation, time, runQuery, entity,
+        world) {
+        const localPeer = world.resources.get(CommunicatorResource)?.uuid;
+        if (entity.components.has(PlayerShipSelector)
+            || (localPeer !== undefined && controlledBy?.peerId === localPeer)) {
+            return;
+        }
         for (const [planet, planetData, gateMovement] of runQuery(GateQuery)) {
             if (planetData.gate?.kind !== 'hypergate') {
                 continue;
@@ -258,13 +348,27 @@ const ShipTargetQuery = new Query([PlanetTargetComponent,
     Optional(ActiveRanksComponent), Optional(MissionsComponent),
     Optional(DominatedComponent)] as const);
 
+/** Whether `holds` keeps the gate `spob` open at `now`; drops a lapsed hold. */
+function holdStands(holds: Map<string, number>, spob: string, now: number) {
+    const until = holds.get(spob);
+    if (until === undefined) {
+        return false;
+    }
+    if (now < until) {
+        return true;
+    }
+    holds.delete(spob);
+    return false;
+}
+
 export const GateAnimationSystem = new System({
     name: 'GateAnimationSystem',
     args: [GateAnimationComponent, PlanetComponent, PlanetDataComponent,
         AnimationGraphicComponent, UUID, TimeResource,
-        GateAnticipationResource, RunQuery, GetWorld] as const,
+        GateAnticipationResource, GateDockHoldResource, RunQuery,
+        GetWorld] as const,
     step(state, planet, planetData, graphic, uuid, time, anticipation,
-        runQuery, world) {
+        dockHolds, runQuery, world) {
         // Optional resources: a test world without game data treats every
         // selection as cleared (the pre-clearance rule).
         const gameData = world.resources.get(SimulationGameDataResource);
@@ -281,12 +385,21 @@ export const GateAnimationSystem = new System({
             return;
         }
 
+        // An arrival through this gate, pending or fresh, shows it fully
+        // open at once: the ship comes out of an open gate.
+        const arriving = holdStands(anticipation, planet.id, time.time);
+        // The gate the local player is docked at (gate map up) holds open.
+        const docked = holdStands(dockHolds, planet.id, time.time);
+
         // Open while ANY ship has this gate selected as its landing target
         // (per-ship synced state, so other players' selections count too),
-        // or while an arrival through this gate is pending/fresh.
-        let wantOpen = false;
+        // or while one of the holds above stands.
+        let wantOpen = arriving || docked;
         for (const [target, records, shipData, outfits, bribes, ranks,
             missions, dominated] of runQuery(ShipTargetQuery)) {
+            if (wantOpen) {
+                break;
+            }
             if (target.target !== uuid) {
                 continue;
             }
@@ -331,17 +444,10 @@ export const GateAnimationSystem = new System({
                 }
             }
         }
-        if (!wantOpen) {
-            const until = anticipation.get(planet.id);
-            if (until !== undefined) {
-                if (time.time < until) {
-                    wantOpen = true;
-                } else {
-                    anticipation.delete(planet.id);
-                }
-            }
-        }
 
+        if (arriving) {
+            openGateAtOnce(state, frames, time.time);
+        }
         stepGateAnimation(state, wantOpen, frames, time.time);
 
         // Override the frame ObjectDrawSystem's rotation pass picked (planets
@@ -362,11 +468,14 @@ export const GateAnimationPlugin: Plugin = {
     build(world) {
         world.addComponent(GateAnimationComponent);
         world.resources.set(GateAnticipationResource, new Map());
+        world.resources.set(GateDockHoldResource, new Map());
         if (!world.resources.has(SimulationTimeResource)) {
             world.resources.set(SimulationTimeResource,
                 defaultSimulationTime());
         }
         world.addSystem(GateAnimationProvider);
+        world.addSystem(DockAtGateSystem);
+        world.addSystem(LeaveGateSystem);
         world.addSystem(AnticipateArrivalSystem);
         world.addSystem(ShipArrivedAtGateSystem);
         world.addSystem(GateAnimationSystem);
@@ -375,7 +484,10 @@ export const GateAnimationPlugin: Plugin = {
         world.removeSystem(GateAnimationSystem);
         world.removeSystem(ShipArrivedAtGateSystem);
         world.removeSystem(AnticipateArrivalSystem);
+        world.removeSystem(LeaveGateSystem);
+        world.removeSystem(DockAtGateSystem);
         world.removeSystem(GateAnimationProvider);
         world.resources.delete(GateAnticipationResource);
+        world.resources.delete(GateDockHoldResource);
     }
 }

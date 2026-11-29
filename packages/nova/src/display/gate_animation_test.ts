@@ -17,12 +17,16 @@ import {
     PlanetComponent, PlanetDataComponent, PlanetTargetComponent,
 } from '../nova_plugin/travel/index.js';
 import { ShipComponent } from "../nova_plugin/ship/index.js";
+import { ControlledByComponent, PlayerShipSelector } from "../nova_plugin/player/index.js";
+import { CommunicatorResource } from "nova_ecs/plugins/multiplayer_plugin";
 import { AnimationGraphicComponent } from "./animation_graphic_plugin.js";
 import {
     GateAnimationComponent, GateAnimationPlugin, GateAnimationState,
-    GateAnticipationResource, GateArrivalAnticipationEvent, GATE_ARRIVAL_SIGHTING_RADIUS, GATE_FRAME_MS,
+    GateAnticipationResource, GateArrivalAnticipationEvent, GATE_ARRIVAL_HOLD_MS,
+    GATE_ARRIVAL_SIGHTING_RADIUS, GATE_FRAME_MS, openGateAtOnce,
     stepGateAnimation,
 } from "./gate_animation_plugin.js";
+import { LeaveGateMapEvent, OpenGateMapEvent } from "./gate_map_plugin.js";
 
 const FRAMES = 42;
 
@@ -160,6 +164,25 @@ describe('stepGateAnimation', () => {
         stepGateAnimation(state, true, 1, GATE_FRAME_MS);
         expect(state.mode).toBe('closed');
         expect(state.frame).toBe(0);
+        openGateAtOnce(state, 1, GATE_FRAME_MS);
+        expect(state.mode).toBe('closed');
+    });
+
+    it('openGateAtOnce shows the open flicker from closed, opening or '
+        + 'closing, and leaves a flickering gate\'s rhythm alone', () => {
+        for (const mode of ['closed', 'opening', 'closing'] as const) {
+            const state: GateAnimationState =
+                { mode, frame: mode === 'closed' ? 0 : 12, lastAdvance: 0 };
+            openGateAtOnce(state, FRAMES, 500);
+            expect(state.mode).toBe('flicker');
+            expect(state.frame).toBe(FRAMES - 1);
+            expect(state.lastAdvance).toBe(500);
+        }
+        const flickering: GateAnimationState =
+            { mode: 'flicker', frame: FRAMES - 2, lastAdvance: 460 };
+        openGateAtOnce(flickering, FRAMES, 500);
+        expect(flickering).toEqual(
+            { mode: 'flicker', frame: FRAMES - 2, lastAdvance: 460 });
     });
 });
 
@@ -332,11 +355,121 @@ describe('GateAnimationSystem triggers', () => {
         expect(sprite.pixiSprite.visible).toBeTrue();
     });
 
-    it('opens on an announced arrival (browser anticipation event)', () => {
+    it('is drawn fully OPEN from the first step of an announced arrival '
+        + '(reference "Hypergate emergence, wave 59": the stock gate stood '
+        + 'open within two recorded frames of the new system)', () => {
+        // The browser announces the arrival before this world's first
+        // step, so the gate has no animation state yet.
         world.emit(GateArrivalAnticipationEvent, { spob: 'nova:1401' });
         step();
+        expect(gateState().mode).toBe('flicker');
+        expect(sprite.frame).toBeGreaterThanOrEqual(FRAMES - 2);
+        expect(sprite.pixiSprite.visible).toBeTrue();
+        // It flickers on the last two frames, never dipping into the
+        // opening sequence, for the whole hold...
+        const drawn = new Set<number>();
+        const holdSteps = Math.floor(GATE_ARRIVAL_HOLD_MS / GATE_FRAME_MS) - 2;
+        for (let i = 0; i < holdSteps; i++) {
+            step();
+            expect(gateState().mode).toBe('flicker');
+            drawn.add(sprite.frame);
+        }
+        expect([...drawn].sort()).toEqual([FRAMES - 2, FRAMES - 1]);
+        // ...then the hold runs out and the closing sequence plays backwards
+        // from open, frame by frame, down to the closed sprite.
+        for (let i = 0; i < 4; i++) {
+            step();
+        }
+        expect(gateState().mode).toBe('closing');
+        const closing: number[] = [];
+        while (gateState().mode === 'closing') {
+            closing.push(sprite.frame);
+            step();
+        }
+        expect(closing.length).toBeGreaterThan(FRAMES - 5);
+        for (let i = 1; i < closing.length; i++) {
+            expect(closing[i]).toBeLessThanOrEqual(closing[i - 1]);
+        }
+        expect(gateState().mode).toBe('closed');
+        expect(sprite.frame).toBe(0);
+    });
+
+    it('opens at once for a ship that comes out while it is closing (an '
+        + 'escort or another player after the hold ran out)', () => {
+        world.emit(GateArrivalAnticipationEvent, { spob: 'nova:1401' });
         step();
-        expect(gateState().mode).toBe('opening');
+        for (let i = 0;
+            i < GATE_ARRIVAL_HOLD_MS / GATE_FRAME_MS + 10; i++) {
+            step();
+        }
+        expect(gateState().mode).toBe('closing');
+        expect(sprite.frame).toBeLessThan(FRAMES - 5);
+        const later = new Entity('later arrival');
+        later.components.set(ShipComponent, { id: 'nova:128' });
+        later.components.set(MovementStateComponent, {
+            position: new Position(0, 0),
+            velocity: new Vector(0, 0), rotation: new Angle(0),
+            accelerating: 0, turnBack: false, turning: 0,
+        });
+        world.entities.set('later uuid', later);
+        step();
+        expect(gateState().mode).toBe('flicker');
+        expect(sprite.frame).toBeGreaterThanOrEqual(FRAMES - 2);
+    });
+
+    it('holds open behind the gate map while the player is docked, closes '
+        + 'from open on Done (reference "Wave-24 leftovers, wave 25") and '
+        + 'stays open a while after a pick', () => {
+        // A cleared player flies in: the gate opens fully.
+        const player = new Entity('player');
+        player.components.set(PlanetTargetComponent, { target: GATE_UUID });
+        world.entities.set('player uuid', player);
+        for (let i = 0; i < FRAMES + 4; i++) {
+            step();
+        }
+        expect(gateState().mode).toBe('flicker');
+
+        // Docking takes the ship (and its landing target) out of the world
+        // and opens the map: the gate stays open behind it.
+        world.entities.delete('player uuid');
+        const docked = new Entity('docked player');
+        world.emit(OpenGateMapEvent,
+            { gateSpob: 'nova:1401', systemId: 'nova:129', ship: docked });
+        for (let i = 0; i < 100; i++) {
+            step();
+            expect(gateState().mode).toBe('flicker');
+        }
+
+        // Done with no pick: the ship lifts back off and the gate plays its
+        // closing sequence from open.
+        world.emit(LeaveGateMapEvent, { ship: docked, destinationSpob: null });
+        step();
+        step();
+        expect(gateState().mode).toBe('closing');
+        expect(sprite.frame).toBeGreaterThan(FRAMES - 5);
+        for (let i = 0; i < FRAMES + 2; i++) {
+            step();
+        }
+        expect(gateState().mode).toBe('closed');
+
+        // Docked again, then a pick: the gate stays open while this world
+        // lasts, but not for ever (a failed transit lifts off here).
+        world.emit(OpenGateMapEvent,
+            { gateSpob: 'nova:1401', systemId: 'nova:129', ship: docked });
+        for (let i = 0; i < FRAMES + 4; i++) {
+            step();
+        }
+        expect(gateState().mode).toBe('flicker');
+        world.emit(LeaveGateMapEvent,
+            { ship: docked, destinationSpob: 'nova:1404' });
+        for (let i = 0; i < GATE_ARRIVAL_HOLD_MS / GATE_FRAME_MS - 2; i++) {
+            step();
+            expect(gateState().mode).toBe('flicker');
+        }
+        for (let i = 0; i < FRAMES + 6; i++) {
+            step();
+        }
+        expect(gateState().mode).toBe('closed');
     });
 
     it('opens when a ship appears at its emergence point', () => {
@@ -353,11 +486,52 @@ describe('GateAnimationSystem triggers', () => {
         });
         world.entities.set('arriving uuid', arriving);
         step();
-        step();
-        expect(gateState().mode).toBe('opening');
+        // Fully open at once: the ship came out of an open gate.
+        expect(gateState().mode).toBe('flicker');
+        expect(sprite.frame).toBeGreaterThanOrEqual(FRAMES - 2);
         // The anticipation was recorded for this gate.
         expect(world.resources.get(GateAnticipationResource)!
             .has('nova:1401')).toBeTrue();
+    });
+
+    it("is not opened by the LOCAL player's own ship appearing on it (the "
+        + "lift-off after Done, a pilot starting on the gate)", () => {
+        world.resources.set(CommunicatorResource,
+            { uuid: 'local peer' } as never);
+        step();
+        const at = () => ({
+            position: new Position(0, 0),
+            velocity: new Vector(0, 0), rotation: new Angle(0),
+            accelerating: 0, turnBack: false, turning: 0,
+        });
+        // Marked as this peer's ship...
+        const own = new Entity('own ship');
+        own.components.set(ShipComponent, { id: 'nova:128' });
+        own.components.set(MovementStateComponent, at());
+        own.components.set(PlayerShipSelector, undefined);
+        world.entities.set('own uuid', own);
+        // ...or controlled by this peer, before the marker lands.
+        const ownUnmarked = new Entity('own ship, unmarked');
+        ownUnmarked.components.set(ShipComponent, { id: 'nova:128' });
+        ownUnmarked.components.set(MovementStateComponent, at());
+        ownUnmarked.components.set(ControlledByComponent,
+            { peerId: 'local peer' } as never);
+        world.entities.set('own unmarked uuid', ownUnmarked);
+        for (let i = 0; i < 5; i++) {
+            step();
+        }
+        expect(gateState().mode).toBe('closed');
+        expect(sprite.frame).toBe(0);
+
+        // Another peer's ship coming out there does open it.
+        const remote = new Entity('remote ship');
+        remote.components.set(ShipComponent, { id: 'nova:128' });
+        remote.components.set(MovementStateComponent, at());
+        remote.components.set(ControlledByComponent,
+            { peerId: 'other peer' } as never);
+        world.entities.set('remote uuid', remote);
+        step();
+        expect(gateState().mode).toBe('flicker');
     });
 
     it('stays closed for a ship that appears beyond the sighting radius',
