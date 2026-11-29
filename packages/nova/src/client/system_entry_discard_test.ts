@@ -12,6 +12,7 @@ import { DisplayScaleResource, ScreenSize } from '../display/screen_size_plugin.
 import { CameraFocus, Space } from '../display/space_resource.js';
 import { DisplayRoot, Stage } from '../display/stage_resource.js';
 import { StarmapPlugin, StarmapResource } from '../display/starmap_plugin.js';
+import { SystemBackgroundColorResource } from '../display/system_environment_plugin.js';
 import {
     ControlEvent, ControlsSubject, DisplayAssetDataResource,
     SimulationGameDataResource, SystemIdResource,
@@ -26,7 +27,7 @@ import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import type { DisplayAssetDataInterface } from './gamedata/display_asset_data.js';
-import { discardDisplayWorld } from './system_entry.js';
+import { discardDisplayWorld, swapDisplayWorlds } from './system_entry.js';
 
 /**
  * ============================================================================
@@ -236,5 +237,56 @@ describe('a display world from a failed transition', () => {
             await settle();
             expect(MenuControls.focused).toBeUndefined();
             expect(world.resources.get(StarmapResource)).toBeUndefined();
+        });
+
+    it('swaps a held origin display world for the destination without an '
+        + 'empty stage, transfers background, and drops origin listeners',
+        async () => {
+            const app = {
+                stage: new PIXI.Container(),
+                renderer: {
+                    background: { color: 0x000000 },
+                    events: { cursorStyles: {} },
+                },
+                view: {},
+            } as unknown as PIXI.Application;
+            const keys = new Subject<ControlEvent>();
+            const origin = await displayWorld(app, keys);
+            const originRoot = origin.resources.get(DisplayRoot)!;
+            originRoot.name = 'DisplayRoot';
+            origin.resources.set(PixiAppResource, app);
+            origin.resources.set(SystemBackgroundColorResource, 0x000000);
+
+            const destination = await displayWorld(app, keys);
+            const destRoot = destination.resources.get(DisplayRoot)!;
+            destRoot.name = 'DisplayRoot';
+            destRoot.visible = false;
+            destination.resources.set(PixiAppResource, app);
+            destination.resources.set(SystemBackgroundColorResource, 0x191900);
+
+            const visibleRoots = () => app.stage.children.filter(
+                c => c.name === 'DisplayRoot' && c.visible);
+            expect(visibleRoots()).toEqual([originRoot]);
+
+            await swapDisplayWorlds(app, origin, destination, MapOnly);
+
+            expect(visibleRoots()).toEqual([destRoot]);
+            expect(app.stage.children).not.toContain(originRoot);
+            expect(app.renderer.background.color).toBe(0x191900);
+            expect(origin.entities.has('player')).toBe(false);
+            expect(origin.resources.get(StarmapResource)).toBeUndefined();
+
+            // Only the destination's map opens on `m`.
+            const destMap = destination.resources.get(StarmapResource)!;
+            press(keys);
+            await waitFor(() => destMap.container.visible,
+                'destination map opened');
+            await settle();
+            expect(mapsOnScreen(app, [origin, destination])).toEqual([destMap]);
+
+            press(keys);
+            await waitFor(() => !destMap.container.visible
+                && MenuControls.focused === undefined, 'destination map closed');
+            await discardDisplayWorld(app, destination, MapOnly);
         });
 });

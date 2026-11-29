@@ -460,7 +460,7 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
                 fpsMeter.handleControlEvent(controlEvent)
                 || host.applyScaleControl(controlEvent),
             displayWorld: live?.world,
-            controlsSubject: runtime.controlsSubject,
+            controlsSubject: live ? runtime.controlsSubject : undefined,
             bridge: live?.bridge,
             send: call => sendToBridge(call, 'Control events'),
         });

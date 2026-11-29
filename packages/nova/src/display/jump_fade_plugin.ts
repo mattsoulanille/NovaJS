@@ -464,6 +464,25 @@ export function whiteOutDeparture(world: World): void {
 }
 
 /**
+ * Snapshots `world`'s status bar onto `app.stage` (reusing the hyperjump
+ * bar-handover mechanism) without putting up a white flash or hyperspace
+ * starfield. Used when an uncovered transition (a wormhole or mission move)
+ * swaps directly from the departing display world to the destination, so a
+ * non-civilian or scaled status bar stays in place until the destination's
+ * own bar finishes resizing and loading its interface. A no-op on a world
+ * without JumpFadePlugin.
+ */
+export function holdStatusBarForDeparture(world: World): void {
+    const app = world.resources.get(PixiAppResource);
+    const state = world.resources.get(JumpFadeOverlayResource);
+    if (!app || !state) {
+        return;
+    }
+    depart(app, world, state);
+    raiseJumpFade(app, state.overlay);
+}
+
+/**
  * The local player's HYPERJUMP has left `world` ('flash' mode): no white
  * yet. The ship flies on over this system's stars (startJumpStarfield)
  * until the destination world's first frame, which is the one white

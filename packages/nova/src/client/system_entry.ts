@@ -45,12 +45,16 @@ import {
 } from '../communication/worker_room_communicator.js';
 import { Display } from '../display/display_plugin.js';
 import { GateArrivalAnticipationEvent } from '../display/gate_animation_plugin.js';
-import { addBelowJumpFade, jumpFadeCovering } from '../display/jump_fade_plugin.js';
+import {
+    addBelowJumpFade, holdStatusBarForDeparture, jumpFadeCovering,
+} from '../display/jump_fade_plugin.js';
 import { setArrivalRoute } from '../display/status_message_plugin.js';
 import { PixiAppResource } from '../display/pixi_app_resource.js';
+import { LoopingSounds } from '../display/sound_plugin.js';
 import { DisplayRoot } from '../display/stage_resource.js';
 import { SimulationTimeResource } from '../display/simulation_time.js';
 import { RoomSpeedResource } from '../display/speed_indicator_plugin.js';
+import { applySystemBackground } from '../display/system_environment_plugin.js';
 import {
     ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource, SystemIdResource,
 } from '../nova_plugin/core/index.js';
@@ -223,8 +227,16 @@ async function makeDisplayWorld(runtime: ClientRuntime, systemId: string,
  * (rollback_relay.ts), which every peer applies deterministically to
  * everything this peer owned.
  */
-export async function teardownLiveSystem(runtime: ClientRuntime,
-    live: LiveSystem, sliceBudget?: FrameBudget): Promise<void> {
+/**
+ * Tears down the simulation half of a live system (bridge/worker, room
+ * subscriptions, room membership, looping sounds, and sync bookkeeping)
+ * without touching its display world yet. Used directly when an uncovered
+ * transition (wormhole / mission move) keeps the departing system's last
+ * drawn frame on screen until the destination display world is ready to
+ * replace it.
+ */
+async function teardownLiveSimulation(runtime: ClientRuntime,
+    live: LiveSystem): Promise<void> {
     // Close the bridge FIRST, so no new pump frame starts a call against
     // the dying worker (the pump reads the bridge off the state, which
     // the caller has already moved on from). A frame already awaiting
@@ -236,13 +248,54 @@ export async function teardownLiveSystem(runtime: ClientRuntime,
         subscription.unsubscribe();
     }
     runtime.multiRoom.leave(live.systemId);
-    await discardDisplayWorld(runtime.app, live.world, Display, sliceBudget);
-    for (const uuid of syncedComponents.keys()) {
-        live.world.entities.delete(uuid);
-    }
+    // Stop any looping sounds immediately so weapon/death loops do not keep
+    // ringing while the departing display world waits to be swapped out.
+    live.world.resources.get(LoopingSounds)?.stopAll();
     syncedComponents.clear();
     // The freshness stamps name uuids from the world being torn down.
     movementSyncedSinceStep.clear();
+}
+
+function clearDisplayEntities(world: World): void {
+    for (const uuid of [...world.entities.keys()]) {
+        if (uuid !== 'singleton') {
+            world.entities.delete(uuid);
+        }
+    }
+}
+
+export async function teardownLiveSystem(runtime: ClientRuntime,
+    live: LiveSystem, sliceBudget?: FrameBudget): Promise<void> {
+    await teardownLiveSimulation(runtime, live);
+    await discardDisplayWorld(runtime.app, live.world, Display, sliceBudget);
+    clearDisplayEntities(live.world);
+}
+
+/**
+ * Replaces a held departing display world on `app.stage` with the ready
+ * destination display world in one synchronous step (so no animation frame
+ * can draw an empty stage or two worlds at once), hands off the status bar
+ * and renderer background colour, and tears down the departing world's
+ * Display plugin.
+ *
+ * `display` is the plugin the departing world was built with; only specs
+ * pass it.
+ */
+export async function swapDisplayWorlds(app: PIXI.Application,
+    origin: World, destination: World,
+    display: Plugin = Display): Promise<void> {
+    holdStatusBarForDeparture(origin);
+    const originRoot = origin.resources.get(DisplayRoot);
+    if (originRoot?.parent === app.stage) {
+        app.stage.removeChild(originRoot);
+    }
+    applySystemBackground(destination);
+    const destinationRoot = destination.resources.get(DisplayRoot);
+    if (destinationRoot) {
+        destinationRoot.visible = true;
+    }
+    await discardDisplayWorld(app, origin, display);
+    clearDisplayEntities(origin);
 }
 
 /**
@@ -308,6 +361,12 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // main-thread teardown, display build, and initial-frame decode across
     // animation frames so PIXI keeps drawing smoothly throughout the load.
     const covering = jumpFadeCovering(app);
+    // Without a transition cover (wormhole, Mxxx/Nxxx mission move), tearing
+    // the departing display world down up front leaves the stage empty until
+    // the destination finishes loading. Keep the departing display world on
+    // screen (frozen, simulation closed) and swap it for the destination
+    // atomically once the destination is ready.
+    const holdOriginDisplay = origin !== undefined && !covering;
     const teardownBudget = covering ? new FrameBudget() : undefined;
     const buildBudget = covering
         ? new FrameBudget(undefined, { onResume: () => scope.check() })
@@ -320,8 +379,22 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // an entity stamped on an earlier attempt keeps that stamp.
     const leftAt = origin?.world.resources.get(SimulationTimeResource)?.time;
     state.apply(s => beginTransit(s, plan));
+    let heldOrigin: LiveSystem | undefined;
     if (origin) {
-        await teardownLiveSystem(runtime, origin, teardownBudget);
+        if (holdOriginDisplay) {
+            heldOrigin = origin;
+            scope.onFailure(async () => {
+                const held = heldOrigin;
+                heldOrigin = undefined;
+                if (held) {
+                    await discardDisplayWorld(app, held.world);
+                    clearDisplayEntities(held.world);
+                }
+            });
+            await teardownLiveSimulation(runtime, origin);
+        } else {
+            await teardownLiveSystem(runtime, origin, teardownBudget);
+        }
     }
     scope.check();
     // Name the destination and join its room, with the undo registered on
@@ -515,18 +588,20 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         setArrivalRoute(displayWorld, plan.gateKind);
     }
     window.simulationWorker = worker;
-    window.displayWorld = displayWorld;
+    if (!heldOrigin) {
+        window.displayWorld = displayWorld;
+    }
 
     const root = displayWorld.resources.get(DisplayRoot);
     if (!root) {
         throw new Error('World did not have Pixi Stage');
     }
-    // Under a jump's starfield/white-out and the departing status bar's
-    // stand-in: keep the root hidden while covered so PIXI does not spend
-    // frame time rendering (or rasterizing) the unstepped destination world
-    // behind the opaque hyperspace cover; reveal it right before `arrive`.
+    // Under a jump's starfield/white-out, the departing status bar's
+    // stand-in, or a held departing display world: keep the destination root
+    // hidden until arrival so PIXI never draws an unstepped destination over
+    // or alongside the departing view; reveal it right before `arrive`.
     addBelowJumpFade(app, root);
-    root.visible = !jumpFadeCovering(app);
+    root.visible = !jumpFadeCovering(app) && !heldOrigin;
     // Hand the fresh world the current scales and viewport sizes: the UI
     // layer's transform, the DisplayScale resource the camera reads, and
     // one ResizeEvent so ScreenSize / WorldScreenSize are right from the
@@ -688,6 +763,15 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // The last thing that can fail is behind us: the session is checked
     // one final time so a world is never published over a title screen.
     scope.check();
+    if (heldOrigin) {
+        const toDiscard = heldOrigin;
+        heldOrigin = undefined;
+        window.displayWorld = displayWorld;
+        await swapDisplayWorlds(app, toDiscard.world, displayWorld);
+        scope.check();
+    } else {
+        root.visible = true;
+    }
     if (plan.arrivalSpob !== undefined) {
         // Announce the incoming gate arrival right before the world goes live:
         // queued and processed on the first live step (its planets are
@@ -696,7 +780,6 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         displayWorld.emit(GateArrivalAnticipationEvent,
             { spob: plan.arrivalSpob });
     }
-    root.visible = true;
     const live: LiveSystem = {
         systemId: to, world: displayWorld, bridge, serializer, worker,
         roomSubscriptions, entryFrames,

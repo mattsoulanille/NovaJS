@@ -284,4 +284,35 @@ describe('ControlRouter', () => {
         expect(seen).toEqual([start('firePrimary')]);
         expect(bridge.records).toEqual([[start('firePrimary')]]);
     });
+
+    it('tracks jump key state and runs consumeLocal when controlsSubject is '
+        + 'omitted during a transit', () => {
+        const router = new ControlRouter();
+        let localCalls = 0;
+        const transitTargets: ControlRouteTargets = {
+            consumeLocal: e => {
+                if (e.action === 'toggleFpsMeter') {
+                    localCalls++;
+                    return true;
+                }
+                return false;
+            },
+            displayWorld: undefined,
+            controlsSubject: undefined,
+            bridge: undefined,
+            send: call => void call,
+        };
+        router.route([start('toggleFpsMeter'), start('hyperjump')],
+            transitTargets);
+        expect(localCalls).toBe(1);
+        router.route([release('hyperjump')], transitTargets);
+        const destination = new FakeBridge();
+        for (let i = 0; i < 6; i++) {
+            router.frame({
+                bridge: destination, arrivalHidden: false,
+                send: call => void call, now: i * 20,
+            });
+        }
+        expect(destination.records).toEqual([]);
+    });
 });

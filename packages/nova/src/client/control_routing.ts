@@ -12,8 +12,9 @@ export interface ControlRouteTargets {
     consumeLocal(event: ControlEvent): boolean;
     /** The live system's display world, if any. */
     displayWorld: World | undefined;
-    /** The UI's control stream (MenuControls, spaceport lists, dialogs). */
-    controlsSubject: Subject<ControlEvent>;
+    /** The UI's control stream (MenuControls, spaceport lists, dialogs).
+     * Omitted when no live system owns the screen (e.g. during a transit). */
+    controlsSubject?: Subject<ControlEvent>;
     /** The live system's simulation bridge, if any. */
     bridge: { controlEvents(events: ControlEvent[]): Promise<void> } | undefined;
     /** Fire-and-forget wrapper for the bridge call (runtime.sendToBridge). */
@@ -135,8 +136,10 @@ export class ControlRouter {
             }
         }
         targets.displayWorld?.emit(EcsControlEvent, passed);
-        for (const event of passed) {
-            targets.controlsSubject.next(event);
+        if (targets.controlsSubject) {
+            for (const event of passed) {
+                targets.controlsSubject.next(event);
+            }
         }
         const { bridge } = targets;
         if (!bridge) {

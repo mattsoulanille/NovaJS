@@ -5,11 +5,17 @@ import {
     MovementState, MovementStateComponent,
 } from "nova_ecs/plugins/movement_plugin";
 import { World } from "nova_ecs/world";
+import * as PIXI from "pixi.js";
 import { getIntegrationGameData } from "../communication/simulation_test_fixture.js";
+import { SimulationGameDataResource, SystemIdResource } from "../nova_plugin/core/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
+import { installHeadlessPixi } from "../spaceport/headless_pixi_fixture.js";
 import type { AnimationGraphic } from "./animation_graphic.js";
 import { AnimationGraphicComponent } from "./animation_graphic_plugin.js";
+import { PixiAppResource } from "./pixi_app_resource.js";
+import { DisplayRoot } from "./stage_resource.js";
 import {
+    applySystemBackground,
     effectiveMurk,
     FULL_MURK_VANISH_DISTANCE,
     MurkCentreResource,
@@ -18,6 +24,7 @@ import {
     MurkResource,
     MurkState,
     starfieldMurkAlpha,
+    SystemEnvironmentPlugin,
 } from "./system_environment_plugin.js";
 
 // These assertions run against the real Nova game data (Nova_Data), so they
@@ -222,5 +229,100 @@ describe("MurkFadeSystem", () => {
         graphic.cloakAlpha = 0.5;
         world.step();
         expect(graphic.container.alpha).toBe(0.5);
+    });
+});
+
+describe("SystemEnvironmentPlugin background ownership", () => {
+    beforeAll(() => installHeadlessPixi());
+
+    function fakeGameData(colors: Record<string, number>) {
+        return {
+            data: {
+                System: {
+                    get: async (id: string) => ({
+                        murk: 0,
+                        backgroundColor: colors[id] ?? 0x000000,
+                    }),
+                },
+            },
+        };
+    }
+
+    function fakeApp() {
+        return {
+            stage: new PIXI.Container(),
+            renderer: { background: { color: 0x000000 } },
+        } as unknown as PIXI.Application;
+    }
+
+    async function makeEnvWorld(
+        app: PIXI.Application,
+        gameData: ReturnType<typeof fakeGameData>,
+        systemId: string,
+    ) {
+        const world = new World(`${systemId} env`);
+        const root = new PIXI.Container();
+        root.name = "DisplayRoot";
+        world.resources.set(DisplayRoot, root);
+        world.resources.set(PixiAppResource, app);
+        world.resources.set(SimulationGameDataResource, gameData as never);
+        world.resources.set(SystemIdResource, systemId);
+        await world.addPlugin(SystemEnvironmentPlugin);
+        return { world, root };
+    }
+
+    it("defers the destination background while origin stays visible and "
+        + "preserves it when origin tears down after swap", async () => {
+        const app = fakeApp();
+        const gameData = fakeGameData({
+            origin: 0x112233,
+            destination: 0x191900,
+        });
+
+        const origin = await makeEnvWorld(app, gameData, "origin");
+        app.stage.addChild(origin.root);
+        expect(app.renderer.background.color).toBe(0x112233);
+
+        // Destination builds while origin's DisplayRoot is still visible:
+        // origin's background stays intact.
+        const dest = await makeEnvWorld(app, gameData, "destination");
+        dest.root.visible = false;
+        app.stage.addChild(dest.root);
+        expect(app.renderer.background.color).toBe(0x112233);
+
+        // Swap: destination claims the background, then origin tears down
+        // without resetting it to black.
+        app.stage.removeChild(origin.root);
+        applySystemBackground(dest.world);
+        dest.root.visible = true;
+        expect(app.renderer.background.color).toBe(0x191900);
+
+        await origin.world.removePlugin(SystemEnvironmentPlugin);
+        expect(app.renderer.background.color).toBe(0x191900);
+
+        // Exit to title: removing the current owner resets to black.
+        await dest.world.removePlugin(SystemEnvironmentPlugin);
+        expect(app.renderer.background.color).toBe(0x000000);
+    });
+
+    it("does not clobber origin's background if a deferred destination fails "
+        + "before swapping", async () => {
+        const app = fakeApp();
+        const gameData = fakeGameData({
+            origin: 0x112233,
+            destination: 0x191900,
+        });
+
+        const origin = await makeEnvWorld(app, gameData, "origin");
+        app.stage.addChild(origin.root);
+        const dest = await makeEnvWorld(app, gameData, "destination");
+
+        // Destination fails and is discarded while origin still owns the stage.
+        await dest.world.removePlugin(SystemEnvironmentPlugin);
+        expect(app.renderer.background.color).toBe(0x112233);
+
+        // Origin is then discarded too (exit-to-title / recovery): resets.
+        await origin.world.removePlugin(SystemEnvironmentPlugin);
+        expect(app.renderer.background.color).toBe(0x000000);
     });
 });

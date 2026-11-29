@@ -10,8 +10,9 @@ import { ShipComponent } from '../nova_plugin/ship/index.js';
 import { FinishJumpEvent } from '../nova_plugin/travel/index.js';
 import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
 import {
-    addBelowJumpFade, jumpBarSnapshot, JumpFadeOverlay, JumpFadePlugin,
-    resetJumpFade, ScreenRect,
+    addBelowJumpFade, holdStatusBarForDeparture, jumpBarSnapshot,
+    JumpFadeOverlay, JumpFadePlugin, jumpFadeCovering, resetJumpFade,
+    ScreenRect,
 } from './jump_fade_plugin.js';
 import { jumpStarfield } from './jump_starfield.js';
 import { PixiAppResource } from './pixi_app_resource.js';
@@ -436,5 +437,42 @@ describe('the status bar across a jump', () => {
         const root = new PIXI.Container();
         addBelowJumpFade(a, root);
         expect(a.stage.children).toEqual([title, root]);
+    });
+
+    it('holds the status bar across an uncovered departure (wormhole) without '
+        + 'putting up a white cover or hyperspace layer', async () => {
+        const { app: a } = app(plain);
+        const origin = displayWorld(a, plain,
+            { id: PLAYER_BAR, x: uiWidth(plain) - BAR_WIDTH });
+        a.stage.addChild(origin.root);
+        await start(origin.world);
+        origin.world.entities.set('player', player());
+        origin.world.step();
+
+        holdStatusBarForDeparture(origin.world);
+        expect(jumpBarSnapshot(a)).toBeDefined();
+        expect(jumpFadeCovering(a)).toBe(false);
+        expect(jumpStarfield(a)).toBeUndefined();
+        expect(overlay(a).visible).toBe(false);
+
+        a.stage.removeChild(origin.root);
+        await origin.world.removePlugin(JumpFadePlugin);
+
+        const destination = displayWorld(a, plain,
+            { id: DEFAULT_STATUS_BAR_ID, x: uiWidth(plain) - BAR_WIDTH });
+        await start(destination.world);
+        addBelowJumpFade(a, destination.root);
+        destination.world.entities.set('player', player());
+        destination.statusBar.reloading = true;
+        destination.world.step();
+        expect(jumpBarSnapshot(a)).toBeDefined();
+        expect(jumpFadeCovering(a)).toBe(false);
+
+        (destination.statusBar as { statusBarId: string }).statusBarId =
+            PLAYER_BAR;
+        destination.statusBar.reloading = false;
+        destination.world.step();
+        expect(jumpBarSnapshot(a)).toBeUndefined();
+        resetJumpFade(a);
     });
 });

@@ -5,6 +5,7 @@ import { MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
 import { Query } from "nova_ecs/query";
 import { Resource } from "nova_ecs/resource";
 import { System } from "nova_ecs/system";
+import type { World } from "nova_ecs/world";
 import * as PIXI from "pixi.js";
 import { SimulationGameDataResource, SystemIdResource } from '../nova_plugin/core/index.js';
 import { OutfitsState, OutfitsStateComponent, sumOutfitField } from "../nova_plugin/ship/index.js";
@@ -14,7 +15,7 @@ import { AnimationGraphicComponent, ObjectDrawSystem } from "./animation_graphic
 import { ShipAnimationSystem, ShipBaseSetAnimationSystem } from "./ship_animation_plugin.js";
 import { PixiAppResource } from "./pixi_app_resource.js";
 import { StarfieldResource, StarfieldSystem } from "./starfield_plugin.js";
-import { WorldLayer } from "./stage_resource.js";
+import { DisplayRoot, WorldLayer } from "./stage_resource.js";
 
 /**
  * Per-system visual environment: background colour and murk.
@@ -263,6 +264,42 @@ function playerMurkClear(outfits: OutfitsState,
     return sumOutfitField(outfits, gameData, o => o.murkClear);
 }
 
+/** The system's background colour from its sÿst resource (0x000000 if zero). */
+export const SystemBackgroundColorResource =
+    new Resource<number>('SystemBackgroundColor');
+
+/**
+ * Which display world currently owns `app.renderer.background.color`.
+ * While a departing system's display stays on screen during an uncovered
+ * transition (wormhole / mission move), the destination builds off-stage
+ * without clobbering the departing background; when the two swap, the
+ * destination takes ownership via {@link applySystemBackground} so the
+ * departing world's teardown leaves the destination's background alone.
+ */
+const backgroundOwners = new WeakMap<PIXI.Application, World>();
+
+/**
+ * Applies `world`'s system background colour to its PIXI renderer and claims
+ * ownership so another world's teardown cannot reset it to black.
+ */
+export function applySystemBackground(world: World): void {
+    const app = world.resources.get(PixiAppResource);
+    if (!app?.renderer?.background) {
+        return;
+    }
+    app.renderer.background.color =
+        world.resources.get(SystemBackgroundColorResource) ?? 0x000000;
+    backgroundOwners.set(app, world);
+}
+
+function hasOtherVisibleDisplayRoot(app: PIXI.Application, world: World):
+    boolean {
+    const ownRoot = world.resources.get(DisplayRoot);
+    return app.stage?.children?.some(
+        child => child.name === 'DisplayRoot' && child.visible
+            && child !== ownRoot) ?? false;
+}
+
 export const SystemEnvironmentPlugin: Plugin = {
     name: 'SystemEnvironment',
     async build(world) {
@@ -283,8 +320,14 @@ export const SystemEnvironmentPlugin: Plugin = {
 
         // Background colour: renders behind everything, and is what murk
         // fades objects into. Zero is pure black, which is also PIXI's
-        // default, so a normal system looks unchanged.
-        app.renderer.background.color = systemData.backgroundColor;
+        // default, so a normal system looks unchanged. Defer applying it if
+        // another display world is still visibly drawn on the stage (a
+        // wormhole/move holding the departing view until arrival).
+        world.resources.set(SystemBackgroundColorResource,
+            systemData.backgroundColor);
+        if (!hasOtherVisibleDisplayRoot(app, world)) {
+            applySystemBackground(world);
+        }
 
         const murkState: MurkState = {
             systemMurk: Math.max(0, systemData.murk),
@@ -333,9 +376,13 @@ export const SystemEnvironmentPlugin: Plugin = {
         world.removeSystem(MurkAmbienceSystem);
 
         const app = world.resources.get(PixiAppResource);
-        if (app) {
-            app.renderer.background.color = 0x000000;
+        if (app && backgroundOwners.get(app) === world) {
+            if (app.renderer?.background) {
+                app.renderer.background.color = 0x000000;
+            }
+            backgroundOwners.delete(app);
         }
+        world.resources.delete(SystemBackgroundColorResource);
 
         const starfield = world.resources.get(StarfieldResource);
         if (starfield) {
