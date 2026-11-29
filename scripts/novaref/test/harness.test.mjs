@@ -257,6 +257,64 @@ test("prefsWrites builds typed defaults-write arguments", async () => {
     assert.throws(() => prefsWrites({ Ratio: 0.5 }), /unsupported/);
 });
 
+test("snd_match: finds each template where it was mixed in, and nothing else", async () => {
+    const { matchSounds, resampleLinear } = await import("../analysis/snd_match.mjs");
+    const rate = 11025;
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
+    // Two distinct "sounds": a chirp and a noise burst, 0.2 s each.
+    const chirp = Float64Array.from({ length: 2205 }, (_, i) => Math.sin(2 * Math.PI * (300 + i * 0.9) * i / rate));
+    const burst = Float64Array.from({ length: 2205 }, () => rnd());
+    const x = Float64Array.from({ length: rate * 3 }, () => 0.01 * rnd());
+    const put = (s, t, g) => s.forEach((v, i) => { x[Math.round(t * rate) + i] += g * v; });
+    put(chirp, 0.5, 0.6);
+    put(burst, 1.25, 0.3);
+    put(chirp, 2.2, 0.2);
+    const found = matchSounds(x, rate, [{ id: 1, samples: chirp }, { id: 2, samples: burst }], { min: 0.6 });
+    assert.deepEqual(found.map((m) => [m.id, Math.round(m.t * 100) / 100]), [[1, 0.5], [2, 1.25], [1, 2.2]]);
+    assert.ok(found.every((m) => m.ncc > 0.9));
+    assert.ok(Math.abs(found[0].gain - 0.6) < 0.05 && Math.abs(found[2].gain - 0.2) < 0.05);
+    // Resampling keeps the duration.
+    assert.equal(resampleLinear(new Float64Array(11127), 11127, 22050).length, 22050);
+});
+
+test("ffmpegCaptureArgs: video only, as before", async () => {
+    const { ffmpegCaptureArgs } = await import("../novaref.mjs");
+    const a = ffmpegCaptureArgs({ fps: "30", name: "rec.mp4" });
+    assert.deepEqual(a.slice(a.indexOf("-i"), a.indexOf("-i") + 2), ["-i", "1:none"]);
+    assert.ok(!a.includes("-c:a"));
+    assert.ok(!a.includes("-vf"));
+    assert.equal(a.at(-1), "rec.mp4");
+});
+
+test("ffmpegCaptureArgs: --audio adds the loopback by name and stream-copies it", async () => {
+    const { ffmpegCaptureArgs } = await import("../novaref.mjs");
+    const a = ffmpegCaptureArgs({ fps: "10", crop: "crop=832:604:544:248", audioDevice: "BlackHole 2ch", name: "r.mp4" });
+    assert.deepEqual(a.slice(a.indexOf("-i"), a.indexOf("-i") + 2), ["-i", "1:BlackHole 2ch"]);
+    assert.deepEqual(a.slice(a.indexOf("-c:a"), a.indexOf("-c:a") + 2), ["-c:a", "copy"]);
+    assert.deepEqual(a.slice(a.indexOf("-vf"), a.indexOf("-vf") + 2), ["-vf", "crop=832:604:544:248"]);
+    assert.deepEqual(a.slice(a.indexOf("-framerate"), a.indexOf("-framerate") + 2), ["-framerate", "10"]);
+    // Video device 0 (the iSight camera) is never captured.
+    assert.ok(!a.some((x) => /^0:/.test(x)));
+});
+
+test("ffmpegCaptureArgs / pickLoopback refuse anything but a BlackHole loopback", async () => {
+    const { ffmpegCaptureArgs, pickLoopback, assertLoopbackName } = await import("../novaref.mjs");
+    for (const bad of ["Built-in Microphone", "Built-in Input", "0", "1", "", "BlackHole 2ch:0", "My BlackHole"]) {
+        assert.throws(() => ffmpegCaptureArgs({ audioDevice: bad, name: "x.mp4" }), /only a BlackHole loopback/, bad);
+    }
+    assert.equal(assertLoopbackName("BlackHole 16ch"), "BlackHole 16ch");
+    const devices = [
+        { id: 39, name: "Built-in Microphone", uid: "mic", in_ch: 2, out_ch: 0 },
+        { id: 46, name: "Built-in Output", uid: "out", in_ch: 0, out_ch: 2 },
+        { id: 70, name: "BlackHole 2ch", uid: "BlackHole2ch_UID", in_ch: 2, out_ch: 2 },
+    ];
+    assert.equal(pickLoopback(devices).uid, "BlackHole2ch_UID");
+    assert.throws(() => pickLoopback(devices.slice(0, 2)), /not installed/);
+    assert.throws(() => pickLoopback([{ name: "BlackHole 2ch", in_ch: 0, out_ch: 2 }]), /not a loopback/);
+    assert.throws(() => pickLoopback(devices, "Built-in Microphone"), /only a BlackHole loopback/);
+});
+
 test("decoy_track: components, mergeNear and assignRock", async () => {
     const { components, mergeNear, assignRock, PW, PH } = await import("../analysis/decoy_track.mjs");
     const on = new Uint8Array(PW * PH);

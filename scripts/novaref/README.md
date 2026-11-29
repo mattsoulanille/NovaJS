@@ -53,7 +53,8 @@ on first use and again whenever its sha1 changes.
 | `pilots push <local> [as <name>]` | Pushes a Mac pilot (a file with a resource fork, or a raw `.rsrc`). See the safety rules below. |
 | `pilots rm <name>` | Moves a pilot that novaref pushed into `~/novaref/backups/<ts>-rm/`. It never deletes, and it refuses pilots novaref didn't push. |
 | `pilots backup` | Copies the Pilots folder and the prefs to `~/novaref/backups/<ts>-manual/`. |
-| `record start [--fps N] [--window]` / `record stop [out.mp4]` | Screen recording with ffmpeg (details below). `--window` crops to EV Nova's content before encoding. |
+| `record start [--fps N] [--window] [--audio]` / `record stop [out.mp4]` | Screen recording with ffmpeg (details below). `--window` crops to EV Nova's content before encoding. `--audio` adds the game's sound through the BlackHole loopback (see "Audio"). |
+| `audio status` / `audio route [NAME]` / `audio restore` | The default output device: show it, switch it to the BlackHole loopback (saving the old one), or put the saved one back. |
 | `run <scenario.json> [--out dir] [--pilot local-pilot]` | Runs a scenario (details below). |
 | `launch --app stock\|minimal` / `restart --app ...` | Starts the real game (default) or a named copy (see "Minimal app"). Refuses while test plug-ins are installed unless the title screen would load nothing or an experiment pilot. |
 | `pilots park-last` / `pilots unpark-last` | Moves `Last Pilot` into `~/novaref/state/parked/` and back, so the title screen loads no pilot at all. |
@@ -313,6 +314,38 @@ run ffmpeg on the MacBook, for example
 
 `record start` wakes the display first: a sleeping display has no
 "Capture screen 0" device and ffmpeg fails with "Invalid device index".
+
+### Audio (`--audio`, BlackHole loopback)
+
+Matthew approved (2026-11-29) a loopback audio device on the old Mac,
+**BlackHole 2ch** (ExistentialAudio/BlackHole), so a recording can carry the
+game's sound. The **microphone is never recorded** (not approved), and the
+old Mac's output must be left as found after every recording.
+
+- `record start --audio [--audio-device "BlackHole 2ch"]` adds the loopback
+  as the avfoundation audio input **by name** (`-i "1:BlackHole 2ch"`), so a
+  missing device makes ffmpeg fail instead of falling back to another input.
+  Only a name starting with `BlackHole` is accepted (specs in
+  `test/harness.test.mjs`). The hub-built ffmpeg has no audio encoder, so the
+  float PCM is stream-copied into the mp4 (`-c:a copy`, sample entry `fpcm`);
+  extract it on the MacBook with `ffmpeg -i rec.mp4 -vn -ac 1 -ar 22050 a.wav`.
+- The game only reaches BlackHole when it is the **default output**. `--audio`
+  saves the current default output and system (alert) output to
+  `~/novaref/rec/audio_prev.json` FIRST, switches the default output to the
+  loopback, and `record stop` switches it back and removes the file. A run
+  with `"audio": true` at the top level routes before the game launches and
+  restores in the run's cleanup (use it if a launched game does not follow
+  a later switch); its record steps take `{"record": "start", "audio": true}`.
+- While `audio_prev.json` exists the output counts as a leftover: a new run
+  refuses to start and `novaref recover` restores the saved devices.
+- `novaref audio status | route [NAME] | restore` does the same by hand.
+  The switching is `remote/novaref_audio.py` (CoreAudio through ctypes on the
+  system Python, nothing installed); it never opens an input device.
+- Before BlackHole the old Mac had: default output and system output =
+  "Built-in Output" (`AppleHDAEngineOutput:1B,0,1,2:0`), output volume 25,
+  output muted, input volume 50, alert volume 100 (`osascript -e "get volume
+  settings"`, 2026-11-29). The routing touches only the default devices,
+  never volume or mute.
 
 ### Input/frame sync (which frame did a key land in?)
 
@@ -1044,6 +1077,16 @@ prefs with the real game, so the same parking, uninstall and restore rules
 apply.
 
 ## Analysis helpers (`analysis/`, MacBook, need ffmpeg)
+
+- `snd_match.mjs <rec.mp4|wav> [--ids a,b] [--min 0.6] [--from s --to s]
+  [--extra plugin] [--events recording.events.json]`: which `snd `
+  resources play in a recording with sound (`--audio`), and when. Every snd
+  decoded by novaparse (default: Nova Sounds.ndat) is cross-correlated
+  (normalized, FFT) against the audio at 11025 Hz; each match gives the id,
+  name, video time, NCC and gain, and with `--events` the last input before
+  it (`gap_ms`). A clean sound scores above 0.95. All 227 stock snds over
+  8 s of audio take about 6 s; use `--ids` / `--from` / `--to` for long
+  recordings.
 
 - `motion.mjs <rec.mp4>`: player turn period (from the sprite crop at
   the centre) and a planet template track.

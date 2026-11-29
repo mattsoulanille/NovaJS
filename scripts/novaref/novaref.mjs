@@ -21,6 +21,7 @@ import { expandSteps } from "./steps.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HELPER_LOCAL = path.join(HERE, "remote", "novaref_helper.py");
+const AUDIO_LOCAL = path.join(HERE, "remote", "novaref_audio.py");
 const CONFIG_PATH = path.join(os.homedir(), ".config", "novaref", "config.json");
 
 const DEFAULT_CONFIG = {
@@ -742,9 +743,11 @@ function leftovers({ duringRun = false } = {}) {
     if (plugins.length) out.push(`Plug-ins not empty: ${plugins.join(", ")}`);
     const st = ssh(`d=${rq(cfg.remoteDir)}; [ -e "$d/state/parked/Last Pilot" ] && echo parked; ` +
         `[ -f "$d/rec/ffmpeg.pid" ] && echo recording; ` +
+        `[ -f "$d/rec/audio_prev.json" ] && echo audio-routed; ` +
         `[ -e ${rq(cfg.pilotsDir + "/Last Pilot")} ] || echo no-last-pilot; true`).stdout.split("\n").filter(Boolean);
     if (st.includes("parked") && !duringRun) out.push("Last Pilot is parked in ~/novaref/state/parked (a run did not finish)");
     if (st.includes("recording")) out.push("a recording pid file exists (~/novaref/rec/ffmpeg.pid)");
+    if (st.includes("audio-routed")) out.push("the default audio output is still routed to the loopback (~/novaref/rec/audio_prev.json)");
     if (st.includes("no-last-pilot") && !duringRun) out.push("Pilots has no Last Pilot");
     return out;
 }
@@ -805,6 +808,12 @@ async function cmdRecover(args) {
         `mv "$d/ffmpeg.pid" ${rq(dest)}/ 2>/dev/null; mv "$d/current" ${rq(dest)}/ 2>/dev/null; echo cleared-recording; fi; ` +
         `for f in "$d"/rec-*.mp4; do [ -e "$f" ] && mv "$f" ${rq(dest)}/ && echo "moved $(basename "$f")"; done; true`).stdout.trim();
     if (rec) actions.push(...rec.split("\n"));
+    // 2b. An output left routed to the loopback (by a recording or an
+    // "audio" run): put the saved devices back.
+    if (ssh(`test -f ${AUDIO_PREV()} && echo y || true`).stdout.trim() === "y") {
+        const a = audioRestore();
+        actions.push(`audio output restored to ${a.output}`);
+    }
     // 3. Plug-ins.
     const installed = ssh(`cat ${INSTALLED()} 2>/dev/null || true`).stdout.split("\n").filter(Boolean);
     const foreign = [];
@@ -1005,6 +1014,121 @@ async function cmdPilotsRm(args) {
 const REC_DIR = () => `${cfg.remoteDir}/rec`;
 
 /**
+ * The ffmpeg arguments of a recording (after the binary). Video is avfoundation
+ * device 1 ("Capture screen 0"; 0 is the iSight camera). `audioDevice` adds an
+ * avfoundation audio input BY NAME ("1:BlackHole 2ch"): avfoundation then
+ * fails when that device is missing instead of picking another input. Only a
+ * "BlackHole" loopback is accepted, never the microphone or line-in. The
+ * hub-built ffmpeg has no audio encoder, so the loopback's float PCM is
+ * stream-copied into the mp4 (sample entry 'fpcm').
+ */
+export function ffmpegCaptureArgs({ fps = "30", crop = null, audioDevice = null, name }) {
+    if (audioDevice != null) assertLoopbackName(audioDevice);
+    return [
+        "-hide_banner", "-nostats", "-loglevel", "info", "-y",
+        "-f", "avfoundation", "-pixel_format", "nv12", "-capture_cursor", "1",
+        "-framerate", String(fps), "-i", audioDevice != null ? `1:${audioDevice}` : "1:none",
+        ...(crop ? ["-vf", crop] : []),
+        "-c:v", "h264_videotoolbox", "-allow_sw", "1", "-b:v", "8M",
+        ...(audioDevice != null ? ["-c:a", "copy"] : []),
+        "-movflags", "+frag_keyframe+empty_moov", name,
+    ];
+}
+
+const DEFAULT_LOOPBACK = "BlackHole 2ch";
+
+/** Throws unless `name` is a BlackHole loopback (never a microphone or line-in). */
+export function assertLoopbackName(name) {
+    if (typeof name !== "string" || !/^BlackHole\b/.test(name) || name.includes(":")) {
+        throw new NovarefError(`refusing audio device ${JSON.stringify(name)}: only a BlackHole loopback may be recorded`);
+    }
+    return name;
+}
+
+/** Picks the loopback from `novaref_audio.py list` devices (exact name, in AND out channels). */
+export function pickLoopback(devices, name = DEFAULT_LOOPBACK) {
+    assertLoopbackName(name);
+    const d = (devices ?? []).find((x) => x.name === name);
+    if (!d) throw new NovarefError(`audio device ${JSON.stringify(name)} is not installed (BlackHole; see README "Audio")`);
+    if (!(d.out_ch > 0 && d.in_ch > 0)) throw new NovarefError(`${name} is not a loopback (needs input and output channels)`);
+    return d;
+}
+
+let audioHelperReady = false;
+/** Runs remote/novaref_audio.py (uploaded next to the input helper) and parses its JSON line. */
+function audioHelper(args) {
+    if (!audioHelperReady) {
+        const body = fs.readFileSync(AUDIO_LOCAL);
+        const sha = createHash("sha1").update(body).digest("hex");
+        const dir = rq(cfg.remoteDir);
+        if (ssh(`cat ${dir}/novaref_audio.sha1 2>/dev/null || true`).stdout.trim() !== sha) {
+            ssh(`mkdir -p ${dir} && cat > ${dir}/novaref_audio.py && echo ${sha} > ${dir}/novaref_audio.sha1`, { input: body });
+        }
+        audioHelperReady = true;
+    }
+    const res = ssh([cfg.python, `${rq(cfg.remoteDir)}/novaref_audio.py`, ...args.map(shq)].join(" "), { allowFail: true });
+    const out = parseJsonLine(res.stdout + "\n");
+    if (!out.ok) throw new NovarefError(`audio helper: ${out.error ?? res.stderr.trim()}`);
+    return out;
+}
+
+/** The saved pre-recording output devices; while it exists the output is routed. */
+const AUDIO_PREV = () => `${rq(REC_DIR())}/audio_prev.json`;
+
+/**
+ * Routes the default output to the loopback. The devices it replaces are
+ * saved FIRST in ~/novaref/rec/audio_prev.json (a leftover until restored, so
+ * `recover` puts them back after a dead run). Already routed: no change.
+ */
+function audioRoute(name = DEFAULT_LOOPBACK) {
+    const saved = ssh(`cat ${AUDIO_PREV()} 2>/dev/null || true`).stdout.trim();
+    const list = audioHelper(["list"]);
+    const loop = pickLoopback(list.devices, name);
+    if (saved) {
+        if (list.output.uid !== loop.uid) throw new NovarefError("audio_prev.json exists but the output is not the loopback; run `novaref audio restore`");
+        return { changed: false, before: JSON.parse(saved), device: loop.name };
+    }
+    const before = { output: list.output, system_output: list.system_output };
+    ssh(`mkdir -p ${rq(REC_DIR())} && cat > ${AUDIO_PREV()}`, { input: JSON.stringify(before) + "\n" });
+    const r = audioHelper(["set", loop.uid]);
+    if (r.after.output.uid !== loop.uid) throw new NovarefError("the default output did not switch to the loopback", r);
+    return { changed: true, before, device: loop.name };
+}
+
+/** Puts the saved output devices back and removes the saved file. */
+function audioRestore() {
+    const saved = ssh(`cat ${AUDIO_PREV()} 2>/dev/null || true`).stdout.trim();
+    if (!saved) {
+        ssh(`rm -f ${rq(REC_DIR())}/audio_by_record`);
+        return { restored: false, reason: "not routed" };
+    }
+    const before = JSON.parse(saved);
+    let now = audioHelper(["get"]);
+    if (now.output.uid !== before.output.uid) now = audioHelper(["set", before.output.uid]).after;
+    if (now.system_output.uid !== before.system_output.uid) now = audioHelper(["set", before.system_output.uid, "--system"]).after;
+    if (now.output.uid !== before.output.uid || now.system_output.uid !== before.system_output.uid) {
+        throw new NovarefError("audio restore did not take", { before, now });
+    }
+    ssh(`rm -f ${AUDIO_PREV()} ${rq(REC_DIR())}/audio_by_record`);
+    return { restored: true, output: now.output.name, system_output: now.system_output.name };
+}
+
+/** `novaref audio status | route [NAME] | restore`. */
+async function cmdAudio(args) {
+    const sub = args.shift() ?? "status";
+    if (sub === "status") {
+        const list = audioHelper(["list"]);
+        const saved = ssh(`cat ${AUDIO_PREV()} 2>/dev/null || true`).stdout.trim();
+        return { ok: true, cmd: "audio status", output: list.output, system_output: list.system_output,
+            loopbacks: list.devices.filter((d) => /^BlackHole\b/.test(d.name ?? "")).map((d) => d.name),
+            routed: !!saved, saved: saved ? JSON.parse(saved) : null };
+    }
+    if (sub === "route") return { ok: true, cmd: "audio route", ...audioRoute(args[0] ?? DEFAULT_LOOPBACK) };
+    if (sub === "restore") return { ok: true, cmd: "audio restore", ...audioRestore() };
+    throw new NovarefError("usage: novaref audio status | route [NAME] | restore");
+}
+
+/**
  * Screen recording with the hub-built ffmpeg at ~/novaref/bin/ffmpeg
  * (avfoundation device 1 = "Capture screen 0"; device 0 is the iSight camera
  * and must never be captured). Software VideoToolbox H.264; fragmented mp4
@@ -1021,12 +1145,12 @@ async function cmdRecord(args) {
         // --window crops to EV Nova's content rect before encoding: about
         // a quarter of the pixels, so the 2010 iMac's software encoder keeps
         // up and drops fewer frames (matters for frame-timing measurements).
-        let crop = "";
+        let crop = null;
         if (takeFlag(args, "--window")) {
             const w = novaWindow();
             if (!w) throw new NovarefError("EV Nova window not found (is it running?)");
             const [x, y, cw, ch] = w.content;
-            crop = `-vf ${shq(`crop=${cw}:${ch}:${x}:${y}`)} `;
+            crop = `crop=${cw}:${ch}:${x}:${y}`;
         }
         if (ssh(`test -x ${ff}`, { allowFail: true }).code !== 0) {
             throw new NovarefError(`ffmpeg not installed at ~/${cfg.ffmpeg}`);
@@ -1045,21 +1169,34 @@ async function cmdRecord(args) {
         // A sleeping display has no "Capture screen 0" device (ffmpeg:
         // "Invalid device index"): wake it first.
         ssh("caffeinate -u -t 1 >/dev/null 2>&1; sleep 1");
+        // --audio adds the BlackHole loopback (by NAME, so a missing device
+        // fails instead of falling back to another input) and routes the
+        // default output to it until `record stop`. Never the microphone.
+        let audio = null;
+        if (takeFlag(args, "--audio")) {
+            audio = { device: takeOpt(args, "--audio-device") ?? DEFAULT_LOOPBACK };
+            const routed = audioRoute(audio.device);
+            audio.routed_by_record = routed.changed;
+            audio.output_before = routed.before?.output?.name ?? null;
+            if (routed.changed) ssh(`touch ${rq(REC_DIR())}/audio_by_record`);
+        }
         ssh(`mkdir -p ${rq(REC_DIR())} && cd ${rq(REC_DIR())} && ` +
-            `{ nohup ${ff} -hide_banner -nostats -loglevel info -y -f avfoundation -pixel_format nv12 ` +
-            `-capture_cursor 1 -framerate ${shq(fps)} -i 1:none ${crop}-c:v h264_videotoolbox -allow_sw 1 -b:v 8M ` +
-            `-movflags +frag_keyframe+empty_moov ${shq(name)} > ffmpeg.log 2>&1 < /dev/null & } ; ` +
+            `{ nohup ${ff} ${ffmpegCaptureArgs({ fps, crop, audioDevice: audio?.device, name }).map(shq).join(" ")} ` +
+            `> ffmpeg.log 2>&1 < /dev/null & } ; ` +
             `echo $! > ${pidFile}; echo ${shq(remote)} > ${fileRec}`);
         await sleep(1500);
         const alive = ssh(`kill -0 "$(cat ${pidFile})" 2>/dev/null && echo yes || (cat ${rq(REC_DIR())}/ffmpeg.log; true)`).stdout.trim();
-        if (alive !== "yes") throw new NovarefError("ffmpeg exited immediately", { log: alive });
+        if (alive !== "yes") {
+            if (audio?.routed_by_record) { try { audioRestore(); } catch { /* recover reports it as a leftover */ } }
+            throw new NovarefError("ffmpeg exited immediately", { log: alive });
+        }
         let startHost = null;
         for (let i = 0; i < 10 && startHost === null; i++) {
             startHost = parseFfmpegStart(ssh(`cat ${rq(REC_DIR())}/ffmpeg.log`, { allowFail: true }).stdout);
             if (startHost === null) await sleep(500);
         }
         if (startHost !== null) ssh(`echo ${startHost} > ${fileRec}.start`);
-        return { ok: true, cmd: "record start", remote: "~/" + remote, start_host: startHost, fps: Number(fps) };
+        return { ok: true, cmd: "record start", remote: "~/" + remote, start_host: startHost, fps: Number(fps), ...(audio ? { audio } : {}) };
     }
     if (sub === "stop") {
         const out = args[0];
@@ -1074,9 +1211,16 @@ async function cmdRecord(args) {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         scpFrom(remote, dest);
         ssh(`rm -f ${rq(remote)}`, { allowFail: true });
-        return { ok: true, cmd: "record stop", path: dest, bytes: fs.statSync(dest).size, start_host: startHost };
+        // A recording that routed the output puts it back (a run with
+        // "audio": true routes for the whole run and restores at its end).
+        let audioRestored;
+        if (ssh(`test -f ${rq(REC_DIR())}/audio_by_record && echo y || true`).stdout.trim() === "y") {
+            audioRestored = audioRestore();
+        }
+        return { ok: true, cmd: "record stop", path: dest, bytes: fs.statSync(dest).size, start_host: startHost,
+            ...(audioRestored ? { audio_restored: audioRestored } : {}) };
     }
-    throw new NovarefError("usage: novaref record start [--fps N] | stop [out.mp4]");
+    throw new NovarefError("usage: novaref record start [--fps N] [--window] [--audio [--audio-device NAME]] | stop [out.mp4]");
 }
 
 // ---------------------------------------------------------------- run
@@ -1154,7 +1298,8 @@ async function runStep(step, ctx) {
     // outside the game window, so it never shows up in shots/recordings.
     if (step.move) return cmdMove(step.move === true ? ["40", "40"] : [...step.move.map(String), ...(step.win ? ["--win"] : [])]);
     if (step.open_pilot) return openPilot(step.open_pilot);
-    if (step.record === "start") return cmdRecord(["start", ...(step.window ? ["--window"] : []), ...(step.fps ? ["--fps", String(step.fps)] : [])]);
+    if (step.record === "start") return cmdRecord(["start", ...(step.window ? ["--window"] : []), ...(step.fps ? ["--fps", String(step.fps)] : []),
+        ...(step.audio ? ["--audio", ...(typeof step.audio === "string" ? ["--audio-device", step.audio] : [])] : [])]);
     if (step.record === "stop") {
         ctx.recN = (ctx.recN ?? 0) + 1;
         const base = step.label ? `recording-${step.label}.mp4` : ctx.recN === 1 ? "recording.mp4" : `recording-${ctx.recN}.mp4`;
@@ -1353,6 +1498,14 @@ async function runOnce(file, sc, { outRoot, pilotOverride, attempt }) {
             if (!r.ok) throw new NovarefError("plug-in install failed", r);
         }
         if (parkLast) record({ phase: "park-last-pilot", result: parkLastPilot() });
+        // "audio": true (or a loopback name) routes the default output to
+        // the loopback BEFORE the game starts, for the whole run; record
+        // steps add {"audio": true} to capture it. Restored at the end.
+        if (sc.audio) {
+            ctx.audioRouted = true;
+            const r = audioRoute(typeof sc.audio === "string" ? sc.audio : DEFAULT_LOOPBACK);
+            record({ phase: "audio-route", result: r });
+        }
         if (sc.launch !== false) {
             const r = await cmdLaunch(["--app", appName], { inRun: true });
             record({ phase: "launch", result: r });
@@ -1426,6 +1579,17 @@ async function runOnce(file, sc, { outRoot, pilotOverride, attempt }) {
             results.plugin_uninstall_error = e.message;
         }
     }
+    if (ctx.audioRouted || ssh(`test -f ${AUDIO_PREV()} && echo y || true`).stdout.trim() === "y") {
+        try {
+            const r = audioRestore();
+            record({ phase: "audio-restore", result: r });
+            results.audio_restored = r.restored;
+        } catch (e) {
+            record({ phase: "audio-restore", error: e.message });
+            results.ok = false;
+            results.audio_restore_error = e.message;
+        }
+    }
     const pullName = sc.pull === true ? (sc.pilot?.as ?? sc.pilot?.name) : sc.pull;
     if (pullName) {
         try {
@@ -1474,7 +1638,8 @@ const USAGE = `novaref — drive the original EV Nova on the reference Mac
   plugin list | install <local> [as <name>] | uninstall <name>... | --all
   app list | setup-minimal <data.ndat>
   recover [--baseline novaref/backups/<ts>-manual]   reconcile after a dead run
-  record start [--fps N] [--window] | record stop [out.mp4]
+  record start [--fps N] [--window] [--audio [--audio-device NAME]] | record stop [out.mp4]
+  audio status | route [NAME] | restore           default output -> BlackHole loopback and back
   run <scenario.json> [--out dir] [--pilot local-pilot] [--retries N]
   lock [status]                                    who holds the drive lock, and the waiting queue
   priority [<owner> <n>|<owner> clear]             show / set a waiter owner's queue priority (higher first; default 0)
@@ -1518,7 +1683,8 @@ async function main(argv) {
     argv = [...argv];
     const waitS = Number(takeOpt(argv, "--lock-wait") ?? process.env.NOVAREF_LOCK_WAIT ?? 0);
     const [cmd] = argv;
-    if (LOCK_FREE.has(cmd)) return dispatch(argv);
+    // `audio status` only reads the devices, like `status`.
+    if (LOCK_FREE.has(cmd) || (cmd === "audio" && (argv[1] ?? "status") === "status")) return dispatch(argv);
     const { acquireLock } = await import("./lock.mjs");
     let lock;
     try {
@@ -1561,6 +1727,7 @@ async function dispatch(argv) {
         case "pilot-make": return (await import("./pilot_make.mjs")).pilotMake(args);
         case "plugin-make": return (await import("./plugin_make.mjs")).pluginMake(args);
         case "record": return cmdRecord(args);
+        case "audio": return cmdAudio(args);
         case "run": return cmdRun(args);
         case "info": return info();
         case "lock": return cmdLock(args);
