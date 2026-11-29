@@ -1,10 +1,18 @@
 import { Entity } from 'nova_ecs/entity';
-import { EscortCommandComponent } from '../player/index.js';
+import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import {
+    ControlledByComponent, EscortCommandComponent, EscortCommandState,
+} from '../player/index.js';
 import {
     CloakActiveComponent, CloakCapability, CloakComponent, DisabledComponent,
     FuelComponent, isCloaked, ShieldComponent, ShipDataComponent,
 } from '../ship/index.js';
+import {
+    escortCloakSwitchDelay, escortFollowsLeaderCloak, holdsFormation,
+    stepEscortCloakSwitch,
+} from './escort_cloak.js';
 import { NpcState } from './npc_component.js';
+import { Formation, offFormationBusiness } from './npc_formation.js';
 
 /**
  * ============================================================================
@@ -108,42 +116,164 @@ export function cloakSustainable(cloak: CloakCapability,
 }
 
 /**
- * Engages or drops a 0x0800 trader's cloak (npcCloaksWhileFlying) at sim
- * time `now`. Only ever touches NPCs of such hulls that carry a working
- * cloak (CloakComponent, derived from outfits); the player's own toggle
- * (CloakControlSystem) never reaches an NPC, and a player-commanded escort
- * is left to its command.
+ * Engages or drops an NPC's cloak at sim time `now`. Only ever touches NPCs
+ * that carry a working cloak (CloakComponent, derived from outfits); the
+ * player's own toggle (CloakControlSystem) never reaches an NPC.
+ *
+ * - A formation follower (`formation`: the player's escorts and NPC fleet
+ *   escorts alike) cloaks with its leader while it holds formation within
+ *   ESCORT_CLOAK_RANGE, after the measured delays (escort_cloak.ts). A
+ *   0x0800 hull is cloaked as a follower whatever its leader does, unless
+ *   it is off on business of its own (fighting, leaving). Reference
+ *   "Escort cloaking (escortcloak)".
+ * - Any other 0x0800 NPC follows npcCloaksWhileFlying (the module
+ *   comment).
  *
  * Called by NpcSteeringSystem at the top of each tick, before any of its
  * early returns, so it runs for every NPC every tick in the steering
- * system's declared place in the order; it reads the entity through the
- * same GetEntity. The one mode change steering itself makes that matters
- * here, travel to 'dwell', is cloaked on both sides, so reading the mode
- * before the arm runs changes nothing.
+ * system's declared place in the order; it reads the entity, and the
+ * leader through `getEntity`, as that system does. The one mode change
+ * steering itself makes that matters here, travel to 'dwell', is cloaked
+ * on both sides, so reading the mode before the arm runs changes nothing.
  */
-export function updateNpcCloak(entity: Entity, npc: NpcState, now: number) {
+export function updateNpcCloak(entity: Entity, npc: NpcState, now: number,
+    formation?: Formation, escortCommand?: EscortCommandState,
+    getEntity?: (uuid: string) => Entity | undefined) {
     const components = entity.components;
     const cloak = components.get(CloakComponent);
-    if (!cloak?.canCloak || components.has(EscortCommandComponent)
-        || !components.get(ShipDataComponent)?.aiFlags.cloak.whenFlyingAround) {
+    const disabled = components.has(DisabledComponent);
+    const leader = formation ? getEntity?.(formation.leader) : undefined;
+    let leaderCloaked = false;
+    let follows = false;
+    if (formation && leader) {
+        leaderCloaked = isCloaked(
+            leader.components.get(CloakActiveComponent));
+        const here = components.get(MovementStateComponent)?.position;
+        const there = leader.components.get(MovementStateComponent)?.position;
+        const distance = here && there
+            ? here.subtract(there).length : Infinity;
+        follows = escortFollowsLeaderCloak(leaderCloaked,
+            holdsFormation(escortCommand, npc), distance);
+    }
+    const leaderArea =
+        leader?.components.get(CloakComponent)?.areaCloak === true;
+    // A player's flock (its leader is a player's ship): hired and captured
+    // escorts, and a mission's escort flying in the player's formation
+    // (GUESS: not measured, taken as a hired one) whether or not it holds
+    // a player's order (mission escorts carry an EscortCommandComponent
+    // only while ordered off: escorts/escort_command_plugin.ts standDown).
+    const playersFlock = leader?.components.has(ControlledByComponent) === true
+        || components.has(EscortCommandComponent);
+    if (!cloak?.canCloak && formation && leader && !playersFlock) {
+        // An NPC fleet escort with no device: its leader's AREA cloak
+        // (oütf ModVal 0x1000) cloaks it outright (reference: the fleet of
+        // an area-cloaked lead was neither seen, nor on the radar, nor
+        // Tab-able; its control run with a plain cloak showed the escorts).
+        delete npc.areaCloak;
+        delete npc.leaderWasCloaked;
+        const active = components.get(CloakActiveComponent);
+        const current = isCloaked(active);
+        const next = !disabled && stepEscortCloakSwitch(npc, current,
+            follows && leaderArea,
+            escortCloakSwitchDelay(follows && leaderArea, leaderCloaked), now);
+        if (disabled) {
+            delete npc.cloakSwitchAt;
+        }
+        if (next !== current) {
+            if (active) {
+                active.active = next;
+            } else {
+                components.set(CloakActiveComponent, { active: next });
+            }
+        }
         return;
     }
+    if (!cloak?.canCloak) {
+        // A player's escort with no device: the leader's AREA cloak only
+        // catches it as the display's shimmer (escort_cloak.ts): it stays
+        // uncloaked.
+        // Caught only at the leader's cloak ONSET (reference: an escort
+        // called back while the player stayed cloaked passed within 43 px
+        // and never shimmered), and kept while it holds formation.
+        const onset = leaderCloaked && npc.leaderWasCloaked !== true;
+        const caught = npc.areaCloak === true || onset
+            || npc.cloakSwitchAt !== undefined;
+        const wantShimmer = !disabled && follows && caught && leaderArea;
+        const shimmer = stepEscortCloakSwitch(npc, npc.areaCloak === true,
+            wantShimmer, escortCloakSwitchDelay(wantShimmer, leaderCloaked),
+            now);
+        if (shimmer) {
+            npc.areaCloak = true;
+        } else {
+            delete npc.areaCloak;
+        }
+        if (leaderCloaked) {
+            npc.leaderWasCloaked = true;
+        } else {
+            delete npc.leaderWasCloaked;
+        }
+        return;
+    }
+    delete npc.areaCloak;
+    delete npc.leaderWasCloaked;
+    const flyingAround = components.get(ShipDataComponent)
+        ?.aiFlags.cloak.whenFlyingAround === true;
     const active = components.get(CloakActiveComponent);
     const shield = components.get(ShieldComponent);
     const current = isCloaked(active);
-    const want = !components.has(DisabledComponent)
-        && npcCloaksWhileFlying(npc, now)
-        && (current || cloakSustainable(cloak, shield,
-            components.get(FuelComponent)));
-    if (want === current) {
+    let next: boolean;
+    if (formation && leader) {
+        // A 0x0800 hull flies cloaked as an escort, in formation or held
+        // (reference: from the start, through the player's decloak and
+        // the hold order); never while fighting or leaving (wave 15: such
+        // hulls fought uncloaked).
+        const ownCloak = flyingAround && !offFormationBusiness(npc.mode)
+            && !(escortCommand?.command === 'attack'
+                && escortCommand.target !== undefined);
+        if (disabled) {
+            // ShipDisableSystem has dropped it; nothing pending survives.
+            delete npc.cloakSwitchAt;
+            next = false;
+        } else {
+            const want = follows || ownCloak;
+            next = stepEscortCloakSwitch(npc, current, want,
+                escortCloakSwitchDelay(want, leaderCloaked), now);
+        }
+    } else {
+        delete npc.cloakSwitchAt;
+        if (!flyingAround || components.has(EscortCommandComponent)) {
+            return;
+        }
+        next = !disabled
+            && npcCloaksWhileFlying(npc, now)
+            && (current || cloakSustainable(cloak, shield,
+                components.get(FuelComponent)));
+    }
+    // A follower's cloak is HELD for its leader: its device's drain stops
+    // at a floor and never drops it (CloakActiveState `held`).
+    const held = next && formation !== undefined && leader !== undefined;
+    if (next === current) {
+        if (active && (active.held === true) !== held) {
+            if (held) {
+                active.held = true;
+            } else {
+                delete active.held;
+            }
+        }
         return;
     }
     if (active) {
-        active.active = want;
+        active.active = next;
+        if (held) {
+            active.held = true;
+        } else {
+            delete active.held;
+        }
     } else {
-        components.set(CloakActiveComponent, { active: want });
+        components.set(CloakActiveComponent,
+            held ? { active: next, held } : { active: next });
     }
-    if (want && cloak.dropsShieldsOnActivate && shield) {
+    if (next && cloak.dropsShieldsOnActivate && shield) {
         // As the player's toggle: activation drops shields (0x0004).
         shield.current = shield.min;
     }

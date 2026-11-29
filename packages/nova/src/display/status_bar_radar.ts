@@ -588,10 +588,17 @@ const RadarTime = new Component<{ lastRefresh: number }>('RadarTime');
  * and before that plugin existed it was always undefined here, so the
  * conservative default hid EVERY cloaked ship. The default stays: a
  * cloak whose data has not cached yet hides until it has.
+ *
+ * A ship cloaked with NO device of its own (an NPC fleet escort under its
+ * leader's area cloak, npc/npc_cloak.ts) is off the radar: reference
+ * "Escort cloaking (escortcloak)", 2026-11-28, the fleet with an area-
+ * cloaked lead showed one blip, the lead's own (its device is visible on
+ * radar), where its control run showed the escorts.
  */
 export function radarHidesShip(cloakActive: CloakActiveState | undefined,
     cloak: CloakCapability | undefined): boolean {
-    return cloakActive?.active === true && (cloak?.hidesFromRadar ?? true);
+    return cloakActive?.active === true
+        && (cloak?.canCloak === false || (cloak?.hidesFromRadar ?? true));
 }
 
 /**

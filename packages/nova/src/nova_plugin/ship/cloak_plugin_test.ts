@@ -193,6 +193,23 @@ describe('applyCloakDrain', () => {
         expect(fuel.current).toBe(98);
         expect(active).toBe(true);
     });
+
+    it("drains a HELD (escort's) cloak only to 7 % and keeps it on "
+        + '(reference escortcloak)', () => {
+            const shield = { current: 100, min: 0, max: 100 };
+            const cloak = capability({ shieldPerSecond: 8 });
+            expect(applyCloakDrain(true, cloak, 4, shield, undefined, true))
+                .toBe(true);
+            expect(shield.current).toBe(68);
+            expect(applyCloakDrain(true, cloak, 30, shield, undefined, true))
+                .toBe(true);
+            expect(shield.current).toBeCloseTo(7, 9);
+            // Already under the floor: left alone.
+            const low = { current: 3, min: 0, max: 100 };
+            expect(applyCloakDrain(true, cloak, 1, low, undefined, true))
+                .toBe(true);
+            expect(low.current).toBe(3);
+        });
 });
 
 describe('applyDecloakOnHit', () => {

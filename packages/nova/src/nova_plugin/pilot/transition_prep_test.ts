@@ -263,6 +263,7 @@ describe('carried-entity preparation for a fresh world', () => {
                 damageLoad: 0.4, damageLoadAt: LEFT_AT - 1_000,
                 retreatSince: LEFT_AT - 3_000,
                 distressAt: LEFT_AT - 20_000,
+                cloakSwitchAt: LEFT_AT + 700,
             });
             escort.components.set(DisabledComponent,
                 { repairAt: LEFT_AT + 30_000 });
@@ -320,6 +321,7 @@ describe('carried-entity preparation for a fresh world', () => {
                     damageLoad: 0.4, damageLoadAt: NOW - 1_000,
                     retreatSince: NOW - 3_000,
                     distressAt: NOW - 20_000,
+                    cloakSwitchAt: NOW + 700,
                 });
                 expect(escort.components.get(DisabledComponent))
                     .toEqual({ repairAt: NOW + 30_000 });
@@ -404,6 +406,7 @@ describe('carried-entity preparation for a fresh world', () => {
                 expect(npc.until).toBe(lapsed);
                 expect(npc.departAt).toBe(lapsed);
                 expect(npc.distressAt).toBe(lapsed);
+                expect(npc.cloakSwitchAt).toBe(lapsed);
                 expect(npc.damageLoadAt).toBe(lapsed);
                 expect(escort.components.get(DisabledComponent))
                     .toEqual({ repairAt: lapsed });

@@ -1410,6 +1410,27 @@ export const STATE_HASH_INTERVAL = 60;
 //    The derived wire schema fingerprint changes (433672e61b70cbda ->
 //    a89451263799a727), and the join gate keeps older and newer builds
 //    apart.
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): escorts cloak with their leader (reference
+//    "Escort cloaking (escortcloak)"). NpcState gains three optional
+//    fields: `cloakSwitchAt` (when a formation follower's cloak next
+//    switches to match its leader's, npc/escort_cloak.ts), `areaCloak` (a
+//    deviceless follower caught in its leader's oütf 0x1000 area cloak:
+//    uncloaked, the display shimmers it) and `leaderWasCloaked` (the
+//    area cloak catches only at the leader's cloak onset), and
+//    CloakActiveState the optional `held` (a follower's cloak held on for
+//    its leader: its device drains to 7 % and never drops it). Sim-rule
+//    changes alongside (npc/npc_cloak.ts updateNpcCloak): a follower with
+//    a cloaking device cloaks 0.7 s after its leader, while it holds
+//    formation within 300 px, and drops it 1.25 s after the leader does
+//    or 0.37 s after an order out of formation; a 0x0800 hull is cloaked
+//    as a follower whatever its leader does; an NPC fleet escort with no
+//    device is cloaked by its lead's area cloak; and
+//    DropCloakedTargetSystem keeps a lock on a cloaked ship of the
+//    targeter's own flock. No input or message kind changes. The derived
+//    wire schema fingerprint changes (a89451263799a727 ->
+//    3db2d82e95ba0da8), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 8;
 

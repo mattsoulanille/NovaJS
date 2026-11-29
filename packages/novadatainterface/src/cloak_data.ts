@@ -58,7 +58,15 @@ export interface CloakData {
     fuelPerSecond: number;
     /** Shield drained per second while cloaked (0, 1, 2, 4, 8, or a sum). */
     shieldPerSecond: number;
-    /** 0x1000 — cloaks formation-mates too (area cloak). NOT YET simulated. */
+    /**
+     * 0x1000 — "area cloak". Measured on the original (reference "Escort
+     * cloaking (escortcloak)", 2026-11-28): on the PLAYER it never cloaks
+     * an escort that has no cloaking device of its own (that escort only
+     * shimmers, and stays visible); on an NPC fleet lead it does cloak the
+     * fleet's deviceless escorts. Escorts WITH a device cloak with their
+     * leader whether or not the bit is set, and the bit costs the carrier
+     * no extra drain. See nova npc/npc_cloak.ts and npc/escort_cloak.ts.
+     */
     areaCloak: boolean;
     /** The raw ModVal, retained for debugging / round-tripping. */
     rawModVal: number;

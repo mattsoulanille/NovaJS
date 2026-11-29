@@ -82,4 +82,13 @@ describe('CloakDisplayPlugin', () => {
         // The conservative default for a cloak not yet derived/cached.
         expect(radarHidesShip({ active: true }, undefined)).toBeTrue();
     });
+
+    it('hides a ship cloaked with no device of its own (an NPC escort '
+        + "under its lead's area cloak, reference escortcloak)", () => {
+            const ship = shipWith('plain', []);
+            world.step();
+            const cloak = ship.components.get(CloakComponent);
+            expect(radarHidesShip({ active: true }, cloak)).toBeTrue();
+            expect(radarHidesShip({ active: false }, cloak)).toBeFalse();
+        });
 });

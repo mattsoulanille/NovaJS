@@ -19,7 +19,11 @@ import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { AnimationGraphic } from './animation_graphic.js';
 import { AnimationGraphicComponent } from './animation_graphic_plugin.js';
 import { CloakDisplayPlugin } from './cloak_display_plugin.js';
-import { ShipAnimationSystem } from './ship_animation_plugin.js';
+import {
+    AREA_SHIMMER_MIN_ALPHA, AREA_SHIMMER_PERIOD_MS, areaShimmerAlpha,
+    CLOAKED_ALPHA_OWN_ESCORT, ShipAnimationSystem,
+} from './ship_animation_plugin.js';
+import { FormationComponent, NpcComponent } from '../nova_plugin/npc/index.js';
 import { MurkFadeSystem, MurkResource } from './system_environment_plugin.js';
 
 /**
@@ -224,5 +228,76 @@ describe('cloak scanner on-screen reveal', () => {
         const graphic = addShip('ship', 100, true);
         world.step();
         expect(graphic.container.alpha).toEqual(0);
+    });
+});
+
+/**
+ * Reference "Escort cloaking (escortcloak)" (2026-11-28): the player's own
+ * cloaked escorts stay faintly visible to the player (a solid 255 disc drawn
+ * at 24); anyone else's cloaked ship vanishes.
+ */
+describe("the player's own cloaked escorts", () => {
+    it('show at 24/255 to their own player, and their bay fighters too',
+        async () => {
+            const { world, addShip } = await alphaWorld({ murk: 0 });
+            const escort = addShip('escort', 100, true);
+            world.entities.get('escort')!.components.set(FormationComponent,
+                { leader: 'player', slot: 0 });
+            const fighter = addShip('fighter', 120, true);
+            world.entities.get('fighter')!.components.set(FormationComponent,
+                { leader: 'escort', slot: 0 });
+            world.step();
+            expect(escort.container.alpha)
+                .toBeCloseTo(CLOAKED_ALPHA_OWN_ESCORT, 6);
+            expect(fighter.container.alpha)
+                .toBeCloseTo(CLOAKED_ALPHA_OWN_ESCORT, 6);
+        });
+
+    it("hide someone else's cloaked escort", async () => {
+        const { world, addShip } = await alphaWorld({ murk: 0 });
+        addShip('npc leader', 300);
+        const escort = addShip('npc escort', 100, true);
+        world.entities.get('npc escort')!.components.set(FormationComponent,
+            { leader: 'npc leader', slot: 0 });
+        world.step();
+        expect(escort.container.alpha).toEqual(0);
+    });
+});
+
+/**
+ * The area-cloak shimmer (reference escortcloak): a deviceless escort caught
+ * in its leader's area cloak fades toward 119/251 and back, about every
+ * 1.25 s, and never vanishes.
+ */
+describe('the area-cloak shimmer', () => {
+    it('cycles between full and about half, starting from full', () => {
+        expect(areaShimmerAlpha(0)).toEqual(1);
+        expect(areaShimmerAlpha(700)).toBeCloseTo(AREA_SHIMMER_MIN_ALPHA, 6);
+        expect(areaShimmerAlpha(1150)).toBeCloseTo(1, 6);
+        expect(areaShimmerAlpha(AREA_SHIMMER_PERIOD_MS + 700))
+            .toBeCloseTo(AREA_SHIMMER_MIN_ALPHA, 6);
+        for (let t = 0; t < 3000; t += 50) {
+            expect(areaShimmerAlpha(t)).toBeGreaterThanOrEqual(
+                AREA_SHIMMER_MIN_ALPHA - 1e-9);
+            expect(areaShimmerAlpha(t)).toBeLessThanOrEqual(1);
+        }
+    });
+
+    it('is drawn on a ship whose brain says areaCloak', async () => {
+        const { world, addShip } = await alphaWorld({ murk: 0 });
+        const graphic = addShip('escort', 100);
+        world.entities.get('escort')!.components.set(NpcComponent,
+            { aiType: 3, areaCloak: true });
+        world.step();
+        expect(graphic.container.alpha).toEqual(1);
+        world.resources.set(TimeResource,
+            { time: 1700, delta_ms: 16, delta_s: 0.016 } as never);
+        world.step();
+        expect(graphic.container.alpha)
+            .toBeCloseTo(AREA_SHIMMER_MIN_ALPHA, 6);
+        world.entities.get('escort')!.components.set(NpcComponent,
+            { aiType: 3 });
+        world.step();
+        expect(graphic.container.alpha).toEqual(1);
     });
 });

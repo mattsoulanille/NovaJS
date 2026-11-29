@@ -63,10 +63,20 @@ export const CloakScannerComponent =
  * survive rollback snapshots. Registered with the serializer/delta layer
  * and given an explicit snapshot policy in snapshot_policies.ts.
  */
-export interface CloakActiveState {
-    active: boolean;
-}
-export const CloakActiveType = t.type({ active: t.boolean });
+export const CloakActiveType = t.intersection([t.type({
+    active: t.boolean,
+}), t.partial({
+    /** Held on for a formation leader (nova npc/escort_cloak.ts): its
+     * device's drain stops at ESCORT_CLOAK_DRAIN_FLOOR of the resource and
+     * never drops the cloak. Reference "Escort cloaking (escortcloak)": an
+     * escort draining 8 shield a second went from 100 % to 7 % in about
+     * 12 s and sat there, cloaked, for 35 s more. */
+    held: t.boolean,
+})]);
+export type CloakActiveState = t.TypeOf<typeof CloakActiveType>;
+/** Where a held cloak's drain stops, as a fraction of the resource's
+ * maximum (one reference reading: 7 of a 100-shield hull). */
+export const ESCORT_CLOAK_DRAIN_FLOOR = 0.07;
 export const CloakActiveComponent =
     new Component<CloakActiveState>('CloakActiveComponent');
 
@@ -248,11 +258,34 @@ export function applyCloakToggle(current: boolean, cloak: CloakCapability): {
  * A cloak whose ModVal requests fuel drain but whose ship carries no fuel
  * stat (fuel === undefined) is treated as unable to sustain the cloak and
  * decloaks immediately — draining a resource the ship lacks fails.
+ *
+ * A HELD cloak (an escort's, held on for its leader: CloakActiveState
+ * `held`) drains each resource only down to ESCORT_CLOAK_DRAIN_FLOOR of
+ * its maximum and stays on.
  */
 export function applyCloakDrain(active: boolean, cloak: CloakCapability,
-    delta_s: number, shield?: StatLike, fuel?: StatLike): boolean {
+    delta_s: number, shield?: StatLike & { max?: number },
+    fuel?: StatLike & { max?: number }, held = false): boolean {
     if (!active) {
         return false;
+    }
+
+    if (held) {
+        const drainTo = (stat: StatLike & { max?: number } | undefined,
+            perSecond: number) => {
+            if (!stat || perSecond <= 0) {
+                return;
+            }
+            const floor = Math.max(stat.min,
+                ESCORT_CLOAK_DRAIN_FLOOR * (stat.max ?? 0));
+            if (stat.current > floor) {
+                stat.current = Math.max(floor,
+                    stat.current - perSecond * delta_s);
+            }
+        };
+        drainTo(shield, cloak.shieldPerSecond);
+        drainTo(fuel, cloak.fuelPerSecond);
+        return active;
     }
 
     if (cloak.shieldPerSecond > 0 && shield) {
@@ -348,7 +381,8 @@ export const CloakDrainSystem = new System({
     step(active, cloak, time, shield, fuel, uuid, emit) {
         const was = active.active;
         active.active = applyCloakDrain(
-            active.active, cloak, time.delta_s, shield, fuel);
+            active.active, cloak, time.delta_s, shield, fuel,
+            active.held === true);
         if (was && !active.active) {
             // Resource exhaustion dropped the cloak.
             emit(PlayerSoundEvent, { id: CLOAK_OFF_SOUND }, [uuid]);

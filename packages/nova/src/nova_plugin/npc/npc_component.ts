@@ -132,6 +132,20 @@ export const NpcState = t.intersection([t.type({
      * it sends no other for DISTRESS_CALL_INTERVAL_MS. Set only on ships
      * that have called. */
     distressAt: t.number,
+    /** Sim time (ms) a formation follower's cloak switches to match its
+     * leader's (npc/escort_cloak.ts): set when the wanted state first
+     * differs from the current one, dropped once applied or no longer
+     * wanted. Set only on followers that can cloak. */
+    cloakSwitchAt: t.number,
+    /** A formation follower WITHOUT a cloaking device caught in its
+     * leader's area cloak (oütf ModVal 0x1000; npc/escort_cloak.ts): it
+     * stays uncloaked and targetable, and the display shimmers it. Set
+     * only while that holds. */
+    areaCloak: t.boolean,
+    /** Whether a deviceless formation follower last saw its leader
+     * cloaked (npc/escort_cloak.ts): the area cloak catches it only at the
+     * leader's cloak onset. Set only while the leader is cloaked. */
+    leaderWasCloaked: t.boolean,
 })]);
 export type NpcState = t.TypeOf<typeof NpcState>;
 export const NpcComponent = new Component<NpcState>('NpcComponent');

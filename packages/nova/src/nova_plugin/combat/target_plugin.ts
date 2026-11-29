@@ -263,17 +263,23 @@ const TargetRemovedSystem = new System({
 // (it stops homing in ProjectileGuidanceSystem) and resumes on decloak,
 // per observed original-game behavior — unless its parent's own scanner
 // can target cloaked ships, which keeps the missile homing.
+//
+// A ship of the targeter's OWN flock keeps the lock: reference "Escort
+// cloaking (escortcloak)" (2026-11-28), the player clicked its own escort,
+// cloaked, and the target pane went on reading it ("Shield: 100%",
+// "Escort") the whole 20 s it was cloaked.
 const CloakedTargetQuery = new Query([UUID, CloakActiveComponent] as const);
 export const DropCloakedTargetSystem = new System({
     name: 'DropCloakedTarget',
     args: [TargetComponent, ShipComponent, CloakedTargetQuery,
-        Optional(CloakScannerComponent)] as const,
-    step(target, _ship, cloakedShips, myScanner) {
+        Optional(CloakScannerComponent), UUID, Entities] as const,
+    step(target, _ship, cloakedShips, myScanner, myUuid, entities) {
         if (!target.target) {
             return;
         }
         for (const [uuid, cloak] of cloakedShips) {
-            if (uuid === target.target && !isTargetable(cloak, myScanner)) {
+            if (uuid === target.target && !isTargetable(cloak, myScanner)
+                && !isInFlock(uuid, myUuid, id => entities.get(id))) {
                 target.target = undefined;
                 return;
             }

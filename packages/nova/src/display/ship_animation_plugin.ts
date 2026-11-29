@@ -1,4 +1,4 @@
-import { GetEntity, UUID } from "nova_ecs/arg_types";
+import { Entities, GetEntity, UUID } from "nova_ecs/arg_types";
 import { Optional } from "nova_ecs/optional";
 import { Plugin } from "nova_ecs/plugin";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
@@ -14,6 +14,7 @@ import {
 } from '../nova_plugin/ship/index.js';
 import { JumpComponent } from "../nova_plugin/travel/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
+import { isInFlock, NpcComponent } from "../nova_plugin/npc/index.js";
 import { AnimationGraphic } from "./animation_graphic.js";
 import { AnimationGraphicComponent, ObjectDrawSystem } from "./animation_graphic_plugin.js";
 import { blinkPhaseFromUuid, runningLightState } from "./running_light_blink.js";
@@ -24,6 +25,41 @@ import { FirstHostileBeepSystem } from "./ui_sound_triggers_plugin.js";
 // (matching EV Nova, where the player's cloaked ship is a faint ghost).
 const CLOAKED_ALPHA_OTHER = 0.0;
 const CLOAKED_ALPHA_SELF = 0.25;
+// The player's own cloaked escorts stay just visible to the player:
+// reference "Escort cloaking (escortcloak)" (2026-11-28), solid kit discs
+// of 255 drawn at 24 (all six colours, both runs) while cloaked.
+export const CLOAKED_ALPHA_OWN_ESCORT = 24 / 255;
+
+/**
+ * The area-cloak shimmer (oütf ModVal 0x1000): reference "Escort cloaking
+ * (escortcloak)", 2026-11-28. The player's area cloak never cloaked an
+ * escort WITHOUT a device of its own: for as long as the player stayed
+ * cloaked, that escort (a solid 255 disc) faded toward 119 over about
+ * 0.7 s, came back to full over about 0.45 s, held about 0.1 s, and began
+ * again, a cycle of 37-38 frames (about 1.25 s) from the moment the others
+ * started to fade. `elapsedMs` counts from that moment.
+ */
+export const AREA_SHIMMER_MIN_ALPHA = 119 / 251;
+const AREA_SHIMMER_DOWN_MS = 700;
+const AREA_SHIMMER_UP_MS = 450;
+const AREA_SHIMMER_HOLD_MS = 100;
+export const AREA_SHIMMER_PERIOD_MS =
+    AREA_SHIMMER_DOWN_MS + AREA_SHIMMER_UP_MS + AREA_SHIMMER_HOLD_MS;
+export function areaShimmerAlpha(elapsedMs: number): number {
+    const t = ((elapsedMs % AREA_SHIMMER_PERIOD_MS) + AREA_SHIMMER_PERIOD_MS)
+        % AREA_SHIMMER_PERIOD_MS;
+    const depth = 1 - AREA_SHIMMER_MIN_ALPHA;
+    if (t < AREA_SHIMMER_DOWN_MS) {
+        return 1 - depth * t / AREA_SHIMMER_DOWN_MS;
+    }
+    if (t < AREA_SHIMMER_DOWN_MS + AREA_SHIMMER_UP_MS) {
+        return AREA_SHIMMER_MIN_ALPHA
+            + depth * (t - AREA_SHIMMER_DOWN_MS) / AREA_SHIMMER_UP_MS;
+    }
+    return 1;
+}
+/** Display-only: when each graphic's shimmer began (its phase). */
+const areaShimmerStart = new WeakMap<AnimationGraphic, number>();
 // A cloaked ship revealed on screen by the player's cloak scanner shows
 // as a faint ghost rather than fully solid.
 const CLOAKED_ALPHA_REVEALED = 0.4;
@@ -102,6 +138,9 @@ export function applyIonizationTint<
 // cloaks on screen (scanner ModVal 0x0002).
 const PlayerScannerQuery = new Query(
     [PlayerShipSelector, CloakScannerComponent] as const);
+// The local player's ship, whose flock's cloaked escorts stay faintly
+// visible.
+const LocalPlayerQuery = new Query([UUID, PlayerShipSelector] as const);
 
 
 // All beams currently being emitted, along with the uuid of the ship that
@@ -250,9 +289,10 @@ export const ShipAnimationSystem = new System({
         AnimationGraphicComponent, TimeResource, IsIonizedComponent,
         Optional(IonizationColorComponent), Optional(CloakActiveComponent),
         Optional(DisabledComponent), PlayerScannerQuery, GetEntity, UUID,
-        ActiveBeamsQuery] as const,
+        ActiveBeamsQuery, LocalPlayerQuery, Entities] as const,
     step(ship, weaponStates, gameData, animation, time, ionized, ionizationColor,
-        cloakActive, disabled, playerScanners, entity, uuid, activeBeams) {
+        cloakActive, disabled, playerScanners, entity, uuid, activeBeams,
+        localPlayers, entities) {
         // For now, always hide the ship's shield. Tracker issue: flash
         // the shän shieldImage when the shields take a hit.
         const shield = animation.sprites.get('shieldImage');
@@ -311,8 +351,9 @@ export const ShipAnimationSystem = new System({
             ionizationColor?.color ?? LEGACY_IONIZATION_COLOR);
 
         // Cloak transparency (display-only). A cloaked ship fades toward
-        // invisible; your own ship stays a faint ghost so you can fly it.
-        // If the local player has a cloak scanner that reveals cloaked
+        // invisible; your own ship stays a faint ghost so you can fly it,
+        // and so, fainter, do your own escorts (the flock walk over synced
+        // components, as the target corners read it). If the local player has a cloak scanner that reveals cloaked
         // ships on screen (ModVal 0x0002), other cloaked ships show as a
         // faint ghost instead of vanishing.
         //
@@ -326,13 +367,29 @@ export const ShipAnimationSystem = new System({
             const isPlayerShip = entity.components.has(PlayerShipSelector);
             const playerRevealsOnScreen =
                 playerScanners[0]?.[1]?.revealsOnScreen === true;
+            const localPlayer = localPlayers[0]?.[0];
             if (isPlayerShip) {
                 cloakAlpha = CLOAKED_ALPHA_SELF;
+            } else if (localPlayer !== undefined
+                && isInFlock(uuid, localPlayer, (id) => entities.get(id))) {
+                cloakAlpha = CLOAKED_ALPHA_OWN_ESCORT;
             } else if (playerRevealsOnScreen) {
                 cloakAlpha = CLOAKED_ALPHA_REVEALED;
             } else {
                 cloakAlpha = CLOAKED_ALPHA_OTHER;
             }
+            areaShimmerStart.delete(animation);
+        } else if (entity.components.get(NpcComponent)?.areaCloak) {
+            // Caught in its leader's area cloak without a device of its
+            // own: it shimmers, never fading out (areaShimmerAlpha).
+            let start = areaShimmerStart.get(animation);
+            if (start === undefined) {
+                start = time.time;
+                areaShimmerStart.set(animation, start);
+            }
+            cloakAlpha = areaShimmerAlpha(time.time - start);
+        } else {
+            areaShimmerStart.delete(animation);
         }
         // The container alpha is MurkFadeSystem's (it composes murk with
         // this factor, and runs after this system); assigning it here

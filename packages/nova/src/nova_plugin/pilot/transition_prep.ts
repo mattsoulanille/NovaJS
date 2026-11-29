@@ -298,7 +298,9 @@ function retimeFields<T extends object>(component: Component<T>,
  *    its prize), `aggressorSince` (allied defenders never join),
  *    `damageLoadAt` (the damage load never drains: a retreat-flagged
  *    warship keeps retreating), `retreatSince`, `distressAt` (no
- *    distress call until the clock catches up). A player's escort
+ *    distress call until the clock catches up), `cloakSwitchAt` (an
+ *    escort's cloak follows its leader's late, npc/escort_cloak.ts). A
+ *    player's escort
  *    thinks with the escort-command brain, not this one, but a captured
  *    prize carries its whole NPC past, and a released escort thinks
  *    with it again.
@@ -319,7 +321,7 @@ const CARRIED_CLOCK_FIELDS: ReadonlyArray<
     (entity: Entity, retime: Retime) => void> = [
     retimeFields(NpcComponent, ['until', 'nextDecision', 'aggressorSince',
         'departAt', 'boardUntil', 'damageLoadAt', 'retreatSince',
-        'distressAt']),
+        'distressAt', 'cloakSwitchAt']),
     retimeFields(DisabledComponent, ['repairAt']),
     retimeFields(SentHailComponent, ['at']),
     retimeFields(ChooseRandomTargetComponent, ['nextTime']),

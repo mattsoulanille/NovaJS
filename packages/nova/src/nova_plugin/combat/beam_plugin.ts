@@ -38,7 +38,7 @@ import { zeroOrderGuidance } from './guidance.js';
 import { SoundEvent } from '../core/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { intervalElapsed, WeaponsSystem } from './weapon_plugin.js';
-import { TargetIndexProvider } from './target_plugin.js';
+import { DropCloakedTargetSystem, TargetIndexProvider } from './target_plugin.js';
 import { ControlledByComponent, SetControlledShipSystem } from '../player/index.js';
 import { StellarAutoClearanceSystem } from '../travel/index.js';
 
@@ -417,7 +417,10 @@ export const BeamResetSystem = new System({
     // #237 pin: the pair no longer shares state (the provider declares
     // its write with SetComponent now), but the edge carries the
     // transitive order — BeamPlugin registers after TargetPlugin.
-    after: [TargetIndexProvider],
+    // DropCloakedTarget pin: it reads the whole entity map (Entities, for
+    // the own-flock lock), so the pair needs an order; this is the one
+    // registration gave it.
+    after: [TargetIndexProvider, DropCloakedTargetSystem],
 });
 
 // Based on: https://stackoverflow.com/questions/563198/how-do-you-detect-where-two-line-segments-intersect

@@ -541,9 +541,10 @@ export const NpcSteeringSystem = new System({
     step(npc, movement, physics, target, formation, escortCommand, landing,
         disabled, jump, weapons, movementPhysics, time, entities, entity,
         uuid) {
-        // A 0x0800 trader's cloak (npc_cloak.ts), every tick, whatever
-        // the arm below does or skips.
-        updateNpcCloak(entity, npc, time.time);
+        // A 0x0800 trader's cloak, or a follower cloaking with its leader
+        // (npc_cloak.ts), every tick, whatever the arm below does or skips.
+        updateNpcCloak(entity, npc, time.time, formation, escortCommand,
+            (id) => entities.get(id));
         if (jump) {
             // Committed to the hyperspace jump: JumpSequenceSystem owns
             // this ship's controls until it leaves (it overrides them
