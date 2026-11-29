@@ -19,7 +19,7 @@ import {
 import { chaserBlocksJump, departByJump, steerOutward } from './npc_departure.js';
 import { FormationComponent, offFormationBusiness } from './npc_formation.js';
 import {
-    brakeInertialess, inertialessPhysics, steerInertialessTo,
+    brakeInertialess, flyInertialess, inertialessPhysics, steerInertialessTo,
 } from './inertialess_steering.js';
 import { NPC_BOARD_RADIUS, NPC_BOARD_SPEED } from './npc_plunder.js';
 import {
@@ -87,39 +87,59 @@ export const ARRIVE_APPROACH_SPEED_FRACTION = 0.9;
 /** Attackers stop thrusting toward their target inside this range. */
 const ATTACK_STANDOFF = 250;
 /**
- * A STANDOFF hull's farthest attack distance (shïp Flags2 0x0002, "Ship
- * prefers standoff attacks"; ShipAIFlags.prefersStandoff): it backs off to
- * standoffHoldDistance px from its target and holds still there, nose on
- * it, firing; this is the cap, for a hull whose every gun reaches farther.
- * MEASURED (reference "Standoff attacks (shïp Flags2 0x0002)", 2026-11-28): a kit hull with a
- * 1,200 px gun backed straight off from the player it was fighting to 490-
- * 515 px and sat there for two minutes, shooting; waves 16 / 17's hull with
- * a 900 px turret sat 450-500 px out.
+ * STANDOFF hulls (shïp Flags2 0x0002, "Ship prefers standoff attacks";
+ * ShipAIFlags.prefersStandoff). MEASURED (reference "Standoff attacks
+ * (shïp Flags2 0x0002)" and its round 2, 2026-11-28; seventeen runs):
+ *
+ *  - Shot from close by, the hull flies straight away at top speed for
+ *    about STANDOFF_RETREAT_SECONDS and stops: the kit discs (135 px/s) at
+ *    430-515 px, the Phoenix (Frunch'ek, 101 px/s) at 360-400.
+ *  - Then it holds still, nose on its attacker, firing, wherever it is as
+ *    long as its LONGEST weapon reaches, SUBMUNITIONS INCLUDED: discs with
+ *    a 1,200 px gun held 500 px when they backed off from the player and
+ *    900-960 px when they were already that far out when shot; with a
+ *    short turret beside the long gun, 460-530 px; the Phoenix (2,200 px
+ *    railgun) 376 px in one run, 990-1,130 in the other; a disc carrying
+ *    the stock Nanites (a 187 px turret whose guided nanite flies another
+ *    2,250 px) held 900-960 px for three minutes, its nanites homing in
+ *    from there. Matthew: "They should try to be within range of their
+ *    longest range weapon ... account for submunition distance."
+ *  - A SWARMING standoff hull (Flags2 0x0001 too) closes to its weapons'
+ *    OWN reach instead: the stock Krypt Pod (the same Nanites) backed off to
+ *    about 790 px, crept in at 4-5 px/s and held 166 px (0.89 of 187), in
+ *    both runs. GUESS that the swarm bit is the difference (the Krypt Pod
+ *    is also inertialess); the swarm + standoff discs (a 1,200 px gun) and
+ *    the Phoenix (also 0x0003) stayed well inside their own reach anyway.
+ *  - Inside its reach every hull drifted slowly OUT (0.3-0.8 px/s, up to
+ *    140 px in three minutes): not modelled, a hold is still.
  */
-export const STANDOFF_HULL_DISTANCE = 500;
-/** ...within this many px either side of it (steerStandoff's band). A
- * steering tuning value, not a measurement: the band the retreat
+/** How long the provoked retreat lasts, in seconds of top speed: the hull
+ * backs off to this times its top speed (STANDOFF_REACH_FRACTION of its
+ * longest reach when that is nearer). MEASURED: 430-515 px at 135 px/s
+ * (3.2-3.8 s), 360-400 px at 101 px/s (3.6-4.0 s). */
+export const STANDOFF_RETREAT_SECONDS = 3.7;
+/** ...and holds within this fraction of its longest weapon's reach, closing
+ * to it from beyond. MEASURED: the Krypt Pod closed to 166 px of its 187 px
+ * turret's reach (0.89). */
+export const STANDOFF_REACH_FRACTION = 0.9;
+/** Beyond its hold, a standoff hull closes at this speed (px/s). MEASURED:
+ * the Krypt Pod crept in at 4-5 px/s, twice. */
+export const STANDOFF_CREEP_SPEED = 4.5;
+/** ...but only within this many px past its hold: farther out it closes at
+ * top speed like any attacker. GUESS: the Krypt Pod crept from 790 px; a
+ * ship that picks its fight from across the system is not seen crawling. */
+export const STANDOFF_CREEP_RANGE = 1000;
+/** A hold is kept within this many px either side (steerStandoff's band).
+ * A steering tuning value, not a measurement: the band the retreat
  * stand-off holds (60 px) at the same hold speed. */
 export const STANDOFF_HULL_BAND = 30;
 /**
- * A standoff hull whose SHORTEST gun reaches less than STANDOFF_HULL_DISTANCE
- * holds this fraction of that reach instead, so every gun it carries still
- * connects. MEASURED (reference "Standoff attacks (shïp Flags2 0x0002)",
- * 2026-11-28): the stock
- * Krypt Pod (its one Nanites turret reaches 187 px) crept in to 166 px and
- * held there (0.89); the stock Phoenix (Frunch'ek Class), whose Hail
- * Chaingun reaches 360 px beside a 2,200 px railgun and 1,200 px missiles,
- * held 360-400 px (the radar's 33 px grain).
- */
-export const STANDOFF_REACH_FRACTION = 0.9;
-/**
- * ...but a hull whose shortest gun is a FIXED gun (not a turret) reaching
- * less than this does not stand off at all: it makes ordinary attack
- * passes. MEASURED (same reference): kit hulls whose only gun was a fixed
- * 150 px or 250 px gun flew straight through the player and out to about
- * 400 px, again and again, firing once a pass, where the Phoenix's
- * shortest, its 360 px Hail Chaingun (a quadrant turret, but held at 360-400
- * px like a gun), stood off. Between 250 and 360 px: GUESS, the middle.
+ * A hull whose LONGEST weapon is a FIXED gun (not a turret) reaching less
+ * than this does not stand off at all: it makes ordinary attack passes.
+ * MEASURED: kit hulls whose only gun was a fixed 150 px or 250 px gun flew
+ * straight through the player and out to about 400 px, again and again,
+ * firing once a pass. Every standoff with a 360 px or longer weapon held.
+ * Between 250 and 360 px: GUESS, the middle.
  */
 export const STANDOFF_MIN_REACH = 300;
 /**
@@ -127,45 +147,61 @@ export const STANDOFF_MIN_REACH = 300;
  * its target), this. MEASURED: the stock Krypt Pod, whose one weapon is
  * a 187 px Nanites turret, held 166 px, where a kit hull whose only weapon
  * was a 150 px turret made passes like the short fixed guns. Between 150
- * and 187 px: GUESS. The split from STANDOFF_MIN_REACH rests on the one
+ * and 187 px: GUESS. The split from STANDOFF_MIN_REACH rests on the
  * Krypt Pod (an inertialess swarm hull besides): GUESS that the turret is
  * what lets it stand off that close.
  */
 export const STANDOFF_MIN_TURRET_REACH = 160;
 
-/** One weapon's synced fields standoffHoldDistance reads. */
-type StandoffWeapon = { count: number, reach?: number, turreted?: boolean };
+/** One weapon's synced fields standoffBand reads. */
+type StandoffWeapon = {
+    count: number, reach?: number, subReach?: number, turreted?: boolean,
+};
+
+/** Where a standoff hull keeps its target: no nearer than `near` (it backs
+ * off to it at top speed), no farther than `far` (it closes to it), and
+ * anywhere between it holds still. */
+export interface StandoffBand {
+    near: number;
+    far: number;
+}
 
 /**
- * How far from its target a standoff hull (shïp Flags2 0x0002) holds, from
- * its SYNCED weapon states (WeaponState.reach / turreted, so every peer
- * agrees): STANDOFF_HULL_DISTANCE, or STANDOFF_REACH_FRACTION of its
- * shortest reach when that is nearer; undefined when that shortest-reaching
- * weapon reaches under STANDOFF_MIN_REACH (a fixed gun) or
+ * A standoff hull's band (StandoffBand), from its SYNCED weapon states
+ * (WeaponState.reach / subReach / turreted, so every peer agrees), its top
+ * speed and whether it swarms: `far` is STANDOFF_REACH_FRACTION of its
+ * longest weapon's reach (its submunitions' when they carry farther,
+ * unless the hull swarms: then the weapon's own), `near`
+ * STANDOFF_RETREAT_SECONDS of top speed (never past `far`). Undefined when
+ * that longest weapon reaches under STANDOFF_MIN_REACH (a fixed gun) or
  * STANDOFF_MIN_TURRET_REACH (a turret): it attacks like any other hull. A
- * hull with no bounded reach (unarmed, bays only) holds
- * STANDOFF_HULL_DISTANCE (GUESS).
+ * hull with no bounded reach (unarmed, bays only) has no `far`: it backs
+ * off to `near` and otherwise holds where it is (GUESS).
  */
-export function standoffHoldDistance(
-    weapons: Iterable<readonly [string, StandoffWeapon]> | undefined):
-    number | undefined {
-    let shortest: StandoffWeapon | undefined;
+export function standoffBand(
+    weapons: Iterable<readonly [string, StandoffWeapon]> | undefined,
+    topSpeed: number, swarms = false): StandoffBand | undefined {
+    let longest: StandoffWeapon | undefined;
+    let reach = 0;
     for (const [, state] of weapons ?? []) {
-        if (state.count > 0 && state.reach !== undefined
-            && (shortest === undefined || state.reach < shortest.reach!
-                || (state.reach === shortest.reach && !state.turreted))) {
-            shortest = state;
+        const r = swarms ? state.reach : state.subReach ?? state.reach;
+        if (state.count > 0 && r !== undefined && Number.isFinite(r)
+            && (longest === undefined || r > reach
+                || (r === reach && !state.turreted))) {
+            longest = state;
+            reach = r;
         }
     }
-    if (shortest === undefined) {
-        return STANDOFF_HULL_DISTANCE;
+    const retreat = STANDOFF_RETREAT_SECONDS * Math.max(0, topSpeed);
+    if (longest === undefined) {
+        return { near: retreat, far: Infinity };
     }
-    const reach = shortest.reach!;
-    if (reach < (shortest.turreted
+    if (reach < (longest.turreted
         ? STANDOFF_MIN_TURRET_REACH : STANDOFF_MIN_REACH)) {
         return undefined;
     }
-    return Math.min(STANDOFF_HULL_DISTANCE, STANDOFF_REACH_FRACTION * reach);
+    const far = STANDOFF_REACH_FRACTION * reach;
+    return { near: Math.min(retreat, far), far };
 }
 /** An orbiting ship (steerOrbit) that is this far off its circle steers
  * 45° off the tangent toward it; nearer, proportionally less. Fitted: a
@@ -434,7 +470,7 @@ export function steerOrbit(movement: MovementState, physics: {
  * brakes rather than sailing through the band. With the two ships on top
  * of each other the escape heading is the ship's own facing. By default
  * the gövt 0x0010 retreat's band (npc_retreat.ts, RETREAT_STANDOFF_MIN-
- * MAX); a standoff hull (Flags2 0x0002) holds standoffHoldDistance.
+ * MAX); a standoff hull (Flags2 0x0002) holds within its standoffBand.
  */
 export function steerStandoff(movement: MovementState, physics: ArrivePhysics,
     targetUuid: string, enemy: Position, min = RETREAT_STANDOFF_MIN,
@@ -784,15 +820,66 @@ export const NpcSteeringSystem = new System({
                         time.delta_s);
                     break;
                 }
-                const hold = entity.components.get(ShipDataComponent)
+                const band = entity.components.get(ShipDataComponent)
                     ?.aiFlags.prefersStandoff
-                    ? standoffHoldDistance(weapons) : undefined;
-                if (hold !== undefined) {
-                    // A standoff hull (Flags2 0x0002) backs off to its
-                    // hold distance and sits there, nose on its target
-                    // (reference "Standoff attacks (shïp Flags2 0x0002)").
-                    steerStandoff(movement, steering, target.target!,
-                        Position.fromVectorLike(other.position),
+                    ? standoffBand(weapons, physics.speed, entity.components
+                        .get(ShipDataComponent)?.aiFlags.swarms)
+                    : undefined;
+                if (band !== undefined) {
+                    // A standoff hull (Flags2 0x0002): back off to `near`
+                    // at top speed, crawl in to `far`, and anywhere
+                    // between hold still, nose on the target (reference
+                    // "Standoff attacks (shïp Flags2 0x0002)", round 2).
+                    const enemy = Position.fromVectorLike(other.position);
+                    const distance = enemy.subtract(movement.position).length;
+                    // An inertial hull stops a turn-and-brake past where
+                    // it lets go of the throttle, so its retreat ends that
+                    // much short of `near` to come to rest about there.
+                    const stopping = steering.inertialess
+                        || !(steering.turnRate > 0)
+                        || !(steering.acceleration > 0) ? 0
+                        : steering.speed * Math.PI / steering.turnRate
+                            + steering.speed * steering.speed
+                                / (2 * steering.acceleration);
+                    const inner = band.near - stopping - STANDOFF_HULL_BAND;
+                    if (distance >= inner
+                        && distance <= band.far + STANDOFF_HULL_BAND) {
+                        // In the band: stop where it is, then face it.
+                        if (steerArrive(movement, steering,
+                            Position.fromVectorLike(movement.position), 1, 1,
+                            time.delta_s)) {
+                            movement.turnTo = target.target!;
+                        }
+                        break;
+                    }
+                    if (distance < inner) {
+                        // Too close: straight away at top speed (the
+                        // reference's retreat), and the band's brake
+                        // above stops it once it is out.
+                        const away = Vector.fromVectorLike(movement.position)
+                            .subtract(enemy);
+                        const heading = away.lengthSquared > 1e-12
+                            ? away.angle
+                            : Angle.fromAngleLike(movement.rotation);
+                        if (steering.inertialess) {
+                            flyInertialess(movement,
+                                heading.getUnitVector().scale(steering.speed),
+                                heading, steering.acceleration, time.delta_s);
+                        } else {
+                            movement.turnTo = heading;
+                            movement.turnBack = false;
+                            movement.accelerating = Math.abs(movement.rotation
+                                .distanceTo(heading).angle) < 0.8 ? 1 : 0;
+                        }
+                        break;
+                    }
+                    const hold = band.far;
+                    const crawl = distance > band.far
+                        && distance - band.far <= STANDOFF_CREEP_RANGE;
+                    steerStandoff(movement, crawl
+                        ? { ...steering, speed: Math.min(steering.speed,
+                            STANDOFF_CREEP_SPEED) }
+                        : steering, target.target!, enemy,
                         hold - STANDOFF_HULL_BAND, hold + STANDOFF_HULL_BAND,
                         time.delta_s);
                     break;

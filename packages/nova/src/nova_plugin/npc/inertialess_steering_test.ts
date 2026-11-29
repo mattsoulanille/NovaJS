@@ -40,7 +40,7 @@ import { NpcComponent } from './npc_component.js';
 import {
     RETREAT_STANDOFF_HOLD_SPEED, RETREAT_STANDOFF_MAX, RETREAT_STANDOFF_MIN,
 } from './npc_retreat.js';
-import { STANDOFF_HULL_BAND, STANDOFF_HULL_DISTANCE } from './npc_steering.js';
+import { STANDOFF_HULL_BAND, standoffBand } from './npc_steering.js';
 
 /**
  * ============================================================================
@@ -254,10 +254,12 @@ describe('An inertialess NPC', () => {
                 }
                 const context = `held ${near.toFixed(0)}-${far.toFixed(0)} px `
                     + `at up to ${fastest.toFixed(0)} px/s`;
+                // Unarmed: no far edge, so it stops where it can and holds
+                // there, no nearer than its retreat distance.
+                const band = standoffBand(undefined, hull.physics.speed)!;
                 expect(near).withContext(context).toBeGreaterThan(
-                    STANDOFF_HULL_DISTANCE - 2 * STANDOFF_HULL_BAND);
-                expect(far).withContext(context).toBeLessThan(
-                    STANDOFF_HULL_DISTANCE + 2 * STANDOFF_HULL_BAND);
+                    band.near - 2 * STANDOFF_HULL_BAND);
+                expect(far - near).withContext(context).toBeLessThan(5);
                 expect(fastest).withContext(context).toBeLessThan(1);
                 const bearing = goal.subtract(at(ship).position).angle;
                 expect(Math.abs(at(ship).rotation.distanceTo(bearing).angle))

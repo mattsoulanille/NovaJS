@@ -59,6 +59,61 @@ export function weaponReach(weapon: WeaponData): number {
     }
 }
 
+/** How many submunition generations weaponEffectiveReach follows. Stock
+ * chains are one deep (the Krypt Pod's Nanites -> guided nanite); the
+ * bound only stops a long or self-repeating plug-in chain. */
+export const EFFECTIVE_REACH_MAX_DEPTH = 4;
+
+/**
+ * How far from the firing ship a shot from `weapon` OR ITS SUBMUNITIONS can
+ * still touch a target, in px: weaponReach, or, for a projectile that subs
+ * when it expires (wëap SubCount / SubType without Flags2 0x0020), its own
+ * flight (speed x lifetime) plus the farthest of its submunitions'
+ * effective reaches, whichever is longer. Straight-line: the sub is assumed
+ * to fly on from where the parent expired (an upper bound when it turns
+ * back). Matthew, 2026-11-28: "Krypt pods have submunitions that go much
+ * farther": the Nanites turret reaches 187 px, its guided nanite (wëap 229,
+ * 300 px/s for 7.5 s) another 2,250.
+ *
+ * `getWeapon` is the caller's lookup. A sub whose data is missing makes
+ * the whole answer undefined, so a caller deriving SYNCED state from a
+ * cache can wait for the chain to be staged rather than settle on a
+ * shorter reach than a warmer peer (the weapon states' all-or-nothing
+ * rule, outfit_plugin.ts). A weapon already on the chain (a recursive
+ * sub, a cycle) adds nothing, and the walk stops after
+ * EFFECTIVE_REACH_MAX_DEPTH generations.
+ */
+export function weaponEffectiveReach(weapon: WeaponData,
+    getWeapon: (id: string) => WeaponData | undefined,
+    seen: ReadonlySet<string> = new Set(), depth = 0): number | undefined {
+    const own = weaponReach(weapon);
+    if (weapon.type !== 'ProjectileWeaponData'
+        || depth >= EFFECTIVE_REACH_MAX_DEPTH) {
+        return own;
+    }
+    const chain = new Set(seen).add(weapon.id);
+    const flight = weapon.physics.speed * weapon.shotDuration / 1000;
+    let best = own;
+    for (const sub of weapon.submunitions) {
+        if (sub.count <= 0 || !sub.subIfExpire || chain.has(sub.id)) {
+            continue;
+        }
+        const subWeapon = getWeapon(sub.id);
+        if (!subWeapon) {
+            return undefined;
+        }
+        const subReach = weaponEffectiveReach(subWeapon, getWeapon, chain,
+            depth + 1);
+        if (subReach === undefined) {
+            return undefined;
+        }
+        if (Number.isFinite(subReach)) {
+            best = Math.max(best, flight + subReach);
+        }
+    }
+    return best;
+}
+
 /**
  * Whether `weapon` may be fired at a victim `distanceSquared` away
  * (squared px, center to center).

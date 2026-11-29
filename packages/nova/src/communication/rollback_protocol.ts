@@ -1353,6 +1353,21 @@ export const STATE_HASH_INTERVAL = 60;
 //    derived wire schema fingerprint changes (92c0d87c96099dc4 ->
 //    0a228911221214e6), and the join gate keeps older and newer builds
 //    apart.
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): standoff round 2 (reference "Standoff attacks,
+//    round 2"). WeaponState gains the optional field `subReach` (how far
+//    the weapon's submunition chain carries from the firing ship, when
+//    farther than `reach`; ship/weapon_range.ts weaponEffectiveReach),
+//    copied from the data with `reach`. Sim-rule changes alongside: a
+//    standoff hull's band (npc/npc_steering.ts standoffBand) backs it off
+//    3.7 s of top speed and then holds it anywhere within 0.9 of its
+//    LONGEST weapon's reach, submunitions included unless it swarms,
+//    crawling in from beyond (the 300 / 160 px cut-offs now read that
+//    longest weapon); and submunitions of a wëap Flags2 0x0010 weapon
+//    launch at the nearest valid target (combat/fire_weapon_plugin.ts
+//    fireSubs). No input or message kind changes. The derived wire schema
+//    fingerprint changes (0a228911221214e6 -> be7c635ec8bcb322), and the
+//    join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

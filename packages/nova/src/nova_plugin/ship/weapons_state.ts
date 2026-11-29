@@ -32,16 +32,26 @@ const WeaponState = t.intersection([t.type({
      * (weapon_range.ts weaponReach), copied from its game data when the
      * state is derived, for the same reason as fireGroup and suicideReach:
      * the NPC brain decides by it (a brave trader runs once its attacker
-     * is beyond its longest reach, npc_decision.ts) and must never read
+     * is beyond its longest reach, npc_decision.ts; a standoff hull's hold
+     * distance, npc_steering.ts) and must never read
      * `getCached`. Absent for a bay, whose reach is unbounded.
      */
     reach: t.number,
+    /**
+     * How far this weapon's SUBMUNITIONS carry its damage in px, counted
+     * from the firing ship (weapon_range.ts weaponEffectiveReach), when
+     * that is farther than `reach`; absent otherwise. Copied from the
+     * data with `reach`, for the same reason: a standoff hull holds within
+     * it (npc_steering.ts standoffBand; Matthew: "Krypt pods have
+     * submunitions that go much farther").
+     */
+    subReach: t.number,
     /**
      * Whether the weapon aims itself (a turret, a beam turret or a
      * quadrant turret: wëap Guidance 3 / 4 / 7 / 8), copied from its game
      * data when the state is derived, for the same reason as reach: a
      * standoff hull's brain decides by it (npc_steering.ts
-     * standoffHoldDistance: a turret needs no nose on the target, so a
+     * standoffBand: a turret needs no nose on the target, so a
      * short one still stands off where a short fixed gun makes passes).
      * Absent for a weapon that does not.
      */

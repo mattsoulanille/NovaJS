@@ -13,7 +13,7 @@ import { SimulationGameDataInterface } from '../../client/gamedata/simulation_ga
 import { SimulationGameDataResource } from '../core/index.js';
 import { Stat } from '../core/index.js';
 import { WeaponsState, WeaponsStateComponent, WeaponState } from './weapons_state.js';
-import { weaponReach } from './weapon_range.js';
+import { weaponEffectiveReach, weaponReach } from './weapon_range.js';
 
 const OutfitState = t.type({
     count: t.number,
@@ -155,6 +155,17 @@ function deriveWeaponsState(outfits: OutfitsState,
                     const reach = weaponReach(weapon);
                     if (Number.isFinite(reach)) {
                         weaponState.reach = reach;
+                    }
+                    // Submunitions included (weapon_range.ts
+                    // weaponEffectiveReach), and all-or-nothing on the
+                    // sub chain's data like the weapon's own.
+                    const subReach = weaponEffectiveReach(weapon,
+                        id => gameData.data.Weapon.getCached(id));
+                    if (subReach === undefined) {
+                        return undefined;
+                    }
+                    if (Number.isFinite(subReach) && subReach > reach) {
+                        weaponState.subReach = subReach;
                     }
                     if (weapon.guidance === 'turret'
                         || weapon.guidance === 'beamTurret'

@@ -5,7 +5,8 @@ import {
 } from 'novadatainterface/weapon_data';
 import {
     longestReachOfStates, shortestSuicideReach, shortestSuicideReachOfStates,
-    suicideWeaponInReach, suicideWeaponInReachState, weaponReach,
+    suicideWeaponInReach, suicideWeaponInReachState, weaponEffectiveReach,
+    weaponReach,
 } from './weapon_range.js';
 
 function projectile(over: Partial<ReturnType<
@@ -151,5 +152,70 @@ describe('longestReachOfStates (a brave trader\'s "out of range")', () => {
         expect(longestReachOfStates([])).toBeUndefined();
         expect(longestReachOfStates([['bay', { count: 4 }]]))
             .toBeUndefined();
+    });
+});
+
+describe('weaponEffectiveReach (submunitions counted)', () => {
+    const physics = getDefaultProjectileWeaponData().physics;
+    const sub = (id: string, subIfExpire = true, count = 1) =>
+        ({ id, count, theta: 0, limit: -1, fireAtNearest: true, subIfExpire });
+    // The stock Krypt Pod's Nanites (wëap 163: 375 px/s for 0.5 s, subs
+    // into wëap 229 on expiry) and its guided nanite (300 px/s, 7.5 s).
+    const nanite = projectile({ id: 'nanite', shotDuration: 7500,
+        proxRadius: 0, physics: { ...physics, speed: 300 } });
+    const nanites = projectile({ id: 'nanites', shotDuration: 500,
+        proxRadius: 0, physics: { ...physics, speed: 375 },
+        submunitions: [sub('nanite')] });
+    const lookup = (...ws: WeaponData[]) => (id: string) =>
+        ws.find(w => w.id === id);
+
+    it('adds the farthest submunition chain to the parent\'s flight', () => {
+        expect(weaponReach(nanites)).toBeCloseTo(187.5, 6);
+        expect(weaponEffectiveReach(nanites, lookup(nanite)))
+            .toBeCloseTo(187.5 + 2250, 6);
+    });
+
+    it('is the plain reach without submunitions, or when they do not fire '
+        + 'on expiry (Flags2 0x0020) or the count is 0', () => {
+        expect(weaponEffectiveReach(nanite, lookup())).toBeCloseTo(2250, 6);
+        for (const s of [sub('nanite', false), sub('nanite', true, 0)]) {
+            expect(weaponEffectiveReach({ ...nanites, submunitions: [s] } as
+                WeaponData, lookup(nanite))).toBeCloseTo(187.5, 6);
+        }
+    });
+
+    it('never shrinks below the parent\'s own reach (a short sub behind a '
+        + 'long fuse)', () => {
+        const fused = projectile({ id: 'fused', shotDuration: 100,
+            proxRadius: 500, physics: { ...physics, speed: 100 },
+            submunitions: [sub('tiny')] });
+        const tiny = projectile({ id: 'tiny', shotDuration: 100,
+            proxRadius: 0, physics: { ...physics, speed: 100 } });
+        expect(weaponEffectiveReach(fused, lookup(tiny)))
+            .toBeCloseTo(510, 6);
+    });
+
+    it('stops at a cycle or a recursive sub, and after the depth cap', () => {
+        const a = projectile({ id: 'a', shotDuration: 1000, proxRadius: 0,
+            physics: { ...physics, speed: 100 }, submunitions: [sub('b')] });
+        const b = projectile({ id: 'b', shotDuration: 1000, proxRadius: 0,
+            physics: { ...physics, speed: 100 }, submunitions: [sub('a')] });
+        expect(weaponEffectiveReach(a, lookup(a, b))).toBeCloseTo(200, 6);
+        const self = projectile({ id: 'self', shotDuration: 1000,
+            proxRadius: 0, physics: { ...physics, speed: 100 },
+            submunitions: [sub('self')] });
+        expect(weaponEffectiveReach(self, lookup(self))).toBeCloseTo(100, 6);
+        // A chain of six distinct generations counts the first five.
+        const chain = [0, 1, 2, 3, 4, 5].map(i => projectile({ id: `g${i}`,
+            shotDuration: 1000, proxRadius: 0,
+            physics: { ...physics, speed: 100 },
+            submunitions: i < 5 ? [sub(`g${i + 1}`)] : [] }));
+        expect(weaponEffectiveReach(chain[0], lookup(...chain)))
+            .toBeCloseTo(500, 6);
+    });
+
+    it('is undefined while a sub\'s data is not staged, so a synced reach '
+        + 'waits rather than settling short', () => {
+        expect(weaponEffectiveReach(nanites, lookup())).toBeUndefined();
     });
 });
