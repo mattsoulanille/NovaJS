@@ -1,0 +1,108 @@
+{
+ "name": "sc_a",
+ "_comment": "Special-cargo line A (kits/sc_specialcargo.mjs, pilot pilots/sc_a.json: Kit Lancer, 200 t of Medical = a FULL hold, b9642): land at Kit Port and accept mïsn 642 (Passengers, CargoQty -1), Leave; land, accept 640 (the stock Wild Geese 1 cargo: *Michaleen Houge, 0 t), Leave; land, accept 643 (Food, 0 t), Leave. Shots of each offer, the docked status bar after Yes, and in flight.",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "plugins": [
+  "../kits/testkit.mjs",
+  "../kits/sc_specialcargo.mjs"
+ ],
+ "steps": [
+  {
+   "keys": "e wait 4000"
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "space0",
+   "window": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "offer1",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "acc1",
+   "window": true
+  },
+  {
+   "keys": "Return wait 3500"
+  },
+  {
+   "shot": "fly1",
+   "window": true
+  },
+  {
+   "wait": 2000
+  },
+  {
+   "shot": "fly1b",
+   "window": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "offer2",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "acc2",
+   "window": true
+  },
+  {
+   "keys": "Return wait 3500"
+  },
+  {
+   "shot": "fly2",
+   "window": true
+  },
+  {
+   "wait": 2000
+  },
+  {
+   "shot": "fly2b",
+   "window": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "offer3",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "acc3",
+   "window": true
+  },
+  {
+   "keys": "Return wait 3500"
+  },
+  {
+   "shot": "fly3",
+   "window": true
+  },
+  {
+   "wait": 2000
+  },
+  {
+   "shot": "fly3b",
+   "window": true
+  }
+ ],
+ "pull": true
+}

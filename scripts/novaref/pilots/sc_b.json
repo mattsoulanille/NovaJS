@@ -1,0 +1,17 @@
+{
+  "name": "novaref-sc-b",
+  "edits": {
+    "ship": 703,
+    "stellar": 2100,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "explored": { "2100": 2 },
+    "missionBits": { "9644": true },
+    "nickname": "Probe",
+    "shipName": "sc-b",
+    "cargo": [0, 0, 199, 0, 0, 0]
+  }
+}

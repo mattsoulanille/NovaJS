@@ -1,0 +1,80 @@
+{
+ "name": "sc_b",
+ "_comment": "Special-cargo line B (kits/sc_specialcargo.mjs, pilot pilots/sc_b.json: Kit Lancer, 199 t of Medical = 1 t free, b9644): land and accept mïsn 644 (Michaleen 0 t, PickupMode 1 at Kit spöb 2101: not picked up), Leave; land, accept 641 (Michaleen 1 t: the hold then full), Leave.",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "plugins": [
+  "../kits/testkit.mjs",
+  "../kits/sc_specialcargo.mjs"
+ ],
+ "steps": [
+  {
+   "keys": "e wait 4000"
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "space0",
+   "window": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "offer1",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "acc1",
+   "window": true
+  },
+  {
+   "keys": "Return wait 3500"
+  },
+  {
+   "shot": "fly1",
+   "window": true
+  },
+  {
+   "wait": 2000
+  },
+  {
+   "shot": "fly1b",
+   "window": true
+  },
+  {
+   "keys": "l wait 1500 l wait 9000"
+  },
+  {
+   "shot": "offer2",
+   "window": true
+  },
+  {
+   "keys": "Return wait 2500"
+  },
+  {
+   "shot": "acc2",
+   "window": true
+  },
+  {
+   "keys": "Return wait 3500"
+  },
+  {
+   "shot": "fly2",
+   "window": true
+  },
+  {
+   "wait": 2000
+  },
+  {
+   "shot": "fly2b",
+   "window": true
+  }
+ ],
+ "pull": true
+}
