@@ -31208,6 +31208,159 @@ bit and the outcome flipped); medium for 2 (bar resolution, one run).
 (`runs/<run>/<ts>-pn_<run>/recording.mp4` and shots; `tools/gen.mjs`
 builds the plug-ins, pilots and scenarios; `tools/queue.sh`).
 
+### The jump brake from cruise (U8 follow-up), NOVAREF_OWNER=jumpbrake: a moving ship's speed melts away along its own line with NO thrust (no exhaust, whatever it faces), at about its starting speed / 3.2 s (Heavy Shuttle 46-52 px/s², Kit Probe G 82-87, a Leviathan at 44 px/s about 28); an INERTIAL hull meanwhile swings round to face RETROGRADE, even through the destination's heading, then turns for the destination once it is down to about 50-75 px/s, and the departure comes the from-rest 4.8 s after that; an INERTIALESS hull keeps its heading, brakes at its own acceleration to about 50 px/s and holds that (2026-11-28)
+
+**Question** (Matthew, 2026-11-28): "a simple player ship like a heavy
+shuttle is not having to turn 180° around to reverse thrust in order to slow
+down before a jump. It just uses rcs or something to slow down. I don't
+think original nova does this." How does a moving ship come to rest after
+`j`: does it turn retrograde and burn, or decelerate without facing away (at
+what rate against its Accel)? Does it face the destination first? How slow
+must it be before the jump commits, and is there an alignment tolerance?
+Wave 38's U8 timed only one from-cruise case per hull (the Lancer
+inertialess, the slow hull moving straight away from the destination,
+where retrograde and the destination are the same heading).
+
+**Rig.** Run-only plug-ins (experiment pilots only; their file names sort
+after `testkit`): `plugins/zz_jumpbrake.mjs` (rig 1) and
+`zz_jumpbrake2.mjs` (rig 2). Wave 38's sÿst 1387 Kit Jump A / 1388 Kit Jump
+B (40 map units due east, each the other's ONLY link, so `\` always picks
+it) with their stellars replaced by moon decorations (new spöb 1292-1321,
+clones of Kit Accel Pad's moon): rig 2 puts 6 moons round Kit Jump A Start
+(2000, 0) and 3 x 3 on A's far (west) side (x -2500 .. -1500, y -500 .. 500),
+and 5 x 3 on B's far (east) side (x 1000 .. 3000). A ship arrives about one
+second of top speed outside the zone coasting inward, coasts through the
+centre to the far cluster, and the driver (`tools/multijump.mjs`) times one
+keys step there (a timed turn hold from the known arrival heading, an Up
+hold, `\` j), so one run gives several from-cruise jumps; each run's first
+jump starts at rest on Kit Jump A Start (a closed-loop aim off window
+shots). The hulls keep their stats; their shän is swapped for the wave-8
+Kit Ring 24 (cyan ring, white nose spoke; the cloned Shuttle shän keeps its
+exhaust glow, which shows exactly when the engine thrusts): stock shïp 129
+**Heavy Shuttle** (Accel 485, Speed 390, Turn 39), 131 **Leviathan** (50 /
+100 / 10), kit 590 Kit Jump Lancer (inertialess, 2000 / 800 / 60), 738 Kit
+Probe F (150 / 1000 / 30) and 739 Kit Probe G (600 / 600 / 30). Pilots
+regular play, Fuel 700 with four stock Battery Packs (later runs; the first
+had 300, three jumps). Per recording frame (`tools/track.mjs`): the ship's
+displacement from the moons' frame-to-frame shift (relative, so no absolute
+fix is needed; the `\` minimap box is masked), the heading off the spoke
+(pure white, so the exhaust does not pull it), the exhaust-glow pixel
+count; the arrival from the HUD fuel bar shortening (`tools/fuelbar.mjs`;
+the white frame is often not captured). Speeds are straight-line fits over
++-8 frames (`tools/summary.py`), the brake a straight-line fit of the speed
+from 0.3 s after `j` to just before the burn (`tools/brakefit.py`). Headings
+are screen degrees, 0 east; "off" is the velocity's angle from the
+destination's bearing.
+
+| run / jump | hull | at `j`: speed, velocity off destination, heading off velocity | the heading after `j` | brake (px/s², fit) | burn starts | `j` -> arrival |
+|---|---|---|---|---|---|---|
+| m_hs2 j0 | Heavy Shuttle | at rest, facing away | - | - | - | **4.77 s** |
+| hs_toward | Heavy Shuttle | 171, 17 deg (toward), 12 | swung round through retrograde (197) at about 2.0 s, ON round to the destination (360) by 3.8 s | 46.0 | 3.7 s | **6.68** |
+| m_hs j0 | Heavy Shuttle | 168, 84 (sideways), 2 | toward retrograde (96): reached about 76-80 at 2.0 s, then back to the destination (0) by 3.0 s | 52.0 | 3.3 | **6.70** |
+| m_hs j1 | Heavy Shuttle | 173, 180 (away), 0 | a half turn (retrograde = the destination) by about 2.5 s | 50.3 | 3.4 | **6.74** |
+| m_hs2 j1 | Heavy Shuttle | about 165, 42 (toward), 4 | **turned PAST the destination's heading** to retrograde (reached 12 deg short at 1.9 s), then back to the destination by 3.3 s | (35, noisy) | 3.2 | **6.59** |
+| m_hs2 j2 | Heavy Shuttle | about 160, 122 (sideways-away), 57 | to retrograde (-58) at 1.5 s, then to the destination by 2.3 s | 50.1 | 3.0 | **6.33** |
+| m_hs3 j0 | Heavy Shuttle | 89, 90 (sideways), 0 | to retrograde, then the destination | 36.6 | 2.8 | **5.86** |
+| m_hs3 j1 | Heavy Shuttle | about 130, 76 (toward-sideways), 32 | PAST the destination's heading to retrograde (about 86 of 76) at 1.5 s, back by 2.7 s | - | 2.9 | **6.24** |
+| m_hs3 j2 | Heavy Shuttle | 171, 180 (away), 73 | to retrograde (= the destination) by 1.2-1.5 s | - | 2.8 | **6.10** |
+| m_hs3 j3 / j4 | Heavy Shuttle | 171 away / 158 toward | - | - / 50.4 | 3.4 / 3.0 | **6.71 / 6.30** |
+| m_lev j0 | Leviathan | 44 (top), 0 (toward), 0 | none needed | 44 -> 15 in 1.1 s (about 28; 33 -> 21 as it slows) | 1.3-1.5 | **4.80** |
+| m_lev j1 | Leviathan | 44, 180 (away), 0 | at its own 29 deg/s; about 128 of the 180 at the flash | - | - | **4.75** |
+| m_pf j0 | Kit Probe F | 144, 0 (toward), 0 | - | 42.5 | 3.9 | **6.83** |
+| m_pf j1 / j2 | Kit Probe F | about 440, 180 (away) | - | - | - | **7.98 / 8.00** |
+| m_pg j0 / j1 / j2 | Kit Probe G | 258 / 262 / 239-255, toward / away / away | - | (73, short) / 87.3 / 81.6 | 3.6-3.9 | **6.85 / 6.82 / 6.86** |
+| m_lan j0 | Kit Jump Lancer (inertialess) | 339, 14 (toward), 9 | held, then a few deg to the destination | 339 -> 55 by 1.0 s (about 330), then a flat 50 | 2.3 | **5.72** |
+| m_lan j1 | Kit Jump Lancer | 346, 180 (away), 0 | **held 0.8 s** while braking, then a half turn by 2.2 s, the velocity (about 50 px/s) turning with it | 346 -> 55 by 1.0 s | 2.3 | **5.64** |
+| m_lan j2 | Kit Jump Lancer | 349, 44, 8 | held to 0.8 s, then to the destination by 1.2 s | - | 2.8 | **5.71** |
+
+(Probe F's jumps at 440 px/s and the Leviathan's away jump left the moons
+too fast or too far to fit; their arrivals are exact. The first runs' fourth
+and fifth jumps were refused for fuel.)
+
+**Findings.**
+1. **No retrograde burn: the brake is not the engine.** In every inertial
+   jump the exhaust never lit between `j` and the burn (it did, flickering,
+   under Up before `j`, and steadily in the burn), and the velocity kept
+   its own direction (within about 4 deg) while the heading swept round as
+   much as 360 deg: the speed melts away along the velocity's own line
+   whatever way the hull faces.
+2. **But an inertial hull DOES turn round**: it swings at its own turn rate
+   to face retrograde (the shorter way or near it; two of the near-180
+   turns went the longer way by 7-17 deg), even turning straight past the
+   destination's heading to get there (m_hs2 j1, m_hs3 j1), and once its
+   speed is down to about 50-75 px/s it turns for the destination (never
+   waiting to finish the retrograde turn: m_hs j0 came back 16-20 deg
+   short). So Matthew's memory of the look is right (the ship turns its
+   back on the way it is going); the deceleration itself is not thrust.
+3. **The rate**: a constant deceleration over each jump (straight-line fits
+   rms 2-5 px/s, exponential fits 3-4x worse for the Heavy Shuttle) that
+   follows the speed at `j`, not the hull's Accel: 46-52 px/s² from 155-173
+   (Heavy Shuttle, its own thrust 82: 0.6 x), 42.5 from 144 (Probe F, its
+   own thrust 25.5: 1.7 x), 82-87 from 240-262 (Probe G, its own 102), 37
+   from 89 (Heavy Shuttle), and about 28 at 44 px/s (Leviathan, its own
+   8.5: 3.3 x); a Probe F at 440 px/s was down to the stop speed about 3.2
+   s after `j`. About the starting speed / 3.2 s, at least about 30.
+4. **The stop speed and the clock**: from rest `j` -> arrival is the known
+   4.77-4.80 s; from cruise it is that plus the time to come down to about
+   50-75 px/s (the Heavy Shuttle's 6.1-6.7 s; Probe G 6.8; Probe F 6.8 from
+   144 and 8.0 from 440; the Leviathan, never faster than 44 px/s, 4.75-4.80
+   s like a ship at rest). The burn starts about 1.4 s after that switch, as
+   from rest (JUMP_DEPART_DELAY_MS 3.4 s before the departure), with the
+   inertial ships still drifting at 10-25 px/s (the brake runs on through
+   the turn and hold). So the jump commits below about 60 px/s, not at rest.
+5. **Alignment**: no tolerance gates the departure: the Leviathan left 50
+   deg short of the destination's heading at 4.75 s (the wave-39 / 40 slow
+   hulls' finding); the burn starts on the clock.
+6. **Inertialess (the Kit Jump Lancer)**: it does NOT turn while braking
+   (it holds its heading 0.8 s, even when the destination is behind it),
+   brakes at about its own acceleration (330-360 px/s², Accel 2000 = 340)
+   from 346 down to 50-55 px/s, STOPS braking there (a flat 50 px/s until
+   the burn), and only then turns for the destination, its velocity turning
+   with its nose; arrival 5.64-5.72 s (wave 38: 5.73), the 4.8 s clock
+   from the moment it reached about 55 px/s.
+7. Not measured: an NPC's departure (no NPC rig this round).
+
+**NovaJS (main c11c76b2): mismatch.** `N/nova_plugin/travel/jump_plugin.ts`
+`JumpSequenceSystem` 'stopping' (clocked: the player's jump and a
+follower's): a forced brake that stops ANY ship from its top speed in
+`JUMP_BRAKE_MS` 0.9 s (171 px/s² for a Heavy Shuttle, scaled by top speed,
+not the starting speed) while it turns straight for the DESTINATION, then
+the 4.8 s clock from rest: the Heavy Shuttle from cruise never shows its
+back, stops in 0.9 s and leaves at about 5.7 s (the original 6.1-6.7 s). An
+NPC's departure (unclocked) turned retrograde and THRUST to a full stop
+(slow hulls took many seconds).
+
+**Applied (2026-11-28).** `jump_plugin.ts`: `jumpBrakeDeceleration(speed)`
+= max(speed / `JUMP_BRAKE_TIME_S` 3.2 s, `JUMP_BRAKE_MIN_DECEL` 30 px/s²),
+fixed on the sequence's first tick (JumpState's new optional `brake`), shed
+along the velocity every tick of 'stopping' / 'aligning' / 'spinup' until
+rest or the burn (no thrust, `accelerating` 0); an inertial hull turns
+retrograde (`turnBack`) while faster than `JUMP_STOPPED_SPEED` 60 px/s,
+then for the destination; an inertialess hull holds its heading and brakes
+at its own acceleration down to 60 px/s, then holds that speed; the 4.8 s
+clock starts at 60 px/s. The same stopping stage for an NPC's departure
+(GUESS: finding 7), which then keeps its own 1 s / 2 s phases. Predicted `j`
+-> arrival against the table: Heavy Shuttle from 171 px/s 6.9 s (6.1-6.7),
+from 89 5.8 (5.86), Probe F from 144 6.7 (6.83) and from 440 7.6 (8.0),
+Probe G 7.3 (6.8), Leviathan 4.8 (4.75-4.80), Lancer 5.6 (5.64-5.72): within
+about 0.5 s, the stop speed and the brake law being the simplest fit to
+these hulls (GUESSES: 60 inside the 50-75 seen; 3.2 s and 30 the fits'
+middles). JumpState gains `brake` (schema fingerprint 0a228911221214e6 ->
+b34b17815e0a1ca3, still protocol 8). Specs: `jump_plugin_test.ts` "jump
+phases" (from cruise inertial / inertialess / under the stop speed).
+
+Confidence: high for findings 1, 2, 5 and 6 (eleven inertial jumps on four
+hulls, three inertialess, all alike); medium for 3 and 4 (the law is a fit
+across five hulls whose numbers scatter by 10-20%; the switch speed is
+read off the departure time and the heading's turn, 50-75 px/s).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-jumpbrake/`
+(`runs/<run>/<ts>-jb_<run>/recording.mp4` (`recording-aborted.mp4` for the
+runs that stopped on a failed leg, with `recording.events.json` rebuilt
+from `log.jsonl`), `runs/<run>.track.txt` / `.fuel.txt`, `plugins/`,
+`pilots/`, `scen/`, `tools/` (track.mjs, fuelbar.mjs, summary.py,
+brakefit.py, decelbins.py, multijump.mjs, aimjump.mjs, all.sh)).
+
 ## Pending
 
 | id | question | status |
@@ -31288,7 +31441,7 @@ cosmetic or rare.
 | U5 | Inertialess stop behaviour: does it stop instantly, decelerate at Accel, or turn the velocity? | inertialess physics in `ship_parse.ts:329` consumers | **answered (wave 3)**: it does NOT stop; it keeps its speed until braked (Down). Wave 2's "static from the first frame" was wrong. NovaJS matches (see "U9 and the inertialess hulls") | M |
 | U6 | How fast does a disabled ship drift to a stop? | `N/nova_plugin/ship/disabled_component.ts:63-68` | **measured (wave 25, "A disabled ship's coast, wave 25"; wave 46, "Knockback ..., wave 46" finding 5)**: an exponential coast, tau 3.74 s, applied; an INERTIALESS hulk coasts the same way (one slow hulk, 25 px against 28 predicted) | L |
 | U7 | spöb Gravity unit and falloff | not implemented | **measured (wave 40, "spöb Gravity (U7), wave 40")**: an acceleration toward (or away from) the stellar growing with the field (Gravity 1 about 1 px a frame per second, 10 about 15), capped at the ship's top speed, holding it on the well from Gravity 100 up; no falloff at 300-2,000 px; inertialess hulls exempt (NovaJS: parsed only, #306) **Applied 2026-11-26 (007b23eb)**: `GravitySystem` (`N/nova_plugin/travel/gravity_plugin.ts`): each tick an inertial ship's velocity gains 30 x Gravity px/s² toward each well (away for negative; GUESS constant, linear, no falloff, wells add), MovementSystem's top-speed clamp the cap; inertialess hulls, shïp Flags3 0x0010 and oütf ModType 41 (`ShipPhysics.ignoresGravity`) and ships mid-jump (GUESS) exempt; NPCs pulled too (GUESS); no wire change **Wave 41** ("Gravity damping and strength (U7, ...), wave 41"): NO damping in 75 s (the swing turns from x into y and back); from rest about 39 / 55 px/s² per unit at Gravity 5 / 10 (NovaJS 30) **Applied 2026-11-26 (70fdda51)**: the pull is 23 x G + 3.2 x G x **Wave 45** ("Gravity 1 and a negative well (U7 leftover), wave 45"): Gravity 1 and -5 follow the same law (main matches). |G| px/s² (GUESS: a quadratic through the Gravity-5 / -10 readings exactly, 26 a unit at Gravity 1); "damped" dropped from the comment; a spec pins that the peak speed holds 40 s (NovaJS's top-speed clamp still trims the swing's reach, which the original's 5-6 px a frame peaks above Probe A's top speed may not) **Wave 42** ("A Gravity-5 ramp from far out, and the swing's cap ..., wave 42"): the pull falls with distance (about 15 px/s² 2,000-1,450 px out, 45 from 1,000 px, 195 from 300 px; GUESS (300 / d)^1.5; NovaJS: none); the swing IS capped at the hull's top speed (NovaJS's clamp matches; the 5-6 px a frame "peaks" were star-step jitter) **Applied 2026-11-26 (4653e94d)**: `gravityFalloff` = (300 / d)^1.5 beyond 300 px (written r x sqrt(r)), 1 inside 300 px (GUESS, the section's proposal); `gravityAcceleration` (23 G + 3.2 G|G|) is now the pull at 300 px, where every weak-well reading started, so the G1 / G5 / G10 ramps hold unchanged (G5: 195 / 32 / 11 px/s² at 300 / 1,000 / 2,000 px against the measured 195 / 45 / 15); the top-speed clamp stays the cap; module comment point 3 rewritten **Wave 43** ("Gravity inside 300 px (U7 leftover), wave 43"): read off the start moons, a CONSTANT pull of about 140 px/s² at Gravity 5 from 300, 150 and 85 px (NovaJS: flat inside 300 px, matches; but 195 there: proposed x 0.72) **Applied 2026-11-26 (f5f62f14)**: `GRAVITY_LINEAR` 23 -> 16.5, `GRAVITY_QUADRATIC` 3.2 -> 2.3 (x 0.72, the section's proposal: Gravity 5 pulls 140 px/s², Gravity 10 395, Gravity 1 18.8; GUESS until a Gravity-10 moon run); the flat pull inside 300 px is now a measured rule and the (300 / d)^1.5 falloff outside is kept **Wave 44** ("Gravity's law with moons (U7 leftovers), wave 44"): pull = Gravity x min(30 px/s², 8.6e6 / d²), one law fitting eight falls from 150-2,000 px at Gravity 5 and 10 to 2-4 px (NovaJS main 53f9c897: 16.5 G + 2.3 G², (300 / d)^1.5: mismatch beyond 300 px and at Gravity 10) **Applied 2026-11-27 (ac4f9df7)**: `gravityAcceleration(G)` = `GRAVITY_NEAR_PER_UNIT` 30 x G (signed: a negative well pushes by the same law, GUESS), `gravityFalloff(d)` = min(1, (8.6e6 / 30) / d²) (`GRAVITY_FAR_PER_UNIT` 8.6e6; `GRAVITY_REFERENCE_DISTANCE` the square root of that ratio, about 535 px; d² only, no pow); the quadratic `GRAVITY_LINEAR` / `GRAVITY_QUADRATIC` and the (300 / d)^1.5 falloff removed; the top-speed cap stays | L |
-| U8 | Hyperspace timings: spin-up, departure, arrival, when fuel is deducted | `N/nova_plugin/travel/jump_plugin.ts:36-60` | **measured (wave 38, "Jump phases and fuel (U8), wave 38")**: `j` -> arrival 4.8 s from rest (turn, about 0.4 s hold, about 3.5 s acceleration), 5.7 s from cruise; departure = arrival on one frame (white flash), the 100 fuel deducted on it, none for a jump a disable collapses; arrives at top speed about 1,350 px out heading for the centre; weapons locked, no input aborts; the two refusal lines. **Applied (wave-38 fixes, 5bf2f895)**: 0.4 s hold, 3.4 s burn (NPC departures keep 1 s + 2 s), arrival radius + 1 s of top speed, weapons locked and `l` ignored mid-jump, the collapse and refusal lines. **Wave 39** ("Jump phases on a slow hull (U8), wave 39"): a Turn-10 / Accel-100 hull takes the same 4.73 s from rest and 5.5-5.8 s from cruise, turning at its own rate almost to the flash: a fixed clock, not fixed phases. **Applied 2026-11-26 (0318ad43, 65be718a)**: a fixed clock for the player's and a follower's jump: a forced brake from top speed in 0.9 s, then the departure 4.8 s after rest whatever the turn rate; the burn from 3.4 s before it (at least 0.4 s still), or from 0.5 s before it for a hull still turning (GUESS); NPC departures unchanged (protocol 8, fingerprint c2400d1f6cb2ce64 -> cf33a842962aab5c) **Wave 40** ("Jump start angle on a slow hull (U8 leftover), wave 40"): 4.80 s whatever the turn (0 / 100 / 110 deg); the burn starts 20-45 deg before alignment, no hold **Applied 2026-11-26 (ee12bef2)**: a ship still turning burns with no hold once the burn's slot (3.4 s before the departure) is open and it is within `JUMP_BURN_ANGLE` 45 deg (GUESS) of the heading, finishing the turn under thrust; the 0.4 s hold only for a ship fully turned early; the clock and the 0.5 s latest start unchanged **Wave 45** ("Jump chaining edge cases and an arrival inside the no-jump zone ..., wave 45"): a hyperspace dist mod does not move the arrival (a +1000 hull arrives about 1,350 px out, inside its 2,000 px zone; a held `j` waits until it is out on the far side) **Applied 2026-11-27 (f3687e93)**: the arrival distance is `JUMP_DISTANCE` + one second at top speed whatever the mod; the mod still sizes the departure gate; `ARRIVAL_JUMP_GRACE_MS` untouched (a maintainer question), so inside the 3 s grace a held key still chains from inside the enlarged zone **Applied 2026-11-27 (ruling #385)**: no arrival grace: only a key held through the arrival (decided when the client shows it) chains from inside the zone, a fresh press there is refused, and an arrival inside an enlarged zone waits for the far side | M |
+| U8 | Hyperspace timings: spin-up, departure, arrival, when fuel is deducted | `N/nova_plugin/travel/jump_plugin.ts:36-60` | **measured (wave 38, "Jump phases and fuel (U8), wave 38")**: `j` -> arrival 4.8 s from rest (turn, about 0.4 s hold, about 3.5 s acceleration), 5.7 s from cruise; departure = arrival on one frame (white flash), the 100 fuel deducted on it, none for a jump a disable collapses; arrives at top speed about 1,350 px out heading for the centre; weapons locked, no input aborts; the two refusal lines. **Applied (wave-38 fixes, 5bf2f895)**: 0.4 s hold, 3.4 s burn (NPC departures keep 1 s + 2 s), arrival radius + 1 s of top speed, weapons locked and `l` ignored mid-jump, the collapse and refusal lines. **Wave 39** ("Jump phases on a slow hull (U8), wave 39"): a Turn-10 / Accel-100 hull takes the same 4.73 s from rest and 5.5-5.8 s from cruise, turning at its own rate almost to the flash: a fixed clock, not fixed phases. **Applied 2026-11-26 (0318ad43, 65be718a)**: a fixed clock for the player's and a follower's jump: a forced brake from top speed in 0.9 s, then the departure 4.8 s after rest whatever the turn rate; the burn from 3.4 s before it (at least 0.4 s still), or from 0.5 s before it for a hull still turning (GUESS); NPC departures unchanged (protocol 8, fingerprint c2400d1f6cb2ce64 -> cf33a842962aab5c) **Wave 40** ("Jump start angle on a slow hull (U8 leftover), wave 40"): 4.80 s whatever the turn (0 / 100 / 110 deg); the burn starts 20-45 deg before alignment, no hold **Applied 2026-11-26 (ee12bef2)**: a ship still turning burns with no hold once the burn's slot (3.4 s before the departure) is open and it is within `JUMP_BURN_ANGLE` 45 deg (GUESS) of the heading, finishing the turn under thrust; the 0.4 s hold only for a ship fully turned early; the clock and the 0.5 s latest start unchanged **Wave 45** ("Jump chaining edge cases and an arrival inside the no-jump zone ..., wave 45"): a hyperspace dist mod does not move the arrival (a +1000 hull arrives about 1,350 px out, inside its 2,000 px zone; a held `j` waits until it is out on the far side) **Applied 2026-11-27 (f3687e93)**: the arrival distance is `JUMP_DISTANCE` + one second at top speed whatever the mod; the mod still sizes the departure gate; `ARRIVAL_JUMP_GRACE_MS` untouched (a maintainer question), so inside the 3 s grace a held key still chains from inside the enlarged zone **Applied 2026-11-27 (ruling #385)**: no arrival grace: only a key held through the arrival (decided when the client shows it) chains from inside the zone, a fresh press there is refused, and an arrival inside an enlarged zone waits for the far side. **From cruise (2026-11-28, "The jump brake from cruise (U8 follow-up)")**: no thrust; the speed falls along the velocity at about its starting speed / 3.2 s (at least about 30 px/s²) while an inertial hull turns to face retrograde, then for the destination below about 60 px/s, where the 4.8 s clock starts; an inertialess hull holds its heading and brakes at its acceleration to about 50 px/s. Applied the same day | M |
 | U9 | Landing gate: distance and speed | `N/nova_plugin/travel/planet_plugin.ts:187-190,308-316` | **answered (waves 4, 6)**: a square zone, max(\|dx\|, \|dy\|) <= about 1.7 x frame width (cap about 212), speed gate about 20 px/s. Applied in bd344b9f (was a circle of 2 x max(w, h)). **Wave 31:** the cap is gone (it was the 249 px clearance zone and its lapse); 1.7 W for a CLEARED ship only, applied cd9c4829. **Wave 32**: a clearance lapses 24.5-24.6 s after it is given, a hypergate's too; applied 2026-11-25 (eef62b07: 24.55 s). **Wave 33**: a station lapses on the same clock (matches); the 250 px planet's cleared window reaches 432.4 px, not 439.4; applied 2026-11-25 (d4393b70: 1.74 W, GUESS). **Wave 34** ("Cleared landing window, wave 34"): max(\|dx\|, \|dy\|) < trunc(1.75 W), strictly, to the pixel on four arts; applied 2026-11-25 (a2025369). **Wave 35** ("Landing clearance lapse, wave 35"; "Wormholes, wave 35"): two clearance clocks, a planet's 24.62-24.65 s and a station's 24.40-24.44 s; the wormhole's window is trunc(1.75 W) strict and its `l` circle 498-500 px; applied 2026-11-25 (e1cf32fb: 24.63 / 24.42 s by the station flag; de7524ea: comments) | L |
 | U10 | Ship explosion damage/radius scaling | `N/nova_plugin/ship/ship_explosion.ts:85-124` | CPg heavy düde next to a known-shield ship. **Measured (waves 26-28), applied 2026-11-25**: 25.5 + 0.037 x mass from 100 t (wave 27); the reach a SQUARE of half-side about twice that, by the centres, no cap (wave 28, e4f3f6c2). **Wave 29**: no cap measured to 10,000 t (brackets at 2,000 / 5,000 / 10,000 t hold 2 x damage), DeathDelay 60 changes only the timing, centre to centre on both sides: matches | L |
 | U11 | Weapon knockback (wëap Impact): size per hit, the top-speed cap, beams, inertialess hulls | `N/nova_plugin/ship/death_plugin.ts:339-373` | **measured (wave 46, "Knockback (the hub's KNOCKBACK), wave 46")**: 30 x Impact / Mass px/s a bolt hit (NovaJS 5 x), capped at the hull's top speed (matches), a beam the same per Count unit (matches in shape), an inertialess hull at rest sheds it within 0.3-0.5 s **Applied 2026-11-27 (82332752)**: `KNOCKBACK_PER_IMPACT` 30 for hits, beams, ship explosions and (GUESS) asteroids; an inertialess hull sheds speed over its throttle's at 4 x its acceleration (GUESS for other hulls), the heading realign kept at 2 x **Wave 47** ("The ship-explosion push", "An inertialess hull's push shedding"): a ship explosion pushes with ONE fixed impulse of about 22,100 t px/s (737 impact units) whatever the wreck's mass, as 1 / the victim's mass, radially, inside the damage square only (NovaJS 0.05 x tons: mismatch); the inertialess shed follows the engine (4-7 x Accel; NovaJS 4 x matches), the inertialess shove tops out near 0.7 x top speed (GUESS). **Applied 2026-11-27 (439e768a)**: `SHIP_EXPLOSION_KNOCKBACK` 737 for every damaging (100 t+) ship explosion, whatever the wreck's mass, through the 30 x / mass law and the top-speed cap, inside the damage square; under 100 t the old 0.05 x tons push kept (GUESS). The KB 0.7 cap not applied. **Wave 48** ("The asteroid push", "A small push on an inertialess hull ...", "A beam on a fast light hull", "A tractor beam", "A ship explosion under 100 t"): rocks take the ships' law on the röid's Mass (about 29 x; NovaJS 30 x matches) and are held to +-58 px/s per axis (NovaJS caps the speed at 297: mismatch); an inertialess push under the cap sheds at once (NovaJS 4 x matches), a hull at top speed still takes a brief excess (NovaJS none); a beam's push is capped at 0.72 x the victim's top speed (NovaJS the full top speed); a tractor beam brakes the target toward the beamer's velocity instead of pulling (NovaJS pulls); a wreck under 100 t does not push (NovaJS 0.05 x tons). **Applied 2026-11-27 (636a60db, 53afb3a7, ffda8706, e840c5f7)**: rocks clamped per axis to +-58 px/s (`MAX_ASTEROID_AXIS_SPEED`; the 297 speed cap gone); no push under 100 t; a beam's push capped at `BEAM_KNOCKBACK_TOP_SPEED_FRACTION` 0.72 x top speed (bolts keep the full top speed); a negative Impact brakes the target toward its firer's velocity, never past it, at `TRACTOR_BRAKE_PER_IMPACT` 1.6 x Impact / Mass a unit (GUESS fitted to about 19 px/s a shot), inertialess targets exempt. The at-top-speed excess not applied (needs a GUESS cap). **Wave 49** ("The push's direction from a MOVING shooter ..."): a hit pushes along the BOLT, not along the line from the shooter (a slow bolt from a runner that had looped round pushed with the bolt, 120-180 deg off the runner's line; NovaJS pushes along the projectile's rotation: matches); bolts' world speeds follow the firer's motion (inherited velocity; NovaJS adds the firer's velocity: matches in kind); a ship explosion's push edge is exactly 100 t (NovaJS matches); rocks neither push nor are pushed by ships (NovaJS matches). **Wave 50** ("A bolt's share of its firer's velocity ..." and "A tractor beam's rate with Mass and distance"): a bolt carries ALL of its firer's velocity, fixed gun and turret, and its sprite faces the aim (NovaJS matches); a tractor PULLS a lighter hull from about 500 px (about 15,000 / Mass px/s² for Impact 20, each axis capped at the top speed), holds a still one at 250-425 px, and never moves a hull heavier than the beamer or an inertialess one (NovaJS brakes only, with no range or Mass condition: mismatch). **Wave 51** ("A tractor beam's pull frame by frame"): the pull builds steadily over the NPC beam's ~1 s, about 30 x \|Impact\| / Mass a 1/30 s unit (the push law's own 30, not 0.86), in proportion to Impact (345 / 680 px/s² at Impact 20 / 40 on 50 t); the near brake takes a lighter moving hull (29 -> 10 -> 0 px/s) and not a 300 t one (NovaJS: units over Count / 56 s, 0.86: mismatch in the clock and size). | H |
