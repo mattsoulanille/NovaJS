@@ -124,6 +124,18 @@ const INFO_ROWS = {
     status: 138,
 } as const;
 
+/**
+ * The caption for a mass expansion on a hull whose shïp Holds is negative
+ * (the 'noMassExpansions' refusal), under the "Explain refused mass
+ * expansions" enhancement. The original shows none (reference "A mass
+ * expansion on a negative-Holds hull (idamass)"). Worded in the family of
+ * the original's own captions ("Can't hold any of this item!"), and short
+ * enough for ONE line of the 145 px caption: 129 px in the shop's 9.4 px
+ * Geneva, where "This ship can't take mass expansions." (171 px) wrapped
+ * and lost its second line under the pane's bottom edge.
+ */
+export const NO_MASS_EXPANSIONS_CAPTION = "Can't take mass expansions!";
+
 export class Outfitter extends Menu<Entity> {
     private itemGrid?: ItemGrid<OutfitData>;
     /**
@@ -1000,9 +1012,11 @@ export class Outfitter extends Menu<Entity> {
             // (idamass)", 2026-11-29: a Starbridge with Holds -45 and 66 t
             // free). The mass wording NovaJS printed here, beside the
             // Warship's "Available: 0 tons", read as a negative free mass
-            // (BUG_IDA_NEGATIVE_MASS).
+            // (BUG_IDA_NEGATIVE_MASS). The "Explain refused mass
+            // expansions" enhancement (on by default) says why instead.
             case 'noMassExpansions':
-                return '';
+                return enhancementEnabled('enhMassExpansionCaption')
+                    ? NO_MASS_EXPANSIONS_CAPTION : '';
             // The original greys Buy on every map after one is bought this
             // visit and shows no caption at all (reference "Map outfits
             // ... two maps at Kel'ar Iy", 2026-11-28).

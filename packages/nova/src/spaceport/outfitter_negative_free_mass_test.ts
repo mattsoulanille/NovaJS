@@ -11,6 +11,7 @@ import { Subject } from 'rxjs';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { DockedShip } from '../display/docked_ship.js';
+import { overrideEnhancements } from '../enhancements.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
 import { ActiveRanksComponent, ControlBitsComponent }
     from '../nova_plugin/ncb/index.js';
@@ -23,7 +24,7 @@ import {
 import { installHeadlessPixi } from './headless_pixi_fixture.js';
 import { MenuControls } from './menu_controls.js';
 import { resetOfferRolls } from './mission_offers.js';
-import { Outfitter } from './outfitter.js';
+import { NO_MASS_EXPANSIONS_CAPTION, Outfitter } from './outfitter.js';
 import { NEGATIVE_FREE_MASS_REFUSAL } from './outfitter_rules.js';
 import { Spaceport } from './spaceport.js';
 
@@ -48,6 +49,7 @@ import { Spaceport } from './spaceport.js';
 describe('the outfitter on a negative free mass', () => {
     beforeAll(() => installHeadlessPixi());
     afterEach(() => {
+        overrideEnhancements({});
         resetOfferRolls();
         while (MenuControls.focused) {
             MenuControls.focused.unbind();
@@ -234,16 +236,52 @@ describe('the outfitter on a negative free mass', () => {
     // negative shïp Holds, which takes no mass expansions, and NovaJS
     // greyed the Mass Retool with the MASS caption beside "Available: 0
     // tons". The original greys it with no caption at all (reference "A
-    // mass expansion on a negative-Holds hull (idamass)").
-    it('greys a mass expansion on a hull that takes none, with no caption',
-        async () => {
+    // mass expansion on a negative-Holds hull (idamass)"); the "Explain
+    // refused mass expansions" enhancement (Matthew, 2026-11-29: "Let's add
+    // the enhancement"), on by default, says why.
+    it('captions a mass expansion on a hull that takes none, with the '
+        + 'enhancement on (the default)', async () => {
             const { buyButton } = await shop({ noMassExpansions: true });
-            expect(buyButton(MASS_RETOOL))
-                .toEqual({ state: 'grey', caption: '' });
+            expect(NO_MASS_EXPANSIONS_CAPTION)
+                .toBe("Can't take mass expansions!");
+            expect(buyButton(MASS_RETOOL)).toEqual(
+                { state: 'grey', caption: NO_MASS_EXPANSIONS_CAPTION });
             // The hull's other refusals keep their words.
             expect(buyButton(ESCAPE_POD)).toEqual({ state: 'grey',
                 caption: "Can't hold any of this item!" });
             expect(buyButton(IFF_DECODER))
                 .toEqual({ state: 'normal', caption: '' });
+        });
+
+    it('greys a mass expansion on a hull that takes none with no caption, '
+        + 'as the original, with the enhancement off', async () => {
+            overrideEnhancements({ enhMassExpansionCaption: false });
+            const { buyButton } = await shop({ noMassExpansions: true });
+            expect(buyButton(MASS_RETOOL))
+                .toEqual({ state: 'grey', caption: '' });
+            expect(buyButton(ESCAPE_POD)).toEqual({ state: 'grey',
+                caption: "Can't hold any of this item!" });
+            expect(buyButton(IFF_DECODER))
+                .toEqual({ state: 'normal', caption: '' });
+        });
+
+    it('reads the toggle at every refresh: turning it on or off while the '
+        + 'outfitter is open changes the caption at the next selection',
+        async () => {
+            const { buyButton } = await shop({ noMassExpansions: true });
+            expect(buyButton(MASS_RETOOL).caption)
+                .toBe(NO_MASS_EXPANSIONS_CAPTION);
+            overrideEnhancements({ enhMassExpansionCaption: false });
+            expect(buyButton(MASS_RETOOL).caption).toBe('');
+            overrideEnhancements({});
+            expect(buyButton(MASS_RETOOL).caption)
+                .toBe(NO_MASS_EXPANSIONS_CAPTION);
+        });
+
+    it('never captions a hull that DOES take mass expansions with it',
+        async () => {
+            const { buyButton } = await shop();
+            expect(buyButton(MASS_RETOOL).caption)
+                .not.toBe(NO_MASS_EXPANSIONS_CAPTION);
         });
 });

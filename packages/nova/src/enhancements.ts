@@ -40,7 +40,8 @@ export type EnhancementKey =
     | 'enhShipStorage'
     | 'enhAccurateTurretAim'
     | 'enhHailDCloses'
-    | 'enhYesNoKeys';
+    | 'enhYesNoKeys'
+    | 'enhMassExpansionCaption';
 
 /** One row of the NovaJS Enhancements dialog. */
 export interface EnhancementSpec {
@@ -184,6 +185,17 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'the jettison confirm and a hail price.',
         original: 'y and n do nothing in a dialog: click a button, or '
             + 'press Return for the default one.',
+    },
+    {
+        // spaceport/outfitter.ts denialCaption, 'noMassExpansions' (a
+        // hull whose shïp Holds is negative). Matthew 2026-11-29: "Let's
+        // add the enhancement"; reference "A mass expansion on a
+        // negative-Holds hull (idamass)" measured the original's silence.
+        key: 'enhMassExpansionCaption',
+        label: 'Explain refused mass expansions',
+        novajs: 'A mass expansion on a hull that takes none is captioned '
+            + '"Can\'t take mass expansions!" beside its greyed Buy.',
+        original: 'Buy is greyed with no caption, and nothing says why.',
     },
 ];
 

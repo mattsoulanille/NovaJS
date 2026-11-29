@@ -33186,7 +33186,10 @@ Mass -10, 15 t of hold), click Buy, select Cargo Retool (r5c4).
 gave 'noMassExpansions' the mass wording, "Can't hold any of this item!",
 which on the Warship's "Available: 0 tons" reads as a negative free mass
 (BUG_IDA_NEGATIVE_MASS). Now it shows no caption
-(`outfitter_negative_free_mass_test.ts` drives the real outfitter).
+(`outfitter_negative_free_mass_test.ts` drives the real outfitter) with
+the "Explain refused mass expansions" enhancement off; on (the default,
+Matthew 2026-11-29) it says "Can't take mass expansions!"
+(`enhMassExpansionCaption`, docs/novajs_enhancements.md).
 
 Confidence: high for 1 (a full Buy click refused at 66 t), high for 2 (the
 pane read twice, before and after the click).

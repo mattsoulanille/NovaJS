@@ -38,9 +38,10 @@ import { buildPurchasedShip, canBuyShip, ShipPurchaseContext } from './shipyard_
  * no caption (reference "A mass expansion on a negative-Holds hull
  * (idamass)"); NovaJS worded it as a MASS refusal ("Can't hold any of this
  * item!") beside "Available: 0 tons", which is the "negative mass" the
- * report describes. It now says nothing either (outfitter.ts
- * denialCaption; outfitter_negative_free_mass_test.ts drives the real
- * outfitter).
+ * report describes. It now says nothing either, or with the "Explain
+ * refused mass expansions" enhancement on (the default) "Can't take mass
+ * expansions!" (outfitter.ts denialCaption;
+ * outfitter_negative_free_mass_test.ts drives the real outfitter).
  */
 describe('the Sigma Expansion IDA Frigate Warship, every way of owning one '
     + '(real plug-in data)', () => {
