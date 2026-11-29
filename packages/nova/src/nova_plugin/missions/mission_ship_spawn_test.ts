@@ -38,7 +38,9 @@ import {
 } from '../player/index.js';
 import { SystemHoldComponent, waitingForRescue } from '../npc/index.js';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
-import { FormationComponent, NpcComponent } from '../npc/index.js';
+import {
+    FormationComponent, formationSlotPosition, formationSpacing, NpcComponent,
+} from '../npc/index.js';
 import {
     ActiveMission, MissionsComponent, PendingAutoAbortShipsComponent,
 } from '../player/index.js';
@@ -894,3 +896,79 @@ describe('buildMissionShipSpawns', () => {
         }
     });
 });
+
+/**
+ * Matthew 2026-11-28: a mission's escort "appears somewhere in the system"
+ * after each jump. The original brings a following (ShipSyst -6) escort in
+ * WITH the player, on the player's arrival lane (reference "Mission escorts
+ * across a jump, missionescort"); NovaJS puts it on its formation station
+ * around the player's arrival, as it does the carried hired escorts.
+ */
+describe('buildMissionShipSpawns: a following escort jumps in with the '
+    + 'player', () => {
+        const arrival = {
+            position: new Position(-1350, 40),
+            rotation: new Angle(0),
+            velocity: new Vector(300, 0),
+            frameWidth: 48,
+        };
+
+        async function spawnWith(objective: Partial<ShipObjective>,
+            withArrival = true) {
+            const player = makePlayer(makeObjective({
+                systemId: null, total: 1, ...objective,
+            }));
+            return buildMissionShipSpawns(player, OWNER, 'nova:129',
+                makeGameData(), makeUniverse(), 2, () => 0.5, undefined,
+                withArrival ? arrival : undefined);
+        }
+
+        function stateOf(ship: Entity) {
+            return ship.components.get(MovementStateComponent)!;
+        }
+
+        it('puts a ShipBehav-1 escort on its formation station, coasting at '
+            + 'the player\'s arrival velocity, whatever its ShipStart',
+            async () => {
+                for (const shipStart of [0, 1, -2]) {
+                    const [ship] = await spawnWith({
+                        goal: GOAL_ESCORT, behavior: 1, shipStart,
+                    });
+                    const expected = formationSlotPosition(arrival.position,
+                        arrival.rotation, 2, formationSpacing(48));
+                    const state = stateOf(ship);
+                    expect(state.position.x).toBeCloseTo(expected.x, 6);
+                    expect(state.position.y).toBeCloseTo(expected.y, 6);
+                    expect(state.velocity.x).toBe(300);
+                    expect(state.velocity.y).toBe(0);
+                    expect(state.rotation.angle).toBe(0);
+                    expect(ship.components.get(FormationComponent))
+                        .toEqual({ leader: OWNER, slot: 2 });
+                }
+            });
+
+        it('places it as before with no arrival (a lift-off, a gate)',
+            async () => {
+                const [withArrival] = await spawnWith(
+                    { goal: GOAL_ESCORT, behavior: 1, shipStart: 0 });
+                const [without] = await spawnWith(
+                    { goal: GOAL_ESCORT, behavior: 1, shipStart: 0 }, false);
+                expect(stateOf(without).position.x)
+                    .not.toBeCloseTo(stateOf(withArrival).position.x, 0);
+                expect(stateOf(without).velocity.x).toBe(0);
+            });
+
+        it('leaves a mission ship that does not FOLLOW the player, or does '
+            + 'not fly in formation, to its ShipStart', async () => {
+                const [fixedSystem] = await spawnWith({
+                    goal: GOAL_ESCORT, behavior: 1, shipStart: 0,
+                    systemId: 'nova:129',
+                });
+                const [hunter] = await spawnWith({
+                    goal: GOAL_DESTROY, behavior: 0, shipStart: 0,
+                });
+                for (const ship of [fixedSystem, hunter]) {
+                    expect(stateOf(ship).velocity.x).toBe(0);
+                }
+            });
+    });

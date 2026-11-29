@@ -11,7 +11,9 @@ import { MissionShipComponent } from '../player/index.js';
 import {
     GOAL_CHASE_OFF, GOAL_ESCORT, GOAL_RESCUE, ShipObjective, shipsToSpawn, GOAL_NONE,
     GOAL_OBSERVE } from '../player/index.js';
-import { FormationComponent, NpcComponent } from '../npc/index.js';
+import {
+    FormationComponent, formationSlotPosition, formationSpacing, NpcComponent,
+} from '../npc/index.js';
 import {
     applyStartsDisabledData,
     INITIAL_SPAWN_HALF_SIZE,
@@ -189,6 +191,43 @@ interface SpawnContext {
      * the düde draws' shïp AppearOn (appearingDudeShips). An owner with
      * no ControlBitsComponent holds none: the empty set. */
     bits: ReadonlySet<number>;
+    /** The owner's own arrival, when they are jumping in (see
+     * MissionShipArrival): a following escort comes in with them. */
+    arrival?: MissionShipArrival;
+}
+
+/**
+ * WHERE THE OWNER ARRIVES, for a hyperspace jump into the system: its
+ * arrival station (position, heading, velocity, sprite frame width).
+ *
+ * A mission's ESCORT that FOLLOWS the player — ShipSyst -6 ("whatever
+ * system the player is in") with ShipBehav 1 (protect the player) or
+ * ShipGoal 3 (escort them), so it flies in the player's formation — JUMPS
+ * IN WITH THE PLAYER instead of being re-placed by its ShipStart roll
+ * (Matthew 2026-11-28: "When jumping to subsequent systems, it's not
+ * placed in formation. It appears somewhere in the system currently").
+ *
+ * MEASURED (reference "Mission escorts across a jump, missionescort"):
+ * the original's Kit Escort (ShipStart 1 and -2) appeared in the new
+ * system within 0.5 s of the player, on the player's own arrival lane,
+ * BEHIND the player by about the distance it had been trailing when the
+ * player jumped (about 750 px at the jump, 880 px on arrival, while the
+ * player's ship raced ahead at full speed), and flew back into formation;
+ * one held off by a Hold order arrived far behind (off the radar). Never
+ * at a random place, never at its ShipStart's nav default.
+ *
+ * NovaJS puts it ON ITS FORMATION STATION around the arrival point,
+ * coasting at the player's arrival velocity: exactly how the player's
+ * carried hired escorts come in (landed_escorts.ts placeCarriedEscort).
+ * The trailing distance is not carried through the jump (a v1 seam the
+ * hired escorts share: they too would have been trailing).
+ */
+export interface MissionShipArrival {
+    position: Position;
+    rotation: Angle;
+    velocity: Vector;
+    /** The owner's sprite frame width (formation spacing). */
+    frameWidth: number;
 }
 
 /**
@@ -298,6 +337,12 @@ async function appearingDudeShips<T extends { id: string }>(
     return appearing.length > 0 ? appearing : ships;
 }
 
+/** Whether a special ship flies in its owner's formation: ShipBehav 1
+ * (protect the player) or ShipGoal 3 (escort them). */
+function formsOnOwner(options: { behavior: number, goal: number }): boolean {
+    return options.behavior === 1 || options.goal === GOAL_ESCORT;
+}
+
 /** Builds one mission ship from a dude draw; null if data is missing. */
 async function buildShip(ctx: SpawnContext, missionId: string,
     dudeId: string, options: {
@@ -313,6 +358,9 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         /** The mission is the deferred auto-abort kind (see
          * MissionShipSource.autoAbortOnBoard). */
         autoAbortOnBoard?: boolean,
+        /** Its ShipSyst is -6: it follows the player from system to
+         * system (see MissionShipArrival). */
+        follows?: boolean,
     }): Promise<Entity | null> {
     let dude, shipData;
     try {
@@ -338,7 +386,21 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         return null;
     }
 
-    const state = options.replace
+    // A following escort jumping in with its owner: its formation station
+    // around the owner's arrival (MissionShipArrival). The slot is the one
+    // FormationComponent gets below.
+    const arrival = ctx.arrival && options.follows && !options.aux
+        && !options.replace && formsOnOwner(options)
+        ? ctx.arrival : undefined;
+    const state = arrival
+        ? {
+            position: formationSlotPosition(arrival.position,
+                arrival.rotation, ctx.nextSlot, formationSpacing(Math.max(
+                    arrival.frameWidth, shipData.spriteFrameWidth ?? 0))),
+            rotation: arrival.rotation,
+            velocity: arrival.velocity,
+        }
+        : options.replace
         ? {
             position: options.replace.position,
             rotation: options.replace.rotation,
@@ -486,7 +548,7 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         // Always attack the player: spawn already aggressed.
         npc.aggressor = ctx.ownerUuid;
         ship.components.set(TargetComponent, { target: ctx.ownerUuid });
-    } else if (options.behavior === 1 || options.goal === GOAL_ESCORT) {
+    } else if (formsOnOwner(options)) {
         // Protect the player / escort cargo: formation on the owner,
         // sharing the owner's firing group (like hired escorts).
         ship.components.set(FormationComponent, {
@@ -579,7 +641,10 @@ export async function buildMissionShipSpawns(playerEntity: Entity,
     ownerUuid: string, systemId: string,
     gameData: SimulationGameDataInterface, universe: MissionShipUniverse,
     firstSlot = 0, random: () => number = Math.random,
-    live?: LiveMissionShips): Promise<Entity[]> {
+    live?: LiveMissionShips,
+    /** The owner's hyperspace arrival (see MissionShipArrival); absent
+     * for a lift-off, a gate transit or a session start. */
+    arrival?: MissionShipArrival): Promise<Entity[]> {
     const missions = playerEntity.components.get(MissionsComponent)
         ?? new Map();
     // The ships of missions that auto-aborted at accept while docked
@@ -595,6 +660,7 @@ export async function buildMissionShipSpawns(playerEntity: Entity,
     const ctx: SpawnContext = {
         gameData, universe, ownerUuid, random, nextSlot: firstSlot,
         bits: playerEntity.components.get(ControlBitsComponent) ?? new Set(),
+        ...(arrival ? { arrival } : {}),
     };
     const system = universe.getSystemInfo(systemId);
     const ships: Entity[] = [];
@@ -704,6 +770,9 @@ async function buildShipsForMission(ctx: SpawnContext, missionId: string,
                 name,
                 subtitle,
                 frozenShipId: objective.shipId,
+                // ShipSyst -6: it follows the player, so on a jump it
+                // comes in with them (MissionShipArrival).
+                follows: objective.systemId === null,
                 ...(active.autoAbortOnBoard
                     ? { autoAbortOnBoard: true } : {}),
                 // A përs replacement is by the Bible's own wording a

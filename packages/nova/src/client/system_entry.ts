@@ -22,7 +22,9 @@
  */
 import * as Comlink from 'comlink';
 import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
-import { MovementTimeLimitResource } from 'nova_ecs/plugins/movement_plugin';
+import {
+    MovementStateComponent, MovementTimeLimitResource,
+} from 'nova_ecs/plugins/movement_plugin';
 import { TimePlugin, TimeScaleResource } from 'nova_ecs/plugins/time_plugin';
 import type { Plugin } from 'nova_ecs/plugin';
 import { World } from 'nova_ecs/world';
@@ -53,6 +55,10 @@ import {
     ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource, SystemIdResource,
 } from '../nova_plugin/core/index.js';
 import { GateArrivalComponent, reconcileRouteOnArrival } from '../nova_plugin/travel/index.js';
+import { ShipDataComponent } from '../nova_plugin/ship/index.js';
+import { Angle } from 'nova_ecs/datatypes/angle';
+import { Position } from 'nova_ecs/datatypes/position';
+import { Vector } from 'nova_ecs/datatypes/vector';
 import { makeSimulationSerializer } from '../nova_plugin/make_system.js';
 import {
     restoreSavedEscorts, prepareCarriedEntitiesForFreshWorld,
@@ -582,8 +588,21 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // is encoded into its insertion record. Unconditional on purpose:
     // every transit carries the LOCAL PLAYER'S ship, and an entity with
     // no MissionsComponent builds nothing anyway.
+    //
+    // A hyperspace arrival (not a held gate batch, whose entity still
+    // holds its ORIGIN station) brings a FOLLOWING mission escort in on
+    // its formation station beside the player, as the carried escorts
+    // above, rather than at its ShipStart roll (MissionShipArrival).
+    const movement = entity.components.get(MovementStateComponent);
+    const arrival = !holdBatch && movement ? {
+        position: Position.fromVectorLike(movement.position),
+        rotation: Angle.fromAngleLike(movement.rotation),
+        velocity: Vector.fromVectorLike(movement.velocity),
+        frameWidth: entity.components.get(ShipDataComponent)
+            ?.spriteFrameWidth ?? 0,
+    } : undefined;
     const missionShips = await prepareMissionShips(gameData, entity, uuid,
-        to, arrivingEscorts.length + hires.length);
+        to, arrivingEscorts.length + hires.length, undefined, arrival);
     scope.check();
     // A gate/wormhole arrival reconciles the pinned route with where the
     // player actually is (a hyperspace arrival's route is already right —

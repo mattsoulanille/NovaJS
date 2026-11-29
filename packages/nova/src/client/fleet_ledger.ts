@@ -39,7 +39,7 @@ import {
     BayFighterComponent, countsTowardEscortCap, FighterRefund,
 } from '../nova_plugin/escorts/index.js';
 import {
-    buildMissionShipSpawns, liveMissionShips,
+    buildMissionShipSpawns, liveMissionShips, MissionShipArrival,
 } from '../nova_plugin/missions/index.js';
 import { FormationComponent } from '../nova_plugin/npc/index.js';
 import { PlanetComponent } from '../nova_plugin/travel/index.js';
@@ -872,7 +872,10 @@ export async function flushCarriedJumpEscorts(ctx: FleetContext,
  */
 export async function prepareMissionShips(gameData: SimulationGameData,
     playerEntity: Entity, playerUuid: string, systemId: string,
-    firstSlot: number, world?: World): Promise<Entity[]> {
+    firstSlot: number, world?: World,
+    /** A hyperspace arrival: a following mission escort comes in with
+     * the player (mission_ship_spawn.ts's MissionShipArrival). */
+    arrival?: MissionShipArrival): Promise<Entity[]> {
     try {
         const universe = MissionUniverse.shared(gameData);
         await universe.load();
@@ -886,7 +889,8 @@ export async function prepareMissionShips(gameData: SimulationGameData,
         }
         return await buildMissionShipSpawns(playerEntity, playerUuid,
             systemId, gameData, universe, firstSlot, Math.random,
-            world ? liveMissionShips(world.entities, playerUuid) : undefined);
+            world ? liveMissionShips(world.entities, playerUuid) : undefined,
+            arrival);
     } catch (e) {
         console.warn('Failed to prepare mission ships:', e);
         return [];
