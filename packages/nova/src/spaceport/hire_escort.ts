@@ -20,6 +20,7 @@ import { ItemGrid, ItemTile } from './item_grid.js';
 import { ScrollArrow } from './scroll_arrow.js';
 import { makeVenueShield } from './modal_shield.js';
 import { ScrollTextPane, shopDescriptionPane } from './scroll_text_pane.js';
+import { ShipInfoDialog } from './ship_info.js';
 import { MenuControls } from './menu_controls.js';
 import { MissionUniverse } from './mission_universe.js';
 import { FONT } from './outfitter.js';
@@ -239,7 +240,13 @@ export class HireEscortDialog {
         count: new PIXI.Text('', FONT.normal),
         status: new PIXI.Text('', FONT.normal),
     };
-    private buttons: { hire: Button, done: Button };
+    private buttons: { info: Button, hire: Button, done: Button };
+    /**
+     * What Info opens: the shipyard's own ship-info sheet (PICT 8507) for
+     * the selected pilot's ship class. bar/hire_escort/escort_info.png is
+     * that sheet, over the hire frame. Public for headless driving.
+     */
+    readonly shipInfo: ShipInfoDialog;
     /** The description, clipped to its pane (scroll_text_pane.ts). */
     readonly descriptionPane: ScrollTextPane;
     /** The grid's scroll arrows, where the shipyard has its own: the
@@ -264,16 +271,18 @@ export class HireEscortDialog {
         this.container.addChild(background);
 
         // Measured off bar/hire_escort/select_escort.png: the pills'
-        // red faces run x948..1045 and x1063..1160 at y673. (The
-        // original also has an Info button left of them; we have no
-        // pilot-info dialog of our own, so that slot stays empty.)
+        // red faces run x836..913, x948..1045 and x1063..1160 at y673
+        // (dialog_layout.ts HIRE.button). Info is the shipyard's pill.
         this.buttons = {
+            info: new Button(displayAssets, 'Info', HIRE.button.infoWidth,
+                { x: HIRE.button.info, y: HIRE.button.y }),
             hire: new Button(displayAssets, 'Hire Escort',
                 HIRE.button.hireWidth,
                 { x: HIRE.button.hire, y: HIRE.button.y }),
             done: new Button(displayAssets, 'Done', HIRE.button.hireWidth,
                 { x: HIRE.button.done, y: HIRE.button.y }),
         };
+        this.buttons.info.click.subscribe(() => void this.showInfo());
         this.buttons.hire.click.subscribe(this.hire.bind(this));
         this.buttons.done.click.subscribe(() => this.closed.next());
         for (const button of Object.values(this.buttons)) {
@@ -315,6 +324,12 @@ export class HireEscortDialog {
         this.descriptionPane = shopDescriptionPane(this.text.description,
             'HireDescription');
         this.container.addChild(this.descriptionPane.container);
+
+        // Added last, so the sheet (and its own modal shield) draws over
+        // the whole hire frame.
+        this.shipInfo = new ShipInfoDialog(displayAssets, simulationData,
+            controlEvents);
+        this.container.addChild(this.shipInfo.container);
 
         this.controls = new MenuControls(controlEvents, {
             left: () => { this.itemGrid?.left(); this.updateArrows(); },
@@ -450,10 +465,28 @@ export class HireEscortDialog {
     private refreshButtons() {
         this.text.count.text = `${this.credits.credits.toLocaleString()} cr`;
         const ship = this.itemGrid?.selection;
+        // Info is greyed until a pilot is picked, as in the shipyard
+        // (which opens the same way, with nothing selected).
+        this.buttons.info.state = ship ? 'normal' : 'grey';
         this.buttons.hire.state =
             ship && hireRefusal(this.escortsHeld(), this.credits.credits,
                 hirePrice(ship, this.priceMod)) === undefined
                 ? 'normal' : 'grey';
+    }
+
+    /**
+     * Opens the ship-info sheet for the selected pilot's ship class, as
+     * the shipyard's Info does, and gives the keyboard back to the hire
+     * dialog when it closes.
+     */
+    private async showInfo() {
+        const ship = this.itemGrid?.selection;
+        if (!ship) {
+            return;
+        }
+        this.controls.unbind();
+        await this.shipInfo.show(ship);
+        this.controls.bind();
     }
 
     private hire() {

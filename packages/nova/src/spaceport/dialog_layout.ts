@@ -289,10 +289,15 @@ export const HIRE = {
     valueX: 304,
     /**
      * Info / Hire Escort / Done: faces at x836..913, x948..1045 and
-     * x1063..1160, y673..685. We draw no Info button (the ship-info
-     * dialog is the shipyard's), so only the last two are used.
+     * x1063..1160, y673..685 -- pixel for pixel the shipyard's own Info /
+     * Buy Ship / Done row on shipyard/earth_spaceport.png (the two dialogs
+     * share PICT 8501). So Info is the shipyard's pill: 63 wide, at x -129
+     * (shipyard_content.ts SHIPYARD_BUTTONS.info; dialog_layout_test pins
+     * that the two agree).
      */
-    button: { y: 128, hireWidth: 83, hire: -17, done: 98 },
+    button: {
+        y: 128, infoWidth: 63, info: -129, hireWidth: 83, hire: -17, done: 98,
+    },
 } as const;
 
 /**

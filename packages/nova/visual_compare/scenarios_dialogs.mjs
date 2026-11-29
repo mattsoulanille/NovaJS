@@ -343,8 +343,8 @@ export const dialogScenarios = [
             + 'frame, against bar/hire_escort/select_escort.png. The '
             + 'grid content is a per-day HireRandom roll and differs; '
             + 'the compared regions are the price labels and the button '
-            + 'row. The original also carries an Info button left of '
-            + 'Hire Escort, which we do not draw (no pilot-info dialog).',
+            + 'row (Info / Hire Escort / Done; Info is the shipyard\'s '
+            + 'pill, greyed here until a pilot is picked).',
         params: { ship: 'nova:164', system: EARTH.system },
         hideDebug: true,
         setup: async (page, driver) => {
@@ -370,6 +370,58 @@ export const dialogScenarios = [
                 1188, 594, 130, 40),
             region('hire_button_row', 'Hire Escort / Done row',
                 940, 668, 230, 25),
+            region('hire_info_pill', 'Info pill (greyed: nothing picked)',
+                828, 668, 94, 25),
+        ],
+    },
+    {
+        id: 'dlg_bar_hire_escort_info',
+        title: 'Bar — hire escort Info (ship-info sheet 8507)',
+        description: 'Info pressed in the Hire Escort dialog, against '
+            + 'bar/hire_escort/escort_info.png: the shipyard\'s ship-info '
+            + 'sheet for the selected pilot\'s ship class, over the hire '
+            + 'frame. The reference shows the Cargo Drone; the scenario '
+            + 'picks it when today\'s HireRandom roll offers it (else the '
+            + 'first pilot, and only the ship-independent regions -- the '
+            + 'label column, the frame and Done -- are meaningful).',
+        params: { ship: 'nova:164', system: EARTH.system },
+        hideDebug: true,
+        setup: async (page, driver) => {
+            await waitForAutopilot(page);
+            await driver.landAt(page, EARTH.planet);
+            await driver.dismissOfferPopup(page);
+            await driver.sleep(400);
+            await driver.clickContainer(page, 'Button:Bar');
+            await driver.waitForContainer(page, 'Bar');
+            await driver.sleep(600);
+            await driver.dismissOfferPopup(page);
+            await driver.sleep(400);
+            await driver.clickContainer(page, 'Button:Hire Escort');
+            await driver.waitForContainer(page, 'HireEscortDialog');
+            await driver.sleep(600);
+            if (!await driver.clickGridTile(page, 'HireEscortDialog',
+                'Cargo Drone', { searchRows: 3 })) {
+                await driver.pressKey(page, 'ArrowRight');
+            }
+            await driver.clickContainer(page, 'Button:Info');
+            await driver.waitForContainer(page, 'ShipInfo');
+            await driver.sleep(1200);
+        },
+        references: [
+            { name: 'escort_info', file: 'bar/hire_escort/escort_info.png' },
+        ],
+        regions: [
+            region('hire_shipinfo_pict', 'Picture well incl. bevel',
+                653, 272, 614, 412),
+            region('hire_shipinfo_name_strip', 'Name strip',
+                655, 682, 610, 30),
+            region('hire_shipinfo_labels', 'Speed..Turrets labels',
+                660, 715, 44, 84),
+            region('hire_shipinfo_stats_mid', 'Space..Mass column (no Crew)',
+                788, 715, 110, 84),
+            region('hire_shipinfo_weapons', '"No standard weapons"',
+                906, 715, 200, 30),
+            region('hire_shipinfo_done', 'Done button', 1168, 780, 90, 24),
         ],
     },
 ];

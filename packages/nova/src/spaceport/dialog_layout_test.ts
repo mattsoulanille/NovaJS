@@ -2,6 +2,7 @@ import {
     BAR, BBS, GAMBLE, HIRE, LINE_HEIGHT, MISSION_INFO, ROW_HEIGHT, TRADE,
     listRowY, tradeRowIndex,
 } from './dialog_layout.js';
+import { SHIPYARD_BUTTONS } from './shipyard_content.js';
 
 /**
  * These pin the geometry against the 1920x1080 original-hardware
@@ -241,6 +242,23 @@ describe('dialog layout', () => {
                 + faceWidth(HIRE.button.hireWidth) - 1).toBe(1045);
             expect(faceLeft(HIRE.button.done)).toBe(1063);
             expect(faceTop(HIRE.button.y)).toBe(673);
+        });
+
+        it('puts Info on the reference pill, left of Hire Escort', () => {
+            // select_escort.png: Info's face is x836..913, y673..685.
+            expect(faceLeft(HIRE.button.info)).toBe(836);
+            expect(faceLeft(HIRE.button.info)
+                + faceWidth(HIRE.button.infoWidth) - 1).toBe(913);
+        });
+
+        it('draws Info as the shipyard\'s own pill', () => {
+            // The hire dialog is the shipyard frame (PICT 8501), and the
+            // reference row is pixel for pixel the shipyard's
+            // (shipyard/earth_spaceport.png): same x, y and width.
+            expect(HIRE.button.info).toBe(SHIPYARD_BUTTONS.info.x);
+            expect(HIRE.button.infoWidth).toBe(SHIPYARD_BUTTONS.info.width);
+            expect(HIRE.button.y).toBe(SHIPYARD_BUTTONS.info.y);
+            expect(SHIPYARD_BUTTONS.info.label).toBe('Info');
         });
     });
 });
