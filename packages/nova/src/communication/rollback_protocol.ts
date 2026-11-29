@@ -1465,6 +1465,19 @@ export const STATE_HASH_INTERVAL = 60;
 //    message kind changes. The derived wire schema fingerprint changes
 //    (9b7a8cd9ad9f708e -> 77769a52b6163052), and the join gate keeps older
 //    and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): a formation follower settled on its station is
+//    carried at its leader's speed (reference "Escorts and a fast leader
+//    (fastlead)"). Formation gains the optional boolean `carried`. Sim-rule
+//    change alongside (npc_formation.ts steerFormation, FormationSystem,
+//    the new FormationCarrySystem): an inertial follower on RCS inside the
+//    slot dead band whose velocity is within 5 px/s of its leader's flies
+//    at the leader's velocity, set outright each tick, with its top speed
+//    lifted to it, until it leaves the band or the RCS regime. No input or
+//    message kind changes. The derived wire schema fingerprint changes
+//    (77769a52b6163052 -> NEWFP), and the join gate keeps older
+//    and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

@@ -12,7 +12,8 @@ import {
     DisabledComponent, isCloaked,
 } from '../ship/index.js';
 import { EscortCommandComponent } from '../player/index.js';
-import { JumpComponent } from '../travel/index.js';
+import { EffectiveMovementPhysicsSystem, JumpComponent } from '../travel/index.js';
+import { NpcAfterburnerSystem } from './npc_afterburner.js';
 import { NpcComponent } from './npc_component.js';
 import { NpcDecisionSystem } from './npc_decision.js';
 import {
@@ -74,6 +75,10 @@ export const FormationSystem = new System({
         AllFormationsQuery, TimeResource, Entities, GetEntity, UUID] as const,
     step(formation, movement, physics, npc, escortCommand, landing, jump,
         disabled, movementPhysics, allFormations, time, entities, entity) {
+        // The carry holds only on a tick steerFormation carries it: every
+        // other path (the bails below, the lost leader) leaves it off.
+        const wasCarried = formation.carried === true;
+        delete formation.carried;
         if (disabled) {
             // A hulk drifts. DisabledMovementSystem runs after this one and
             // erases steering intent, but the RCS regime writes
@@ -189,6 +194,12 @@ export const FormationSystem = new System({
                 return;
             }
         }
+        // A follower carried last tick stays carried while it holds the
+        // conditions (steerFormation; FormationCarrySystem lifts its top
+        // speed).
+        if (wasCarried) {
+            formation.carried = true;
+        }
         steerFormation(movement, leader, formation,
             physics.acceleration, time.delta_s,
             rank < 0 ? formation.slot : rank,
@@ -197,5 +208,31 @@ export const FormationSystem = new System({
             movementPhysics);
     },
     after: [TimeSystem, NpcDecisionSystem],
+    before: [MovementSystem],
+});
+
+/**
+ * Lifts the top speed of a follower CARRIED on its station this tick
+ * (Formation.carried, set by FormationSystem's steerFormation; reference
+ * fastlead) to its velocity, the leader's, so MovementSystem's clamp does
+ * not pull a slow hull off the slot of a fast leader. Dropped from the
+ * carry, it falls back to its own cap (EffectiveMovementPhysicsSystem
+ * bleeds the overspeed off). Runs after the per-tick physics writers it
+ * overrides (shared: MovementPhysics); FormationSystem itself cannot,
+ * since escort landing (after it) feeds the ionization that the physics
+ * writer reads.
+ */
+export const FormationCarrySystem = new System({
+    name: 'FormationCarrySystem',
+    args: [FormationComponent, MovementStateComponent,
+        MovementPhysicsComponent] as const,
+    step(formation, movement, movementPhysics) {
+        if (formation.carried) {
+            movementPhysics.maxVelocity = Math.max(
+                movementPhysics.maxVelocity, movement.velocity.length);
+        }
+    },
+    after: [FormationSystem, EffectiveMovementPhysicsSystem,
+        NpcAfterburnerSystem],
     before: [MovementSystem],
 });

@@ -19,7 +19,9 @@ import {
     FormationCell, FormationComponent, FORMATION_SLOT_DEADBAND,
     formationSlotPosition, formationsIn, formationSpacing, nextFormationSlot,
 } from './npc_formation.js';
-import { FormationSystem } from './npc_formation_system.js';
+import {
+    FormationCarrySystem, FormationSystem,
+} from './npc_formation_system.js';
 
 /**
  * ============================================================================
@@ -612,3 +614,117 @@ describe('FormationSystem flying INERTIALESS escorts', () => {
             });
     }
 });
+
+/**
+ * ============================================================================
+ * A follower settled on station is CARRIED at its leader's speed (reference
+ * "Escorts and a fast leader (fastlead)")
+ * ============================================================================
+ *
+ * On the original, hired escorts of Speed 300 (131 px/s) held their slots to
+ * the pixel behind a player flying about 255 px/s, through its climb to that
+ * speed and its stop; recalled from far off while it coasted on, they flew
+ * at their own 131 px/s and only joined it once it stopped.
+ */
+describe('FormationSystem carries a settled follower (reference fastlead)',
+    () => {
+        const SLOW = 131;
+        const FAST = 262;
+        const step = formationSpacing(24);
+
+        async function carryWorld(start?: Position) {
+            const world = new World('formation carry test');
+            await world.addPlugin(TimePlugin);
+            useFixedTimestep(world, SIMULATION_STEP_MS);
+            await world.addPlugin(MovementPlugin);
+            world.addComponent(FormationComponent);
+            world.addComponent(ShipDataComponent);
+            world.addComponent(ShipPhysicsComponent);
+            world.addComponent(BayFighterComponent);
+            world.addComponent(DisabledComponent);
+            world.addSystem(FormationSystem);
+            world.addSystem(FormationCarrySystem);
+            const leaderHull = hull(24);
+            world.entities.set(LEADER, ship({
+                ...leaderHull,
+                physics: { ...leaderHull.physics, speed: FAST },
+            }, new Position(0, 0)));
+            const slowHull = hull(24);
+            const slot = formationSlotPosition(new Position(0, 0),
+                new Angle(0), 0, step);
+            const escort = ship({
+                ...slowHull,
+                physics: {
+                    ...slowHull.physics, speed: SLOW, acceleration: 102,
+                },
+            }, start ?? slot);
+            escort.components.set(FormationComponent,
+                { leader: LEADER, slot: 0 });
+            world.entities.set('escort-0', escort);
+            return world;
+        }
+
+        /** Sets the leader moving (or stopping) at once, as the
+         * inertialess Kit Lancer did. */
+        function setLeaderVelocity(world: World, velocity: Vector) {
+            world.entities.get(LEADER)!.components
+                .get(MovementStateComponent)!.velocity = velocity;
+        }
+
+        function slotError(world: World) {
+            const leader = world.entities.get(LEADER)!.components
+                .get(MovementStateComponent)!;
+            const slot = formationSlotPosition(
+                Position.fromVectorLike(leader.position),
+                Angle.fromAngleLike(leader.rotation), 0, step);
+            return slot.subtract(world.entities.get('escort-0')!.components
+                .get(MovementStateComponent)!.position).length;
+        }
+
+        const escortOf = (world: World) => world.entities.get('escort-0')!
+            .components;
+
+        it('holds the slot of a leader twice its top speed, through the '
+            + 'leader\'s instant start and stop', async () => {
+                const world = await carryWorld();
+                stepSeconds(world, 2);
+                expect(escortOf(world).get(FormationComponent)!.carried)
+                    .toBeTrue();
+                const heading = new Angle(0).getUnitVector();
+                setLeaderVelocity(world, heading.scale(FAST));
+                let worst = 0;
+                for (let i = 0; i < 12000 / SIMULATION_STEP_MS; i++) {
+                    world.step();
+                    worst = Math.max(worst, slotError(world));
+                }
+                expect(worst).toBeLessThanOrEqual(FORMATION_SLOT_DEADBAND);
+                const escort = escortOf(world).get(MovementStateComponent)!;
+                expect(escort.velocity.length).toBeCloseTo(FAST, 6);
+                // And it stops dead with the leader.
+                setLeaderVelocity(world, new Vector(0, 0));
+                for (let i = 0; i < 3000 / SIMULATION_STEP_MS; i++) {
+                    world.step();
+                    worst = Math.max(worst, slotError(world));
+                }
+                expect(worst).toBeLessThanOrEqual(FORMATION_SLOT_DEADBAND);
+                expect(escortOf(world).get(MovementStateComponent)!
+                    .velocity.length).toBe(0);
+            });
+
+        it('flies at its own top speed while out of formation: it cannot '
+            + 'catch a faster leader', async () => {
+                const world = await carryWorld(new Position(0, 600));
+                setLeaderVelocity(world,
+                    new Angle(0).getUnitVector().scale(FAST));
+                const errors: number[] = [];
+                for (let i = 0; i < 10000 / SIMULATION_STEP_MS; i++) {
+                    world.step();
+                    expect(escortOf(world).get(MovementStateComponent)!
+                        .velocity.length).toBeLessThanOrEqual(SLOW + 1e-6);
+                    errors.push(slotError(world));
+                }
+                expect(escortOf(world).get(FormationComponent)!.carried)
+                    .toBeUndefined();
+                expect(errors[errors.length - 1]).toBeGreaterThan(errors[0]);
+            });
+    });

@@ -78,6 +78,33 @@ export const FORMATION_TURN_CLOSING_FRACTION = 0.5;
  */
 export const FORMATION_SLOT_DEADBAND = 12;
 
+/**
+ * A follower settled on its station is CARRIED: its velocity is its
+ * leader's, set outright each tick, and its top speed is raised to match
+ * (FormationSystem), so it holds its offset in the slot however fast, and
+ * however hard, the leader moves. MEASURED (reference "Escorts and a fast
+ * leader (fastlead)", runs fm_f0 / fm_f40): five hired disc escorts of
+ * Speed 300 (131 px/s) and Accel 600 held their slots to the pixel behind
+ * an inertialess player of Speed 600 (about 255 px/s by a stellar's track)
+ * for 12 s, through its half-second climb to that speed and through its
+ * Down stop, with no afterburner (shïp Flags 0, combat rating 0; Flags
+ * 0x0040 the same). Out of formation they fly at their own top speed
+ * (hm_move: recalled while the player coasted on at 255 px/s, they
+ * gained on it at their own 131 px/s or so, on the radar, and joined it
+ * only after it stopped).
+ *
+ * A follower becomes carried inside the slot dead band once its velocity
+ * is within this (px/s) of the leader's, so the settle into a slot keeps
+ * the braking reference wave 36 measured (7.7-11.5 px short of the slot).
+ * It stays carried while it is inside the band and on RCS; a re-flow (its
+ * slot moves away) or a turning leader (the slot swings out of the band)
+ * drops it back to the controller and its own hull's numbers. GUESS: the
+ * settle speed; how the original carries a follower whose slot swings
+ * round a TURNING fast leader (not measured); inertialess followers (not
+ * measured: their own controller is unchanged).
+ */
+export const FORMATION_CARRY_SETTLE_SPEED = 5;
+
 // --- RCS (reaction control) tuning ---
 //
 // Ships holding formation get a reaction-control ability: small
@@ -124,6 +151,11 @@ export const Formation = t.intersection([t.type({
      * must roll back and cross the wire with the ship or peers flip
      * modes at different ticks. */
     rcs: t.boolean,
+    /** Whether the follower is CARRIED on its station: settled inside
+     * the slot dead band, it flies at its leader's velocity whatever its
+     * own hull can do (FORMATION_CARRY_SETTLE_SPEED; reference "Escorts
+     * and a fast leader (fastlead)"). Sim state, like `rcs`. */
+    carried: t.boolean,
 })]);
 export type Formation = t.TypeOf<typeof Formation>;
 export const FormationComponent = new Component<Formation>('FormationComponent');
@@ -528,12 +560,17 @@ export function formationSlotPosition(leaderPosition: Position,
  * own instead of either regime (steerInertialessFormation): neither
  * turn-and-burn nor RCS can steer a hull whose velocity is its heading
  * times its throttled speed.
+ *
+ * A follower settled on station is CARRIED instead (third regime,
+ * FORMATION_CARRY_SETTLE_SPEED): its velocity is set to the leader's.
+ * Returns whether it is carried this tick, for FormationSystem to lift
+ * its top speed to the leader's.
  */
 export function steerFormation(movement: MovementState, leader: MovementState,
     formation: Formation, acceleration: number, delta_s: number,
     rank = formation.slot, turnRate = Infinity,
     spacing = FORMATION_MIN_SPACING, count?: number,
-    physics?: MovementPhysics): void {
+    physics?: MovementPhysics): boolean {
     const slotPosition = formationSlotPosition(
         Position.fromVectorLike(leader.position),
         Angle.fromAngleLike(leader.rotation), rank, spacing, count);
@@ -557,11 +594,28 @@ export function steerFormation(movement: MovementState, leader: MovementState,
             .add(error.normalize(closing))
         : Vector.fromVectorLike(leader.velocity);
     if (physics && inertialess) {
+        delete formation.carried;
         steerInertialessFormation(movement, leader, error, closing,
             physics.acceleration, delta_s);
-        return;
+        return false;
     }
     const correction = desired.subtract(movement.velocity);
+
+    // Carried on station (FORMATION_CARRY_SETTLE_SPEED): inside the dead
+    // band, on RCS, and either carried already or settled to the leader's
+    // velocity. The leader's velocity outright: no budget, no turn, no
+    // engine; FormationSystem lifts the top speed to it.
+    const inBand = distance <= FORMATION_SLOT_DEADBAND;
+    if (formation.rcs && inBand && (formation.carried
+        || correction.length <= FORMATION_CARRY_SETTLE_SPEED)) {
+        formation.carried = true;
+        movement.velocity = Vector.fromVectorLike(leader.velocity);
+        movement.accelerating = 0;
+        movement.turnBack = false;
+        movement.turnTo = Angle.fromAngleLike(leader.rotation);
+        return true;
+    }
+    delete formation.carried;
 
     // Hysteresis: engage RCS below the low threshold, drop it above
     // the high one, keep the previous regime in between.
@@ -587,7 +641,7 @@ export function steerFormation(movement: MovementState, leader: MovementState,
         movement.accelerating = 0;
         movement.turnBack = false;
         movement.turnTo = Angle.fromAngleLike(leader.rotation);
-        return;
+        return false;
     }
 
     // Turn-and-burn: point at the correction, main engine when
@@ -597,6 +651,7 @@ export function steerFormation(movement: MovementState, leader: MovementState,
     movement.turnBack = false;
     const misalignment = movement.rotation.distanceTo(heading).angle;
     movement.accelerating = Math.abs(misalignment) < 0.7 ? 1 : 0;
+    return false;
 }
 
 /**

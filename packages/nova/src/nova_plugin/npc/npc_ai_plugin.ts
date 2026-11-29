@@ -4,7 +4,7 @@ import { NpcComponent, NpcState } from './npc_component.js';
 import { NpcDecisionSystem } from './npc_decision.js';
 import { NpcFireControlSystem } from './npc_fire_control.js';
 import { Formation, FormationComponent } from './npc_formation.js';
-import { FormationSystem } from './npc_formation_system.js';
+import { FormationCarrySystem, FormationSystem } from './npc_formation_system.js';
 import {
     NpcPlunderBoardSystem, PlayerPlunderedEvent, PlayerPlunderedEventType,
 } from './npc_plunder_board.js';
@@ -124,7 +124,9 @@ import { DistressCallEvent, DistressCallEventType } from './distress.js';
  *                           plundering lets the player go (and leaves)
  *  npc_formation.ts         Formation / FormationComponent, slot
  *                           geometry, steerFormation, RCS tuning
- *  npc_formation_system.ts  FormationSystem
+ *  npc_formation_system.ts  FormationSystem, FormationCarrySystem (a
+ *                           follower carried on station flies at its
+ *                           leader's speed)
  *  contraband.ts            the contraband rules: what a govt finds
  *                           illegal, the fine, SmugPenalty, mission 0x0020
  *  contraband_target.ts     ContrabandScannedComponent, chooseScanTarget
@@ -184,7 +186,9 @@ export {
     nextFormationSlot, formationsIn, formationOffset, formationSlotPosition,
     steerFormation,
 } from './npc_formation.js';
-export { AllFormationsQuery, FormationSystem } from './npc_formation_system.js';
+export {
+    AllFormationsQuery, FormationCarrySystem, FormationSystem,
+} from './npc_formation_system.js';
 export { outOfAmmo } from './npc_out_of_ammo.js';
 export {
     AI_AFTERBURNER_FACTOR, npcAfterburning, NpcAfterburnerSystem,
@@ -227,5 +231,6 @@ export const NpcAiPlugin: Plugin = {
         world.addSystem(NpcFireControlSystem);
         world.addSystem(FormationSystem);
         world.addSystem(NpcAfterburnerSystem);
+        world.addSystem(FormationCarrySystem);
     },
 };
