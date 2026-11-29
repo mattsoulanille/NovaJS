@@ -47,6 +47,15 @@ export const ZeroArmorEvent = new EcsEvent<Time>('ZeroArmorEvent');
 export const DamagedEvent = new EcsEvent<{
     damage: WeaponDamage, damager: string, scale?: number,
     nonLethal?: boolean,
+    /**
+     * The least armor this hit may leave a SHIP with (it never heals one
+     * already below). Set by the weapon collision handlers when the
+     * firing ship would PLUNDER the victim (combat/plunder_spare.ts, gövt
+     * Flags 0x1000: a plunderer's fire never kills its prize, measured):
+     * the victim ends up disabled, not destroyed. Clamped like a
+     * disable-only floor to half the hull's armor.
+     */
+    armorFloor?: number,
     /** Set by BeamDamageSystem: the push is a beam's (knockedVelocity's
      * lower BEAM_KNOCKBACK_TOP_SPEED_FRACTION cap). */
     beam?: boolean,
@@ -62,7 +71,7 @@ const DamageSystem = new System({
         Optional(IonizationComponent), Optional(IonizationColorComponent),
         Optional(ProjectileComponent), TimeResource, UUID,
         Optional(ShipDataComponent)] as const,
-    step(emit, { damage, scale = 1, nonLethal }, shield, armor, ionization,
+    step(emit, { damage, scale = 1, nonLethal, armorFloor }, shield, armor, ionization,
         ionizationColor, isProjectile, time, uuid, shipData) {
 
         const hasShield = shield && shield.max > 0;
@@ -139,6 +148,16 @@ const DamageSystem = new System({
             // threshold (leaving it thoroughly disabled) but can never
             // deliver the killing blow — that takes one tap from any
             // normal weapon.
+            // A PLUNDERER's hit (armorFloor, combat/plunder_spare.ts)
+            // leaves its prize disabled at the floor, never dead. It never
+            // HEALS: a hull already under the floor (a hulk at 0 in its
+            // death sequence) keeps its armor, as nonLethalArmor does.
+            if (armorFloor !== undefined && !damage.disableOnly && shipData) {
+                armor.current = nonLethalArmor(armor.current,
+                    damage.armor * scale,
+                    Math.min(armorFloor, armor.max / 2));
+                return;
+            }
             const floor = damage.disableOnly
                 ? disableOnlyArmorFloor(armor.max) : 0;
             armor.current = Math.max(floor,

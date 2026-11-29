@@ -31,6 +31,10 @@ import { ActiveMission, CreditsComponent, MissionsComponent } from '../player/in
 import { playerPlunderedMessage } from '../../display/status_bar_content.js';
 import { ControlledByComponent } from '../player/index.js';
 import { Stat } from '../core/index.js';
+import { DamagedEvent } from '../ship/index.js';
+import { plunderArmorFloor } from '../combat/index.js';
+import { SimulationGameDataResource } from '../core/index.js';
+import { NPC_PLUNDER_ARMOR_FLOOR } from './npc_plunder.js';
 
 /**
  * ============================================================================
@@ -603,5 +607,103 @@ describe('pirates plundering a disabled player', () => {
         world.step();
         expect(plunderSpent(hulk.components.get(BoardedComponent)))
             .toBeFalse();
+    });
+});
+
+/**
+ * ============================================================================
+ * A plunderer's fire never kills its prize (npcPlunderSparesVictim)
+ * ============================================================================
+ *
+ * MEASURED (reference "Plunder overkill (A9)", 2026-11-28): a gövt
+ * 0x1000 warship's 3000-damage bolt on a 1500-armor player left him
+ * disabled ("Ship disabled.", then plundered). The same gun in a govt
+ * without 0x1000 destroyed him with the same first hit.
+ */
+describe('NPC plunder: overkill is clamped (gövt Flags 0x1000)', () => {
+    const SHOT = 'weapon:pirate-shot';
+    const overkill = {
+        shield: 1e6, armor: 3000, ionization: 0, ionizationColor: 0xffffff,
+        passThroughShield: 0, knockback: 0,
+    };
+
+    /** One overkill hit from a shot the pirate fired, on a victim at
+     * `armor` / 1500. */
+    async function overkillHit(options: Parameters<typeof plunderWorld>[0]
+        & { mission?: boolean }, armor = 1500) {
+        const { world, hulk } = await plunderWorld({
+            disabled: false, xenophobicPirate: true, ...options,
+        });
+        if (options?.mission) {
+            // plunderWorld's missionShip has no live owner, so
+            // MissionShipCleanupSystem deletes it; a disconnected owner
+            // keeps it in the world.
+            hulk.components.set(MissionShipComponent, {
+                mission: 'test:mission', owner: 'some player',
+                ownerDisconnected: true,
+            });
+        }
+        hulk.components.set(ArmorComponent, new Stat({
+            current: armor, max: 1500, min: 0, recharge: 0,
+        }));
+        // What a projectile, beam or blast of the pirate's puts on the
+        // hit (combat/plunder_spare.ts), then DamageSystem applies it.
+        const armorFloor = plunderArmorFloor(PIRATE, hulk,
+            id => world.entities.get(id),
+            world.resources.get(SimulationGameDataResource));
+        world.emit(DamagedEvent, {
+            damage: overkill, damager: SHOT,
+            ...(armorFloor === undefined ? {} : { armorFloor }),
+        }, [HULK]);
+        world.step();
+        return hulk;
+    }
+    const armorLeft = (hulk: Entity) =>
+        hulk.components.get(ArmorComponent)!.current;
+
+    it('leaves a player it would plunder disabled at the floor, not dead',
+        async () => {
+            const hulk = await overkillHit({ controlled: true });
+            expect(armorLeft(hulk)).toEqual(NPC_PLUNDER_ARMOR_FLOOR);
+            expect(hulk.components.has(DisabledComponent)).toBeTrue();
+            expect(hulk.components.has(ExplodingComponent)).toBeFalse();
+        });
+
+    it('destroys him when the govt does not plunder (the control)',
+        async () => {
+            const hulk = await overkillHit({ controlled: true,
+                plunders: false });
+            expect(armorLeft(hulk)).toEqual(0);
+            expect(hulk.components.has(ExplodingComponent)).toBeTrue();
+        });
+
+    it('spares a trader-type NPC too (the Bible rule; GUESS)', async () => {
+        for (const aiType of [1, 2]) {
+            const hulk = await overkillHit({ aiType });
+            expect(armorLeft(hulk)).withContext(`AIType ${aiType}`)
+                .toEqual(NPC_PLUNDER_ARMOR_FLOOR);
+            expect(hulk.components.has(ExplodingComponent))
+                .withContext(`AIType ${aiType}`).toBeFalse();
+        }
+    });
+
+    it('kills whatever it would not plunder', async () => {
+        const cases: [string, Parameters<typeof overkillHit>[0]][] = [
+            ['a warship-type NPC victim', { aiType: 3 }],
+            ['a mission ship', { mission: true }],
+            ['a victim already robbed', { alreadyBoarded: 'npc:earlier' }],
+            ['a non-warship firer (AI 4)', { boarderAiType: 4 }],
+        ];
+        for (const [label, options] of cases) {
+            const hulk = await overkillHit(options);
+            expect(armorLeft(hulk)).withContext(label).toEqual(0);
+            expect(hulk.components.has(ExplodingComponent))
+                .withContext(label).toBeTrue();
+        }
+    });
+
+    it('never heals a hull already below the floor', async () => {
+        const hulk = await overkillHit({ controlled: true }, 0.5);
+        expect(armorLeft(hulk)).toEqual(0.5);
     });
 });

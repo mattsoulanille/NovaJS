@@ -251,3 +251,55 @@ export function npcBoardArrived(boarder: MovementState,
         && hulk.velocity.subtract(boarder.velocity).lengthSquared
         <= NPC_BOARD_SPEED * NPC_BOARD_SPEED;
 }
+
+/**
+ * ============================================================================
+ * A plunderer's fire never kills its prize
+ * ============================================================================
+ *
+ * MEASURED (docs/reference_experiments.md, "Plunder overkill (A9)",
+ * 2026-11-28). On the original, a xenophobic gövt 0x1000 warship (AI 3)
+ * with a 3000-damage bolt fired point-blank at a 1500-armor, shieldless
+ * player hull (AI 1) as it took off: one hit of twice the hull's whole
+ * armor, and the player was NOT destroyed. The line read "Ship
+ * disabled.", the armor bar was empty, and 4.2 s later "20 tons of cargo
+ * and 2,850 credits stolen!", then the pirate left. The CONTROL was the
+ * same hull and the same gun in a govt with the same flags minus 0x1000
+ * (0x0001 only). It destroyed the player with the same first hit ("Ship
+ * destroyed."). So the clamp comes from the plunderer, not from a general
+ * "no single hit kills from above the disable line" rule: the Bible's
+ * "plunder ... before destroying them" holds even against overkill.
+ *
+ * NovaJS: a hit whose FIRING SHIP would plunder the victim floors the
+ * victim's armor at NPC_PLUNDER_ARMOR_FLOOR instead of 0. The victim ends
+ * up disabled and gets boarded rather than destroyed. The weapon
+ * collision handlers ask combat/plunder_spare.ts and put the floor on
+ * DamagedEvent.armorFloor; ship/death_plugin.ts's DamageSystem applies it. The test is
+ * npcPlunderEligible, asked as if the victim were already disabled and
+ * hostile (the shot is the hostility). Scope, as measured:
+ *  - the firer is an AI 3 of a 0x1000 govt (MEASURED).
+ *  - the victim is the player (MEASURED), or a non-mission AI 1/2 NPC
+ *    (the Bible's "trader-type"; GUESS, since no NPC victim was run).
+ *  - the victim's one plunder is not yet spent (GUESS: once it has been
+ *    robbed, nothing holds the next shot back).
+ */
+export function npcPlunderSparesVictim(firer: {
+    aiType: number, plundersBeforeDestroying: boolean | undefined,
+}, victim: {
+    aiType: number | undefined,
+    plunderSpent: boolean,
+    missionShip: boolean,
+    controlled: boolean,
+}): boolean {
+    return npcPlunderEligible(firer,
+        { ...victim, disabled: true, hostile: true });
+}
+
+/**
+ * The least armor a plunderer's hit leaves. MEASURED only as "under
+ * about 10 points of 1500": after the 3000-damage hit, the original's
+ * armor bar showed no lit pixel past its edge. 1 point, the same as a
+ * disable-only weapon's floor (DISABLE_ONLY_ARMOR_FLOOR), is a GUESS.
+ * The 30-armor-hull runs, where one point reads as 5 px, will settle it.
+ */
+export const NPC_PLUNDER_ARMOR_FLOOR = 1;

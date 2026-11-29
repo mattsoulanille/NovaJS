@@ -24,6 +24,7 @@ import { CloakActiveComponent, CloakScannerComponent, isTargetable } from '../sh
 import { IdFactoryResource } from '../core/index.js';
 import { ProvideFromCache } from '../core/index.js';
 import { BlastDamageComponent, BlastIgnoreComponent } from './blast_plugin.js';
+import { plunderArmorFloor } from './plunder_spare.js';
 import { CollisionSystem, CompositeHull, HitboxHullComponent, HitboxHullProvider, hullFromAnimation, hullRadius, HurtboxHullComponent } from '../core/index.js';
 import { CollisionEvent, CollisionHitterComponent, CollisionVulnerabilityComponent } from '../core/index.js';
 import { CreateTime } from '../core/index.js';
@@ -543,10 +544,15 @@ function projectileMayStrike(shot: ShotContext, otherUuid: string,
 
 /** The shot's damage lands on `otherUuid`, decayed for its flight time. */
 function strikeDamage(shot: ShotContext, otherUuid: string, emitNow: EmitFunction) {
+    // A plunderer's shot never kills its prize (plunder_spare.ts).
+    const armorFloor = plunderArmorFloor(shot.source,
+        shot.entities.get(otherUuid), id => shot.entities.get(id),
+        shot.world.resources.get(SimulationGameDataResource));
     emitNow(DamagedEvent, {
         damage: decayDamage(shot.projectileData.damage,
             shot.projectileData.decay, shot.time.time - shot.createTime),
         damager: shot.uuid,
+        ...(armorFloor === undefined ? {} : { armorFloor }),
     }, [otherUuid]);
 }
 

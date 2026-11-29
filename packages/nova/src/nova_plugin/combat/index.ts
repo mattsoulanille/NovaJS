@@ -13,6 +13,7 @@ export * from './aggression.js';
 export * from './aggression_plugin.js';
 export * from './flock.js';
 export * from './point_defense.js';
+export * from './plunder_spare.js';
 export * from './hostility.js';
 export * from './blind_spots.js';
 export * from './guidance.js';

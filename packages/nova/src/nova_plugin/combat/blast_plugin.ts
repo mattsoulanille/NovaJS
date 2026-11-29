@@ -11,7 +11,8 @@ import { CollisionEvent } from '../core/index.js';
 import { DamagedEvent } from '../ship/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
 import { disabledCancelsImmunity, FiringGroupComponent, firingImmune, victimFiringGroup } from '../ship/index.js';
-import { GovtComponent } from '../core/index.js';
+import { GovtComponent, SimulationGameDataResource } from '../core/index.js';
+import { plunderArmorFloor } from './plunder_spare.js';
 import { DisabledComponent } from '../ship/index.js';
 import { ShipCargoProvider, ShipExplosionComponent } from '../ship/index.js';
 import { insideShipExplosion, shipExplosionReach } from '../ship/index.js';
@@ -27,9 +28,10 @@ export const BlastCollisionSystem = new System({
     args: [CollisionEvent, BlastDamageComponent, Entities,
         Optional(BlastIgnoreComponent), Optional(FiringGroupComponent),
         EmitNow, UUID, Optional(ShipExplosionComponent),
-        Optional(SourceComponent), Optional(MovementStateComponent)] as const,
+        Optional(SourceComponent), Optional(MovementStateComponent),
+        Optional(SimulationGameDataResource)] as const,
     step(collision, damage, entities, ignore, firingGroup, emitNow, uuid,
-        shipExplosion, source, movement) {
+        shipExplosion, source, movement, gameData) {
         if (ignore?.has(collision.other)) {
             return;
         }
@@ -77,9 +79,13 @@ export const BlastCollisionSystem = new System({
         }
         // A ship's own final explosion can hurt but never disable or
         // destroy a ship (ship_explosion_plugin.ts).
+        // A plunderer's blast never kills its prize (plunder_spare.ts).
+        const armorFloor = plunderArmorFloor(source, other,
+            id => entities.get(id), gameData);
         emitNow(DamagedEvent, {
             damage, damager: uuid,
             nonLethal: Boolean(shipExplosion),
+            ...(armorFloor === undefined ? {} : { armorFloor }),
         }, [collision.other])
     }
 });

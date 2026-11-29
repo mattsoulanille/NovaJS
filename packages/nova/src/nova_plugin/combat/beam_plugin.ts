@@ -23,6 +23,7 @@ import { ShipComponent } from '../ship/index.js';
 import { isInFlock } from './flock.js';
 import { pointDefenseMayDamage } from './point_defense.js';
 import { isHostileTarget } from './hostility.js';
+import { plunderArmorFloor } from './plunder_spare.js';
 import { CreateTime, CreateTimeArgProvider } from '../core/index.js';
 import { DamagedEvent } from '../ship/index.js';
 import { applyExitPoint, ExitPointData } from './exit_point.js';
@@ -627,8 +628,10 @@ export const BeamCollisionSystem = new System({
 
 export const BeamDamageSystem = new System({
     name: 'BeamDamageSystem',
-    args: [BeamDataComponent, BeamStateComponent, CreateTimeArgProvider, EmitNow, TimeResource, UUID] as const,
-    step(beamData, beamState, fireTime, emitNow, { time, delta_ms }, uuid) {
+    args: [BeamDataComponent, BeamStateComponent, CreateTimeArgProvider, EmitNow, TimeResource, UUID,
+        Optional(SourceComponent), Entities, Optional(SimulationGameDataResource)] as const,
+    step(beamData, beamState, fireTime, emitNow, { time, delta_ms }, uuid,
+        source, entities, gameData) {
         if (!beamState.targetHit) {
             return;
         }
@@ -660,8 +663,13 @@ export const BeamDamageSystem = new System({
         const scale = beamData.shotDuration * BEAM_COUNT_RATE / 1000
             / windowTicks;
 
+        // A plunderer's beam never kills its prize (plunder_spare.ts).
+        const armorFloor = plunderArmorFloor(source,
+            entities.get(beamState.targetHit), id => entities.get(id),
+            gameData);
         emitNow(DamagedEvent, {
             damage: beamData.damage, damager: uuid, scale, beam: true,
+            ...(armorFloor === undefined ? {} : { armorFloor }),
         }, [beamState.targetHit]);
     },
     // TimeSystem listed explicitly (determinism rule 4): computes damage
