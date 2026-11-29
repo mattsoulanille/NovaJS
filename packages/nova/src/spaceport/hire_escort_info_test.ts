@@ -143,7 +143,7 @@ describe('hire escort Info', () => {
         const { dialog, gameData, close } = await openHire();
         try {
             const real = await gameData.data.Ship.get(SYNTHETIC.ships.mote);
-            const drone = { ...real, outfits: {}, crew: 0 };
+            const drone = { ...real, outfits: {}, stockWeapons: [], crew: 0 };
             void dialog.shipInfo.show(drone);
             await until(() => texts(dialog.shipInfo.container)
                 .includes(NO_STANDARD_WEAPONS));

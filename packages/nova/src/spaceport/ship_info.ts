@@ -1,4 +1,5 @@
 import { ShipData } from 'novadatainterface/ship_data';
+import { OutfitData } from 'novadatainterface/outfit_data';
 import { ShipAccelerationConversionFactor, ShipSpeedConversionFactor } from 'novaparse/parsers/constants';
 import * as PIXI from 'pixi.js';
 import { firstValueFrom, Observable, Subject } from 'rxjs';
@@ -165,6 +166,9 @@ export const STANDARD_WEAPONS_INDEX = 240;
 export const NO_STANDARD_WEAPONS_INDEX = 241;
 export const STANDARD_WEAPONS = 'Standard Weapons:';
 export const NO_STANDARD_WEAPONS = 'No standard weapons';
+/** STR# 2002 #242, the word after a weapon's stock rounds ("+ 100 ammo"). */
+export const STANDARD_WEAPONS_AMMO_INDEX = 242;
+export const STANDARD_WEAPONS_AMMO = 'ammo';
 
 /** "Maximum of N", "None", or the bare count, as the original shows. */
 function hardpoints(count: number): string {
@@ -286,8 +290,10 @@ export class ShipInfoDialog {
         this.controls.defaultButton = () => this.closed.next();
     }
 
-    /** STR# 2002 #240 / #241, read on the first show. */
-    private weaponCaptions?: Promise<{ heading: string, none: string }>;
+    /** STR# 2002 #240 / #241 / #242, read on the first show. */
+    private weaponCaptions?: Promise<{
+        heading: string, none: string, ammo: string,
+    }>;
 
     private loadWeaponCaptions() {
         this.weaponCaptions ??= (async () => {
@@ -303,6 +309,8 @@ export class ShipInfoDialog {
             return {
                 heading: pick(STANDARD_WEAPONS_INDEX, STANDARD_WEAPONS),
                 none: pick(NO_STANDARD_WEAPONS_INDEX, NO_STANDARD_WEAPONS),
+                ammo: pick(STANDARD_WEAPONS_AMMO_INDEX,
+                    STANDARD_WEAPONS_AMMO),
             };
         })();
         return this.weaponCaptions;
@@ -365,8 +373,8 @@ export class ShipInfoDialog {
         this.addRows(left, LEFT_LABEL_X, LEFT_VALUE_X);
         this.addRows(mid, MID_LABEL_X, MID_VALUE_X);
 
-        const [captions, loadout] = await Promise.all([
-            this.loadWeaponCaptions(), this.standardWeapons(ship)]);
+        const captions = await this.loadWeaponCaptions();
+        const loadout = await this.standardWeapons(ship, captions.ammo);
         // No weapons: "No standard weapons" alone, in the heading's place.
         const heading = new PIXI.Text(
             loadout === undefined ? captions.none : captions.heading,
@@ -383,35 +391,118 @@ export class ShipInfoDialog {
     }
 
     /**
-     * The stock weapon loadout: the ship's default weapon outfits by
-     * name and count, with ammunition summarised as "+ N ammo" — the
-     * original's "Standard Weapons" line. Undefined when the ship has no
-     * default weapons (the sheet then says "No standard weapons").
+     * The stock weapon loadout (the shïp's weapon slots, with each slot's
+     * AmmoLoad), as the original's "Standard Weapons" line. Undefined when
+     * the ship has no stock weapons (the sheet then says "No standard
+     * weapons").
      */
-    private async standardWeapons(ship: ShipData): Promise<string | undefined> {
-        const weapons: string[] = [];
-        let ammo = 0;
-        for (const [id, count] of Object.entries(ship.outfits)) {
-            let outfit;
-            try {
-                outfit = await this.simulationData.data.Outfit.get(id);
-            } catch {
-                continue;
-            }
-            const isWeapon = Object.keys(outfit.weapons).length > 0
-                || outfit.fixedGun || outfit.turret;
-            if (isWeapon) {
-                // Strip the "; note" author suffix from the outfit name.
-                const outfitName = displayName(outfit.name);
-                weapons.push(count > 1 ? `${count} ${outfitName}s`
-                    : `${count} ${outfitName}`);
-            } else if (outfit.ammoFor) {
-                ammo += count;
-            }
-        }
-        if (weapons.length === 0) {
+    private async standardWeapons(ship: ShipData,
+        ammoWord: string): Promise<string | undefined> {
+        return standardWeaponsLine(await standardWeaponEntries(ship,
+            this.simulationData.data.Outfit), ammoWord);
+    }
+}
+
+/**
+ * A ship's stock weapon slots named through their outfits (a bay's
+ * fighters through theirs). A slot whose outfit does not resolve is left
+ * out; a bay whose fighter outfit does not resolve keeps the bay's name.
+ */
+export async function standardWeaponEntries(ship: ShipData,
+    outfits: { get(id: string): Promise<OutfitData> }):
+    Promise<StandardWeaponEntry[]> {
+    const outfitName = async (id: string) => {
+        try {
+            return (await outfits.get(id)).name;
+        } catch {
             return undefined;
         }
-        return weapons.join(', ') + (ammo > 0 ? ` + ${ammo} ammo` : '');
+    };
+    const entries: StandardWeaponEntry[] = [];
+    for (const slot of ship.stockWeapons) {
+        const name = await outfitName(slot.outfit);
+        if (name === undefined) {
+            continue;
+        }
+        const fighters = slot.fighters === null ? undefined
+            : await outfitName(slot.fighters) ?? name;
+        entries.push({
+            weapon: slot.weapon, name, count: slot.count, ammo: slot.ammo,
+            fighters,
+        });
     }
+    return entries;
+}
+
+/** One stock weapon slot, named, for {@link standardWeaponsLine}. */
+export interface StandardWeaponEntry {
+    /** The wëap's global id ("nova:139"); the line sorts by its number. */
+    weapon: string;
+    /** The weapon's outfit name (any "; note" suffix is stripped here). */
+    name: string;
+    /** WeapCount. */
+    count: number;
+    /** AmmoLoad; -1 or 0 is none. */
+    ammo: number;
+    /** A fighter bay's fighter (outfit) name; undefined for other weapons. */
+    fighters?: string;
+}
+
+/** A global id's resource number ("Sigma Expansion:570" -> 570). */
+function resourceNumber(globalId: string): number {
+    const n = Number(globalId.slice(globalId.lastIndexOf(':') + 1));
+    return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * The Standard Weapons line, as the original builds it (wave 62's
+ * w62_shipinfoammo rig, docs/reference_experiments.md "Ship-info Standard
+ * Weapons line"):
+ * - one entry per stock weapon in ascending wëap id order, NOT slot order
+ *   (slots 128 / 134 / 155 / 138 / 149 / 150 listed 128, 134, 138, 149,
+ *   150, 155; slots 138 / 139 / 129 listed 129, 138, 139);
+ * - "<WeapCount> <outfit name>", an "s" past one ("2 IR Missile
+ *   Launchers"), then " + <AmmoLoad> ammo" for that weapon's own load
+ *   when it is above 0 — the load as written, not times the count ("2 IR
+ *   Missile Launchers + 20 ammo"), on any weapon ("1 Medium Blaster + 5
+ *   ammo"), per weapon even when two share one supply ("1 Raven Rocket
+ *   Pod + 30 ammo", "1 Raven Rocket Turret + 50 ammo");
+ * - a fighter bay reads as its fighters instead: "<AmmoLoad> <fighter
+ *   outfit name>", an "s" past one, the bay's own count dropped ("1
+ *   Viper Bay" with 3 -> "3 Vipers", "2 Viper Bays" with 4 -> "4 Vipers",
+ *   a load of 0 -> "0 Anaconda");
+ * - DefaultItems are not listed, weapons or ammo.
+ * The picture sheet joins the entries with ", " (ida_frigate_info.png:
+ * "2 Medium Blaster Turrets, 1 Raven Rocket Turret + 100 ammo").
+ * Undefined for a hull with no stock weapons.
+ *
+ * GUESSES (unmeasured): two slots of one wëap merge into one entry,
+ * counts and loads summed (the original keeps a hull's weapons per wëap
+ * id); a bay's AmmoLoad of -1 reads as 0.
+ */
+export function standardWeaponsLine(entries: readonly StandardWeaponEntry[],
+    ammoWord = STANDARD_WEAPONS_AMMO): string | undefined {
+    const byWeapon = new Map<string, StandardWeaponEntry>();
+    for (const entry of entries) {
+        const seen = byWeapon.get(entry.weapon);
+        byWeapon.set(entry.weapon, seen === undefined ? { ...entry } : {
+            ...seen,
+            count: seen.count + entry.count,
+            ammo: Math.max(0, seen.ammo) + Math.max(0, entry.ammo),
+        });
+    }
+    if (byWeapon.size === 0) {
+        return undefined;
+    }
+    const plural = (n: number, name: string) =>
+        `${n} ${displayName(name)}${n > 1 ? 's' : ''}`;
+    return [...byWeapon.values()]
+        .sort((a, b) => resourceNumber(a.weapon) - resourceNumber(b.weapon))
+        .map(({ name, count, ammo, fighters }) => {
+            if (fighters !== undefined) {
+                return plural(Math.max(0, ammo), fighters);
+            }
+            const weapon = plural(count, name);
+            return ammo > 0 ? `${weapon} + ${ammo} ${ammoWord}` : weapon;
+        }).join(', ');
 }

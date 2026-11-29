@@ -2,7 +2,7 @@ import { Animation, getDefaultAnimation } from "novadatainterface/animation";
 import { BaseData } from "novadatainterface/base_data";
 import { installedOutfitMass } from "novadatainterface/outfit_data";
 import { getDefaultPictData } from "novadatainterface/pict_data";
-import { ShipData, ShipPhysics } from "novadatainterface/ship_data";
+import { ShipData, ShipPhysics, StockWeapon } from "novadatainterface/ship_data";
 import { BayGuidanceSet } from "novadatainterface/weapon_data";
 import {
     builtInAmmoOutfitId, builtInWeaponOutfitId,
@@ -247,6 +247,7 @@ export async function ShipParse(ship: ShipResource,
     // turned into their corresponding outfits.
 
     var outfits: { [index: string]: number } = {} // globalID : count
+    const stockWeapons: StockWeapon[] = [];
 
     // Parse Outfits
     // Refactor with parse weapons?
@@ -293,6 +294,16 @@ export async function ShipParse(ship: ShipResource,
             outfits[outfitID] = 0;
         }
         outfits[outfitID] += count;
+        // A bay's rounds are its fighters, held as the oütf that feeds
+        // the bay (an implicit one when none does, as below).
+        const fighters = BayGuidanceSet.has(weapon.guidance)
+            ? ((await ammoOutfitMap)[globalID]
+                ?? builtInAmmoOutfitId(globalID))
+            : null;
+        stockWeapons.push({
+            weapon: globalID, outfit: outfitID, count, ammo: w.ammo,
+            fighters,
+        });
 
         // The stock ammo load (AmmoLoad) becomes that many of the ammo
         // outfit feeding the weapon's SUPPLY: the wëap its AmmoType
@@ -468,6 +479,7 @@ export async function ShipParse(ship: ShipResource,
         targetPict,
         desc: desc,
         outfits,
+        stockWeapons,
         initialExplosion: initialExplosionID,
         finalExplosion: finalExplosionID,
         finalExplosionSparks: finalExplosionSparksID,

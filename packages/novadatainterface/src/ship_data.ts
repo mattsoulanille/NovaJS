@@ -166,6 +166,23 @@ export function getDefaultShipAIFlags(): ShipAIFlags {
     };
 }
 
+/** One shïp stock weapon slot (WeapType, WeapCount, AmmoLoad). */
+export interface StockWeapon {
+    /** The wëap (WeapType). */
+    weapon: string;
+    /** The outfit the weapon mounts through (an oütf, or an implicit one). */
+    outfit: string;
+    /**
+     * For a fighter bay, the outfit its fighters are (the oütf that feeds
+     * the bay, or an implicit one); null for any other weapon.
+     */
+    fighters: string | null;
+    /** WeapCount: how many of the weapon. */
+    count: number;
+    /** AmmoLoad: the slot's rounds; -1 or 0 is none (EVN Bible ~:2392). */
+    ammo: number;
+}
+
 export interface ShipData extends SpaceObjectData {
     physics: ShipPhysics;
     /**
@@ -194,6 +211,15 @@ export interface ShipData extends SpaceObjectData {
     targetPict: string | null;
     desc: string;
     outfits: { [index: string]: number }
+    /**
+     * The shïp's stock weapon slots as written (WeapType / WeapCount /
+     * AmmoLoad, both blocks of four, in slot order), each as the outfit it
+     * mounts through. `outfits` already holds these weapons and their
+     * AmmoLoad rounds, merged with the DefaultItems and summed by id; this
+     * keeps which load came with which weapon, for the ship-info sheet's
+     * Standard Weapons line.
+     */
+    stockWeapons: StockWeapon[];
     initialExplosion: string | null;
     finalExplosion: string | null;
     /**
@@ -568,6 +594,7 @@ export function getDefaultShipData(): ShipData {
         targetPict: null,
         desc: "default",
         outfits: {},
+        stockWeapons: [],
         initialExplosion: null,
         finalExplosion: null,
         finalExplosionSparks: null,
