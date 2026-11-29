@@ -132,7 +132,18 @@ describe('RoomArchive', () => {
             relay.close();
             expect(attempts).toBe(2);
             expect(unhandled).toEqual([]);
-            expect(errors).toHaveBeenCalledTimes(2);
+            // Count the archive's own reports, not every console.error:
+            // Node prints process warnings through console.error too, and
+            // the one-time DEP0030 SlowBuffer deprecation from avsc's
+            // module load (queued during spec loading) is delivered on the
+            // first macrotask turn of the run, which, run alone, is this
+            // spec's settle() and lands in the spy.
+            const reports = errors.calls.allArgs()
+                .map(([message]) => String(message))
+                .filter(message => message.startsWith('Archive nova:130 '));
+            expect(reports).toEqual(Array(2).fill(
+                'Archive nova:130 update failed at tick 0: '
+                + 'Error: makeSystem exploded'));
         });
 });
 
