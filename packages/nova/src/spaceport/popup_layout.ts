@@ -99,8 +99,7 @@ export const POPUP_BUTTON_CAP_WIDTH = 13;
 export const POPUP_BUTTON_X = { single: 173, refuse: 116, accept: 225 };
 /**
  * A mission OFFER's buttons are sized to their labels (reference "Offer
- * buttons fit their labels, 2026-11-28"; the original's OfferOneMission,
- * read from its executable and measured on the reference Mac). Both
+ * buttons fit their labels, 2026-11-28", measured on the reference Mac). Both
  * buttons take ONE width: the wider of the two labels plus
  * OFFER_BUTTON_LABEL_PAD, never under OFFER_BUTTON_MIN_WIDTH (the No / Yes
  * pills of every stock offer, 100 px: No spans x=856..955 on
@@ -109,7 +108,8 @@ export const POPUP_BUTTON_X = { single: 173, refuse: 116, accept: 225 };
  * edge and grows to the left, the accept button keeps its left edge and
  * grows to the right, and a can't-refuse offer's lone button keeps its
  * centre. The width counts the refuse label even when no refuse button is
- * shown (the original measures both of the mïsn's labels).
+ * shown (MEASURED: a can't-refuse offer's lone Okay was as wide as its
+ * hidden refuse label + 40).
  *
  * The briefing / notice popups' lone Okay is NOT an offer button: a fixed
  * 99 px pill at POPUP_BUTTON_X.single (2_sigma_1_accept.png, x=913..1011).
@@ -158,8 +158,9 @@ export function offerButtonWidth(labelWidths: readonly number[]): number {
  * Where an offer's buttons go: the accept button (and the refuse button,
  * when the offer can be refused), at `width` from offerButtonWidth. A lone
  * button's box is the width rounded down to even, centred on the
- * anchors' singleCenter (the original insets its centre by half the
- * width).
+ * anchors' singleCenter: MEASURED (remeasure 2026-11-28: "Go after them
+ * right now", 177 px as a pair, came out 176 px as a can't-refuse offer's
+ * lone button, centred on 222).
  */
 export function offerButtonBoxes(width: number, refusable: boolean,
     anchors: OfferButtonAnchors = OFFER_BUTTON_ANCHORS.tiled)

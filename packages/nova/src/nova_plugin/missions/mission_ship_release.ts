@@ -24,11 +24,12 @@ import { MissionShipComponent, ShipObjective } from '../player/index.js';
  *
  *  - -1 (standard AI): a DISABLED ship of a destroy and of a disable goal
  *    stayed where it was, still "Disabled", for the rest of the watch
- *    (reference "Boarding live mission ships, wave 61"). The original's
- *    AbortMission clears the mission index on every special ship of the
- *    mission whatever its ShipBehav, so 2 (bombard enemy stellars, not
- *    measured) is released the same way: each ship carries on under its
- *    own AI and government.
+ *    (reference "Boarding live mission ships, wave 61"; ShipBehav 1 too in
+ *    the remeasure of 2026-11-28, rr_w61_b1: the disabled hulk stayed and
+ *    a ship boarded before the abort still refused).
+ *  - 2 (bombard enemy stellars): released the same way, each ship
+ *    carrying on under its own AI and government (GUESS: the remeasure's
+ *    ShipBehav-2 run lost its target before the abort).
  *
  * Aux ships (not measured) keep the deletion they had before:
  * MissionShipCleanupSystem sweeps a mission ship whose owner no longer

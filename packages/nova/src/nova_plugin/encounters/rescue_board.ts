@@ -21,8 +21,9 @@ import {
  *
  * The original never plunders, captures or stows the special ship of a
  * mission that is still running and has not failed, whatever its ShipGoal
- * (reference "Boarding live mission ships, wave 61", read off the
- * original's HandlePlayerBoardAttempt and measured on several goals). Past
+ * (reference "Boarding live mission ships, wave 61": measured on ShipGoal
+ * -1, 0, 1, 2, 4 and 6 with ShipBehav -1 and 0, and on ShipBehav 1
+ * in the remeasure of 2026-11-28; other goals and ShipBehav 2 GUESS). Past
  * the ordinary range / speed / alignment gate, its board is one of:
  *
  *  - THE RETRIEVAL, when the mission carries PickupMode-2 cargo not yet
@@ -30,8 +31,9 @@ import {
  *    ship." and NOTHING ELSE: no plunder dialog, and the hulk stays
  *    Disabled (reference "Boarding a rescue ship: stock \"Rescue Raczak\"
  *    (nova:394), wave 13"). It credits a board / rescue goal; the mission
- *    completes when the cargo is dropped off. Any goal: the original
- *    tests the PickupMode before the goal.
+ *    completes when the cargo is dropped off. Any goal (GUESS for goals
+ *    other than the rescues and boards measured: the PickupMode is
+ *    tested before the goal).
  *  - THE DEFERRED AUTO-ABORT RESCUE (mïsn Flags 0x0001 with a përs
  *    replacement: the four stock Refuel Traders, `autoAbortOnBoard`): the
  *    owner's first board is the rescue itself, with NO dialog, only a
@@ -44,9 +46,9 @@ import {
  *    MissionShipTrackSystem's rescueBoarded reads to pay, take the fuel,
  *    release the ship and mark the mission's abort pending.
  *  - otherwise a SILENT board: nothing on the status line, and it uses up
- *    the hull's one board WITHOUT crediting anything (the original's board
- *    counter moves only on the two boards above, so a board or rescue
- *    goal without PickupMode-2 cargo can never be completed by boarding).
+ *    the hull's one board WITHOUT crediting anything (MEASURED: a board or
+ *    rescue goal without PickupMode-2 cargo is never completed by
+ *    boarding: wave 21's no-cargo rescue, wave 61's goal-2 ship).
  *    Every later press is "You can't board this ship." (reference "H1 /
  *    rescue leftovers, wave 21", finding 5, for a no-cargo rescue; wave 61
  *    for the other goals, the RAGE Gunboats of "Destroy Bureau Cell"
@@ -54,18 +56,19 @@ import {
  *
  * A live special ship whose one board is spent answers every press with
  * "You can't board this ship." BEFORE the range and alignment gates
- * (missionShipBoardSpent: the original tests its boarded flag first, so
- * wave 61's sweeps read the line at every heading).
+ * (missionShipBoardSpent: wave 61's sweeps read the line at every
+ * heading and distance in range).
  *
  * WHEN THE SHIP IS ORDINARY AGAIN (kind 'none': plunder, capture):
  *  - its mission has FAILED in flight (a disabled escort ally, a disable
- *    target destroyed, any sim-marked failure): the original's failed flag
- *    sends the board to the plunder dialog (reference "Reviving a disabled
- *    ally, wave 11") — though a PickupMode-2 retrieval and the deferred
- *    rescue still come first, as there;
- *  - its mission is over: an in-flight abort clears the original's
- *    mission index on every special ship (AbortMission), so an UNBOARDED
- *    ship of an aborted mission is an ordinary ship; NovaJS's `untethered`
+ *    target destroyed, any sim-marked failure): the board goes to the
+ *    plunder dialog (reference "Reviving a disabled ally, wave 11", and
+ *    wave 61's failed escort) — though a PickupMode-2 retrieval and the
+ *    deferred rescue still come first (GUESS);
+ *  - its mission is over: after an in-flight abort an UNBOARDED special
+ *    ship is an ordinary ship (MEASURED: wave 61's `g0bm1_af` opened the
+ *    plunder dialog; a ship boarded before the abort still refuses);
+ *    NovaJS's `untethered`
  *    marks it (missions/mission_ship_release.ts), and the auto-abort
  *    ambushes are untethered from birth (wave 11's auto-aborting goal-5
  *    ship opened the plunder dialog);
@@ -135,17 +138,17 @@ export function missionShipBoard(target: Entity, targetUuid: string,
                 energyTransfer: (active.autoAbortFuel ?? 0) > 0,
             };
     }
-    // PickupMode 2, whatever the quantity: the original's pickup succeeds
-    // outright for a quantity of 0 (DoMissionCargoPickup), so stock mïsn
-    // 710 "Set and Launch Trap" (PickupMode 2, CargoQty 0) is completed by
-    // this board too.
+    // PickupMode 2, whatever the quantity: a quantity of 0 is retrieved
+    // too (GUESS: not measured), so stock mïsn 710 "Set and Launch Trap"
+    // (PickupMode 2, CargoQty 0) is completed by this board too.
     if (active.pickupOnBoard) {
         if (active.cargoLoaded) {
             return { kind: 'refuse' };
         }
-        // The cargo must fit. The original refuses such a board too, after
-        // a text dialog saying the hold is too small (STR# 2002; not
-        // shown here): the cargo stays aboard the hulk for later.
+        // The cargo must fit (GUESS: the original refuses to ACCEPT such a
+        // mission at all, remeasure rr_w61_pm2; a hold filled after the
+        // accept was not measured): the cargo stays aboard the
+        // hulk for later.
         const cargo = owner.components.get(CargoComponent);
         const physics = owner.components.get(ShipPhysicsComponent);
         if (active.cargoQty > 0 && (!cargo || !physics
@@ -168,8 +171,8 @@ export function missionShipBoard(target: Entity, targetUuid: string,
 /**
  * Whether a press on `target` by `boarderUuid` is refused before the range
  * and alignment gates: a live special ship whose one board is spent. The
- * original tests its boarded flag first, so the line comes at any
- * distance and heading (wave 61). Pure: reads synced state only.
+ * original's line came at every heading and distance of wave 61's sweeps.
+ * Pure: reads synced state only.
  */
 export function missionShipBoardSpent(target: Entity, targetUuid: string,
     entities: EntityMap): boolean {
@@ -224,7 +227,7 @@ export function retrieveRescueCargo(
  * by the boarder, because it outlives the mission: on the original a ship
  * boarded this way still answered "You can't board this ship." after its
  * mission was aborted in flight (reference "Boarding live mission ships,
- * wave 61": the ship's own boarded flag, which the abort leaves alone),
+ * wave 61"),
  * where an aborted mission's UNBOARDED ship is an ordinary one. The
  * record is what the ordinary one-plunder rule reads once the ship is
  * untethered. MissionShipTrackSystem reads it too, but finds the hull's

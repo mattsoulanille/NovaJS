@@ -750,8 +750,9 @@ export function popupButtonBoxes(buttons: PopupButtons,
  * "Let it go" (reference "Offer buttons fit their labels, 2026-11-28").
  *
  * A label that does not start with a letter (A-Z, a-z) counts as blank
- * and takes the default (the original's OfferOneMission blanks it; same
- * reference).
+ * and takes the default: MEASURED (reference "Remeasure: findings that had
+ * leaned on the original's code", 2026-11-28: an offer labelled "...Fine"
+ * / "2 late" showed "No" / "Yes", 100 px each).
  */
 export function offerButtons(offer: MissionOffer): PopupButtons
     & { refuse: string | null, fitTo: readonly string[] } {

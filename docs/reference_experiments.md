@@ -1735,11 +1735,12 @@ Confidence: high for the three cells (one clean screenshot each).
 **Source.** Not the OS (no itl lookup) and not the scenario data: the
 month names live in the **application's own resource file**,
 `/Applications/EV Nova.app/Contents/Resources/Nova-DF.rsrc` (a data-fork
-resource file), as **STR# 137 "Date/Numbers"** (209 bytes). Read-only:
-`grep -a` over the app bundle found the strings only in that file, and the
-repo's resource parser listed the STR#. The executable (`Ev Nova.original`,
-`libNova.A.dylib`) has no month strings, and the stock `Nova Files` were
-not searched (the strings were already located).
+resource file), as **STR# 137 "Date/Numbers"** (209 bytes), listed by the
+repo's resource parser (a data file, read-only). The stock `Nova Files`
+were not searched (the strings were already located). (Remeasure,
+2026-11-28: an earlier note here also said which of the app's compiled
+files lack the strings; that came from searching the executable's bytes,
+which is no longer done, and is dropped.)
 
 STR# 137, exactly as stored (1-based index):
 
@@ -27192,7 +27193,7 @@ specs, `build.sh`, `send.sh`), `pilotspecs/`, `scen/`, `recover.log`.
   the escorts' exact stagger and emergence speed (a clean rig: escorts of
   a distinct colour against black space).
 
-### Title button roll-in (2026-11-27): on every appearance of the main screen the three button rows slide in from the panel's edges as filmstrips (PICTs 8030-8032), top to bottom 5 ticks apart, one frame a 60 Hz tick, 22 ticks (0.37 s) in all; each row plays snd 602 as it starts and snd 603 as it lands, its labelled buttons replace the strip as it lands, and the ATMOS emblem fades in (8 ticks) after the last; a click skips it, keys do not (hotkeys act at once), a modal dialog freezes it; the logo flickers to a RANDOM other frame every 5 ticks
+### Title button roll-in (2026-11-27): on every appearance of the main screen the three button rows slide in from the panel's edges as filmstrips (PICTs 8030-8032), top to bottom 5 ticks apart, one frame a 60 Hz tick, 22 ticks (0.37 s) in all; its labelled buttons replace the strip as it lands, and the ATMOS emblem fades in (8 ticks) after the last; the sounds are a GUESS (snd 602 "Menu button start" / 603 "Menu button end": no audio was recorded); a click skips it, keys do not (hotkeys act at once), a modal dialog freezes it; the logo flickers to a RANDOM other frame every 5 ticks (remeasured 2026-11-28 without the original's code: see "Remeasure")
 
 **Question** (Matthew: "render the button roll in sequence on the main
 menu (plus audio) that shows up when first opening the game or when
@@ -27208,13 +27209,13 @@ then `open_pilot`, `e`, Escape back twice with no input), `r2_keys.json`
 (keys 0.45 s after Escape: landed after the roll-in, inconclusive) and
 `r3_keys.json` (Space, then `a`, about 0.25 s after Escape: mid-roll).
 The recordings have no audio (no loopback device on the old Mac; the
-microphone was not used), so the sound ids and the input rules come from
-the executable: the i386 slice of `Ev Nova.original` keeps its symbols
-(`otool -arch i386 -tV`, `nm`), and the main screen's routines
-(`LoadMainScreenAnim`, `MainScreenAnimIdle`, `MainScreenRolloverIdle`,
-`MainScreenMouse`, `MainScreenKey`, `MainScreenAppear`) read directly.
-Frames were matched against the strips by `rows.mjs` (each row's best
-strip frame, or the settled buttons, per recorded frame).
+microphone was not used), so the sounds are a GUESS from the snd names
+below. (This wave first read the input rules and sounds off a disassembly
+of the executable; that is no longer done, and the remeasure of
+2026-11-28 replaced every such claim with a recording or a GUESS: see
+"Remeasure: findings that had leaned on the original's code".) Frames
+were matched against the strips by `rows.mjs` (each row's best strip
+frame, or the settled buttons, per recorded frame).
 
 **Resources.** spïn 608 / 609 / 610 (unnamed) point at PICT 8030 "Slide
 upper" (338 x 63 frames, 1 x 11), 8031 "Slide middle" (351 x 64, 1 x 10)
@@ -27223,39 +27224,21 @@ labels, sliding in from the panel's outer edges over the empty slots
 of PICT 8000. Matched against the recordings at background-local (343,
 399), (337, 462) and (337, 526). spïn 606 "Main screen logo" is PICT 8010
 (1 x 7), spïn 607 "Main screen rollover" rlëD 8020 (1 x 7), spïn 600-605
-the six button rlëDs 8050-8055. `MainScreenAppear` loads snd 600-603 into
-`mainScreenSnd[0..3]`: 600 "Menu button down", 601 "Menu button up", 602
-"Menu button start" (0.33 s rising whoosh), 603 "Menu button end" (0.77 s,
-sharp attack: the clunk).
+the six button rlëDs 8050-8055. The data's main-screen sounds: snd 600
+"Menu button down", 601 "Menu button up", 602 "Menu button start" (0.33 s
+rising whoosh), 603 "Menu button end" (0.77 s, sharp attack: the clunk);
+which plays when is a GUESS from the names.
 
-**The code** (globals by their symbol names):
-
-- `LoadMainScreenAnim` (both on the first open, from `DoMainScreen`, and
-  on every return from the game, from `EnterGameFromMainScreen`): the
-  rows' `slideIndex` start at -1, then `trunc(prev + prevFrameCount x
-  -0.5)`: -1, -6, -11 (the double -0.5 sits at 0xdd488). If the app is
-  `inBackground`, every index is set to its frame count instead (no
-  roll-in) and `rolloverAlpha` to 32; else `rolloverAlpha` = 0.
-  `lastSlideAnimTime` = TickCount.
-- `MainScreenAnimIdle`, once a tick (TickCount >= last + 1): for each row
-  with index < count: index 0 plays snd 602 (`PlaySound(snd, 50, vol,
-  vol)`), index++, index == count plays snd 603 (and the last row's
-  landing redraws the screen). `MainScreenAnimDraw` draws strip frame
-  `index` only for 0 <= index < count; a landed row draws its rlëD
-  buttons. Every 5 ticks the logo takes `Rand(7)` until it differs from
-  the current frame.
-- `MainScreenRolloverIdle`: while any row is unfinished `rolloverAlpha` =
-  0 (no emblem); after, once a tick, +4 up to 32 when the shown emblem is
-  the wanted one (a change swaps at once, except in 16-bit colour, where
-  it fades out by 4s first).
-- `MainScreenMouse`, a mouse-down in the window: every row's index is set
-  to 32000 (all landed at once, no 603), the screen redrawn, and THEN the
-  same click goes to `TrackMainScreenButtons` (a click on a button that is
-  still sliding presses it).
-- `MainScreenKey`: no slide check at all: n / o / q / e / p / a run their
-  command at once (each after `PlayMainScreenClickSound`, which plays 600,
-  busy-waits until it ends, then plays 601), x shows dësc 32766, every
-  other key does nothing.
+**The model** (fitted to the recordings below; GUESS where marked): the
+rows step one strip frame a tick, the middle row starting 5 ticks after
+the upper and the lower 5 after the middle (measured); a row shows its
+buttons once its strip ends (measured); the emblem appears after the last
+row lands and fades in over about 8 ticks (measured: 4 recorded frames,
+read as 4/32 a tick); snd 602 as a row starts and 603 as it lands (GUESS);
+the logo changes every 5 ticks to a random other frame (measured in the
+remeasure). Input (measured in this wave and the remeasure): a click on
+the title mid-roll lands every row at once; keys do not skip; the hotkeys
+act at once; a modal dialog (About) freezes the rows and the logo.
 
 So the sequence, in ticks after the screen appears:
 
@@ -27266,9 +27249,9 @@ So the sequence, in ticks after the screen appears:
 | 6 | frame 5 | frame 0 | - | |
 | 7 | 6 | 1 | - | 602 |
 | 11 | 10 | 5 | frame 0 | |
-| 12 | **buttons** | 6 | 1 | 603, 602 |
-| 16 | buttons | **buttons** | 5 | 603 |
-| 22 | buttons | buttons | **buttons** | 603; emblem alpha 4/32 |
+| 12 | **buttons** | 6 | 1 | 603, 602 (GUESS) |
+| 16 | buttons | **buttons** | 5 | 603 (GUESS) |
+| 22 | buttons | buttons | **buttons** | 603 (GUESS); emblem alpha 4/32 |
 | 29 | | | | emblem at 32/32 |
 
 **Recordings** (30 fps, so 2 strip frames a recorded frame; `rows.mjs`):
@@ -27282,14 +27265,14 @@ So the sequence, in ticks after the screen appears:
 | r3 Escape 2, `a` at f505 (upper on frame 5) | f501 | 503-505 | (0) | (0) | About opened at f507 over the half-drawn rows and they stood still under it (and the logo too: PSNR 43 dB between f510 and f520, 34 dB once it moved again); Okay at f766, then the rows went on from where they stood (f769 upper 6 / middle 1), all landed f779 |
 
 The middle row always trails the upper by 5 frames (upper 6 / middle 1,
-8 / 3, 10 / 5) and the lower the middle by 5, as the code says. On a
+8 / 3, 10 / 5) and the lower the middle by 5. On a
 return the screen sat about 3 recorded frames (0.1 s) on the empty slots
 before the first strip frame (the game's own work after drawing the
-screen, not a coded delay); on the cold start the strips started at once.
-The screen appears in one frame (no fade in a window). Not measured: a
-click mid-roll on the old Mac (a novaref click lands about 1.2 s after
-the preceding key through the terrapin jump, after the 0.37 s roll-in);
-the code above is the evidence for the skip.
+screen); on the cold start the strips started at once.
+The screen appears in one frame (no fade in a window). A click mid-roll
+was not measured in this wave (a novaref click step lands about 1.2 s
+after the preceding key through the terrapin jump); the remeasure did it
+with a click inside the keys step (it skips).
 
 **NovaJS before (base 2176d89f): mismatch.** `title/title_screen.ts` drew
 the six buttons and the emblem at once on every `show()`; 602/603 were
@@ -27307,10 +27290,12 @@ three strips under the buttons and the emblem, hides each row's buttons
 until it lands, fades the emblem, restarts the roll-in on every `show()`
 (first open, Escape back, a failed entry), skips it on a pointer-down on
 the background or on a button (the buttons keep their art's rectangle as
-hit area, so a still-hidden button takes the click as in the original),
+hit area, so a still-hidden button takes the click, as the remeasure
+measured),
 lets keys and hotkeys work without skipping, freezes the roll-in and the
 logo while a title dialog is up, and starts with no roll-in when the
-page is hidden (`document.hidden`, the `inBackground` case). Sounds: the
+page is hidden (`document.hidden`; GUESS, the original's background case
+was not measured). Sounds: the
 cues play at the title's UI volume through @pixi/sound (so `?mute`
 silences them), but only into a RUNNING audio context: on a first load
 the browser's autoplay rule keeps audio locked until the first gesture,
@@ -27320,9 +27305,9 @@ click (a return from the game) they play. `TitleScreen.rollInCues`
 reports each cue and whether it played.
 
 Departures (not toggles: none is a UI choice): the silent roll-in on a
-first load before any gesture (browser rule); the press sounds keep
-NovaJS's down-on-press / up-on-release instead of the original's
-600-then-601 on release.
+first load before any gesture (browser rule). The press sounds keep
+NovaJS's down-on-press / up-on-release (the original's press sounds are
+unmeasured: no audio).
 
 **Browser check** (headless Chrome, `--mute-audio`, own server):
 stepping the title's tick by hand gives exactly the table above (strip
@@ -27339,7 +27324,6 @@ frames 1546 / 1548 / 1550 / 1552 / 1554 / 1560 over NovaJS ticks 3 / 7 /
 `runs/20261127-231309-titleroll_r1/` (`recording-main.mp4`: cold start
 f143-188, returns f1539-1560 and f2143-2165), `runs/...-232841-titleroll_r2/`,
 `runs/...-233643-titleroll_r3/` (`02-about-mid-roll.png`), the scenarios,
-`bin/dis.txt` (the disassembly; the binary itself is not in git),
 `side_by_side.png`, `browser/` (NovaJS tick frames).
 
 ### NPC hypergate traffic, wave 60: ships of a gövt Flags2 0x0040 govt (stock: Sigma Shipyards, Rebellion, ATMOS, Ambrosia) ARRIVE through a working gate and fly straight on out (no port visit) to jump away, and the ones already in the system fly INTO it and are gone; a govt with neither flag uses the gate both ways now and then; a 0x0020 govt (every other stock govt) never goes near it; the gate's govt / MinStatus (which lock the player out) stop no NPC, and the AI type does not matter (2026-11-28)
@@ -27645,24 +27629,18 @@ AvailStel 10000 = any Federation stellar), not 878 "Put Down Uprising"
 (878's own text is dësc 4750, "The soldier who was your contact with
 Krane...", and it is can't-refuse).
 
-**Code.** The i386 slice of `Ev Nova.original` (the title roll-in's
-`20261127-titleroll/bin/dis.txt`) has the whole rule in `OfferOneMission`
-(0xa28a2-0xa2beb): it copies the mïsn's AcceptButton (offset 0x75f = 1887)
-and RefuseButton (0x77f = 1919), blanks either one whose first character
-is not a letter (`tolower(c)` outside a..z), fills a blank accept from
-STR# 150 #27 (Yes; #50, Okay, when the offer can't be refused) and a blank
-refuse from #51 (No), then with TextFont(0) TextSize(12):
-`w = max(StringWidth(accept), StringWidth(refuse)) + 40; if (w <= 99) w = 100;`
-item 1 (accept): right = left + w; item 2 (refuse): left = right - w;
-item 6 (the lone button): both edges to its centre, then
-`InsetRect(-w/2, 0)` (so its width is w rounded down to even).
-`DrawButton` draws every button into one 200 x 50 offscreen buffer
-(`InitButtons`: `SetRect(0, 0, 200, 50)`), centres the label in the rect
-(x = mid - StringWidth/2, baseline = mid + 5) and CopyBits the rect out: a
-button shows only inside its rect and only its leftmost 200 px. The
-Mission BBS's Accept (`DrawMissionButtons`) and every other dialog's
-buttons take fixed STR# labels and fixed DITL rects; only the offer reads
-the mïsn's labels.
+**Rule** (from the runs below and the remeasure of 2026-11-28; this
+section first leaned on a disassembly of the executable, which is no
+longer read): both buttons take one width, the wider label + 40, at least
+100; refuse keeps its right edge, accept its left, a lone button its
+centre; a button draws only inside its rect and at most its leftmost
+200 px. A blank AcceptButton reads "Yes" (or "Okay" when the offer can't
+be refused) and a blank RefuseButton "No" (stock offers; P2). The Mission
+BBS's Accept and the other dialogs' buttons do not take the mïsn's labels
+(B1 measured the BBS; the other dialogs: GUESS). Labels that do not start
+with a letter, the 100 px minimum with two short labels and the lone
+button's rounding: see "Remeasure: findings that had leaned on the
+original's code".
 
 **Rig.** Run-only plug-ins (`evidence/20261128-btnwidth/plugins/`,
 never the kit) overriding stock mïsn at Earth (spöb 128), AvailLoc 3,
@@ -27718,10 +27696,9 @@ label (B1). The briefing / notice popup's lone Okay is a different, fixed
 button: 99 px at 173..271 in both frames (2_sigma_1_accept.png,
 5_sigma_1_mission_text_with_pict.png).
 
-**Not observed:** P3 (labels "...Fine" / "2 late") and M3 ("Yes" / "W")
-were never asked (run 4's visit asked P1 and M2 only); the non-letter
-rule is from the code alone, and M3's 100 px minimum is the stock No /
-Yes's.
+**Not observed here:** P3 (labels "...Fine" / "2 late") and M3 ("Yes" /
+"W") were never asked (run 4's visit asked P1 and M2 only); the
+remeasure ran them on their own.
 
 **Side findings.** (1) An AvailLoc 3 mission that becomes available
 DURING a system visit is not asked on a re-landing in that system (run 1:
@@ -28225,37 +28202,12 @@ sweep, `i`. Status lines read off `tools/statusstrip.sh` strips of every
 | `g2bm1` | 2 board / -1, no cargo (+ a ShipDoneText) | mission active | every in-range press refused; **no ShipDoneText, no dialog**; `i` still lists the mission | every press refused |
 | `g0bm1_af` | 0 destroy / -1, the Abort BEFORE any board press | mission active, then aborted ("You have no active missions.") | **the plunder dialog** (19 t food, 1,250, Energy 240, Capture Odds 75%; `41-b-27`) | (aborted first) |
 
-**The original's code.** The i386 executable keeps its symbols (title
-roll-in note): `_HandlePlayerBoardAttempt` (0x65000, read from
-`evidence/20261127-titleroll/bin/dis.txt`) settles the press in this order:
-
-1. The target ship's BOARDED flag (ship +0xb9) set and the ship carries a
-   mission index (+0xc8d2 != -1), or +0xc8de < 0 (GUESS: no person): "You
-   can't board this ship." (STR# 2002, the catch-all) — before any range
-   or alignment test.
-2. Not disabled / not boardable / dying: the same line. Then "too fast",
-   "not close enough" (the square of the sprite sizes), and the alignment
-   window: |angle difference| <= 30 degrees, parallel or anti-parallel
-   (`cmpl $0x1e`), else the press ends silently.
-3. A mission index whose mission slot is ACTIVE: mïsn PickupMode 2 ->
-   `_DoMissionCargoPickup` (any ShipGoal; a quantity of 0 always succeeds,
-   too little hold space shows a text dialog and refuses), which prints
-   "You retrieved ...", counts the ship for the board goal (mission +0x2a)
-   and sets the boarded flag; else ShipGoal 2 or 5 with the auto-abort
-   flag and a përs replacement -> the deferred rescue (+0x2a, boarded,
-   shield to 100).
-4. Otherwise, for a ship with a mission index: unless the mission slot is
-   active AND its FAILED byte is set (written by `_QuickMissionFailure`,
-   and by `_MissionObjectivesCheck` when a disable or escort goal is lost),
-   the press is a SILENT board: the boarded flag set, nothing printed,
-   nothing counted. A failed mission's ship (and any ship without a
-   mission index) goes on to the plunder dialog.
-5. `_AbortMission` clears the mission index of every special ship of that
-   mission (`movw $0xffff, 0xc8d2`), whatever its ShipBehav, and leaves
-   the ship in place.
-
-`_MissionObjectivesCheck` completes a ShipGoal 2 / 5 only when the board
-counter (+0x2a) reaches ShipCount; nothing but step 3 moves it.
+(This section first also cited a disassembly of the executable for the
+order of the board checks; that is no longer read. Everything below rests
+on the runs, and the remeasure of 2026-11-28 added ShipBehav 1 and 2, a
+board of the live ship before it is disabled and a PickupMode-2 board with
+too little hold: see "Remeasure: findings that had leaned on the
+original's code".)
 
 **Finding.**
 1. **A live special ship (mission running, not failed) is never
@@ -28265,7 +28217,8 @@ counter (+0x2a) reaches ShipCount; nothing but step 3 moves it.
    every later press is "You can't board this ship." at any distance and
    heading. The silent press shows nothing new on the status line (g4's
    blank `39-b-27`; in the other runs the previous "not close enough" was
-   still up). Matthew's RAGE Gunboat must answer this way.
+   still up). Matthew's RAGE Gunboat must answer this way (ShipGoal 0,
+   ShipBehav 0: `g0b0`).
 2. **A goal met in flight changes nothing** (g1: the disable met the goal,
    the mission stayed active, every press refused).
 3. **A failed mission's ship is an ordinary hulk**: g3's escort, disabled
@@ -28282,9 +28235,9 @@ counter (+0x2a) reaches ShipCount; nothing but step 3 moves it.
    664, 710 with CargoQty 0, 729, 741, 832, 850/852). `g2bm1` without
    cargo: refused after the silent board, no ShipDoneText, the mission
    still listed.
-6. Side finding: the alignment window is 30 degrees inclusive (NovaJS
-   `AXIS_ALIGN_TOLERANCE_RAD` 29, fitted to wave 8's 28-board / 30-silent
-   reads, which a one-frame heading error explains).
+6. Side note: the alignment window is not re-measured here (NovaJS
+   `AXIS_ALIGN_TOLERANCE_RAD` 29 degrees, fitted to wave 8's 28-board /
+   30-silent reads; the exact edge between is a GUESS).
 
 **NovaJS before (main fb9a4151): mismatch.** `N/nova_plugin/encounters/boarding_plugin.ts:612`
 treated only a live RESCUE ship specially (`rescueBoard`); every other
@@ -28329,12 +28282,12 @@ After: press 1 nothing, presses 2 and 3 "You can't board this ship.", the
 gunboat still "Disabled", no dialog (`w61_after/4-end.png`); no console
 errors.
 
-Confidence: high for 1 (six goals, every in-range press of every sweep,
-and the code), high for 3 (one run plus wave 11), high for 4's "stays" and
-"boarded keeps refusing" (seven runs), high for the unboarded aborted
-ship's plunder (one run, and the code); medium for the silent
-first board as a separate press (the code; g4 is the only run whose shot
-caught it).
+Confidence: high for 1 (six goals, every in-range press of every sweep;
+ShipBehav 1 and 2 in the remeasure), high for 3 (one run plus wave 11),
+high for 4's "stays" and "boarded keeps refusing" (seven runs), medium
+for the unboarded aborted ship's plunder (one run); medium for the silent
+first board as a separate press (g4 is the only run whose shot caught
+it).
 
 **Evidence:** `~/.local/share/novaref/evidence/20261128-w61/` (`runs/<label>/`,
 `plugins/`, `scen/`, `tools/`; `runs/g0b0_pushfail`, `g2bm1_leftover` and
@@ -28343,22 +28296,22 @@ plug-ins, and a lock race that moved this run's plug-ins mid-run).
 
 ### Not reached in wave 61 (2026-11-28)
 
-- ShipBehav 1 and 2 under the new rule (the code reads no ShipBehav);
-  goal 5 (waves 11, 13, 19, 21 and the Refuel Trader rescue stand); a
-  PickupMode-2 board with too little hold space (the code's text dialog);
-  aux ships; a live special ship that is NOT disabled (the code's
-  catch-all line, NovaJS's own wording).
+- ShipBehav 1 and 2 under the new rule; goal 5 (waves 11, 13, 19, 21 and
+  the Refuel Trader rescue stand); a PickupMode-2 board with too little
+  hold space; aux ships; a live special ship that is NOT disabled. (All
+  but goal 5 and aux ships: see the remeasure of 2026-11-28.)
 
 ### Reliability notes (for anyone running the reference)
 
-- **The board routine is readable (wave 61):** `_HandlePlayerBoardAttempt`
-  (0x65000 in `evidence/20261127-titleroll/bin/dis.txt`) holds the whole
-  gate order, the 30-degree alignment window, the mission-ship branches
-  and the silent board; `_MissionObjectivesCheck` (0x9e79e) the goal
-  completion; `_AbortMission` / `_QuickMissionFailure` what an abort or a
-  failure does to the ships. Read them before designing a rig: wave 61's
-  "can a goal-2 ship be completed without cargo?" and "is an aborted
-  ship plunderable?" were answered there first and only confirmed by runs.
+- **Never read the original's compiled code (Matthew, 2026-11-28):** no
+  copying, disassembling, decompiling, `nm` / `otool` / `strings` or
+  byte-searching of the EV Nova executable or its libraries, and no use of
+  notes taken from them. Learn the original only from the RUNNING game
+  (with as many samples as it takes), the EVN Bible and its data
+  resources. The findings that had leaned on a disassembly (title roll-in,
+  offer buttons, wave 61's boarding, hostilehail) were re-measured or
+  marked GUESS in "Remeasure: findings that had leaned on the original's
+  code (2026-11-28)".
 - **A silent board is invisible in step shots (wave 61):** the status line
   keeps the previous answer ("You're not close enough ...") or goes blank
   (g4's `39-b-27`), so the spending press is the last walk press before the
@@ -28416,21 +28369,14 @@ plug-ins, and a lock race that moved this run's plug-ins mid-run).
 - **`analysis/sprite_match.mjs` prints nothing for a small hull:** its
   coarse pass needs more than 100 sampled pixels (`n > 300` channels); a
   48 px Starbridge falls short. Wave 59 ran a copy with `n > 60`.
-- **The executable has symbols (title roll-in, 2026-11-27):** the i386
-  slice of `Ev Nova.original` keeps its function and global names
-  (`otool -arch i386 -tV`, `nm -arch i386`; globals are reached through
-  `__data` pointer slots, e.g. 0xdeb34 -> `_slideIndex`). A UI or timing
-  question is often answered faster by reading the routine (e.g.
-  `MainScreenAnimIdle`) than by a rig, and it covers what a recording
-  cannot (sounds: the recordings have no audio). Copy it with `ssh ...
-  cat` into the evidence dir; never commit it.
-
 - **Inputs inside a 0.4 s window (title roll-in):** the title appears
   about 4 recorded frames after Escape in a window-cropped recording (7
   in a full-screen one), so a key meant for the roll-in needs `Escape
   wait 100 <key>` in ONE keys step (`wait 450` landed after it). A click
   step cannot follow a key that closely through the terrapin jump (about
-  1.2 s between steps).
+  1.2 s between steps): put the click in the keys step instead,
+  `Escape wait 150 click:415,120` (novaref's `click:x,y` token, content
+  coordinates, remeasure 2026-11-28).
 
 - **Driving secondaries and many waiters (beamcap, wave 60):** a HELD
   Ctrl fires a secondary once at most (`w60_bc_a` held it 68 s against a
@@ -30066,25 +30012,16 @@ want?" / Hostile; Kit Map Permit Port (MinStatus -32767, record -100)
 "Ready with hailing channel to Kit Map Permit Port." / no Status /
 Greetings, though its govt is now hostile.
 
-**The original's code** (the symbol-carrying i386 executable of the
-title roll-in note, `evidence/20261127-titleroll/bin/dis.txt`):
-`_DoPlanetCommDialog` (0x96949) sets a REFUSING flag from spöb MinStatus
-alone: 32767 refuses, -32767 never does, otherwise the player's record in
-the current system below MinStatus; a govt blessing
-(`_PlayerBlessedByGovt`, and a govt byte at +0x83) clears it. Nothing reads
-a paid bribe or the travel permit there. The opening is `LoadResponse(2)`
-(STR# 3000's third group of five, 10-14) for a refusing, undominated port,
-else STR# 3002 index Rand(5) + the stellar's name + "." (an uninhabited one
-`LoadResponse(1)`). The bribe WILLINGNESS is a per-visit Rand(100) roll:
-willing when the roll is over 30 and the spöb has no govt or its govt has
-0x4000, and always with 0x8000 (so 31 in 100 refuse; NovaJS's
-PLANET_BRIBE_REFUSAL_ONE_IN is 1 in 4); a govt with neither flag never
-names a price. `_PlanetCommDialogUpdate` (0x90a98) draws "Status:" (STR#
-2002 #196, 1-based) and, for a refusing port, **bold** "Forbidden" (#173,
-in an RGB colour: #ff6600 on screen) when the record in the current system
-is >= 0, else "Hostile" (#174) in `redColor`; "Uninhabited" (#170) for an
-uninhabited stellar, "Dominated" / "Owned" (#172 / #171) for a dominated
-one.
+(This section first also leaned on a disassembly of the executable for
+the comm's refusal rule, the bribe's willingness roll and the Status
+words; that is no longer read. The remeasure of 2026-11-28 measured what
+it could on the running game and marks the rest GUESS: see "Remeasure:
+findings that had leaned on the original's code". In short: P'ar Aed's
+Offer Bribe answers "Are you trying to insult us?" (no price); a port
+refusing only for a travel permit opens like an open one; an uninhabited
+landable stellar answers "No response." with no comm; a fresh first offer
+was turned down 87 times in 299 (29%); and a port paid off this visit
+names its price again at every later Offer Bribe.)
 
 **Findings.**
 1. **A refusing port's channel opens on ONE line from STR# 3000 10-14**,
@@ -30107,20 +30044,25 @@ one.
    line in the well) **when the port has no govt or a 0x4000 / 0x8000 one**
    (Federation's Menin, the independent Kit R17 Closed Port); **a govt with
    neither answers from STR# 3002 45-49** ("We don't take kindly to
-   insults.": Wild Geese's Spacedock VI; Polaris's P'ar Aed by the
-   code, its own Offer Bribe not pressed).
+   insults.": Wild Geese's Spacedock VI; Polaris's P'ar Aed: "Are you
+   trying to insult us?", remeasure). A willing port still turns a fresh
+   first offer down now and then (29% in the remeasure's 299 visits).
 5. **The comm ignores a paid bribe and the travel permit**: a paid-off port
-   answers the next hail as before (measured); a port refusing only for a
-   travel permit opens like an open one (the code; the Kit Lancer rerun of
-   wave 27's permit refusal was not reached: the `permit` row above had
-   the Shuttle, which carries the bit, so it was simply cleared).
+   answers the next hail as before (measured; and names its price again
+   at every later Offer Bribe, remeasure); a port refusing only for a
+   travel permit opens like an open one (remeasure `rr_permit_lancer`:
+   the Kit Lancer, "Landing request denied." at `l`, got the channel-open
+   line, no Status and Greetings "Nice to meet you."; the `permit` row
+   above had the Shuttle, which carries the bit, so it was simply
+   cleared).
 6. **An open port opens on one STR# 3002 0-4 line, drawn afresh each hail,
    and answers Greetings from the GENERIC group, STR# 3000 45-49** ("Hello
    there.", "Hi there."), not the govt's STR# 7000+ greetings (Earth).
 7. `l` at a refusing port: "Landing request denied." / "Docking request
    denied." (STR# 2002 82 / 81), as NovaJS already prints.
-8. There is no separate "NCB-closed" port in the comm: the refusing flag is
-   MinStatus (with 32767 for "never") and the govt blessing, nothing else.
+8. GUESS: there is no separate "NCB-closed" port in the comm; the refusal
+   is MinStatus (with 32767 for "never") less a govt blessing (domination
+   measured, waves 38 / 39; a mission destination and ränk 0x0200 not).
 
 **NovaJS (main de6db8b9).** `N/display/hail_dialog_plugin.ts:1451-1466`
 opened every port on STR# 3002 0-4 plus a second line ("You are cleared to
@@ -30133,7 +30075,8 @@ comm's refusal read the paid bribe and the permit; Greetings on a planet
 restored the opening line.
 
 Confidence: high for 1-4 and 6-7 (eleven runs, every hail of them, and
-the code); medium for the permit half of 5 (the code alone).
+the remeasure's P'ar Aed); high for 5 (the remeasure's permit run and
+164 repeat offers).
 
 **Evidence:** `~/.local/share/novaref/evidence/20261128-hostilehail/runs/<label>/`
 (`sheet.png`, `lines.png`, `2*/NN-*.png`, `recording.mp4`); `tools/gen.mjs`,
@@ -30141,7 +30084,7 @@ the code); medium for the permit half of 5 (the code alone).
 `earth_crime` lost their ship within seconds of Enter Ship (hostile
 warships; the Leviathan of `kane_crime` came with empty bars), so their
 later shots are the title screen; the open-port-with-a-hostile-govt case
-is covered by `permit`'s hail after the laugh and by the code.
+is covered by `permit`'s hail after the laugh.
 
 **Applied (hostilehail, d68f1e9e, `N/display/hail_dialog_plugin.ts`,
 `N/spaceport/hail_layout.ts`, `N/spaceport/hail_dialog.ts`,
@@ -30154,7 +30097,8 @@ is covered by `permit`'s hail after the laugh and by the code.
   travel permit (`playerStellarClearance(..., forComm)`,
   `stellarClearanceFor`'s new `ignoreTravelPermit`); the landing gate still
   reads both. Mission destinations, ränk 0x0200 and domination still clear
-  it (the code's blessing; GUESS for the mission destination).
+  it (domination measured; GUESS for the mission destination and the
+  ränk).
 - Status: `stellarCommStatus` (hail.ts): Forbidden at a record >= 0 in the
   current system, Hostile below; Forbidden is drawn #ff6600
   (`COMM_FORBIDDEN_COLOR`, hail_dialog.ts identityRuns).
@@ -30169,9 +30113,10 @@ is covered by `permit`'s hail after the laugh and by the code.
   (`PlanetBribeLines.offer`).
 - A paid-off port's comm keeps the refusing look; a second Offer Bribe is
   answered with the 45-49 refusal (GUESS: not pressed on the original).
+  SUPERSEDED by the remeasure: it names its price again.
 - An open port's Greetings answers from STR# 3000 45-49.
-- Not changed: the refusal rate (1 in 4 against the code's 31 in 100;
-  the pooled measurement, 7 in 27, fits either); the in-channel turn after
+- Not changed: the refusal rate (1 in 4; the remeasure's 87 in 299 cannot
+  tell it from 31 in 100); the in-channel turn after
   a refused demand (the original moves Offer Bribe to the top row and sets
   the Status at once; NovaJS's channel keeps its rows and says Hostile,
   and only the next hail follows the rules above); the bold Status face.
@@ -30183,7 +30128,7 @@ record 0). Scenarios and pilots are in `scen/` and
 `~/.local/share/novaref/pilots/hostilehail/`; `tools/queue.sh <label>` runs
 them.
 
-### A përs of a non-talkative govt (Jack Folstam), hostilehail: Greetings answers "No response." (STR# 3000 5-9), never his CommQuote; read from the original's code, not hailed on seal (2026-11-28)
+### A përs of a non-talkative govt (Jack Folstam), hostilehail: Greetings answers "No response." (STR# 3000 5-9), never his CommQuote; measured in the remeasure (2026-11-28) on persons of Jack's own govt and of a 0x0001-only govt
 
 **Question** (hub, Matthew's `img/pers_no_greetings_1128.webp`: NovaJS's
 hail of Jack Folstam "(Bounty Hunter)" reads only "Communications
@@ -30197,21 +30142,18 @@ beg for mercy button is disabled and the govt is not talkative"), STR#
 7021 (its greetings) absent. Stock data has only one përs without either
 quote.
 
-**The original's code** (`evidence/20261127-titleroll/bin/dis.txt`):
-`_DoCommDialog` (0x956d5) keeps the hailed ship's govt Flags2 0x0001 in a
-local (0x9580c) and 0x0008 (own or inherited through the hull's
-attributes govt) in another. The channel opens on `LoadResponse(0)`
-(STR# 3000 0-4) and, for a 0x0001 govt, nothing replaces it. `_LoadAdvice`
-(0x91a03) lays the Greetings answer by: the govt's STR# 7000+ (traders
-index rand + 1, warships + 6), STR# 3000 45-49 when that line is "*" or
-under three characters, and a përs CommQuote (plug-in STR# 15000+ first,
-else STR# 7100) over either. The Greetings press (0x966bd): a disabled
-ship or a 0x0001 govt -> `LoadResponse(1)` (**STR# 3000 5-9, "No
-response."**); a threat to the player, or a ship that does not like him
--> `LoadResponse(13)`; otherwise the laid advice. So Jack, in the stock
-data, opens on a channel-open line and answers Greetings "No response."
-(as K5, wave 39 measured for 0x0001 ships), with no Request Assistance
-row (K5). The 0x0008 local gates another press (0x960d6), not Greetings.
+**Measured** (remeasure, 2026-11-28, `rr_pers`; this section first read
+the answer off a disassembly of the executable, which is no longer done):
+run-only persons with CommQuote 1 (Jack's own line) in a kit system, two
+Greetings each. A person of Jack's govt (gövt 149, Flags2 0x0027) and one
+of a 0x0001-only govt opened on a channel-open line ("Communications
+interlink established.", "Hailing channel ready.") with Greetings / Close
+Channel only, and answered Greetings "No response detected." / "No
+response to communication." / "No response on this channel." (STR# 3000
+5-9), never the CommQuote. A person of a 0x0008-only govt and one of a
+plain govt answered with the CommQuote ("You are something of a hard man
+to follow, Captain."), both times, and had Request Assistance. See
+"Remeasure: findings that had leaned on the original's code".
 
 **NovaJS (main de6db8b9).** A non-talkative govt got no Greetings answer
 (the channel-open line stayed: `N/display/hail_dialog_plugin.ts`
@@ -30221,14 +30163,254 @@ press. Its Request Assistance row cannot come from the stock gövt 149
 govt was likely a plug-in's: NOT reproduced here.
 
 **Applied (hostilehail, 753f7c74):** a 0x0001 govt answers Greetings with STR# 3000
-5-9 (`shipNoResponseText`), a përs CommQuote included. Not changed: Flags2
-0x0008 still gives no Greetings answer in NovaJS (the code above says it
-does not gate Greetings; unmeasured), and the "threat / dislikes" branch's
-group 13 (STR# 3000 65-69) against NovaJS's rude 10-14 (ruling #297).
+5-9 (`shipNoResponseText`), a përs CommQuote included (matches the
+remeasure). The remeasure also changed Flags2 0x0008: a person of such a
+govt now speaks its CommQuote (`greetingText`); a 0x0008 ship without a
+quote still gives no answer (GUESS, the Bible's "don't respond with
+greetings"). Not changed: a hostile ship's Greetings, NovaJS's rude STR#
+3000 10-14 (ruling #297; the original's line for it is unmeasured).
 
-Confidence: medium-high (the code, and K5's two 0x0001 ships); Jack
-himself was not hailed on the original (a person has to be placed by a
-run-only plug-in, and the rig was out of this brief's time).
+Confidence: high (the remeasure's two 0x0001 persons, Jack's own govt
+among them, and K5's two 0x0001 ships).
+
+### Remeasure: findings that had leaned on the original's code (2026-11-28): the title roll-in's click skip, hidden-button press, `x` and random logo, the offer buttons' non-letter, minimum and lone-width rules, Greetings of 0x0001 / 0x0008 persons, P'ar Aed's Offer Bribe, the comm and the travel permit, an uninhabited stellar's hail, a paid-off port's repeat price and the fresh bribe refusal rate (87 in 299) measured on the running game; boarding live ShipBehav 1 / 2 ships, a non-disabled live ship and a too-full hold: a not-disabled live ship answers "You can't board this ship.", a ShipBehav-1 ship boards like the rest, and a board-pickup mission too big for the hold is refused at the accept
+
+**Question** (Matthew, 2026-11-28: "I'd rather we measure things from
+the running game, even if it requires many samples, instead of directly
+looking at the compiled game files"). Four recent findings partly rested
+on a disassembly of the executable: the title roll-in (33a6d749), the
+offer buttons' widths (8f9e8892), boarding live mission ships (wave 61,
+de6db8b9) and refusing stellar hails plus Jack Folstam's "No response."
+(hostilehail). The disassembly files are deleted and are not to be read
+again. Which claims rested ONLY on the code, what does the running game
+say, and where must NovaJS change?
+
+**Claims that rested only on the code** (found by reading those four
+sections and the source comments that cited them):
+
+| # | claim | section | now |
+|---|---|---|---|
+| T1 | a click mid-roll lands every row at once | title roll-in | **measured** (below) |
+| T2 | a click on a still-sliding button presses it | title roll-in | **measured** (one trial: About Nova, clicked before its row had even started, opened) |
+| T3 | `x` at the title shows dësc 32766, other keys do nothing | title roll-in | **measured**: `x` shows the acknowledgements (dësc 32766); 21 other keys did nothing |
+| T4 | the logo changes every 5 ticks to a RANDOM OTHER frame | title roll-in | **measured** (below) |
+| T5 | snd 602 as a row starts, 603 as it lands; a click-skip plays no 603; a hotkey plays 600 then 601 | title roll-in | GUESS (no audio capture; from the snd names) |
+| T6 | the first indices -1, -6, -11 as half the previous strip (trunc toward zero) | title roll-in | measured for the stock strips (rows 5 ticks apart); the halving for other strips is a GUESS |
+| T7 | no roll-in and a full emblem when the app is in the background | title roll-in | GUESS (not measured) |
+| B1 | a label not starting with a letter counts as blank | offer buttons | **measured** |
+| B2 | the 100 px minimum with two short custom labels | offer buttons | **measured** |
+| B3 | a lone button's width rounds down to even | offer buttons | **measured** |
+| B4 | only the offer reads the mïsn's labels (every other dialog has fixed ones) | offer buttons | the BBS measured (B1 there); others GUESS |
+| W1 | the order of the board checks (a spent live ship refused before range / alignment) | wave 61 | measured in wave 61 (every heading and distance of the sweeps) |
+| W2 | a live ship that is NOT disabled answers the catch-all "You can't board this ship." | wave 61 | **measured**: "You can't board this ship." (six presses, ShipBehav 1 and 2) |
+| W3 | ShipBehav plays no part (1 and 2 board like -1 and 0) | wave 61 | **measured** for ShipBehav 1 (the whole wave-61 sequence); ShipBehav 2 only before the disable (its run lost the target) |
+| W4 | a PickupMode-2 board with too little hold shows a text dialog and refuses | wave 61 | **measured**: the case cannot arise that way; the ACCEPT is refused ("Your ship doesn't have enough cargo space to accept this mission."); a hold filled after the accept: GUESS |
+| W5 | the alignment window is 30 degrees inclusive | wave 61 | GUESS (wave 8's 28 board / 30 silent stand; NovaJS 29) |
+| W6 | a PickupMode-2 quantity of 0 is retrieved; the retrieval and the rescue come before a failed mission's plunder | wave 61 | GUESS (not measured) |
+| H1 | the comm's refusal ignores the travel permit | hostilehail | **measured** |
+| H2 | Polaris's P'ar Aed (no bribe flags) answers Offer Bribe without a price | hostilehail | **measured** |
+| H3 | a fresh first offer is refused 31 in 100 (a roll over 30) for a no-govt or 0x4000 port, never for 0x8000 | hostilehail | **measured: 87 in 299** (below); 0x8000 not re-measured (wave 22's 10 of 10 and the Bible stand) |
+| H4 | an uninhabited stellar answers on a different line, with "Status: Uninhabited" | hostilehail | **measured**: "No response." and no comm at all |
+| H5 | the refusal is cleared by a govt blessing (mission destination, ränk 0x0200) | hostilehail | domination measured (waves 38 / 39); the others GUESS |
+| H6 | "Forbidden" is drawn bold | hostilehail | seen on every shot (no code needed) |
+| J1 | a 0x0001 govt's person answers Greetings "No response.", even with a CommQuote | Jack Folstam | **measured** |
+| J2 | Flags2 0x0008 does not gate Greetings | Jack Folstam | **measured** for a person's CommQuote |
+| J3 | the govt greeting index (traders rand + 1, warships + 6), the "*" / under-3-character fallback, the plug-in STR# 15000 quote | Jack Folstam | GUESS (not measured; NovaJS does not use them) |
+| J4 | a ship that threatens or dislikes the player answers from STR# 3000 65-69 | Jack Folstam | not measured; NovaJS keeps its ruled rude 10-14 (#297) |
+
+**Rig.** Reference Mac (seal), NOVAREF_OWNER=remeasure, `--lock-wait`;
+no kit ids (run-only plug-ins, overriding stock or kit resources only for
+their run, and sorting after `testkit`); evidence
+`~/.local/share/novaref/evidence/20261128-remeasure/` (`plugins/`,
+`scen/`, `pilotspecs/`, `tools/`, `runs/<label>/`). A new novaref token,
+`click:x,y` inside a keys step (content coordinates), lets a click follow a
+key by a few ms (the title roll-in lasts 0.37 s; a separate click step
+lands about 1.2 s late through the terrapin jump).
+
+1. **Title** (`rr_title`, `rr_title2`; the titleroll pilot). Enter Ship,
+   then `Escape wait W click:415,120` (the logo, not a button) for W = 60,
+   150 and 250 ms; `Escape wait W click:540,415` (About Nova, in the lower
+   row, which slides in last) for W = 60, 230 and 330 ms; `x` and 21
+   unbound keys at a settled title. Rows read per recorded frame against a
+   settled shot (`tools/rowstate.mjs`). The logo from wave titleroll's
+   recordings (`tools/logoseq.mjs`: the NOVA letters' strip clustered into
+   its 7 frames).
+2. **Offer buttons** (`rr_btn_m3`, `rr_btn_p3`, `rr_btn_lone`; btnwidth's
+   Earth pilot): one inert AvailLoc 3 offer per run with 877's text: "Yes"
+   / "W"; "...Fine" / "2 late"; a can't-refuse "Go after them right now" /
+   "I" (wave btnwidth's M4 pair with these labels was 177 px). Pills
+   measured by `tools/pills.mjs` (the red face's widest row + 14 = the
+   box, calibrated on btnwidth's 120 and 177 px pairs).
+3. **Persons** (`rr_pers`, `plugins/zrr_pers.mjs`): sÿst 1468 Kit Pers Big
+   with four Person slots at 100 %, stock përs 225-228 overridden for the
+   run, all on the immobile Kit Pers Hulk, AI 1, CommQuote 1 (Jack's "You
+   are something of a hard man to follow, Captain."), no HailQuote: of
+   gövt 149 (Jack's own Guild of Bounty Hunters, Flags2 0x0027), a run-only
+   0x0001-only govt, a run-only 0x0008-only govt and the kit's plain
+   neutral govt. Tab, `y`, Greetings twice, close; six rounds.
+4. **Stellar hails** (hostilehail's scenarios, rerun): `rr_paed` (P'ar Aed,
+   record 0, with Offer Bribe) and `rr_permit_lancer` (the Kit Lancer, no
+   travel permit, at Kit Map Permit Port).
+5. **The bribe rate** (`rr_rate`, `plugins/zrr_rate.mjs`): run-only sÿst
+   1513 RR Rate West (spöb 1292 RR Free Port: no govt, MinStatus 32767,
+   where a jump from the east arrives; spöb 1294 RR Empty Rock: landable,
+   uninhabited) and 1514 RR Rate East (spöb 1293 RR Plain Port: a
+   run-only 0x4000-only govt, MinStatus 32767), linked only to each other;
+   the Kit Lancer with 30,000 fuel; 2M credits. Each visit, one keys
+   step: Up 3.5 s (out of the 1,000 px no-jump zone), `\`, `j`, `l`
+   (selects the port), `y`, `o` (Offer Bribe), Return (pays a price, or
+   closes a refused channel). Blocks of 10 visits, recorded at 10 fps;
+   every hail classified from the pixels (`tools/bribeseq.mjs`: the price
+   popup's two red pills, else the comm's Close Channel pill; the port by
+   its name line). Every jump starts a fresh system visit (the scope
+   waves 29-32 measured), so each first offer is an independent sample.
+6. **Boarding** (`rr_w61_b1`, `rr_w61_b2`, `rr_w61_pm2`; wave 61's rig
+   and pilot): kit mïsn 1054 overridden as ShipGoal 0 with ShipBehav 1,
+   then 2, three `b` presses on the live ship before it is disabled, then
+   wave 61's disable, sweep, in-flight Abort and sweep; and ShipGoal 2
+   with PickupMode 2 and 200 t of food (the Kit Capture Boarder holds 50 t).
+
+**Results.**
+
+*Title.* The click on the logo, read row by row off the recordings
+(the title appears about 4 recorded frames after Escape): with the click
+4 and 7 frames after the title appeared (the upper row mid-strip, the
+middle and lower not started), **every row showed its buttons 2-3 frames
+later**, the lower row never showing a strip frame (a natural roll-in
+lands the lower row 13 frames in; here 7 and 9); with the click 10 frames
+in (the lower row already near its end) the landing looked natural.
+About Nova clicked 4 frames after the title appeared (its row not yet
+started): every row landed at frame +6 and **About opened** at +10. (The
+second and third About trials are void: the first About was still up, so
+`e` did nothing and the Escape only closed it.) `x` at a settled title:
+**the acknowledgements box**, dësc 32766 "Acknowledgements text" ("ATMOS
+would like to thank Ambrosia, Apple, ...") with a ship picture in the
+About frame; Return closed it. `b c d f g h i j k l m r s t u v w y z 1
+2`, 0.7 s apart: nothing. The logo (wave titleroll's `r1` recording, the
+NOVA letters clustered into exactly 7 frames): 167 changes after the cold
+start and 104 after the first return, every 2-3 recorded frames (2.58 on
+average: 5.2 ticks), **never to the same frame** (0 of 271; with a uniform
+draw over all 7, about 39 repeats were due), spread over all 42 possible
+changes (0-5 each), so not a fixed order.
+
+*Offer buttons.* "Yes" / "W": both pills 100 px (refuse 116..215, accept
+225..324 from the frame's left edge), labels "W" and "Yes": the minimum
+holds for two custom labels. "...Fine" / "2 late": the pair read **"No"
+/ "Yes"**, 100 px: a label that does not start with a letter takes the
+default. The can't-refuse "Go after them right now": one pill **176 px**
+(134..309, centre 222), where the same label made 177 px pills as a pair:
+the lone width is rounded down to even.
+
+*Persons.* Jack's govt and the 0x0001-only govt: channel-open line, two
+rows (Greetings / Close Channel), Greetings "No response detected." /
+"No response to communication." / "No response on this channel."
+(STR# 3000 5-9), never the quote. The 0x0008-only govt and the plain
+govt: three rows (Request Assistance), Greetings the CommQuote, both
+presses.
+
+*Stellar hails.* P'ar Aed: refusing look ("What?" etc., Status: Forbidden,
+Offer Bribe / Demand Tribute / Close Channel), Offer Bribe **"Are you
+trying to insult us?"** and no price popup. Kit Map Permit Port with the
+Lancer: `l` "Landing request denied." (twice), but the comm opened on
+"Communications channel open to Kit Map Permit Port." / "Hailing
+frequencies open to Kit Map Permit Port.", **no Status**, Greetings /
+Demand Tribute / Close Channel, Greetings "Nice to meet you.", and `o`
+did nothing. RR Empty Rock (uninhabited, landable), clicked and hailed:
+**"No response."** on the status line, no comm.
+
+*The bribe rate.* 299 fresh first offers (blocks b02-b32, every jump
+read off the alternating port names): **87 refused** (STR# 3002 45-49: "We
+don't take kindly to insults.", "Are you trying to insult us?", "Yeah,
+right." ..., no popup), 212 priced ("Pay us 3,000 credits."): **29.1 %, 24.2-34.5 % at 95 %** (Wilson). The no-govt port
+46 in 150 (30.7 %), the 0x4000 port 41 in 149 (27.5 %): no difference.
+Against one in four, p = 0.10; against 31 in 100, p = 0.48 (likelihood
+ratio 2.8 for 31 %): **not distinguishable from 1/4** at this count (it
+would take about 1,000 more visits). Pooled with the R7 sections' 7 in 27:
+94 in 326 (28.8 %).
+
+Side finding, **a paid-off port names its price again**: once the fuel
+ran out (from b32's sixth visit) and in block b01 (the jump zone not yet
+cleared) the ship stayed in one system and re-hailed a port it had just
+paid: **164 Offer Bribes in a row, every one "Pay us 3,000 credits."**,
+and Return paid it each time (2.00M to 1.96M over b01's ten). The
+hostilehail note "a second Offer Bribe after a payment is refused" was a
+GUESS; it is wrong.
+
+*Boarding.* ShipBehav 1 (`rr_w61_b1`): three `b` presses on top of
+the live ship before it was disabled, each **"You can't board this
+ship."**; disabled, the mission still active; the 40-press sweep: "not
+close enough" until in range, then "You can't board this ship." at every
+press, no dialog; the in-flight Abort ("You have no active missions."),
+the hulk still Disabled, 30 more presses all refused: exactly wave 61's
+ShipBehav -1 / 0 runs. ShipBehav 2 (`rr_w61_b2`): the same three
+"You can't board this ship." before the disable; the disable then lost
+the target (the hull vanished within three bomb taps), so the rest was not
+reached. PickupMode 2 (`rr_w61_pm2`): Return on the offer answered **"Your
+ship doesn't have enough cargo space to accept this mission."** (Okay; the
+mission not taken), so the board-time "too little hold" case does not
+arise this way.
+
+**NovaJS** (base 33ae2db3):
+- T1, T2, T4, B1-B3, J1, H1, H2, H4, W3: **match** (no change).
+- T3: **mismatch**: NovaJS's title had no `x`.
+- J2: **mismatch**: a 0x0008 govt's person said nothing to Greetings
+  (`greetingText` returned '' for any non-talkative govt).
+- The repeat price: **mismatch**: a paid-off port answered a second Offer
+  Bribe with a refusal (`bargains` required `!clearance.cleared`; the
+  sim's `planetBribeTerms` refused a stellar the bribe had cleared).
+- H3: 1 in 4 kept (the measurement cannot reject it).
+- W2: **mismatch**: NovaJS answered a press on a not-disabled ship
+  "You can only board a disabled ship." (its own words). W3 (ShipBehav 1):
+  **matches**. W4: **mismatch**: NovaJS accepted a PickupMode-2 mission
+  whatever its size (only PickupMode 0 / -1 had to fit, and the refusal
+  read "You need N tons of free cargo space to accept this mission.").
+
+**Applied** (this branch):
+- `N/title/title_screen.ts` / `N/title/title_flow.ts`: `x` at the title
+  opens the acknowledgements (dësc 32766 and its Graphic) in the About
+  box's frame (`TitleAction` 'acknowledgements', a hotkey with no button).
+  Spec in `title_screen_test.ts`.
+- `N/nova_plugin/reputation/hail.ts` `greetingText`: a përs CommQuote is
+  spoken before the talkative gate (a 0x0001 govt still answers "No
+  response." first, in the dialog). Spec in `hail_test.ts`.
+- `N/display/hail_dialog_plugin.ts` (`bargains`) and
+  `N/nova_plugin/encounters/hail_plugin.ts` (`planetBribeTerms`, judged
+  with no bribe): a paid-off port names its price again and takes it
+  again. Specs: `hail_dialog_plugin_test.ts` ("names the price again at a
+  port already paid off"), `planet_plugin_test.ts` ("sells the bribe
+  again"). Browser-checked (headless Chrome, own server, stock Lesten):
+  Menin's Offer Bribe named 4,000 three times in a row and took it each
+  time (25,000 -> 13,000 credits); no console errors.
+- `N/display/status_bar_content.ts` `boardingBlockedMessage('notDisabled')`
+  is now "You can't board this ship." (GUESS for an ordinary ship: the
+  stock strings have no other line). `N/nova_plugin/missions/mission_offer.ts`
+  `checkAcceptable`: PickupMode-2 cargo must fit at the accept, and the
+  refusal is the original's line (`NOT_ENOUGH_CARGO_SPACE_TO_ACCEPT`, STR#
+  2002 #354; PickupMode 1 unchanged, GUESS). Specs in
+  `boarding_plugin_test.ts`, `mission_logic_test.ts`,
+  `landed_seams_integration_test.ts`.
+- Code citations removed from the docs (the title roll-in, offer buttons,
+  wave 61, hostilehail and Jack Folstam sections, the date-strings note and
+  the Reliability notes) and from the source comments (`title_rollin.ts`,
+  `title_screen.ts`, `popup_layout.ts`, `offer_popup.ts`, `button.ts`,
+  `rescue_board.ts`, `mission_ship_release.ts`, `hail.ts`,
+  `hail_dialog_plugin.ts` and their specs), each replaced with the
+  measurement or a GUESS.
+
+**Not measured** (GUESS, see the table): the roll-in sounds (no audio:
+the old Mac has no loopback device; the built-in microphone could record
+the room, which needs Matthew's say-so), the background launch, the
+halving rule for other strips; the other dialogs' fixed labels; the
+alignment edge; a 0-ton retrieval; a 0x0008 ship without a quote; the
+blessing by ränk or mission destination; the govt greeting index rules;
+the 0x8000 port's "always" (wave 22's 10 of 10 and the Bible stand).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261128-remeasure/`
+(`runs/title`, `runs/title2`, `runs/btn_*`, `runs/pers` with `sheet.png`
+and `buttons.png`, `runs/paed`, `runs/permit_lancer` with `sheet.png` /
+`lsheet.png` / `bsheet.png`, `runs/rate` with `recording-b01..b47.mp4`,
+`rate_episodes.txt` and `rate_valid.txt`, `runs/w61_*`); tools in
+`tools/`.
 
 ### Target pane health readout, shïp Flags 0x0100 / 0x0200 (targethealth): with neither bit the pane reads "Shield: N%" and then "Shields Down" (never the armor), or "No Shields" for a shieldless hull; 0x0100 reads "Armor: N%" once the shield is gone; 0x0200 shows NO readout at all, not even "Disabled"; the player's own bars are unaffected (2026-11-28)
 

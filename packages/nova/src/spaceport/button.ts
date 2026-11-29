@@ -48,9 +48,9 @@ const LEFT_POS = 13;
  * LEFT_POS note). */
 const BUTTON_HEIGHT = 25;
 /**
- * The widest a button draws: the original's button buffer is 200 x 50
- * (InitButtons' SetRect), and a wider button shows only its leftmost
- * 200 px (refreshClip).
+ * The widest a button draws: a wider button shows only its leftmost
+ * 200 px (refreshClip; MEASURED on offer buttons of 230 and 360 px, cut
+ * flat at their 200th column; GUESS that every other button does too).
  */
 export const BUTTON_DRAW_LIMIT = 200;
 
@@ -277,9 +277,7 @@ export class Button {
     }
 
     /**
-     * The original draws every button into a 200 x 50 offscreen buffer
-     * (InitButtons) and copies the button's rect out of it (DrawButton),
-     * so a button shows only inside its rect, and only its leftmost
+     * A button shows only inside its rect, and only its leftmost
      * BUTTON_DRAW_LIMIT px: a caption wider than the rect is cut at the
      * rect's edges, and a button wider than 200 px (an offer sized to a
      * long label) loses its right end, cap and all (reference "Offer

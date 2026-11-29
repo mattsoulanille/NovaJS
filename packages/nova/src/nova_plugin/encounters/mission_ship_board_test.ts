@@ -40,8 +40,8 @@ import { MissionCargoRetrievedEvent } from './rescue_board.js';
  * not failed. Its first board past the range / speed / alignment gate is
  * SILENT and spends the hull's one board (no message, nothing credited),
  * and every later press, at any distance and heading, is "You can't board
- * this ship." — measured on goals 0 and 1, and read off the original's
- * HandlePlayerBoardAttempt for every goal. A FAILED mission's ship is an
+ * this ship." — measured on goals -1, 0, 1, 2, 4 and 6 (wave 61) and on
+ * ShipBehav 1 (remeasure 2026-11-28). A FAILED mission's ship is an
  * ordinary hulk (wave 11's disabled escort ally opened the plunder dialog);
  * so is an aborted mission's ship that was never boarded, while one the
  * player had already boarded still refuses (wave 61).
