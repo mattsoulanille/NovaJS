@@ -9,7 +9,7 @@ import {
 } from '../nova_plugin/player/index.js';
 import {
     acceptOffer, AcceptPage, acceptPages, MissionMapMark, missionMapMarks,
-    MissionOffer, expandMissionText, missionDisplayName,
+    MissionOffer, expandMissionText, missionDisplayName, selectedMissionMarks,
 } from '../nova_plugin/missions/index.js';
 import { makeDescTextContext, playerGender } from '../nova_plugin/ncb/index.js';
 import { PlayerIdentitySubs, playerIdentitySubs } from './player_identity.js';
@@ -296,37 +296,31 @@ export class MissionBoard extends Menu<Entity> {
     }
 
     /**
-     * The green viewed-mission marks for the selected listing: its travel
-     * and return destinations' systems (mission_bbs/notes.txt). Missions to
-     * systems the player hasn't explored still get marks.
+     * The green marks for the selected listing (selectedMissionMarks):
+     * only a mïsn with Flags 0x0100 gets any (reference "Mission list ->
+     * map (missionmap)"). Missions to systems the player hasn't explored
+     * still get marks (mission_bbs/notes.txt).
      */
     private viewedMarks(): MissionMapMark[] {
         const row = this.rows[this.selectedIndex];
-        if (!row || row.kind === 'header') {
+        const session = this.session;
+        if (!row || row.kind === 'header' || !session) {
             return [];
         }
         const missionId = row.kind === 'offer'
             ? row.offer.data.id : row.active.id;
-        const planets = row.kind === 'offer'
-            ? [row.offer.travelPlanet, row.offer.returnPlanet]
-            : [row.active.travelPlanet, row.active.returnPlanet];
-        const marks: MissionMapMark[] = [];
-        const seen = new Set<string>();
-        for (const planet of planets) {
-            const systemId = planet && this.session
-                ? this.universe.systemIdOfPlanet(planet,
-                    this.session.state.bits) : undefined;
-            if (!systemId || seen.has(systemId)) {
-                continue;
-            }
-            seen.add(systemId);
-            marks.push({ systemId, kind: 'destination', missionId });
-        }
-        return marks;
+        const markable = row.kind === 'offer' ? row.offer : row.active;
+        return selectedMissionMarks(missionId, markable,
+            this.universe.getMission(missionId),
+            planet => this.universe.systemIdOfPlanet(planet,
+                session.state.bits));
     }
 
     private async openMap() {
-        if (!this.openStarmap) {
+        // Only while the board itself holds the keys: an accept's briefing
+        // popup (showAcceptPopups) holds them until it is answered, and
+        // the map must not open over it.
+        if (!this.openStarmap || MenuControls.focused !== this.controls) {
             return;
         }
         // The docked entity is out of the display world, so the active

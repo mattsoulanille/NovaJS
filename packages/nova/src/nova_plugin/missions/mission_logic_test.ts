@@ -9,7 +9,7 @@ import {
     failMission,
     makeMissionOffer,
     matchesStellarRef,
-    missionMapMarks,
+    missionMapMarks, selectedMissionMarks,
     runPendingShipDone,
     runQueuedAutoAbortOnAborts,
     startMissionById,
@@ -1943,18 +1943,44 @@ describe('missionMapMarks', () => {
         'nova:301': 'nova:401', // return
     } as Record<string, string | undefined>)[planetId];
 
-    it('marks travel and return systems as destinations', () => {
-        const mission = makeMission({ id: 'nova:200' });
-        const getMission = (id: string) => id === 'nova:200'
-            ? mission : undefined;
-        const marks = missionMapMarks([activeMission({
-            travelPlanet: 'nova:300', returnPlanet: 'nova:301',
-        })], getMission, systemOf);
-        expect(marks).toEqual([
-            { systemId: 'nova:400', kind: 'destination', missionId: 'nova:200' },
-            { systemId: 'nova:401', kind: 'destination', missionId: 'nova:200' },
-        ]);
-    });
+    it('marks the travel system until the travel stop is done, then the '
+        + 'return system (reference "Mission list -> map (missionmap)")',
+        () => {
+            const mission = makeMission({ id: 'nova:200' });
+            const getMission = (id: string) => id === 'nova:200'
+                ? mission : undefined;
+            const legs = { travelPlanet: 'nova:300', returnPlanet: 'nova:301' };
+            expect(missionMapMarks([activeMission(legs)], getMission,
+                systemOf)).toEqual([
+                { systemId: 'nova:400', kind: 'destination', missionId: 'nova:200' },
+            ]);
+            expect(missionMapMarks([activeMission({
+                ...legs, travelDone: true,
+            })], getMission, systemOf)).toEqual([
+                { systemId: 'nova:401', kind: 'destination', missionId: 'nova:200' },
+            ]);
+            // A return-only job marks its return.
+            expect(missionMapMarks([activeMission({
+                returnPlanet: 'nova:301',
+            })], getMission, systemOf)).toEqual([
+                { systemId: 'nova:401', kind: 'destination', missionId: 'nova:200' },
+            ]);
+        });
+
+    it('gives a selected mission green marks only under Flags 0x0100',
+        () => {
+            const mission = makeMission({ id: 'nova:200' });
+            const legs = { travelPlanet: 'nova:300', returnPlanet: 'nova:301' };
+            expect(selectedMissionMarks('nova:200', legs, mission, systemOf))
+                .toEqual([]);
+            expect(selectedMissionMarks('nova:200', legs, undefined,
+                systemOf)).toEqual([]);
+            mission.flags = { ...mission.flags,
+                showGreenArrowInBriefing: true };
+            expect(selectedMissionMarks('nova:200', legs, mission, systemOf))
+                .toEqual([{ systemId: 'nova:400', kind: 'destination',
+                    missionId: 'nova:200' }]);
+        });
 
     it('suppresses destination marks under hideDestArrows', () => {
         const mission = makeMission({ id: 'nova:200' });

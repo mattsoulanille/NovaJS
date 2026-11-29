@@ -16,9 +16,11 @@ import {
 } from '../nova_plugin/player/index.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import {
-    listedMissions, MissionInfoAbort, MissionInfoDialog, NO_MISSIONS,
-    NO_MISSIONS_STRING_INDEX, NO_MISSIONS_STRING_TABLE,
+    listedMissions, MissionInfoAbort, MissionInfoDialog, MissionInfoOpenMap,
+    missionInfoMapMarks, NO_MISSIONS, NO_MISSIONS_STRING_INDEX,
+    NO_MISSIONS_STRING_TABLE,
 } from '../spaceport/mission_info.js';
+import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import {
     buildDeferredAutoAbort, buildMissionAbort,
@@ -30,7 +32,11 @@ import { flightOverlays } from './flight_overlays.js';
 import { Stage } from './stage_resource.js';
 import { showStatusMessage } from './status_message_plugin.js';
 import { presentSetStringRequests } from './set_string_display.js';
-import { BEEP_MISSION_CLOSE, BEEP_MISSION_OPEN, playUiSound } from './ui_sound.js';
+import { OpenStarmapResource } from './starmap_plugin.js';
+import {
+    BEEP_MAP_CLOSE, BEEP_MAP_OPEN, BEEP_MISSION_CLOSE, BEEP_MISSION_OPEN,
+    playUiSound,
+} from './ui_sound.js';
 
 export const MissionInfoResource = new Resource<MissionInfoDialog>('MissionInfo');
 /**
@@ -56,8 +62,8 @@ const MissionInfoControlsSubscription =
  * that edits the landing's working copy (spaceport.ts).
  */
 export const OpenMissionInfoResource =
-    new Resource<(entity: Entity, abort?: MissionInfoAbort) => Promise<void>>(
-        'OpenMissionInfo');
+    new Resource<(entity: Entity, abort?: MissionInfoAbort,
+        openMap?: MissionInfoOpenMap) => Promise<void>>('OpenMissionInfo');
 function getPlayerShip(world: World) {
     for (const entity of world.entities.values()) {
         if (entity.components.has(PlayerShipSelector)) {
@@ -186,7 +192,8 @@ export const MissionInfoPlugin: Plugin = {
         // docked the hull the spaceport holds) and resolves when it
         // closes; no-ops while already open.
         const openMissionInfo = async (ship: Entity,
-            abort: MissionInfoAbort | undefined): Promise<void> => {
+            abort: MissionInfoAbort | undefined,
+            openMap: MissionInfoOpenMap | undefined): Promise<void> => {
             if (dialog.container.visible || opening) {
                 return;
             }
@@ -196,12 +203,30 @@ export const MissionInfoPlugin: Plugin = {
                 // anything added after this plugin.
                 stage.addChild(dialog.container);
                 playUiSound(world, { id: BEEP_MISSION_OPEN });
-                await dialog.show(ship, abort);
+                await dialog.show(ship, abort, openMap);
             } finally {
                 opening = false;
                 // dialog.show resolves when the dialog closes.
                 playUiSound(world, { id: BEEP_MISSION_CLOSE });
             }
+        };
+        // 'm' in the dialog in flight: the flight map over it, with the
+        // selected mission's marks (missionInfoMapMarks); its route is the
+        // ship's, committed on the map's Done as from a plain 'm'.
+        const openMapInFlight: MissionInfoOpenMap = async selected => {
+            const openStarmap = world.resources.get(OpenStarmapResource);
+            const ship = getPlayerShip(world);
+            if (!openStarmap || !ship) {
+                return;
+            }
+            const bits = ship.components.get(ControlBitsComponent)
+                ?? new Set<number>();
+            playUiSound(world, { id: BEEP_MAP_OPEN });
+            await openStarmap({
+                viewedMarks: selected
+                    ? missionInfoMapMarks(universe, selected, bits) : [],
+            });
+            playUiSound(world, { id: BEEP_MAP_CLOSE });
         };
         // The original's in-flight 'i' with nothing to list prints "You have
         // no active missions." on the status line and opens no dialog (the
@@ -235,10 +260,11 @@ export const MissionInfoPlugin: Plugin = {
                 showStatusMessage(world, noMissions);
                 return;
             }
-            await openMissionInfo(ship, abortMission);
+            await openMissionInfo(ship, abortMission, openMapInFlight);
         };
         world.resources.set(OpenMissionInfoResource,
-            async (entity: Entity, abort?: MissionInfoAbort) => {
+            async (entity: Entity, abort?: MissionInfoAbort,
+                openMap?: MissionInfoOpenMap) => {
                 if (dialog.container.visible || opening) {
                     return;
                 }
@@ -251,7 +277,7 @@ export const MissionInfoPlugin: Plugin = {
                 if (listedMissions(entity, universe).length === 0) {
                     return;
                 }
-                await openMissionInfo(entity, abort);
+                await openMissionInfo(entity, abort, openMap);
             });
         world.resources.set(MissionInfoControlsSubscription,
             controls.subscribe(({ action, state }) => {

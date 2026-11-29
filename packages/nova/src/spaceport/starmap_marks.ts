@@ -16,6 +16,21 @@ import { scalePos, SYSTEM_RADIUS } from "./starmap_viewport.js";
 export const MISSION_MARK_ACTIVE_CICN = 'nova:15000';
 export const MISSION_MARK_VIEWED_CICN = 'nova:15001';
 
+/**
+ * The orange marks drawn beside the green ones: every active mission's,
+ * except the green missions' own. A selected mission's marks turn green
+ * rather than gaining a green beside the orange: MEASURED (reference
+ * "Mission list -> map (missionmap)"), the map opened over the `i` dialog
+ * with an active Ferry Passengers job selected had its orange arrow gone
+ * and a green one in its place. Another mission's orange on the same
+ * system stays (mission_bbs/notes.txt: both marks may share a system).
+ */
+export function orangeMarksBeside(missionMarks: readonly MissionMapMark[],
+    viewedMarks: readonly MissionMapMark[]): MissionMapMark[] {
+    const green = new Set(viewedMarks.map(m => m.missionId));
+    return missionMarks.filter(m => !green.has(m.missionId));
+}
+
 /** The original game's mission-mark icons (cicn 15000 orange / 15001
  * green). */
 export interface MissionMarkTextures {

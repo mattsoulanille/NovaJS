@@ -35,6 +35,7 @@ import {
 } from "./route.js";
 import {
     MISSION_MARK_ACTIVE_CICN, MISSION_MARK_VIEWED_CICN, MissionMarkTextures,
+    orangeMarksBeside,
 } from "./starmap_marks.js";
 import {
     DATE_FONT, DATE_RIGHT_X, HAZARDS_VALUE_X, HAZARDS_Y, PORTS_LABEL_X,
@@ -565,9 +566,10 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         // The active-mission markers can change independently of the bits
         // (accepting/completing a mission), and the BBS-viewed marks change
         // per open, so they're part of the key.
-        const missionMarks =
-            this.openOptions.missionMarks ?? this.getMissionMarks();
         const viewedMarks = this.openOptions.viewedMarks ?? [];
+        const missionMarks = orangeMarksBeside(
+            this.openOptions.missionMarks ?? this.getMissionMarks(),
+            viewedMarks);
         const marksKey = [
             ...missionMarks.map(m => `${m.systemId}:${m.kind}`).sort(),
             '#viewed',

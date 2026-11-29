@@ -25,7 +25,9 @@ import {
     LOCATION_TRADING, MissionEvent, MissionMapMark, missionMapMarks, expandMissionText,
     abortMission, jettisonDockedCargo,
 } from '../nova_plugin/missions/index.js';
-import type { MissionInfoAbort } from './mission_info.js';
+import {
+    missionInfoMapMarks, type MissionInfoAbort, type MissionInfoOpenMap,
+} from './mission_info.js';
 import type { PlayerInfoJettison } from './player_info.js';
 import {
     CreditsComponent, GameDateComponent, MissionsComponent, PlayerNamesComponent,
@@ -273,7 +275,8 @@ export class Spaceport extends Menu<Entity> {
          * for the hull docked here and with the Abort that edits the
          * landing's working copy. */
         private openMissionInfo?: (entity: Entity,
-            abort?: MissionInfoAbort) => Promise<unknown>) {
+            abort?: MissionInfoAbort, openMap?: MissionInfoOpenMap)
+            => Promise<unknown>) {
         super(displayAssets, simulationData, SPACEPORT_PICT, controlEvents);
         this.container.name = 'Spaceport';
 
@@ -480,7 +483,7 @@ export class Spaceport extends Menu<Entity> {
             // top of the focus stack while open, so the spaceport keys
             // stay quiet under them and 'd' backs out of just the
             // overlay.
-            map: () => this.openDockedMap(),
+            map: () => void this.openDockedMap(),
             properties: () => void this.openDockedPlayerInfo(),
             // 'i': the mission dialog, with a working Abort, as on the
             // original's spaceport (reference "#324 mission BBS after an
@@ -582,8 +585,9 @@ export class Spaceport extends Menu<Entity> {
      * every docked reader (playerComponent), so a venue's purchases and
      * accepted missions show at once.
      */
-    private openDockedMap() {
-        void this.openStarmap?.({
+    private openDockedMap(viewedMarks?: MissionMapMark[]) {
+        return this.openStarmap?.({
+            viewedMarks,
             date: this.playerComponent(GameDateComponent),
             missionMarks: this.activeMissionMarks(),
             playerBits: this.playerComponent(ControlBitsComponent),
@@ -929,7 +933,16 @@ export class Spaceport extends Menu<Entity> {
                 return true;
             }
             : undefined;
-        await this.openMissionInfo?.(transaction?.ship ?? this.input, abort);
+        // 'm' in the dialog: the docked map over it, marking the
+        // selected mission in green (missionInfoMapMarks), read through
+        // the landing's working copy like openDockedMap.
+        const openMap: MissionInfoOpenMap | undefined = this.openStarmap
+            && (async selected => this.openDockedMap(selected
+                ? missionInfoMapMarks(this.universe, selected,
+                    this.playerComponent(ControlBitsComponent) ?? new Set())
+                : []));
+        await this.openMissionInfo?.(transaction?.ship ?? this.input, abort,
+            openMap);
     }
 
     /**
@@ -1636,7 +1649,7 @@ export class Spaceport extends Menu<Entity> {
         for (const venue of [this.outfitter, this.shipyard, this.bar,
             this.tradeCenter]) {
             if (venue) {
-                venue.onMapKey = () => this.openDockedMap();
+                venue.onMapKey = () => void this.openDockedMap();
             }
         }
         // The landing's settings may have arrived before the stellar's

@@ -8,7 +8,7 @@ import {
 } from '../nova_plugin/player/index.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
 import {
-    expandMissionText, missionDisplayName,
+    expandMissionText, MissionMapMark, missionDisplayName, selectedMissionMarks,
 } from '../nova_plugin/missions/index.js';
 import {
     makeDescTextContext, playerGender, ActiveRanksComponent, ControlBitsComponent,
@@ -33,6 +33,34 @@ import { wrapIndex } from './list_selection.js';
  * the record is on its way and false when there was nothing to abort.
  */
 export type MissionInfoAbort = (missionId: string) => Promise<boolean>;
+
+/**
+ * The 'm' key's action: opens the starmap over the dialog for the
+ * selected mission (undefined with nothing listed) and resolves when the
+ * map closes, the dialog then taking the keyboard back. In flight
+ * mission_info_plugin.ts opens the flight map, docked the spaceport opens
+ * its own (both with the selection's green marks: missionInfoMapMarks).
+ */
+export type MissionInfoOpenMap =
+    (selected: [string, ActiveMission] | undefined) => Promise<unknown>;
+
+/**
+ * The green marks the map opened from the dialog shows for the selected
+ * mission (selectedMissionMarks): its current destination (and its
+ * special ships' system under 0x0200) when its mïsn has Flags 0x0100,
+ * nothing otherwise, resolved with the player's control bits (a stacked
+ * copy picks the visible system). MEASURED (reference "Mission list ->
+ * map (missionmap)"): `m` in the `i` dialog opens the map over it, in
+ * flight and docked, with the selected Ferry Passengers job's arrow green
+ * where its orange was; a flagless job's selection changes nothing.
+ */
+export function missionInfoMapMarks(universe: MissionUniverse,
+    [missionId, active]: [string, ActiveMission],
+    bits: ReadonlySet<number>): MissionMapMark[] {
+    return selectedMissionMarks(missionId, active,
+        universe.getMission(missionId),
+        planet => universe.systemIdOfPlanet(planet, bits));
+}
 
 // The Mission Info dialog on the 471x155 PICT 8517 frame: a left list of
 // the player's active missions, a right pane with the selected mission's
@@ -124,6 +152,9 @@ export class MissionInfoDialog {
     private currentDay = 0;
     private entity?: Entity;
     private abortAction?: MissionInfoAbort;
+    private openMapAction?: MissionInfoOpenMap;
+    /** True while the map opened from here is up ('m' is then the map's). */
+    private mapOpen = false;
     /** <PN>/<PSN>-style identity values, loaded per show(). */
     private identity: PlayerIdentitySubs = {};
     private aborting = false;
@@ -196,6 +227,7 @@ export class MissionInfoDialog {
             // 'i' toggles the dialog closed again; 'd'/Escape backs out.
             missions: () => this.closed.next(),
             depart: () => this.closed.next(),
+            map: () => void this.openMap(),
         });
     }
 
@@ -221,10 +253,12 @@ export class MissionInfoDialog {
      * Shows the dialog for a ship entity; resolves when dismissed.
      * Abort works through `abort`; without one the button stays greyed.
      */
-    async show(entity: Entity, abort?: MissionInfoAbort): Promise<void> {
+    async show(entity: Entity, abort?: MissionInfoAbort,
+        openMap?: MissionInfoOpenMap): Promise<void> {
         const ticket = this.openTicket;
         this.entity = entity;
         this.abortAction = abort;
+        this.openMapAction = openMap;
         this.identity = await playerIdentitySubs(this.universe,
             entity.components.get(ShipComponent)?.id, undefined,
             entity.components.get(ActiveRanksComponent),
@@ -417,6 +451,26 @@ export class MissionInfoDialog {
                 !this.universe.getMission(id)?.flags.invisible
                 && !active.shipObjective?.failed)
             : [];
+    }
+
+    /**
+     * 'm': the starmap over the dialog, marking the selected mission
+     * (MissionInfoOpenMap). The map binds its own controls on top of
+     * this dialog's, so closing it hands the keyboard back here with the
+     * same row selected.
+     */
+    private async openMap() {
+        if (!this.openMapAction || this.mapOpen || !this.container.visible) {
+            return;
+        }
+        this.mapOpen = true;
+        try {
+            await this.openMapAction(this.missions[this.selectedIndex]);
+        } catch (e) {
+            console.warn('Mission info failed to open the map:', e);
+        } finally {
+            this.mapOpen = false;
+        }
     }
 
     private moveSelection(delta: number) {

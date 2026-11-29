@@ -27,6 +27,8 @@ import {
     OpenMissionInfoResource,
 } from './mission_info_plugin.js';
 import { ScreenSize } from './screen_size_plugin.js';
+import { OpenStarmapResource } from './starmap_plugin.js';
+import type { OpenStarmapOptions } from '../spaceport/starmap.js';
 import { Stage } from './stage_resource.js';
 import { StatusLineResource } from './status_message_plugin.js';
 
@@ -214,6 +216,122 @@ describe('in-flight mission info key (wave 11)', () => {
             await settle();
             expect(aborts.length).toBe(1);
         });
+
+    describe('m: the map over the dialog (reference "Mission list -> '
+        + 'map (missionmap)")', () => {
+        /** A mission whose travel and return stellars sit in two other
+         * systems: Kestrel's rock, then Ossory's refuge. */
+        function errand(id: string): ActiveMission {
+            return { ...active(id), travelPlanet: SYNTHETIC.planets.kestrelRock,
+                returnPlanet: SYNTHETIC.planets.refuge };
+        }
+        const pressM = (controls: { next(e: ControlEvent): void }) =>
+            controls.next({ action: 'map', state: 'start' });
+
+        /** The courier job with mïsn Flags 0x0100 (green arrows) or not. */
+        function greenCourier(green: boolean) {
+            const courier = SYNTHETIC.missions.courier;
+            const original = MissionUniverse.prototype.getMission;
+            spyOn(MissionUniverse.prototype, 'getMission').and.callFake(
+                function (this: MissionUniverse, id: string) {
+                    const mission = original.call(this, id);
+                    return mission && id === courier
+                        ? { ...mission, flags: { ...mission.flags,
+                            showGreenArrowInBriefing: green } }
+                        : mission;
+                });
+            return courier;
+        }
+
+        it('opens the flight map with the selection\'s green marks, and '
+            + 'closing it returns to the dialog', async () => {
+            const courier = greenCourier(true);
+            const flown = await openWith([[courier, errand(courier)]]);
+            const opened: OpenStarmapOptions[] = [];
+            let close!: () => void;
+            flown.world.resources.set(OpenStarmapResource, async options => {
+                opened.push(options ?? {});
+                await new Promise<void>(resolve => { close = resolve; });
+                return [];
+            });
+            const controls = flown.world.resources.get(ControlsSubject)!;
+            pressM(controls);
+            await settle();
+            expect(opened.length).toBe(1);
+            // The current leg only: the travel stop (Kestrel) is not done.
+            expect(opened[0].viewedMarks).toEqual([
+                { systemId: SYNTHETIC.systems.kestrel, kind: 'destination',
+                    missionId: courier },
+            ]);
+            // The dialog stays up under the map; a second m while the map
+            // is up opens nothing more.
+            expect(flown.dialog.container.visible).toBeTrue();
+            pressM(controls);
+            await settle();
+            expect(opened.length).toBe(1);
+            close();
+            await settle();
+            // Back in the dialog: i closes it, as before the map.
+            expect(flown.dialog.container.visible).toBeTrue();
+            flown.pressI();
+            await settle();
+            expect(flown.dialog.container.visible).toBeFalse();
+        });
+
+        it('opens the map with no green for a job without Flags 0x0100',
+            async () => {
+                const courier = greenCourier(false);
+                const flown = await openWith([[courier, errand(courier)]]);
+                const opened: OpenStarmapOptions[] = [];
+                flown.world.resources.set(OpenStarmapResource,
+                    async options => {
+                        opened.push(options ?? {});
+                        return [];
+                    });
+                pressM(flown.world.resources.get(ControlsSubject)!);
+                await settle();
+                expect(opened.map(o => o.viewedMarks)).toEqual([[]]);
+                expect(flown.dialog.container.visible).toBeTrue();
+                flown.pressI();
+                await settle();
+            });
+
+        it('does nothing without a map to open', async () => {
+            const courier = SYNTHETIC.missions.courier;
+            const flown = await openWith([[courier, errand(courier)]]);
+            pressM(flown.world.resources.get(ControlsSubject)!);
+            await settle();
+            expect(flown.dialog.container.visible).toBeTrue();
+            flown.pressI();
+            await settle();
+        });
+
+        it('hands the docked dialog\'s selection to the spaceport\'s map',
+            async () => {
+                const courier = SYNTHETIC.missions.courier;
+                const { world, dialog } = await flight([]);
+                const asked: unknown[] = [];
+                const closed = world.resources.get(OpenMissionInfoResource)!(
+                    new Entity()
+                        .addComponent(ShipComponent, { id: SYNTHETIC.ships.skiff })
+                        .addComponent(MissionsComponent,
+                            new Map([[courier, errand(courier)]]))
+                        .addComponent(GameDateComponent,
+                            { day: 1, month: 1, year: 1177 }),
+                    undefined,
+                    async selected => { asked.push(selected?.[0]); });
+                for (let i = 0; i < 2000 && !dialog.container.visible; i++) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
+                pressM(world.resources.get(ControlsSubject)!);
+                await settle();
+                expect(asked).toEqual([courier]);
+                expect(dialog.container.visible).toBeTrue();
+                world.resources.get(ControlsSubject)!
+                    .next({ action: 'missions', state: 'start' });
+                await closed;
+            });
+    });
 
     describe('docked (the spaceport\'s i)', () => {
         function docked(missions: [string, ActiveMission][]) {

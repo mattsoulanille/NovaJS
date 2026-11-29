@@ -20,13 +20,60 @@ export interface MissionMapMark {
 }
 
 /**
- * The systems to mark on the starmap for the player's active missions,
- * per the mïsn map flags. Pure: `systemOfStellar` maps a planet id to
- * its system id (undefined = unplaced), `getMission` fetches the static
- * mission data (undefined = not loaded). Destination marks come from the
- * travel/return stellars unless hideDestArrows is set; a ship-goal
- * system is marked only under showArrowForShipSyst. Deduplicated per
- * (system, kind, mission).
+ * What a mission's marks are read from: an active mission, or a Mission
+ * BBS listing (a MissionOffer, whose travel stop is never done yet).
+ */
+export interface MarkableMission {
+    travelPlanet: string | null;
+    returnPlanet: string | null;
+    /** Absent for a listing: not visited yet. */
+    travelDone?: boolean;
+    shipObjective?: { systemId?: string | null };
+}
+
+/**
+ * The systems ONE mission marks, per its mïsn map flags (deduplicated,
+ * in order):
+ *  - its CURRENT destination: the travel stellar's system until the
+ *    travel stop is done, then the return stellar's. MEASURED (reference
+ *    "Mission list -> map (missionmap)"): a pickup-at-TravelStel /
+ *    deliver-to-ReturnStel job not yet at its pickup marks only the
+ *    pickup's system, none on the return's. None under hideDestArrows
+ *    (Flags 0x0002).
+ *  - the special ships' system, under showArrowForShipSyst (0x0200),
+ *    drawn with the same arrow.
+ */
+export function missionMarksOf(missionId: string, markable: MarkableMission,
+    mission: MissionData,
+    systemOfStellar: (planetId: string) => string | undefined):
+    MissionMapMark[] {
+    const marks: MissionMapMark[] = [];
+    const add = (systemId: string | undefined,
+        kind: MissionMapMark['kind']) => {
+        if (systemId && !marks.some(m =>
+            m.systemId === systemId && m.kind === kind)) {
+            marks.push({ systemId, kind, missionId });
+        }
+    };
+    if (!mission.flags.hideDestArrows) {
+        const leg = markable.travelPlanet && !markable.travelDone
+            ? markable.travelPlanet : markable.returnPlanet;
+        if (leg) {
+            add(systemOfStellar(leg), 'destination');
+        }
+    }
+    if (mission.flags.showArrowForShipSyst) {
+        add(markable.shipObjective?.systemId ?? undefined, 'shipSyst');
+    }
+    return marks;
+}
+
+/**
+ * The systems to mark on the starmap for the player's active missions
+ * (the orange arrows): {@link missionMarksOf} for each. Pure:
+ * `systemOfStellar` maps a planet id to its system id (undefined =
+ * unplaced), `getMission` fetches the static mission data (undefined =
+ * not loaded, no marks). Deduplicated per (system, kind, mission).
  */
 export function missionMapMarks(missions: Iterable<ActiveMission>,
     getMission: (id: string) => MissionData | undefined,
@@ -34,37 +81,40 @@ export function missionMapMarks(missions: Iterable<ActiveMission>,
     MissionMapMark[] {
     const marks: MissionMapMark[] = [];
     const seen = new Set<string>();
-    const add = (systemId: string | undefined,
-        kind: MissionMapMark['kind'], missionId: string) => {
-        if (!systemId) {
-            return;
-        }
-        const key = `${systemId}|${kind}|${missionId}`;
-        if (seen.has(key)) {
-            return;
-        }
-        seen.add(key);
-        marks.push({ systemId, kind, missionId });
-    };
     for (const active of missions) {
         const mission = getMission(active.id);
         if (!mission) {
             continue;
         }
-        if (!mission.flags.hideDestArrows) {
-            if (active.travelPlanet) {
-                add(systemOfStellar(active.travelPlanet),
-                    'destination', active.id);
+        for (const mark of missionMarksOf(active.id, active, mission,
+            systemOfStellar)) {
+            const key = `${mark.systemId}|${mark.kind}|${mark.missionId}`;
+            if (!seen.has(key)) {
+                seen.add(key);
+                marks.push(mark);
             }
-            if (active.returnPlanet) {
-                add(systemOfStellar(active.returnPlanet),
-                    'destination', active.id);
-            }
-        }
-        if (mission.flags.showArrowForShipSyst
-            && active.shipObjective?.systemId) {
-            add(active.shipObjective.systemId, 'shipSyst', active.id);
         }
     }
     return marks;
+}
+
+/**
+ * The GREEN marks of the one mission selected in a list (a Mission BBS
+ * listing, or a row of the `i` active-missions dialog) for the map opened
+ * over that list. MEASURED (reference "Mission list -> map
+ * (missionmap)"): only a mïsn with Flags 0x0100 ("Show green arrow on map
+ * in initial briefing") gets any; a stock 0x0100 job (Ferry Passengers)
+ * was green, and kit jobs without the flag got nothing, in the BBS and in
+ * the `i` dialog alike. The green covers what
+ * the mission's orange would ({@link missionMarksOf}), and the map then
+ * draws the selected mission's own orange marks no more (starmap.ts).
+ */
+export function selectedMissionMarks(missionId: string,
+    markable: MarkableMission, mission: MissionData | undefined,
+    systemOfStellar: (planetId: string) => string | undefined):
+    MissionMapMark[] {
+    if (!mission?.flags.showGreenArrowInBriefing) {
+        return [];
+    }
+    return missionMarksOf(missionId, markable, mission, systemOfStellar);
 }
