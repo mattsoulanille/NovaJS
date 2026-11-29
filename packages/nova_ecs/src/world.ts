@@ -521,7 +521,6 @@ export class World {
     addSystemSet(systemSet: SystemSet): this {
         this.addPhase(systemSet.phase);
 
-        // Each addSystem re-sorts; fine, this is very rarely called.
         for (const system of systemSet.systems) {
             this.addSystem(system);
         }
