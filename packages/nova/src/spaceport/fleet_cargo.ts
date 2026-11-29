@@ -83,12 +83,15 @@ import {
  * bookkeeping and matches the fiction.
  *
  * ONLY LANDED ESCORTS TRADE. The holds come from the client's landed
- * roster — escorts that put down on the same rock as the player. An
- * escort still in flight above the port is SIMULATION state that every
- * peer owns; writing its hold from a UI dialog would be a desync. An
- * escort in another system is not at the market at all. The roster is
- * snapshotted when the exchange opens, so an escort that touches down
- * mid-visit joins the fleet on the next visit (deliberate: a working
+ * roster — escorts that put down on the same rock as the player, which
+ * since Matthew's 2026-11-28 ruling is every escort that can land, on the
+ * player's own landing tick (player_escort_plugin.ts, LANDING IS
+ * INSTANT). The exception is a DISABLED escort, still in flight above the
+ * port: that is SIMULATION state that every peer owns, and writing its
+ * hold from a UI dialog would be a desync. An escort in another system is
+ * not at the market at all. The roster is snapshotted when the exchange
+ * opens, so an escort that touches down mid-visit (a disabled one that
+ * recovered) joins the fleet on the next visit (deliberate: a working
  * trade session cannot grow a hold underneath itself).
  *
  * AND THIS LANDING'S HIRES TRADE AT ONCE. An escort HIRED at the bar

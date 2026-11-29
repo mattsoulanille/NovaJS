@@ -20,7 +20,7 @@ import { completeEntity } from '../spawn/index.js';
 import { EscortCommandComponent } from './escort_command.js';
 import { OwnerComponent, SourceComponent } from '../combat/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
-import { ArmorComponent, FuelComponent } from '../ship/index.js';
+import { ArmorComponent, DisabledComponent, FuelComponent } from '../ship/index.js';
 import { InitiateJumpEvent } from '../travel/index.js';
 import { makeShip } from '../ship/index.js';
 import { makeSystem } from '../make_system.js';
@@ -356,66 +356,49 @@ describe('escort re-attachment', () => {
 });
 
 describe('escorts landing with the player', () => {
-    it('orders owned escorts to the stellar and lands them', async () => {
-        const { world, addEscort } = await makeWorld();
-        const escort = await addEscort('escort');
-        const landed: EscortLanded[] = [];
-        world.events.get(EscortLandedEvent).subscribe(
-            ({ data }) => landed.push(data));
-        world.step();
-        // Damage the escort so we can prove the captured entity is the
-        // real one rather than a rebuild from its ship id.
-        escort.components.get(ArmorComponent)!.current = 42;
-
-        world.emit(LandEvent, { id: 'test:planet', uuid: PLANET }, [PLAYER]);
-        world.step();
-        expect(escort.components.get(EscortLandingComponent))
-            .toEqual({ planet: PLANET });
-
-        // The player docks: its entity leaves the simulation.
-        world.entities.delete(PLAYER);
-        stepUntil(world, () => landed.length > 0);
-        expect(world.entities.has('escort')).toBeFalse();
-        expect(landed.length).toEqual(1);
-        expect(landed[0].player).toEqual(PLAYER);
-        expect(landed[0].planet).toEqual(PLANET);
-        // Captured with its state intact and no stale landing order.
-        expect(landed[0].entity.components.get(ArmorComponent)?.current)
-            .toEqual(42);
-        expect(landed[0].entity.components.has(EscortLandingComponent))
-            .toBeFalse();
-        expect(landed[0].entity.components.get(PlayerEscortComponent)?.player)
-            .toEqual(PLAYER);
-    });
-
-    it('lands inside the escort landing window', async () => {
-        const { world, addEscort, planet } = await makeWorld();
-        await addEscort('escort');
-        const landed: EscortLanded[] = [];
-        world.events.get(EscortLandedEvent).subscribe(
-            ({ data }) => landed.push(data));
-        world.step();
-        world.emit(LandEvent, { id: 'test:planet', uuid: PLANET }, [PLAYER]);
-        world.step();
-        world.entities.delete(PLAYER);
-        const steps = stepUntil(world, () => landed.length > 0);
-        // A 2000px approach at 300px/s takes ~485 steps (~8s of sim time).
-        // The bound is a regression guard on the approach controller: a
-        // change that makes escorts dawdle or orbit the stellar fails here.
-        expect(steps).toBeLessThan(900);
-        const movement =
-            landed[0].entity.components.get(MovementStateComponent)!;
-        const planetPosition =
-            planet.components.get(MovementStateComponent)!.position;
-        expect(Position.fromVectorLike(planetPosition)
-            .subtract(movement.position).lengthSquared)
-            .toBeLessThanOrEqual(ESCORT_LAND_DISTANCE_SQUARED);
-    });
-
-    it('cancels a bay fighter\'s return home so it lands instead',
+    // Matthew 2026-11-28: escorts land on the player's own landing tick
+    // (player_escort_plugin.ts, LANDING IS INSTANT).
+    it('lands every owned escort on the player\'s landing tick, whole',
         async () => {
+            const { world, addEscort } = await makeWorld();
+            const near = await addEscort('escort-b', 0, 200);
+            await addEscort('escort-a', 0, 3000);
+            const landed: EscortLanded[] = [];
+            world.events.get(EscortLandedEvent).subscribe(
+                ({ data }) => landed.push(data));
+            world.step();
+            // Damage one so we can prove the captured entity is the real
+            // one rather than a rebuild from its ship id.
+            near.components.get(ArmorComponent)!.current = 42;
+
+            world.emit(LandEvent, { id: 'test:planet', uuid: PLANET },
+                [PLAYER]);
+            world.step();
+
+            // Both gone on that one tick, however far out they were, in
+            // uuid order, while the player is still in the world (the
+            // client removes it on its next frame).
+            expect(world.entities.has(PLAYER)).toBeTrue();
+            expect(world.entities.has('escort-a')).toBeFalse();
+            expect(world.entities.has('escort-b')).toBeFalse();
+            expect(landed.map(row => row.uuid))
+                .toEqual(['escort-a', 'escort-b']);
+            for (const row of landed) {
+                expect(row.player).toEqual(PLAYER);
+                expect(row.planet).toEqual(PLANET);
+                expect(row.entity.components.has(EscortLandingComponent))
+                    .toBeFalse();
+                expect(row.entity.components.get(PlayerEscortComponent)
+                    ?.player).toEqual(PLAYER);
+            }
+            expect(landed[1].entity.components.get(ArmorComponent)?.current)
+                .toEqual(42);
+        });
+
+    it('lands a bay fighter flying home with its carrier, its return '
+        + 'cancelled', async () => {
             const { world, addShip } = await makeWorld();
-            const fighter = await addShip('fighter', 0, 200, ship => {
+            await addShip('fighter', 0, 200, ship => {
                 ship.components.set(OwnerComponent, { owner: PLAYER });
                 ship.components.set(SourceComponent, PLAYER);
                 ship.components.set(ReturnWhenTargetRemovedComponent,
@@ -425,14 +408,96 @@ describe('escorts landing with the player', () => {
                 ship.components.set(ReturnComponent, undefined);
                 ship.components.set(CollectableEscortComponent, undefined);
             });
+            const landed: EscortLanded[] = [];
+            world.events.get(EscortLandedEvent).subscribe(
+                ({ data }) => landed.push(data));
             world.step();
             world.emit(LandEvent, { id: 'test:planet', uuid: PLANET },
                 [PLAYER]);
             world.step();
-            expect(fighter.components.has(EscortLandingComponent)).toBeTrue();
+            expect(world.entities.has('fighter')).toBeFalse();
+            expect(landed.map(row => row.uuid)).toEqual(['fighter']);
+            const fighter = landed[0].entity;
             expect(fighter.components.has(ReturnComponent)).toBeFalse();
             expect(fighter.components.has(CollectableEscortComponent))
                 .toBeFalse();
+        });
+
+    it('leaves a disabled escort in space under the old landing order',
+        async () => {
+            const { world, addEscort } = await makeWorld();
+            const hulk = await addEscort('hulk', 0, 300);
+            await addEscort('sound', 0, 400);
+            const landed: EscortLanded[] = [];
+            world.events.get(EscortLandedEvent).subscribe(
+                ({ data }) => landed.push(data));
+            world.step();
+            hulk.components.set(DisabledComponent,
+                { repairAt: null, hulk: true });
+
+            world.emit(LandEvent, { id: 'test:planet', uuid: PLANET },
+                [PLAYER]);
+            world.step();
+            expect(landed.map(row => row.uuid)).toEqual(['sound']);
+            expect(world.entities.has('hulk')).toBeTrue();
+            expect(hulk.components.get(EscortLandingComponent))
+                .toEqual({ planet: PLANET });
+        });
+
+    it('does not land another player\'s escorts or a mission ship',
+        async () => {
+            const { world, addShip, addEscort } = await makeWorld();
+            await addEscort('mine');
+            await addShip('other player', 1000, 0, ship => {
+                ship.components.set(ControlledByComponent,
+                    { peerId: 'other peer' });
+            });
+            await addShip('their escort', 1000, 200, ship => {
+                ship.components.set(FormationComponent,
+                    { leader: 'other player', slot: 0 });
+            });
+            await addShip('mission ship', 0, 500, ship => {
+                ship.components.set(FormationComponent,
+                    { leader: PLAYER, slot: 1 });
+                ship.components.set(MissionShipComponent,
+                    { mission: 'test:mission', owner: PLAYER });
+            });
+            const landed: EscortLanded[] = [];
+            world.events.get(EscortLandedEvent).subscribe(
+                ({ data }) => landed.push(data));
+            world.step();
+            world.emit(LandEvent, { id: 'test:planet', uuid: PLANET },
+                [PLAYER]);
+            world.step();
+            // (A mission ship of no live mission is despawned by its own
+            // system, so only the hand-over is checked for it.)
+            expect(landed.map(row => row.uuid)).toEqual(['mine']);
+            expect(world.entities.has('their escort')).toBeTrue();
+        });
+
+    it('flies an escort under a landing order into the escort landing '
+        + 'window (a disabled one that recovered)', async () => {
+            const { world, addEscort, planet } = await makeWorld();
+            const escort = await addEscort('escort');
+            const landed: EscortLanded[] = [];
+            world.events.get(EscortLandedEvent).subscribe(
+                ({ data }) => landed.push(data));
+            world.step();
+            world.entities.delete(PLAYER);
+            escort.components.set(EscortLandingComponent, { planet: PLANET });
+            const steps = stepUntil(world, () => landed.length > 0);
+            // A 2000px approach at 300px/s takes ~485 steps (~8s of sim
+            // time). The bound is a regression guard on the approach
+            // controller: a change that makes escorts dawdle or orbit the
+            // stellar fails here.
+            expect(steps).toBeLessThan(900);
+            const movement =
+                landed[0].entity.components.get(MovementStateComponent)!;
+            const planetPosition =
+                planet.components.get(MovementStateComponent)!.position;
+            expect(Position.fromVectorLike(planetPosition)
+                .subtract(movement.position).lengthSquared)
+                .toBeLessThanOrEqual(ESCORT_LAND_DISTANCE_SQUARED);
         });
 
     it('does not order a landing at a gate stellar', async () => {
@@ -479,17 +544,18 @@ describe('escorts landing with the player', () => {
             .toEqual(PLAYER);
     });
 
-    it('re-attaches an escort still flying to the planet at liftoff',
+    it('re-attaches a disabled escort left in space at liftoff',
         async () => {
             const { world, addEscort } = await makeWorld();
             const escort = await addEscort('escort');
             world.step();
+            escort.components.set(DisabledComponent,
+                { repairAt: null, hulk: true });
             world.emit(LandEvent, { id: 'test:planet', uuid: PLANET },
                 [PLAYER]);
             world.step();
             const player = world.entities.get(PLAYER)!;
             world.entities.delete(PLAYER);
-            // Part-way to the planet, still in the air.
             for (let i = 0; i < 20; i++) {
                 world.step();
             }
@@ -741,11 +807,12 @@ describe('escorts following a gate transit', () => {
                 .toEqual({ player: PLAYER, parent: PLAYER, deal: NO_DEAL });
         });
 
-    it('does not carry anything at an ordinary stellar', async () => {
-        // The two LandEvent systems split on `gate` and never both act: an
-        // ordinary landing issues orders and sweeps nothing.
+    it('leaves an ordinary stellar to the landing sweep', async () => {
+        // The two LandEvent systems split on `gate` and never both act: at
+        // an ordinary stellar only EscortLandOrderSystem lands the escort,
+        // so it is handed over exactly once.
         const { world, addEscort } = await makeWorld();
-        const escort = await addEscort('escort');
+        await addEscort('escort');
         const landed: EscortLanded[] = [];
         world.events.get(EscortLandedEvent).subscribe(
             ({ data }) => landed.push(data));
@@ -754,9 +821,8 @@ describe('escorts following a gate transit', () => {
         world.emit(LandEvent, { id: 'test:planet', uuid: PLANET }, [PLAYER]);
         world.step();
 
-        expect(landed.length).toEqual(0);
-        expect(world.entities.has('escort')).toBeTrue();
-        expect(escort.components.has(EscortLandingComponent)).toBeTrue();
+        expect(landed.map(row => row.uuid)).toEqual(['escort']);
+        expect(world.entities.has('escort')).toBeFalse();
     });
 });
 

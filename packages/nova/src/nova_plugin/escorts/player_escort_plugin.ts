@@ -77,14 +77,28 @@ import { ShipComponent, ShipPhysicsComponent } from '../ship/index.js';
  *    rebuilt on return, so genuinely-released NPC followers keep behaving
  *    exactly as before.
  *
- *  - LANDING. The player's LandEvent orders their escorts to the same
- *    stellar (EscortLandOrderSystem). Each escort flies there
- *    (EscortLandingSystem) and, inside a relaxed landing window, is
- *    removed from the simulation and handed to the owning client as a
- *    fully serialized entity via EscortLandedEvent — the same split
- *    landing itself uses (deterministic despawn in the sim; the per-player
- *    roster lives client-side, see spaceport/landed_escorts.ts). Other
- *    peers simply watch the escorts land.
+ *  - LANDING IS INSTANT. On the player's LandEvent at a stellar, every
+ *    escort of theirs that can land lands ON THAT TICK
+ *    (EscortLandOrderSystem): removed from the simulation and handed to
+ *    the owning client as a fully serialized entity via EscortLandedEvent
+ *    — the same split landing itself uses (deterministic despawn in the
+ *    sim; the per-player roster lives client-side, see
+ *    spaceport/landed_escorts.ts). Every peer sees them vanish on the same
+ *    tick. Matthew's ruling (2026-11-28): "As odd as it may look, I think
+ *    we should make landing instantly cause escorts to land as well. It's
+ *    inconvenient to wait for them to land while trying to trade." The
+ *    original pauses on landing, so its escorts are never seen flying in
+ *    either. This is the default behaviour, not a room rule. They used to
+ *    fly down and land one by one (EscortLandingSystem), so a trade
+ *    center opened at once saw only the ones already down.
+ *
+ *    The one escort that cannot land is a DISABLED one: it cannot fly, and
+ *    landing is still the escort's own act. It keeps the old landing order
+ *    (EscortLandingComponent) and stays in space where it was hit, flown
+ *    in by EscortLandingSystem only if it recovers while the player is
+ *    down; at the lift-off EscortReattachSystem puts it back in formation,
+ *    exactly as before. Escorts in another system (left behind by a jump
+ *    exclusion) are not in this world and are not touched.
  *
  *  - DEPARTURE. The client respawns the roster alongside the relaunched
  *    player (browser.ts). Escorts that never made it to the planet are
@@ -787,36 +801,63 @@ export const EscortPayrollSystem = new System({
 });
 
 /**
- * The player landed: their escorts head for the same stellar.
+ * The player landed: their escorts land with them, on this tick (see
+ * LANDING IS INSTANT in the module comment).
+ *
+ * Every escort the gate sweep would take (sweepableEscorts' 'gate' rule:
+ * everything of the player's — hired, captured, deployed bay fighters, a
+ * zero-energy hull — but mission ships, which their mission respawns) is
+ * handed to the owning client through EscortLandedEvent, in uuid order,
+ * exactly as EscortLandingSystem hands over one that touched down: the
+ * landing order dropped, the plunder record cleared, removed from the
+ * world. A fighter that was flying home to its bay lands on the planet
+ * instead — its carrier is leaving the system, so there is no bay to
+ * reach. A DISABLED escort cannot land: it gets the old landing order
+ * instead and stays where it is.
  *
  * Runs on the landing ship (LandEvent is targeted at it) on every peer,
- * so every peer stamps the same orders. Gates (hypergates and wormholes)
- * are skipped, and still are: an escort has no reason to fly down to a
- * gate, because EscortFollowGateSystem takes the whole flock through it
- * with the player on this very event. The two systems split the same
- * LandEvent on `gate` and never both act.
+ * so every peer removes the same escorts on the same tick. The player
+ * itself leaves the world on the client's next frame (client/docking.ts),
+ * and the escorts' carry events are in this frame's event list behind the
+ * LandEvent, so the client holds them before it opens the spaceport.
+ *
+ * Gates (hypergates and wormholes) are skipped: EscortFollowGateSystem
+ * takes the whole flock through with the player on this very event. The
+ * two systems split the same LandEvent on `gate` and never both act.
  */
 export const EscortLandOrderSystem = new System({
     name: 'EscortLandOrder',
     events: [LandEvent],
-    args: [UUID, LandEvent, Entities] as const,
-    step(playerUuid, land, entities) {
+    args: [UUID, LandEvent, Entities, Emit] as const,
+    step(playerUuid, land, entities, emit) {
         const planet = entities.get(land.uuid);
         if (!planet || planet.components.get(PlanetDataComponent)?.gate) {
             return;
         }
-        for (const [, escort] of entities) {
-            if (escort.components.get(PlayerEscortComponent)?.player
-                !== playerUuid) {
+        // Collected (and sorted) before anything is deleted.
+        for (const escortUuid of sweepableEscorts(entities, playerUuid,
+            'gate')) {
+            const escort = entities.get(escortUuid);
+            if (!escort) {
                 continue;
             }
-            escort.components.set(EscortLandingComponent,
-                { planet: land.uuid });
-            // A fighter that was flying home to its bay lands on the
-            // planet instead — its carrier is leaving the system, so
-            // there is no bay to reach.
             escort.components.delete(ReturnComponent);
             escort.components.delete(CollectableEscortComponent);
+            if (escort.components.has(DisabledComponent)) {
+                escort.components.set(EscortLandingComponent,
+                    { planet: land.uuid });
+                continue;
+            }
+            escort.components.delete(EscortLandingComponent);
+            // Landing-and-departing ends this escort's plunder life
+            // segment (Matthew's ruling — see clearPlunderRecord).
+            clearPlunderRecord(escort);
+            entities.delete(escortUuid);
+            deImmerify(escort);
+            emit(EscortLandedEvent, {
+                entity: escort, uuid: escortUuid, player: playerUuid,
+                planet: land.uuid,
+            }, [escortUuid]);
         }
     },
 });
@@ -1252,7 +1293,10 @@ export const EscortFollowGateSystem = new System({
 /**
  * Flies a landing escort to its stellar and, inside the relaxed landing
  * window, removes it from the simulation and hands the whole serialized
- * entity to the owning client (EscortLandedEvent). The despawn is
+ * entity to the owning client (EscortLandedEvent). Since landing became
+ * instant (EscortLandOrderSystem) only a DISABLED escort is ever given the
+ * order, so this flies one in only if it recovers while its player is
+ * down (and carries any order an older snapshot or save still holds). The despawn is
  * simulation state (every peer does it); the roster the event feeds is
  * per-player client state.
  *

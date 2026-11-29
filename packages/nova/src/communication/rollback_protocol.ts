@@ -1368,6 +1368,17 @@ export const STATE_HASH_INTERVAL = 60;
 //    fireSubs). No input or message kind changes. The derived wire schema
 //    fingerprint changes (0a228911221214e6 -> be7c635ec8bcb322), and the
 //    join gate keeps older and newer builds apart.
+//    Also under 8, no further bump (sim-rule change only): escorts land
+//    with their player (Matthew 2026-11-28). On a player's LandEvent at an
+//    ordinary stellar, EscortLandOrderSystem (escorts/
+//    player_escort_plugin.ts) now removes every escort the gate sweep
+//    would take, except a disabled one, on that tick and emits the
+//    existing EscortLandedEvent for each, in uuid order; a disabled escort
+//    gets the old EscortLandingComponent order and stays. Escorts no
+//    longer fly down and land one by one. No component, field, event,
+//    input or message kind changes: the derived wire schema fingerprint
+//    is unchanged (be7c635ec8bcb322), so only the build stamp keeps the
+//    builds on either side of it apart.
 
 export const PROTOCOL_VERSION = 8;
 
