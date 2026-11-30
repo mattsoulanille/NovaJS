@@ -27,6 +27,8 @@ import { FormationComponent, NpcComponent } from '../nova_plugin/npc/index.js';
 import {
     MurkCentreResource, MurkFadeSystem, MurkResource,
 } from './system_environment_plugin.js';
+import { CLOAK_FADE_MS, CLOAKED_ALPHA_SELF, selfCloakAlpha } from './cloak_fade.js';
+import { SimulationTimeResource } from './simulation_time.js';
 
 /**
  * A ship graphic's CONTAINER alpha has two contributors — the system's
@@ -303,4 +305,70 @@ describe('the area-cloak shimmer', () => {
         world.step();
         expect(graphic.container.alpha).toEqual(1);
     });
+});
+
+/**
+ * The fade itself (reference "How a cloak fades (cloakfade)", 2026-11-29):
+ * a cloak that switches while the ship is on screen fades it linearly over
+ * CLOAK_FADE_MS, the player's own ship down to its ghost and back.
+ */
+describe('the cloak fade on screen', () => {
+    const at = (world: World, ms: number) => world.resources.set(TimeResource,
+        { time: ms, delta_ms: 16, delta_s: 0.016 } as never);
+
+    it("fades someone else's ship out over the fade time, and back in",
+        async () => {
+            const { world, addShip } = await alphaWorld({ murk: 0 });
+            const graphic = addShip('ship', 100);
+            const ship = world.entities.get('ship')!;
+            world.step();
+            expect(graphic.container.alpha).toEqual(1);
+            ship.components.set(CloakActiveComponent, { active: true });
+            at(world, 2000);
+            world.step();
+            expect(graphic.container.alpha).toEqual(1);
+            at(world, 2000 + CLOAK_FADE_MS / 2);
+            world.step();
+            expect(graphic.container.alpha).toBeCloseTo(0.5, 6);
+            at(world, 2000 + CLOAK_FADE_MS);
+            world.step();
+            expect(graphic.container.alpha).toEqual(0);
+            ship.components.set(CloakActiveComponent, { active: false });
+            at(world, 5000);
+            world.step();
+            expect(graphic.container.alpha).toEqual(0);
+            at(world, 5000 + CLOAK_FADE_MS / 4);
+            world.step();
+            expect(graphic.container.alpha).toBeCloseTo(0.25, 6);
+            at(world, 5000 + CLOAK_FADE_MS);
+            world.step();
+            expect(graphic.container.alpha).toEqual(1);
+        });
+
+    it("keeps the player's own fade in phase with the synced since",
+        async () => {
+            const { world, player } = await alphaWorld({ murk: 0 });
+            const graphic = fakeGraphic();
+            player.components.set(ShipComponent, { id: 'nova:128' });
+            player.components.set(WeaponsStateComponent, new Map() as never);
+            player.components.set(IsIonizedComponent, false);
+            player.components.set(AnimationGraphicComponent, graphic);
+            world.step();
+            expect(graphic.container.alpha).toEqual(1);
+            // The sim switched the cloak on at sim time 10,000; the display
+            // first sees it with the sim clock already 400 ms on.
+            player.components.set(CloakActiveComponent,
+                { active: true, since: 10000 });
+            world.resources.set(SimulationTimeResource,
+                { time: 10400, delta_ms: 16, delta_s: 0.016, frame: 1 });
+            at(world, 3000);
+            world.step();
+            expect(graphic.container.alpha)
+                .toBeCloseTo(selfCloakAlpha(400 / CLOAK_FADE_MS), 6);
+            expect(graphic.container.alpha).toBeLessThan(1);
+            at(world, 3000 + CLOAK_FADE_MS);
+            world.step();
+            expect(graphic.container.alpha)
+                .toBeCloseTo(CLOAKED_ALPHA_SELF, 6);
+        });
 });

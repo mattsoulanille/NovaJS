@@ -8,7 +8,8 @@ import { ShipAnimationMode } from "novadatainterface/animation";
 import { AnimationComponent, SimulationGameDataResource } from '../nova_plugin/core/index.js';
 import { BeamDataComponent } from "../nova_plugin/combat/index.js";
 import {
-    SourceComponent, CloakActiveComponent, CloakScannerComponent, DisabledComponent,
+    SourceComponent, CloakActiveComponent, CloakScannerComponent,
+    DisabledComponent,
     FoldStateComponent, foldRatePerSecond, moveToward, IonizationColorComponent,
     IsIonizedComponent, ShipComponent, WeaponsStateComponent,
 } from '../nova_plugin/ship/index.js';
@@ -19,12 +20,17 @@ import { AnimationGraphic } from "./animation_graphic.js";
 import { AnimationGraphicComponent, ObjectDrawSystem } from "./animation_graphic_plugin.js";
 import { blinkPhaseFromUuid, runningLightState } from "./running_light_blink.js";
 import { FirstHostileBeepSystem } from "./ui_sound_triggers_plugin.js";
+import {
+    CLOAKED_ALPHA_SELF, cloakFadeAlpha,
+    cloakFadeProgress, CloakViewer, stepCloakFade,
+} from "./cloak_fade.js";
+import { SimulationTimeResource } from "./simulation_time.js";
 
-// How visible a ship is while cloaked. Other ships fade to nearly
-// invisible; your own ship stays faintly visible so you can still fly it
-// (matching EV Nova, where the player's cloaked ship is a faint ghost).
+// How visible a ship is while cloaked. Other ships fade to invisible;
+// your own ship stays a faint ghost so you can still fly it
+// (CLOAKED_ALPHA_SELF, cloak_fade.ts, measured). How the fade runs:
+// cloak_fade.ts.
 const CLOAKED_ALPHA_OTHER = 0.0;
-const CLOAKED_ALPHA_SELF = 0.25;
 // The player's own cloaked escorts stay just visible to the player:
 // reference "Escort cloaking (escortcloak)" (2026-11-28), solid kit discs
 // of 255 drawn at 24 (all six colours, both runs) while cloaked.
@@ -289,10 +295,11 @@ export const ShipAnimationSystem = new System({
         AnimationGraphicComponent, TimeResource, IsIonizedComponent,
         Optional(IonizationColorComponent), Optional(CloakActiveComponent),
         Optional(DisabledComponent), PlayerScannerQuery, GetEntity, UUID,
-        ActiveBeamsQuery, LocalPlayerQuery, Entities] as const,
+        ActiveBeamsQuery, LocalPlayerQuery, Entities,
+        Optional(SimulationTimeResource)] as const,
     step(ship, weaponStates, gameData, animation, time, ionized, ionizationColor,
         cloakActive, disabled, playerScanners, entity, uuid, activeBeams,
-        localPlayers, entities) {
+        localPlayers, entities, simTime) {
         // For now, always hide the ship's shield. Tracker issue: flash
         // the shän shieldImage when the shields take a hit.
         const shield = animation.sprites.get('shieldImage');
@@ -350,34 +357,51 @@ export const ShipAnimationSystem = new System({
         applyIonizationTint(animation.sprites, ionized,
             ionizationColor?.color ?? LEGACY_IONIZATION_COLOR);
 
-        // Cloak transparency (display-only). A cloaked ship fades toward
-        // invisible; your own ship stays a faint ghost so you can fly it,
-        // and so, fainter, do your own escorts (the flock walk over synced
-        // components, as the target corners read it). If the local player has a cloak scanner that reveals cloaked
-        // ships on screen (ModVal 0x0002), other cloaked ships show as a
-        // faint ghost instead of vanishing.
+        // Cloak transparency (display-only). A ship's cloak fades it out
+        // and back in over CLOAK_FADE_MS (cloak_fade.ts, measured): your own ship to a faint ghost so you can fly it,
+        // your own escorts (the flock walk over synced components, as the
+        // target corners read it) to nothing and then a fainter
+        // silhouette, everyone else's to nothing. If the local player has
+        // a cloak scanner that reveals cloaked ships on screen (ModVal
+        // 0x0002), other cloaked ships fade to a faint ghost instead.
         //
         // PlayerScannerQuery reads CloakScannerComponent, which the sim
         // never sends (snapshot policy `skip`); the display derives it
         // from the player's synced outfits itself — see
         // cloak_display_plugin.ts — or this query matched nothing and the
         // reveal was dead.
+        const cloaked = cloakActive?.active === true;
+        // The pilot's cloak carries the sim time of its last switch, so its
+        // fade keeps phase with the sim; NPC and escort cloaks do not, and
+        // fade from the frame the display sees them switch.
+        const ageMs = cloakActive?.since !== undefined && simTime
+            ? simTime.time - cloakActive.since : undefined;
+        const fade = stepCloakFade(animation.cloakFade, cloaked, time.time,
+            ageMs);
+        animation.cloakFade = fade;
+        const progress = cloakFadeProgress(fade, time.time);
         let cloakAlpha = UNCLOAKED_ALPHA;
-        if (cloakActive?.active) {
+        if (progress > 0) {
             const isPlayerShip = entity.components.has(PlayerShipSelector);
             const playerRevealsOnScreen =
                 playerScanners[0]?.[1]?.revealsOnScreen === true;
             const localPlayer = localPlayers[0]?.[0];
+            let viewer: CloakViewer = 'other';
+            let floor = CLOAKED_ALPHA_OTHER;
             if (isPlayerShip) {
-                cloakAlpha = CLOAKED_ALPHA_SELF;
+                viewer = 'self';
+                floor = CLOAKED_ALPHA_SELF;
             } else if (localPlayer !== undefined
                 && isInFlock(uuid, localPlayer, (id) => entities.get(id))) {
-                cloakAlpha = CLOAKED_ALPHA_OWN_ESCORT;
+                viewer = 'ownEscort';
+                floor = CLOAKED_ALPHA_OWN_ESCORT;
             } else if (playerRevealsOnScreen) {
-                cloakAlpha = CLOAKED_ALPHA_REVEALED;
-            } else {
-                cloakAlpha = CLOAKED_ALPHA_OTHER;
+                viewer = 'revealed';
+                floor = CLOAKED_ALPHA_REVEALED;
             }
+            cloakAlpha = cloakFadeAlpha(progress, cloaked, viewer, floor);
+        }
+        if (cloaked) {
             areaShimmerStart.delete(animation);
         } else if (entity.components.get(NpcComponent)?.areaCloak) {
             // Caught in its leader's area cloak without a device of its
@@ -387,7 +411,8 @@ export const ShipAnimationSystem = new System({
                 start = time.time;
                 areaShimmerStart.set(animation, start);
             }
-            cloakAlpha = areaShimmerAlpha(time.time - start);
+            cloakAlpha = Math.min(cloakAlpha,
+                areaShimmerAlpha(time.time - start));
         } else {
             areaShimmerStart.delete(animation);
         }
