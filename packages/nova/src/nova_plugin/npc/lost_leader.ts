@@ -75,6 +75,18 @@ import { NpcState } from './npc_component.js';
  * that STOPPED after an 800 px hop (120-250 px past it); here the chase
  * ends on it.
  *
+ * KNOWN MISMATCH (the fastlead section's backlog follow-up, 2026-11-30):
+ * that harness turned the disc at 2π rad/s; the kit discs turn at π
+ * (Turn 60) with 108 px/s² (Accel 600), and with those this rule hops
+ * every 10.6 s resting about 145 px behind a 44 px/s leader (the original
+ * 8.3 s, about 222 px), every 8.05 s about 305 px behind a 117 px/s one
+ * (9.3 s, about 170 px, hops of about 1,075 px) and every 8.15 s about
+ * 336 px behind a 130 px/s one (9.1 s, 120-250 px). The original stops a
+ * long chase on a point led along the leader's motion (ahead of the
+ * leader when it starts braking) and a short hop from rest on the leader's
+ * bare position at the trigger; the rule joining the two is not
+ * identified, so this one stays.
+ *
  * Synced state and the sim clock only: no PRNG, no wall clock.
  */
 
