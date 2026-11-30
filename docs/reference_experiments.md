@@ -34750,6 +34750,8 @@ gun-only control had stayed on screen its whole run.
    sight). The ANCHORED kit carrier never relaunched (ana1 213 s, combo 226
    s); it never fired its turrets at the player under it either (as in B
    wave 8), so it is taken as not fighting, not as a rule.
+   (Corrected by the backlog follow-up below: those sorties came from
+   carriers newly arrived by jump; no carrier was seen relaunching.)
 7. **A non-bay ship** (question 3) is read the same way: W1's red hull with
    a gun turret added left after its 5 missiles, about 20 s in, and was out
    of the system within a minute (w1gun); whether it jumped or landed was
@@ -34793,6 +34795,110 @@ departed, and a bay fighter runs on escort commands.
 **Evidence:** `~/.local/share/novaref/evidence/20261129-bayammo/`
 (`runs/<rig>/<ts>-ba_<rig>/`: shots, `recording.mp4`,
 `recording.events.json`; `tools/`).
+
+#### Backlog follow-up (NOVAREF_OWNER=backlog, 2026-11-30): where a fighter docks, and how soon it goes out again
+
+**Questions** (the backlog's bayammo guesses): NovaJS docked a returning
+fighter on hull contact where ana1's Anaconda vanished about 125 px from
+its carrier; and NovaJS relaunched a docked fighter on the bay's next
+reload, the original's delay unmeasured.
+
+**Rigs** (variants `paur`, `plev`, `pshu`, `nslow` of
+`scripts/novaref/kits/xb_bayammo.mjs`; `evidence/20261130-blbayammo/tools/
+gen_bl.mjs`). The player's own carrier, because its centre is the
+screen's (318, 302), so a dock point reads straight off the frames: the
+inertialess Kit Lancer Heavy (30,000 / 30,000) with an Anaconda Bay
+holding ONE stock Fed Anaconda, drawn in a stock hull's art (shän 153
+Aurora Carrier, 184 px frame; 131 Leviathan, 144; 128 Shuttle, 24), at
+Kit Blind Range against the 30,000 / 30,000 Kit Tough Red; launch, Tab to
+the disc, `f`, then for 4 minutes a launch tap and an `f` every 0.65 s.
+The Anaconda fires its 6 missiles, flies home, docks, and the next tap
+that the bay takes launches it again: about 30 sorties a run. `pshu` also
+raised the Anaconda Bay's Reload from 70 frames (2.33 s) to 150 (5 s).
+The secondary panel's "Anaconda Bay - N" digit, read every frame
+(`tools/baycount.py`), times each dock (0 -> 1) and launch (1 -> 0);
+`tools/dockpos.mjs` tracks the fighter's grey blob to its last frame
+before the dock; `tools/relaunch.py` pairs each dock with the launch taps
+(stamped in `recording.events.json`). bayammo's `pcar` / `pcar_ir`
+recordings (the stock Fed Carrier, 128 px) were re-read the same way.
+`nslow`: ana1's anchored carrier made barely mobile (Speed / Accel 2),
+one Anaconda, the passive player beside it, 5.5 minutes.
+
+**The dock** (the fighter's last frame before it vanished; max(|dx|, |dy|)
+from the carrier's centre, docks flown in at 80-200 px/s):
+
+| carrier art (frame width W) | docks | last frame, max(\|dx\|, \|dy\|) | the same as a circle distance |
+|---|---|---|---|
+| Shuttle (24) | 21 | 21-24, median 23 | 21-34 |
+| Fed Carrier (128; pcar, pcar_ir) | 9 | 122-129, median 127 | 128-179 |
+| Leviathan (144) | 26 | 138-144, median 141 | 138-196 |
+| Aurora Carrier (184) | 31 | 140-152, median 148 | 144-209 |
+
+(Rejected: the track picks whose last blob was a sliding or crossing
+fighter or the carrier's own art, 4-10 a run.) So the fighter docks the
+frame it crosses into a SQUARE about its carrier's frame width out, W up
+to a cap near 145 (less the 2-3 px of a frame's flight, the reach reads
+~22, ~125, ~139, ~145): well off a big carrier's hull (a Fed Carrier's
+art spans about 50 px from its centre), and inside a small one's sprite
+(the Anaconda overlapped the Shuttle-sized carrier before it vanished: contact
+alone does not dock). The same shape as U9's landing square (1.7 W,
+capped near 212). bayammo's NPC carrier (ana1) took its Anaconda about
+135 px out by eye: the same rule for an NPC carrier.
+
+**The relaunch** (the player's bay; taps every 0.65 s from the dock):
+
+| bay Reload | docks | last tap refused, after the dock | first tap taken, after the dock |
+|---|---|---|---|
+| 70 frames (2.33 s; paur, plev) | 66 | 2.18 s at most | 2.16 s at the earliest |
+| 150 frames (5 s; pshu) | 25 | 4.87 s at most | 4.95 s at the earliest |
+
+A taken tap's launch showed 0.04-0.21 s later. (Gaps of 3.7-5.7 s are the
+ends of the 30 s key steps.) So **the bay reloads from the dock**: the
+fighter can go out again exactly one bay Reload after it docked (the
+edges sit ~0.15 s short of 2.33 / 5 s, the key's own lag), however long
+ago it was launched. NovaJS let the bay fire again at once (its reload
+had long run out): a mismatch.
+
+**An NPC carrier's relaunch: not seen at all.** `nslow`'s carrier
+launched its Anaconda about 5 s in; it fought, docked about 20 s in, and
+never came out again in the remaining 318 s (the frame blob count; the
+player had moved ~90 px off at 180 s). With ana1 and combo (213 / 226 s,
+anchored) that is three carriers that never relaunched a fighter that
+had come home dry. And bayammo's finding 6 (mobile1, "relaunched ...
+again and again") does not hold up: the HUD radar (`tools/radar.py`,
+`readings/mobile1/radar.txt`) shows the carrier's dot coming in from the
+radar's edge and leaving it at 15+ radar px a second, ~470 px/s, far
+beyond a Fed Carrier's 58: jump arrivals and departures. Every sortie
+(launch 86, 160, 200, 236 s; docks about 105, 181, 221, 251 s; one more
+already out when the recording began) fell in its own visit, each visit
+ending with a jump out 7-11 s after the dock, and two visits (38-70,
+120-152 s) launched nothing. So no carrier was seen
+relaunching within a visit. Left open: whether an NPC carrier ever
+relaunches (bayammo's `stock` run read "two Anacondas on every Tab cycle
+to the end" with six fighters out; not separated), and what NovaJS's
+NPC carriers should do instead of one launch per reload.
+
+**Applied (this branch):**
+- `BayDockRangeSystem` (`N/nova_plugin/escorts/bay_plugin.ts`): a returning
+  fighter docks the tick max(|dx|, |dy|) to its home falls under
+  `bayDockReach(W) = min(W, 145)` (ShipData.spriteFrameWidth), after the
+  move and before the collision pass; contact docking (CollectableEscortAI)
+  is kept only for a home with no frame width. A Fed Carrier now takes its
+  Anaconda at 128 px (was 66-74).
+- `dockFighter`: a dock that credits the round back restarts that bay's
+  reload clock (WeaponsComponent `lastFired`), so the bay can fire again
+  one Reload after the dock: the player's, and (GUESS, the same weapon
+  rule) an NPC carrier's, whose relaunch then comes 2.33 s after the dock
+  instead of 1.4 s. The NPC carriers' relaunch as such is unchanged (open,
+  above). No schema change (the reload clock is already snapshot and wire
+  state).
+- Specs: `N/nova_plugin/escorts/bay_dock_test.ts` (the reach; a player's
+  Fed Carrier takes its Anaconda back at 128 off the hull and cannot
+  launch it again for 2,333 ms).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-blbayammo/`
+(`runs/<rig>/<ts>-bl_<rig>/`: shots, `recording.mp4`,
+`recording.events.json`; `readings/` the per-dock tables; `tools/`).
 
 ### Stray shots and hostility (strayshot), NOVAREF_OWNER=strayshot: a ship the player hits WITHOUT targeting it is not provoked by a hit, nor by a few, nor by their damage, but by being kept under his stray fire: an AI 3 warship turns about 3.7 s into it, an AI 4 interceptor about 6-8 s in; a pause of a few seconds starts it over; a hit while it IS his target turns it at once; no legal-record change (2026-11-29)
 
