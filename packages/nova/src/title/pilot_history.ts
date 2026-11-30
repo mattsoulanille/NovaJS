@@ -169,6 +169,23 @@ export function checkpointCount(history: PilotHistory | undefined): number {
 }
 
 /**
+ * The wall-clock ms of the newest checkpoint that recorded one (`at` is
+ * informational, so an old checkpoint may lack it), or undefined.
+ */
+export function newestCheckpointAt(history: PilotHistory | undefined):
+    number | undefined {
+    let newest: number | undefined;
+    for (const checkpoint of history?.checkpoints ?? []) {
+        const at = checkpoint.at;
+        if (at !== undefined && Number.isFinite(at)
+            && (newest === undefined || at > newest)) {
+            newest = at;
+        }
+    }
+    return newest;
+}
+
+/**
  * The full save envelope at checkpoint `index` (0 = oldest): the base
  * with the patches up to and including `index` folded on. Returns a
  * fresh value the caller may mutate.

@@ -43,7 +43,7 @@ import {
 } from '../nova_plugin/pilot/index.js';
 import { ensurePlayerStateComponents } from '../spaceport/mission_session.js';
 import { clearPilotProfile, loadPilotProfile } from '../title/client_prefs.js';
-import { getActivePilot } from '../title/pilot_registry.js';
+import { getActivePilot, touchPilotBySaveKey } from '../title/pilot_registry.js';
 import {
     recordLoadAnyway, withoutMissingOutfits,
 } from '../title/pilot_quarantine.js';
@@ -141,6 +141,10 @@ export async function preparePlayerStart(runtime: ClientRuntime,
         // the star-system discovery record (discovery_store.ts).
         restoreClientSaveState(save);
     }
+    // The pilot is being flown: stamp it, so the Open Pilot list (sorted
+    // by recency) puts it first. After the missing-content refusal above,
+    // so a pilot that could not be loaded keeps its place.
+    touchPilotBySaveKey(getActiveSaveKey());
     // The pilot's checkpoint history: baseline for the in-flight change
     // detector, and the recorder for the landed venues' requests.
     saves.loadCheckpointBaseline();

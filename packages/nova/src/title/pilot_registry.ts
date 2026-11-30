@@ -119,7 +119,17 @@ export const PilotRecord = t.intersection([
         /** Per-pilot game settings. */
         settings: t.record(t.string, t.union([t.boolean, t.string])),
         created: t.number,
+        /** When the record itself last changed (its controls or settings). */
         updated: t.number,
+        /**
+         * Wall-clock ms the pilot was last flown: stamped when it is
+         * loaded into a game and on every save of that game
+         * (touchPilotBySaveKey). The Open Pilot list sorts on it
+         * (pilotRecency). ADDITIVE — an older build ignores it, and a
+         * record from before it existed falls back to its other
+         * timestamps — so the registry version does not move.
+         */
+        lastUsed: t.number,
         /**
          * Set while the pilot's save names content the installed game
          * data does not define (title/pilot_quarantine.ts): the reason,
@@ -378,6 +388,101 @@ export function listPilots(storage?: PrefsStorage): PilotRecord[] {
     return loadRegistry(storage).pilots;
 }
 
+// ---------------------------------------------------------------------------
+// Recency: the Open Pilot list's order.
+// ---------------------------------------------------------------------------
+
+function finiteTimes(times: readonly (number | undefined)[]): number[] {
+    return times.filter((at): at is number =>
+        typeof at === 'number' && Number.isFinite(at));
+}
+
+/**
+ * When pilot `pilot` was last used, as wall-clock ms, or undefined when
+ * nothing about it says.
+ *
+ * `lastUsed` (stamped on every load and save) is the real answer, but a
+ * pilot from before it existed has none, so this is the LATEST of every
+ * time the pilot was touched: lastUsed, the record's created / updated,
+ * and `newestCheckpointAt` — the `at` of its newest history checkpoint,
+ * which a caller holding the history passes (checkpoints are recorded on
+ * every departure, so for an old pilot it is the last time it flew).
+ */
+export function pilotRecency(pilot: Pick<PilotRecord,
+    'lastUsed' | 'created' | 'updated'>, newestCheckpointAt?: number):
+    number | undefined {
+    const times = finiteTimes([pilot.lastUsed, pilot.created, pilot.updated,
+        newestCheckpointAt]);
+    return times.length > 0 ? Math.max(...times) : undefined;
+}
+
+/**
+ * `items` sorted most recently used first (a new array; the input is not
+ * touched). `recency` says when each was last used; items it has no time
+ * for go after every timed one. Ties, and the untimed, fall back to name
+ * order (case-insensitive, numbers in numeric order), then `id`, so the
+ * order is total and stable across reloads.
+ */
+export function sortByRecency<T extends { id: string, name: string }>(
+    items: readonly T[], recency: (item: T) => number | undefined): T[] {
+    const keyed = items.map(item => ({ item, at: recency(item) }));
+    keyed.sort((a, b) => {
+        if (a.at !== b.at) {
+            if (a.at === undefined) { return 1; }
+            if (b.at === undefined) { return -1; }
+            return b.at - a.at;
+        }
+        const byName = a.item.name.localeCompare(b.item.name, undefined,
+            { sensitivity: 'base', numeric: true });
+        if (byName !== 0) {
+            return byName;
+        }
+        return a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0;
+    });
+    return keyed.map(k => k.item);
+}
+
+/**
+ * Stamps the pilot whose save lives at `saveKey` as used at `now`: the
+ * game client calls it when the pilot is loaded and on every save, so the
+ * Open Pilot list puts the pilot being flown first. Keyed by SAVE key —
+ * the key the save layer is actually writing — rather than the registry's
+ * activeId, which another tab could have moved meanwhile. No-op for a
+ * key no pilot owns (a deep-link session before any pilot exists).
+ *
+ * Bookkeeping only: `updated` does not move, and NovaJS Enhancements are
+ * not invalidated (no setting changed). Never throws.
+ */
+export function touchPilotBySaveKey(saveKey: string, storage?: PrefsStorage,
+    now: number = Date.now()): void {
+    const store = getStorage(storage);
+    if (!store) {
+        return;
+    }
+    let raw: string | null;
+    try {
+        raw = store.getItem(PILOT_REGISTRY_KEY);
+    } catch {
+        return;
+    }
+    // Only an existing, readable registry is stamped: a missing or broken
+    // one is loadRegistry's to migrate or quarantine, never a save's.
+    if (raw == null) {
+        return;
+    }
+    const registry = loadRegistry(storage);
+    const index = registry.pilots.findIndex(p => p.saveKey === saveKey);
+    if (index < 0) {
+        return;
+    }
+    registry.pilots[index] = { ...registry.pilots[index], lastUsed: now };
+    try {
+        writeRegistry(registry, store);
+    } catch (e) {
+        console.warn('Failed to stamp the pilot as used', e);
+    }
+}
+
 /** The active pilot, or undefined when none is selected. */
 export function getActivePilot(storage?: PrefsStorage):
     PilotRecord | undefined {
@@ -430,6 +535,8 @@ export function createPilot(profile: PilotProfile, storage?: PrefsStorage):
         profile,
         created: now,
         updated: now,
+        // A new pilot is flown straight away (title_flow enters the game).
+        lastUsed: now,
     };
     registry.pilots.push(record);
     registry.activeId = id;

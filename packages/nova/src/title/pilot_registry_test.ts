@@ -9,14 +9,15 @@ import {
 } from './client_prefs.js';
 import {
     checkpointState, historyKeyFor, historyQuarantineKeyFor, loadHistory,
-    MAX_CHECKPOINTS, recordCheckpoint, rewindPilotSave,
+    MAX_CHECKPOINTS, newestCheckpointAt, recordCheckpoint, rewindPilotSave,
 } from './pilot_history.js';
 import {
     applyActivePilot, createPilot, deletePilot, exportCheckpointFile,
     exportFileName, exportPilot, forkDefaultName, forkPilot, getActivePilot,
     importPilot, listPilots, loadPilotControls, loadRegistry,
     PILOT_REGISTRY_KEY, PILOT_REGISTRY_QUARANTINE_KEY, PILOT_SAVE_KEY_PREFIX,
-    savePilotControls, selectPilot, uniquePilotName, updatePilot,
+    pilotRecency, savePilotControls, selectPilot, sortByRecency,
+    touchPilotBySaveKey, uniquePilotName, updatePilot,
 } from './pilot_registry.js';
 
 /** An in-memory PrefsStorage for testing without a browser. */
@@ -800,6 +801,152 @@ describe('pilot registry', () => {
                 expect(result.ok).toBeFalse();
                 expect(fresh.keys()).toEqual([]);
             });
+    });
+
+    describe('recency (the Open Pilot order)', () => {
+        afterEach(() => jasmine.clock().uninstall());
+
+        /** Creates pilots at the given wall-clock times, in order. */
+        function createAt(store: MemoryStorage,
+            pilots: [string, number][]) {
+            jasmine.clock().install();
+            const made = pilots.map(([name, at]) => {
+                jasmine.clock().mockDate(new Date(at));
+                return createPilot(profile(name), store);
+            });
+            jasmine.clock().uninstall();
+            return made;
+        }
+
+        /** The registry's pilots, most recently used first, by name. */
+        function namesByRecency(store: MemoryStorage): string[] {
+            return sortByRecency(listPilots(store), p => pilotRecency(p))
+                .map(p => p.name);
+        }
+
+        it('stamps a new pilot as used when it is created', () => {
+            const store = new MemoryStorage();
+            const [pilot] = createAt(store, [['Shane', 1_000]]);
+            expect(pilot.lastUsed).toBe(1_000);
+            expect(listPilots(store)[0].lastUsed).toBe(1_000);
+        });
+
+        it('sorts the most recently used pilot first', () => {
+            const store = new MemoryStorage();
+            createAt(store, [['Alpha', 1_000], ['Bravo', 2_000],
+                ['Charlie', 3_000]]);
+            expect(namesByRecency(store)).toEqual(['Charlie', 'Bravo', 'Alpha']);
+            // Flying Alpha (a load, or any save of its game) puts it first.
+            const alpha = listPilots(store).find(p => p.name === 'Alpha')!;
+            touchPilotBySaveKey(alpha.saveKey, store, 5_000);
+            expect(namesByRecency(store)).toEqual(['Alpha', 'Charlie', 'Bravo']);
+            // listPilots itself stays in creation order.
+            expect(listPilots(store).map(p => p.name))
+                .toEqual(['Alpha', 'Bravo', 'Charlie']);
+        });
+
+        it('stamps only the pilot owning the save key, and not its updated', () => {
+            const store = new MemoryStorage();
+            const [alpha, bravo] = createAt(store,
+                [['Alpha', 1_000], ['Bravo', 2_000]]);
+            touchPilotBySaveKey(alpha.saveKey, store, 9_000);
+            const after = listPilots(store);
+            expect(after.find(p => p.id === alpha.id)?.lastUsed).toBe(9_000);
+            expect(after.find(p => p.id === alpha.id)?.updated).toBe(1_000);
+            expect(after.find(p => p.id === bravo.id)?.lastUsed).toBe(2_000);
+            // The active pilot is untouched: a stamp is bookkeeping.
+            expect(getActivePilot(store)?.id).toBe(bravo.id);
+        });
+
+        it('ignores a save key no pilot owns', () => {
+            const store = new MemoryStorage();
+            createAt(store, [['Alpha', 1_000]]);
+            const before = store.raw(PILOT_REGISTRY_KEY);
+            touchPilotBySaveKey('novajs:save:pilot-nobody', store, 9_000);
+            expect(store.raw(PILOT_REGISTRY_KEY)).toBe(before);
+        });
+
+        it('never creates a registry (that is loadRegistry\'s migration)', () => {
+            const store = new MemoryStorage();
+            store.setItem(SAVE_KEY, encodeSave(SAMPLE_SAVE));
+            touchPilotBySaveKey(SAVE_KEY, store, 9_000);
+            expect(store.has(PILOT_REGISTRY_KEY)).toBe(false);
+        });
+
+        it('never throws on a failing storage', () => {
+            const store = new MemoryStorage();
+            createAt(store, [['Alpha', 1_000]]);
+            const alpha = listPilots(store)[0];
+            spyOn(store, 'setItem').and.throwError('QuotaExceededError');
+            spyOn(console, 'warn');
+            expect(() => touchPilotBySaveKey(alpha.saveKey, store, 9_000))
+                .not.toThrow();
+        });
+
+        it('reads a pilot from before lastUsed by its other timestamps', () => {
+            expect(pilotRecency({ created: 1_000, updated: 4_000 })).toBe(4_000);
+            expect(pilotRecency({ created: 1_000, updated: 1_000 }, 7_000))
+                .toBe(7_000);
+            expect(pilotRecency({ lastUsed: 8_000, created: 1_000,
+                updated: 4_000 }, 7_000)).toBe(8_000);
+            expect(pilotRecency({})).toBeUndefined();
+            expect(pilotRecency({}, 3_000)).toBe(3_000);
+        });
+
+        it('migrates a registry written before lastUsed: no timestamps go last, by name', () => {
+            const store = new MemoryStorage();
+            // An older build's registry: created/updated on two records,
+            // nothing at all on two more (hand-edited, or older still).
+            store.setItem(PILOT_REGISTRY_KEY, JSON.stringify({
+                version: 1, activeId: 'a',
+                pilots: [
+                    { id: 'a', name: 'Old Timer', saveKey: 'novajs:save:pilot-a',
+                        created: 1_000, updated: 1_000 },
+                    { id: 'b', name: 'pilot 10', saveKey: 'novajs:save:pilot-b' },
+                    { id: 'c', name: 'Recent', saveKey: 'novajs:save:pilot-c',
+                        created: 2_000, updated: 6_000 },
+                    { id: 'd', name: 'Pilot 9', saveKey: 'novajs:save:pilot-d' },
+                ],
+            }));
+            expect(namesByRecency(store))
+                .toEqual(['Recent', 'Old Timer', 'Pilot 9', 'pilot 10']);
+            // The first stamp lands on the old record without disturbing it.
+            touchPilotBySaveKey('novajs:save:pilot-b', store, 9_000);
+            expect(namesByRecency(store))
+                .toEqual(['pilot 10', 'Recent', 'Old Timer', 'Pilot 9']);
+            expect(loadRegistry(store).version).toBe(1);
+        });
+
+        it('lets the newest checkpoint stand in for an old pilot\'s last flight', () => {
+            const store = new MemoryStorage();
+            const [alpha] = createAt(store,
+                [['Alpha', 1_000], ['Bravo', 2_000]]);
+            const envelope = JSON.parse(encodeSave(SAMPLE_SAVE));
+            recordCheckpoint(alpha.saveKey, envelope,
+                { label: 'Departed Earth', at: 5_000 }, store);
+            recordCheckpoint(alpha.saveKey, envelope,
+                { label: 'Departed Mars' }, store);
+            const history = loadHistory(alpha.saveKey, store);
+            expect(newestCheckpointAt(history)).toBe(5_000);
+            expect(newestCheckpointAt(undefined)).toBeUndefined();
+            const sorted = sortByRecency(listPilots(store), p => pilotRecency(p,
+                newestCheckpointAt(loadHistory(p.saveKey, store))));
+            expect(sorted.map(p => p.name)).toEqual(['Alpha', 'Bravo']);
+        });
+
+        it('breaks ties by name, then id, and leaves its input alone', () => {
+            const items = [
+                { id: '2', name: 'Same', at: 5 },
+                { id: '1', name: 'same', at: 5 },
+                { id: '3', name: 'Abel', at: 5 },
+                { id: '4', name: 'Zed', at: 9 },
+                { id: '5', name: 'Untimed', at: undefined },
+            ];
+            const copy = items.map(i => ({ ...i }));
+            expect(sortByRecency(items, i => i.at).map(i => i.id))
+                .toEqual(['4', '3', '1', '2', '5']);
+            expect(items).toEqual(copy);
+        });
     });
 
     describe('export filenames', () => {

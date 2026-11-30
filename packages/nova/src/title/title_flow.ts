@@ -44,12 +44,14 @@ import {
     loadOriginalPilotWeaponry, looksLikeOriginalPilot, OriginalPilotContext,
 } from './original_pilot_import.js';
 import {
-    checkpointCount, loadHistory, rewindPilotSave,
+    checkpointCount, loadHistory, newestCheckpointAt, PilotHistory,
+    rewindPilotSave,
 } from './pilot_history.js';
 import {
     createPilot, deletePilot, exportCheckpointFile, exportFileName,
     exportPilot, getActivePilot, importOriginalPilot, importPilot,
-    ImportResult, listPilots, selectPilot,
+    ImportResult, listPilots, PilotRecord, pilotRecency, selectPilot,
+    sortByRecency,
 } from './pilot_registry.js';
 import { runPilotFork } from './pilot_fork.js';
 import {
@@ -683,10 +685,10 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                 break;
             case 'openPilot':
                 await withDialog('openPilot', async () => {
-                    const toEntry = (
-                        p: ReturnType<typeof listPilots>[number]): PilotEntry => {
-                        const active = getActivePilot();
-                        const isActive = active?.id === p.id;
+                    const toEntry = (p: PilotRecord,
+                        history: PilotHistory | undefined,
+                        activeId: string | undefined): PilotEntry => {
+                        const isActive = activeId === p.id;
                         const parts: string[] = [];
                         if (p.profile?.nickname) {
                             parts.push(`"${p.profile.nickname}"`);
@@ -698,8 +700,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         if (quarantined) {
                             parts.push(quarantined);
                         }
-                        const checkpoints =
-                            checkpointCount(loadHistory(p.saveKey));
+                        const checkpoints = checkpointCount(history);
                         if (checkpoints > 0) {
                             parts.push(`· ${checkpoints} checkpoint`
                                 + `${checkpoints === 1 ? '' : 's'}`);
@@ -709,7 +710,19 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                             detail: parts.join(' ') || undefined,
                         };
                     };
-                    const listEntries = () => listPilots().map(toEntry);
+                    // Most recently used first (pilot_registry.ts
+                    // pilotRecency): the newest checkpoint's time stands
+                    // in for a pilot flown before `lastUsed` existed.
+                    const listEntries = () => {
+                        const activeId = getActivePilot()?.id;
+                        const pilots = listPilots().map(p => ({
+                            id: p.id, name: p.name, record: p,
+                            history: loadHistory(p.saveKey),
+                        }));
+                        return sortByRecency(pilots, p => pilotRecency(
+                            p.record, newestCheckpointAt(p.history)))
+                            .map(p => toEntry(p.record, p.history, activeId));
+                    };
                     const actions: PilotDialogActions = {
                         refresh: listEntries,
                         onExport: (id) => {

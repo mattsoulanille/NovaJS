@@ -33,6 +33,7 @@ import type { JsonValue } from '../title/json_patch.js';
 import {
     latestState, loadHistory, recordCheckpoint,
 } from '../title/pilot_history.js';
+import { touchPilotBySaveKey } from '../title/pilot_registry.js';
 import {
     activeSystemId, ClientStateSlot, dockedShip, launchingEntity, liveSystem,
 } from './client_state.js';
@@ -165,6 +166,9 @@ export class PlayerPersistence {
             return false;
         }
         writeSave(data);
+        // Every save stamps the pilot as used: the Open Pilot list is
+        // sorted by recency (title/pilot_registry.ts pilotRecency).
+        touchPilotBySaveKey(getActiveSaveKey());
         this.noticeFlightChanges(data);
         return true;
     }
@@ -208,6 +212,7 @@ export class PlayerPersistence {
             return;
         }
         writeSave(data);
+        touchPilotBySaveKey(getActiveSaveKey());
         let envelope: JsonValue;
         try {
             envelope = JSON.parse(encodeSave(data)) as JsonValue;
