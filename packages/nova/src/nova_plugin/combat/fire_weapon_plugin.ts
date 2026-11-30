@@ -37,6 +37,7 @@ import {
     blindSpotBlocksQuadrant, getQuadrant, isQuadrantGuidance,
 } from './blind_spots.js';
 import { CloakActiveComponent, CloakScannerComponent, isTargetable } from '../ship/index.js';
+import { ImmuneToPlayerComponent } from '../ship/index.js';
 import { ExplodingComponent, ExplodingFinishedSystem } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { applyExitPoint, closestExitPointIndex, ExitPointData, getExitPointData } from './exit_point.js';
@@ -990,12 +991,18 @@ export const FireWeaponPlugin: Plugin = {
         // serializer registration is what the wire-snapshot, rollback
         // and desync-hash paths actually consult.
         serializer.addComponent(VulnerableToPD, markerType);
+        // düde Flags 0x0100 (ship/immune_to_player.ts): AUTHORED, not
+        // derived (the düde is gone once the ship spawns), so it rides
+        // snapshots and insertion records like the ship's government.
+        // Never delta-registered: it never changes after the spawn.
+        serializer.addComponent(ImmuneToPlayerComponent, markerType);
 
         world.addSystem(WeaponsComponentProvider);
         // Marks PD-vulnerable ship classes (shïp Flags2 0x0008) so point
         // defense turrets can see the "nearby ships" half of their prey.
         world.addSystem(ShipPointDefenseVulnerabilitySystem);
         world.addComponent(VulnerableToPD);
+        world.addComponent(ImmuneToPlayerComponent);
         world.addComponent(WeaponsComponent);
         world.addComponent(OwnerComponent);
         world.addComponent(SourceComponent);

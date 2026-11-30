@@ -40,7 +40,8 @@ import { KillCreditSystem } from '../reputation/index.js';
 import { OwnerComponent, SourceComponent, VulnerableToPD } from '../ship/index.js';
 import {
     BLAST_FLOCK_RULE, blastFriendlyFire, disabledCancelsImmunity, FiringGroup,
-    FiringGroupComponent, firingImmune, victimFiringGroup,
+    FiringGroupComponent, firingImmune, immuneToPlayerPassesThrough,
+    victimFiringGroup,
 } from '../ship/index.js';
 import { pointDefenseFlockFacts, provokeGuidedLock } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
@@ -477,6 +478,14 @@ function projectileMayStrike(shot: ShotContext, otherUuid: string,
         disabledCancelsImmunity(otherUuid,
             other.components.has(DisabledComponent), source),
         'projectile')) {
+        return false;
+    }
+    // düde Flags 0x0100: a player's shot flies through an immune ship and
+    // an immune ship's through a player's (ship/immune_to_player.ts). A
+    // blast is not a shot and still lands (blast_plugin.ts).
+    const shotEntity = entities.get(uuid);
+    if (shotEntity && immuneToPlayerPassesThrough(shotEntity, otherUuid, other,
+        id => entities.get(id))) {
         return false;
     }
 

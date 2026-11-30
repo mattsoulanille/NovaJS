@@ -31,7 +31,7 @@ import { FireSubs, liveTargetMovement, WeaponConstructors, WeaponEntry } from '.
 import { ShotEnd } from './submunition_rule.js';
 import { engineLimitsOf, roomRulesOf, spawnAllowed } from '../core/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
-import { disabledCancelsImmunity, FiringGroupComponent, firingImmune, victimFiringGroup } from '../ship/index.js';
+import { disabledCancelsImmunity, FiringGroupComponent, firingImmune, immuneToPlayerPassesThrough, victimFiringGroup } from '../ship/index.js';
 import { GovtComponent } from '../core/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { zeroOrderGuidance } from './guidance.js';
@@ -585,6 +585,13 @@ export const BeamCollisionSystem = new System({
             // A beam DOES hit ships of its firer's government (measured:
             // SAME_GOVT_FIRING_IMMUNITY).
             'beam')) {
+            return;
+        }
+        // düde Flags 0x0100 (ship/immune_to_player.ts): a player's beam
+        // passes through an immune ship, an immune ship's through his.
+        const beam = entities.get(uuid);
+        if (beam && immuneToPlayerPassesThrough(beam, collision.other, other,
+            id => entities.get(id))) {
             return;
         }
 

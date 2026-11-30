@@ -33,7 +33,7 @@ import { loadWithRetries } from '../core/index.js';
 import { ControlBitsComponent } from '../ncb/index.js';
 import { ControlledByComponent, GOAL_RESCUE } from '../player/index.js';
 import { DeathAIComponent } from '../npc/index.js';
-import { FiringGroupComponent } from '../ship/index.js';
+import { FiringGroupComponent, markImmuneToPlayer } from '../ship/index.js';
 import { FormationComponent, NpcComponent, formationSlotPosition, formationSpacing } from '../npc/index.js';
 import {
     GATE_ARRIVAL_LEAD_MS, GATE_ARRIVAL_SPACING_MS, GATE_SILHOUETTE_MS,
@@ -201,12 +201,16 @@ const WeightedShip = t.intersection([
     }),
 ]);
 
-export const DudeSpawn = t.type({
+export const DudeSpawn = t.intersection([t.type({
     /** Düde AIType; 0 = each ship's InherentAI. */
     aiType: t.number,
     govt: t.union([t.string, t.null]),
     ships: t.array(WeightedShip),
-});
+}), t.partial({
+    /** düde Flags 0x0100 (ship/immune_to_player.ts). Written only when
+     * set, so a table without such a düde keeps its bytes. */
+    immuneToPlayer: t.boolean,
+})]);
 export type DudeSpawn = t.TypeOf<typeof DudeSpawn>;
 
 /** A flët as the spawner keeps it: what spawnFleet needs, staged. */
@@ -311,8 +315,12 @@ export const NpcGateArrivalType = t.intersection([t.type({
      * shows. */
     ship: t.string,
 }), t.partial({
-    /** A düde ship: its AI type and govt. */
-    dude: t.type({ aiType: t.number, govt: t.union([t.string, t.null]) }),
+    /** A düde ship: its AI type and govt (and düde Flags 0x0100, written
+     * only when set). */
+    dude: t.intersection([
+        t.type({ aiType: t.number, govt: t.union([t.string, t.null]) }),
+        t.partial({ immuneToPlayer: t.boolean }),
+    ]),
     /** A whole flët (its escorts' counts are drawn as it comes out). */
     fleet: FleetSpawn,
 })]);
@@ -514,7 +522,10 @@ export async function stageDudeSpawn(world: World, dudeId: string)
     const ships = dude.ships.filter(ship => ship.weight > 0)
         .map(ship => ({ id: ship.id, weight: ship.weight }));
     return ships.length > 0
-        ? { aiType: dude.aiType, govt: dude.govt, ships } : undefined;
+        ? {
+            aiType: dude.aiType, govt: dude.govt, ships,
+            ...(dude.immuneToPlayer ? { immuneToPlayer: true } : {}),
+        } : undefined;
 }
 
 /**
@@ -618,7 +629,10 @@ export async function buildNpcSpawnTable(world: World, systemId: string,
             }))).filter(defined);
             return ships.length > 0 ? {
                 weight,
-                dude: { aiType: dude.aiType, govt: dude.govt, ships },
+                dude: {
+                    aiType: dude.aiType, govt: dude.govt, ships,
+                    ...(dude.immuneToPlayer ? { immuneToPlayer: true } : {}),
+                },
             } : undefined;
         }));
 
@@ -1317,6 +1331,7 @@ export function emergeGateArrivals(world: World,
             const ship = makeNpcShip(shipData, arrival.dude.aiType,
                 arrival.dude.govt, state.position, state.rotation,
                 state.velocity);
+            markImmuneToPlayer(ship, arrival.dude);
             leaveFromGate(ship, state.rotation);
             if (insertNpc(world, gameData, ids.next('npc'), ship)) {
                 count++;
@@ -1410,7 +1425,11 @@ export function spawnNpc(world: World,
                         gateStaging.now),
                     heading: gate.rotation.angle,
                     ship: choice.id,
-                    dude: { aiType: entry.dude.aiType, govt: entry.dude.govt },
+                    dude: {
+                        aiType: entry.dude.aiType, govt: entry.dude.govt,
+                        ...(entry.dude.immuneToPlayer
+                            ? { immuneToPlayer: true } : {}),
+                    },
                 });
                 return spawnedPers;
             }
@@ -1426,6 +1445,7 @@ export function spawnNpc(world: World,
         const ship = makeNpcShip(shipData,
             entry.dude.aiType, entry.dude.govt,
             state.position, state.rotation, state.velocity);
+        markImmuneToPlayer(ship, entry.dude);
         if (throughGate) {
             leaveFromGate(ship, state.rotation);
         }

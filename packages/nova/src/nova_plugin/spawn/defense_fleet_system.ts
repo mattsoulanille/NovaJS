@@ -23,7 +23,8 @@ import {
     PendingStellarSetStringsComponent, PendingStellarSetStringsType,
 } from '../player/index.js';
 import {
-    ExplodingComponent, StellarDefenderComponent, StellarDefenderType,
+    ExplodingComponent, markImmuneToPlayer, StellarDefenderComponent,
+    StellarDefenderType,
 } from '../ship/index.js';
 import {
     DefenseFleet, DefenseFleetComponent, DefenseFleetType, defenseWaveCap,
@@ -201,6 +202,7 @@ function launchDefender(world: World, planetUuid: string,
     }
     const ship = makeNpcShip(shipData, staged.dude.aiType, staged.dude.govt,
         at, bearing, bearing.getUnitVector().scale(shipData.physics.speed / 2));
+    markImmuneToPlayer(ship, staged.dude);
     ship.components.set(StellarDefenderComponent,
         { planet: planetUuid, player });
     ship.components.set(SystemHoldComponent, { reason: 'defense' });

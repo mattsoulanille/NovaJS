@@ -33,6 +33,7 @@ export * from './make_ship.js';
 export * from './weapon_components.js';
 export * from './bay_fighter_component.js';
 export * from './stellar_defender.js';
+export * from './immune_to_player.js';
 export * from './ship_cap.js';
 export * from './junk_upkeep.js';
 

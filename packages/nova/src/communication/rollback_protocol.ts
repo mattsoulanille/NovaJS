@@ -1558,6 +1558,20 @@ export const STATE_HASH_INTERVAL = 60;
 //    changes. The derived wire schema fingerprint changes
 //    (2ed36329b0c6cddb -> 396196c2945b0a28), and the join gate keeps older
 //    and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): düde Flags 0x0100, "ships of this dude type
+//    can't be hit by the player and their shots can't hit the player"
+//    (ARPIA's Spaceball interference ships). A new marker component,
+//    ImmuneToPlayer (ship/immune_to_player.ts), serializer-registered;
+//    the NpcSpawner's DudeSpawn entries and its gate arrivals' `dude`
+//    gain an optional `immuneToPlayer`. Sim-rule change alongside
+//    (projectile_plugin.ts projectileMayStrike, beam_plugin.ts): a
+//    player-side projectile or beam passes through a marked ship and a
+//    marked ship's through a player-side ship; blasts still land. No
+//    input or message kind changes. The derived wire schema fingerprint
+//    changes (396196c2945b0a28 -> 7859dc75bdb77dd7), and the join gate
+//    keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

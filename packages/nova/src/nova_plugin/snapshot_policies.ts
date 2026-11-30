@@ -23,6 +23,7 @@ import {
     ArmorComponent, BlastDamageComponent, BlastIgnoreComponent,
     Cargo, CargoComponent, CloakComponent, CloakScannerComponent,
     ExplodingComponent, FiringGroupComponent, FuelComponent,
+    ImmuneToPlayerComponent,
     IonizationColorComponent, IonizationComponent, IsIonizedComponent,
     OutfitsState, OutfitsStateComponent, OwnerComponent, RepairComponent,
     ShieldComponent, ShipComponent, ShipDataComponent, ShipExplosionComponent,
@@ -154,6 +155,7 @@ export function configureSnapshotPolicies(world: World) {
     policies.set(FollowComponent, { policy: 'share' });
     policies.set(ShootAllWeaponsComponent, { policy: 'share' });
     policies.set(DeathAIComponent, { policy: 'share' });
+    policies.set(ImmuneToPlayerComponent, { policy: 'share' });
     policies.set(ReturnWhenTargetRemovedComponent, { policy: 'share' });
     // The queue reference is shared machinery, not per-entity state.
     policies.set(ReturnToQueueComponent, { policy: 'share' });

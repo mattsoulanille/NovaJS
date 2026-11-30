@@ -68,5 +68,6 @@ export async function DudeParse(dude: DudeResource,
             genericGovtHail: dude.hasGenericGovtHail,
             specificAdvice,
         },
+        immuneToPlayer: dude.immuneToPlayer,
     };
 }

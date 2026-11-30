@@ -41,6 +41,14 @@ export interface DudeData extends BaseData {
 
     /** What a ship of this dude class tells the player when hailed. */
     hailInfo: DudeHailInfo;
+
+    /**
+     * Flags 0x0100: "Ships of this dude type can't be hit by the player
+     * and their shots can't hit the player (useful for things like
+     * AuxShip mission escorts, etc.)". No stock düde sets it; ARPIA's
+     * Spaceball interference ships do.
+     */
+    immuneToPlayer: boolean;
 }
 
 /**
@@ -83,5 +91,6 @@ export function getDefaultDudeData(): DudeData {
         govt: null,
         ships: [],
         hailInfo: getDefaultDudeHailInfo(),
+        immuneToPlayer: false,
     };
 }
