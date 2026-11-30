@@ -31109,6 +31109,12 @@ a gate needs no clearance from the destination gate (wave 56); P-153 also
 has a wormhole (arpia:521, uninhabited). Leaving through HG-P-153 needs the
 45 in P-153.
 
+**CORRECTED 2026-11-29 (rankally, below):** the record conclusion holds,
+but the rank one does not: a 0x0200 rank opens the stellars of govts
+ALLIED with its govt too, and ARPIA (197) lists Arpia's (196) classes as
+allies, so arpia:162 DOES open HG-P-153 on the original, at any record.
+After Pirate Hunt VI the gate takes the pilot.
+
 **NovaJS (main fa2fedcf): matches all four.** `planetClearance` /
 `stellarClearanceWith` (`N/nova_plugin/reputation/stellar_clearance.ts`,
 `N/nova_plugin/travel/planet_plugin.ts`) judge MinStatus by the record keyed
@@ -33885,6 +33891,84 @@ for a ship without one; the live view an enhancement OFF by default
 `montage_b.png`; `runs/20261129-163636-tp_clone/` the same;
 `runs/20261129-162241-tp_clone/` a title-screen flake; `kits/`, `scen/`,
 `tools/check_cards.mjs`).
+
+### A ränk 0x0200 of an allied govt (rankally), NOVAREF_OWNER=p153gate: the rank lets its holder through the MinStatus of a stellar whose govt is ALLIED with the rank's govt, a one-way alliance in either direction being enough; a shared class alone is not, nor an unrelated govt; ARPIA's ";ArpiaHyp" therefore opens HG-P-153 (2026-11-29)
+
+**Question** (BUG_P153_GATE_LAND: Matthew's fresh ARPIA pilot "can't land
+on the hypergate in P-153"). HG-P-153 (arpia:522) is a gate of ARPIA
+(arpia:197: classes [13], allies [13, 55]) with MinStatus 45 in the
+independent, unlinked P-153; "stellarowner" showed the record there decides
+it, and nothing in the story raises it. The pilot holds the ränk Pirate Hunt
+VI grants, ";ArpiaHyp" (arpia:162, Flags 0x0208), affiliated with Arpia
+(arpia:196: classes [55, 13, 90], allies [17, 2, 10, 16]): a classmate of
+ARPIA (class 13) whose classes ARPIA lists as allies. The Bible's 0x0200 says
+"All planets of the AFFILIATED government"; does the original stop there?
+
+**Rig** (`scripts/novaref/kits/ra_rankally.mjs`, standalone run-only; the
+base pilot's Shuttle, record 0 everywhere, `ranks` set in the pilot). gövt
+272 A (classes [272, 273]), 273 B (classes [273], allies [273, 272]:
+ARPIA's shape against A), 274 C (classes [274], allies [272]), 275 D
+(classes [273]: a classmate of A, no alliance), 276 E (classes [276]), 277 F
+(classes [277], allies [276]); ränk 171 (A, 0x0200), 172 (F, 0x0200). Each
+of sÿst 1541-1545 (independent, no links) holds one hypergate of A / B / C
+/ D / E, MinStatus 45, Flags 0x11, linking an open gate of A in 1540. Each
+cell: Enter Ship ON the gate, `l` (its answer), `l` (the gate map if
+cleared). Stock check, no plug-in: Spacedock VI (spöb 154, Wild Geese 144:
+classes [11], allies [1, 7, 11, 13]; MinStatus 2) in the Fed's Kerella at
+record 0, with and without the Fed's ränk 128 (0x0b08, affiliated 128:
+classes [1]).
+
+| cell | gate (govt) | rank held | `l` | second `l` |
+|---|---|---|---|---|
+| `a_rank` | A | 171 (A) | "ra-a_rank, you're cleared for hypergate entry." | gate map |
+| `b_none` | B | none | **"Hypergate usage denied."** | nothing |
+| `b_rank` | B (allies A's classes, shares class 273) | 171 (A) | **"You are cleared for hypergate entry."** | gate map |
+| `c_rank` | C (allies A's class 272) | 171 (A) | **"Cleared for hypergate entry, ra-c_rank."** | gate map |
+| `d_rank` | D (shares class 273, no alliance) | 171 (A) | **"Hypergate usage denied."** | nothing |
+| `e_rankf` | E (F allies E's class) | 172 (F) | **"You are cleared for hypergate entry."** | gate map |
+| `e_ranka` | E (unrelated to A) | 171 (A) | "Hypergate usage denied." | nothing |
+| `s_none` | Spacedock VI (Wild Geese) | none | (line covered by "Sensors detect Wild Geese reinforcement fleet approaching.") | stayed in space |
+| `s_rank` | Spacedock VI (Wild Geese) | 128 (Fed) | (same reinforcement line) | **landed** (Spacedock VI's spaceport) |
+
+**Findings.**
+1. **0x0200 reaches the stellars of govts ALLIED with the rank's govt**,
+   in either direction: the gate's govt listing the rank govt's class
+   (B, C) or the rank's govt listing the gate govt's class (E with F's
+   rank). This is the same "allied either way" the law uses
+   (`local_law.ts` `alliedEitherWay`).
+2. **A shared class is not an alliance** (D shut), and an unrelated govt's
+   stellar stays shut (E with A's rank), so it is not "any 0x0200 rank
+   opens anything".
+3. Stock data does it too: the Fed's own rank 128 landed the pilot on the
+   Wild Geese's Spacedock VI at record 0, below its MinStatus 2, where the
+   rank-less pilot stayed in space.
+4. **ARPIA:** ";ArpiaHyp" (Arpia 196) opens HG-P-153 (ARPIA 197 lists both
+   of Arpia's classes 13 and 55 as allies) at any record in P-153. That is
+   the plug-in's way into Residio after Pirate Hunt VI, and why the
+   original lets such a pilot through.
+
+**NovaJS (main 1b6d4ae5): wrong.** `ranksAllowLanding`
+(`N/nova_plugin/ncb/rank_logic.ts`) matched the rank's govt only. Fixed:
+it takes an "allied with the stellar's govt" predicate, and
+`stellarClearanceWith` (`N/nova_plugin/travel/planet_plugin.ts`, the one
+assembly the landing gate, hail, radar and star map share) passes
+`alliedEitherWay(rankGovt, stellarGovt)`. Pinned in
+`stellar_clearance_test.ts` (every cell above, and ARPIA's real data:
+HG-P-153 opens to arpia:162 at records 0 and -500) and `rank_logic_test.ts`.
+Stock effect: the 0x0200 ranks of the Fed, Polaris, Vell-os, Rebellion,
+Wild Geese, Heraan, Auroran Empire and Pirate Guild now also open their
+allies' stellars (7 to 150 inhabited stellars each, MinStatus not
+-32767); rank 147 (Hypergate) gains none.
+
+Confidence: high for the rule (one run per cell, two negative controls,
+three positive alliance shapes, a stock confirmation); every gate cell's
+answer was on the status line, and the gate map followed every clearance.
+Not measured: a PLANET of an allied govt in the kit (the stock Spacedock VI
+is a station) and whether an ENEMY listing changes anything.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-rankally/`
+(`runs/<cell>/<ts>-ra_<cell>/0N-*.png`, `runs/sheet.png`, `tools/gen.mjs`,
+`tools/queue.sh`, `tools/sheet.sh`, `pilotspecs/`).
 
 ## Pending
 
