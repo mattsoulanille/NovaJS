@@ -26,6 +26,16 @@
  *                beside its blasters and 6 IR Missiles: does it go home
  *                when the missiles are spent, or only when every ammo
  *                weapon is?
+ *  combo         ana1_rockets and ana1_noflag in ONE run: the anchored
+ *                carrier with one Viper Bay (1) and one Anaconda Bay (1);
+ *                the Anaconda as in ana1_rockets, and the stock Fed Viper
+ *                (shïp 144) made the no-flag test: its 3 Light Blasters
+ *                plus 2 IR Missile launchers with 6 missiles, Flags2 0x0009
+ *                (0x0080 cleared). The two are told apart by their art.
+ *  mobile1       the STOCK Fed Carrier (shïp 143, mobile: the traffic of
+ *                kit sÿst 2011 Kit Fed Carrier Range, always-hostile gövt
+ *                362) with ana1's loadout (turrets, ONE Anaconda): does an
+ *                NPC carrier that fights relaunch a docked fighter?
  *  tough         kit shïp 891 Kit Tough Red at 30,000 / 30,000, so the
  *                player's own Anacondas cannot kill it in the watch.
  *  w1gun         a NON-bay ship (the brief's question 3, and the W1 guess
@@ -68,6 +78,18 @@ export function build(variant) {
         ana1_rockets: [carrierAna1, anaconda({
             weapons: [128, 134, 138, -1], weaponCounts: [2, 2, 1, 0], weaponAmmo: [-1, 6, 30, 0],
         })],
+        combo: [
+            hull(790, {
+                weapons: [132, 149, 150, -1], weaponCounts: [2, 1, 1, 0], weaponAmmo: [-1, 1, 1, 0],
+            }),
+            anaconda({ weapons: [128, 134, 138, -1], weaponCounts: [2, 2, 1, 0], weaponAmmo: [-1, 6, 30, 0] }),
+            { type: "shïp", id: 144, name: "Fed Viper", clone: "shïp:144", override: true, set: {
+                weapons: [128, 134, -1, -1], weaponCounts: [3, 2, 0, 0], weaponAmmo: [-1, 6, 0, 0], flags2: 0x0009,
+            } },
+        ],
+        mobile1: [{ type: "shïp", id: 143, name: "Fed Carrier", clone: "shïp:143", override: true, set: {
+            weapons: [132, 150, -1, -1], weaponCounts: [2, 1, 0, 0], weaponAmmo: [-1, 1, 0, 0],
+        } }],
         tough: [hull(891, { armor: 30000, shield: 30000 })],
         w1gun: [
             hull(435, { weapons: [289, 367, -1, -1], weaponCounts: [1, 1, 0, 0], weaponAmmo: [5, 0, 0, 0] }),
