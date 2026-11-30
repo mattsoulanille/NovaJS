@@ -45,8 +45,18 @@
  *                and kit sÿst 1535 Kit Hull Flags Range's traffic cut to
  *                red alone (avgShips 2).
  *
- * No new ids: run-only overrides of kit shïp 435 / 790 / 891, kit sÿst
- * 1535 and stock shïp 145.
+ * Backlog follow-up (2026-11-30, NOVAREF_OWNER=backlog): where a fighter
+ * docks and how soon the bay can launch it again.
+ *  paur / plev / pshu  tough + the player's Kit Lancer Heavy (763) drawn in
+ *                the Aurora Carrier's (shän 153, 184 px), Leviathan's (131,
+ *                144 px) or Shuttle's (128, 24 px) art, so the dock reach
+ *                can be read against the carrier's frame width; pshu also
+ *                raises the stock Anaconda Bay's Reload to 150 (5 s).
+ *  nslow         ana1 with the carrier at Speed / Accel 2 (barely mobile):
+ *                does a carrier that is not anchored relaunch?
+ *
+ * No new ids: run-only overrides of kit shïp 435 / 790 / 891, kit shän
+ * 763, kit sÿst 1535 and stock shïp 145 / wëap 150.
  */
 import testkit from "./testkit.mjs";
 
@@ -69,6 +79,8 @@ const kitSystem = (id, set) => {
 const carrierAna1 = hull(790, {
     weapons: [132, 150, -1, -1], weaponCounts: [2, 1, 0, 0], weaponAmmo: [-1, 1, 0, 0],
 });
+/** The player's Kit Lancer Heavy (763) drawn in a stock hull's art. */
+const playerArt = (shan) => ({ type: "shän", id: 763, name: "Kit Lancer Heavy", clone: `shän:${shan}` });
 const anaconda = (set) => ({ type: "shïp", id: 145, name: "Fed Anaconda", clone: "shïp:145", override: true, set });
 
 export function build(variant) {
@@ -91,6 +103,13 @@ export function build(variant) {
             weapons: [132, 150, -1, -1], weaponCounts: [2, 1, 0, 0], weaponAmmo: [-1, 1, 0, 0],
         } }],
         tough: [hull(891, { armor: 30000, shield: 30000 })],
+        paur: [hull(891, { armor: 30000, shield: 30000 }), playerArt(153)],
+        plev: [hull(891, { armor: 30000, shield: 30000 }), playerArt(131)],
+        pshu: [hull(891, { armor: 30000, shield: 30000 }), playerArt(128),
+            { type: "wëap", id: 150, name: "Anaconda Bay", clone: "wëap:150", override: true, set: { reload: 150 } }],
+        nslow: [hull(790, {
+            weapons: [132, 150, -1, -1], weaponCounts: [2, 1, 0, 0], weaponAmmo: [-1, 1, 0, 0], speed: 2, accel: 2,
+        })],
         w1gun: [
             hull(435, { weapons: [289, 367, -1, -1], weaponCounts: [1, 1, 0, 0], weaponAmmo: [5, 0, 0, 0] }),
             kitSystem(1535, { dudes: [393, -1, -1, -1, -1, -1, -1, -1], dudeProbs: [100, 0, 0, 0, 0, 0, 0, 0], avgShips: 2 }),
