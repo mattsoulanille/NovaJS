@@ -1476,7 +1476,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    at the leader's velocity, set outright each tick, with its top speed
 //    lifted to it, until it leaves the band or the RCS regime. No input or
 //    message kind changes. The derived wire schema fingerprint changes
-//    (77769a52b6163052 -> NEWFP), and the join gate keeps older
+//    (77769a52b6163052 -> 7b0808e30843eb9f), and the join gate keeps older
 //    and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;

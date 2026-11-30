@@ -34095,7 +34095,7 @@ afterburner.
   is the leader's, set outright, and `FormationCarrySystem` lifts its top
   speed to it, until it leaves the band or the RCS regime (a re-flow, a
   turning leader). New optional `Formation.carried` (schema, Also under 8:
-  9b7a8cd9ad9f708e -> 5273ebffe63e9141). Not inertialess followers (not
+  77769a52b6163052 -> 7b0808e30843eb9f). Not inertialess followers (not
   measured). Headless: `N/scripts/formation_carry_browser.mjs` (a Shuttle
   escort, top 180 px/s, held its slot at 324 px/s behind the player's
   afterburner).
