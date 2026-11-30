@@ -251,9 +251,11 @@ describe('aborting a mission in flight', () => {
         const abort = await buildMissionAbort(a, COURIER, gameData, universe,
             { systemId });
         // CompReward 2 to the Concord: -5 x 2, in each of its systems
-        // (Thessaly Reach and Vael Hollow; records are per system).
+        // (Thessaly Reach, Vael Hollow and Cinder Ring; records are per
+        // system).
         expect(abort!.record.recordsDelta).toEqual(
-            [[THESSALY, -10], [SYNTHETIC.systems.vael, -10]]);
+            [[THESSALY, -10], [SYNTHETIC.systems.vael, -10],
+                [SYNTHETIC.systems.cinder, -10]]);
         await apply(world, 'a', abort!.record);
         const records = world.entities.get('ship a')!.components
             .get(LegalRecordsComponent)!;

@@ -256,7 +256,8 @@ describe('a mission\'s OnShipDone and in-flight OnFailure', () => {
                 bitsCleared: [BITS.courierAccepted],
                 cargoDelta: [[CARGO, -10]],
                 // CompReward 2 to the Concord: -R/2 in each of its systems.
-                recordsDelta: [[THESSALY, -1], [SYNTHETIC.systems.vael, -1]],
+                recordsDelta: [[THESSALY, -1], [SYNTHETIC.systems.vael, -1],
+                    [SYNTHETIC.systems.cinder, -1]],
             }));
             expect(record!.notices?.map(notice => notice.type))
                 .toEqual(['failed']);

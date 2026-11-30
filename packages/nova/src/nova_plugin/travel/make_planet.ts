@@ -6,6 +6,7 @@ import { Entity } from "nova_ecs/entity";
 import { MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
 import { TumbleAnimationComponent } from "../core/index.js";
 import { PlanetComponent } from "./planet_plugin.js";
+import { WeaponsStateComponent } from "../ship/index.js";
 
 /** Frames/s for a wormhole swirl when the spöb AnimDelay is unset (0). */
 const DEFAULT_WORMHOLE_FRAME_RATE = 15;
@@ -39,6 +40,15 @@ export function makePlanet(planetData: PlanetData): Entity {
             ? 30 / planetData.animationDelay
             : DEFAULT_WORMHOLE_FRAME_RATE;
         planet.components.set(TumbleAnimationComponent, { frameRate, phase: 0 });
+    }
+
+    // An armed stellar (spöb Weapon) carries its one weapon like a ship's
+    // mount, unlimited ammunition, firing held until its fire control
+    // (combat/stellar_weapon.ts) finds an enemy. Genesis state, from the
+    // stellar's own data, identical on every peer.
+    if (planetData.weapon) {
+        planet.components.set(WeaponsStateComponent, new Map([[
+            planetData.weapon.id, { count: 1, firing: false }]]));
     }
 
     return planet;

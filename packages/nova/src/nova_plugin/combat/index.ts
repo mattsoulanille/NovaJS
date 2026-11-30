@@ -29,6 +29,8 @@ export * from './fold_plugin.js';
 export * from './projectile_plugin.js';
 export * from './ship_explosion_plugin.js';
 export * from './target_plugin.js';
+export * from './stellar_enemy.js';
+export * from './stellar_weapon.js';
 
 import { Domain, domainPlugin } from '../core/index.js';
 import { FireWeaponPlugin } from './fire_weapon_plugin.js';
@@ -42,10 +44,11 @@ import { BeamPlugin } from './beam_plugin.js';
 import { BlastPlugin } from './blast_plugin.js';
 import { ShipExplosionPlugin } from './ship_explosion_plugin.js';
 import { AsteroidPlugin } from './asteroid_plugin.js';
+import { StellarWeaponPlugin } from './stellar_weapon.js';
 
 export const CombatDomain: Domain = {
     name: 'combat',
     dependsOn: ['core', 'ncb', 'npc', 'player', 'reputation', 'ship', 'travel'],
-    plugins: [FireWeaponPlugin, ProjectilePlugin, WeaponPlugin, FoldPlugin, JammingPlugin, AggressionPlugin, TargetPlugin, BeamPlugin, BlastPlugin, ShipExplosionPlugin, AsteroidPlugin],
+    plugins: [FireWeaponPlugin, ProjectilePlugin, WeaponPlugin, StellarWeaponPlugin, FoldPlugin, JammingPlugin, AggressionPlugin, TargetPlugin, BeamPlugin, BlastPlugin, ShipExplosionPlugin, AsteroidPlugin],
 };
 export const CombatDomainPlugin = domainPlugin(CombatDomain);

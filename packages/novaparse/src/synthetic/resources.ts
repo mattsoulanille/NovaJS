@@ -80,7 +80,7 @@ function spob(def: SpobDef): number[] {
         .string(def.onDominate ?? "", 255).string(def.onRelease ?? "", 255)
         .int32(def.landingFee)
         .int16(0) // Gravity.
-        .int16(NONE) // Weapon.
+        .int16(def.weapon ?? NONE) // Weapon.
         .int32(0) // Strength: invulnerable.
         .int16(NONE).int16(0) // DeadType, DeadTime.
         .int16(NONE) // Explosion.

@@ -171,7 +171,13 @@ export async function loadEntityGameData(world: World, entity: Entity) {
         loads.push(loadOutfitWeaponsGameData(gameData, outfits.keys(), weaponIds));
     }
     if (planet) {
-        loads.push(gameData.data.Planet.get(planet.id));
+        // An armed stellar's weapon closure (combat/stellar_weapon.ts):
+        // WeaponsSystem fires it from the cache mid-step.
+        loads.push(gameData.data.Planet.get(planet.id).then(planetData =>
+            planetData.weapon
+                ? loadWeaponGameData(gameData, planetData.weapon.id,
+                    weaponIds)
+                : undefined));
     }
     if (asteroid) {
         // Includes the fragment closure, so breakup stays synchronous.

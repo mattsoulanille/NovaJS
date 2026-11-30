@@ -35,9 +35,10 @@ import { StellarDefenderComponent } from '../ship/index.js';
  * the hail's identity block reads {@link stellarHostileTo}. A laughed-off
  * demand turns only that one channel hostile (the hail dialog's own
  * business: reference "Hail dialog keys (K5), wave 39", a fresh hail later
- * in the same visit had no status line). Planetary weapons (#353 section
- * 2) are not implemented, so nothing else reads it. A player who leaves
- * the system is dropped.
+ * in the same visit had no status line). The stellar's own weapon reads it
+ * too (combat/stellar_enemy.ts: a demander is its enemy, whether or not
+ * it fires only when provoked). A player who leaves the system is
+ * dropped.
  *
  * Serializer- and delta-registered (encounters/tribute.ts's TributePlugin),
  * so the hail dialog and the IFF on every display read it. Every list is

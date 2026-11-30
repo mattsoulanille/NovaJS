@@ -38,6 +38,7 @@ import {
 } from './blind_spots.js';
 import { CloakActiveComponent, CloakScannerComponent, isTargetable } from '../ship/index.js';
 import { ImmuneToPlayerComponent } from '../ship/index.js';
+import { PlanetComponent } from '../travel/index.js';
 import { ExplodingComponent, ExplodingFinishedSystem } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { applyExitPoint, closestExitPointIndex, ExitPointData, getExitPointData } from './exit_point.js';
@@ -649,9 +650,16 @@ export abstract class WeaponEntry {
                 return undefined;
             }
 
+            // A STELLAR has no nose to point (combat/stellar_weapon.ts):
+            // whatever its weapon's guidance, it is aimed at the target
+            // like a turret. GUESS: no stock stellar mounts anything but
+            // turrets and guided missiles (the Bible allows "projectile or
+            // missile" weapons); a missile launched at its target homes in
+            // from there.
+            const stellar = entity.components.has(PlanetComponent);
             if ((this.data.guidance === quadrant
                 || this.data.guidance === 'turret'
-                || this.data.guidance === 'beamTurret')
+                || this.data.guidance === 'beamTurret' || stellar)
                 && targetMovement && !blind) {
                 angle = this.guidance(exitPoint, movement, targetMovement,
                     aimsTurretsAccurately(entity));

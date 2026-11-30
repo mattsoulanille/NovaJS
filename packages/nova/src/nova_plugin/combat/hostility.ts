@@ -20,8 +20,9 @@ import { AggressionSuppressGovtsComponent } from '../ncb/index.js';
 import { ranksSuppressAggression } from '../ncb/index.js';
 import { ShipComponent, ShipDataComponent } from '../ship/index.js';
 import { TargetComponent } from '../ship/index.js';
-import { defendsAgainst } from '../travel/index.js';
+import { defendsAgainst, PlanetComponent, PlanetDataComponent } from '../travel/index.js';
 import { MissionShipComponent, swornFoeOf } from '../player/index.js';
+import { isStellarEnemy } from './stellar_enemy.js';
 
 /**
  * Tier 3 on its own (isAttackingPlayer) lives in npc/allegiance.ts, beside
@@ -347,6 +348,19 @@ export interface HostileScanContext {
  */
 export function isHostileTarget(targetUuid: string, targetEntity: Entity,
     ctx: HostileScanContext): boolean {
+    // A STELLAR looking (an armed stellar's point defense: its prey scan
+    // and its rounds' hit test) has no brackets and no brain: it fires on
+    // the ships combat/stellar_enemy.ts names, nothing else.
+    const planetData = ctx.viewerEntity.components.get(PlanetDataComponent);
+    if (planetData && ctx.viewerEntity.components.has(PlanetComponent)) {
+        return isStellarEnemy(targetUuid, targetEntity, ctx.viewerEntity,
+            planetData, {
+                gameData: ctx.gameData,
+                getEntity: uuid => entityFrom(ctx.entities, uuid),
+                now: ctx.now,
+                systemId: ctx.systemId,
+            });
+    }
     return isIffHostile(targetUuid, targetEntity, ctx.viewerUuid,
         ctx.viewerEntity, ctx.gameData,
         uuid => entityFrom(ctx.entities, uuid), ctx.now, ctx.systemId);

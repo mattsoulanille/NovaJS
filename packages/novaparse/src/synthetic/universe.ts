@@ -30,10 +30,11 @@
 // ---------------------------------------------------------------------
 
 export const GOVT = { meridian: 128, raiders: 129, compact: 130, wrecks: 131 } as const;
-export const SYST = { thessaly: 128, kestrel: 129, ossory: 130, vael: 131 } as const;
+export const SYST = { thessaly: 128, kestrel: 129, ossory: 130, vael: 131, cinder: 132 } as const;
 export const SPOB = {
     port: 128, moon: 129, kestrelGate: 130, vaelGate: 131, refuge: 132,
     coldharbour: 133, giant: 134, ossoryRift: 135, vaelRift: 136, kestrelRock: 137,
+    cinderBattery: 138, cinderGoal: 139, cinderWatch: 140,
 } as const;
 export const SHIP = { skiff: 128, corsair: 129, warden: 130, ghost: 131, hulk: 132, mote: 133 } as const;
 export const WEAP = {
@@ -387,6 +388,15 @@ export const SYSTS: SystDef[] = [
         avgShips: 1, govt: GOVT.meridian, asteroids: 0, asteroidTypes: 0,
         interference: 0, murk: 0, backgroundColor: 0,
     },
+    {
+        // The armed stellars (spöb Weapon): no links, no traffic, so a spec
+        // places every ship. Meridian's law, so a player's record counts.
+        id: SYST.cinder, name: "Cinder Ring", position: [-300, -200],
+        links: [], spobs: [SPOB.cinderBattery, SPOB.cinderGoal, SPOB.cinderWatch],
+        dudes: [], persons: [],
+        avgShips: 0, govt: GOVT.meridian, asteroids: 0, asteroidTypes: 0,
+        interference: 0, murk: 0, backgroundColor: 0,
+    },
 ];
 
 /** spöb Flags bits (EVN Bible), as planet_parse reads them. */
@@ -394,8 +404,11 @@ export const SPOB_FLAGS = {
     canLand: 0x01, commodityExchange: 0x02, outfitter: 0x04, shipyard: 0x08,
     station: 0x10, uninhabited: 0x20, bar: 0x40,
 } as const;
-/** spöb Flags2: the hypergate bit. */
-export const SPOB_FLAGS2 = { hypergate: 0x1000, wormhole: 0x2000 } as const;
+/** spöb Flags2: the hypergate and wormhole bits, and 0x0200 "if the
+ * stellar has a weapon, it will only fire when provoked". */
+export const SPOB_FLAGS2 = {
+    hypergate: 0x1000, wormhole: 0x2000, firesOnlyWhenProvoked: 0x0200,
+} as const;
 /** The trade-tier nibbles: 1 low, 2 medium, 4 high; 0 does not trade. */
 export type TradeTier = 0 | 1 | 2 | 4;
 export function tradeFlags(tiers: {
@@ -428,6 +441,8 @@ export interface SpobDef {
     /** spöb OnDominate / OnRelease set strings; empty when absent. */
     onDominate?: string;
     onRelease?: string;
+    /** spöb Weapon: the wëap it fires; none when absent. */
+    weapon?: number;
 }
 
 export const SPOBS: SpobDef[] = [
@@ -548,6 +563,38 @@ export const SPOBS: SpobDef[] = [
         minStatus: -32767, ambientSound: -1, hyperlinks: [], landingFee: 0,
         landingDesc: "A cratered rock the raiders use as a marker. Nothing "
             + "lives here.",
+    },
+    // --- The armed stellars of Cinder Ring (spöb Weapon). Far apart, so
+    // each one's reach holds only the ships a spec puts beside it.
+    {
+        // A Meridian gun platform that fires on Meridian's enemies.
+        id: SPOB.cinderBattery, name: "Cinder Battery", system: SYST.cinder,
+        position: [0, 0], type: 0, flags: SPOB_FLAGS.station,
+        flags2: 0, techLevel: 0, specialTech: [], govt: GOVT.meridian,
+        minStatus: -32767, ambientSound: -1, hyperlinks: [], landingFee: 0,
+        landingDesc: "A gun platform on a slow orbit.",
+        weapon: WEAP.turret,
+    },
+    {
+        // An ownerless marker with a point defense: it shoots the
+        // PD-vulnerable hulls of governments that attack everyone (the
+        // raiders), like ARPIA's Spaceball goal.
+        id: SPOB.cinderGoal, name: "Cinder Goal", system: SYST.cinder,
+        position: [3000, 0], type: 1, flags: SPOB_FLAGS.uninhabited,
+        flags2: 0, techLevel: 0, specialTech: [], govt: -1,
+        minStatus: 0, ambientSound: -1, hyperlinks: [], landingFee: 0,
+        landingDesc: "A ring of beacons around nothing.",
+        weapon: WEAP.pointDefense,
+    },
+    {
+        // A Meridian platform whose gun fires only when provoked.
+        id: SPOB.cinderWatch, name: "Cinder Watch", system: SYST.cinder,
+        position: [-3000, 0], type: 0, flags: SPOB_FLAGS.station,
+        flags2: SPOB_FLAGS2.firesOnlyWhenProvoked, techLevel: 0,
+        specialTech: [], govt: GOVT.meridian,
+        minStatus: -32767, ambientSound: -1, hyperlinks: [], landingFee: 0,
+        landingDesc: "A quiet platform with a large gun.",
+        weapon: WEAP.turret,
     },
 ];
 

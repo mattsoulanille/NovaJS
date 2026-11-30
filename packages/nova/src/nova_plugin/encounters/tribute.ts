@@ -91,8 +91,9 @@ import {
  * (player/dominated.ts alwaysDominatedStellars, a GUESS; no stock stellar
  * sets it).
  *
- * NOT IMPLEMENTED (follow-ups): planetary weapons and their "provoked"
- * mode (#353 section 2).
+ * Planetary weapons (#353 section 2) are combat/stellar_weapon.ts: a
+ * demander is an enemy of every armed stellar he is demanding from,
+ * the "provoked" ones included.
  *
  * WHERE THE PIECES ARE: the rules and the hail actions here; the fleet
  * itself (its genesis staging, launches, stand-down and the domination at
