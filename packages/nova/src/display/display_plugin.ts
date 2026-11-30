@@ -16,6 +16,7 @@ import { CloakSoundPlugin } from "./cloak_sound_plugin.js";
 import { CursorPlugin } from "./cursor_plugin.js";
 import { ExplosionPlugin } from "./explosion_plugin.js";
 import { GateAnimationPlugin } from "./gate_animation_plugin.js";
+import { GateSilhouettePlugin } from "./gate_silhouette_plugin.js";
 import { GateMapPlugin } from "./gate_map_plugin.js";
 import { JumpFadePlugin } from "./jump_fade_plugin.js";
 import { ParticlesPlugin } from "./particles_plugin.js";
@@ -222,6 +223,7 @@ export const Display: Plugin = {
         await add(BoardingDisplayPlugin);
         await add(GateMapPlugin);
         await add(GateAnimationPlugin);
+        await add(GateSilhouettePlugin);
         await add(SoundPlugin);
         await add(CloakSoundPlugin);
         // After SoundPlugin so UiSoundSystem is present to play what these
@@ -250,6 +252,7 @@ export const Display: Plugin = {
         await remove(CloakSoundPlugin);
         await remove(SoundPlugin);
         await remove(SystemEnvironmentPlugin);
+        await remove(GateSilhouettePlugin);
         await remove(GateAnimationPlugin);
         await remove(GateMapPlugin);
         await remove(BoardingDisplayPlugin);

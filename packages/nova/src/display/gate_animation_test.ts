@@ -28,6 +28,16 @@ import {
     stepGateAnimation,
 } from "./gate_animation_plugin.js";
 import { LeaveGateMapEvent, OpenGateMapEvent } from "./gate_map_plugin.js";
+import {
+    GATE_ARRIVAL_LEAD_MS, GATE_ARRIVAL_SPACING_MS, GATE_SILHOUETTE_MS,
+    NpcComponent, NpcState,
+} from "../nova_plugin/npc/index.js";
+import { NpcGateArrival, NpcSpawnerComponent } from "../nova_plugin/spawn/index.js";
+import { SimulationTimeResource } from "./simulation_time.js";
+import { GATE_NPC_ARRIVAL_HOLD_MS } from "./gate_animation_plugin.js";
+import {
+    arrivalSilhouetteAlpha, departureSilhouetteAlpha,
+} from "./gate_silhouette_plugin.js";
 
 const FRAMES = 42;
 
@@ -648,5 +658,264 @@ describe('GateAnimationSystem triggers', () => {
         step();
         step();
         expect(gateState().mode).toBe('closed');
+    });
+});
+
+/**
+ * NPC gate traffic against reference "NPC hypergate traffic, wave 60",
+ * "What an arrival looks like": the gate opens (its whole opening), about
+ * 2 s later the grey silhouette fades in at the centre and the ship comes
+ * out; several ships come out of one opening; the gate closes about 0.6 s
+ * after the last. The sim stages the arrival on the spawner
+ * (NpcSpawner `gateArrivals`) GATE_ARRIVAL_LEAD_MS ahead.
+ */
+describe('GateAnimationSystem: NPC gate traffic (wave 60)', () => {
+    const GATE_UUID = 'planet gate';
+    let world: World;
+    let time: { time: number, delta_ms: number, delta_s: number, frame: number };
+    let simTime: { time: number, delta_ms: number, delta_s: number, frame: number };
+    let sprite: { frames: number, frame: number,
+        pixiSprite: { visible: boolean } };
+    let spawner: { targetCount: number, entries: [], nextSpawn: number,
+        gateArrivals?: NpcGateArrival[] };
+
+    beforeEach(async () => {
+        world = new World('gate animation npc test');
+        time = { time: 0, delta_ms: 16, delta_s: 0.016, frame: 0 };
+        simTime = { time: 0, delta_ms: 0, delta_s: 0, frame: 0 };
+        world.resources.set(TimeResource, time);
+        world.resources.set(SimulationTimeResource, simTime);
+        await world.addPlugin(GateAnimationPlugin);
+
+        sprite = { frames: FRAMES, frame: 0, pixiSprite: { visible: true } };
+        const gate = new Entity('gate');
+        gate.components.set(PlanetComponent, { id: 'nova:1401' });
+        gate.components.set(PlanetDataComponent, {
+            ...getDefaultPlanetData(),
+            gate: { kind: 'hypergate', destinations: ['nova:1400'],
+                emergenceAngle: 120 },
+        });
+        gate.components.set(AnimationGraphicComponent,
+            { sprites: new Map([['base', sprite]]) } as never);
+        gate.components.set(MovementStateComponent, {
+            position: new Position(0, 0), velocity: new Vector(0, 0),
+            rotation: new Angle(0), accelerating: 0, turnBack: false,
+            turning: 0,
+        });
+        world.entities.set(GATE_UUID, gate);
+        spawner = { targetCount: 4, entries: [], nextSpawn: -1 };
+        const spawnerEntity = new Entity('npc spawner');
+        spawnerEntity.components.set(NpcSpawnerComponent, spawner);
+        world.entities.set('npc spawner', spawnerEntity);
+    });
+
+    /** One display frame; the mirrored sim clock keeps pace. */
+    function step(ms = GATE_FRAME_MS) {
+        time.time += ms;
+        time.delta_ms = ms;
+        time.delta_s = ms / 1000;
+        simTime.time += ms;
+        world.step();
+    }
+
+    function gateState() {
+        return world.entities.get(GATE_UUID)!.components
+            .get(GateAnimationComponent)!;
+    }
+
+    function stage(emergeAt: number) {
+        spawner.gateArrivals = [...spawner.gateArrivals ?? [], {
+            gate: GATE_UUID, emergeAt, heading: 2 * Math.PI / 3,
+            ship: 'nova:165', dude: { aiType: 1, govt: 'nova:172' },
+        }];
+    }
+
+    /** The sim brings the first staged arrival out: off the pending list,
+     * a ship at the gate's centre leaving on its heading. */
+    function emerge(uuid: string, npc: Partial<NpcState> = {}) {
+        const [arrival, ...rest] = spawner.gateArrivals!;
+        spawner.gateArrivals = rest.length > 0 ? rest : undefined;
+        const ship = new Entity(uuid);
+        ship.components.set(ShipComponent, { id: 'nova:165' });
+        ship.components.set(NpcComponent, { aiType: 1, mode: 'depart',
+            departHeading: arrival.heading, ...npc });
+        ship.components.set(MovementStateComponent, {
+            position: new Position(4, 2), velocity: new Vector(0, 0),
+            rotation: new Angle(arrival.heading), accelerating: 0,
+            turnBack: false, turning: 0,
+        });
+        world.entities.set(uuid, ship);
+    }
+
+    it('plays the WHOLE opening for a staged arrival before the ship '
+        + 'comes out, stepping one frame a tick from the closed sprite',
+        () => {
+        step();
+        expect(gateState().mode).toBe('closed');
+        stage(simTime.time + GATE_ARRIVAL_LEAD_MS);
+        const frames: number[] = [];
+        while (simTime.time + GATE_FRAME_MS < GATE_ARRIVAL_LEAD_MS) {
+            step();
+            frames.push(sprite.frame);
+        }
+        // Never jumped: from the closed frame 0 up one a tick to the last
+        // frame...
+        expect(frames[0]).toBe(0);
+        const opening = frames.slice(0, FRAMES);
+        opening.forEach((frame, i) => expect(frame).toBe(i));
+        // ...fully open by ~0.7 s, then working until the ship is out.
+        expect(FRAMES * GATE_FRAME_MS).toBeLessThan(GATE_ARRIVAL_LEAD_MS / 2);
+        for (const frame of frames.slice(FRAMES)) {
+            expect(frame).toBeGreaterThanOrEqual(FRAMES - GATE_WORKING_FRAMES);
+        }
+        expect(gateState().mode).toBe('flicker');
+        // The ship comes out of the open gate; the gate keeps working for
+        // GATE_NPC_ARRIVAL_HOLD_MS and then closes (wave 60: closed about
+        // 0.6 s after the ship).
+        emerge('npc out');
+        step();
+        expect(gateState().mode).toBe('flicker');
+        let closingAfter = 0;
+        while (gateState().mode === 'flicker' && closingAfter < 5000) {
+            step();
+            closingAfter += GATE_FRAME_MS;
+        }
+        expect(closingAfter).toBeGreaterThanOrEqual(
+            GATE_NPC_ARRIVAL_HOLD_MS - GATE_FRAME_MS);
+        expect(closingAfter).toBeLessThan(GATE_NPC_ARRIVAL_HOLD_MS
+            + 4 * GATE_FRAME_MS);
+        expect(gateState().mode).toBe('closing');
+        while (gateState().mode !== 'closed' && closingAfter < 5000) {
+            step();
+            closingAfter += GATE_FRAME_MS;
+        }
+        expect(gateState().mode).toBe('closed');
+        // Closed again within about a second of the ship (wave 60: the
+        // lightning gone ~0.6 s after it).
+        expect(closingAfter).toBeLessThan(1000);
+    });
+
+    it('two staged arrivals come out of ONE opening (wave 60: up to three '
+        + '1.3-1.8 s apart)', () => {
+        step();
+        const start = simTime.time;
+        stage(start + GATE_ARRIVAL_LEAD_MS);
+        stage(start + GATE_ARRIVAL_LEAD_MS + GATE_ARRIVAL_SPACING_MS);
+        const modes = new Set<string>();
+        let out = 0;
+        while (simTime.time < start + GATE_ARRIVAL_LEAD_MS
+            + GATE_ARRIVAL_SPACING_MS + 2000) {
+            step();
+            modes.add(gateState().mode);
+            if (out < 2 && spawner.gateArrivals
+                && simTime.time >= spawner.gateArrivals[0].emergeAt) {
+                emerge(`npc ${out++}`);
+            }
+            if (out < 2) {
+                // Never closing between the two ships.
+                expect(gateState().mode).not.toBe('closing');
+            }
+        }
+        expect(out).toBe(2);
+        // One opening, one closing.
+        expect([...modes]).toEqual(['opening', 'flicker', 'closing', 'closed']);
+    });
+
+    it('a ship staged while the gate is late for its whole opening still '
+        + 'comes out of an open gate (a peer just entering the system)',
+        () => {
+        step();
+        stage(simTime.time + 200);
+        step();
+        expect(gateState().mode).toBe('flicker');
+    });
+
+    it('an NPC that did not come out of the gate does not open it (the '
+        + 'population this peer sees on entering the system, a fleet escort '
+        + 'beside its lead)', () => {
+        step();
+        const ship = new Entity('bystander');
+        ship.components.set(ShipComponent, { id: 'nova:165' });
+        ship.components.set(NpcComponent, { aiType: 1 });
+        ship.components.set(MovementStateComponent, {
+            position: new Position(10, 0), velocity: new Vector(0, 0),
+            rotation: new Angle(0), accelerating: 0, turnBack: false,
+            turning: 0,
+        });
+        world.entities.set('bystander', ship);
+        for (let i = 0; i < 5; i++) {
+            step();
+        }
+        expect(gateState().mode).toBe('closed');
+    });
+
+    it('an NPC flying in opens the gate, which holds open while its '
+        + 'silhouette fades at the centre and then closes (wave 60 swap '
+        + '72-84 s)', () => {
+        step();
+        const ship = new Entity('leaving');
+        ship.components.set(ShipComponent, { id: 'nova:165' });
+        const npc = { aiType: 1, mode: 'gate' as const, destination: GATE_UUID };
+        ship.components.set(NpcComponent, npc);
+        const movement = {
+            position: new Position(250, 0), velocity: new Vector(0, 0),
+            rotation: new Angle(0), accelerating: 0, turnBack: false,
+            turning: 0,
+        };
+        ship.components.set(MovementStateComponent, movement);
+        world.entities.set('leaving', ship);
+        for (let i = 0; i < 60; i++) {
+            step();
+        }
+        expect(gateState().mode).toBe('flicker');
+        movement.position = new Position(20, 5);
+        step();
+        world.entities.delete('leaving');
+        let held = 0;
+        while (gateState().mode === 'flicker' && held < 2000) {
+            step();
+            held += GATE_FRAME_MS;
+        }
+        expect(held).toBeGreaterThanOrEqual(GATE_SILHOUETTE_MS
+            - 2 * GATE_FRAME_MS);
+        expect(held).toBeLessThan(GATE_SILHOUETTE_MS + 3 * GATE_FRAME_MS);
+        expect(gateState().mode).toBe('closing');
+    });
+
+    it('an NPC destroyed far from the gate leaves no hold', () => {
+        step();
+        const ship = new Entity('gone');
+        ship.components.set(ShipComponent, { id: 'nova:165' });
+        ship.components.set(NpcComponent,
+            { aiType: 1, mode: 'gate', destination: GATE_UUID });
+        ship.components.set(MovementStateComponent, {
+            position: new Position(200, 0), velocity: new Vector(0, 0),
+            rotation: new Angle(0), accelerating: 0, turnBack: false,
+            turning: 0,
+        });
+        world.entities.set('gone', ship);
+        for (let i = 0; i < 60; i++) {
+            step();
+        }
+        world.entities.delete('gone');
+        step();
+        step();
+        expect(gateState().mode).toBe('closing');
+    });
+
+    it('the silhouette fades in over the last GATE_SILHOUETTE_MS before the '
+        + 'ship and out over as long after one goes in', () => {
+        expect(arrivalSilhouetteAlpha(1000, 2000)).toBe(0);
+        expect(arrivalSilhouetteAlpha(2000 - GATE_SILHOUETTE_MS, 2000)).toBe(0);
+        expect(arrivalSilhouetteAlpha(2000 - GATE_SILHOUETTE_MS / 2, 2000))
+            .toBeCloseTo(0.5, 9);
+        expect(arrivalSilhouetteAlpha(2000, 2000)).toBe(1);
+        expect(departureSilhouetteAlpha(0)).toBe(1);
+        expect(departureSilhouetteAlpha(GATE_SILHOUETTE_MS / 2))
+            .toBeCloseTo(0.5, 9);
+        expect(departureSilhouetteAlpha(GATE_SILHOUETTE_MS)).toBe(0);
+        // Wave 60: 0.3-0.4 s at 10 fps.
+        expect(GATE_SILHOUETTE_MS).toBeGreaterThanOrEqual(300);
+        expect(GATE_SILHOUETTE_MS).toBeLessThanOrEqual(400);
     });
 });

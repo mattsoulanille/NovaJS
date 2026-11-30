@@ -1,7 +1,7 @@
 import { GetEntity, GetWorld, RunQuery, UUID } from 'nova_ecs/arg_types';
 import { Component } from 'nova_ecs/component';
 import { Entity } from 'nova_ecs/entity';
-import { AddEvent, EcsEvent } from 'nova_ecs/events';
+import { AddEvent, DeleteEvent, EcsEvent } from 'nova_ecs/events';
 import { Plugin } from 'nova_ecs/plugin';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
@@ -26,7 +26,11 @@ import {
     PlayerEscortComponent, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import { LegalRecordsComponent } from '../nova_plugin/reputation/index.js';
-import { GATE_NPC_OPEN_RANGE, NpcComponent } from '../nova_plugin/npc/index.js';
+import {
+    GATE_ENTER_RADIUS, GATE_NPC_OPEN_RANGE, GATE_SILHOUETTE_MS, NpcComponent,
+    NpcState,
+} from '../nova_plugin/npc/index.js';
+import { NpcSpawnerComponent } from '../nova_plugin/spawn/index.js';
 import { defaultSimulationTime, SimulationTimeResource } from './simulation_time.js';
 import { AnimationGraphicComponent, AnimationGraphicInsert, ObjectDrawSystem } from './animation_graphic_plugin.js';
 import { BoardingUiSystem } from "./boarding_plugin.js";
@@ -93,6 +97,21 @@ import { LeaveGateMapEvent, OpenGateMapEvent } from './gate_map_plugin.js';
  *   escort (g1's came out about 2.8 s after the player, by a closed gate).
  *   The hold (GATE_ARRIVAL_HOLD_MS, counted from the player's ship being
  *   in the world) then runs out and the gate plays its closing sequence.
+ * - NPC ARRIVAL: the gate plays its WHOLE opening first. MEASURED
+ *   (reference "NPC hypergate traffic, wave 60", "What an arrival looks
+ *   like"): the gate opens, about 2 s later a grey silhouette of the hull
+ *   fades in at its centre and the ship comes out; several ships come out
+ *   of one opening; the gate closes about 0.6 s after the last. The sim
+ *   STAGES an NPC's gate arrival on the spawner (NpcSpawner `gateArrivals`,
+ *   npc/npc_hypergate.ts GATE_ARRIVAL_LEAD_MS) before the ship exists, so
+ *   this peer opens the gate the moment it sees one pending there, keeps it
+ *   open while any is, and starts closing GATE_NPC_ARRIVAL_HOLD_MS after
+ *   the last ship is out (gate_silhouette_plugin.ts draws the silhouette).
+ * - NPC DEPARTURE: an NPC flying into the gate opens it once it is
+ *   GATE_NPC_OPEN_RANGE out, and the gate holds open while its silhouette
+ *   fades at the centre (GATE_SILHOUETTE_MS) before closing (wave 60: "at
+ *   the centre it turned into the grey silhouette, faded within about 0.3
+ *   s and the gate closed").
  * - DOCKED (the gate map): the gate the local player has docked at stays
  *   open behind the map (wave 59 g1 / wave 56 gate_a: the departure gate
  *   stood open on the frames between Return and the white flash), so a
@@ -132,6 +151,21 @@ export const GATE_WORKING_FRAMES = 5;
  * standing open; pinning it needs a reference run of several arrivals.
  */
 export const GATE_ARRIVAL_HOLD_MS = 1150;
+/**
+ * How long the gate stays working after an NPC comes out before it starts
+ * closing. MEASURED (wave 60 base, `spells.jsonl` / `silhouettes.jsonl`,
+ * ~25 single openings at 10 fps): the blue lightning is gone 0.5-0.6 s
+ * after the ship shows in colour, and the closing takes about 0.45 s from
+ * the working loop to the frames without lightning (frame ~15), so the
+ * closing starts about 0.1-0.15 s after the ship is out.
+ */
+export const GATE_NPC_ARRIVAL_HOLD_MS = 150;
+/** How near the centre an NPC that came out of a gate (NpcState
+ * `departHeading`) must be first seen for this peer to take it as just
+ * arrived: it comes out AT the centre at twice its top speed, so a frame
+ * or two of flight. Farther out it came out long ago (a world this peer
+ * has just entered). */
+export const GATE_NPC_ARRIVAL_SIGHTING_RADIUS = 150;
 /** How long the gate the local player docked at stays open after a pick on
  * the gate map, in case the transit fails and the ship lifts back off here
  * (the world normally tears down first). Not a measurement. */
@@ -374,10 +408,11 @@ const ShipArrivedAtGateSystem = new System({
     name: 'ShipArrivedAtGateSystem',
     events: [AddEvent],
     args: [ShipComponent, MovementStateComponent,
-        Optional(PlayerEscortComponent), GateAnticipationResource,
-        GatePendingArrivalResource, RunQuery, GetEntity, GetWorld] as const,
-    step(_ship, movement, escort, anticipation, pending, runQuery, entity,
-        world) {
+        Optional(PlayerEscortComponent), Optional(NpcComponent),
+        GateAnticipationResource, GatePendingArrivalResource, RunQuery,
+        GetEntity, GetWorld] as const,
+    step(_ship, movement, escort, npc, anticipation, pending, runQuery,
+        entity, world) {
         const localPeer = world.resources.get(CommunicatorResource)?.uuid;
         const isLocal = (ship: Entity | undefined) => !!ship
             && (ship.components.has(PlayerShipSelector)
@@ -397,14 +432,24 @@ const ShipArrivedAtGateSystem = new System({
             // gate that had closed (NovaJS's come out a tick after him).
             return;
         }
+        // An NPC came out of a gate only if it carries the heading it came
+        // out on (spawn/npc_spawn_plugin.ts leaveFromGate): any other NPC
+        // appearing near a gate (the population this peer sees on entering
+        // the system, a fleet's escorts beside their lead) is no arrival.
+        if (npc && npc.departHeading === undefined) {
+            return;
+        }
+        const radius = npc ? GATE_NPC_ARRIVAL_SIGHTING_RADIUS
+            : GATE_ARRIVAL_SIGHTING_RADIUS;
+        const hold = npc ? GATE_NPC_ARRIVAL_HOLD_MS : GATE_ARRIVAL_HOLD_MS;
         for (const [planet, planetData, gateMovement] of runQuery(GateQuery)) {
             if (planetData.gate?.kind !== 'hypergate') {
                 continue;
             }
             const distance = movement.position
                 .subtract(gateMovement.position).length;
-            if (distance < GATE_ARRIVAL_SIGHTING_RADIUS) {
-                anticipation.set(planet.id, Math.max(GATE_ARRIVAL_HOLD_MS,
+            if (distance < radius) {
+                anticipation.set(planet.id, Math.max(hold,
                     anticipation.get(planet.id) ?? 0));
             }
         }
@@ -413,6 +458,66 @@ const ShipArrivedAtGateSystem = new System({
     // insert.
     after: [AnimationGraphicInsert],
 });
+
+/**
+ * The gate (its entity uuid) an NPC that has just left this world went
+ * INTO: one in mode 'gate' bound for it, gone within twice the sim's
+ * GATE_ENTER_RADIUS of its centre (the sim lets it go inside that
+ * radius); undefined for any other NPC that left (a jump, a landing, a
+ * kill).
+ */
+export function gateEntered(npc: NpcState, position: { x: number, y: number },
+    world: { entities: ReadonlyMap<string, Entity> }): string | undefined {
+    if (npc.mode !== 'gate' || !npc.destination) {
+        return undefined;
+    }
+    const gatePosition = world.entities.get(npc.destination)?.components
+        .get(MovementStateComponent)?.position;
+    if (!gatePosition) {
+        return undefined;
+    }
+    const dx = position.x - gatePosition.x;
+    const dy = position.y - gatePosition.y;
+    return dx * dx + dy * dy < 4 * GATE_ENTER_RADIUS * GATE_ENTER_RADIUS
+        ? npc.destination : undefined;
+}
+
+/**
+ * gate entity uuid -> display-clock time (ms) until which the gate holds
+ * open for an NPC that has just gone into it: its silhouette fades at the
+ * centre first (GATE_SILHOUETTE_MS; gate_silhouette_plugin.ts).
+ */
+export const GateDepartureHoldResource =
+    new Resource<Map<string, number>>('GateDepartureHold');
+
+const NpcEnteredGateSystem = new System({
+    name: 'NpcEnteredGateSystem',
+    events: [DeleteEvent],
+    args: [NpcComponent, MovementStateComponent, GateDepartureHoldResource,
+        TimeResource, GetWorld] as const,
+    step(npc, movement, holds, time, world) {
+        const gate = gateEntered(npc, movement.position, world);
+        if (gate) {
+            holds.set(gate, time.time + GATE_SILHOUETTE_MS);
+        }
+    },
+});
+
+/** Whether an NPC's arrival is staged (pending) at the gate entity
+ * `gateUuid` (NpcSpawner `gateArrivals`, synced to every peer), and the
+ * soonest sim time one comes out. */
+function stagedArrival(world: { entities: ReadonlyMap<string, Entity> },
+    gateUuid: string): number | undefined {
+    const arrivals = world.entities.get('npc spawner')?.components
+        .get(NpcSpawnerComponent)?.gateArrivals;
+    let soonest: number | undefined;
+    for (const arrival of arrivals ?? []) {
+        if (arrival.gate === gateUuid) {
+            soonest = Math.min(soonest ?? Infinity, arrival.emergeAt);
+        }
+    }
+    return soonest;
+}
 
 /**
  * A ship's landing selection plus everything the clearance rule reads. A
@@ -450,10 +555,10 @@ export const GateAnimationSystem = new System({
     name: 'GateAnimationSystem',
     args: [GateAnimationComponent, PlanetComponent, PlanetDataComponent,
         AnimationGraphicComponent, UUID, TimeResource,
-        GateAnticipationResource, GateDockHoldResource, RunQuery,
-        GetWorld] as const,
+        GateAnticipationResource, GateDockHoldResource,
+        GateDepartureHoldResource, RunQuery, GetWorld] as const,
     step(state, planet, planetData, graphic, uuid, time, anticipation,
-        dockHolds, runQuery, world) {
+        dockHolds, departHolds, runQuery, world) {
         // Optional resources: a test world without game data treats every
         // selection as cleared (the pre-clearance rule).
         const gameData = world.resources.get(SimulationGameDataResource);
@@ -475,11 +580,16 @@ export const GateAnimationSystem = new System({
         const arriving = anticipation.has(planet.id);
         // The gate the local player is docked at (gate map up) holds open.
         const docked = holdStands(dockHolds, planet.id, time.time);
+        // An NPC's staged arrival plays the whole opening first; an NPC
+        // that has just gone in holds it while its silhouette fades.
+        const staged = stagedArrival(world, uuid);
+        const departing = holdStands(departHolds, uuid, time.time);
 
         // Open while ANY ship has this gate selected as its landing target
         // (per-ship synced state, so other players' selections count too),
         // or while one of the holds above stands.
-        let wantOpen = arriving || docked;
+        let wantOpen = arriving || docked || staged !== undefined
+            || departing;
         for (const [target, records, shipData, outfits, bribes, ranks,
             missions, dominated] of runQuery(ShipTargetQuery)) {
             if (wantOpen) {
@@ -532,6 +642,12 @@ export const GateAnimationSystem = new System({
 
         if (arriving) {
             openGateAtOnce(state, frames, time.time);
+        } else if (staged !== undefined && state.mode === 'closed'
+            && staged - (simTime?.time ?? 0) < frames * GATE_FRAME_MS) {
+            // A staged arrival this peer learnt of too late for the whole
+            // opening (it has just entered the system): the ship still
+            // comes out of an open gate.
+            openGateAtOnce(state, frames, time.time);
         }
         stepGateAnimation(state, wantOpen, frames, time.time);
 
@@ -555,6 +671,7 @@ export const GateAnimationPlugin: Plugin = {
         world.resources.set(GateAnticipationResource, new Map());
         world.resources.set(GateDockHoldResource, new Map());
         world.resources.set(GatePendingArrivalResource, new Set());
+        world.resources.set(GateDepartureHoldResource, new Map());
         if (!world.resources.has(SimulationTimeResource)) {
             world.resources.set(SimulationTimeResource,
                 defaultSimulationTime());
@@ -565,10 +682,12 @@ export const GateAnimationPlugin: Plugin = {
         world.addSystem(LeaveGateSystem);
         world.addSystem(AnticipateArrivalSystem);
         world.addSystem(ShipArrivedAtGateSystem);
+        world.addSystem(NpcEnteredGateSystem);
         world.addSystem(GateAnimationSystem);
     },
     remove(world) {
         world.removeSystem(GateAnimationSystem);
+        world.removeSystem(NpcEnteredGateSystem);
         world.removeSystem(ShipArrivedAtGateSystem);
         world.removeSystem(AnticipateArrivalSystem);
         world.removeSystem(LeaveGateSystem);
@@ -578,5 +697,6 @@ export const GateAnimationPlugin: Plugin = {
         world.resources.delete(GateAnticipationResource);
         world.resources.delete(GateDockHoldResource);
         world.resources.delete(GatePendingArrivalResource);
+        world.resources.delete(GateDepartureHoldResource);
     }
 }
