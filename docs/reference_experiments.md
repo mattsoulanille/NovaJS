@@ -36193,6 +36193,96 @@ crops `r225_lines.png`, `r300_lines.png`, `t2_lines.png`, `fast_lines.png`,
 `matthew_clip_loopmatch.txt`, `jumpflash_jf_gate_60fps_match.txt`, the
 coast track `t2_blue.txt`; `tools/`, `scen/`).
 
+### Unarmed on-sight hostiles (unarmed), NOVAREF_OWNER=unarmed: an always-hostile AI 3 with no weapon, or only a fighter bay (fighters aboard or not), reads YELLOW and stays yellow when the player shoots it; a point-defense turret alone, or a gun the AI won't use (wëap Flags2 0x0100) alone, makes it RED (the PD turret even shot at the player); ammo-using weapons alone (2, 5 or 10 rounds, immobile or mobile) read yellow and never fired here, against wave 15 W1's missile-only hull that attacked (2026-11-30)
+
+**Question** (fnotarget follow-up, the hub's brief). fnotarget found an
+immobile UNARMED AI 3 of the always-attacks gövt 362 with YELLOW corners
+beside a red armed twin, and wave 36 that an unarmed AI 3 of an
+always-hostile govt never closes in. What counts as armed: a fighter bay
+alone, an ammo weapon with 0 rounds, one that runs out, point defense
+alone, a weapon the AI won't use? And does an unarmed one the player shot
+go red?
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/xu_unarmed.mjs` on
+fnotarget's scaffold: kit sÿst 2153 Kit Fight Range (no traffic), the
+player (Kit Lancer, no weapon; `provoke`: the Kit Escort Gun turret) on
+the port, immobile AI 3 discs of gövt 362 placed by one landing: shïp 724
+Kit Disc Yellow on UA Near (233 px), 721 Kit Disc Red on UA Far (322 px),
+Shield 600 / Armor 900, Speed 0 / Turn 30 (`ammomove`: Speed / Accel 300).
+Run-only weapons, clones of the Kit Raider Gun (a 20-damage turret,
+Reload 20): wëap 340 UA Shell (AmmoType = itself, MaxAmmo 10), 341 UA PD
+(Guidance 9), 342 UA NoAI (Flags2 0x0100); kit wëap 298 Kit Disc Bay;
+kit wëap 289 Kit Ammo Missile (W1's). A Tab census at 0, 40 and 70 s
+(`tools/census.mjs`: bracket colour and the disc under it, every shot
+checked by eye), watch shots between.
+
+| run | Near (yellow disc) | corners | Far (red disc) | corners |
+|---|---|---|---|---|
+| control | no weapon | **yellow** x3 | Kit Raider Gun | **red** x3 (as in fnotarget `mixed`, where it shot at the player) |
+| bay | Kit Disc Bay, 2 fighters | **yellow** x3, none launched | Kit Disc Bay, 0 fighters | **yellow** x3 |
+| ammo | UA Shell, 0 rounds | **yellow** x3 | UA Shell, 2 rounds | **yellow** x3, never fired |
+| ammo2 | UA Shell, 10 rounds | **yellow** x3, never fired | Kit Ammo Missile, 5 rounds | **yellow** x3, never fired |
+| ammomove | as ammo2, mobile | off screen (flew off; never came at the player in 70 s, shield 100%) | as ammo2, mobile | off screen, likewise |
+| pd | UA PD only | **red** x3; **its bolts flew at the player** | UA NoAI only | **red** x3 (no bolt seen) |
+| provoke | no weapon; the player shot it (shield 85%) | yellow before, **yellow** at 0, 40 and 70 s after | no weapon (untouched) | yellow x4 |
+
+**Findings.**
+1. **No weapon: yellow, and it stays yellow when shot** (control,
+   provoke). It never fights back (it could not), so the behavioural
+   tier never turns it red.
+2. **A fighter bay is not a weapon here**: bay-only, with two fighters
+   or none, read yellow and launched nothing in 70 s.
+3. **Point defense alone counts** (red), and on the original an NPC's
+   PD turret fired at the PLAYER'S SHIP (bolts toward the player in the
+   t0 and t40 shots), not only at missiles.
+4. **A weapon the AI won't use (0x0100) counts** (red), though it was
+   never seen firing.
+5. **Ammo-using weapons alone read yellow and never fired** in four
+   discs (2, 5 and 10 rounds; the 5-round one is wave 15 W1's missile),
+   immobile and mobile. **Conflict:** W1's MOBILE missile-only TRAFFIC
+   hull (0x0080) attacked the player for about 20 s. Whether the rounds
+   reach a MISSION ship's magazine on the original, or something else
+   differs (traffic vs mission ship, Flags2 0x0080), is open.
+
+**NovaJS before (main a3626671).** Hostility tier 4 (combat/hostility.ts
+onSightDisposition via npc/on_sight.ts attacksOnSight) had no armed-ness
+test: every case above was red, NpcDecisionSystem hunted the player with
+it, and escorts' isHostileTo went after it.
+
+**Applied (unarmed).** `N/npc/on_sight.ts`: `isArmed(weapons)` (any
+mounted weapon with a `reach`, i.e. any but a bay; PD and 0x0100 count;
+no WeaponsState yet = no verdict = armed) and `entityArmed`;
+`huntsOnSight(aiType, armed)` and `attacksOnSight(aiType, armed, ...)`
+take it, so the corners (onSightDisposition reads the target's own synced
+weapons), the 'r' key, the hail channel, the escort brains (isHostileTo,
+the untargeted `f`) and NpcDecisionSystem (its own weapons) agree: an
+unarmed hunter hunts nobody on sight and does not retaliate (finding 1).
+Stellar weapons (combat/stellar_enemy.ts) still treat an unarmed hunter of
+a hostile govt as an enemy (ARPIA's Spaceball is an unarmed AI 4;
+unmeasured). Synced state only, no schema change. **Not applied:** finding
+5 (ammo-only stays armed in NovaJS: stock Auroran and Thamgiir
+interceptors carry only the ammo-fed Hail Chaingun, and W1 disagrees;
+needs a ruling or a traffic rig) and finding 3's PD-at-ships (a separate
+point_defense.ts question). Specs: `N/npc/on_sight_test.ts`,
+`escort_hostility_agreement_test.ts` (unarmed / PD-only / bay-only rows),
+`npc_fight_back_test.ts` (an unarmed xenophobic warship neither starts
+nor returns a fight); specs whose hunters were weaponless default hulls
+now mount `test_support/armed_hull_fixture.ts`'s inert gun. Headless:
+`packages/nova/scripts/unarmed_hostile_browser.mjs` (a plug-in puts armed
+and unarmed AI 3 pirates in Kania; Tab: unarmed neutral, armed hostile).
+
+Confidence: high for 1, 2 (three census passes each, every Tab shot
+checked); high for 3 and 4 (one run each, three passes, bolts in two
+shots); medium for 5 (consistent across four discs, but contradicted by
+W1).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-unarmed/`
+(`runs/control/20261130-091744-ua_control/`, `runs/bay/20261130-013419-ua_bay/`,
+`runs/ammo/20261130-014140-ua_ammo/`, `runs/ammo2/20261130-090719-ua_ammo2/`,
+`runs/ammomove/20261130-092341-ua_ammomove/`, `runs/pd/20261130-014549-ua_pd/`
+(`10-t0-tab-00`, `22-t40-tab-00`: PD bolts), `runs/provoke/20261130-091134-ua_provoke/`
+(`17-shot`: 85%); `tools/` gen.mjs, census.mjs, queue2.sh; `scen/`, `pilotspecs/`).
+
 ## Pending
 
 | id | question | status |
