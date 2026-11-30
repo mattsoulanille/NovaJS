@@ -34292,6 +34292,172 @@ the fade timing; `recording.mp4` + `recording.events.json` in each;
 drives, `tools/fade.py` / `mag.py` / `lit.py` read the recordings and
 shots). Headless NovaJS check: `N/scripts/cloak_land_browser.mjs`.
 
+### Bay fighters out of ammo (bayammo), NOVAREF_OWNER=bayammo: a Fed Anaconda flies home to its carrier and docks once EVERY ammo-using weapon is spent (6 IR missiles; with 30 rockets added, only after those too), its blasters notwithstanding; the flag 0x0080 is what sends it (a 6-missile Viper without it fought on 260 s); NPC carrier and player alike; it comes back out full, the player's for free (his own IR missiles untouched); a fighting NPC carrier relaunches it; a NON-bay 0x0080 ship with a gun leaves after its missiles too (2026-11-29)
+
+**Question** (Matthew, 2026-11-29: "Have we implemented 'runs away if out of
+ammo' for bay escorts? They should run back to the parent ship and dock to
+refill. An easy one to see is the fed carrier's anaconda."). The stock Fed
+Anaconda (shïp 145, Flags2 0x0089: 0x0001 swarm, 0x0008, 0x0080 "will run
+away/dock if out of ammo for all ammo-using weapons") carries 2 Light
+Blasters AND 2 IR Missile launchers with 6 IR missiles, so it also asks
+which reading of 0x0080 the original uses: every weapon empty (NovaJS's
+narrow W1 reading, under which the Anaconda never runs), or every
+AMMO-USING weapon empty, or any one of them.
+
+**Rigs** (`scripts/novaref/kits/xb_bayammo.mjs`: run-only overrides, no new
+kit ids; `evidence/20261129-bayammo/tools/gen.mjs` builds the pilots and
+scenarios, `tools/queue.sh` runs them). The NPC rigs put the passive,
+unarmed Kit Lancer Heavy (30,000 / 30,000, no recharge) against a carrier
+of the always-hostile gövt 362, Tab every 6.3 s with a window shot:
+
+- **ana1**: the kit's ANCHORED Fed Carrier (shïp 790: the stock hull at
+  Speed / Accel 0, placed on the player by kit mïsn 1002 on a landing at Kit
+  Port) with its turrets but only the Anaconda Bay, holding ONE stock Fed
+  Anaconda. 237 s.
+- **combo**: the same carrier with one Viper Bay (1) and one Anaconda Bay
+  (1); the Anaconda with a Raven Rocket launcher and 30 rockets added
+  (stock wëap 138), the Fed Viper made a no-flag test: its 3 Light Blasters
+  plus 2 IR Missile launchers with 6 missiles, Flags2 0x0009 (0x0080
+  cleared). 262 s.
+- **stock**: the anchored carrier with its stock loadout (4 Vipers, 2
+  Anacondas, Radar Missiles). 175 s.
+- **mobile1**: the MOBILE stock Fed Carrier (the traffic of kit sÿst 2011 Kit
+  Fed Carrier Range) with ana1's loadout (turrets, one Anaconda). 279 s.
+- **pcar**: the player flies a stock Fed Carrier (shïp 143) with only the
+  Anaconda Bay (2 Anacondas) and NO IR missiles of its own, at Kit Blind
+  Range against the always-hostile Kit Tough Red (overridden to 30,000 /
+  30,000; a 1-damage turret). `w`, two launches, Tab to the disc, `f`; two
+  more launch presses and `f` at about +50 s and +105 s. 180 s, a shot every
+  5 s (the secondary panel's "Anaconda Bay - N").
+- **w1gun** (question 3, a NON-bay ship): kit sÿst 1535 Kit Hull Flags Range
+  with its traffic cut to W1's red hull (hostile AI 3, Flags2 0x0080, 5 Kit
+  Ammo Missiles) with the Kit Raider Gun turret added, avgShips 2; the
+  player at the port. 196 s.
+- **pcar_ir**: pcar with the player's own IR Missile launcher and 30 IR
+  missiles aboard (the Anacondas' ammo): `w w` to the bay, the same three
+  sorties, then `w` to read "IR Missile - N". 195 s.
+
+Readings: the frame-stamped recordings at 2-10 fps; `tools/hits.mjs`
+(orange hit flashes on the player), `tools/fighters.mjs` (hull blobs out),
+crops by eye, and the Tab census.
+
+**ana1.** Missile hits on the player (under the carrier) at 11.5, 15.2,
+15.7, 19.2, 19.7 and 23.2 s: six, one per missile. At 23.2 s, the sixth
+hit, the Anaconda turned and flew straight back up at the carrier,
+thrusting, and at 23.85 s it VANISHED in place about 125 px from the
+carrier's centre (off its hull): no explosion, no hyperspace streak. It was
+never seen again: nothing out for the remaining 213 s, and every later Tab
+found only the carrier.
+
+**combo.** Hits on the player from both fighters 4-17 s (their 12 IR
+missiles), then rocket hits until 35.7 s; at about 36 s the Anaconda was
+gone (Tab and the blob count), and no hit flash after it but four strays in
+226 s. The no-flag Viper, its 6 missiles long gone, fought on with its
+blasters to the end of the run (260 s), on every Tab.
+
+**stock.** Two Anacondas on every Tab cycle to the end (175 s); with six
+fighters out the frames could not tell docking and relaunch from staying
+out.
+
+**mobile1.** The carrier stood off out of sight; the Anaconda flew in, hit
+the player with six missiles in about 1.5 s (91-93, 166-167, 207-208, 240-242
+s), and left. It was on the Tab cycle at 13, 100, 167, 205 and 243 s and
+absent at 25-65, 119-149, 186, 224 and 262 s: the carrier RELAUNCHED it,
+full, again and again (sorties 74, 41 and 33 s apart).
+
+**pcar** (secondary panel; `f` at 24.0 s):
+| shots | Anaconda Bay |
+|---|---|
+| launched (15.9 s) to 27.9 s | 0 (both out; hits on the disc 27-32 s) |
+| 33.1 s | 1 |
+| 38.3 to 69.8 s | 2: both home, the disc alive at 99%, no order given |
+| relaunch 74.8 / 77.9 s, `f` 79.8 s; 81.5 s | 0 |
+| 83.7 to 94.1 s | 1 (missile hits on the disc again 80.8-83.5 s) |
+| 99.3 to 125.4 s | 2 |
+| relaunch 130.6 / 133.7 s, `f` 135.6 s; 137.4, 139.6 s | 0 |
+| 144.8 to 180.5 s | 2 |
+
+**pcar_ir.** The secondary panel read "IR Missile - 30" before the first
+launch and "IR Missile - 30" after the third sortie (191 s). The Anacondas
+came home 2-9 s after `f` (bay 1 at 28.5 s, 2 at 35.8 s), and after each
+relaunch they hit the disc with missiles again (85-90 s) and came home
+(bay 1 at 92.1 / 143.0 s, 2 at 97.4 / 153.3 s).
+
+**w1gun.** The two reds attacked from the start, missiles and gun (hit
+flashes on the player 5-14 s); at about 20-24 s both flew off screen, and
+the Tab census found no red at 77, 83 and 89 s: they had left the system.
+Later reds (the traffic refilling avgShips 2) came in, attacked (hit
+clusters at 46-58, 116, 133 and 166 s) and went the same way. W1 wave 15's
+gun-only control had stayed on screen its whole run.
+
+**Findings.**
+1. **A bay fighter whose ammo-using weapons are all spent goes home and
+   docks, however many guns it has left**: the Anaconda turned for its
+   carrier at its sixth missile (ana1), and the player's two came home 9-14
+   s after `f` with the target alive and no order (pcar).
+2. **ALL of them**: with 30 rockets beside its 6 missiles the Anaconda
+   fought on with the rockets after the missiles were gone, and went home
+   only when those were spent too (combo). So "out of ammo for all
+   ammo-using weapons" means what it says; a gun, here the Light Blaster,
+   does not count.
+3. **The flag decides it**: the same 6 IR missiles on a Viper WITHOUT 0x0080
+   never sent it home (combo, 260 s).
+4. **The dock**: the NPC Anaconda vanished about 125 px from its carrier's
+   centre, flying at it, not on the hull.
+5. **Refill**: the player's Anacondas came back out with missiles (hits on
+   the disc within 1-4 s of the second and third `f`, home again 4-10 s
+   later) although the player carried NO IR missiles: a docked fighter is
+   restocked for free, and the player's own IR missiles were not touched
+   when he had some (pcar_ir: 30 before, 30 after two restocks).
+6. **Relaunch**: a FIGHTING mobile carrier relaunched its docked Anaconda,
+   full, again and again (mobile1, sorties 33-74 s apart, the carrier out of
+   sight). The ANCHORED kit carrier never relaunched (ana1 213 s, combo 226
+   s); it never fired its turrets at the player under it either (as in B
+   wave 8), so it is taken as not fighting, not as a rule.
+7. **A non-bay ship** (question 3) is read the same way: W1's red hull with
+   a gun turret added left after its 5 missiles, about 20 s in, and was out
+   of the system within a minute (w1gun); whether it jumped or landed was
+   not seen (off screen).
+
+**NovaJS (base 1b6d4ae5): mismatch.** `outOfAmmo`
+(`N/nova_plugin/npc/npc_out_of_ammo.ts`) read 0x0080 narrowly (every mounted
+weapon empty), so a Fed Anaconda, with blasters, was never out of ammo; and
+nothing sent a bay fighter home for it anyway: only an NPC (NpcComponent)
+departed, and a bay fighter runs on escort commands.
+
+**Applied (this branch):**
+- `outOfAmmo` reads the sentence literally: a ship with at least one
+  ammo-using weapon (wëap AmmoType 0-255, an oütf `ammoFor` magazine) whose
+  every such magazine is empty; guns, beams, fuel weapons and bays do not
+  count either way. So an NPC of a 0x0080 hull with guns and an empty
+  missile rack now departs too (npc_decision.ts's existing jump-out;
+  finding 7).
+- `OutOfAmmoFighterSystem` (`N/nova_plugin/escorts/escort_command_plugin.ts`,
+  after the two wing mirrors, before the escort behaviour): a launched bay
+  fighter of a 0x0080 hull that is out of ammo is ordered `returnToBay`, the
+  existing fly-home-and-dock flow (docks on contact with its carrier, its
+  round refunded to the bay), whoever launched it: an NPC carrier, a carrier
+  escort or the player. Re-applied every tick, so an order to a dry fighter
+  does not turn it back.
+- Unchanged, and matching: a relaunch builds a fresh hull with its stock
+  loadout (bay_plugin's "docking replenishes"), the free refill of finding
+  5; an NPC carrier in `attack` relaunches one fighter per bay reload
+  (finding 6). GUESSES: NovaJS docks on hull contact, not ~125 px out
+  (finding 4); its relaunch comes on the next reload rather than the
+  original's unmeasured delay (sorties 33-74 s apart included the flights).
+- Specs: `N/nova_plugin/escorts/bay_out_of_ammo_test.ts` (real data: an NPC
+  Fed Carrier's Anaconda fires its 6, is ordered home within a tick of the
+  last, docks, the bay refunded, a fresh Anaconda out with 6; a Fed Viper is
+  never sent home; the player's Anaconda goes home dry and `f` does not turn
+  it back), `N/nova_plugin/npc/npc_hull_ai_test.ts` (the literal reading).
+  Browser: `packages/nova/scripts/bay_out_of_ammo_browser.mjs` (the player's
+  Fed Carrier, both Anacondas `f` on a ship: home at 0 missiles, docked,
+  "Anaconda Bay - 2").
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-bayammo/`
+(`runs/<rig>/<ts>-ba_<rig>/`: shots, `recording.mp4`,
+`recording.events.json`; `tools/`).
+
 ## Pending
 
 | id | question | status |
