@@ -47,7 +47,7 @@ import {
 } from '../reputation/index.js';
 import {
     EscortLandingComponent, MissionShip, MissionShipComponent,
-    PlayerEscortComponent,
+    PlayerEscortComponent, swornFoeOf,
 } from '../player/index.js';
 import { ShipComponent, ShipDataComponent, ShipPhysicsComponent } from '../ship/index.js';
 import { ShipControlEvent, ShipControlStateComponent } from '../player/index.js';
@@ -604,6 +604,9 @@ export interface EscortHostilityContext {
  *    of the owner's escorts provoked records that escort, not the owner,
  *    as its aggressor (reference "A trader shot by the player's escort,
  *    wave 12").
+ *  - SWORN (tier 3): a mïsn ShipBehav 0 special ship of the owner's
+ *    mission ("will always attack the player"; swornFoeOf), whoever it is
+ *    fighting right now.
  *  - RECENT AGGRESSION (tier 3b): it shot the OWNER, or locked a guided
  *    missile on them, inside the aggression window. This is the tier that
  *    reaches another PLAYER's ship, which has neither a government nor an
@@ -654,6 +657,10 @@ export function isHostileTo(other: Entity, otherUuid: string, rootUuid: string,
             || other.components.has(ShootAllWeaponsComponent));
     return attackingUs
         || isFightingPlayerFlock(other, rootUuid, ctx.getEntity)
+        // A mïsn ShipBehav 0 special ship sworn to attack the owner
+        // (swornFoeOf): the corners' tier 3 reads it red throughout.
+        || swornFoeOf(other.components.get(MissionShipComponent))
+            === rootUuid
         || isRecentAggressor(
             ctx.rootEntity?.components.get(AggressionComponent),
             otherUuid, ctx.now);

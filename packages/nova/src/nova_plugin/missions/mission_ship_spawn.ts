@@ -57,7 +57,10 @@ import { TargetComponent } from '../ship/index.js';
  *    scattered (documented gap).
  *
  * mïsn ShipBehav:
- *  - 0 (always attack the player): spawns aggressed at the owner.
+ *  - 0 (always attack the player): spawns aggressed at the owner, and
+ *    the owner stays its standing foe (MissionShipComponent
+ *    `attacksOwner`, swornFoeOf): when another ship pulls it into a
+ *    fight, it comes back to the player.
  *  - 1 (protect the player): flies in formation on the owner and
  *    shares the owner's firing group (like hired escorts). Escort-goal
  *    ships behave the same way. That puts it in the owner's FLOCK, which
@@ -436,6 +439,9 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         ...(options.aux ? { aux: true } : {}),
         ...(options.name ? { name: options.name } : {}),
         ...(options.subtitle ? { subtitle: options.subtitle } : {}),
+        // ShipBehav 0: the owner is its standing foe (swornFoeOf).
+        ...(options.behavior === 0 && !options.aux
+            ? { attacksOwner: true } : {}),
     });
     // Derelict-govt (gövt Flags1 0x0800) mission ships spawn disabled
     // like every other spawn path — e.g. the Kontik probe's derelict
@@ -554,7 +560,10 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         npc.passingThrough = true;
     }
     if (options.behavior === 0 && npc) {
-        // Always attack the player: spawn already aggressed.
+        // Always attack the player: spawn already aggressed. The
+        // aggressor is only who hit it LAST, so the standing rule is the
+        // component's `attacksOwner` above (NpcDecisionSystem keeps the
+        // owner among its targets whoever else it fights meanwhile).
         npc.aggressor = ctx.ownerUuid;
         ship.components.set(TargetComponent, { target: ctx.ownerUuid });
     } else if (formsOnOwner(options)) {

@@ -1543,6 +1543,21 @@ export const STATE_HASH_INTERVAL = 60;
 //    is added. The derived wire schema fingerprint changes
 //    (f63f304a07489e82 -> 2ed36329b0c6cddb), and the join gate keeps
 //    older and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): a mïsn ShipBehav 0 special ship stays sworn to
+//    its owner (Matthew's playtest: ARPIA's Pirate Raid III raiders went
+//    passive). MissionShipComponent gains one optional boolean,
+//    `attacksOwner`, set at spawn for ShipBehav 0. Sim-rule change
+//    alongside (NpcDecisionSystem): the owner is always among such a
+//    ship's targets, beside its recorded aggressor (the nearer is fought,
+//    whatever the odds), so another ship's attack, or an allied-defender
+//    pull, no longer leaves it patrolling once that fight is over; and
+//    the hostility rule (styleForTarget tier 3, the escorts' isHostileTo)
+//    reads it as attacking its owner throughout. No input or message kind
+//    changes. The derived wire schema fingerprint changes
+//    (2ed36329b0c6cddb -> 396196c2945b0a28), and the join gate keeps older
+//    and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

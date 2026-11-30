@@ -21,6 +21,7 @@ import { ranksSuppressAggression } from '../ncb/index.js';
 import { ShipComponent, ShipDataComponent } from '../ship/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { defendsAgainst } from '../travel/index.js';
+import { MissionShipComponent, swornFoeOf } from '../player/index.js';
 
 /**
  * Tier 3 on its own (isAttackingPlayer) lives in npc/allegiance.ts, beside
@@ -188,11 +189,18 @@ export function styleForTarget(targetUuid: string, targetEntity: Entity,
     // A stellar's DEFENCE SHIP counts as attacking every player demanding
     // tribute of its stellar (travel/defense_fleet.ts's defendsAgainst),
     // whichever of them it is after right now: the whole fleet is their
-    // enemy, and only theirs (Matthew's ruling on #353).
+    // enemy, and only theirs (Matthew's ruling on #353). So does a mïsn
+    // ShipBehav 0 special ship ("will always attack the player") to its
+    // owner, whoever it is fighting right now (swornFoeOf): its brain
+    // keeps the owner among its targets, and the original's ShipBehav-0
+    // raiders and duellists read red throughout (reference "Aborting a
+    // mission in flight from the `i` dialog, wave 13", and the duel).
     const attackingPlayer = isAttackingPlayer(targetUuid, targetEntity,
         playerUuid, playerEntity, now)
         || isFightingPlayerFlock(targetEntity, playerUuid, getEntity)
-        || defendsAgainst(targetEntity, playerUuid, getEntity);
+        || defendsAgainst(targetEntity, playerUuid, getEntity)
+        || swornFoeOf(targetEntity.components.get(MissionShipComponent))
+            === playerUuid;
 
     // The player's legal records (delta-synced): a criminal record in
     // THIS system makes the hunters of every govt that enforces its law

@@ -34,7 +34,7 @@ import { ShieldComponent } from '../ship/index.js';
 import { JumpComponent } from '../travel/index.js';
 import { landable } from '../core/index.js';
 import { gateUse, isWorkingHypergate } from './npc_hypergate.js';
-import { MissionShipComponent } from '../player/index.js';
+import { MissionShipComponent, swornFoeOf } from '../player/index.js';
 import { AggressionSuppressGovtsComponent } from '../ncb/index.js';
 import { NpcComponent, NpcState } from './npc_component.js';
 import { FormationComponent } from './npc_formation.js';
@@ -647,6 +647,10 @@ export const NpcDecisionSystem = new System({
         const plunders = npcPlundersHulks(npc.aiType,
             govtData?.flags.plundersBeforeDestroying);
         let aggressorEntry: readonly [string, number, number] | undefined;
+        // A mïsn ShipBehav 0 special ship's owner ("always attack the
+        // player"; swornFoeOf), found in the same pass as the aggressor.
+        const sworn = swornFoeOf(entity.components.get(MissionShipComponent));
+        let swornEntry: readonly [string, number, number] | undefined;
         for (const [otherUuid, otherMovement, , otherData, otherGovt,
             otherShield, cloak, otherDisabled, otherRecords,
             otherSuppressGovts, otherScanned, otherExploding] of ships) {
@@ -704,6 +708,9 @@ export const NpcDecisionSystem = new System({
             if (otherUuid === npc.aggressor) {
                 aggressorEntry = [otherUuid, distanceSquared, otherStrength];
             }
+            if (otherUuid === sworn) {
+                swornEntry = [otherUuid, distanceSquared, otherStrength];
+            }
             // THE ON-SIGHT PREDICATE (on_sight.ts's attacksOnSight): the
             // one the IFF colour reads too (hostility.ts's styleForTarget,
             // tier 4), so a ship the brackets paint red is one this brain
@@ -748,11 +755,33 @@ export const NpcDecisionSystem = new System({
             return;
         }
 
+        // THE SHIPS THIS ONE FIGHTS WHATEVER ITS GOVERNMENT THINKS: its
+        // recorded aggressor (who hit it last), and a mïsn ShipBehav 0
+        // special ship's owner (swornFoeOf), who stays its foe when another
+        // ship's attack, or one on a ship of its own govt
+        // (allied_defenders.ts), overwrites the aggressor, and after that
+        // attacker is gone. Bible: "Special ships will always attack the
+        // player"; the reference raiders still attacked after an in-flight
+        // abort (mission_ship_release.ts). Without the owner here a special
+        // ship of a govt the player is no enemy of went back to patrolling
+        // beside him (Pirate Raid III, swornFoeOf). Warships and
+        // interceptors take the nearer of the two; a trader answers its
+        // aggressor first, else its owner, as at the spawn. Synced state
+        // only; no PRNG draw.
+        const retaliation: Array<readonly [string, number]> = [];
+        if (aggressorEntry) {
+            retaliation.push([aggressorEntry[0], aggressorEntry[1]]);
+        }
+        if (swornEntry && swornEntry[0] !== aggressorEntry?.[0]) {
+            retaliation.push([swornEntry[0], swornEntry[1]]);
+        }
+        const provoker = aggressorEntry ?? swornEntry;
+
         switch (npc.aiType) {
             case 2: // Brave trader: fight back while the odds hold.
-                if (aggressorEntry) {
+                if (provoker) {
                     const [aggressorUuid, aggressorD2, aggressorStrength] =
-                        aggressorEntry;
+                        provoker;
                     // "...but runs away when his attacker is out of range"
                     // (Bible AIType 2). Reference "A wave 7: does an AI 2
                     // trader run when its attacker is out of range?": once
@@ -806,7 +835,7 @@ export const NpcDecisionSystem = new System({
                 }
                 break;
             case 1: // Wimpy trader: any aggression means run.
-                if (aggressorEntry) {
+                if (provoker) {
                     npc.mode = 'flee';
                     return;
                 }
@@ -981,9 +1010,7 @@ export const NpcDecisionSystem = new System({
             case 3: { // Warship: hunt, else patrol; jump out eventually.
                 const engageable = hostiles.filter(([, d2]) =>
                     d2 <= WARSHIP_ENGAGE_RANGE * WARSHIP_ENGAGE_RANGE);
-                if (aggressorEntry) {
-                    engageable.push([aggressorEntry[0], aggressorEntry[1]]);
-                }
+                engageable.push(...retaliation);
                 let chosen = chooseNearest(engageable);
                 // MaxOdds: an unprovoked hunt starts only while the fight
                 // looks favorable (per-pair simplification of the Bible's
@@ -1009,14 +1036,19 @@ export const NpcDecisionSystem = new System({
                 // When the nearest candidate is an unfavorable hostile, the
                 // aggressor is the one taken on. `favorable` stays the odds
                 // call, so gövt 0x0010's "losing" (npc_retreat.ts) still
-                // reads a too-strong attacker as losing.
-                if (!favorable && aggressorEntry !== undefined
-                    && chosen !== aggressorEntry[0]) {
-                    chosen = aggressorEntry[0];
-                    favorable = favorableAgainst(chosen);
+                // reads a too-strong attacker as losing. A ShipBehav 0
+                // ship's owner (`retaliation`) is fought the same way: it
+                // "will always attack the player".
+                const isRetaliation = (other: string | undefined) =>
+                    retaliation.some(([u]) => u === other);
+                if (!favorable && retaliation.length > 0
+                    && !isRetaliation(chosen)) {
+                    chosen = chooseNearest(retaliation);
+                    favorable = chosen !== undefined
+                        && favorableAgainst(chosen);
                 }
                 const retaliating = chosen !== undefined
-                    && chosen === aggressorEntry?.[0];
+                    && isRetaliation(chosen);
                 // gövt Flags 0x0010: under 25% shield AND losing, one PRNG
                 // draw decides jump out or stand off while losing
                 // (npc_retreat.ts; the reference showed the shield level
@@ -1157,9 +1189,7 @@ export const NpcDecisionSystem = new System({
                         && otherMovement.position.subtract(home).lengthSquared
                         <= INTERCEPTOR_ENGAGE_RANGE * INTERCEPTOR_ENGAGE_RANGE;
                 });
-                if (aggressorEntry) {
-                    engageable.push([aggressorEntry[0], aggressorEntry[1]]);
-                }
+                engageable.push(...retaliation);
                 const chosen = chooseNearest(engageable);
                 if (chosen) {
                     delete npc.scanTarget;

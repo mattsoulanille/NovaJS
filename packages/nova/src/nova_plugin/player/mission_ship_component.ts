@@ -59,7 +59,41 @@ export const MissionShipType = t.intersection([t.type({
      * entity uuid), after which the ordinary tether applies again.
      */
     ownerDisconnected: t.boolean,
+    /**
+     * mïsn ShipBehav 0, "Special ships will always attack the player"
+     * (Bible): the OWNER is this ship's standing enemy for as long as both
+     * are in the system, whatever its government thinks of the owner's
+     * record and whoever else it fights meanwhile (see swornFoeOf). Set at
+     * spawn (mission_ship_spawn.ts) and kept through an in-flight abort,
+     * whose ShipBehav-0 raiders kept attacking (mission_ship_release.ts).
+     */
+    attacksOwner: t.boolean,
 })]);
 export type MissionShip = t.TypeOf<typeof MissionShipType>;
 export const MissionShipComponent =
     new Component<MissionShip>('MissionShipComponent');
+
+/**
+ * The player a mïsn ShipBehav 0 special ship is sworn to attack (its
+ * owner), or undefined for any other ship.
+ *
+ * WHY A STANDING FOE, NOT JUST A FIRST AGGRESSOR. The spawn used to put the
+ * owner in the ship's NpcComponent.aggressor and leave it there. But that
+ * field is "who hit me last": any NPC that hits the ship, or attacks one
+ * of its government's ships (allied_defenders.ts takes every warship of
+ * the victim's own govt off to that fight at once), overwrites it, and
+ * once that attacker is gone the field is cleared. A special ship of a
+ * government that does not count the player as an enemy (Pirate Raid III,
+ * ARPIA mïsn 935: ten "Pirates", düde 203, of the Free Traders, nova:169,
+ * which a pilot with a good record is no enemy of) then had no reason left
+ * to attack the player and patrolled beside him: Matthew's playtest
+ * report, "the Free Traders (pirates) on Pirate Hunt III on arpia have
+ * become passive to me and are no longer attacking". Read by the NPC
+ * brain (NpcDecisionSystem: the owner is always among its targets) and by
+ * the hostility rule (hostility.ts tier 3: red to the owner throughout).
+ */
+export function swornFoeOf(missionShip: MissionShip | undefined):
+    string | undefined {
+    return missionShip?.attacksOwner && !missionShip.aux
+        ? missionShip.owner : undefined;
+}
