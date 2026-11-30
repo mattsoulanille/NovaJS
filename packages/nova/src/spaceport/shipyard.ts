@@ -17,7 +17,8 @@ import { Button } from './button.js';
 import { ItemGrid, ItemTile } from './item_grid.js';
 import { LandedTransaction, Savepoint } from './landed_transaction.js';
 import { Menu } from './menu.js';
-import { FONT } from './outfitter.js';
+import { BODY_LINE_HEIGHT, FONT } from './outfitter.js';
+import { PaneCaption } from './pane_caption.js';
 import { ScrollArrow } from './scroll_arrow.js';
 import { ScrollTextPane, shopDescriptionPane } from './scroll_text_pane.js';
 import { ShopSearchField } from './shop_search.js';
@@ -88,6 +89,13 @@ export const KEEP_HINT =
 export const OWN_SHIP_HINT =
     'You fly this ship. Option-click Buy Ship to buy another and keep '
     + 'yours in storage.';
+
+/**
+ * The row of the shipyard caption's last line, in dialog coordinates: one
+ * line above the description pane's foot (its interior ends at y 116,
+ * SHOP_DESCRIPTION_PANE), where the one-line caption has always sat.
+ */
+export const SHIPYARD_CAPTION_ROW = 100;
 
 export class Shipyard extends Menu<Entity> {
     private pictContainer = new PIXI.Container();
@@ -167,8 +175,14 @@ export class Shipyard extends Menu<Entity> {
         finalPrice: new PIXI.Text("", FONT.normal),
         youHaveLabel: new PIXI.Text(SHIPYARD_PRICE_LABELS.youHave, FONT.normal),
         youHave: new PIXI.Text("", FONT.normal),
-        // The denial caption, mirroring the outfitter's status line.
-        status: new PIXI.Text("", { ...FONT.normal, wordWrapWidth: 145 }),
+        // The denial caption, mirroring the outfitter's status line, at
+        // the description pane's foot: its last line on the row a one-line
+        // caption has always used (ink at screen y 642), so a two-line one
+        // ("You must recall your fighters before trading in your ship!")
+        // grows upward instead of running under the pane's bottom edge
+        // (y 116 here, screen 656). pane_caption.ts.
+        status: new PaneCaption({ ...FONT.normal, wordWrapWidth: 145 },
+            { lastLineTop: SHIPYARD_CAPTION_ROW, pitch: BODY_LINE_HEIGHT }),
     }
     private buttons: { info: Button, buy: Button, done: Button };
     /**
@@ -262,8 +276,8 @@ export class Shipyard extends Menu<Entity> {
 
         this.text.description.position.x = -27;
         this.text.description.position.y = -150;
+        // The caption places its own y (PaneCaption).
         this.text.status.position.x = -27;
-        this.text.status.position.y = 100;
         this.keepHint.anchor.y = 1;
         this.keepHint.position.set(-27, 116);
         this.keepHint.visible = false;

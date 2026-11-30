@@ -38,6 +38,7 @@ import { QuantityDialog } from "./quantity_dialog.js";
 import { ScrollArrow } from "./scroll_arrow.js";
 import { ScrollTextPane, shopDescriptionPane } from "./scroll_text_pane.js";
 import { ShopSearchField } from "./shop_search.js";
+import { captionFits, PaneCaption } from "./pane_caption.js";
 import { enhancementEnabled } from "../enhancements.js";
 import { changeShipTargets } from "./shipyard_rules.js";
 import { loadEachOrSkip } from "./skip_failed_loads.js";
@@ -120,10 +121,34 @@ const INFO_ROWS = {
     /**
      * The denial caption's own row, a wide gap below "Available:" --
      * ink at screen y 680 in every one of the five
-     * outfitter/earth_outfitter_cant_*.png captures.
+     * outfitter/earth_outfitter_cant_*.png captures. It is the row of the
+     * caption's LAST line: a longer caption grows upward (pane_caption.ts),
+     * since a second line here (ink 692-700) would cross the box's bottom
+     * rule at screen y 694.
      */
     status: 138,
 } as const;
+
+/**
+ * How close under a readout row a caption line may start: the row's own
+ * line (12 px) and half a line of space, so a caption never reads as one
+ * more line of the readout above it. The pane itself sets its groups a
+ * whole blank line apart (You Have 69, Item Mass 93); a three-line caption
+ * flush under "Available:" (its first line at y 114, ink two pixel rows
+ * under the row's) ran on from "8 tons" in a headless render. Under the
+ * mass rows this admits two lines (the first at 126); under "You Have:",
+ * five.
+ */
+export const CAPTION_ROW_CLEARANCE = 18;
+
+/**
+ * The caption's wrap width: the info box's black interior runs to screen
+ * x 1333 (the frame starts at 1334 on the cant_hold_any capture), and the
+ * caption starts at 1196, so a line may be 138 px long. At the 145 px it
+ * used to share with the shipyard a 142 px line ("ammunition before you
+ * can sell") ran its last glyph onto the frame.
+ */
+export const STATUS_WRAP_WIDTH = 138;
 
 /**
  * The caption for a mass expansion on a hull whose shïp Holds is negative
@@ -131,9 +156,10 @@ const INFO_ROWS = {
  * expansions" enhancement. The original shows none (reference "A mass
  * expansion on a negative-Holds hull (idamass)"). Worded in the family of
  * the original's own captions ("Can't hold any of this item!"), and short
- * enough for ONE line of the 145 px caption: 129 px in the shop's 9.4 px
- * Geneva, where "This ship can't take mass expansions." (171 px) wrapped
- * and lost its second line under the pane's bottom edge.
+ * enough for ONE line of the caption (STATUS_WRAP_WIDTH): 129 px in the
+ * shop's 9.4 px Geneva, where "This ship can't take mass expansions."
+ * (171 px) wrapped -- and, before captions grew upward, lost its second
+ * line under the pane's bottom edge.
  */
 export const NO_MASS_EXPANSIONS_CAPTION = "Can't take mass expansions!";
 
@@ -301,11 +327,23 @@ export class Outfitter extends Menu<Entity> {
         freeMass: new PIXI.Text("", FONT.normal),
         // The denial / purchase feedback line at the bottom of the
         // right info pane ("Can't have any more!" in the reference
-        // outfitter screenshots).
-        status: new PIXI.Text("", {
-            ...FONT.normal, wordWrapWidth: 145,
+        // outfitter screenshots), bottom-anchored on its measured row so a
+        // two- or three-line caption grows up into the pane.
+        status: new PaneCaption({
+            ...FONT.normal, wordWrapWidth: STATUS_WRAP_WIDTH,
+        }, {
+            lastLineTop: INFO_ROWS.status,
+            pitch: BODY_LINE_HEIGHT,
+            ceiling: () => this.captionCeiling(),
+            onLayout: lines => this.fitMassRows(lines),
         }),
     }
+    /**
+     * Whether the selection's Item Mass / Available rows are on (an item
+     * that weighs something); they are actually drawn only while the
+     * caption leaves them room (fitMassRows).
+     */
+    private massRowsShown = true;
     private buttons: { buy: Button, sell: Button, done: Button };
     // The item-grid scroll arrows, at the grid's bottom-left, greyed at
     // either end of the list (scroll_arrow.ts).
@@ -421,8 +459,8 @@ export class Outfitter extends Menu<Entity> {
 
         // Bottom of the right info pane, a wide gap under the Available
         // row, where the reference screenshots put "Can't have any more!".
+        // The caption places its own y (PaneCaption).
         this.text.status.position.x = INFO_COLUMN.label;
-        this.text.status.position.y = INFO_ROWS.status;
 
         for (const t of Object.values(this.text)) {
             this.container.addChild(t);
@@ -1304,10 +1342,7 @@ export class Outfitter extends Menu<Entity> {
         this.descriptionPane.setText("");
         this.text.price.text = "";
         this.text.status.text = "";
-        this.text.mass.visible = false;
-        this.text.itemMass.visible = false;
-        this.text.availableMass.visible = false;
-        this.text.freeMass.visible = false;
+        this.setMassRowsShown(false);
         // With nothing selected the original leaves the price pane EMPTY:
         // no "Item Price:" / "You Have:" until a tile is picked
         // (outfitter/earth_outfitter.png and the R8 wave-5 fullscreen
@@ -1346,12 +1381,51 @@ export class Outfitter extends Menu<Entity> {
             // Set mass text
             this.text.mass.text = formatMass(mass);
             this.setFreeMassText();
-            this.text.mass.visible = true;
-            this.text.itemMass.visible = true;
-            this.text.availableMass.visible = true;
-            this.text.freeMass.visible = true;
+            this.setMassRowsShown(true);
         }
         this.refreshTradeState();
+    }
+
+    /** Turns the Item Mass / Available rows on or off for the selection. */
+    private setMassRowsShown(shown: boolean) {
+        this.massRowsShown = shown;
+        this.text.status.relayout();
+    }
+
+    /**
+     * The highest the caption may start: CAPTION_ROW_CLEARANCE under the
+     * lowest readout row on show -- "Available:" with the mass rows,
+     * "You Have:" without.
+     */
+    private captionCeiling(): number {
+        const lowestRow = this.text?.freeMass.visible
+            ? INFO_ROWS.available : INFO_ROWS.youHave;
+        return lowestRow + CAPTION_ROW_CLEARANCE;
+    }
+
+    /**
+     * Gives a caption too long for the room under the mass rows (three
+     * lines or more: the sell refusals, "Can't sell that item, because
+     * your ship would have negative free mass afterwards." and the
+     * launcher's "You need to sell 120 units of ammunition before you can
+     * sell your Pyrogenesis L18 Launcher.") the rows' place, rather than
+     * print it over or against them, or under the box's bottom rule. Every
+     * caption the shops can show fits in the room left (at most four
+     * lines; five fit under "You Have:").
+     */
+    private fitMassRows(lines: number) {
+        if (!this.text) {
+            // PaneCaption lays itself out once while the text record that
+            // holds it is still being built.
+            return;
+        }
+        const visible = this.massRowsShown && captionFits(lines,
+            INFO_ROWS.status, BODY_LINE_HEIGHT,
+            INFO_ROWS.available + CAPTION_ROW_CLEARANCE);
+        for (const row of [this.text.itemMass, this.text.mass,
+            this.text.availableMass, this.text.freeMass]) {
+            row.visible = visible;
+        }
     }
 
     private setFreeMassText() {
