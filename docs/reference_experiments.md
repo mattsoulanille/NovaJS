@@ -28555,7 +28555,10 @@ probes but shows it with no box at `35-sw-25`).
   them (six of ten, two of four), so give each offer you must see its own
   run. NOT GENERAL (2026-11-29, onedaylater): an AUTO-ABORT setter's bit
   was asked on the next re-landing, from the bar and from the main
-  spaceport alike; these rigs' setters stayed active.
+  spaceport alike; these rigs' setters stayed active. The rule
+  (yardoffer): a mission ENDING (auto-abort, Abort) brings every
+  location's newly qualifying offers at the next touch-down; an accept
+  that stays active or a refusal does not.
 - **A bw_rest attempt found foreign plug-ins (2026-11-28):** its first
   attempt died at launch ("EV Nova is not running"), and the retry found
   `testkit` and `w61_g0bm1` in Plug-ins under our lock, refused to run and
@@ -35062,6 +35065,98 @@ rule (one accepted press, five ignored; where the cut-off lies is open).
 `fade.jsonl` / `nearport.txt`; `tools/gen.mjs` builds the plug-ins, pilots
 and scenarios, `tools/queue.sh` runs them, `tools/discmean.mjs`,
 `curve.py`, `centroids.mjs`, `fadecurve.mjs`, `nearport.mjs` read them).
+
+### Venue offers after a mission ends in the visit (yardoffer), NOVAREF_OWNER=yardoffer: nothing a landing's accept or refusal opens is offered anywhere in that landing; a mission ENDING (an auto-abort accept, a mission-info Abort) brings every location's newly qualifying offers at the NEXT touch-down in the same visit; an accept whose mission stays active, or a refusal, brings nothing until the next system entry (2026-11-29)
+
+**Question** (a playtester's ARPIA story, `pilots_debug/w_shipyard_mission_not_offered_immediately.plt`:
+"a mission told him to go to the shipyard, but he went there and saw
+nothing. He had to leave the system and come back"). ARPIA's "Adoption"
+(arpia:1070, AvailLoc 3 at Culuria, Flags 0x0001 auto-abort, Flags2
+0x0002, OnAccept `a978 a961`, OnRefuse `a961`) says "drop by the shipyard";
+"Save Terraform Team" (arpia:1071, AvailLoc 5, AvailBits `a961 & !a962`)
+is the shipyard's offer. NovaJS (main 99376a35) rolled every location's
+set at the touch-down, BEFORE the AvailLoc 3 popups, and kept the shipyard's
+for the whole system visit (re-landings added only AvailLoc 3 missions,
+onedaylater), so 1071 waited for a jump. Reproduced headless on a copy of
+the pilot rewound to before 1070 (a961 / a978 cleared): 1070 asked on
+landing, Yes, shipyard empty. Which venues offer a mission whose bit was
+set earlier in the same landing, and on a re-landing, by which kind of
+setter?
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/xo_yardoffer.mjs` on wave
+21's Kit Live Port (spöb 1439: bar, BBS, trade center, shipyard,
+outfitter), overriding kit mïsn 930-939 for the run: targets on b9775 at
+every location (930 BBS, 931 bar, 932 trade center, 933 shipyard, 934
+outfitter, 935 main spaceport); setters 936 (AvailLoc 3, 1070's shape:
+auto-abort, OnAccept and OnRefuse b9775; gate b9770), 937 (AvailLoc 3, no
+auto-abort, stays active; gate b9772); dësc 1439 prints b9775. Pilots
+`yo_a` / `yo_r` (b9770), `yo_s` (b9772), Kit Lancer at 1439. Hand-driven:
+land, answer the setter, shipyard first, then the other venues; Leave,
+pull, land again (no jump), venues again.
+
+| run | step | spaceport (AvailLoc 3) | shipyard | outfitter / trade / bar / BBS |
+|---|---|---|---|---|
+| A (auto-abort, Yes) | landing 1, after the accept | no further popup | **nothing** | nothing / nothing / nothing / "There are no missions available here." |
+| A | re-landing (pilot: no active mission, b9775 set; probe SET) | **935 asked** | **933 offered** | **934 / 932 / 931 offered, 930 listed** |
+| S (stays active, Yes) | landing 1 | - | nothing | - |
+| S | re-landing (937 active, b9775 set) | **nothing asked** | **nothing** | bar: nothing |
+| S | same landing: `i`, Abort 937; shipyard | - | nothing | - |
+| S | re-landing after the Abort (no active mission) | **935 asked** | **933 offered** | - |
+| R (auto-abort, No) | landing 1 | - | nothing | - |
+| R | re-landing (b9775 set; probe SET) | **nothing asked** | **nothing** | bar: nothing |
+
+**Findings.**
+1. **Nothing a landing's answer opens is offered in that landing,** at
+   any venue (run A: all five), whatever the setter (A, S, R; waves 21 and
+   22 for BBS and bar accepts).
+2. **A mission ENDING brings everything it opened at the next
+   touch-down in the visit, at every location** (run A: the auto-abort
+   accept; run S: the mission-info Abort, a landing later). This is the
+   onedaylater result (an auto-abort tip, bar or spaceport) generalized
+   past the main spaceport.
+3. **No ending, no refresh:** an accept that stays active (run S, wave
+   22's BBS setter, the button-width / special-cargo side findings) and
+   a refusal that sets the bit (run R) add nothing on re-landings; the
+   next system entry does (wave 24).
+4. ARPIA consequence: Yes to "Adoption" -> take off, land again on
+   Culuria: the shipyard offers "Save Terraform Team". No to it -> a jump
+   out and back is needed (as the playtester found), in the original too.
+
+**NovaJS before (main 99376a35).** Finding 1 **matches** (sets rolled at the
+touch-down); 2 **mismatch** (a re-landing added only AvailLoc 3 missions,
+so the shipyard waited for a jump); 3 **mismatch** for the main spaceport
+(it added newly qualifying AvailLoc 3 missions at every re-landing,
+ending or not).
+
+**Applied (yardoffer).** `N/spaceport/mission_offers.ts`: a per-visit
+count of mission endings (`noteMissionsEnded`: completed, failed,
+aborted, auto-aborted events; `noteActiveMissions` also counts a mission
+that vanished between two landings, such as an in-flight Abort);
+`rollLandingOffers` adds what qualifies now at EVERY location when the
+count moved since that stellar's sets were last brought up to date, and
+no longer adds AvailLoc 3 missions unconditionally. Counted by
+`LandedTransaction.flush` (the landing pass, accepts, the docked Abort)
+and the touch-down's drained in-flight notices. Frozen offers keep their
+choices; AvailRandom answers stay the visit's. Specs:
+`N/spaceport/landing_offers_test.ts` (auto-abort setter: nothing in the
+landing, all four venues at the re-landing; a stay-active setter: nothing
+until its Abort, then everything; an in-flight ending; frozen choices
+kept). Headless on the playtester's pilot copy: Yes -> shipyard empty in
+the landing, "As you enter the shipyard with Wadina and Artemis ..." on
+the re-landing; No -> nothing on the re-landing. GUESS (unmeasured):
+completions and failures count like aborts (a completion processed at a
+re-landing refreshes that landing's sets), and a refreshed set keeps its
+older offers' frozen choices.
+
+Confidence: high for 1-3 (three runs, every step shot, pilots pulled at
+each Leave; A's re-landing hit all six locations).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-yardoffer/`
+(`runs/20261129-195837-yo_a/` `02-land0` .. `08-bbs1`, `09-land1` ..
+`16-bbs2`, `pilot-leave1/`; `runs/20261129-201739-yo_s/` `04-yard1`,
+`05-land1`, `06-yard2`, `08-info`, `11-land2`, `12-yard4`,
+`pilot-leave1/2`; `runs/20261129-202826-yo_r/` `04-yard1`, `05-land1`,
+`06-yard2`, `07-bar2`).
 
 ## Pending
 
