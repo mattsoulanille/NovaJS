@@ -2,6 +2,7 @@ import {
     BAR, BBS, GAMBLE, HIRE, LINE_HEIGHT, MISSION_INFO, ROW_HEIGHT, TRADE,
     listRowY, tradeRowIndex,
 } from './dialog_layout.js';
+import { ButtonLabel } from './button_labels.js';
 import { SHIPYARD_BUTTONS } from './shipyard_content.js';
 
 /**
@@ -258,7 +259,7 @@ describe('dialog layout', () => {
             expect(HIRE.button.info).toBe(SHIPYARD_BUTTONS.info.x);
             expect(HIRE.button.infoWidth).toBe(SHIPYARD_BUTTONS.info.width);
             expect(HIRE.button.y).toBe(SHIPYARD_BUTTONS.info.y);
-            expect(SHIPYARD_BUTTONS.info.label).toBe('Info');
+            expect(SHIPYARD_BUTTONS.info.label).toBe(ButtonLabel.Info);
         });
     });
 });

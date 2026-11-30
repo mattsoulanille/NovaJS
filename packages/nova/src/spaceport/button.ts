@@ -2,6 +2,10 @@ import * as PIXI from 'pixi.js';
 import { Subject } from 'rxjs';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { BUTTON_MASK_PICTS, maskedCapSprite } from './button_mask.js';
+import {
+    buttonLabel, buttonLabelNow, ButtonLabelIndex, buttonLabelsSettled,
+    stockButtonLabel,
+} from './button_labels.js';
 
 /**
  * A button's visual state: enabled, held down (pressed sprite, grey text),
@@ -172,12 +176,27 @@ export class Button {
     ]);
 
 
-    constructor(private displayAssets: DisplayAssetDataInterface, text: string,
+    /**
+     * `label` is the caption, or an index into STR# 150 (button_labels.ts
+     * {@link ButtonLabel}): the data's caption there, the stock one as
+     * the fallback.
+     */
+    constructor(private displayAssets: DisplayAssetDataInterface,
+        label: string | ButtonLabelIndex,
         width?: number, position?: { x: number, y: number },
         private buttonIds = BUTTON_IDS) {
+        const text = typeof label === 'number'
+            ? buttonLabelNow(displayAssets, label) : label;
         // Named for scene-graph queries (debugging and headless UI
-        // driving); updated captions keep the original name.
-        this.container.name = `Button:${text}`;
+        // driving); updated captions keep the original name. A caption
+        // from STR# 150 is named by its STOCK wording, whatever a plug-in
+        // calls it.
+        this.container.name = `Button:${typeof label === 'number'
+            ? stockButtonLabel(label) : label}`;
+        if (typeof label === 'number'
+            && !buttonLabelsSettled(displayAssets)) {
+            void this.captionWhenLoaded(label, text);
+        }
         this.container.position.x = position?.x ?? 0;
         this.container.position.y = position?.y ?? 0;
 
@@ -321,11 +340,26 @@ export class Button {
     }
 
     /**
-     * Replaces the button caption (e.g. a mïsn's custom accept/refuse
-     * label). The button keeps its constructed width.
+     * A button built before STR# 150 was read: once it is, the data's
+     * caption replaces the stock one, unless the caption was set since.
      */
-    setLabel(label: string) {
-        this.text.text = label;
+    private async captionWhenLoaded(index: ButtonLabelIndex,
+        built: string) {
+        const caption = await buttonLabel(this.displayAssets, index);
+        if (caption !== built && !this.text.destroyed
+            && this.text.text === built) {
+            this.setLabel(caption);
+        }
+    }
+
+    /**
+     * Replaces the button caption (e.g. a mïsn's custom accept/refuse
+     * label), from text or an STR# 150 index. The button keeps its
+     * constructed width.
+     */
+    setLabel(label: string | ButtonLabelIndex) {
+        this.text.text = typeof label === 'number'
+            ? buttonLabelNow(this.displayAssets, label) : label;
         this.refreshClip();
     }
 

@@ -7,6 +7,7 @@ import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { ControlEvent, displayName } from '../nova_plugin/core/index.js';
 import { Button } from './button.js';
+import { ButtonLabel } from './button_labels.js';
 import { MenuControls } from './menu_controls.js';
 
 // The ship-info dialog composes onto the "Ship description + pict" frame
@@ -376,11 +377,12 @@ export class ShipInfoDialog {
 
         this.picture = this.buildFace('ShipInfoPictureSheet', SHIP_INFO_PICT,
             { x: ORIGIN_X, y: FRAME_TOP },
-            new Button(displayAssets, 'Done', DONE_WIDTH,
+            new Button(displayAssets, ButtonLabel.Done, DONE_WIDTH,
                 { x: DONE_X, y: DONE_Y }));
         this.compact = this.buildFace('ShipInfoCompactSheet',
             SHIP_INFO_COMPACT_PICT, { x: COMPACT_LEFT, y: COMPACT_TOP },
-            new Button(displayAssets, 'Done', COMPACT_LAYOUT.doneWidth, {
+            new Button(displayAssets, ButtonLabel.Done,
+                COMPACT_LAYOUT.doneWidth, {
                 x: COMPACT_LEFT + COMPACT_LAYOUT.doneX,
                 y: COMPACT_TOP + COMPACT_LAYOUT.doneY,
             }));

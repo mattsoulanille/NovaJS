@@ -22,6 +22,7 @@
  *
  * Coordinates are FRAME-LOCAL: (0,0) is the frame art's top-left corner.
  */
+import { ButtonLabel, ButtonLabelIndex } from './button_labels.js';
 
 export interface Rect {
     x: number; y: number; width: number; height: number;
@@ -493,18 +494,35 @@ export const PLUNDER_FRAME = {
  * `x`/`width` are the sprite's left edge and the tiled middle's width.
  */
 export interface PlunderButtonSpec {
-    action: string; label: string; x: number; y: number; width: number;
+    /** The caption: its STR# 150 index (button_labels.ts). */
+    action: string; label: ButtonLabelIndex;
+    x: number; y: number; width: number;
 }
 export const PLUNDER_BUTTONS: PlunderButtonSpec[] = [
-    { action: 'plunderFuel', label: 'Energy', x: 16, y: 110, width: 63 },
-    { action: 'plunderCargo', label: 'Cargo', x: 110, y: 110, width: 63 },
-    { action: 'plunderAmmo', label: 'Ammo', x: 204, y: 110, width: 63 },
-    { action: 'plunderCredits', label: 'Credits', x: 35, y: 138, width: 63 },
     {
-        action: 'plunderCapture', label: 'Capture Ship',
+        action: 'plunderFuel', label: ButtonLabel.PlunderEnergy,
+        x: 16, y: 110, width: 63,
+    },
+    {
+        action: 'plunderCargo', label: ButtonLabel.PlunderCargo,
+        x: 110, y: 110, width: 63,
+    },
+    {
+        action: 'plunderAmmo', label: ButtonLabel.PlunderAmmo,
+        x: 204, y: 110, width: 63,
+    },
+    {
+        action: 'plunderCredits', label: ButtonLabel.PlunderCredits,
+        x: 35, y: 138, width: 63,
+    },
+    {
+        action: 'plunderCapture', label: ButtonLabel.CaptureShip,
         x: 129, y: 138, width: 120,
     },
-    { action: 'plunderDone', label: 'Abort', x: 91, y: 166, width: 100 },
+    {
+        action: 'plunderDone', label: ButtonLabel.Abort,
+        x: 91, y: 166, width: 100,
+    },
 ];
 
 /**

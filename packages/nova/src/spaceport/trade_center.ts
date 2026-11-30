@@ -14,6 +14,7 @@ import {
     TradeGood, TradeWorkingState,
 } from '../nova_plugin/economy/index.js';
 import { Button, ButtonClick } from './button.js';
+import { ButtonLabel } from './button_labels.js';
 import {
     FleetCargoState, FleetEscortEntry, FleetHold, fleetBuy, fleetBuyQuantity,
     fleetCargo, fleetFreeSpace, fleetHeld, fleetSell, fleetSellQuantity,
@@ -190,11 +191,13 @@ export class TradeCenter extends Menu<Entity> {
         this.container.name = 'TradeCenter';
 
         this.buttons = {
-            buy: new Button(displayAssets, 'Buy', TRADE.button.width,
+            buy: new Button(displayAssets, ButtonLabel.Buy, TRADE.button.width,
                 { x: TRADE.button.buy, y: TRADE.button.y }),
-            sell: new Button(displayAssets, 'Sell', TRADE.button.width,
+            sell: new Button(displayAssets, ButtonLabel.Sell,
+                TRADE.button.width,
                 { x: TRADE.button.sell, y: TRADE.button.y }),
-            done: new Button(displayAssets, 'Done', TRADE.button.width,
+            done: new Button(displayAssets, ButtonLabel.Done,
+                TRADE.button.width,
                 { x: TRADE.button.done, y: TRADE.button.y }),
         };
         // Option+click opens the bulk quantity dialog, as the

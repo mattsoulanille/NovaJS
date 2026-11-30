@@ -26,6 +26,7 @@ import {
 } from '../nova_plugin/reputation/index.js';
 import { AlertConfirmDialog } from './alert_confirm.js';
 import { Button } from './button.js';
+import { ButtonLabel, ButtonLabelIndex } from './button_labels.js';
 import { MenuControls } from './menu_controls.js';
 import {
     PINFO_PROSE_LINE_HEIGHT, PINFO_PROSE_TOP, PINFO_TABLE_ROW_HEIGHT,
@@ -470,7 +471,8 @@ export class PlayerInfoDialog {
             = this.bottom.interactive = true;
         this.frame.addChild(top, this.middle, this.bottom);
 
-        const tabButton = (label: string, page: Page, slot: number) => {
+        const tabButton = (label: ButtonLabelIndex, page: Page,
+            slot: number) => {
             const button = new Button(displayAssets, label, TAB_WIDTH, {
                 x: TAB_X[slot],
                 y: PINFO_TAB_Y,
@@ -479,10 +481,10 @@ export class PlayerInfoDialog {
             return button;
         };
         this.tabs = {
-            general: tabButton('General', 'general', 0),
-            cargo: tabButton('Cargo', 'cargo', 1),
-            extras: tabButton('Extras', 'extras', 2),
-            honors: tabButton('Honors', 'honors', 3),
+            general: tabButton(ButtonLabel.General, 'general', 0),
+            cargo: tabButton(ButtonLabel.InfoCargo, 'cargo', 1),
+            extras: tabButton(ButtonLabel.Extras, 'extras', 2),
+            honors: tabButton(ButtonLabel.Honors, 'honors', 3),
         };
         for (const tab of Object.values(this.tabs)) {
             this.frame.addChild(tab.container);
@@ -491,14 +493,14 @@ export class PlayerInfoDialog {
         // The reference's Jettison Cargo button (cargo page, with cargo
         // aboard). Live whenever the dialog was shown with an action;
         // its y, like Done's, follows the bottom strip (applyLayout).
-        this.jettison = new Button(displayAssets, 'Jettison Cargo',
+        this.jettison = new Button(displayAssets, ButtonLabel.JettisonCargo,
             JETTISON_WIDTH, { x: JETTISON_X, y: 0 });
         this.jettison.state = 'grey';
         this.jettison.container.visible = false;
         this.jettison.click.subscribe(() => void this.jettisonCargo());
         this.frame.addChild(this.jettison.container);
 
-        this.done = new Button(displayAssets, 'Done', DONE_WIDTH,
+        this.done = new Button(displayAssets, ButtonLabel.Done, DONE_WIDTH,
             { x: DONE_X, y: 0 });
         this.done.click.subscribe(() => this.closed.next());
         this.frame.addChild(this.done.container);

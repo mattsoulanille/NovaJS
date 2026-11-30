@@ -25,6 +25,7 @@
  * (price_mod.ts), are inherited rather than restated.
  */
 import { ShipData } from 'novadatainterface/ship_data';
+import { ButtonLabel, ButtonLabelIndex } from './button_labels.js';
 import { formatPrice } from './format_price.js';
 import {
     ShipPurchaseContext,
@@ -85,8 +86,9 @@ export const SHIPYARD_PRICE_ROWS = {
 
 /** One pill in the shipyard's button row. */
 export interface ShipyardButtonSpec {
-    /** The caption the original prints on the pill. */
-    label: string;
+    /** The caption the original prints on the pill: an STR# 150 index
+     * (button_labels.ts), or literal text for a NovaJS-only pill. */
+    label: string | ButtonLabelIndex;
     /**
      * The width handed to Button: the tiling middle only. The two end
      * caps add roughly BUTTON_CAP_WIDTH each, so the pill on screen is
@@ -127,9 +129,9 @@ export const BUTTON_CAP_WIDTH = 13;
  * uniform-60 row away.
  */
 export const SHIPYARD_BUTTONS = {
-    info: { label: 'Info', width: 63, x: -129, y: 128 },
-    buy: { label: 'Buy Ship', width: 83, x: -17, y: 128 },
-    done: { label: 'Done', width: 83, x: 98, y: 128 },
+    info: { label: ButtonLabel.Info, width: 63, x: -129, y: 128 },
+    buy: { label: ButtonLabel.BuyShip, width: 83, x: -17, y: 128 },
+    done: { label: ButtonLabel.Done, width: 83, x: 98, y: 128 },
 } as const satisfies Record<string, ShipyardButtonSpec>;
 
 /**

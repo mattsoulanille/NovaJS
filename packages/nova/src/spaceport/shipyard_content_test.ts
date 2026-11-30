@@ -5,6 +5,7 @@ import { Entity } from 'nova_ecs/entity';
 import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { makeShip, OutfitsStateComponent } from '../nova_plugin/ship/index.js';
 import { CreditsComponent } from '../nova_plugin/player/index.js';
+import { ButtonLabel, stockButtonLabel } from './button_labels.js';
 import {
     buttonRightEdge,
     SHIPYARD_BUTTONS,
@@ -89,7 +90,8 @@ describe('shipyard price pane', () => {
             // shipyard yet (documented seam in shipyard_rules.ts).
             expect(Object.keys(SHIPYARD_BUTTONS)).toEqual(
                 ['info', 'buy', 'done']);
-            expect(Object.values(SHIPYARD_BUTTONS).map(b => b.label))
+            expect(Object.values(SHIPYARD_BUTTONS)
+                .map(b => stockButtonLabel(b.label)))
                 .toEqual(['Info', 'Buy Ship', 'Done']);
         });
 
@@ -97,9 +99,10 @@ describe('shipyard price pane', () => {
             // Inverted from the reference's red pill faces at screen x
             // 836-910 / 948-1042 / 1063-1157, all on one row.
             expect(SHIPYARD_BUTTONS).toEqual({
-                info: { label: 'Info', width: 63, x: -129, y: 128 },
-                buy: { label: 'Buy Ship', width: 83, x: -17, y: 128 },
-                done: { label: 'Done', width: 83, x: 98, y: 128 },
+                info: { label: ButtonLabel.Info, width: 63, x: -129, y: 128 },
+                buy: { label: ButtonLabel.BuyShip, width: 83, x: -17,
+                    y: 128 },
+                done: { label: ButtonLabel.Done, width: 83, x: 98, y: 128 },
             });
             // Buy Ship is wider than Info in the original; a uniform row
             // is what the unmeasured version got wrong.

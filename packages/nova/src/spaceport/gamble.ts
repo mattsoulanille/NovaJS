@@ -4,6 +4,7 @@ import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data
 import { movieUrl } from '../common/movie_paths.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
 import { Button, ButtonClick } from './button.js';
+import { ButtonLabel } from './button_labels.js';
 import { GAMBLE } from './dialog_layout.js';
 import { MenuControls } from './menu_controls.js';
 import { makeVenueShield } from './modal_shield.js';
@@ -228,9 +229,10 @@ export class GambleDialog {
         }
 
         this.buttons = {
-            help: new Button(displayAssets, 'Help', GAMBLE.button.width,
+            help: new Button(displayAssets, ButtonLabel.Help,
+                GAMBLE.button.width,
                 { x: GAMBLE.button.help, y: BUTTON_Y }),
-            cancel: new Button(displayAssets, 'Cancel',
+            cancel: new Button(displayAssets, ButtonLabel.Cancel,
                 GAMBLE.button.width,
                 { x: GAMBLE.button.cancel, y: BUTTON_Y }),
         };

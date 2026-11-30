@@ -12,6 +12,7 @@ import {
 import { MissionMapMark } from "../nova_plugin/missions/index.js";
 import { LegalRecordsState } from "../nova_plugin/reputation/index.js";
 import { Button } from "./button.js";
+import { ButtonLabel } from "./button_labels.js";
 import {
     DEFAULT_HYPERGATE_TRANSITIVITY, gateCycleOrder, gateMapDestinations,
     HypergateNetwork,
@@ -497,7 +498,8 @@ export class GateMap extends Menu<GateMapResult> {
         super(displayAssets, simulationData, "nova:8509", controlEvents);
         this.container.name = "GateMap";
         const buttons = {
-            done: new Button(displayAssets, "Done", 120, { x: 150, y: 220 }),
+            done: new Button(displayAssets, ButtonLabel.Done,
+                120, { x: 150, y: 220 }),
         };
         this.addButtons(buttons);
         buttons.done.click.subscribe(this.done.bind(this));

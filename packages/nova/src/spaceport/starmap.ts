@@ -26,6 +26,7 @@ import {
     StellarBribes, stellarClearanceWith,
 } from "../nova_plugin/travel/index.js";
 import { Button } from "./button.js";
+import { ButtonLabel, ButtonLabelIndex } from "./button_labels.js";
 import { FindDialog } from "./find_dialog.js";
 import { Menu } from "./menu.js";
 import { MenuControls } from "./menu_controls.js";
@@ -326,18 +327,18 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         this.container.name = "StarMap";
         this.universe = MissionUniverse.shared(simulationData);
         const layout = STARMAP_BUTTONS;
-        const labelled = (label: string, { x, width }: { x: number,
+        const labelled = (label: ButtonLabelIndex, { x, width }: { x: number,
             width: number }) =>
             new Button(displayAssets, label, width, { x, y: BUTTON_Y });
         this.buttons = {
-            borders: labelled("Show Borders", layout.borders),
-            clear: labelled("Clear Route", layout.clear),
-            find: labelled("Find", layout.find),
+            borders: labelled(ButtonLabel.ShowBorders, layout.borders),
+            clear: labelled(ButtonLabel.ClearRoute, layout.clear),
+            find: labelled(ButtonLabel.Find, layout.find),
             zoomOut: new ZoomButton(displayAssets, 'minus',
                 { x: layout.zoomOut.x, y: BUTTON_Y }),
             zoomIn: new ZoomButton(displayAssets, 'plus',
                 { x: layout.zoomIn.x, y: BUTTON_Y }),
-            done: labelled("Done", layout.done),
+            done: labelled(ButtonLabel.Done, layout.done),
         };
         this.addButtons(this.buttons);
 
@@ -657,7 +658,8 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         this.bordersShown = !this.bordersShown;
         this.systemGraph?.setBordersShown(this.bordersShown);
         this.buttons.borders.setLabel(
-            this.bordersShown ? 'Hide Borders' : 'Show Borders');
+            this.bordersShown ? ButtonLabel.HideBorders
+                : ButtonLabel.ShowBorders);
     }
 
     private refreshClearButton() {

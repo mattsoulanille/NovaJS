@@ -22,6 +22,7 @@ import {
     numericId, resolveNumberedResource, setStringPrefix,
 } from "../nova_plugin/missions/index.js";
 import { Button, ButtonClick } from "./button.js";
+import { ButtonLabel } from "./button_labels.js";
 import { DEBUG_FLAGS } from "../debug_flags.js";
 import { formatPrice } from "./format_price.js";
 import { ItemGrid, ItemTile } from "./item_grid.js";
@@ -359,9 +360,12 @@ export class Outfitter extends Menu<Entity> {
         // (673-685), the same one-pixel drop the outfitter's grid and info
         // pane have.
         this.buttons = {
-            buy: new Button(displayAssets, "Buy", 73, { x: -95, y: 129 }),
-            sell: new Button(displayAssets, "Sell", 73, { x: 11, y: 129 }),
-            done: new Button(displayAssets, "Done", 73, { x: 118, y: 129 })
+            buy: new Button(displayAssets, ButtonLabel.Buy,
+                73, { x: -95, y: 129 }),
+            sell: new Button(displayAssets, ButtonLabel.Sell,
+                73, { x: 11, y: 129 }),
+            done: new Button(displayAssets, ButtonLabel.Done,
+                73, { x: 118, y: 129 })
         };
 
         // Option+click opens the bulk quantity dialog, as the

@@ -22,6 +22,7 @@ import {
 import { v4 } from 'uuid';
 import { AlertConfirmDialog, JETTISON_CONFIRM_LAYOUT } from './alert_confirm.js';
 import { Button } from './button.js';
+import { ButtonLabel } from './button_labels.js';
 import { requestCheckpoint } from './checkpoint_requests.js';
 import { makeVenueShield } from './modal_shield.js';
 import { PendingEscortsComponent } from './pending_escorts.js';
@@ -383,9 +384,11 @@ export class HangarDialog {
                 { x: HIRE.button.hire, y: HIRE.button.y }),
             // No key (Matthew 2026-11-28: "No keyboard shortcut for it
             // yet"). KeyS's 'sell' action is not it: that key is Swap's.
-            sell: new Button(displayAssets, 'Sell', HANGAR_SELL_BUTTON.width,
+            sell: new Button(displayAssets, ButtonLabel.Sell,
+                HANGAR_SELL_BUTTON.width,
                 { x: HANGAR_SELL_BUTTON.x, y: HANGAR_SELL_BUTTON.y }),
-            done: new Button(displayAssets, 'Done', HIRE.button.hireWidth,
+            done: new Button(displayAssets, ButtonLabel.Done,
+                HIRE.button.hireWidth,
                 { x: HIRE.button.done, y: HIRE.button.y }),
         };
         this.buttons.swap.click.subscribe(() => void this.swap());

@@ -14,6 +14,7 @@ import {
     stellarSpriteOrigin,
 } from './hail_layout.js';
 import { frameFor } from './hail_dialog.js';
+import { ButtonLabel, stockButtonLabel } from './button_labels.js';
 
 /**
  * These pin the measurements taken off the original-hardware captures, so a
@@ -274,7 +275,8 @@ describe('PLUNDER_BUTTONS', () => {
         // Energy / Cargo / Ammo across the top, Credits + Capture Ship
         // below, then a centred Abort — the sprite lefts and widths were
         // template-matched against the reference's cap sprites.
-        expect(PLUNDER_BUTTONS.map(b => [b.label, b.x, b.y, b.width]))
+        expect(PLUNDER_BUTTONS.map(b => [stockButtonLabel(b.label), b.x, b.y,
+            b.width]))
             .toEqual([
                 ['Energy', 16, 110, 63],
                 ['Cargo', 110, 110, 63],
@@ -294,7 +296,8 @@ describe('PLUNDER_BUTTONS', () => {
     });
 
     it('centres Abort under the grid', () => {
-        const abort = PLUNDER_BUTTONS.find(b => b.label === 'Abort')!;
+        const abort = PLUNDER_BUTTONS.find(
+            b => b.label === ButtonLabel.Abort)!;
         const centre = abort.x + (abort.width + 26) / 2;
         expect(centre).toBeCloseTo(PLUNDER_FRAME.width / 2, 0);
     });

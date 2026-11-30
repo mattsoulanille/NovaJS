@@ -9,6 +9,7 @@ import { makeDescTextContext, playerGender, resolveConditionalBlocks }
     from '../nova_plugin/ncb/index.js';
 import { LOCATION_BAR } from '../nova_plugin/missions/index.js';
 import { Button } from './button.js';
+import { ButtonLabel } from './button_labels.js';
 import { BAR, LINE_HEIGHT } from './dialog_layout.js';
 import { FleetEscortEntry } from './fleet_cargo.js';
 import { canGamble, GambleDialog, notEnoughCreditsText } from './gamble.js';
@@ -113,13 +114,13 @@ export class Bar extends Menu<Entity> {
         // wider than the right's (see BAR.button in dialog_layout.ts).
         const { columns, widths, rows } = BAR.button;
         this.buttons = {
-            hireEscort: new Button(displayAssets, 'Hire Escort',
+            hireEscort: new Button(displayAssets, ButtonLabel.HireEscort,
                 widths[0], { x: columns[0], y: rows[0] }),
-            gamble: new Button(displayAssets, 'Gamble',
+            gamble: new Button(displayAssets, ButtonLabel.Gamble,
                 widths[1], { x: columns[1], y: rows[0] }),
-            holovid: new Button(displayAssets, 'Holovid',
+            holovid: new Button(displayAssets, ButtonLabel.Holovid,
                 widths[0], { x: columns[0], y: rows[1] }),
-            leave: new Button(displayAssets, 'Leave',
+            leave: new Button(displayAssets, ButtonLabel.Leave,
                 widths[1], { x: columns[1], y: rows[1] }),
         };
         this.buttons.hireEscort.click.subscribe(

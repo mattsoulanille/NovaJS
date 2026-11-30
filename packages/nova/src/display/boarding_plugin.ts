@@ -38,6 +38,7 @@ import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_
 import { STANDARD_CARGO_NAMES } from '../nova_plugin/missions/index.js';
 import { formatCredits, standardCargoIndex } from './status_bar_content.js';
 import { Button } from '../spaceport/button.js';
+import { ButtonLabel, ButtonLabelIndex } from '../spaceport/button_labels.js';
 import {
     CAPTURE_FRAME, frameOrigin, PLUNDER_BUTTONS, PLUNDER_FRAME,
     PLUNDER_LINE_HEIGHT,
@@ -622,10 +623,11 @@ export type CaptureAnswer = 'ship' | 'escort';
  * session with nothing changed (useCapturedShip).
  */
 export const CAPTURE_PROMPT_BUTTONS: readonly {
-    label: string, answer: CaptureAnswer,
+    /** The caption's STR# 150 index (button_labels.ts). */
+    label: ButtonLabelIndex, answer: CaptureAnswer,
 }[] = [
-    { label: 'Use As My Ship', answer: 'ship' },
-    { label: 'Use As Escort', answer: 'escort' },
+    { label: ButtonLabel.UseAsMyShip, answer: 'ship' },
+    { label: ButtonLabel.UseAsEscort, answer: 'escort' },
 ];
 
 /**

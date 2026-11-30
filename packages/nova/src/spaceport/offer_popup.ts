@@ -8,6 +8,9 @@ import {
 import { makeDescTextContext, playerGender } from '../nova_plugin/ncb/index.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
 import { Button, buttonLabelWidth } from './button.js';
+import {
+    ButtonLabel, buttonLabelNow, ButtonLabelIndex,
+} from './button_labels.js';
 import { MenuControls } from './menu_controls.js';
 import { ScrollArrow } from './scroll_arrow.js';
 import { TextWheelScroller } from './grid_wheel.js';
@@ -120,9 +123,36 @@ export type PopupChoice = 'accept' | 'refuse' | 'withdrawn';
  * without it a lone button is the fixed 99 px Okay of a briefing / notice.
  */
 export interface PopupButtons {
+    accept: PopupLabel;
+    refuse?: PopupLabel | null;
+    fitTo?: readonly PopupLabel[];
+}
+
+/**
+ * A popup button's caption: literal text (a mïsn's own AcceptButton /
+ * RefuseButton) or an STR# 150 index (button_labels.ts), which the popup
+ * reads out of the data when it shows.
+ */
+export type PopupLabel = string | ButtonLabelIndex;
+
+/** {@link PopupButtons} with every caption as the text it draws. */
+export interface ResolvedPopupButtons {
     accept: string;
     refuse?: string | null;
     fitTo?: readonly string[];
+}
+
+/** Turns each STR# 150 index in `buttons` into its caption. */
+export function resolvePopupButtons(buttons: PopupButtons,
+    caption: (index: ButtonLabelIndex) => string): ResolvedPopupButtons {
+    const text = (label: PopupLabel) =>
+        typeof label === 'number' ? caption(label) : label;
+    return {
+        accept: text(buttons.accept),
+        refuse: buttons.refuse === undefined || buttons.refuse === null
+            ? buttons.refuse : text(buttons.refuse),
+        ...(buttons.fitTo ? { fitTo: buttons.fitTo.map(text) } : {}),
+    };
 }
 
 /** Optional rendering choices for a mission-text popup. */
@@ -338,11 +368,13 @@ export class OfferPopup {
      */
     withdrawnWhen?: () => boolean;
 
-    async show(text: string, buttons: PopupButtons,
+    async show(text: string, labels: PopupButtons,
         options: PopupOptions = {}): Promise<PopupChoice> {
         if (this.withdrawnWhen?.()) {
             return 'withdrawn';
         }
+        const buttons = resolvePopupButtons(labels,
+            index => buttonLabelNow(this.displayAssets, index));
         this.container.removeChildren();
         this.endHold();
         this.scroll = undefined;
@@ -393,7 +425,7 @@ export class OfferPopup {
      * window, so they are cut at the frame's edges (reference "Offer
      * buttons fit their labels, 2026-11-28").
      */
-    private addButtons(buttons: PopupButtons, frame: PIXI.Rectangle,
+    private addButtons(buttons: ResolvedPopupButtons, frame: PIXI.Rectangle,
         buttonY: number, kind: 'tiled' | 'pict') {
         const originX = frame.x;
         const boxes = popupButtonBoxes(buttons, buttonLabelWidth, kind);
@@ -591,7 +623,7 @@ export class OfferPopup {
 
     /** Three-part frame (offer 8521-3 or briefing 8524-6), middle tiled
      * to the text's height; overlong text scrolls with the arrows. */
-    private buildTiled(text: string, buttons: PopupButtons,
+    private buildTiled(text: string, buttons: ResolvedPopupButtons,
         style: PopupStyle) {
         const [topId, middleId, bottomId] = POPUP_FRAMES[style];
         const { sprite, lineCount } = this.textSprite(text, POPUP_WRAP_WIDTH);
@@ -635,7 +667,7 @@ export class OfferPopup {
     }
 
     /** The fixed-size desc+pict frame (8527): text left, picture right. */
-    private buildWithPict(text: string, buttons: PopupButtons,
+    private buildWithPict(text: string, buttons: ResolvedPopupButtons,
         pict: string) {
         const originX = -Math.floor(PICT_FRAME_WIDTH / 2);
         const originY = -Math.floor(PICT_FRAME_HEIGHT / 2);
@@ -712,7 +744,7 @@ function isPopupScrollKey(key: string): key is PopupScrollKey {
  * "can't accept now" notice were not seen; they take Okay too (GUESS:
  * every game-drawn lone button measured so far reads Okay).
  */
-export const POPUP_OKAY = 'Okay';
+export const POPUP_OKAY = ButtonLabel.Okay;
 
 /**
  * Where a popup's buttons go, from the frame's left edge. An offer
@@ -723,7 +755,7 @@ export const POPUP_OKAY = 'Okay';
  * (injectable for specs, which have no canvas); `frame` picks the tiled
  * or the desc + pict frame's anchors (OFFER_BUTTON_ANCHORS).
  */
-export function popupButtonBoxes(buttons: PopupButtons,
+export function popupButtonBoxes(buttons: ResolvedPopupButtons,
     measure: (label: string) => number = buttonLabelWidth,
     frame: 'tiled' | 'pict' = 'tiled')
     : { accept: ButtonBox, refuse?: ButtonBox } {
@@ -766,11 +798,12 @@ export function popupButtonBoxes(buttons: PopupButtons,
  * / "2 late" showed "No" / "Yes", 100 px each).
  */
 export function offerButtons(offer: MissionOffer): PopupButtons
-    & { refuse: string | null, fitTo: readonly string[] } {
+    & { refuse: PopupLabel | null, fitTo: readonly PopupLabel[] } {
     const { acceptButton, refuseButton, flags } = offer.data;
-    const accept = offerLabel(acceptButton)
+    const accept: PopupLabel = offerLabel(acceptButton)
         || (flags.cantRefuse ? POPUP_OKAY : OFFER_ACCEPT_DEFAULT);
-    const refuse = offerLabel(refuseButton) || OFFER_REFUSE_DEFAULT;
+    const refuse: PopupLabel = offerLabel(refuseButton)
+        || OFFER_REFUSE_DEFAULT;
     return {
         accept,
         refuse: flags.cantRefuse ? null : refuse,
@@ -809,8 +842,10 @@ export async function showAcceptPages(popup: OfferPopup,
     }
 }
 
-export const OFFER_ACCEPT_DEFAULT = 'Yes';
-export const OFFER_REFUSE_DEFAULT = 'No';
+/** A blank AcceptButton / RefuseButton's captions: STR# 150 "Yes" /
+ * "No" (the EVN Bible's mïsn AcceptButton / RefuseButton). */
+export const OFFER_ACCEPT_DEFAULT = ButtonLabel.Yes;
+export const OFFER_REFUSE_DEFAULT = ButtonLabel.No;
 
 /**
  * Presents a pre-rolled list of mission offers one popup at a time (the

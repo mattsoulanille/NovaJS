@@ -11,6 +11,7 @@ import {
 } from '../nova_plugin/reputation/index.js';
 import type { PlayerHailMessage } from '../nova_plugin/encounters/index.js';
 import { Button } from './button.js';
+import { ButtonLabel, ButtonLabelIndex } from './button_labels.js';
 import {
     buttonRowY, commButtonSlots, COMM_BUTTON_FONT, COMM_ESCORT, COMM_HAGGLE,
     COMM_LINE_HEIGHT,
@@ -1446,7 +1447,8 @@ export class HailDialog {
     /** Places a Button by its frame-local sprite box (hail_layout's
      * coordinates are the SPRITE's left edge, which is a Button's
      * container.x: button.ts LEFT_POS). */
-    private placeButton(label: string, frame: CommFrameLayout,
+    private placeButton(label: string | ButtonLabelIndex,
+        frame: CommFrameLayout,
         originX: number, originY: number, row: number): Button {
         const button = new Button(this.displayAssets, label,
             frame.buttonWidth, {
@@ -1613,26 +1615,28 @@ export class HailDialog {
         originX: number, originY: number, inert = false) {
         const slots = commButtonSlots(context.variant, context);
         slots.forEach((slot, row) => {
-            let label: string;
+            let label: string | ButtonLabelIndex;
             let onPress: (() => void) | undefined;
             switch (slot) {
                 case 'greetings':
-                    label = 'Greetings';
+                    label = ButtonLabel.Greetings;
                     onPress = () => this.pressGreetings();
                     break;
                 case 'assist':
+                    // "Request Aid (free)" is NovaJS's own caption.
                     label = context.assist?.free
-                        ? 'Request Aid (free)' : 'Request Assistance';
+                        ? 'Request Aid (free)'
+                        : ButtonLabel.RequestAssistance;
                     onPress = () => this.pressAssist();
                     break;
                 case 'beg':
-                    label = 'Beg For Mercy';
+                    label = ButtonLabel.BegForMercy;
                     onPress = () => this.pressBeg();
                     break;
                 case 'bribe':
                     // The original's own label for the planet offer slot
                     // (STR# 150 index 23). Same haggle page as Beg For Mercy.
-                    label = 'Offer Bribe';
+                    label = ButtonLabel.OfferBribe;
                     onPress = () => this.pressBeg();
                     break;
                 case 'tribute':
@@ -1640,17 +1644,17 @@ export class HailDialog {
                     // demand (#353; `context.tribute`); greyed rather than
                     // omitted otherwise, so Close Channel stays on the
                     // reference's third row.
-                    label = 'Demand Tribute';
+                    label = ButtonLabel.DemandTribute;
                     onPress = context.tribute
                         ? () => this.pressTribute() : undefined;
                     break;
                 case 'release':
                     // STR# 150 index 31: a dominated stellar's row.
-                    label = 'Release';
+                    label = ButtonLabel.Release;
                     onPress = () => this.pressTribute();
                     break;
                 default:
-                    label = 'Close Channel';
+                    label = ButtonLabel.CloseChannel;
                     onPress = () => this.close();
                     break;
             }
@@ -1703,30 +1707,31 @@ export class HailDialog {
     private renderEscortButtons(escort: EscortManagement,
         frame: CommFrameLayout, originX: number, originY: number) {
         escortButtonSlots(escort).forEach(({ slot, enabled }, row) => {
-            let label: string;
+            let label: string | ButtonLabelIndex;
             let onPress: (() => void) | undefined;
             switch (slot) {
                 case 'upgradeEscort':
                 case 'cancelUpgrade':
                     label = slot === 'cancelUpgrade'
-                        ? 'Cancel Upgrade' : 'Upgrade Escort';
+                        ? ButtonLabel.CancelUpgrade
+                        : ButtonLabel.UpgradeEscort;
                     onPress = () => this.pressEscort('upgrade',
                         { kind: 'upgradeEscort' });
                     break;
                 case 'sellEscort':
                 case 'cancelSale':
                     label = slot === 'cancelSale'
-                        ? 'Cancel Sale' : 'Sell Escort';
+                        ? ButtonLabel.CancelSale : ButtonLabel.SellEscort;
                     onPress = () => this.pressEscort('sell',
                         { kind: 'sellEscort' });
                     break;
                 case 'release':
-                    label = 'Release';
+                    label = ButtonLabel.Release;
                     onPress = () => this.pressEscort('release',
                         { kind: 'releaseEscort' });
                     break;
                 default:
-                    label = 'Close Channel';
+                    label = ButtonLabel.CloseChannel;
                     onPress = () => this.close();
                     break;
             }
@@ -1816,7 +1821,8 @@ export class HailDialog {
             // 1,000 more (reference "R7 a provoked freighter's Lower Price,
             // wave 32").
             const lower =
-                this.placeButton('Lower Price', frame, originX, originY, 0);
+                this.placeButton(ButtonLabel.LowerPrice, frame, originX,
+                    originY, 0);
             lower.click.subscribe(() => {
                 this.beep();
                 if (!bribe.canAfford) {
@@ -1828,7 +1834,8 @@ export class HailDialog {
             });
             this.content.addChild(lower.container);
             const accept =
-                this.placeButton('Accept Price', frame, originX, originY, 1);
+                this.placeButton(ButtonLabel.AcceptPrice, frame, originX,
+                    originY, 1);
             accept.click.subscribe(() => {
                 this.beep();
                 if (!bribe.canAfford) {

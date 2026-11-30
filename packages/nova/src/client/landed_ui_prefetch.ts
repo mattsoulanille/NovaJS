@@ -59,6 +59,7 @@ import {
 } from '../nova_plugin/missions/index.js';
 import { BAR_GRAPHIC_FRAME_PICT, BAR_PICT } from '../spaceport/bar.js';
 import { BUTTON_PICTS } from '../spaceport/button.js';
+import { BUTTON_LABELS_TABLE } from '../spaceport/button_labels.js';
 import { GAMBLE_PICTS } from '../spaceport/gamble.js';
 import {
     HIRE_DIALOG_PICT, NO_SHIPS_FOR_HIRE_TABLE,
@@ -127,13 +128,15 @@ export function planLandedUi(planets: readonly (PlanetData | undefined)[]):
     if (landable.length === 0) {
         return { landable, venues, picts, stringTables, sounds };
     }
-    // Every spaceport: its frame, the buttons, the landing popups and the
-    // Mission BBS (which every spaceport has).
+    // Every spaceport: its frame, the buttons (and their captions, STR#
+    // 150), the landing popups and the Mission BBS (which every spaceport
+    // has).
     for (const id of [SPACEPORT_PICT, MISSION_BBS_PICT, ...BUTTON_PICTS,
         ...OFFER_POPUP_PICTS]) {
         picts.add(id);
     }
     stringTables.add(BBS_STRING_TABLE);
+    stringTables.add(BUTTON_LABELS_TABLE);
     for (const planet of landable) {
         picts.add(planet.landingPict);
         if (planet.flags.hasBar && planet.barPict) {

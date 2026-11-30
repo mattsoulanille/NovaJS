@@ -15,6 +15,7 @@ import {
 import { OutfitsStateComponent, ShipComponent } from '../nova_plugin/ship/index.js';
 import { PendingEscortsComponent } from './pending_escorts.js';
 import { Button } from './button.js';
+import { ButtonLabel } from './button_labels.js';
 import { HIRE } from './dialog_layout.js';
 import { ItemGrid, ItemTile } from './item_grid.js';
 import { ScrollArrow } from './scroll_arrow.js';
@@ -274,12 +275,14 @@ export class HireEscortDialog {
         // red faces run x836..913, x948..1045 and x1063..1160 at y673
         // (dialog_layout.ts HIRE.button). Info is the shipyard's pill.
         this.buttons = {
-            info: new Button(displayAssets, 'Info', HIRE.button.infoWidth,
+            info: new Button(displayAssets, ButtonLabel.Info,
+                HIRE.button.infoWidth,
                 { x: HIRE.button.info, y: HIRE.button.y }),
-            hire: new Button(displayAssets, 'Hire Escort',
+            hire: new Button(displayAssets, ButtonLabel.HireEscort,
                 HIRE.button.hireWidth,
                 { x: HIRE.button.hire, y: HIRE.button.y }),
-            done: new Button(displayAssets, 'Done', HIRE.button.hireWidth,
+            done: new Button(displayAssets, ButtonLabel.Done,
+                HIRE.button.hireWidth,
                 { x: HIRE.button.done, y: HIRE.button.y }),
         };
         this.buttons.info.click.subscribe(() => void this.showInfo());

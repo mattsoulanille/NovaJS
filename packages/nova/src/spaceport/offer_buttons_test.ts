@@ -4,9 +4,10 @@ import {
 } from 'novadatainterface/mission_data';
 import { getIntegrationGameData } from '../communication/simulation_test_fixture.js';
 import { MissionOffer } from '../nova_plugin/missions/index.js';
+import { stockButtonLabel } from './button_labels.js';
 import {
-    OFFER_ACCEPT_DEFAULT, OFFER_REFUSE_DEFAULT, offerButtons, POPUP_OKAY,
-    popupButtonBoxes,
+    OFFER_ACCEPT_DEFAULT, OFFER_REFUSE_DEFAULT, offerButtons as offerLabels,
+    POPUP_OKAY, popupButtonBoxes, resolvePopupButtons,
 } from './offer_popup.js';
 
 /**
@@ -15,6 +16,11 @@ import {
  * a can't-refuse one with blank buttons with a lone Okay (stock mïsn 394
  * "Rescue Raczak" at Heraan's bar, wave 13; wave 18's kit copy).
  */
+/** offerButtons' labels as the stock data captions them. */
+function offerButtons(offer: MissionOffer) {
+    return resolvePopupButtons(offerLabels(offer), stockButtonLabel);
+}
+
 function offerOf(data: Partial<MissionData>,
     cantRefuse: boolean): MissionOffer {
     return {
@@ -30,8 +36,8 @@ describe('offerButtons', () => {
     it('asks a refusable offer with blank labels No / Yes', () => {
         expect(offerButtons(offerOf({}, false)))
             .toEqual({ accept: 'Yes', refuse: 'No', fitTo: ['Yes', 'No'] });
-        expect(OFFER_ACCEPT_DEFAULT).toBe('Yes');
-        expect(OFFER_REFUSE_DEFAULT).toBe('No');
+        expect(stockButtonLabel(OFFER_ACCEPT_DEFAULT)).toBe('Yes');
+        expect(stockButtonLabel(OFFER_REFUSE_DEFAULT)).toBe('No');
     });
 
     it('keeps a refusable offer\'s own labels', () => {
@@ -42,7 +48,7 @@ describe('offerButtons', () => {
     });
 
     it('asks a can\'t-refuse offer with blank labels with one "Okay"', () => {
-        expect(POPUP_OKAY).toBe('Okay');
+        expect(stockButtonLabel(POPUP_OKAY)).toBe('Okay');
         expect(offerButtons(offerOf({}, true)))
             .toEqual({ accept: 'Okay', refuse: null, fitTo: ['Okay', 'No'] });
     });

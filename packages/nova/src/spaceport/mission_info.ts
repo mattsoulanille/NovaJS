@@ -16,6 +16,7 @@ import {
 import { PlayerIdentitySubs, playerIdentitySubs } from './player_identity.js';
 import { ShipComponent } from '../nova_plugin/ship/index.js';
 import { Button } from './button.js';
+import { ButtonLabel } from './button_labels.js';
 import { MenuControls } from './menu_controls.js';
 import { activeAsOffer, offerSubstitutions } from './mission_offers.js';
 import { MissionUniverse } from './mission_universe.js';
@@ -210,12 +211,12 @@ export class MissionInfoDialog {
 
         // Greyed with nothing to abort or when the selected mission can't
         // be aborted (see refreshAbortState).
-        this.abort = new Button(displayAssets, 'Abort',
+        this.abort = new Button(displayAssets, ButtonLabel.Abort,
             MISSION_INFO.button.width,
             { x: MISSION_INFO.button.abort, y: MISSION_INFO.button.y });
         this.abort.state = 'grey';
         this.abort.click.subscribe(() => void this.doAbort());
-        const done = new Button(displayAssets, 'Done',
+        const done = new Button(displayAssets, ButtonLabel.Done,
             MISSION_INFO.button.width,
             { x: MISSION_INFO.button.done, y: MISSION_INFO.button.y });
         done.click.subscribe(() => this.closed.next());

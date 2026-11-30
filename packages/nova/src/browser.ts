@@ -78,6 +78,7 @@ import {
     setEnhancementsSource,
 } from "./enhancements.js";
 import { runTitle } from "./title/title_flow.js";
+import { loadButtonLabels } from "./spaceport/button_labels.js";
 import { liveSystem } from "./client/client_state.js";
 import "./window_hooks.js";
 
@@ -85,6 +86,10 @@ import "./window_hooks.js";
 const simulationGameData = new SimulationGameData();
 const gateDestinationResolver = new GateDestinationResolver(simulationGameData);
 const displayAssetData = new DisplayAssetData(simulationGameData.ids);
+// The buttons' captions (STR# 150, a plug-in's override included), read
+// now so every dialog built later is captioned from the data at once
+// (spaceport/button_labels.ts).
+void loadButtonLabels(displayAssetData);
 window.simulationGameData = simulationGameData;
 // Exploring one copy of a stacked system explores them all (discovery.ts
 // systemStacks): the pilot's record reads through the galaxy's stacks.

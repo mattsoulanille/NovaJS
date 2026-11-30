@@ -14,6 +14,7 @@ import {
 import { makeDescTextContext, playerGender } from '../nova_plugin/ncb/index.js';
 import { PlayerIdentitySubs, playerIdentitySubs } from './player_identity.js';
 import { Button } from './button.js';
+import { ButtonLabel } from './button_labels.js';
 import { LandedTransaction, Savepoint } from './landed_transaction.js';
 import { Menu } from './menu.js';
 import { MenuControls } from './menu_controls.js';
@@ -200,9 +201,10 @@ export class MissionBoard extends Menu<Entity> {
         // Accept pill at x975, Leave at x1078); aborting lives in the
         // Mission Info dialog ('i').
         this.buttons = {
-            accept: new Button(displayAssets, 'Accept', BBS.button.width,
+            accept: new Button(displayAssets, ButtonLabel.Accept,
+                BBS.button.width,
                 { x: BBS.button.accept, y: BBS.button.y }),
-            done: new Button(displayAssets, 'Leave', BBS.button.width,
+            done: new Button(displayAssets, ButtonLabel.Leave, BBS.button.width,
                 { x: BBS.button.leave, y: BBS.button.y }),
         };
         this.buttons.accept.click.subscribe(this.accept.bind(this));

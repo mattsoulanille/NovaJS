@@ -37,6 +37,7 @@ import { DockedLiveStatus, DockedShip } from '../display/docked_ship.js';
 import { hasAutoRefueller } from './auto_refuel.js';
 import { Bar } from './bar.js';
 import { Button } from './button.js';
+import { ButtonLabel } from './button_labels.js';
 import { LINE_HEIGHT } from './dialog_layout.js';
 import { describeOutfitChanges, requestCheckpoint } from './checkpoint_requests.js';
 import { DeployedOutfitCounts } from './deployed_outfits.js';
@@ -284,15 +285,19 @@ export class Spaceport extends Menu<Entity> {
         const buttonY = (slot: number) =>
             BUTTON_TOP + slot * BUTTON_SPACING;
         this.buttons = {
-            bar: new Button(displayAssets, "Bar", BUTTON_WIDTH,
+            bar: new Button(displayAssets, ButtonLabel.Bar, BUTTON_WIDTH,
                 { x: LEFT_BUTTON_X, y: buttonY(0) }),
-            missions: new Button(displayAssets, "Mission BBS", BUTTON_WIDTH,
+            missions: new Button(displayAssets, ButtonLabel.MissionBBS,
+                BUTTON_WIDTH,
                 { x: LEFT_BUTTON_X, y: buttonY(1) }),
-            tradeCenter: new Button(displayAssets, "Trade Center", BUTTON_WIDTH,
+            tradeCenter: new Button(displayAssets, ButtonLabel.TradeCenter,
+                BUTTON_WIDTH,
                 { x: LEFT_BUTTON_X, y: buttonY(2) }),
-            shipyard: new Button(displayAssets, "Shipyard", BUTTON_WIDTH,
+            shipyard: new Button(displayAssets, ButtonLabel.Shipyard,
+                BUTTON_WIDTH,
                 { x: RIGHT_BUTTON_X, y: buttonY(0) }),
-            outfitter: new Button(displayAssets, "Outfitter", BUTTON_WIDTH,
+            outfitter: new Button(displayAssets, ButtonLabel.Outfitter,
+                BUTTON_WIDTH,
                 { x: RIGHT_BUTTON_X, y: buttonY(1) }),
             // The refuel button, captioned "Recharge" as in the original
             // (reference "... (R9) and the Trade Center (K6), wave 37",
@@ -303,9 +308,10 @@ export class Spaceport extends Menu<Entity> {
             // afford the fill. The reference screenshot
             // (spaceport/earth.png) shows the gap because that capture's
             // player had full fuel.
-            refuel: new Button(displayAssets, "Recharge", BUTTON_WIDTH,
+            refuel: new Button(displayAssets, ButtonLabel.Recharge,
+                BUTTON_WIDTH,
                 { x: RIGHT_BUTTON_X, y: buttonY(2) }),
-            leave: new Button(displayAssets, "Leave", BUTTON_WIDTH,
+            leave: new Button(displayAssets, ButtonLabel.Leave, BUTTON_WIDTH,
                 { x: RIGHT_BUTTON_X, y: buttonY(3) }),
         };
         const buttons = this.buttons;

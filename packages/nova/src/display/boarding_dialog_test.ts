@@ -9,6 +9,7 @@ import { GovtComponent, Stat } from '../nova_plugin/core/index.js';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { STANDARD_CARGO_NAMES } from '../nova_plugin/missions/index.js';
 import { MAX_ESCORTS_MESSAGE } from '../nova_plugin/escorts/index.js';
+import { stockButtonLabel } from '../spaceport/button_labels.js';
 import {
     boardingDialogPhase, CAPTURE_PROMPT_BUTTONS, CAPTURE_PROMPT_INDEX,
     CAPTURE_PROMPT_STRING_TABLE, CAPTURE_PROMPT_TEXT, cargoKeyDisplayName,
@@ -390,7 +391,8 @@ describe('the capture prompt', () => {
     });
 
     it('offers Use As My Ship over Use As Escort, and nothing else', () => {
-        expect(CAPTURE_PROMPT_BUTTONS.map(b => [b.label, b.answer])).toEqual([
+        expect(CAPTURE_PROMPT_BUTTONS.map(
+            b => [stockButtonLabel(b.label), b.answer])).toEqual([
             ['Use As My Ship', 'ship'],
             ['Use As Escort', 'escort'],
         ]);
