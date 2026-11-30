@@ -91,6 +91,30 @@ describe('strayProvokes (the clock)', () => {
         expect(at!).toBeLessThanOrEqual(8_400);
     });
 
+    it('the clock restarts after a pause of about 1.2 s (backlog '
+        + 'follow-up): 1.06 s apart turns an AI 3, 1.33 / 1.73 / 2.13 / '
+        + '2.63 s apart never do in eight hits', () => {
+            expect(volley(npc(3), 1060, 8)).toBeDefined();
+            for (const gap of [1330, 1730, 2130, 2630]) {
+                expect(volley(npc(3), gap, 8)).toBeUndefined();
+            }
+            expect(STRAY_GAP_MS).toBeGreaterThan(1060);
+            expect(STRAY_GAP_MS).toBeLessThan(1330);
+        });
+
+    it('AI 1 and AI 2 take an interceptor\'s time (backlog follow-up): not '
+        + 'by 5.3 s of hits 1.06 s apart, turned within the 25-hit volley',
+        () => {
+            for (const ai of [1, 2]) {
+                expect(volley(npc(ai), 1060, 6)).toBeUndefined();
+                const at = volley(npc(ai), 1060, 25);
+                expect(at).toBeDefined();
+                expect(at!).toBeGreaterThanOrEqual(5_300);
+                expect(at!).toBeLessThanOrEqual(8_500);
+                expect(strayProvokeMs(ai)).toBe(strayProvokeMs(4));
+            }
+        });
+
     it('a hit that does no shield or armor damage does not count', () => {
         const state = npc();
         expect(strayProvokes(state, 'player', 0, 1000)).toBeFalse();

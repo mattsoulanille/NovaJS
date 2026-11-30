@@ -3,7 +3,7 @@
  * hostility (strayshot)"; npc/stray_fire.ts): a player's shot that hits an
  * NPC he is NOT targeting starts a clock on the NPC (NpcComponent
  * `strayFrom` / `strayStart` / `strayLast`), and only stray fire kept up
- * for strayProvokeMs (3.7 s; 6.5 s for an AI 4) provokes it.
+ * for strayProvokeMs (3.7 s for an AI 3; 6.5 s for AI 1, 2 and 4) provokes it.
  *
  * A fresh pilot in SHIP (default the Shuttle, nova:128: a forward Light
  * Blaster) enters SYSTEM, targets nothing and sprays: Space and Left held

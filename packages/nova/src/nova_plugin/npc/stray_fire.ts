@@ -32,17 +32,23 @@ import { NpcState } from './npc_component.js';
  */
 
 /** A pause in one shooter's stray fire longer than this starts its clock
- * over. Hits 0.93 s apart kept it running; pairs 3.3 s apart never added
- * up. */
-export const STRAY_GAP_MS = 2_000;
+ * over. MEASURED (strayshot and its backlog follow-up, AI 3, eight-hit
+ * volleys): hits 0.93 and 1.06 s apart kept it running (turned 3.7 / 5.3 s
+ * in); 1.33, 1.73 (x2), 2.13 (x2) and 2.63 s apart never added up in 9-18
+ * s; the edge is soft: 1.13 s never, 1.21 s once in two, 1.28 s twice in
+ * two, each of those late (7-9 s in). 1.2 s splits it. */
+export const STRAY_GAP_MS = 1_200;
 
 /** How long under one shooter's stray fire turns a ship, by AI type.
  * MEASURED for AI 3: hits 0.93 s apart turned it on the fifth (3.72 s in,
  * three times in four), never by the fourth (2.79 s); hits 0.33 s apart
  * never within 3.3 s and always by 4.3-5.3 s. AI 4: not by 3.72 s, turned
- * about 5.6-8.4 s in (three volleys). */
+ * about 5.6-8.4 s in (three volleys). AI 1 and AI 2 (backlog follow-up,
+ * hits 1.06 s apart): neither by 5.3 s; AI 1 turned 5.3, 7.4-8.5 and 8.5
+ * s in, AI 2 4.3-5.3, 6.4-7.4 and 6.4 s in, where an AI 3 at that pace
+ * took about 5.3 s: slower than a warship, about an interceptor's time. */
 export function strayProvokeMs(aiType: number): number {
-    return aiType === 4 ? 6_500 : 3_700;
+    return aiType === 3 ? 3_700 : 6_500;
 }
 
 /**
