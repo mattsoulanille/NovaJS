@@ -1541,7 +1541,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    flock under 'novajs', the default; and a missile launched by a ship
 //    of its own flock is never prey. No component, input or message kind
 //    is added. The derived wire schema fingerprint changes
-//    (f63f304a07489e82 -> NEWFP), and the join gate keeps
+//    (f63f304a07489e82 -> 2ed36329b0c6cddb), and the join gate keeps
 //    older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
