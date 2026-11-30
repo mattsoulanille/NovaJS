@@ -16,7 +16,10 @@ import { Query } from 'nova_ecs/query';
 import { System } from 'nova_ecs/system';
 import { SingletonComponent } from 'nova_ecs/world';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
-import { BayFighterComponent, OrphanedBayFighterSystem, ReturnComponent, ReturnWhenTargetRemovedComponent, startReturnHome } from './bay_plugin.js';
+import {
+    BayFighterComponent, cancelReturnHome, fighterHome, OrphanedBayFighterSystem,
+    ReturnComponent, ReturnWhenTargetRemovedComponent, startReturnHome,
+} from './bay_plugin.js';
 import { ChooseTargetSystem } from '../combat/index.js';
 import { AggressionComponent, isRecentAggressor } from '../combat/index.js';
 import { blindSpotBlocksFiring, getQuadrant } from '../combat/index.js';
@@ -34,7 +37,7 @@ import { AggressionSuppressGovtsComponent } from '../ncb/index.js';
 import { ranksSuppressAggression } from '../ncb/index.js';
 import { isFightingPlayerFlock, onSightDisposition } from '../combat/index.js';
 import { JumpComponent, JumpRouteReconcileSystem } from '../travel/index.js';
-import { chooseNearest, FormationComponent, isPacifiedToward, NpcComponent, NpcSteeringSystem, RCS_ACCEL_FRACTION } from '../npc/index.js';
+import { chooseNearest, FormationComponent, formationsIn, isPacifiedToward, nextFormationSlot, NpcComponent, NpcSteeringSystem, RCS_ACCEL_FRACTION } from '../npc/index.js';
 import { contrabandDetectedBy, NpcPlunderBoardSystem, ShootAllWeaponsComponent } from '../npc/index.js';
 import {
     brakeInertialess, inertialessPhysics, SteeringPhysics, steerInertialessTo,
@@ -929,6 +932,83 @@ export const OutOfAmmoFighterSystem = new System({
 });
 
 /**
+ * ============================================================================
+ * A newer order replaces "return to ship"
+ * ============================================================================
+ *
+ * The returnToBay order flies a bay fighter home by taking it off its
+ * formation station and stamping the docking flow (startReturnHome:
+ * ReturnComponent, which ReturnAI steers by, and the scoop-up plumbing).
+ * Those used to outlive the order: a later `c` set the command to
+ * 'formation' but left the fighter with no station and ReturnAI still
+ * flying it home, and an `f` or `d` fought only until its victim was gone,
+ * when the order fell back to 'formation' and the fighter carried on home.
+ * Matthew's playtest (2026-11-29): "If the escort has ever been commanded
+ * 'return to ship', when told to 'return to formation', it will 'return
+ * to ship'. This includes if other commands, like 'fight' or 'defend',
+ * were interspersed."
+ *
+ * So the docking flow lasts exactly as long as the order: a fighter on
+ * its way home whose command is no longer 'returnToBay' drops the flow
+ * (cancelReturnHome) and is put back on a formation station on the ship
+ * it was flying home to (fighterHome: its carrier), at the next free slot
+ * (its old one was given up when it left). The order then means what it
+ * says: formation keeps the slot, attack and defend fight and come back
+ * to the slot after.
+ *
+ * NOT MEASURABLE on the original: its player cannot order his own
+ * fighters home at all (no panel row or key; `c` keeps them out in
+ * formation, reference "Escort order status lines (escortorders)"
+ * finding 5); returnToBay is NovaJS's own Alt+C. So this follows the
+ * report, not a measurement.
+ *
+ * WHAT STILL GOES HOME regardless of a newer order, because nothing
+ * rewrites the command of a fighter already on its way:
+ *  - a dry fighter of a 0x0080 hull: OutOfAmmoFighterSystem (MEASURED,
+ *    bayammo) re-orders it home every tick, before this system runs, so a
+ *    `c` or `f` never turns it back;
+ *  - a carrier escort's wings recalled when its fight ended (MEASURED,
+ *    reference EC wave 46): the player never commands those directly, and
+ *    EscortCommandPropagationSystem leaves a wing on its way home alone
+ *    ("a recall is final");
+ *  - an NPC carrier's recalled wings (NpcWingCommandSystem, the same).
+ *
+ * DETERMINISM: one pass per tick on the singleton, in uuid order, for the
+ * same reason as EscortReattachSystem: nextFormationSlot takes a max over
+ * the live formations and each cancel writes one, so two fighters turned
+ * back on the same tick would otherwise get their slots in entity-map
+ * order. Synced components only; no PRNG, no clock.
+ */
+const ReturningEscortsQuery = new Query(
+    [UUID, GetEntity, EscortCommandComponent, ReturnComponent] as const,
+    'ReturningEscorts');
+
+export const ReturnHomeSupersededSystem = new System({
+    name: 'ReturnHomeSuperseded',
+    args: [ReturningEscortsQuery, Entities, SingletonComponent] as const,
+    step(returning, entities) {
+        const superseded = returning
+            .filter(([, , command]) => command.command !== 'returnToBay')
+            .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+        for (const [uuid, entity] of superseded) {
+            const leader = fighterHome(entity, entities)
+                ?? escortParent(entity);
+            cancelReturnHome(entity);
+            if (leader === undefined || leader === uuid
+                || entity.components.has(FormationComponent)) {
+                continue;
+            }
+            entity.components.set(FormationComponent, {
+                leader,
+                slot: nextFormationSlot(formationsIn(entities), leader),
+            });
+        }
+    },
+    after: [TimeSystem, OutOfAmmoFighterSystem],
+    before: [MovementSystem],
+});
+
+/**
  * Executes each escort's current command every tick: steering, firing,
  * command completion, and the formation-time turret rule
  * ({@link formationTurretKind}). Formation STATION-KEEPING itself stays in FormationSystem
@@ -1256,7 +1336,7 @@ export const EscortCommandBehaviorSystem = new System({
         }
     },
     after: [TimeSystem, EscortCommandPropagationSystem, NpcWingCommandSystem,
-        OutOfAmmoFighterSystem],
+        OutOfAmmoFighterSystem, ReturnHomeSupersededSystem],
     // NpcPlunderBoardSystem is a #237 pin (shared: *).
     before: [MovementSystem, NpcPlunderBoardSystem],
 });
@@ -1271,6 +1351,7 @@ export const EscortCommandPlugin: Plugin = {
         world.addSystem(EscortCommandPropagationSystem);
         world.addSystem(NpcWingCommandSystem);
         world.addSystem(OutOfAmmoFighterSystem);
+        world.addSystem(ReturnHomeSupersededSystem);
         world.addSystem(EscortCommandBehaviorSystem);
     },
 };

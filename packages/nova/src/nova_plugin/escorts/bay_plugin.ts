@@ -802,6 +802,19 @@ export function startReturnHome(entity: Entity) {
     }
 }
 
+/** Undoes {@link startReturnHome}: the fighter stops flying home and can
+ * no longer be scooped up. The docking plumbing goes with it (on a ship
+ * hull startReturnHome is the only thing that stamps CollisionHitter and
+ * HurtboxHull; boarding_plugin's convertToEscort sheds the same set).
+ * The caller puts it back on a formation station
+ * (escort_command_plugin's ReturnHomeSupersededSystem). */
+export function cancelReturnHome(entity: Entity) {
+    entity.components.delete(ReturnComponent);
+    entity.components.delete(CollectableEscortComponent);
+    entity.components.delete(CollisionHitterComponent);
+    entity.components.delete(HurtboxHullComponent);
+}
+
 /**
  * A returning fighter's nose is held this far (as a fraction of its top
  * speed) toward its carrier on top of its velocity error (steerHome), so
