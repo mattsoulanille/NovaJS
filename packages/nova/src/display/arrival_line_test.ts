@@ -47,23 +47,24 @@ describe('the arrival status line', () => {
         return { world, lines };
     }
 
-    it('says "Jumping into the ..." when no route is set', () => {
+    const HYPERSPACE_LINE =
+        /^(Jumping into|Arriving in|Entering) the Kit Gate N3 system on June 23rd, 1177 NC\.$/;
+
+    it('picks one of the three hyperspace leads when no route is set', () => {
         const { world, lines } = makeWorld();
         world.step();
         world.step();
-        expect(lines).toEqual(
-            ['Jumping into the Kit Gate N3 system on June 23rd, 1177 NC.']);
+        expect(lines.length).toBe(1);
+        expect(lines[0]).toMatch(HYPERSPACE_LINE);
     });
 
-    const cases: [ArrivalRoute, string][] = [
+    const fixedCases: [ArrivalRoute, string][] = [
         ['hypergate',
             'Exiting hypergate in the Kit Gate N3 system on June 23rd, 1177 NC.'],
         ['wormhole', 'Passing through a wormhole into the Kit Gate N3 system '
             + 'on June 23rd, 1177 NC.'],
-        ['hyperspace',
-            'Jumping into the Kit Gate N3 system on June 23rd, 1177 NC.'],
     ];
-    for (const [route, line] of cases) {
+    for (const [route, line] of fixedCases) {
         it(`says "${line.split(' Kit')[0]} ..." after a ${route} entry`, () => {
             const { world, lines } = makeWorld();
             setArrivalRoute(world, route);
@@ -71,6 +72,22 @@ describe('the arrival status line', () => {
             expect(lines).toEqual([line]);
         });
     }
+
+    it('uses one of the three STR# 2002 42-44 leads after a hyperspace entry',
+        () => {
+            const seen = new Set<string>();
+            for (let i = 0; i < 60; i++) {
+                const { world, lines } = makeWorld();
+                setArrivalRoute(world, 'hyperspace');
+                world.step();
+                expect(lines.length).toBe(1);
+                expect(lines[0]).toMatch(HYPERSPACE_LINE);
+                seen.add(lines[0].split(' Kit')[0]);
+            }
+            expect(seen).toEqual(new Set([
+                'Jumping into the', 'Arriving in the', 'Entering the',
+            ]));
+        });
 
     it('ignores a route set after the line is up, and a world without the '
         + 'plugin', () => {
@@ -90,16 +107,17 @@ describe('the arrival status line', () => {
             const { world, lines } = makeWorld();
             setArrivalAbandoned(world, 2);
             world.step();
-            expect(lines).toEqual(['Jumping into the Kit Gate N3 system on '
-                + 'June 23rd, 1177 NC.  (Two fighters abandoned)']);
+            expect(lines.length).toBe(1);
+            expect(lines[0]).toMatch(
+                /^(Jumping into|Arriving in|Entering) the Kit Gate N3 system on June 23rd, 1177 NC\.  \(Two fighters abandoned\)$/);
         });
 
     it('adds nothing for none, and "(One fighter abandoned)" for one', () => {
         const none = makeWorld();
         setArrivalAbandoned(none.world, 0);
         none.world.step();
-        expect(none.lines).toEqual(
-            ['Jumping into the Kit Gate N3 system on June 23rd, 1177 NC.']);
+        expect(none.lines.length).toBe(1);
+        expect(none.lines[0]).toMatch(HYPERSPACE_LINE);
         const one = makeWorld();
         setArrivalAbandoned(one.world, 1);
         one.world.step();

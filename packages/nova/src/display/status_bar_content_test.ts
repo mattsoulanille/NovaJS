@@ -191,8 +191,14 @@ describe('date formatting', () => {
             .toBe('Passing through a wormhole into the Sanddown system on '
                 + 'November 21st, 1177 NC.');
         expect(jumpArrivalMessage('Sanddown',
-            { day: 21, month: 11, year: 1177 }, ' NC', 'hyperspace'))
+            { day: 21, month: 11, year: 1177 }, ' NC', 'hyperspace', 0))
             .toBe('Jumping into the Sanddown system on November 21st, 1177 NC.');
+        expect(jumpArrivalMessage('Sanddown',
+            { day: 21, month: 11, year: 1177 }, ' NC', 'hyperspace', 1))
+            .toBe('Arriving in the Sanddown system on November 21st, 1177 NC.');
+        expect(jumpArrivalMessage('Sanddown',
+            { day: 21, month: 11, year: 1177 }, ' NC', 'hyperspace', 2))
+            .toBe('Entering the Sanddown system on November 21st, 1177 NC.');
     });
 });
 

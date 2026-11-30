@@ -23,7 +23,7 @@ import {
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { Optional } from 'nova_ecs/optional';
-import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterRecalledAtJumpMessage, fightersAbandonedText } from "./status_bar_content.js";
+import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, HYPERSPACE_ARRIVAL_LEADS, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterRecalledAtJumpMessage, fightersAbandonedText } from "./status_bar_content.js";
 import { FightersRecalledAtJumpEvent } from '../nova_plugin/escorts/index.js';
 import { LandingBlockedEvent, LandingClearedEvent, LandingRequestEvent } from "../nova_plugin/travel/index.js";
 import { AssistCompleteEvent, BayCaptureEvent, BOARD_SOUND, CaptureAssignedEvent, BoardingBlockedEvent, BoardingRepelledEvent, EscortRepairedEvent, MissionCargoRetrievedEvent, PlunderSelfDestructEvent, RescueBoardedEvent, SentHail, SentHailComponent, ShipDisabledEvent, ShipRepairedEvent } from "../nova_plugin/encounters/index.js";
@@ -234,9 +234,13 @@ export const DrawStatusMessage = new System({
             const systemName = displayNameOf(
                 gameData.data.System.getCached(systemId)?.name);
             if (systemName) {
+                // Math.random is fine here: display-only status line, never
+                // read by the simulation (same as ShowLandingClearedMessage).
+                const form = Math.floor(
+                    Math.random() * HYPERSPACE_ARRIVAL_LEADS.length);
                 statusLine.setMessage(
                     jumpArrivalMessage(systemName, date, dateSuffix.suffix,
-                        arrivalShown.route) + (arrivalShown.tail ?? ''),
+                        arrivalShown.route, form) + (arrivalShown.tail ?? ''),
                     time);
                 arrivalShown.shown = true;
             }

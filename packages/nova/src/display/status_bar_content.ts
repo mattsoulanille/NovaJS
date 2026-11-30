@@ -201,11 +201,22 @@ export function formatLongDate(date: { day: number, month: number, year: number 
 export type ArrivalRoute = 'hyperspace' | 'hypergate' | 'wormhole';
 
 /**
+ * The hyperspace arrival line's three leads, stock STR# 2002 0-based
+ * 43 / 44 / 42 (reference "Fighters across a jump (fighterjump)": the
+ * original picks among all three, e.g. "Arriving in the XJ Jump B system...").
+ */
+export const HYPERSPACE_ARRIVAL_LEADS = [
+    { index: 43, text: 'Jumping into the' },
+    { index: 44, text: 'Arriving in the' },
+    { index: 42, text: 'Entering the' },
+] as const;
+
+/**
  * The arrival line's leads, stock STR# 2002 0-based 43 / 45 / 46 (one-based
- * 44 / 46 / 47; 44 "Arriving in the" and 42 "Entering the" sit beside them,
- * unused here). The hypergate form is measured: "Exiting hypergate in the
- * Kit Gate N3 system on June 23rd, 1177 NC." (reference "Gate map, wave
- * 27"). The wormhole form is the data's own, not yet seen on the original.
+ * 44 / 46 / 47; hyperspace picks among HYPERSPACE_ARRIVAL_LEADS 43 / 44 / 42).
+ * The hypergate form is measured: "Exiting hypergate in the Kit Gate N3 system
+ * on June 23rd, 1177 NC." (reference "Gate map, wave 27"). The wormhole form
+ * is the data's own, not yet seen on the original.
  */
 export const ARRIVAL_LEAD_INDEX: Readonly<Record<ArrivalRoute, number>> = {
     hyperspace: 43,
@@ -222,15 +233,20 @@ export const ARRIVAL_SYSTEM_ON_INDEX = 47;
 export const ARRIVAL_SYSTEM_ON_TEXT = 'system on';
 
 /**
- * The bottom-left arrival line shown on entering a system: "Jumping into
- * the <system> system on <date>." after a jump, "Exiting hypergate in the
- * ..." after a hypergate, "Passing through a wormhole into the ..." after a
- * wormhole.
+ * The bottom-left arrival line shown on entering a system: one of
+ * "Jumping into the" / "Arriving in the" / "Entering the" (selected by
+ * `form` 0..2, default 0) after a hyperspace jump, "Exiting hypergate in
+ * the ..." after a hypergate, "Passing through a wormhole into the ..."
+ * after a wormhole.
  */
 export function jumpArrivalMessage(systemName: string,
     date: { day: number, month: number, year: number }, suffix = '',
-    route: ArrivalRoute = 'hyperspace'): string {
-    return `${ARRIVAL_LEAD_TEXT[route]} ${systemName} ${ARRIVAL_SYSTEM_ON_TEXT} `
+    route: ArrivalRoute = 'hyperspace', form = 0): string {
+    const n = HYPERSPACE_ARRIVAL_LEADS.length;
+    const lead = route === 'hyperspace'
+        ? HYPERSPACE_ARRIVAL_LEADS[((form % n) + n) % n].text
+        : ARRIVAL_LEAD_TEXT[route];
+    return `${lead} ${systemName} ${ARRIVAL_SYSTEM_ON_TEXT} `
         + `${formatLongDate(date, suffix)}.`;
 }
 
