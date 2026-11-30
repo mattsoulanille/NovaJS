@@ -7,20 +7,23 @@ import type { World } from "nova_ecs/world";
 import * as PIXI from "pixi.js";
 import seedrandom from 'seedrandom';
 const { alea } = seedrandom;
+import { enhancementEnabled, onEnhancementsChanged } from "../enhancements.js";
 import { DisplayAssetDataResource } from "../nova_plugin/core/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
 import { ResizeEvent, ResizeSystem, WorldScreenSize } from "./screen_size_plugin.js";
+import { DEFAULT_STAR_DENSITY_PER_MP, starDensityPerPixel } from "./star_density.js";
+import { onStarDensityChanged, starDensityPerMp } from "./star_density_setting.js";
 import { WorldLayer } from "./stage_resource.js";
 import { texturesFromFrames } from "./textures_from_frames.js";
 
 const STAR_ID = "nova:700";
 
 /**
- * Stars per square pixel of the (padded) view. Measured on the original
- * (docs/reference_experiments.md, "Starfield (starfield)"): about 20 stars
- * in its 1726x1080 play area at 1920x1080, 10-11 per megapixel.
+ * The default stars per square pixel of the view: the WINDOWED original's
+ * density (display/star_density.ts; Matthew 2026-11-30). Players move it
+ * with Preferences > Display "Star density".
  */
-export const STAR_DENSITY = 11e-6;
+export const STAR_DENSITY = starDensityPerPixel(DEFAULT_STAR_DENSITY_PER_MP);
 
 /**
  * The range of a star's parallax factor: it moves on screen at
@@ -29,22 +32,47 @@ export const STAR_DENSITY = 11e-6;
  */
 export const STAR_FACTOR_RANGE: [number, number] = [0, 0.35];
 
+/**
+ * The world-anchored field's depth slices: each slice's stars are dealt
+ * per CELL-sized square of that slice's parallax plane, with speeds spread
+ * evenly across the slice, so the speeds stay continuous.
+ */
+const ANCHORED_SLICES = 16;
+/** The side of a world-anchored cell, in parallax-plane pixels. */
+const ANCHORED_CELL = 1024;
+/** Cells kept beyond the ones on screen before the cache is pruned. */
+const ANCHORED_CACHE_LIMIT = 2048;
+
 interface StarfieldArgs {
     textures: PIXI.Texture[],
     /** Stars per square pixel of the view. */
     density: number,
     positionFactorRange: [number, number],
     seed?: string,
+    /**
+     * true: stars anchored in the world (the "Fixed starfield"
+     * enhancement, the default); false: the original's wrapping field.
+     */
+    anchored?: boolean,
 }
 
 export interface Star {
     sprite: PIXI.Sprite,
-    /** Where the star sits in the wrapped field, as fractions of its size. */
+    factor: number,
+    /** Wrapping field: where the star sits, as fractions of the field. */
     u: number,
     v: number,
-    factor: number,
-    /** Seeds the star's new place along an edge each time it wraps. */
+    /** Wrapping field: seeds the star's new place along an edge each lap. */
     key: number,
+    /** World-anchored field: the star's place on its parallax plane. */
+    ax: number,
+    ay: number,
+}
+
+interface AnchoredCell {
+    stars: Star[],
+    /** The draw() generation that last looked at this cell. */
+    seen: number,
 }
 
 /**
@@ -60,28 +88,47 @@ function hash01(key: number, lap: number) {
 }
 
 /**
- * The space view's starfield, drawn the way the original draws it: a fixed
- * set of stars on a field the size of the view that WRAPS at its edges. A
- * star that leaves one edge comes back in at the opposite one, with the
- * same speed and sprite, at a NEW place along that edge (measured: the
- * original re-places it at random along the edge, after a few hidden
- * pixels). Each star moves at `1 - factor` of the ship's speed. The view
- * always holds the same number of stars, `density` per square pixel of the
- * field (the view plus a margin of one star sprite on every side, so stars
- * wrap off screen).
+ * The space view's starfield: the original's look (measured,
+ * docs/reference_experiments.md "Starfield (starfield)"): spïn 700's 16
+ * sprites picked evenly with no link to depth, each star moving at
+ * `1 - factor` of the ship's speed with the factors spread evenly over
+ * the range (0.65-1.0 of the ship's speed), drawn on whole pixels,
+ * `density` stars per square pixel of the view. Two ways to place them:
  *
- * A star's place is a pure function of the ship's position (no per-frame
- * state): along x, `u * W - x * (1 - factor)` taken modulo W, the number of
- * whole laps picking (by a hash) where along y it re-enters, and the same
- * the other way. So the same position always shows the same stars and a
- * jump's coasting layer (jump_starfield.ts) can keep drawing them. Stars are
- * drawn on whole pixels, as the original's are.
+ * - **World-anchored** (`anchored`, the "Fixed starfield" enhancement,
+ *   ON by default; Matthew 2026-11-30: "I prefer that stars are consistent
+ *   across the whole system and don't change as you fly around"): the same
+ *   place in a system always shows the same stars. Each star has a fixed
+ *   place `a` on its parallax plane and is drawn at `a - ship * speed`;
+ *   the planes are cut into ANCHORED_SLICES depth slices and
+ *   ANCHORED_CELL squares, and each cell's stars are dealt from a
+ *   generator seeded by the system, the slice and the cell, so they are
+ *   the same every visit (and the field is infinite and evenly dense).
+ * - **Wrapping** (the enhancement OFF: the original): a fixed set of stars
+ *   on a field the size of the view that WRAPS at its edges. A star that
+ *   leaves one edge comes back in at the opposite one, with the same speed
+ *   and sprite, at a NEW place along that edge (measured: the original
+ *   re-places it at random along the edge, after a few hidden pixels).
+ *   Along x the star is at `u * W - x * speed` taken modulo W, the number
+ *   of whole laps picking (by a hash) where along y it re-enters, and the
+ *   same the other way.
+ *
+ * Both are pure functions of the ship's position (and the density), so a
+ * jump's coasting layer (jump_starfield.ts) can keep drawing them.
  */
 export class Starfield {
     private textures: PIXI.Texture[];
     private positionFactorRange: [number, number];
     private density: number;
+    private anchored: boolean;
+    private seed: string;
     container = new PIXI.Container();
+    private screen = { width: 100, height: 100 };
+    private fudge: number;
+    private alphaFor: ((factor: number) => number) | undefined;
+    private generation = 0;
+
+    // The wrapping field.
     /**
      * Every star made so far, in the order the seeded generator made them;
      * the first `count` are shown. A bigger view makes more (the same
@@ -89,29 +136,52 @@ export class Starfield {
      */
     private allStars: Star[] = [];
     private count = 0;
-    private screen = { width: 100, height: 100 };
-    private fudge: number;
     private random: () => number;
-    private alphaFor: ((factor: number) => number) | undefined;
 
-    constructor({ textures, density, positionFactorRange, seed }: StarfieldArgs) {
+    // The world-anchored field.
+    private cells = new Map<string, AnchoredCell>();
+    /** The stars the last draw() attached. */
+    private visibleStars: Star[] = [];
+
+    constructor({ textures, density, positionFactorRange, seed,
+        anchored = true }: StarfieldArgs) {
         this.textures = textures;
         this.positionFactorRange = positionFactorRange;
         this.density = density;
+        this.anchored = anchored;
+        this.seed = seed ?? 'stars';
         this.container.name = 'Starfield';
-        this.random = alea(seed ?? 'stars');
+        this.random = alea(this.seed);
         this.fudge = this.textures.length > 0
             ? Math.max(...this.textures.map(t => Math.max(t.width, t.height))) + 1
             : 1;
     }
 
-    /** The stars currently on the field. */
+    /** Whether the stars are anchored in the world (else they wrap). */
+    get isAnchored(): boolean {
+        return this.anchored;
+    }
+
+    /** Stars per square pixel of the view. */
+    get starDensity(): number {
+        return this.density;
+    }
+
+    /** The stars on the field: wrapping, all of them; world-anchored, the
+     * ones the last draw() put on screen. */
     get stars(): readonly Readonly<Star>[] {
-        return this.allStars.slice(0, this.count);
+        return this.anchored ? this.visibleStars
+            : this.allStars.slice(0, this.count);
     }
 
     private sampleRange(min: number, max: number) {
         return this.random() * (max - min) + min
+    }
+
+    private newSprite(texture: PIXI.Texture, factor: number) {
+        const sprite = new PIXI.Sprite(texture);
+        sprite.alpha = this.alphaFor ? this.alphaFor(factor) : 1;
+        return sprite;
     }
 
     private makeStar(): Star {
@@ -121,12 +191,47 @@ export class Starfield {
         const u = this.random();
         const v = this.random();
         const key = Math.floor(this.random() * 4294967296) | 0;
-        const sprite = new PIXI.Sprite(texture);
-        sprite.alpha = this.alphaFor ? this.alphaFor(factor) : 1;
-        return { sprite, u, v, factor, key };
+        return { sprite: this.newSprite(texture, factor), u, v, factor, key,
+            ax: 0, ay: 0 };
+    }
+
+    /** Takes every star off the container and forgets the anchored cells. */
+    private detachAll() {
+        this.container.removeChildren();
+        this.visibleStars = [];
+        this.cells.clear();
+    }
+
+    /** Switches between the world-anchored and the wrapping field. */
+    setAnchored(anchored: boolean) {
+        if (anchored === this.anchored) {
+            return;
+        }
+        this.anchored = anchored;
+        this.detachAll();
+        this.updateCount();
+    }
+
+    /** Changes the density (stars per square pixel); the next draw()
+     * shows the new field. */
+    setDensity(density: number) {
+        if (density === this.density) {
+            return;
+        }
+        this.density = density;
+        this.detachAll();
+        this.updateCount();
     }
 
     draw(shipPos: Vector) {
+        if (this.anchored) {
+            this.drawAnchored(shipPos);
+        } else {
+            this.drawWrapping(shipPos);
+        }
+    }
+
+    private drawWrapping(shipPos: Vector) {
         const { width, height } = this.screen;
         const halfW = width / 2;
         const halfH = height / 2;
@@ -150,24 +255,113 @@ export class Starfield {
         }
     }
 
+    /** The stars of one world-anchored cell, dealt once and cached. */
+    private anchoredCell(slice: number, cx: number, cy: number): AnchoredCell {
+        const key = `${slice},${cx},${cy}`;
+        let cell = this.cells.get(key);
+        if (cell) {
+            return cell;
+        }
+        const random = alea(`${this.seed}:${slice}:${cx}:${cy}`);
+        const [f0, f1] = this.positionFactorRange;
+        const sliceWidth = (f1 - f0) / ANCHORED_SLICES;
+        const mean = this.density * ANCHORED_CELL * ANCHORED_CELL
+            / ANCHORED_SLICES;
+        const count = Math.floor(mean) + (random() < mean % 1 ? 1 : 0);
+        const stars: Star[] = [];
+        for (let i = 0; i < count; i++) {
+            const texture = this.textures[
+                Math.floor(random() * this.textures.length)]!;
+            const factor = f0 + (slice + random()) * sliceWidth;
+            const ax = (cx + random()) * ANCHORED_CELL;
+            const ay = (cy + random()) * ANCHORED_CELL;
+            stars.push({ sprite: this.newSprite(texture, factor), factor,
+                u: 0, v: 0, key: 0, ax, ay });
+        }
+        cell = { stars, seen: -1 };
+        this.cells.set(key, cell);
+        return cell;
+    }
+
+    private drawAnchored(shipPos: Vector) {
+        const { width, height } = this.screen;
+        const halfW = width / 2;
+        const halfH = height / 2;
+        const [f0, f1] = this.positionFactorRange;
+        const sliceWidth = (f1 - f0) / ANCHORED_SLICES;
+        // A star's speed differs from its slice's fastest by up to one
+        // slice width, so its drift from the slice's plane is bounded.
+        const marginX = Math.abs(shipPos.x) * sliceWidth + this.fudge;
+        const marginY = Math.abs(shipPos.y) * sliceWidth + this.fudge;
+        const generation = ++this.generation;
+        const nowVisible: Star[] = [];
+        for (let slice = 0; slice < ANCHORED_SLICES; slice++) {
+            // The slice's fastest speed: every star in it is drawn at
+            // a - ship * speed with speed in (top - sliceWidth, top].
+            const top = 1 - (f0 + slice * sliceWidth);
+            const cx0 = Math.floor((shipPos.x * top - halfW - marginX) / ANCHORED_CELL);
+            const cx1 = Math.floor((shipPos.x * top + halfW + marginX) / ANCHORED_CELL);
+            const cy0 = Math.floor((shipPos.y * top - halfH - marginY) / ANCHORED_CELL);
+            const cy1 = Math.floor((shipPos.y * top + halfH + marginY) / ANCHORED_CELL);
+            for (let cx = cx0; cx <= cx1; cx++) {
+                for (let cy = cy0; cy <= cy1; cy++) {
+                    const cell = this.anchoredCell(slice, cx, cy);
+                    cell.seen = generation;
+                    for (const star of cell.stars) {
+                        const speed = 1 - star.factor;
+                        const sx = star.ax - shipPos.x * speed;
+                        const sy = star.ay - shipPos.y * speed;
+                        if (sx < -halfW || sx >= halfW
+                            || sy < -halfH || sy >= halfH) {
+                            continue;
+                        }
+                        // Whole pixels, like the original's.
+                        star.sprite.position.x = Math.floor(sx);
+                        star.sprite.position.y = Math.floor(sy);
+                        if (star.sprite.parent !== this.container) {
+                            this.container.addChild(star.sprite);
+                        }
+                        nowVisible.push(star);
+                    }
+                }
+            }
+        }
+        const visible = new Set(nowVisible);
+        for (const star of this.visibleStars) {
+            if (!visible.has(star)) {
+                this.container.removeChild(star.sprite);
+            }
+        }
+        this.visibleStars = nowVisible;
+        if (this.cells.size > ANCHORED_CACHE_LIMIT) {
+            for (const [key, cell] of this.cells) {
+                if (cell.seen !== generation) {
+                    this.cells.delete(key);
+                }
+            }
+        }
+    }
+
     /**
-     * Sets each star's alpha from its parallax depth factor (stars a later
-     * resize adds get it too). Used by murk to dim the starfield.
+     * Sets each star's alpha from its parallax depth factor (stars made
+     * later get it too). Used by murk to dim the starfield.
      */
     dim(alphaFor: (factor: number) => number) {
         this.alphaFor = alphaFor;
         for (const star of this.allStars) {
             star.sprite.alpha = alphaFor(star.factor);
         }
+        for (const cell of this.cells.values()) {
+            for (const star of cell.stars) {
+                star.sprite.alpha = alphaFor(star.factor);
+            }
+        }
     }
 
-    resize(width: number, height: number) {
-        this.screen.width = width + this.fudge * 2;
-        this.screen.height = height + this.fudge * 2;
-        this.container.position.x = Math.floor(this.screen.width / 2) - this.fudge;
-        this.container.position.y = Math.floor(this.screen.height / 2) - this.fudge;
-
-        const count = Math.max(0, Math.round(
+    /** The wrapping field's star count for the current size and density
+     * (the anchored field shows none of those). */
+    private updateCount() {
+        const count = this.anchored ? 0 : Math.max(0, Math.round(
             this.density * this.screen.width * this.screen.height));
         while (this.allStars.length < count) {
             this.allStars.push(this.makeStar());
@@ -182,9 +376,42 @@ export class Starfield {
         }
         this.count = count;
     }
+
+    resize(width: number, height: number) {
+        this.screen.width = width + this.fudge * 2;
+        this.screen.height = height + this.fudge * 2;
+        this.container.position.x = Math.floor(this.screen.width / 2) - this.fudge;
+        this.container.position.y = Math.floor(this.screen.height / 2) - this.fudge;
+        this.updateCount();
+    }
 }
 
 export const StarfieldResource = new Resource<Starfield>('Starfield');
+
+/** Each live starfield's unsubscribe from the density / mode settings. */
+const settingsSubscriptions = new WeakMap<Starfield, () => void>();
+
+/**
+ * Keeps `starfield` on the player's "Star density" (unless the plugin was
+ * given a fixed density) and "Fixed starfield" settings, live.
+ */
+function followSettings(starfield: Starfield, followDensity: boolean) {
+    const offDensity = followDensity
+        ? onStarDensityChanged(perMp =>
+            starfield.setDensity(starDensityPerPixel(perMp)))
+        : () => undefined;
+    const offMode = onEnhancementsChanged(() =>
+        starfield.setAnchored(enhancementEnabled('enhFixedStarfield')));
+    settingsSubscriptions.set(starfield, () => {
+        offDensity();
+        offMode();
+    });
+}
+
+function unfollowSettings(starfield: Starfield) {
+    settingsSubscriptions.get(starfield)?.();
+    settingsSubscriptions.delete(starfield);
+}
 
 // Module-level (not per `starfield()` call) so other systems can order
 // against them; every starfield plugin instance shares them.
@@ -220,7 +447,8 @@ const StarfieldResize = new System({
  * belonged to is torn down. The world forgets it — its systems and its
  * resource go, so neither its teardown (SystemEnvironmentPlugin's
  * re-brightening, this plugin's removeChild) nor a late resize touches
- * the stars again — and the container comes off the world layer.
+ * the stars again — and the container comes off the world layer. The
+ * stars keep the density and mode they had (no more settings changes).
  * Undefined when the world has no starfield.
  */
 export function takeStarfield(world: World): Starfield | undefined {
@@ -231,12 +459,18 @@ export function takeStarfield(world: World): Starfield | undefined {
     world.removeSystem(StarfieldSystem);
     world.removeSystem(StarfieldResize);
     world.resources.delete(StarfieldResource);
+    unfollowSettings(starfield);
     starfield.container.parent?.removeChild(starfield.container);
     return starfield;
 }
 
-export function starfield({ density = STAR_DENSITY,
-    positionFactorRange = STAR_FACTOR_RANGE } = {}): Plugin {
+/**
+ * The starfield plugin. With no `density` it follows the player's "Star
+ * density" (Preferences > Display) live; it always follows the "Fixed
+ * starfield" enhancement live.
+ */
+export function starfield({ density, positionFactorRange = STAR_FACTOR_RANGE }:
+    { density?: number, positionFactorRange?: [number, number] } = {}): Plugin {
     return {
         name: 'Starfield',
         async build(world) {
@@ -244,10 +478,6 @@ export function starfield({ density = STAR_DENSITY,
             if (!displayAssets) {
                 throw new Error('Expected DisplayAssetData resource to exist');
             }
-            // const app = world.resources.get(PixiAppResource);
-            // if (!app) {
-            //     throw new Error('Expected PixiApp resource to exist');
-            // }
             const worldLayer = world.resources.get(WorldLayer);
             if (!worldLayer) {
                 throw new Error('Expected WorldLayer resource to exist');
@@ -258,12 +488,13 @@ export function starfield({ density = STAR_DENSITY,
             const textures = texturesFromFrames(frames);
             const starfield = new Starfield({
                 textures,
-                density,
+                density: density ?? starDensityPerPixel(starDensityPerMp()),
                 positionFactorRange,
                 seed: world.name,
+                anchored: enhancementEnabled('enhFixedStarfield'),
             });
+            followSettings(starfield, density === undefined);
 
-            //starfield.resize(app.screen.width, app.screen.height);
             starfield.resize(worldSize?.x ?? window.innerWidth,
                 worldSize?.y ?? window.innerHeight);
             worldLayer.addChildAt(starfield.container, 0);
@@ -277,6 +508,9 @@ export function starfield({ density = STAR_DENSITY,
 
             const starfield = world.resources.get(StarfieldResource);
             const worldLayer = world.resources.get(WorldLayer);
+            if (starfield) {
+                unfollowSettings(starfield);
+            }
             if (starfield && worldLayer) {
                 worldLayer.removeChild(starfield.container);
             }

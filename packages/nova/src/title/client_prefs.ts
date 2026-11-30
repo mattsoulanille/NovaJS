@@ -10,6 +10,7 @@
  * kept beside the save (see save_game.ts).
  */
 import { clampScale } from '../display/display_scale.js';
+import { clampStarDensity } from '../display/star_density.js';
 import { EnhancementKey, invalidateEnhancements } from '../enhancements.js';
 
 /** localStorage key: control-binding overrides (action -> event.code). */
@@ -41,6 +42,12 @@ export const PERF_STATS_KEY = 'novajs:perfStats';
  * the pilot.
  */
 export const DEBUG_BUTTONS_KEY = 'novajs:debugButtons';
+/**
+ * localStorage key: the starfield's density in stars per megapixel
+ * (Preferences > Display "Star density"; display/star_density_setting.ts).
+ * Machine-local like the display scales.
+ */
+export const STAR_DENSITY_KEY = 'novajs:starDensity';
 
 /** A minimal storage surface so this is testable without a browser. */
 export interface PrefsStorage {
@@ -195,6 +202,21 @@ export function loadDebugButtonsShown(storage?: PrefsStorage): boolean {
 export function saveDebugButtonsShown(shown: boolean,
     storage?: PrefsStorage): void {
     writeJson(DEBUG_BUTTONS_KEY, { shown }, storage);
+}
+
+/**
+ * "Star density" (Preferences > Display), in stars per megapixel, clamped
+ * to the slider's range; the windowed original's 49.4 when unset or
+ * unreadable.
+ */
+export function loadStarDensity(storage?: PrefsStorage): number {
+    const raw = readJson<{ perMp?: unknown }>(STAR_DENSITY_KEY, storage);
+    return clampStarDensity(raw?.perMp);
+}
+
+/** Persists "Star density" (clamped on the way out). */
+export function saveStarDensity(perMp: number, storage?: PrefsStorage): void {
+    writeJson(STAR_DENSITY_KEY, { perMp: clampStarDensity(perMp) }, storage);
 }
 
 /**

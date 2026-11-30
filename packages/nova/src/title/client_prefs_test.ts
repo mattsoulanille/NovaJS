@@ -7,6 +7,7 @@ import {
     DISPLAY_SETTINGS_KEY, loadDisplaySettings, saveDisplaySettings,
     loadPerfStatsEnabled, PERF_STATS_KEY, savePerfStatsEnabled,
     DEBUG_BUTTONS_KEY, loadDebugButtonsShown, saveDebugButtonsShown,
+    STAR_DENSITY_KEY, loadStarDensity, saveStarDensity,
 } from './client_prefs.js';
 
 /** An in-memory PrefsStorage for testing without a browser. */
@@ -198,6 +199,30 @@ describe('client_prefs', () => {
             expect(loadDebugButtonsShown(store)).toBeTrue();
             saveDebugButtonsShown(false, store);
             expect(loadDebugButtonsShown(store)).toBeFalse();
+        });
+    });
+
+    describe('"Star density"', () => {
+        it('is the windowed original\'s 49.4 per megapixel until set, and '
+            + 'for anything unreadable', () => {
+            expect(loadStarDensity(new MemoryStorage())).toBe(49.4);
+            const store = new MemoryStorage();
+            store.setItem(STAR_DENSITY_KEY, '{not json');
+            expect(loadStarDensity(store)).toBe(49.4);
+            store.setItem(STAR_DENSITY_KEY, JSON.stringify({ perMp: 'lots' }));
+            expect(loadStarDensity(store)).toBe(49.4);
+            store.setItem(STAR_DENSITY_KEY, JSON.stringify({ perMp: null }));
+            expect(loadStarDensity(store)).toBe(49.4);
+        });
+
+        it('round-trips, clamped to the slider\'s 10-150', () => {
+            const store = new MemoryStorage();
+            saveStarDensity(80, store);
+            expect(loadStarDensity(store)).toBe(80);
+            saveStarDensity(5000, store);
+            expect(loadStarDensity(store)).toBe(150);
+            store.setItem(STAR_DENSITY_KEY, JSON.stringify({ perMp: 1 }));
+            expect(loadStarDensity(store)).toBe(10);
         });
     });
 });

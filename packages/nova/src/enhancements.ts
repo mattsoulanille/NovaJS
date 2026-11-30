@@ -47,7 +47,8 @@ export type EnhancementKey =
     | 'enhAccurateTurretAim'
     | 'enhHailDCloses'
     | 'enhYesNoKeys'
-    | 'enhMassExpansionCaption';
+    | 'enhMassExpansionCaption'
+    | 'enhFixedStarfield';
 
 /** One row of the NovaJS Enhancements dialog. */
 export interface EnhancementSpec {
@@ -250,6 +251,20 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
         novajs: 'A mass expansion on a hull that takes none is captioned '
             + '"Can\'t take mass expansions!" beside its greyed Buy.',
         original: 'Buy is greyed with no caption, and nothing says why.',
+    },
+    {
+        // display/starfield_plugin.ts (Starfield `anchored`). Matthew
+        // 2026-11-30: "I prefer that stars are consistent across the
+        // whole system and don't change as you fly around"; reference
+        // "Starfield (starfield)" measured the original's wrapping field.
+        key: 'enhFixedStarfield',
+        label: 'Fixed starfield',
+        novajs: 'Stars are fixed in the system: the same place always '
+            + 'shows the same stars, and flying away and back finds them '
+            + 'again.',
+        original: 'The same few stars wrap around the screen: one that '
+            + 'leaves an edge comes back at a random place on the '
+            + 'opposite edge.',
     },
 ];
 

@@ -18,6 +18,13 @@ import {
     debugButtonsShown, saveDebugButtonsSetting,
 } from '../display/debug_buttons_setting.js';
 import {
+    formatStarDensity, MAX_STAR_DENSITY_PER_MP, MIN_STAR_DENSITY_PER_MP,
+    STAR_DENSITY_STEP,
+} from '../display/star_density.js';
+import {
+    saveStarDensitySetting, starDensityPerMp,
+} from '../display/star_density_setting.js';
+import {
     formatScale, MAX_SCALE, MIN_SCALE, SCALE_STEP,
 } from '../display/display_scale.js';
 import { bindingLabel } from './key_labels.js';
@@ -898,6 +905,7 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
         // debug buttons", which also apply at once.
         const perfStatsOnOpen = loadPerfStatsEnabled();
         const debugButtonsOnOpen = loadDebugButtonsShown();
+        const starDensityOnOpen = starDensityPerMp();
 
         const tabNames = ['Game Settings', ...CONTROL_TABS.map(t => t.name),
             'Display'];
@@ -997,6 +1005,9 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
             }
             if (loadDebugButtonsShown() !== debugButtonsOnOpen) {
                 saveDebugButtonsSetting(debugButtonsOnOpen);
+            }
+            if (starDensityPerMp() !== starDensityOnOpen) {
+                saveStarDensitySetting(starDensityOnOpen);
             }
             cleanup();
             resolve();
@@ -1381,6 +1392,62 @@ function buildDebugButtonsRow(): HTMLElement {
         debugButtonsShown(), saveDebugButtonsSetting);
 }
 
+/**
+ * The Display tab's "Star density" slider (display/star_density_setting.ts):
+ * stars per megapixel of the flight view, from the fullscreen original's
+ * 10 to 150, the windowed original's 49 by default (Matthew 2026-11-30).
+ * Saved for this browser and applied as it moves; Cancel puts it back.
+ */
+function buildStarDensityRow(): HTMLElement {
+    const wrap = document.createElement('div');
+    const row = document.createElement('div');
+    Object.assign(row.style, {
+        display: 'flex', alignItems: 'center', gap: '10px',
+        margin: '8px 0 2px',
+    } as Partial<CSSStyleDeclaration>);
+    const name = document.createElement('div');
+    name.textContent = 'Star density:';
+    name.style.width = '110px';
+    row.appendChild(name);
+
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.dataset.testid = 'prefs-star-density';
+    input.min = String(MIN_STAR_DENSITY_PER_MP);
+    input.max = String(MAX_STAR_DENSITY_PER_MP);
+    input.step = String(STAR_DENSITY_STEP);
+    input.value = String(starDensityPerMp());
+    input.style.flex = '1';
+    row.appendChild(input);
+
+    const readout = document.createElement('div');
+    readout.dataset.testid = 'prefs-star-density-value';
+    Object.assign(readout.style, {
+        width: '54px', textAlign: 'right', whiteSpace: 'nowrap',
+    } as Partial<CSSStyleDeclaration>);
+    readout.textContent = formatStarDensity(starDensityPerMp());
+    row.appendChild(readout);
+
+    // 'input' rather than 'change' so dragging previews continuously.
+    input.addEventListener('input', () => {
+        const applied = saveStarDensitySetting(Number(input.value));
+        readout.textContent = formatStarDensity(applied);
+    });
+    wrap.appendChild(row);
+
+    const hint = document.createElement('div');
+    hint.dataset.testid = 'prefs-star-density-hint';
+    hint.textContent = 'Stars per megapixel of the flight view. 49 is the '
+        + 'original in its window; fullscreen it spreads the same stars '
+        + 'to about 10.';
+    Object.assign(hint.style, {
+        color: '#777', fontSize: '11px', marginLeft: '120px',
+        marginBottom: '6px',
+    } as Partial<CSSStyleDeclaration>);
+    wrap.appendChild(hint);
+    return wrap;
+}
+
 /** The Display tab's checkboxes, "Send performance stats" only when
  * this page collects them. */
 function appendDisplayCheckboxRows(wrap: HTMLElement,
@@ -1392,9 +1459,10 @@ function appendDisplayCheckboxRows(wrap: HTMLElement,
 }
 
 /**
- * The Display tab: the Fullscreen button, the two scale sliders, "Send
- * performance stats" (only when `perfStats`: never under a production
- * server), "Show debug buttons", then the hotkeys that move the scales.
+ * The Display tab: the Fullscreen button, the two scale sliders, "Star
+ * density", "Send performance stats" (only when `perfStats`: never under
+ * a production server), "Show debug buttons", then the hotkeys that move
+ * the scales.
  *
  * The sliders apply LIVE (the point of a display setting is seeing what
  * it does), and the client persists each move; Cancel restores whatever
@@ -1416,6 +1484,7 @@ function buildDisplayTab(displayScale: DisplayScaleHandle | undefined,
         none.textContent = 'Display scaling is unavailable.';
         none.style.color = '#aaa';
         wrap.appendChild(none);
+        wrap.appendChild(buildStarDensityRow());
         appendDisplayCheckboxRows(wrap, perfStats);
         return wrap;
     }
@@ -1472,6 +1541,7 @@ function buildDisplayTab(displayScale: DisplayScaleHandle | undefined,
     slider('Global Scale', 'prefs-global-scale', 'globalScale',
         'Everything, including the flight view — a bigger view shows '
         + 'less of the system.');
+    wrap.appendChild(buildStarDensityRow());
 
     appendDisplayCheckboxRows(wrap, perfStats);
 

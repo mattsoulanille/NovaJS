@@ -13,25 +13,30 @@ function sprites(starfield: Starfield) {
 /** PIXI.Texture.WHITE is 16 px, so the field has a 17 px margin per side. */
 const FUDGE = 17;
 
-describe('Starfield (wrapping field, measured on the original)', () => {
+/** The original's fullscreen spread: 19.6 stars on 1726x1080. */
+const FULLSCREEN_ORIGINAL = 10.5e-6;
+
+describe('Starfield, wrapping (the original; "Fixed starfield" off)', () => {
     beforeAll(() => installHeadlessPixi());
 
-    function make(seed = 'nova:130', density = STAR_DENSITY,
+    function make(seed = 'nova:130', density = FULLSCREEN_ORIGINAL,
         positionFactorRange = STAR_FACTOR_RANGE) {
         return new Starfield({
             textures: [PIXI.Texture.WHITE], density, positionFactorRange, seed,
+            anchored: false,
         });
     }
 
     it('holds density x the padded view area stars, whatever the ship does', () => {
         const starfield = make();
+        expect(starfield.isAnchored).toBe(false);
         // Nothing before the first resize.
         expect(sprites(starfield).length).toBe(0);
 
         starfield.resize(1726, 1080);
-        const expected = Math.round(STAR_DENSITY
+        const expected = Math.round(FULLSCREEN_ORIGINAL
             * (1726 + 2 * FUDGE) * (1080 + 2 * FUDGE));
-        // The original: about 20 stars on a 1726x1080 play area.
+        // The fullscreen original: about 20 stars on a 1726x1080 play area.
         expect(expected).toBeGreaterThanOrEqual(18);
         expect(expected).toBeLessThanOrEqual(24);
         for (const ship of [new Vector(0, 0), new Vector(5000, -4000),
@@ -165,5 +170,158 @@ describe('Starfield (wrapping field, measured on the original)', () => {
         c.resize(800, 600);
         c.draw(new Vector(123, -456));
         expect(coords(c)).not.toEqual(coords(a));
+    });
+
+    it('follows a density change at once', () => {
+        const starfield = make();
+        starfield.resize(1726, 1080);
+        starfield.draw(new Vector(0, 0));
+        const before = sprites(starfield).length;
+        starfield.setDensity(STAR_DENSITY);
+        starfield.draw(new Vector(0, 0));
+        expect(sprites(starfield).length).toBe(Math.round(STAR_DENSITY
+            * (1726 + 2 * FUDGE) * (1080 + 2 * FUDGE)));
+        expect(sprites(starfield).length).toBeGreaterThan(4 * before);
+    });
+});
+
+describe('Starfield, world-anchored ("Fixed starfield", the default)', () => {
+    beforeAll(() => installHeadlessPixi());
+
+    function make(seed = 'nova:130', density = STAR_DENSITY) {
+        return new Starfield({
+            textures: [PIXI.Texture.WHITE], density,
+            positionFactorRange: STAR_FACTOR_RANGE, seed,
+        });
+    }
+
+    /** Sprite positions after drawing at `ship`, sorted. */
+    function at(starfield: Starfield, ship: Vector) {
+        starfield.draw(ship);
+        return sprites(starfield).map(s => `${s.position.x},${s.position.y}`)
+            .sort();
+    }
+
+    it('is the default, and is evenly dense at the windowed original\'s '
+        + 'density everywhere in the system', () => {
+        const starfield = make();
+        expect(starfield.isAnchored).toBe(true);
+        starfield.resize(1726, 1080);
+        const field = (1726 + 2 * FUDGE) * (1080 + 2 * FUDGE);
+        const want = STAR_DENSITY * field;
+        const counts: number[] = [];
+        for (const ship of [new Vector(0, 0), new Vector(5000, -4000),
+            new Vector(-9999, 9999), new Vector(9999, 0), new Vector(-3210, -8765)]) {
+            starfield.draw(ship);
+            counts.push(sprites(starfield).length);
+        }
+        const mean = counts.reduce((a, b) => a + b, 0) / counts.length;
+        expect(mean).toBeGreaterThan(0.85 * want);
+        expect(mean).toBeLessThan(1.15 * want);
+        for (const n of counts) {
+            expect(n).toBeGreaterThan(0.6 * want);
+            expect(n).toBeLessThan(1.4 * want);
+        }
+    });
+
+    it('shows the same stars at the same place: away and back', () => {
+        const starfield = make();
+        starfield.resize(1280, 800);
+        const here = new Vector(1234.5, -987.25);
+        const first = at(starfield, here);
+        expect(first.length).toBeGreaterThan(20);
+        // Fly far away (the cell cache is pruned) and come back.
+        for (let x = 0; x < 20000; x += 700) {
+            at(starfield, new Vector(here.x + x, here.y - x / 2));
+        }
+        expect(at(starfield, here)).toEqual(first);
+        // A fresh starfield for the same system shows them too.
+        const again = make();
+        again.resize(1280, 800);
+        expect(at(again, here)).toEqual(first);
+        // Another system shows others.
+        const other = make('nova:131');
+        other.resize(1280, 800);
+        expect(at(other, here)).not.toEqual(first);
+    });
+
+    it('moves each star at (1 - factor) of the ship, on whole pixels, '
+        + 'with speeds over the measured 0.65-1.0', () => {
+        const starfield = make();
+        starfield.resize(1280, 800);
+        starfield.draw(new Vector(100, 50));
+        const stars = [...starfield.stars];
+        const before = stars.map(s => [s.sprite.position.x, s.sprite.position.y]);
+        starfield.draw(new Vector(110, 50));
+        let moved = 0;
+        stars.forEach((s, i) => {
+            if (s.sprite.parent !== starfield.container) {
+                return;
+            }
+            moved++;
+            const want = -10 * (1 - s.factor);
+            expect(Math.abs(s.sprite.position.x - before[i]![0]! - want))
+                .toBeLessThanOrEqual(1);
+            expect(s.sprite.position.y).toBe(before[i]![1]!);
+            expect(Number.isInteger(s.sprite.position.x)).toBe(true);
+        });
+        expect(moved).toBeGreaterThan(stars.length * 0.9);
+        const speeds = stars.map(s => 1 - s.factor);
+        expect(Math.min(...speeds)).toBeGreaterThanOrEqual(0.65);
+        expect(Math.max(...speeds)).toBeLessThanOrEqual(1);
+    });
+
+    it('only draws stars inside the padded view', () => {
+        const starfield = make();
+        starfield.resize(1280, 800);
+        for (const ship of [new Vector(0, 0), new Vector(-7777, 4321)]) {
+            starfield.draw(ship);
+            for (const s of sprites(starfield)) {
+                expect(Math.abs(s.position.x)).toBeLessThanOrEqual((1280 + 2 * FUDGE) / 2);
+                expect(Math.abs(s.position.y)).toBeLessThanOrEqual((800 + 2 * FUDGE) / 2);
+            }
+        }
+    });
+
+    it('applies dim() to the drawn stars and to ones dealt later', () => {
+        const starfield = make();
+        starfield.resize(800, 600);
+        starfield.draw(new Vector(0, 0));
+        starfield.dim(() => 0.4);
+        for (const s of sprites(starfield)) {
+            expect(s.alpha).toBeCloseTo(0.4);
+        }
+        starfield.draw(new Vector(9000, 9000));
+        expect(sprites(starfield).length).toBeGreaterThan(0);
+        for (const s of sprites(starfield)) {
+            expect(s.alpha).toBeCloseTo(0.4);
+        }
+    });
+
+    it('follows a density change, still the same stars for that density', () => {
+        const starfield = make();
+        starfield.resize(1280, 800);
+        const here = new Vector(300, 300);
+        const dense = at(starfield, here);
+        starfield.setDensity(STAR_DENSITY / 4);
+        const sparse = at(starfield, here);
+        expect(sparse.length).toBeLessThan(dense.length / 2);
+        starfield.setDensity(STAR_DENSITY);
+        expect(at(starfield, here)).toEqual(dense);
+    });
+
+    it('switches to the wrapping field and back', () => {
+        const starfield = make();
+        starfield.resize(1280, 800);
+        const here = new Vector(42, -42);
+        const anchored = at(starfield, here);
+        starfield.setAnchored(false);
+        expect(starfield.isAnchored).toBe(false);
+        const wrapping = at(starfield, here);
+        expect(wrapping.length).toBe(Math.round(STAR_DENSITY
+            * (1280 + 2 * FUDGE) * (800 + 2 * FUDGE)));
+        expect(wrapping).not.toEqual(anchored);
+        starfield.setAnchored(true);
+        expect(at(starfield, here)).toEqual(anchored);
     });
 });

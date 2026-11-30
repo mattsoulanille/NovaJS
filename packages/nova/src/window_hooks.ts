@@ -61,6 +61,11 @@ export interface LiveSettings {
      * assigning a boolean overrides it for this session only, and
      * `undefined` drops the override. */
     debugButtons?: boolean;
+    /** The starfield's stars per megapixel
+     * (display/star_density_setting.ts): reads the live value; assigning
+     * a number overrides it for this session only (clamped to 10-150),
+     * and `undefined` drops the override. */
+    starDensity?: number;
 }
 
 declare global {

@@ -61,6 +61,9 @@ import { installNoLigatures } from "./display/no_ligatures.js";
 import {
     debugButtonsShown, overrideDebugButtonsShown,
 } from "./display/debug_buttons_setting.js";
+import {
+    overrideStarDensity, starDensityPerMp,
+} from "./display/star_density_setting.js";
 import { disablePixiAccessibility } from "./display/pixi_accessibility.js";
 import { Stage } from "./display/stage_resource.js";
 import { showStatusMessage } from "./display/status_message_plugin.js";
@@ -257,6 +260,16 @@ Object.defineProperty(window.novaSettings, 'debugButtons', {
     get: (): boolean => debugButtonsShown(),
     set: (next: boolean | undefined) => overrideDebugButtonsShown(
         next === undefined ? undefined : Boolean(next)),
+    configurable: true,
+});
+// "Star density" (display/star_density_setting.ts), stars per megapixel,
+// saved per browser from Preferences > Display. Console / harness:
+// `novaSettings.starDensity = 100` sets it for this session only (never
+// persisted, clamped to the slider's 10-150); `= undefined` drops that.
+Object.defineProperty(window.novaSettings, 'starDensity', {
+    get: (): number => starDensityPerMp(),
+    set: (next: number | undefined) => overrideStarDensity(
+        next === undefined ? undefined : Number(next)),
     configurable: true,
 });
 
