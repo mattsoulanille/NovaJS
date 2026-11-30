@@ -116,7 +116,22 @@ async function run(label, record) {
                             p.y - player.position.y) : undefined });
             }
         }
-        return { player, escorts };
+        // Every ship an escort is engaging: hull, govt and what its own
+        // brain is doing (an attacker of the player, or a hunter on sight).
+        const victims = {};
+        for (const e of escorts) {
+            const victim = e.engaged === undefined ? undefined
+                : all.find(([uuid]) => uuid === e.engaged)?.[1];
+            if (victim) {
+                const npc = victim.NpcComponent ?? victim.Npc;
+                victims[e.engaged] = { ship: (victim.ShipComponent ?? victim.Ship)?.id,
+                    govt: (victim.GovtComponent ?? victim.Govt)?.id,
+                    mode: npc?.mode, aggressor: npc?.aggressor === player?.uuid,
+                    targetsPlayer: (victim.TargetComponent ?? victim.Target)?.target
+                        === player?.uuid };
+            }
+        }
+        return { player, escorts, victims };
     });
     const statusLine = () => page.evaluate(() => {
         let found;
@@ -145,13 +160,14 @@ async function run(label, record) {
     }
     const before = await sample();
     await page.keyboard.press('KeyF');
-    await wait(500);
+    await wait(200);
     const line = await statusLine();
     await page.screenshot({ path: path.join(OUT, `untargeted_attack_${label}_f.png`) });
     const engagedUuids = new Set();
     let maxDistance = 0;
     const commands = new Set();
     const escortUuids = new Set(before.escorts.map(e => e.uuid));
+    const victims = {};
     let shot = false;
     const t0 = Date.now();
     while (Date.now() - t0 < WATCH_S * 1000) {
@@ -163,6 +179,7 @@ async function run(label, record) {
             }
             maxDistance = Math.max(maxDistance, e.distance ?? 0);
         }
+        Object.assign(victims, s.victims);
         if (!shot && engagedUuids.size > 0 && Date.now() - t0 > 4000) {
             await page.screenshot({ path: path.join(OUT, `untargeted_attack_${label}_engaged.png`) });
             shot = true;
@@ -174,7 +191,7 @@ async function run(label, record) {
     const result = { label, record, escorts: before.escorts.length,
         playerTarget: before.player?.target ?? null, line: line?.text,
         commands: [...commands], engaged: engagedUuids.size,
-        maxDistance: Math.round(maxDistance), errors };
+        maxDistance: Math.round(maxDistance), victims, errors };
     console.log(JSON.stringify(result));
     return result;
 }

@@ -732,8 +732,9 @@ function nearestHostile(
  *    system, the owner's iff-hostile ships ({@link isHostileTo}: the HUD's
  *    red corners), never a disabled one. GUESS: the nearest to the escort;
  *    the original's first pick between two attackers on screen was the
- *    farther one 3 times in 4 and changed between identical runs, so its
- *    rule is not the distance (reference fnotarget);
+ *    farther one 4 times in 7, the nearer 3, and changed between
+ *    identical runs, so its rule is not the distance (reference
+ *    fnotarget);
  *  - a victim it DISABLED is finished only when no other hostile is left
  *    (reference fnotarget keepctl: on to the next hostile at the disable;
  *    EC wave 48: alone, the disabled ship was destroyed); one it left is
