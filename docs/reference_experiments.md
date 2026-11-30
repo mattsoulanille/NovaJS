@@ -34165,6 +34165,133 @@ note; `tools/gen.mjs` / `queue.sh` drive the runs, `track.mjs`,
 `nj_lost.mjs` / `njsum.py` the NovaJS harness, `shipspeed.mjs` checks a
 built plug-in's hull numbers).
 
+### What a cloaked player can do (cloakland), NOVAREF_OWNER=cloakland: `l` at a planet, a station, a hypergate and a wormhole says "Disengage cloaking device first." (STR# 2002 index 72) at every press and any distance, selects the nearest port but never clears or lands, and the cloak stays up; `b` does nothing at all; `y` opens no channel to anyone; `j` drops the cloak and jumps; an ordinary weapon and a fighter bay refuse silently, a wëap Flags2 0x4000 weapon fires and keeps the cloak; jettison works; the refusals follow the device's fade, so `l` 0.3 s after `u` still lands and the ship takes off cloaked (2026-11-29)
+
+**Question** (Matthew, 2026-11-29): "I don't think Nova lets you board
+ships while cloaked or land while cloaked. Worth testing, though."
+
+**Rig** (no kit ids: the run-only `scripts/novaref/kits/xk_cloakland.mjs`,
+sorting after `testkit`, overrides kit resources for the run; wëap 358 /
+359 are run-only). sÿst 2020 Kit Board Range (its derelict Kit Hulk
+traffic, plus the live Kit Escort, düde 600) gains a hyperlink to sÿst
+2100 and three more stellars round its 72 px port (Kit Board Port 2020 at
+(0, 0), where the pilot starts), each inside its clearance square and
+window from the start: the 315 x 200 station 1761 at (0, 230), the 150 px
+hypergate 1699 at (-206, 0) and the stock 104 px wormhole 1874 at (170, 0)
+(their own rig systems keep only their decorations for the run). Pilot
+`cl_probe`: Kit Crawler 100 (shïp 716, inertialess, 44 px/s), the stock
+Wraith Cloaking Device (oütf 266: ModVal 0x0002, no drain), 10 t of food,
+the Kit Fighter Bay (2 fighters) and wëap 359 CL Plain Gun (the Kit Tickler
+slowed to 400, unguided, no 0x4000); run 1 also had wëap 358 CL Cloak Gun
+(the same with Flags2 0x4000 and self-fed ammo: it turned out a PRIMARY, so
+Space fired both), run 2 dropped it and hired Kit Disc Green (722, no
+cloak). Hand-driven (`loops/interactive.mjs`), window shots after every
+press, read again off the 30 fps recordings (press times from
+`recording.events.json`). Every refusal below was paired with the same
+press uncloaked on the same spot.
+
+**Findings.**
+
+1. **Landing, docking, gates.** Cloaked, `l` at the planet the ship sat on,
+   at the station, the hypergate and the wormhole (each selected by a click,
+   each well inside its window) answered **"Disengage cloaking device
+   first."** at the first and the second press (the second 8.5 s after the
+   first, so a fresh line), and nothing else happened: no clearance line, no
+   gate opening, no transit, the cloak still up. With nothing selected the
+   first press SELECTED the nearest port and gave the same line. 1,000+ px
+   from Kit Port (after a jump) it was the same line, not "too far": the
+   cloak is checked first. A clearance held from before the cloak changes
+   nothing (cleared uncloaked, cloaked, `l`: refused). It never decloaks
+   the ship.
+2. **The fade decides.** The device fades out over about 1.4 s and back in
+   over about 1.25 s (the ship's sprite, 30 fps). `l` with a clearance held,
+   timed from the `u`: after cloaking, **0.30 s: landed** (and the ship
+   took off CLOAKED: its first `l` in space said "Disengage cloaking device
+   first."), 1.06 s and 1.16 s: refused; after decloaking, 0.30, 0.50, 0.75
+   and 0.85 s: refused, **1.24 s and 1.65 s: cleared**. So the refusal
+   follows how far the fade has gone, not the key.
+3. **Boarding.** Cloaked, `b` does NOTHING at all: no status line 200 px
+   from the derelict (decloaked the same press said "You're not close enough
+   to board this ship."), and two 190° sweeps in 10° steps on top of it (60
+   presses) opened nothing; decloaked on the same spot the sweep opened the
+   plunder dialog at its ninth heading (an axis the cloaked sweeps had
+   covered). The cloak stayed up.
+4. **Hailing.** Cloaked, `y` opened nothing and printed nothing: the
+   derelict (decloaked: "No response."), the planet (decloaked: its comm,
+   Greetings / Demand Tribute / Close Channel), a live Kit Escort
+   (decloaked: Greetings / Request Assistance / Close Channel) and the
+   player's own hired escort. Request Assistance is out of reach.
+5. **Jumping.** Cloaked, `j` inside the no-jump zone gave the usual "Can't
+   initiate hyperspace jump - not yet far enough away from system center."
+   and the cloak stayed; outside it the ship began to fade IN about 0.25 s
+   after the key, while it turned for the jump, was fully visible about
+   1 s later, jumped and arrived uncloaked ("Jumping into the Kit Range
+   system ..."). (The "map autopilot" is the same `j` with the route set
+   by `\`: there is no other autopilot to test.)
+6. **Weapons.** The plain gun (no 0x4000), held 1.2-5 s while cloaked, fired
+   nothing (run 2; decloaked the same key put bolts out at once) and the
+   cloak held; in run 1 the 0x4000 Cloak Gun, a primary beside it, fired
+   steadily while cloaked and the cloak held (`l` after it: "Disengage
+   ..."). The Kit Fighter Bay (`w`, then Control) launched nothing while
+   cloaked ("Kit Fighter Bay - 2" stayed 2) and launched at once decloaked
+   ("- 1"). Nothing decloaked the ship.
+7. **Jettison** works cloaked: Player Info > Cargo > Jettison Cargo > OK
+   emptied the hold, "Cargo jettisoned.", a box tumbled away, the cloak
+   stayed. Tractor / scoop: not tested (the stock game has no tractor; the
+   asteroid scoop needs rocks broken by a weapon, which the cloak forbids).
+8. The cloaked player sees his own ship as a faint dark silhouette in open
+   space (invisible over a planet).
+
+**NovaJS before** (main 49045718): no cloak check on landing, boarding,
+hailing or jumping (`l` landed, `b` boarded, `y` opened the comm, a jump
+kept the cloak); weapons already matched (ruling #152: an ordinary weapon
+refused, 0x4000 fires, bays are weapons), jettison already matched.
+
+**NovaJS now:**
+- `N/nova_plugin/ship/cloak_plugin.ts` `cloakBlocksPilot`: the pilot's cloak
+  blocks from `CLOAK_ENGAGE_MS` (650) after the cloaking `u` until
+  `CLOAK_DISENGAGE_MS` (1000) after the decloaking one (GUESS inside the
+  finding-2 brackets: one threshold on the fade, about 40 % cloaked, fits
+  both directions); `CloakActiveState.since` (new optional number: sim time
+  of the last toggle, or of a drop by drain, hit or jump; retimed across
+  transitions). NPC and escort cloaks (no `since`) block exactly while on.
+- `N/nova_plugin/travel/planet_plugin.ts` AttemptLandingSystem: while it
+  blocks, every `l` selects as before (the nearest port when nothing is
+  selected) and emits LandingBlockedEvent `cloaked` ("Disengage cloaking
+  device first.", `N/display/status_bar_content.ts`), before the window,
+  speed and clearance tests, for planets, stations and both gates. GUESS:
+  the line also when no port is there to select.
+- `N/nova_plugin/encounters/boarding_plugin.ts` BoardingGateSystem: while it
+  blocks, `b` does nothing (no event).
+- `N/display/hail_dialog_plugin.ts` `hailerIsCloaked`: while it blocks, `y`
+  opens nothing and prints nothing. GUESS: the fade timing applies to `b`
+  and `y` as to `l` (measured on `l` only).
+- `N/nova_plugin/travel/jump_plugin.ts` PlayerJumpControl: a jump that
+  starts drops the pilot's cloak (the cloak-off sound); a refused press
+  keeps it.
+- Schema: `since` (rollback_protocol.ts "Also under 8"; wire fingerprint
+  77769a52b6163052 -> 65a277839912324e).
+
+**Not modelled:** NovaJS's sprite has no fade (the cloak still appears and
+vanishes at once); the jump's decloak starts with the jump rather than
+0.25 s later. The cloak checks for `b` / `y` and a cloaked pilot whose
+cloak drains out mid-fade are GUESSES.
+
+Confidence: high for the refusals and what is NOT refused (every one paired
+with its uncloaked control); medium for the fade thresholds (one or two
+presses on each side of each bracket).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-cloakland/`
+(`runs/cl_main/20261129-172128-cl_main/` run 1: shots 02-07 the planet and
+station, 12-18 the gate and wormhole, 19-24 hails, 25-35 weapons and the
+bay, 36-40 jettison, 86-118 the boarding sweeps and dialog, 119-121 the
+uncloaked controls, 123-135 the jump and the far `l`; `runs/cl_worm/
+20261129-180818-cl_worm/` run 2: 02-06 the plain gun, 07-12 hails, 13-37
+the fade timing; `recording.mp4` + `recording.events.json` in each;
+`tools/gen.mjs` builds the plug-in, pilots and scenarios, `tools/ask.mjs`
+drives, `tools/fade.py` / `mag.py` / `lit.py` read the recordings and
+shots). Headless NovaJS check: `N/scripts/cloak_land_browser.mjs`.
+
 ## Pending
 
 | id | question | status |
