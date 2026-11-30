@@ -50,11 +50,16 @@ export async function pilotMake(args) {
     const fork = buildMacPilotFork(pilot);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.rmSync(out, { force: true });
-    fs.writeFileSync(out, "");
-    fs.writeFileSync(out + "/..namedfork/rsrc", fork);
-    fs.writeFileSync(out + ".rsrc", fork);
-    const x = spawnSync("xattr", ["-wx", "com.apple.FinderInfo", PILOT_FINDER_INFO_HEX, out], { encoding: "utf8" });
-    if (x.status !== 0) throw new Error(`xattr failed: ${x.stderr}`);
+    if (process.platform === "darwin") {
+        fs.writeFileSync(out, "");
+        fs.writeFileSync(out + "/..namedfork/rsrc", fork);
+        fs.writeFileSync(out + ".rsrc", fork);
+        const x = spawnSync("xattr", ["-wx", "com.apple.FinderInfo", PILOT_FINDER_INFO_HEX, out], { encoding: "utf8" });
+        if (x.status !== 0) throw new Error(`xattr failed: ${x.stderr}`);
+    } else {
+        fs.writeFileSync(out, fork);
+        fs.writeFileSync(out + ".rsrc", fork);
+    }
 
     const parsed = await readPilot(out);
     const p = parsed.player;

@@ -610,9 +610,18 @@ async function cmdPluginInstall(args) {
     ensureHelper();
     if (novaPids().length) throw new NovarefError("quit EV Nova first (plug-ins load at launch)");
     const rsrcPath = local + "/..namedfork/rsrc";
-    const fork = fs.existsSync(rsrcPath) ? fs.readFileSync(rsrcPath) : Buffer.alloc(0);
-    const finder = spawnSync("xattr", ["-px", "com.apple.FinderInfo", local], { encoding: "utf8" });
-    const finderHex = finder.status === 0 ? finder.stdout.replace(/\s+/g, "") : null;
+    let fork = fs.existsSync(rsrcPath) ? fs.readFileSync(rsrcPath) : Buffer.alloc(0);
+    let finderHex = null;
+    if (process.platform === "darwin") {
+        const finder = spawnSync("xattr", ["-px", "com.apple.FinderInfo", local], { encoding: "utf8" });
+        finderHex = finder.status === 0 ? finder.stdout.replace(/\s+/g, "") : null;
+    } else if (!fork.length && !/\.(ndat|rez)$/i.test(local)) {
+        const data = fs.readFileSync(local);
+        if (looksLikeResourceFork(data)) {
+            fork = data;
+            finderHex = "4E7095664E9A768A" + "00".repeat(24); // 'Npïf' 'Nvä'
+        }
+    }
     const remoteFinal = `${cfg.pluginsDir}/${name}`;
     const remoteTop = `${cfg.pluginsDir}/${top}`;
     const exists = ssh(`[ -e ${rq(remoteTop)} ] && (grep -qxF ${shq(top)} ${INSTALLED()} 2>/dev/null && echo managed || echo REAL) || echo absent`).stdout.trim();
@@ -899,6 +908,18 @@ async function cmdPilotsPull(args) {
     if (args[1]?.endsWith("/")) fs.mkdirSync(dest, { recursive: true });
     if (fs.existsSync(dest) && fs.statSync(dest).isDirectory()) dest = path.join(dest, name);
     ssh(`test -f ${rq(cfg.pilotsDir + "/" + name)}`, { allowFail: false });
+    if (process.platform !== "darwin") {
+        const buf = ssh(`cat ${rq(cfg.pilotsDir + "/" + name)}/..namedfork/rsrc`, { encoding: null }).stdout;
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.rmSync(dest, { force: true });
+        fs.writeFileSync(dest, buf);
+        let rawPath = null;
+        if (raw) {
+            rawPath = dest + ".rsrc";
+            fs.writeFileSync(rawPath, buf);
+        }
+        return { ok: buf.length > 0, cmd: "pilots pull", name, path: dest, rsrc_bytes: buf.length, raw_path: rawPath };
+    }
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "novaref-pull-"));
     const res = spawnSync("bash", ["-c",
         `ssh ${sshArgs().map(shq).join(" ")} ${shq(target())} ` +

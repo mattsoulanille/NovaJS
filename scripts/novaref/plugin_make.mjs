@@ -159,7 +159,7 @@ export async function pluginMake(args) {
     }
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.rmSync(out, { force: true });
-    if (dataFork) {
+    if (dataFork || process.platform !== "darwin") {
         fs.writeFileSync(out, fork);
     } else {
         fs.writeFileSync(out, "");
