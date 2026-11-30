@@ -23,6 +23,9 @@
  *                (default 300: a steady 132 px/s after one Up pulse).
  * - XL_ANCHOR   "1": shïp 891 is anchored (Accel / Speed 0), so the fight
  *                stays where it launched (on the player's port).
+ * - XL_AVG       sÿst 1474 Kit Blind Range's avgShips (default the kit's
+ *                1): blfastlead's first defend run met no red disc at all
+ *                in 150 s, so its rerun asks for 2.
  * Always: shïp 891 Kit Tough Red (the hostile red disc of sÿst 1474 Kit
  * Blind Range) gets Armor / Shield 30000 so a fight with five ticklers
  * lasts the run.
@@ -36,6 +39,7 @@ const PLAYER_SPEED = Number(env.XL_SPEED) || 300;
 const [SLOW_ID, SLOW_SPEED] = (env.XL_SLOW || "0:0").split(":").map(Number);
 const ARMED = env.XL_ARMED === "1";
 const ANCHOR = env.XL_ANCHOR === "1";
+const AVG = Number(env.XL_AVG) || 0;
 
 const kitRes = (type, id) => {
     const r = testkit.resources.find((x) => x.type === type && x.id === id);
@@ -49,7 +53,7 @@ const over = (type, id, set) => {
 const tickler = ARMED ? { weapons: [361, -1, -1, -1], weaponCounts: [1, 0, 0, 0], weaponAmmo: [0, 0, 0, 0] } : {};
 
 export default {
-    name: `xl-fastlead-f${FLAGS}-s${ESC_SPEED}-p${PLAYER_SPEED}-w${SLOW_ID}x${SLOW_SPEED}-a${ARMED ? 1 : 0}${ANCHOR ? "-anchor" : ""}`,
+    name: `xl-fastlead-f${FLAGS}-s${ESC_SPEED}-p${PLAYER_SPEED}-w${SLOW_ID}x${SLOW_SPEED}-a${ARMED ? 1 : 0}${ANCHOR ? "-anchor" : ""}${AVG ? `-v${AVG}` : ""}`,
     resources: [
         ...[722, 723, 724, 725, 726].map((id) => over("shïp", id, {
             flags: FLAGS, flags2: 0, speed: id === SLOW_ID ? SLOW_SPEED : ESC_SPEED,
@@ -58,5 +62,6 @@ export default {
         over("shïp", 703, { speed: PLAYER_SPEED }),
         over("shïp", 891, { armor: 30000, shield: 30000, ...(ANCHOR ? { accel: 0, speed: 0 } : {}) }),
         ...(ARMED ? [over("wëap", 361, { guidance: -1 })] : []),
+        ...(AVG ? [over("sÿst", 1474, { avgShips: AVG })] : []),
     ],
 };
