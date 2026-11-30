@@ -2015,3 +2015,89 @@ describe('steerToward (assist rendezvous)', () => {
         expect(movement.accelerating).toBe(1);
     });
 });
+
+/**
+ * Matthew (2026-11-29): "NPCs can be hailed after they jump out of the
+ * system". The original refuses a hail at a ship that is jumping out
+ * ("Unable to send hail - target ship is entering hyperspace.", reference
+ * "Request Assistance, H1"), and the display now opens no channel to one
+ * and closes a channel already open. A press already on its way when the
+ * ship started to leave must do nothing either, on every peer.
+ */
+describe('applyHail: a ship that is leaving the system', () => {
+    const LEAVING_STAGES = ['stopping', 'aligning', 'spinup', 'accelerating'] as const;
+
+    async function disabledPlayerAndHelper() {
+        const made = await makeWorld();
+        player(made.world).components.set(DisabledComponent,
+            { repairAt: null });
+        await made.addShip('target', 60, 0, ship => {
+            ship.components.set(GovtComponent, { id: 'test:meek' });
+            ship.components.set(NpcComponent, { aiType: 3 });
+        });
+        return made;
+    }
+
+    for (const stage of LEAVING_STAGES) {
+        it(`sends no help from a ship in its jump out (stage ${stage})`,
+            async () => {
+                const { world } = await disabledPlayerAndHelper();
+                target(world).components.set(JumpComponent, {
+                    stage, direction: 0, to: '', vanish: true,
+                });
+                applyHail(world, PEER,
+                    { kind: 'requestAssistance', target: 'target' });
+                expect(target(world).components.has(AssistingComponent))
+                    .toBeFalse();
+            });
+    }
+
+    it('still answers a ship ARRIVING in the system (not leaving)',
+        async () => {
+            const { world } = await disabledPlayerAndHelper();
+            target(world).components.set(JumpComponent, {
+                stage: 'arriving', direction: 0, to: 'test:system',
+            });
+            applyHail(world, PEER,
+                { kind: 'requestAssistance', target: 'target' });
+            expect(target(world).components.get(AssistingComponent))
+                .toEqual({ client: 'player' });
+        });
+
+    it('takes no bribe from a hostile ship that is jumping out', async () => {
+        const { world, addShip } = await makeWorld();
+        await addShip('target', 500, 0, ship => {
+            ship.components.set(GovtComponent, { id: 'test:pirate' });
+            ship.components.set(NpcComponent,
+                { aiType: 3, mode: 'attack', aggressor: 'player' });
+            ship.components.set(TargetComponent, { target: 'player' });
+            ship.components.set(JumpComponent, {
+                stage: 'accelerating', direction: 0, to: '', vanish: true,
+            });
+        });
+        applyHail(world, PEER, { kind: 'bribe', target: 'target' });
+        expect(player(world).components.get(CreditsComponent)!.credits)
+            .toBe(100_000);
+        expect(target(world).components.get(NpcComponent)!.pacifiedFrom)
+            .toBeUndefined();
+    });
+
+    it('sends no help from a ship in its death sequence', async () => {
+        const { world } = await disabledPlayerAndHelper();
+        target(world).components.set(ExplodingComponent,
+            world.resources.get(TimeResource)!.time + 10_000);
+        applyHail(world, PEER,
+            { kind: 'requestAssistance', target: 'target' });
+        expect(target(world).components.has(AssistingComponent))
+            .toBeFalse();
+    });
+
+    it('does nothing for a ship that is gone', async () => {
+        const { world } = await disabledPlayerAndHelper();
+        world.entities.delete('target');
+        expect(() => applyHail(world, PEER,
+            { kind: 'requestAssistance', target: 'target' })).not.toThrow();
+        expect(player(world).components.get(CreditsComponent)!.credits)
+            .toBe(100_000);
+    });
+});

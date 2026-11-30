@@ -367,7 +367,9 @@ export const JumpRouteProvider = Provide({
 // The sequence's state (JumpStateType / JumpComponent, with their field
 // notes) lives in jump_state.ts, so planet_plugin can read it without an
 // import cycle; re-exported here for everyone else.
-export { JumpComponent, JumpStateType } from './jump_state.js';
+export {
+    enteringHyperspace, JumpComponent, JumpStateType,
+} from './jump_state.js';
 export type { JumpState } from './jump_state.js';
 
 export interface FinishJump {

@@ -18,7 +18,7 @@ import { World } from 'nova_ecs/world';
 import { DisabledComponent } from '../ship/index.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { GovtComponent } from '../core/index.js';
-import { JumpComponent } from '../travel/index.js';
+import { enteringHyperspace, JumpComponent } from '../travel/index.js';
 import {
     AssistingComponent, AssistingType, FuelHaggleComponent, FuelHaggleType,
     MercyHaggleComponent, MercyHaggleType, NpcFireControlSystem,
@@ -583,6 +583,16 @@ export function applyHail(world: World, peerId: string | undefined,
     if (!target.components.has(ShipComponent) || action.target === found.uuid
         || action.kind === 'demandTribute'
         || action.kind === 'releaseTribute') {
+        return;
+    }
+    // A SHIP THAT IS LEAVING answers nothing: one jumping out of the system
+    // (the original refuses the hail itself, "Unable to send hail - target
+    // ship is entering hyperspace.") or one in its death sequence. The
+    // display opens no channel to either and closes one already open
+    // (display/hail_dialog_plugin.ts); this catches a press already on
+    // its way when the ship started to leave, on every peer alike.
+    if (enteringHyperspace(target.components.get(JumpComponent))
+        || target.components.has(ExplodingComponent)) {
         return;
     }
     // ANOTHER PLAYER'S SHIP (#332): no hail may change it. Hailing a human

@@ -132,3 +132,19 @@ export const JumpStateType = t.intersection([t.type({
 })]);
 export type JumpState = t.TypeOf<typeof JumpStateType>;
 export const JumpComponent = new Component<JumpState>('JumpSequence');
+
+/**
+ * Whether a ship with this jump sequence is on its way OUT of the system:
+ * every stage but 'arriving' (the slow-down into the system it came to).
+ * From the stop before its jump to the end of the burn it is "entering
+ * hyperspace", and the original refuses a hail at it with "Unable to send
+ * hail - target ship is entering hyperspace." (STR# 2002 index 53;
+ * reference "Request Assistance, H1": a trader that was jumping out, and
+ * the next wave's Kit Assist Warship). GUESS: the refusal covers the whole
+ * sequence (the stop and the turn before the streak), not only the streak;
+ * those runs hailed ships that were leaving without timing the stages.
+ */
+export function enteringHyperspace(jump: Pick<JumpState, 'stage'> | undefined):
+    boolean {
+    return jump !== undefined && jump.stage !== 'arriving';
+}
