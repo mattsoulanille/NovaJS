@@ -270,13 +270,22 @@ export const EscortCommandInputSystem = new System({
                 continue;
             }
             // attack snapshots the player's current target as the victim.
-            // With none, the original still sets the order to Attack (`f`
-            // with no target, reference E-view): the order stands, and the
-            // escort keeps formation until it is given another.
+            // With none it is an UNTARGETED attack (`f` with no target,
+            // reference fnotarget): the escort goes after the owner's
+            // hostiles one after another, and keeps formation while there
+            // are none; the order stands (the panel reads Attack,
+            // reference E-view). An escort already attacking keeps what it
+            // is on (Matthew: "I don't think it changes their target if
+            // they're already attacking stuff"; reference fnotarget keep:
+            // no status line, so no order changed).
+            if (action === 'attack' && target.target === undefined
+                && current?.command === 'attack') {
+                continue;
+            }
             const state: EscortCommandState = action === 'attack'
                 ? (target.target !== undefined
                     ? { command: 'attack', target: target.target }
-                    : { command: 'attack' })
+                    : { command: 'attack', untargeted: true })
                 : { command: action };
             if (missionShip !== undefined && (action === 'formation'
                 || action === 'returnToBay')) {
@@ -301,7 +310,9 @@ export const EscortCommandInputSystem = new System({
  * victim's disable, so a disabled attack victim still engages the wings
  * until it dies (MEASURED, reference "The escort carrier's `f` on an
  * intruder (the EC leftover), wave 48": the carrier and its fighters
- * destroyed the disabled disc within 5-13 s, twice). Pure over synced
+ * destroyed the disabled disc within 5-13 s, twice). An UNTARGETED attack's
+ * victim is the hostile it is engaging (command.target, kept by
+ * EscortCommandBehaviorSystem as defend's is). Pure over synced
  * components.
  */
 export function carrierEngaged(command: EscortCommandState,
@@ -394,7 +405,8 @@ const EscortCommandPropagationSystem = new System({
                 const desired: EscortCommandState = bayWing && !engaged
                     ? { command: 'returnToBay' } : command;
                 if (otherCommand.command !== desired.command
-                    || otherCommand.target !== desired.target) {
+                    || otherCommand.target !== desired.target
+                    || otherCommand.untargeted !== desired.untargeted) {
                     other.components.set(EscortCommandComponent,
                         { ...desired });
                 }
@@ -668,6 +680,95 @@ export function isHostileTo(other: Entity, otherUuid: string, rootUuid: string,
 
 const HostileCandidatesQuery = new Query(
     [UUID, GetEntity, MovementStateComponent, ShipComponent] as const);
+
+/**
+ * The nearest ship iff-hostile to the escort's owner ({@link isHostileTo})
+ * within `radius` of the escort (every distance when it is undefined),
+ * skipping the escort itself, its owner, and disabled or exploding ships
+ * (no longer threats, and never "the nearest hostile" on the HUD either).
+ * The scan 'defend' watches its bubble with, and an untargeted attack order
+ * picks its next victim with.
+ */
+function nearestHostile(
+    candidates: Iterable<readonly [string, Entity, MovementState, unknown]>,
+    position: Position, uuid: string, root: string | undefined,
+    hostility: EscortHostilityContext, radius?: number): string | undefined {
+    const nearby: Array<readonly [string, number]> = [];
+    for (const [otherUuid, other, otherMovement] of candidates) {
+        if (otherUuid === uuid || otherUuid === root
+            || other.components.has(DisabledComponent)
+            || other.components.has(ExplodingComponent)) {
+            continue;
+        }
+        const distanceSquared = otherMovement.position.subtract(position)
+            .lengthSquared;
+        if (radius !== undefined && distanceSquared > radius * radius) {
+            continue;
+        }
+        if (isHostileTo(other, otherUuid, root ?? uuid, uuid, hostility)) {
+            nearby.push([otherUuid, distanceSquared]);
+        }
+    }
+    return chooseNearest(nearby);
+}
+
+/**
+ * ============================================================================
+ * UNTARGETED ATTACK: `f` with nothing targeted
+ * ============================================================================
+ *
+ * Matthew (2026-11-29): "`F` without a target selected should tell escorts
+ * to generally go attack things that are iff hostile to the player."
+ * The order is still Attack (status line "... will attack.", STR# 2002
+ * 153, and the panel's word), an 'attack' command flagged `untargeted`;
+ * the hostile being engaged rides in its `target`, as defend's intruder
+ * does, so everything that reads "an attack on a live victim" (formation
+ * station-keeping, the escort cloak, the AI afterburner, a carrier's
+ * wings, an orphaned fighter) reads it the same way:
+ *
+ *  - an escort keeps the victim it is on while that ship is in the system,
+ *    not exploding, not disabled and still hostile;
+ *  - otherwise it takes the next one: {@link nearestHostile} over the whole
+ *    system, the owner's iff-hostile ships ({@link isHostileTo}: the HUD's
+ *    red corners), never a disabled one. GUESS: the nearest to the escort;
+ *    the original's first pick between two attackers on screen was the
+ *    farther one 3 times in 4 and changed between identical runs, so its
+ *    rule is not the distance (reference fnotarget);
+ *  - a victim it DISABLED is finished only when no other hostile is left
+ *    (reference fnotarget keepctl: on to the next hostile at the disable;
+ *    EC wave 48: alone, the disabled ship was destroyed); one it left is
+ *    not gone back to (GUESS: keepctl's disabled red was destroyed with
+ *    the escorts away at the yellow, by fire not identified);
+ *  - with none it holds formation, its turrets on the formation rule, and
+ *    the order stands (the panel still reads Attack): a hostile that turns
+ *    up later is attacked then.
+ *
+ * A TARGETED attack (`f` on the player's pick) turns into this once its
+ * victim is disabled or gone (the attack branch of
+ * EscortCommandBehaviorSystem).
+ *
+ * Pure over synced state; no PRNG, no clock.
+ */
+function generalAttackVictim(current: string | undefined,
+    entities: { get(uuid: string): Entity | undefined },
+    candidates: Iterable<readonly [string, Entity, MovementState, unknown]>,
+    position: Position, uuid: string, root: string | undefined,
+    hostility: EscortHostilityContext): string | undefined {
+    const engaged = current === undefined || current === root
+        || current === uuid ? undefined : entities.get(current);
+    const engagedLive = !!engaged
+        && engaged.components.has(MovementStateComponent)
+        && !engaged.components.has(ExplodingComponent);
+    if (engagedLive && !engaged!.components.has(DisabledComponent)
+        && isHostileTo(engaged!, current!, root ?? uuid, uuid, hostility)) {
+        return current;
+    }
+    // The disabled victim it is on is finished only when there is nobody
+    // else.
+    return nearestHostile(candidates, position, uuid, root, hostility)
+        ?? (engagedLive && engaged!.components.has(DisabledComponent)
+            ? current : undefined);
+}
 
 /**
  * Point-and-thrust pursuit of a target (attack/defend engagements).
@@ -1144,30 +1245,71 @@ export const EscortCommandBehaviorSystem = new System({
 
         switch (command.command) {
             case 'attack': {
-                if (command.target === undefined) {
-                    // Ordered with no target: hold formation (station-
-                    // keeping is FormationSystem's), turrets as in
-                    // formation below. The order itself stands.
+                if (!command.untargeted && command.target !== undefined) {
+                    // The player's pick (`f` with a target). Fought while
+                    // it is up; once it is DISABLED the escorts go on to
+                    // the owner's other hostiles if there are any, and
+                    // finish it only when there are none; once it is gone
+                    // the order goes on as an untargeted attack (UNTARGETED
+                    // ATTACK, above generalAttackVictim). MEASURED,
+                    // reference "Untargeted attack order (fnotarget)"
+                    // keepctl: the escorts left the red disc the moment it
+                    // read "Disabled" for the armed yellow one, which they
+                    // destroyed too, the panel still reading Attack; and
+                    // "The escort carrier's `f` on an intruder (the EC
+                    // leftover), wave 48": alone, a disabled victim was
+                    // destroyed within 5-13 s.
+                    const victim = entities.get(command.target);
+                    const victimMovement = victim?.components
+                        .get(MovementStateComponent);
+                    const alive = !!victim && !!victimMovement
+                        && !victim.components.has(ExplodingComponent);
+                    if (alive && !victim!.components.has(DisabledComponent)) {
+                        target.target = command.target;
+                        steerAttack(movement, victimMovement!, weapons,
+                            time.delta_s,
+                            inertialessPhysics(movementPhysics, physics));
+                        fireAt(command.target);
+                        return;
+                    }
+                    if (!alive && entity.components.has(MissionShipComponent)) {
+                        // A mission's escort goes back to protecting the
+                        // player (its NPC brain fights the player's
+                        // attackers anyway).
+                        standDown(entity);
+                        target.target = undefined;
+                        ceaseFire();
+                        return;
+                    }
+                    command.untargeted = true;
+                    if (!alive) {
+                        command.target = undefined;
+                    }
+                }
+                // `f` with nothing targeted (or a target disabled or gone,
+                // above): go after the owner's iff-hostile ships one after
+                // another (UNTARGETED ATTACK, above generalAttackVictim),
+                // the one engaged kept in command.target as defend keeps
+                // its intruder. With none left, hold formation
+                // (FormationSystem's), turrets as in formation below; the
+                // order stands.
+                const victimUuid = generalAttackVictim(command.target,
+                    entities, candidates, movement.position, uuid, root,
+                    hostility);
+                const victimMovement = victimUuid === undefined
+                    ? undefined : entities.get(victimUuid)?.components
+                        .get(MovementStateComponent);
+                if (victimUuid === undefined || !victimMovement) {
+                    command.target = undefined;
                     target.target = undefined;
                     break;
                 }
-                const victim = command.target !== undefined
-                    ? entities.get(command.target) : undefined;
-                const victimMovement = victim?.components
-                    .get(MovementStateComponent);
-                if (!victim || !victimMovement
-                    || victim.components.has(ExplodingComponent)) {
-                    // Destroyed (or exploding — untargetable): back to
-                    // formation (a mission's escort: to protecting).
-                    standDown(entity);
-                    target.target = undefined;
-                    ceaseFire();
-                    return;
-                }
-                target.target = command.target;
+                command.target = victimUuid;
+                command.untargeted = true;
+                target.target = victimUuid;
                 steerAttack(movement, victimMovement, weapons, time.delta_s,
                     inertialessPhysics(movementPhysics, physics));
-                fireAt(command.target!);
+                fireAt(victimUuid);
                 return;
             }
             case 'defend': {
@@ -1192,26 +1334,9 @@ export const EscortCommandBehaviorSystem = new System({
                 if (!engaged) {
                     // Watch for intruders inside the defend bubble
                     // (disabled and exploding ships are not intruders).
-                    const nearby: Array<readonly [string, number]> = [];
-                    for (const [otherUuid, other, otherMovement]
-                        of candidates) {
-                        if (otherUuid === uuid || otherUuid === root
-                            || other.components.has(DisabledComponent)
-                            || other.components.has(ExplodingComponent)) {
-                            continue;
-                        }
-                        const distanceSquared = otherMovement.position
-                            .subtract(movement.position).lengthSquared;
-                        if (distanceSquared
-                            > DEFEND_RADIUS * DEFEND_RADIUS) {
-                            continue;
-                        }
-                        if (isHostileTo(other, otherUuid, root ?? uuid,
-                            uuid, hostility)) {
-                            nearby.push([otherUuid, distanceSquared]);
-                        }
-                    }
-                    const chosen = chooseNearest(nearby);
+                    const chosen = nearestHostile(candidates,
+                        Position.fromVectorLike(movement.position), uuid,
+                        root, hostility, DEFEND_RADIUS);
                     command.target = chosen;
                     engaged = chosen ? entities.get(chosen) : undefined;
                 }

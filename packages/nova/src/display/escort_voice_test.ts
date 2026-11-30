@@ -64,6 +64,10 @@ describe('escortOrderVoice (reference escortsounds)', () => {
         expect(orderChanges({ command: 'attack', target: 'x' }, 'attack', 'y')).toBeTrue();
         expect(orderChanges({ command: 'attack', target: 'x' }, 'attack', 'x')).toBeFalse();
         expect(orderChanges(undefined, 'formation', undefined)).toBeFalse();
+        // `f` with nothing targeted leaves an attacking escort alone
+        // (reference fnotarget).
+        expect(orderChanges({ command: 'attack', target: 'x' }, 'attack', undefined)).toBeFalse();
+        expect(orderChanges(undefined, 'attack', undefined)).toBeTrue();
     });
 });
 

@@ -1572,6 +1572,20 @@ export const STATE_HASH_INTERVAL = 60;
 //    input or message kind changes. The derived wire schema fingerprint
 //    changes (396196c2945b0a28 -> 7859dc75bdb77dd7), and the join gate
 //    keeps older and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): `f` with nothing targeted (Matthew: "should
+//    tell escorts to generally go attack things that are iff hostile to
+//    the player"; reference "Untargeted attack order (fnotarget)").
+//    EscortCommandState gains an optional `untargeted: true` (an attack
+//    order given with no target), whose `target` is then the hostile the
+//    escort is engaging rather than the player's pick. Sim-rule change
+//    alongside (escort_command_plugin.ts, UNTARGETED ATTACK): such an
+//    escort goes after the owner's iff-hostile ships one after another
+//    and keeps formation while there are none. No input or message kind
+//    changes. The derived wire schema fingerprint changes
+//    (7859dc75bdb77dd7 -> NEWFP), and the join gate keeps
+//    older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

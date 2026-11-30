@@ -190,21 +190,38 @@ describe('A carrier escort (synthetic data)', () => {
             expect(wingFired).withContext('a skiff fired').toBeTrue();
         });
 
-    it('launches when defending against an intruder, and not on an attack '
-        + 'order with no target', async () => {
+    it('launches on an attack order with no target while a hostile is in '
+        + 'the system, its skiffs hunting too (reference fnotarget)',
+    async () => {
+        const carrier = await setUp(ship => {
+            ship.components.set(NpcComponent, { aiType: 3 });
+            ship.components.set(TargetComponent, { target: undefined });
+        });
+        // `f` with nothing targeted: the carrier goes after the owner's
+        // hostiles (escort_command_plugin's UNTARGETED ATTACK), and its
+        // fight keeps its wings out (the engaged hostile rides in the
+        // order's target, which carrierEngaged reads).
+        carrier.components.set(EscortCommandComponent,
+            { command: 'attack', untargeted: true });
+        expect(launchBoth().length).withContext('both skiffs out').toBe(2);
+        expect(carrier.components.get(EscortCommandComponent))
+            .toEqual({ command: 'attack', untargeted: true, target: 'raider' });
+        step(2);
+        for (const [, wing] of wings()) {
+            expect(wing.components.get(EscortCommandComponent)).toEqual(
+                { command: 'attack', untargeted: true, target: 'raider' });
+            expect(wing.components.get(TargetComponent)?.target)
+                .toBe('raider');
+        }
+    });
+
+    it('launches when defending against an intruder', async () => {
             // A raider warship (AI 3 of an always-attacks-player gövt):
             // hostile on sight, so an intruder for 'defend'.
             const carrier = await setUp(ship => {
                 ship.components.set(NpcComponent, { aiType: 3 });
                 ship.components.set(TargetComponent, { target: undefined });
             });
-            // `f` with nothing targeted: the order stands, the carrier
-            // keeps formation and its hangar shut.
-            carrier.components.set(EscortCommandComponent,
-                { command: 'attack' });
-            step(180);
-            expect(wings().length).toBe(0);
-
             // `d`: the raider (an always-attacks-player gövt) is inside
             // the defend bubble, so the carrier engages it and launches.
             carrier.components.set(EscortCommandComponent,
@@ -236,8 +253,12 @@ describe('A carrier escort (synthetic data)', () => {
 
             world.entities.delete('raider');
             step(2);
+            // The order goes on as an untargeted attack (reference
+            // fnotarget keepctl: the panel still read Attack), with no
+            // hostile left to engage.
             expect(carrier.components.get(EscortCommandComponent))
-                .toEqual({ command: 'formation' });
+                .toEqual(jasmine.objectContaining(
+                    { command: 'attack', untargeted: true, target: undefined }));
             // No `c`, no Alt+C: the fight is over, so the wings fly home.
             for (const [, wing] of wings()) {
                 expect(wing.components.get(EscortCommandComponent)?.command)
@@ -300,15 +321,17 @@ describe('A carrier escort (synthetic data)', () => {
             world.entities.get('raider')!.components.set(DisabledComponent,
                 { repairAt: null, hulk: true });
             step(2);
-            // The attack order outlives the disable, the wings' included:
-            // the original's carrier and fighters destroyed the disabled
-            // disc within 5-13 s.
+            // With no other hostile about, the attack order outlives the
+            // disable, the wings' included: the original's carrier and
+            // fighters destroyed the disabled disc within 5-13 s.
             expect(carrier.components.get(EscortCommandComponent))
-                .toEqual({ command: 'attack', target: 'raider' });
+                .toEqual(jasmine.objectContaining(
+                    { command: 'attack', target: 'raider' }));
             expect(wings().length).toBe(2);
             for (const [, wing] of wings()) {
                 expect(wing.components.get(EscortCommandComponent))
-                    .toEqual({ command: 'attack', target: 'raider' });
+                    .toEqual(jasmine.objectContaining(
+                        { command: 'attack', target: 'raider' }));
                 expect(wing.components.has(ReturnComponent)).toBeFalse();
             }
             // They keep shooting at the hulk.
@@ -327,7 +350,8 @@ describe('A carrier escort (synthetic data)', () => {
             world.entities.delete('raider');
             step(2);
             expect(carrier.components.get(EscortCommandComponent))
-                .toEqual({ command: 'formation' });
+                .toEqual(jasmine.objectContaining(
+                    { command: 'attack', target: undefined }));
             for (const [, wing] of wings()) {
                 expect(wing.components.has(ReturnComponent)).toBeTrue();
             }

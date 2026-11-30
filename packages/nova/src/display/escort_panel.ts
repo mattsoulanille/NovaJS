@@ -128,6 +128,8 @@ export interface EscortPanelEntry {
     command: EscortCommand;
     /** attack: its victim (escort_order_message's same-order test). */
     target?: string;
+    /** attack: given with nothing targeted (the same test). */
+    untargeted?: true;
 }
 
 export interface EscortPanelRow {

@@ -33,9 +33,15 @@ export const EscortCommandState = t.intersection([t.type({
     command: EscortCommand,
 }), t.partial({
     /** attack: the commanded victim (the player's target at command
-     * time; absent when there was none). defend: the intruder currently
-     * being engaged. */
+     * time), or, for an `untargeted` attack, the hostile currently being
+     * engaged (absent while there is none). defend: the intruder
+     * currently being engaged. */
     target: t.string,
+    /** attack only: given with nothing targeted (`f` with no target), so
+     * the escort goes after the owner's iff-hostile ships one after
+     * another rather than one victim (escort_command_plugin.ts,
+     * UNTARGETED ATTACK). */
+    untargeted: t.literal(true),
 })]);
 export type EscortCommandState = t.TypeOf<typeof EscortCommandState>;
 

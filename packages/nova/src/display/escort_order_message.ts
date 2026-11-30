@@ -97,8 +97,11 @@ export function escortOrderStrings(table: readonly string[] | undefined):
 export interface EscortOrderEntry {
     category: EscortCategory;
     command: EscortCommand;
-    /** attack: the victim it was given (none for a target-less attack). */
+    /** attack: the victim it was given, or the hostile it is engaging on
+     * an untargeted attack (none while there is none). */
     target?: string;
+    /** attack: given with nothing targeted (`f` with no target). */
+    untargeted?: true;
 }
 
 /** An order the player just gave. */
@@ -114,14 +117,32 @@ export interface EscortOrder {
  * Whether `order` changes any escort it reaches: an escort on another order,
  * or (an attack) on another victim. The original printed nothing for the
  * same order twice (`c` with everyone in Formation; `f` again on the same
- * target). GUESS: an attack on a NEW target counts as a change (not run).
+ * target), nor for `f` with NOTHING targeted while the escorts were already
+ * attacking (reference fnotarget, keep_a: they kept their victim). GUESS:
+ * an attack on a NEW target counts as a change (not run), and so does `f`
+ * on the very ship an untargeted attack happens to be engaging.
  */
 export function escortOrderChanges(entries: readonly EscortOrderEntry[],
     order: EscortOrder): boolean {
     return entries.some(entry =>
         (order.category === undefined || entry.category === order.category)
-        && (entry.command !== order.command
-            || (order.command === 'attack' && entry.target !== order.target)));
+        && escortOrderEntryChanges(entry, order.command, order.target));
+}
+
+/** Whether `command` (on `target`, the player's target when it is given)
+ * changes this escort's standing order (escortOrderChanges). */
+export function escortOrderEntryChanges(
+    entry: Pick<EscortOrderEntry, 'command' | 'target' | 'untargeted'>,
+    command: EscortCommand, target: string | undefined): boolean {
+    if (entry.command !== command) {
+        return true;
+    }
+    if (command !== 'attack' || target === undefined) {
+        // An attack with nothing targeted leaves an attacking escort on
+        // what it is attacking.
+        return false;
+    }
+    return entry.untargeted === true || entry.target !== target;
 }
 
 /** The status line for `order`: "New escort orders assigned:  Medium ships

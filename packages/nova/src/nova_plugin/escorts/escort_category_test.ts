@@ -193,13 +193,32 @@ describe('per-category escort orders', () => {
         expect(commandOf(world, 'rivalFighter').command).toBe('formation');
     });
 
+    it('`f` with nothing targeted leaves an escort already attacking on '
+        + 'its victim (reference fnotarget keep)', async () => {
+            const { world, addShip } = await makeWorld();
+            await addShip('stranger', 'test:player', 600);
+            world.entities.get('warship')!.components.set(
+                EscortCommandComponent, { command: 'attack', target: 'stranger' });
+            world.entities.get('player')!.components
+                .set(TargetComponent, { target: undefined });
+            order(world, 'attack');
+            expect(commandOf(world, 'warship'))
+                .toEqual({ command: 'attack', target: 'stranger' });
+            // The others (in Formation) take the untargeted attack.
+            expect(commandOf(world, 'medium'))
+                .toEqual(jasmine.objectContaining(
+                    { command: 'attack', untargeted: true }));
+        });
+
     it('attack with no target still sets Attack; the escort keeps ' +
         'station and keeps the order', async () => {
             const { world } = await makeWorld();
             world.entities.get('player')!.components
                 .set(TargetComponent, { target: undefined });
             order(world, 'attack', 'warship');
-            expect(commandOf(world, 'warship')).toEqual({ command: 'attack' });
+            expect(commandOf(world, 'warship'))
+                .toEqual(jasmine.objectContaining(
+                    { command: 'attack', untargeted: true }));
             // The player flies off; the escort follows in formation.
             const player = world.entities.get('player')!.components
                 .get(MovementStateComponent)!;
@@ -209,7 +228,10 @@ describe('per-category escort orders', () => {
             for (let i = 0; i < 60; i++) {
                 world.step();
             }
-            expect(commandOf(world, 'warship')).toEqual({ command: 'attack' });
+            expect(commandOf(world, 'warship'))
+                .toEqual(jasmine.objectContaining(
+                    { command: 'attack', untargeted: true }));
+            expect(commandOf(world, 'warship').target).toBeUndefined();
             const now = world.entities.get('warship')!.components
                 .get(MovementStateComponent)!.position;
             // Station-keeping after the player (a holding escort would not

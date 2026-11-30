@@ -273,8 +273,9 @@ function fireOffAxis(world: World,
 }
 
 describe('escort commands', () => {
-    it('attack: fights the player target until it is destroyed, then ' +
-        'returns to formation', async () => {
+    it('attack: fights the player target until it is destroyed, then '
+        + 'keeps formation with the order standing (reference fnotarget '
+        + 'keepctl: the panel still read Attack)', async () => {
             const { world, addShip } = await makeWorld();
             await addShip('enemy', 500, 0);
             setPlayerTarget(world, 'enemy');
@@ -288,21 +289,27 @@ describe('escort commands', () => {
             const weapons = world.entities.get('escort')!.components
                 .get(WeaponsStateComponent)!;
             expect([...weapons.values()].some(w => w.firing)).toBeTrue();
-            // Victim destroyed: back to formation, guns silent.
+            // Victim destroyed and nothing else hostile: the order goes on
+            // as an untargeted attack with nobody to fight, so the escort
+            // keeps formation, guns silent.
             world.entities.delete('enemy');
             world.step();
-            expect(command(world).command).toBe('formation');
+            expect(command(world)).toEqual(jasmine.objectContaining(
+                { command: 'attack', untargeted: true, target: undefined }));
             expect([...weapons.values()].every(w => !w.firing)).toBeTrue();
         });
 
     it('attack without a player target still sets the order (the ' +
-        'original does), with no victim', async () => {
+        'original does), an untargeted one with nothing hostile about',
+    async () => {
             const { world } = await makeWorld();
             setPlayerTarget(world, undefined);
             press(world, 'attack');
-            expect(command(world)).toEqual({ command: 'attack' });
+            expect(command(world)).toEqual(jasmine.objectContaining(
+                { command: 'attack', untargeted: true }));
             world.step();
-            expect(command(world)).toEqual({ command: 'attack' });
+            expect(command(world)).toEqual(jasmine.objectContaining(
+                { command: 'attack', untargeted: true, target: undefined }));
         });
 
     it('a new command interrupts the current one', async () => {
@@ -339,12 +346,15 @@ describe('escort commands', () => {
             world.step();
             expect(command(world, 'wing'))
                 .toEqual({ command: 'attack', target: 'enemy' });
-            // Carrier completes (victim gone) -> wing follows it back.
+            // Carrier's victim gone -> its order goes on untargeted with
+            // nobody to fight, and the wing mirrors it.
             world.entities.delete('enemy');
             world.step();
             world.step();
-            expect(command(world, 'escort').command).toBe('formation');
-            expect(command(world, 'wing').command).toBe('formation');
+            expect(command(world, 'escort')).toEqual(jasmine.objectContaining(
+                { command: 'attack', untargeted: true, target: undefined }));
+            expect(command(world, 'wing')).toEqual(jasmine.objectContaining(
+                { command: 'attack', untargeted: true, target: undefined }));
         });
 
     it('defend: engages an iff-hostile intruder inside DEFEND_RADIUS, ' +

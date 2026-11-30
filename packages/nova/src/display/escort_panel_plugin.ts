@@ -92,6 +92,7 @@ export function playerEscortEntries(world: World): EscortPanelEntry[] {
                 entity.components.has(BayFighterComponent)),
             command: command.command,
             ...(command.target !== undefined ? { target: command.target } : {}),
+            ...(command.untargeted ? { untargeted: true as const } : {}),
         });
     }
     return entries;

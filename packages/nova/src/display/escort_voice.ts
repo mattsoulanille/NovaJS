@@ -7,6 +7,7 @@ import {
     MissionShipComponent, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import { ShipComponent, ShipDataComponent } from '../nova_plugin/ship/index.js';
+import { escortOrderEntryChanges } from './escort_order_message.js';
 
 /**
  * ESCORT ORDER SPEECH (reference "Escort command sounds, escortsounds",
@@ -48,17 +49,15 @@ export interface EscortVoiceCandidate {
 }
 
 /**
- * Whether `order` changes this escort's standing order. An attack on a
+ * Whether `order` changes this escort's standing order: the status line's
+ * rule (escort_order_message.ts's escortOrderEntryChanges). An attack on a
  * different victim (the player's current target) is a change too; that
  * case is not measured.
  */
 export function orderChanges(state: EscortCommandState | undefined,
     order: EscortCommand, playerTarget: string | undefined): boolean {
-    const current = state?.command ?? 'formation';
-    if (current !== order) {
-        return true;
-    }
-    return order === 'attack' && (state?.target ?? undefined) !== playerTarget;
+    return escortOrderEntryChanges(state ?? { command: 'formation' }, order,
+        playerTarget);
 }
 
 /** A stable even / odd pick for one ship (its half of an even-sized set). */

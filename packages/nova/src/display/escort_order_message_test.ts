@@ -101,6 +101,25 @@ describe('escortOrderChanges', () => {
         expect(escortOrderChanges([medium('attack')],
             { command: 'attack', target: 'disc' })).toBeTrue();
     });
+
+    it('is false for `f` with nothing targeted while they attack '
+        + '(reference fnotarget: no line, they kept their victim)', () => {
+        expect(escortOrderChanges([medium('attack', 'disc')],
+            { command: 'attack' })).toBeFalse();
+        expect(escortOrderChanges(
+            [{ category: 'medium', command: 'attack', target: 'disc',
+                untargeted: true }], { command: 'attack' })).toBeFalse();
+        expect(escortOrderChanges([medium('formation')],
+            { command: 'attack' })).toBeTrue();
+    });
+
+    it('is true for `f` on the ship an untargeted attack is engaging '
+        + '(GUESS: a target given is a new order)', () => {
+        expect(escortOrderChanges(
+            [{ category: 'medium', command: 'attack', target: 'disc',
+                untargeted: true }],
+            { command: 'attack', target: 'disc' })).toBeTrue();
+    });
 });
 
 describe('escortOrderStrings', () => {
