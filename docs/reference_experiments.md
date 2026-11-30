@@ -35924,6 +35924,119 @@ neutral2_a 20261130-004934, mirror_b 20261130-005253, two_d
 unarmed_a 20261129-225629, late_a
 20261130-001958, late_b 20261130-005641; `tools/`).
 
+### Kept map outfits (toposense), NOVAREF_OWNER=toposense: a map outfit GRANTED by a set string (`Gxxx` / `gxxx`, an OnPurchase or a daily crön) explores its reach around the player's system at that moment and never stays aboard; a jump's grant maps around the ARRIVAL system; a map item merely HELD (written into the pilot) does nothing at Enter Ship, at arrivals, or at a landing and lift-off, and stays (2026-11-30)
+
+**Question** (Matthew): "Do map discovery outfits like vell-os topographic
+sense and arpian topographic sensor work properly yet? They should
+discover nearby systems when jumping in."
+
+**Data** (NovaParse over the canonical Nova_Data + Plug-ins). Neither
+outfit is a map itself; both hand the pilot a ModType 16 item every day:
+- **Vell-os "Topographic Sense"** = stock oütf 251 "Vell-os Area Map"
+  (ShortName "Topographic\nSense"; stock ModType 19, OnPurchase `b450`;
+  mïsn 130 OnAccept sets b450 and OnSuccess grants `G251`). b450 enables
+  crön 381 (Random 100, Duration 0, holdoffs 0) whose OnEnd `G342` grants
+  oütf 342 "Area Map - Vell-os" (ModType 16, ModVal 2, Max 1). Matthew's
+  Extra Outfits overrides 251 twice: `ExtraOutfits v18 Part 1` (map 2 +
+  auto refuel, no OnPurchase) and `Vell-os misc fixes` (map 2 only, which
+  NovaJS loads last), so in his set 251 is itself a radius-2 map.
+- **ARPIA "Topographic Sensor"** = arpia:455 "Arpia Area Map;outfit"
+  (ShortName "Topographic\nSensor", 5,000 cr, ModType 19, Availability
+  b865, OnPurchase `b972 G492`, OnSell `!b972`; dësc 3327: "will
+  automatically find the details of neighbouring systems upon arrival in a
+  system"). b972 enables crön arpia:388 "Area Map Cron" (the same shape as
+  381), OnEnd `g492`: arpia:492 "Arpia Area Map;map", ModType 16, ModVal
+  2, Max 0, Flags 0x4000.
+
+**NovaJS before (main 9578066c), headless** (`N/scripts/map_outfit_arrival_browser.mjs`,
+a fresh pilot's save given oütf 251 and b450, jumps Kania -> Tichel ->
+Sol): nothing was ever revealed, and nova:342 piled up one per jump
+(1, 2, 3). The re-application `starmap_plugin` did at a display world's
+build read the player's outfits before the player's ship was in that
+world, so it never found a map. **Neither outfit worked.**
+
+**Rig** (`scripts/novaref/kits/ts_toposense.mjs`, a standalone run-only
+plug-in): a comb at map (640-820, 550-600), sÿst 1513-1516 TS C0-C3 in a
+chain, each with a spur 1517-1520 TS T0-T3 linked only to it (link slots
+put the next chain system first, so `m` + Tab picks it). oütf 522 TS Map
+1 (ModType 16, ModVal **1**, Max 1, Flags 0x4000, the shape of 342 / 492),
+oütf 523 TS Sensor (arpia:455's shape: 1,000 cr, ModType 19, OnPurchase
+`b9780 G522`, OnSell `!b9780`), crön 601 (arpia:388's shape: EnableOn
+b9780, OnEnd `g522`). A radius-1 map applied from Ci reveals Ti, so which
+spur is explored says where each application happened. TS C0 Port sits
+at (1200, 0), outside the no-jump zone. Map shots in flight right after
+each arrival (the map pauses the game; Tab, `m`, `j` in one step), the
+player info's Extras tab (`p`) for what is aboard, pilot pulls after each
+Leave (`tools/explored.mjs`).
+
+| run (pilot) | step | map / Extras | pilot file |
+|---|---|---|---|
+| held (Terrapin, 522 x1 aboard) | Enter Ship (`02`) | C0 level 1, T0 / C1 dim rings | - |
+| | jump C1 (`04`), jump C2 (`06`) | **no spur labeled**, C1 / C2 only entered | - |
+| held2 (Striker, 522 x1) | Enter Ship (`02`, `03`) | nothing mapped; Extras "A ts map 1 and a light blaster" | - |
+| | land on TS C0 Port, Leave (`pilot-p1`), map (`05`), Extras (`06`) | still nothing mapped; **"A ts map 1"** | **C0:2**, T0 / C1 0; **522 x1**; June 24 |
+| buy (Striker, nothing) | land on TS C0 Port, buy TS Sensor (`08`), Leave (`pilot-p1`) | - | **C0:2, C1:2, T0:2**; **522 x0**, 523 x1, b9780 set; June 25 |
+| | jump C1 (`12`) | **T1 and C2 labeled**, T1 Goods "None", Services Outfitting (level 2, `13`) | - |
+| | (a mis-pick jumped back to C0, `15`), C0 -> C1 -> C2 (`18`) | **T2 and C3 labeled**, C2 level 2 at once | - |
+| | Extras at C2 (`19`) | **"A ts sensor and a light blaster"**: no map aboard after 5 days' grants | - |
+
+**Findings.**
+1. **A granted map is a one-shot, like a bought one.** The OnPurchase
+   `G522` mapped radius 1 around TS C0 (the docked system) and left no
+   522 in the pilot; the daily `g522` grants did the same, and after five
+   days' grants Extras still listed only the sensor. (A grant while docked
+   and the landing / lift-off days' grants all happen in C0, so this does
+   not say which of them mapped C1 / T0.)
+2. **A jump's grant maps around the ARRIVAL system**: arriving in C1
+   mapped T1 and C2 (two jumps from the departure), arriving in C2 mapped
+   T2 and C3. The crön's day passes with the jump, and the map is applied
+   where the player then is. That is the "topographic" behaviour both
+   outfits are built for.
+3. **A map item that is merely held does nothing.** With 522 written into
+   the pilot, Enter Ship, two arrivals, a landing and a lift-off mapped
+   nothing, and the item stayed aboard (Extras, pilot 522 x1). The
+   original applies a map when it is acquired, never because it is
+   carried. (Not reachable in normal play: buying or granting one consumes
+   it.)
+4. **Inferred, not measured:** Extra Outfits' 251 (a radius-2 map granted
+   by mïsn 130's `G251`) is applied once at that grant and consumed like
+   522; the Vell-os ability keeps working through b450 / crön 381 / `G342`,
+   which the plug-in leaves alone. Selling ARPIA's sensor runs `!b972`, so
+   its crön stops (nothing is left aboard to keep mapping).
+
+**Applied (this branch):** `N/spaceport/map_outfit.ts`
+`settleCarriedMapOutfits` applies every ModType 16 item aboard from a
+system and takes it off the ship. It runs just before the ship goes back
+into a world, so the removal rides the insertion record: at the system
+entry, from the system entered (`N/client/system_entry.ts`; the jump's
+days, crons included, ran on the ship in transit), and at the lift-off,
+from the system lifted off in (`N/client/docking.ts`; a grant while
+docked: an OnPurchase, a mission's set string, the landing's day). The
+dead re-application in `N/display/starmap_plugin.ts` is gone. Differences
+kept: a docked grant shows at the lift-off rather than at once (the same
+system; the map cannot be opened in the spaceport), and a HELD map is
+applied and dropped at the next entry or lift-off instead of staying
+inert (finding 3), which also clears the stacks of nova:342 / arpia:492
+earlier NovaJS saves piled up. Spec: `N/spaceport/map_outfit_arrival_test.ts`
+(synthetic data plus a radius-1 map: the arrival's neighbour two jumps from
+the departure is mapped, the departure's other neighbour is not; maps come
+off, other outfits stay). Headless after (Matthew's plug-ins, Kania ->
+Tichel -> Sol): with 251 + b450 each arrival mapped radius 2 around the
+arrival and no 342 stayed; with arpia:455 + b972 the same with no 492; a
+landing on Port Kane with only b972 mapped radius 2 around Kania at the
+lift-off. No console errors.
+
+Confidence: high for 1-3 (three runs; map shots on every arrival, Extras
+and pilot reads agree); 4 is an inference from 1.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-toposense/`
+(`runs/held/20261130-003305-ts_run/` `02-map0`, `04-map1`, `06-map2`;
+`runs/held2/20261130-012101-ts_run/` `02-map0`, `03-extras0`, `05-map1`,
+`06-extras1`, `pilot-p1/`; `runs/buy/20261130-011345-ts_run/` `07-outfitter`,
+`08-bought`, `pilot-p1/`, `12-map_c1`, `13-t1info`, `18-map_c2b`,
+`19-extras_c2`; `pilotspecs/`, `scen/ts_run.json`, `tools/` `run.sh`,
+`ask.mjs`, `explored.mjs`, `recover.json`).
+
 ## Pending
 
 | id | question | status |
