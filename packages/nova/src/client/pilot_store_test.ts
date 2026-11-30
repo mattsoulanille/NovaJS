@@ -12,9 +12,15 @@ import {
 import {
     BackendContents, formatBytes, isPilotDataKey, JOURNAL_KEY_PREFIX,
     LocalStorageLike, PERSIST_RECORD_KEY, PERSIST_RETRY_MS, PilotStore,
-    PilotStoreBackend, StorageFullError, storageFullReason, StoreWrite,
+    PilotStoreBackend, RESIDENT_MARKS_KEY, StorageFullError,
+    storageFullReason, StoreWrite,
 } from './pilot_store.js';
-import { decodeValue, encodeValue } from './pilot_store_browser.js';
+import {
+    decodeValue, encodeValue, fallBackWithoutStore, isWellFormed,
+    STORE_IN_USE_KEY,
+} from './pilot_store_browser.js';
+import { clientStorage, installClientStorage } from './client_storage.js';
+import { pilotKeyKind, resolveConflict } from './pilot_store_conflict.js';
 
 function quotaError(): Error {
     const e = new Error('The quota has been exceeded.');
@@ -60,12 +66,28 @@ class MemoryBackend implements PilotStoreBackend {
     failAll = false;
     /** read() returns a damaged value for these keys. */
     garbleKeys = new Set<string>();
+    /** Rows the codec cannot decode (raw bytes, in the real backend). */
+    undecodable = new Set<string>();
     /** While set, writes never settle (the tab is dying). */
     hold = false;
     writeCalls: StoreWrite[][] = [];
 
     async loadAll(): Promise<BackendContents> {
-        return { records: new Map(this.rows), unreadable: [] };
+        const unreadable: { key: string, movedTo: string }[] = [];
+        for (const key of [...this.undecodable]) {
+            if (key.includes(':undecodable:')) {
+                continue; // Already set aside.
+            }
+            const movedTo = `${key}:undecodable:1`;
+            this.rows.set(movedTo, this.rows.get(key)!);
+            this.rows.delete(key);
+            this.undecodable.delete(key);
+            this.undecodable.add(movedTo);
+            unreadable.push({ key, movedTo });
+        }
+        const records = new Map([...this.rows]
+            .filter(([key]) => !this.undecodable.has(key)));
+        return { records, unreadable };
     }
     write(writes: readonly StoreWrite[]): Promise<void> {
         this.writeCalls.push([...writes]);
@@ -128,10 +150,12 @@ function openStore(local: MemoryLocalStorage, backend: MemoryBackend,
     });
 }
 
-function save(credits: number): string {
+function save(credits: number, day?: number): string {
+    const defaults = saveDefaults();
     const data: SaveData = {
-        ...saveDefaults(), ship: 'nova:128', outfits: [], system: 'nova:130',
+        ...defaults, ship: 'nova:128', outfits: [], system: 'nova:130',
         credits,
+        ...(day === undefined ? {} : { date: { ...defaults.date, day } }),
     };
     return encodeSave(data);
 }
@@ -276,12 +300,16 @@ describe('the pilot store', () => {
                 expect(JSON.parse(store.getItem(kestrel.saveKey)!).data.credits)
                     .toBe(123);
                 expect(local.getItem(kestrel.saveKey)).not.toBeNull();
-                // The next load takes the newer localStorage copy.
+                // The next load cannot prove the old build's write is
+                // further along (same in-game day): the stored copy stays
+                // and the other is kept as a backup.
                 backend.write = write;
                 const reloaded = await openStore(local, backend);
                 expect(JSON.parse(reloaded.getItem(kestrel.saveKey)!).data.credits)
-                    .toBe(123);
+                    .toBe(100);
                 expect(local.getItem(kestrel.saveKey)).toBeNull();
+                expect(reloaded.getItem(backupsOf(backend, kestrel.saveKey)[0]))
+                    .toBe(save(123));
             });
 
         it('is idempotent across reloads', async () => {
@@ -640,4 +668,356 @@ describe('the pilot store codec', () => {
             await expectAsync(decodeValue({ enc: 'zstd', data: 'x' }))
                 .toBeRejected();
         });
+});
+
+/** The keys of `backend` holding a backup of `key`. */
+function backupsOf(backend: MemoryBackend, key: string): string[] {
+    return [...backend.rows.keys()]
+        .filter(k => k.startsWith(`${key}:backup:`)).sort();
+}
+
+/** A history with `n` checkpoints for the save at `key`, as stored. */
+function historyText(key: string, n: number, firstCredits = 100): string {
+    const scratch = new MemoryLocalStorage();
+    for (let i = 0; i < n; i++) {
+        recordCheckpoint(key, JSON.parse(save(firstCredits + i, 10 + i)),
+            { label: `Departed ${i}` }, scratch);
+    }
+    return scratch.getItem(historyKeyFor(key))!;
+}
+
+describe('the pilot store, against a stale localStorage writer', () => {
+    const KEY = `${PILOT_SAVE_KEY_PREFIX}a`;
+    const HISTORY = historyKeyFor(KEY);
+    beforeEach(() => {
+        clock += 10_000;
+    });
+
+    /** A pilot moved to the store and then flown on (day 20, 6 checkpoints). */
+    async function migratedAndPlayed() {
+        const local = new MemoryLocalStorage();
+        local.setItem(KEY, save(500, 15));
+        local.setItem(HISTORY, historyText(KEY, 5));
+        const backend = new MemoryBackend();
+        const store = await openStore(local, backend);
+        clock += 1000;
+        store.setItem(KEY, save(900, 20));
+        recordCheckpoint(KEY, JSON.parse(save(900, 20)), { label: 'Later' },
+            store);
+        await store.flush();
+        return { local, backend, played: store.getItem(KEY)!,
+            playedHistory: store.getItem(HISTORY)! };
+    }
+
+    it('keeps the real pilot over an old tab\'s stale save and its '
+        + 'one-checkpoint history, and keeps those as backups', async () => {
+            const { local, backend, played, playedHistory } =
+                await migratedAndPlayed();
+            // The old-build tab, still open: its periodic save from stale
+            // memory, and a checkpoint over the (now empty) history.
+            const staleSave = save(500, 15);
+            const staleHistory = historyText(KEY, 1, 500);
+            clock += 3_600_000;
+            local.setItem(KEY, staleSave);
+            local.setItem(HISTORY, staleHistory);
+            const next = await openStore(local, backend);
+            expect(next.getItem(KEY)).toBe(played);
+            expect(next.getItem(HISTORY)).toBe(playedHistory);
+            expect(pilotKeysIn(local)).toEqual([]);
+            const [saveBackup] = backupsOf(backend, KEY);
+            expect(backend.value(saveBackup)).toBe(staleSave);
+            const [historyBackup] = backupsOf(backend, HISTORY);
+            expect(backend.value(historyBackup)).toBe(staleHistory);
+            expect(next.getItem(saveBackup)).toBe(staleSave);
+        });
+
+    it('keeps the real pilot over an old tab that started it from the '
+        + 'defaults', async () => {
+            const { local, backend, played } = await migratedAndPlayed();
+            const fromDefaults = encodeSave({ ...saveDefaults(), ship: 'nova:128',
+                outfits: [], system: 'nova:130' });
+            local.setItem(KEY, fromDefaults);
+            const next = await openStore(local, backend);
+            expect(next.getItem(KEY)).toBe(played);
+            expect(backend.value(backupsOf(backend, KEY)[0])).toBe(fromDefaults);
+        });
+
+    it('takes a localStorage copy that is provably further along, keeping '
+        + 'the stored one as a backup', async () => {
+            const { local, backend, played, playedHistory } =
+                await migratedAndPlayed();
+            const later = save(1200, 25);
+            // The same history, one checkpoint further on.
+            const scratch = new MemoryLocalStorage();
+            scratch.setItem(HISTORY, playedHistory);
+            recordCheckpoint(KEY, JSON.parse(later), { label: 'Even later' },
+                scratch);
+            const extended = scratch.getItem(HISTORY)!;
+            local.setItem(KEY, later);
+            local.setItem(HISTORY, extended);
+            const next = await openStore(local, backend);
+            expect(next.getItem(KEY)).toBe(later);
+            expect(next.getItem(HISTORY)).toBe(extended);
+            expect(backend.value(backupsOf(backend, KEY)[0])).toBe(played);
+            expect(backend.value(backupsOf(backend, HISTORY)[0]))
+                .toBe(playedHistory);
+        });
+
+    it('does not bring a deleted pilot back', async () => {
+        const local = new MemoryLocalStorage();
+        local.setItem(KEY, save(1, 15));
+        const backend = new MemoryBackend();
+        const store = await openStore(local, backend);
+        store.removeItem(KEY);
+        await store.flush();
+        local.setItem(KEY, save(2, 30)); // The old tab still flies it.
+        const next = await openStore(local, backend);
+        expect(next.getItem(KEY)).toBeNull();
+        expect(backend.value(backupsOf(backend, KEY)[0])).toBe(save(2, 30));
+    });
+
+    it('merges two discovery records', async () => {
+        const key = discoveryKeyFor(KEY);
+        const record = (entries: [string, number][]) =>
+            JSON.stringify({ version: 1, entries });
+        const local = new MemoryLocalStorage();
+        local.setItem(key, record([['nova:130', 2], ['nova:131', 1]]));
+        const backend = new MemoryBackend();
+        await openStore(local, backend);
+        local.setItem(key, record([['nova:131', 2], ['nova:200', 1]]));
+        const next = await openStore(local, backend);
+        expect(JSON.parse(next.getItem(key)!).entries).toEqual(
+            [['nova:130', 2], ['nova:131', 2], ['nova:200', 1]]);
+    });
+
+    describe('when a new-build tab wrote localStorage itself', () => {
+        it('takes its copy when it is newer than the database (a write '
+            + 'fallback), whatever the content says', async () => {
+                const local = new MemoryLocalStorage();
+                const backend = new MemoryBackend();
+                const store = await openStore(local, backend);
+                store.setItem(KEY, save(1, 15));
+                await store.flush();
+                clock += 1000;
+                backend.failKeys.add(KEY);
+                store.setItem(KEY, save(2, 15)); // Same day: content can't tell.
+                await store.flush();
+                expect(store.status().resident).toEqual([KEY]);
+                expect(JSON.parse(local.getItem(RESIDENT_MARKS_KEY)!)[KEY])
+                    .toBeGreaterThan(backend.rows.get(KEY)!.seq);
+                backend.failKeys.clear();
+                const next = await openStore(local, backend);
+                expect(next.getItem(KEY)).toBe(save(2, 15));
+                expect(backend.value(backupsOf(backend, KEY)[0]))
+                    .toBe(save(1, 15));
+                expect(local.getItem(RESIDENT_MARKS_KEY)).toBeNull();
+            });
+
+        it('keeps a healthy tab\'s NEWER database copy over a fallen-back '
+            + 'tab\'s older localStorage copy', async () => {
+                const local = new MemoryLocalStorage();
+                const backend = new MemoryBackend();
+                const sick = await openStore(local, backend);
+                const healthy = await openStore(local, backend);
+                backend.failKeys.add(KEY);
+                sick.setItem(KEY, save(1, 15));
+                await sick.flush();
+                backend.failKeys.clear();
+                clock += 1000;
+                healthy.setItem(KEY, save(2, 15));
+                await healthy.flush();
+                const next = await openStore(local, backend);
+                expect(next.getItem(KEY)).toBe(save(2, 15));
+                expect(backend.value(backupsOf(backend, KEY)[0]))
+                    .toBe(save(1, 15));
+            });
+    });
+
+    it('tells a tab whose key stayed in localStorage when another tab '
+        + 'moves it', async () => {
+            const local = new MemoryLocalStorage();
+            const backend = new MemoryBackend();
+            const hub = new MemoryChannelHub();
+            local.setItem(HISTORY, historyText(KEY, 10));
+            backend.failAll = true;
+            const y = await openStore(local, backend, { channel: hub.channel() });
+            backend.failAll = false;
+            expect(y.status().resident).toEqual([HISTORY]);
+            const eleven = historyText(KEY, 11);
+            y.setItem(HISTORY, eleven);
+            clock += 1000;
+            const x = await openStore(local, backend, { channel: hub.channel() });
+            expect(x.status().migrated).toEqual([HISTORY]);
+            expect(local.getItem(HISTORY)).toBeNull();
+            // Y reads the moved copy, and writes it to the database now.
+            expect(y.getItem(HISTORY)).toBe(eleven);
+            expect(y.status().resident).toEqual([]);
+            expect(loadHistory(KEY, y)!.checkpoints.length).toBe(11);
+            clock += 1000;
+            const twelve = historyText(KEY, 12);
+            y.setItem(HISTORY, twelve);
+            await y.flush();
+            expect(local.getItem(HISTORY)).toBeNull();
+            expect(backend.value(HISTORY)).toBe(twelve);
+        });
+
+    it('moves an undecodable record aside instead of writing over it',
+        async () => {
+            const backend = new MemoryBackend();
+            await backend.write([{ key: KEY, seq: 5, value: '<bytes>' }]);
+            backend.undecodable.add(KEY);
+            const errors: unknown[] = [];
+            const store = await openStore(new MemoryLocalStorage(), backend, {
+                log: { ...quiet, error: (...a: unknown[]) => errors.push(a) },
+            });
+            expect(errors.length).toBe(1);
+            expect(store.getItem(KEY)).toBeNull();
+            store.setItem(KEY, save(3));
+            await store.flush();
+            expect(backend.value(`${KEY}:undecodable:1`)).toBe('<bytes>');
+            expect(backend.value(KEY)).toBe(save(3));
+        });
+
+    it('journals a delete IndexedDB refuses, and makes it at the next load',
+        async () => {
+            const local = new MemoryLocalStorage();
+            const backend = new MemoryBackend();
+            const store = await openStore(local, backend);
+            store.setItem(KEY, save(1));
+            await store.flush();
+            backend.failKeys.add(KEY);
+            store.removeItem(KEY);
+            await store.flush();
+            expect(store.getItem(KEY)).toBeNull();
+            expect(backend.value(KEY)).toBe(save(1)); // Not deleted yet.
+            expect(local.getItem(KEY)).toBeNull();
+            backend.failKeys.clear();
+            const next = await openStore(local, backend);
+            expect(next.getItem(KEY)).toBeNull();
+            expect(backend.value(KEY)).toBeNull();
+            expect([...local.map.keys()]
+                .filter(k => k.startsWith(JOURNAL_KEY_PREFIX))).toEqual([]);
+        });
+});
+
+describe('the pilot store\'s in-use marker', () => {
+    it('is set before the first key leaves localStorage', async () => {
+        const local = new MemoryLocalStorage();
+        local.setItem(SAVE_KEY, save(1));
+        let markedWhenRemoved: string | null | undefined;
+        const remove = local.removeItem.bind(local);
+        local.removeItem = key => {
+            markedWhenRemoved ??= local.getItem(STORE_IN_USE_KEY);
+            remove(key);
+        };
+        await openStore(local, new MemoryBackend(),
+            { inUseKey: STORE_IN_USE_KEY });
+        expect(markedWhenRemoved).toBe('1');
+    });
+
+    it('is set right after the first key moves when localStorage is full',
+        async () => {
+            const local = new MemoryLocalStorage();
+            local.setItem(SAVE_KEY, save(1));
+            local.quotaChars = local.used();
+            await openStore(local, new MemoryBackend(),
+                { inUseKey: STORE_IN_USE_KEY });
+            expect(local.getItem(STORE_IN_USE_KEY)).toBe('1');
+        });
+
+    it('lets an abandoned open stop before anything moves', async () => {
+        const local = new MemoryLocalStorage();
+        local.setItem(SAVE_KEY, save(1));
+        await expectAsync(openStore(local, new MemoryBackend(), {
+            inUseKey: STORE_IN_USE_KEY,
+            beforeMigrate: () => { throw new Error('gave up'); },
+        })).toBeRejected();
+        expect(local.getItem(SAVE_KEY)).toBe(save(1));
+        expect(local.getItem(STORE_IN_USE_KEY)).toBeNull();
+    });
+
+    describe('when the store cannot be used', () => {
+        let original: PropertyDescriptor | undefined;
+        let local: MemoryLocalStorage;
+        beforeEach(() => {
+            local = new MemoryLocalStorage();
+            original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+            Object.defineProperty(globalThis, 'localStorage',
+                { value: local, configurable: true });
+        });
+        afterEach(() => {
+            installClientStorage(undefined);
+            if (original) {
+                Object.defineProperty(globalThis, 'localStorage', original);
+            } else {
+                delete (globalThis as { localStorage?: unknown }).localStorage;
+            }
+        });
+        const quietConsole = () => {
+            spyOn(console, 'warn');
+            spyOn(console, 'error');
+        };
+
+        it('stays on plain localStorage on a browser that never used it',
+            () => {
+                quietConsole();
+                fallBackWithoutStore(local as unknown as Storage, 'test', null);
+                clientStorage()!.setItem(SAVE_KEY, 'x');
+                expect(local.getItem(SAVE_KEY)).toBe('x');
+            });
+
+        it('refuses pilot writes once pilots have moved', () => {
+            quietConsole();
+            local.setItem(STORE_IN_USE_KEY, '1');
+            local.setItem(PILOT_REGISTRY_KEY, '{}');
+            fallBackWithoutStore(local as unknown as Storage, 'test', null);
+            const storage = clientStorage()!;
+            expect(() => storage.setItem(SAVE_KEY, 'from defaults')).toThrow();
+            expect(local.getItem(SAVE_KEY)).toBeNull();
+            expect(storage.getItem(PILOT_REGISTRY_KEY)).toBe('{}');
+        });
+    });
+});
+
+describe('the pilot store conflict rule', () => {
+    it('classifies keys by their suffix', () => {
+        expect(pilotKeyKind(SAVE_KEY)).toBe('save');
+        expect(pilotKeyKind(`${PILOT_SAVE_KEY_PREFIX}x`)).toBe('save');
+        expect(pilotKeyKind(historyKeyFor(SAVE_KEY))).toBe('history');
+        expect(pilotKeyKind(discoveryKeyFor(`${PILOT_SAVE_KEY_PREFIX}x`)))
+            .toBe('discovery');
+        expect(pilotKeyKind(`${SAVE_KEY}:quarantine`)).toBe('other');
+        expect(pilotKeyKind(`${SAVE_KEY}:backup:5`)).toBe('other');
+    });
+
+    it('keeps the stored copy on a tie, or on anything unreadable', () => {
+        expect(resolveConflict(SAVE_KEY, save(2, 15), save(1, 15)).winner)
+            .toBe('stored');
+        expect(resolveConflict(SAVE_KEY, 'SAVE-v1-stale', save(1, 15)).winner)
+            .toBe('stored');
+        expect(resolveConflict(`${SAVE_KEY}:quarantine`, 'a', 'b').winner)
+            .toBe('stored');
+    });
+});
+
+describe('the pilot store codec, at the edges', () => {
+    it('keeps a leading byte-order mark', async () => {
+        const text = `﻿${'x'.repeat(2000)}`;
+        const encoded = await encodeValue(text);
+        expect(encoded.enc).toBe('gzip');
+        expect(await decodeValue(encoded)).toBe(text);
+    });
+
+    it('round-trips large non-ASCII text', async () => {
+        const text = 'Pilot Ünïcødé 🚀 名前 '.repeat(20000);
+        expect(await decodeValue(await encodeValue(text))).toBe(text);
+    });
+
+    it('tells well-formed text from unpaired surrogates', () => {
+        expect(isWellFormed('a🚀b')).toBeTrue();
+        expect(isWellFormed('a\uD800b')).toBeFalse();
+        expect(isWellFormed('a\uDC00')).toBeFalse();
+        expect(isWellFormed('\uD800')).toBeFalse();
+        expect(isWellFormed('')).toBeTrue();
+    });
 });

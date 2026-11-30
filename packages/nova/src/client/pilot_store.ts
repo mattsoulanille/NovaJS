@@ -41,24 +41,55 @@
  * and then deletes it.
  *
  * MIGRATION (never lose a pilot). On load, under a cross-tab lock, every
- * pilot key still in localStorage is copied into IndexedDB, read back,
- * compared character for character, and only then removed from
- * localStorage — and only if localStorage still holds the very value that
- * was copied (a write that slipped in meanwhile stays where it is). A key
- * whose copy fails or does not compare equal STAYS in localStorage and
- * keeps being read and written there for the rest of the session (it is
- * "resident"); the next load tries again. A key present in localStorage
- * is always the newest copy of it — the store never writes a pilot key to
- * localStorage except for exactly these resident keys and the write
- * fallback below — so a retry may safely overwrite the database's copy.
- * Running it again (a reload, a second tab) finds nothing left to move.
+ * pilot key still in localStorage is moved into IndexedDB, one key at a
+ * time, in one transaction per key: write, read back, compare character
+ * for character, and only then remove it from localStorage — and only if
+ * localStorage still holds the very value that was copied (a write that
+ * slipped in meanwhile stays where it is). Each moved key is broadcast to
+ * the other tabs. A key whose move fails STAYS in localStorage and keeps
+ * being read and written there for the rest of the session (it is
+ * "resident"); the next load tries again. Running it again (a reload, a
+ * second tab) finds nothing left to move.
  *
- * WHEN INDEXEDDB FAILS. If the database cannot be opened at all the store
- * is never installed and the game runs on localStorage exactly as before.
+ * WHEN BOTH HOLD THE KEY, a localStorage copy is NOT presumed newer: an
+ * old-build tab left open across the deploy keeps writing stale saves
+ * there, a one-checkpoint history rebuilt from nothing, or a pilot started
+ * from the defaults. The localStorage copy replaces the database's only
+ *  - when a new-build tab wrote it there itself (a resident key or a write
+ *    fallback) AFTER the database copy: such writes are stamped with their
+ *    sequence number in `novajs:pilotstore:resident`; or
+ *  - when its content proves it is further along (pilot_store_conflict.ts:
+ *    a later in-game date, a history that extends the stored one, a merged
+ *    discovery record).
+ * Otherwise the database copy stays. EITHER WAY THE LOSER IS KEPT, under
+ * `<key>:backup:<seq>` in IndexedDB, written in the same transaction, so a
+ * wrong call is recoverable and never a loss. A deleted key (a deleted
+ * pilot) is not brought back by a stray localStorage copy; that copy too
+ * goes to a backup key.
+ *
+ * REVERTING THIS CHANGE IS NOT SAFE ON ITS OWN. A build without the store
+ * reads pilots only from localStorage, and after migration they are not
+ * there: every pilot would look like it never played, and starting one
+ * would begin from the defaults. Nothing would be deleted (the old build
+ * never touches IndexedDB, and when a store build returns, the rule above
+ * keeps the real pilots and parks the meanwhile-saves as backups), but
+ * players would see empty pilots for as long as the revert is live. So:
+ * never revert past this commit without first shipping a migrate-back
+ * step (copy every IndexedDB pilot key back into localStorage, space
+ * permitting, and clear `novajs:pilotstore:inUse`).
+ *
+ * WHEN INDEXEDDB FAILS. If the database cannot be opened on a browser
+ * that never used it, the store is never installed and the game runs on
+ * localStorage exactly as before. Once a store has started migrating
+ * (`novajs:pilotstore:inUse`, set before the first key moves), a page
+ * that cannot open it refuses pilot writes instead (pilot_store_browser.ts).
  * If one write fails after it opened, the store retries it alone and then
- * falls back to writing that key to localStorage (resident from then on);
- * if even that fails the error is logged and the value lives on in memory
- * until the next write of the key.
+ * falls back to writing that key to localStorage (resident and stamped
+ * from then on); if even that fails the error is logged and the value
+ * lives on in memory until the next write of the key. A delete that fails
+ * is kept in a localStorage journal and replayed at the next load. A
+ * record the codec cannot decode is moved aside to
+ * `<key>:undecodable:<time>` at load, never overwritten.
  *
  * EXPORT/IMPORT are untouched: they read and write the same strings
  * through the same calls, and the store gives back exactly the string it
@@ -69,6 +100,7 @@
  */
 
 import type { KeyValueStorage } from './client_storage.js';
+import { resolveConflict } from './pilot_store_conflict.js';
 
 /** The legacy save key every pilot key starts with (save_game SAVE_KEY). */
 const PILOT_DATA_ROOT = 'novajs:save';
@@ -89,7 +121,17 @@ export const JOURNAL_KEY_PREFIX = 'novajs:pilotstore:journal:';
 export const PERSIST_RECORD_KEY = 'novajs:storage:persist';
 /** How long a refused persist() request is left alone before asking again. */
 export const PERSIST_RETRY_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * localStorage key: the sequence numbers of the pilot keys new-build tabs
+ * wrote to localStorage themselves (resident keys, write fallbacks).
+ */
+export const RESIDENT_MARKS_KEY = 'novajs:pilotstore:resident';
 const JOURNAL_VERSION = 1;
+
+/** Where the losing copy of a migration conflict is kept. */
+export function backupKeyFor(key: string, seq: number): string {
+    return `${key}:backup:${seq}`;
+}
 
 /** One write as the database sees it: a value, or null for a delete. */
 export interface StoreWrite {
@@ -102,8 +144,11 @@ export interface StoreWrite {
 export interface BackendContents {
     /** Every record, deletes (null) included, with its sequence number. */
     readonly records: ReadonlyMap<string, { seq: number, value: string | null }>;
-    /** Keys whose stored bytes could not be decoded (left untouched). */
-    readonly unreadable: readonly string[];
+    /**
+     * Records whose stored bytes could not be decoded: moved aside to
+     * `movedTo` (raw, untouched) so no write lands over them.
+     */
+    readonly unreadable: readonly { key: string, movedTo: string }[];
 }
 
 /**
@@ -158,6 +203,17 @@ export interface PilotStoreOptions {
      */
     readonly withLock?: <T>(fn: (locked: boolean) => Promise<T>) => Promise<T>;
     readonly log?: Pick<Console, 'info' | 'warn' | 'error'>;
+    /**
+     * Called just before migration starts. Throwing aborts the open with
+     * nothing moved (the browser half gives up after a timeout this way).
+     */
+    readonly beforeMigrate?: () => void;
+    /**
+     * localStorage key set before the first key leaves localStorage
+     * (pilot_store_browser.ts STORE_IN_USE_KEY). If localStorage is too
+     * full to take it then, it is set right after the first key moves.
+     */
+    readonly inUseKey?: string;
 }
 
 /** A storage-full error, saying WHICH storage is full. */
@@ -237,6 +293,9 @@ export class PilotStore implements KeyValueStorage {
     private estimateAt = -Infinity;
     private persistRequested = false;
     private persisted: boolean | undefined;
+    private inUseMarked = false;
+    /** Deletes IndexedDB refused, journaled for the next load. */
+    private readonly deferred = new Map<string, StoreWrite>();
 
     private constructor(private readonly options: PilotStoreOptions) {
         this.local = options.local;
@@ -264,6 +323,8 @@ export class PilotStore implements KeyValueStorage {
         await withLock(async locked => {
             await store.load(true);
             await store.replayJournals();
+            options.beforeMigrate?.();
+            store.markInUse();
             await store.migrateFromLocalStorage();
             if (!locked) {
                 // Without the lock another tab may have moved keys out of
@@ -293,8 +354,13 @@ export class PilotStore implements KeyValueStorage {
     }
 
     setItem(key: string, value: string): void {
-        if (!isPilotDataKey(key) || this.resident.has(key)) {
+        if (!isPilotDataKey(key)) {
             this.localSet(key, value);
+            return;
+        }
+        if (this.resident.has(key)) {
+            this.localSet(key, value);
+            this.stampResident(key, this.nextSeq());
             return;
         }
         this.checkRoom(key, value);
@@ -310,6 +376,7 @@ export class PilotStore implements KeyValueStorage {
         const wasResident = this.resident.delete(key);
         if (wasResident) {
             this.local.removeItem(key);
+            this.stampResident(key, undefined);
         }
         // A resident key may still have a stale copy in the database (a
         // migration that did not compare equal): the delete must reach it
@@ -392,9 +459,9 @@ export class PilotStore implements KeyValueStorage {
             this.adopt(key, entry);
         }
         if (report) {
-            for (const key of contents.unreadable) {
+            for (const { key, movedTo } of contents.unreadable) {
                 this.log.error(`Pilot store: the stored '${key}' could not `
-                    + 'be decoded; it is left as it is.');
+                    + `be decoded; it was moved aside to '${movedTo}'.`);
             }
         }
     }
@@ -421,6 +488,12 @@ export class PilotStore implements KeyValueStorage {
             || typeof write.seq !== 'number' || !isPilotDataKey(write.key)
             || !(typeof write.value === 'string' || write.value === null)) {
             return;
+        }
+        if (this.resident.has(write.key)
+            && this.local.getItem(write.key) === null) {
+            // Another tab moved this key out of localStorage: it lives in
+            // the database (and, now, in memory) from here on.
+            this.resident.delete(write.key);
         }
         if (this.adopt(write.key, { seq: write.seq, value: write.value })) {
             // A write of ours still queued is older: the database would
@@ -513,8 +586,15 @@ export class PilotStore implements KeyValueStorage {
             if (this.pending.get(write.key)?.seq === write.seq) {
                 this.pending.delete(write.key);
             }
+        }
+        this.broadcast(batch);
+    }
+
+    private broadcast(writes: readonly StoreWrite[]): void {
+        for (const write of writes) {
             try {
-                this.options.channel?.postMessage(write);
+                this.options.channel?.postMessage(
+                    { key: write.key, seq: write.seq, value: write.value });
             } catch {
                 // Another tab simply reads it at its next load.
             }
@@ -534,13 +614,17 @@ export class PilotStore implements KeyValueStorage {
             return; // A newer write of the key is queued; it gets its turn.
         }
         this.pending.delete(write.key);
+        if (write.value === null) {
+            // A delete cannot fall back to localStorage (the database copy
+            // would come back at the next load): journal it instead.
+            this.deferred.set(write.key, write);
+            this.writeDeferred();
+            return;
+        }
         try {
-            if (write.value === null) {
-                this.local.removeItem(write.key);
-            } else {
-                this.local.setItem(write.key, write.value);
-                this.resident.add(write.key);
-            }
+            this.local.setItem(write.key, write.value);
+            this.resident.add(write.key);
+            this.stampResident(write.key, write.seq);
         } catch (e) {
             this.log.error(`Pilot store: '${write.key}' could not be saved `
                 + 'anywhere (localStorage is full too). It is kept in memory '
@@ -643,11 +727,12 @@ export class PilotStore implements KeyValueStorage {
     }
 
     /**
-     * Copies every pilot key still in localStorage into the database,
-     * one by one: write, read back, compare, and only then remove it from
-     * localStorage. Anything that fails stays resident (header).
+     * Moves every pilot key still in localStorage into the database, one
+     * transaction per key, deciding conflicts as the header says; anything
+     * that fails stays resident.
      */
     private async migrateFromLocalStorage(): Promise<void> {
+        const marks = this.residentMarks();
         for (const key of this.localKeys()) {
             if (!isPilotDataKey(key)) {
                 continue;
@@ -656,25 +741,44 @@ export class PilotStore implements KeyValueStorage {
             if (value == null) {
                 continue;
             }
-            // Newer than anything the database holds for the key: the
-            // localStorage copy is the authoritative one (header).
-            const seq = Math.max(this.nextSeq(),
-                (this.known.get(key)?.seq ?? 0) + 1);
+            const stored = this.known.get(key);
+            const seq = Math.max(this.nextSeq(), (stored?.seq ?? 0) + 1);
             this.lastSeq = seq;
-            let readBack: { seq: number, value: string } | undefined;
-            try {
-                await this.backend.write([{ key, seq, value }]);
-                readBack = await this.backend.read(key);
-            } catch (e) {
-                this.resident.add(key);
-                this.log.error(`Pilot store: could not copy '${key}' to `
-                    + 'IndexedDB; it stays in localStorage.', e);
-                continue;
+            // What the key ends up holding, and what is kept aside.
+            let final: string | null = value;
+            const writes: StoreWrite[] = [];
+            const backup = (loser: string) => writes.push(
+                { key: this.freeBackupKey(key, seq), seq, value: loser });
+            if (!stored || stored.value === value) {
+                if (!stored) {
+                    writes.push({ key, seq, value });
+                }
+            } else if ((marks[key] ?? -Infinity) > stored.seq) {
+                // Written here by a new-build tab after the database copy.
+                writes.push({ key, seq, value });
+                if (stored.value !== null) {
+                    backup(stored.value);
+                }
+            } else if (stored.value === null) {
+                final = null; // A deleted pilot stays deleted.
+                backup(value);
+            } else {
+                const resolution = resolveConflict(key, value, stored.value);
+                if (resolution.winner === 'local') {
+                    writes.push({ key, seq, value });
+                    backup(stored.value);
+                } else if (resolution.winner === 'stored') {
+                    final = stored.value;
+                    backup(value);
+                } else {
+                    final = resolution.value;
+                    if (final !== stored.value) {
+                        writes.push({ key, seq, value: final });
+                    }
+                }
             }
-            if (readBack?.value !== value) {
+            if (!await this.writeVerified(key, writes)) {
                 this.resident.add(key);
-                this.log.error(`Pilot store: '${key}' read back from IndexedDB `
-                    + 'differently; it stays in localStorage.');
                 continue;
             }
             // Single-threaded from here to the remove: nothing in this tab
@@ -685,20 +789,131 @@ export class PilotStore implements KeyValueStorage {
                     + 'copied; it stays in localStorage until the next load.');
                 continue;
             }
-            this.adopt(key, { seq, value });
+            for (const write of writes) {
+                this.adopt(write.key, write);
+            }
             try {
                 this.local.removeItem(key);
             } catch {
-                // Still in localStorage and so still authoritative: the
-                // next load copies it again (idempotent).
                 this.resident.add(key);
                 continue;
             }
+            if (!this.inUseMarked) {
+                this.markInUse();
+            }
+            if (marks[key] !== undefined) {
+                this.stampResident(key, undefined);
+            }
+            const kept = writes.find(w => w.key !== key)?.key;
+            if (final !== value) {
+                this.log.warn(`Pilot store: localStorage's '${key}' did not `
+                    + 'replace the newer stored copy; it is kept at '
+                    + `'${kept ?? '(merged in)'}'.`);
+            } else if (kept) {
+                this.log.warn(`Pilot store: '${key}' from localStorage replaced `
+                    + `the stored copy, which is kept at '${kept}'.`);
+            }
             this.migratedKeys.push(key);
+            // Every write, and the key's final state: a tab still holding
+            // this key in localStorage reads it from memory from now on.
+            const current = this.known.get(key);
+            this.broadcast([...writes.filter(w => w.key !== key),
+                { key, seq: current?.seq ?? seq, value: current?.value ?? null }]);
         }
         if (this.migratedKeys.length > 0) {
             this.log.info(`Pilot store: moved ${this.migratedKeys.length} pilot `
                 + 'key(s) from localStorage to IndexedDB.');
+        }
+    }
+
+    /** Writes `writes` in one transaction and reads each back. */
+    private async writeVerified(key: string, writes: readonly StoreWrite[]):
+        Promise<boolean> {
+        if (writes.length === 0) {
+            return true;
+        }
+        try {
+            await this.backend.write(writes);
+            for (const write of writes) {
+                const back = await this.backend.read(write.key);
+                if (back?.value !== write.value) {
+                    this.log.error(`Pilot store: '${write.key}' read back from `
+                        + `IndexedDB differently; '${key}' stays in localStorage.`);
+                    return false;
+                }
+            }
+            return true;
+        } catch (e) {
+            this.log.error(`Pilot store: could not copy '${key}' to `
+                + 'IndexedDB; it stays in localStorage.', e);
+            return false;
+        }
+    }
+
+    private freeBackupKey(key: string, seq: number): string {
+        let candidate = backupKeyFor(key, seq);
+        for (let n = 1; this.known.get(candidate)?.value != null; n++) {
+            candidate = `${backupKeyFor(key, seq)}-${n}`;
+        }
+        return candidate;
+    }
+
+    private residentMarks(): Record<string, number> {
+        try {
+            const parsed: unknown = JSON.parse(
+                this.local.getItem(RESIDENT_MARKS_KEY) ?? '{}');
+            return typeof parsed === 'object' && parsed !== null
+                ? parsed as Record<string, number> : {};
+        } catch {
+            return {};
+        }
+    }
+
+    /** Records (or, with undefined, forgets) that this build wrote `key`. */
+    private stampResident(key: string, seq: number | undefined): void {
+        const marks = this.residentMarks();
+        if (seq === undefined) {
+            if (!(key in marks)) {
+                return;
+            }
+            delete marks[key];
+        } else {
+            marks[key] = seq;
+        }
+        try {
+            if (Object.keys(marks).length === 0) {
+                this.local.removeItem(RESIDENT_MARKS_KEY);
+            } else {
+                this.local.setItem(RESIDENT_MARKS_KEY, JSON.stringify(marks));
+            }
+        } catch {
+            // Without the stamp, the content rule decides at the next load
+            // (and keeps the loser as a backup).
+        }
+    }
+
+    private markInUse(): void {
+        const key = this.options.inUseKey;
+        if (!key || this.inUseMarked) {
+            return;
+        }
+        try {
+            this.local.setItem(key, '1');
+            this.inUseMarked = true;
+        } catch {
+            // Full: retried right after the first key leaves localStorage.
+        }
+    }
+
+    private writeDeferred(): void {
+        const deferredKey = `${JOURNAL_KEY_PREFIX}deferred:${this.options.tabId}`;
+        try {
+            this.local.setItem(deferredKey, JSON.stringify({
+                version: JOURNAL_VERSION, entries: [...this.deferred.values()],
+            } satisfies JournalFile));
+        } catch (e) {
+            this.log.error('Pilot store: could not journal a refused delete; '
+                + 'the deleted data may come back at the next load.', e);
         }
     }
 

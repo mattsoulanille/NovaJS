@@ -26,10 +26,17 @@ const LOCK_NAME = 'novajs-pilot-store-open';
  * pilots at the next good load).
  */
 export const STORE_IN_USE_KEY = 'novajs:pilotstore:inUse';
-/** How long to wait for IndexedDB to open before giving up on it. */
+/**
+ * How long to wait for IndexedDB to open before trying once more, and then
+ * giving up on it.
+ */
 const OPEN_TIMEOUT_MS = 8000;
 /** How long to wait for another tab's migration before going without it. */
 const LOCK_TIMEOUT_MS = 15000;
+/** Where an undecodable record is moved: `<key>:undecodable:<time>`. */
+const UNDECODABLE_INFIX = ':undecodable:';
+/** How long PilotStore.open (lock wait, load, migration) may take. */
+const STORE_OPEN_TIMEOUT_MS = 30000;
 /** Values shorter than this are stored as they are (gzip would not pay). */
 const COMPRESS_MIN_CHARS = 1024;
 
@@ -48,9 +55,22 @@ export type EncodedValue =
  * never produces one, but a quarantined raw value could hold anything,
  * and such a value is stored uncompressed rather than altered.
  */
-function isWellFormed(text: string): boolean {
-    return !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
-        .test(text);
+export function isWellFormed(text: string): boolean {
+    // A loop, not a lookbehind regex: Safari before 16.4 cannot even
+    // parse one, which would take the whole bundle down.
+    for (let i = 0; i < text.length; i++) {
+        const unit = text.charCodeAt(i);
+        if (unit >= 0xD800 && unit <= 0xDBFF) {
+            const next = text.charCodeAt(i + 1);
+            if (!(next >= 0xDC00 && next <= 0xDFFF)) {
+                return false;
+            }
+            i++;
+        } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+            return false;
+        }
+    }
+    return true;
 }
 
 async function pipeBytes(bytes: Uint8Array,
@@ -93,7 +113,9 @@ export async function decodeValue(stored: { enc?: unknown, data?: unknown }):
         || stored.data instanceof ArrayBuffer)) {
         const bytes = await pipeBytes(new Uint8Array(stored.data),
             new DecompressionStream('gzip'));
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        // ignoreBOM: a value that STARTS with U+FEFF keeps it.
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+            .decode(bytes);
     }
     throw new Error(`Unknown stored encoding '${String(stored.enc)}'.`);
 }
@@ -151,14 +173,33 @@ export class IndexedDbPilotBackend implements PilotStoreBackend {
         const rows = await requestPromise(
             tx.objectStore(OBJECT_STORE).getAll()) as StoredRecord[];
         const records = new Map<string, { seq: number, value: string | null }>();
-        const unreadable: string[] = [];
+        const bad: StoredRecord[] = [];
         for (const row of rows) {
+            if (row.key.includes(UNDECODABLE_INFIX)) {
+                continue; // Already set aside; raw bytes, never decoded.
+            }
             try {
                 records.set(row.key,
                     { seq: row.seq, value: await decodeValue(row) });
             } catch {
-                unreadable.push(row.key);
+                bad.push(row);
             }
+        }
+        // Move what cannot be decoded aside, raw, so no write lands on it.
+        const unreadable: { key: string, movedTo: string }[] = [];
+        if (bad.length > 0) {
+            const moveTx = this.db.transaction(OBJECT_STORE, 'readwrite',
+                { durability: 'strict' });
+            const done = transactionDone(moveTx);
+            const objects = moveTx.objectStore(OBJECT_STORE);
+            const at = Date.now();
+            for (const row of bad) {
+                const movedTo = `${row.key}${UNDECODABLE_INFIX}${at}`;
+                objects.put({ ...row, key: movedTo });
+                objects.delete(row.key);
+                unreadable.push({ key: row.key, movedTo });
+            }
+            await done;
         }
         return { records, unreadable };
     }
@@ -293,13 +334,67 @@ declare global {
     }
 }
 
+/** Whether this browser's pilots have (begun to) move to IndexedDB. */
+function storeInUse(local: Storage): boolean {
+    try {
+        return local.getItem(STORE_IN_USE_KEY) !== null;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * The page cannot use the store. On a browser that never used it, plain
+ * localStorage is exactly right. On one whose pilots are (partly) in
+ * IndexedDB, it is not: pilot writes are refused for this page load and
+ * the player is told.
+ */
+function fallBack(local: Storage, why: string, error: unknown): undefined {
+    if (!storeInUse(local)) {
+        console.warn(`Pilot store: ${why}; pilots stay in localStorage `
+            + '(about 5 MB).', error);
+        return undefined;
+    }
+    console.error(`Pilot store: ${why}, and this browser keeps its pilots `
+        + 'in IndexedDB. Saving is off for this page load.', error);
+    installClientStorage(pilotDataUnavailable(local));
+    try {
+        window.alert('NovaJS could not open the browser storage that holds '
+            + 'your pilots, so they cannot be loaded or saved right now. '
+            + 'Nothing has been deleted. Try reloading the page or '
+            + 'restarting the browser.');
+    } catch {
+        // No alert (headless): the console error stands.
+    }
+    return undefined;
+}
+
+/** {@link fallBack}, for the specs. */
+export const fallBackWithoutStore = fallBack;
+
+/** Opens IndexedDB, waiting OPEN_TIMEOUT_MS; a late open is closed unused. */
+async function openBackendOnce(): Promise<IndexedDbPilotBackend> {
+    const opening = IndexedDbPilotBackend.open();
+    let gaveUp = false;
+    opening.then(late => {
+        if (gaveUp) {
+            late.close();
+        }
+    }, () => undefined);
+    try {
+        return await timeout(opening, OPEN_TIMEOUT_MS, 'Opening IndexedDB');
+    } catch (e) {
+        gaveUp = true;
+        throw e;
+    }
+}
+
 /**
  * Opens the pilot store and makes it the client's storage. Call (and
- * await) before anything reads a save. Never rejects: when IndexedDB is
- * unavailable the page keeps plain localStorage, exactly as before the
- * store existed — unless this browser's pilots already moved to
- * IndexedDB, in which case pilot writes are refused for this page load
- * (see {@link pilotDataUnavailable}) and the player is told.
+ * await) before anything reads a save. Never rejects and never hangs: it
+ * settles within about a minute in the worst case (two IndexedDB open
+ * attempts, then the store's own load and migration under a timeout).
+ * When the store cannot be used, see {@link fallBack}.
  */
 export async function installBrowserPilotStore():
     Promise<PilotStore | undefined> {
@@ -307,52 +402,20 @@ export async function installBrowserPilotStore():
     if (!local) {
         return undefined;
     }
-    let backend: IndexedDbPilotBackend | undefined;
+    if (typeof indexedDB === 'undefined') {
+        return fallBack(local, 'this browser has no IndexedDB', undefined);
+    }
+    let backend: IndexedDbPilotBackend;
     try {
-        if (typeof indexedDB === 'undefined') {
-            throw new Error('This browser has no IndexedDB.');
-        }
-        const opening = IndexedDbPilotBackend.open();
-        let gaveUp = false;
-        // An open that completes after the timeout is closed, unused.
-        opening.then(late => {
-            if (gaveUp) {
-                late.close();
-            }
-        }, () => undefined);
+        backend = await openBackendOnce();
+    } catch (first) {
+        console.warn('Pilot store: IndexedDB did not open; trying once more.',
+            first);
         try {
-            backend = await timeout(opening, OPEN_TIMEOUT_MS,
-                'Opening IndexedDB');
+            backend = await openBackendOnce();
         } catch (e) {
-            gaveUp = true;
-            throw e;
+            return fallBack(local, 'IndexedDB will not open', e);
         }
-    } catch (e) {
-        backend = undefined;
-        let inUse = false;
-        try {
-            inUse = local.getItem(STORE_IN_USE_KEY) !== null;
-        } catch {
-            inUse = false;
-        }
-        if (inUse) {
-            console.error('Pilot store: IndexedDB will not open, and this '
-                + 'browser keeps its pilots there. Saving is off for this '
-                + 'page load.', e);
-            installClientStorage(pilotDataUnavailable(local));
-            try {
-                window.alert('NovaJS could not open the browser storage that '
-                    + 'holds your pilots, so they cannot be loaded or saved '
-                    + 'right now. Nothing has been deleted. Try reloading the '
-                    + 'page or restarting the browser.');
-            } catch {
-                // No alert (headless): the console error stands.
-            }
-        } else {
-            console.warn('Pilot store: IndexedDB is unavailable; pilots stay '
-                + 'in localStorage (about 5 MB).', e);
-        }
-        return undefined;
     }
     let channel: BroadcastChannel | undefined;
     try {
@@ -361,9 +424,13 @@ export async function installBrowserPilotStore():
     } catch {
         channel = undefined;
     }
+    // Set once this page has given up waiting: the open then stops before
+    // migrating (beforeMigrate), so a page that went on without the store
+    // never has keys moved out from under it.
+    let abandoned = false;
     let store: PilotStore;
     try {
-        store = await PilotStore.open({
+        store = await timeout(PilotStore.open({
             local,
             backend,
             tabId: tabId(),
@@ -372,21 +439,22 @@ export async function installBrowserPilotStore():
             storageManager: typeof navigator !== 'undefined'
                 ? navigator.storage : undefined,
             withLock: withOpenLock,
-        });
+            inUseKey: STORE_IN_USE_KEY,
+            beforeMigrate: () => {
+                if (abandoned) {
+                    throw new Error('The page stopped waiting for the store.');
+                }
+            },
+        }), STORE_OPEN_TIMEOUT_MS, 'Opening the pilot store');
     } catch (e) {
-        // The database opened but could not be read. Nothing was moved
-        // out of localStorage (migration runs after the read), so the
-        // page can safely stay where it is.
-        console.error('Pilot store: could not read IndexedDB; pilots stay '
-            + 'in localStorage for this page load.', e);
+        abandoned = true;
+        // The read failed or took too long. If migration had begun,
+        // STORE_IN_USE_KEY is set and fallBack refuses pilot writes; if
+        // not, nothing left localStorage and plain localStorage is right.
+        // (A migration still running finishes on its own: every key it
+        // moves is safe in IndexedDB, and this page writes none.)
         channel?.close();
-        backend.close();
-        return undefined;
-    }
-    try {
-        local.setItem(STORE_IN_USE_KEY, '1');
-    } catch {
-        // Only the unavailable-IndexedDB guard reads it.
+        return fallBack(local, 'IndexedDB could not be read', e);
     }
     setCurrentPilotStore(store);
     installClientStorage(store);

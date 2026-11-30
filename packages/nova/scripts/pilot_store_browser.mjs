@@ -13,6 +13,10 @@
  *  3. ROOM. The pilot is forked through the dialog until there are COUNT
  *     pilots (each ~3 MB as a file), then the page reloads (and a second
  *     tab opens): all must still be listed with their checkpoints.
+ *  3b. OLD-BUILD TAB. localStorage pilot keys are written behind the
+ *     store's back (a stale first-day save, a one-checkpoint history),
+ *     then the page reloads: the real pilot must win and the stale
+ *     copies be kept as backups in IndexedDB.
  *  4. PLAY. The newest fork is opened and flown: land at the nearest
  *     planet, depart (a checkpoint), save; after a reload the pilot has
  *     the new checkpoint and the save it left with.
@@ -284,6 +288,40 @@ try {
     check(secondStatus.migrated.length === 0 && secondStatus.keys === usage.status.keys,
         `second tab: migrated ${secondStatus.migrated.length}, keys ${secondStatus.keys}`);
     await second.close();
+
+    // ── 3b. An old-build tab writes behind the store's back ───────────
+    // (a stale save started from the scenario's first day, and a
+    // one-checkpoint history rebuilt from nothing): the real pilot must
+    // win at the next load, and the stale copies be kept as backups.
+    const victim = reloaded[0];
+    const victimKey = await page.evaluate(id => JSON.parse(
+        localStorage.getItem('novajs:pilots')).pilots.find(p => p.id === id)
+        .saveKey, victim.id);
+    const realBefore = await idbContents(page);
+    const staleSave = JSON.stringify({ ...file.save, data: {
+        ...file.save.data, date: { day: 1, month: 1, year: 1177 } } });
+    const staleHistory = JSON.stringify({ version: 1, base: file.save,
+        checkpoints: [{ id: '1', label: 'Departed Earth', patch: [] }], nextId: 2 });
+    await page.evaluate((key, s, h) => {
+        localStorage.setItem(key, s);
+        localStorage.setItem(`${key}:history`, h);
+    }, victimKey, staleSave, staleHistory);
+    await openTitle(page);
+    const afterStale = await idbContents(page);
+    const lsAfterStale = await page.evaluate(() => Object.keys(localStorage)
+        .filter(k => k === 'novajs:save' || k.startsWith('novajs:save:')));
+    check(afterStale.values[victimKey] === realBefore.values[victimKey]
+        && afterStale.values[`${victimKey}:history`]
+            === realBefore.values[`${victimKey}:history`],
+    'old-build tab: the real save and history won');
+    const backups = Object.keys(afterStale.values)
+        .filter(k => k.startsWith(`${victimKey}:backup:`)
+            || k.startsWith(`${victimKey}:history:backup:`));
+    check(backups.some(k => afterStale.values[k] === staleSave)
+        && backups.some(k => afterStale.values[k] === staleHistory),
+    `old-build tab: the stale copies are kept as backups (${backups.join(', ')})`);
+    check(lsAfterStale.length === 0, 'old-build tab: localStorage cleared again');
+    await openPilotDialog(page);
 
     // ── 4. Play the newest fork: land, depart, save, reload ───────────
     const target = reloaded.at(-1);
