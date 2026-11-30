@@ -2,8 +2,9 @@
  * Headless-browser check of the space starfield's density and depth range
  * against the original (docs/reference_experiments.md, "Starfield
  * (starfield)"): at 1920x1080 the original shows about 20 stars in its
- * 1726x1080 play area (~11 per megapixel), each moving at 0.25-0.75 of the
- * ship's screen speed.
+ * 1726x1080 play area (~10 per megapixel), each moving at 0.65-1.0 of the
+ * ship's screen speed. Before that measurement NovaJS showed about 40 per
+ * megapixel at 0.5-1.0.
  *
  * A fresh pilot enters SYSTEM in flight; the script screenshots the view at
  * rest and again after coasting, and reads the live Starfield: how many
@@ -16,9 +17,9 @@
  *       [SYSTEM=nova:130] [OUT=<dir>]
  *   (from packages/nova, with `PORT=<port> node dist/server.js` running)
  *
- * Exits 0 when every sample has 8-40 stars per megapixel of play area
- * (the original: 10-11, so a seeded sample scatters around that), every
- * star's screen-speed factor lies within [MIN, MAX] (0.25-0.75), and the
+ * Exits 0 when every sample has 8-16 stars per megapixel of play area
+ * (the original: 9-11, so a seeded sample scatters around that), every
+ * star's screen-speed factor lies within [MIN, MAX] (0.65-1.0), and the
  * page logged no errors.
  */
 import os from 'node:os';
@@ -31,8 +32,8 @@ if (!PORT) {
 }
 const SYSTEM = process.env.SYSTEM ?? 'nova:130';
 const OUT = process.env.OUT ?? os.tmpdir();
-const MIN = Number(process.env.MIN ?? 0.25);
-const MAX = Number(process.env.MAX ?? 0.75);
+const MIN = Number(process.env.MIN ?? 0.65);
+const MAX = Number(process.env.MAX ?? 1);
 const CHROME = process.env.CHROME_PATH
     ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const W = 1920, H = 1080, PLAY_W = 1726;
@@ -121,7 +122,7 @@ try {
             bad.push(`${s.name}: ${s.error}`);
             continue;
         }
-        if (s.perMp < 8 || s.perMp > 40) {
+        if (s.perMp < 8 || s.perMp > 16) {
             bad.push(`${s.name}: ${s.perMp} stars per megapixel`);
         }
         const out = s.speeds.filter(v => v < MIN - 1e-6 || v > MAX + 1e-6);

@@ -137,16 +137,16 @@ describe("starfieldMurkAlpha", () => {
 
     it("keeps stars visible past the murk even at full murk", () => {
         expect(starfieldMurkAlpha(0, murk(100))).toBeCloseTo(0.6);
-        expect(starfieldMurkAlpha(0.5, murk(100))).toBeCloseTo(0.2);
+        expect(starfieldMurkAlpha(0.35, murk(100))).toBeCloseTo(0.6);
     });
 
     it("dims stars with murk", () => {
         expect(starfieldMurkAlpha(0, murk(50))).toBeCloseTo(0.8);
     });
 
-    it("fades deeper parallax layers more", () => {
-        expect(starfieldMurkAlpha(0.5, murk(50)))
-            .toBeLessThan(starfieldMurkAlpha(0, murk(50)));
+    it("dims every depth alike (measured: Holpa, murk 50)", () => {
+        expect(starfieldMurkAlpha(0.35, murk(50)))
+            .toBe(starfieldMurkAlpha(0, murk(50)));
     });
 
     it("brightens when an outfit reduces murk", () => {

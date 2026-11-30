@@ -27,7 +27,7 @@ import { DisplayRoot, WorldLayer } from "./stage_resource.js";
  *  - Murk (0-100) is dust obscuring the view. Each space object fades into
  *    the background colour with distance from the player's ship (murk
  *    controls how aggressive that falloff is), the starfield dims with murk
- *    (deeper parallax layers more), and a subtle background-coloured haze
+ *    (every depth alike, as the original's), and a subtle background-coloured haze
  *    overlays the scene. A negative murk value is treated as zero murk but
  *    also hides the starfield.
  */
@@ -97,27 +97,29 @@ export function murkAlpha(distance: number, murk: MurkState): number {
 }
 
 /**
- * How much dimming murk applies to the shallowest stars (parallax factor 0)
- * at murk 100.
+ * How much murk 100 dims a star. Measured on the original (starfield,
+ * docs/reference_experiments.md "Starfield (starfield)"): in Holpa (murk
+ * 50, background #180808) every star is still drawn, the brightest
+ * sprite's white centre comes out #bdadad, and the slowest and fastest
+ * stars of one sprite come out alike, so the dimming does not depend on a
+ * star's depth. 0.4 puts murk 50 at alpha 0.8, which under the ambient
+ * haze lands within ~10 of that #bdadad (GUESS: linear in murk, only
+ * murk 50 measured).
  */
-const STAR_DIM_SHALLOW = 0.4;
-/** Additional dimming per unit of parallax factor: deeper stars fade more. */
-const STAR_DIM_PER_FACTOR = 0.8;
+const STAR_DIM_AT_FULL_MURK = 0.4;
 
 /**
  * How much of a star murk leaves visible, as an alpha in [0, 1]. Stars dim
- * with murk — without that, distant ships fading out while the stars stay
- * crisp reads as cloaking rather than as dust — and stars with a higher
- * parallax factor read as deeper in the background, so they fade more:
- *     alpha = 1 - (murk / 100) * (0.4 + 0.8 * factor)
- * Unlike ships, the starfield stays visible PAST the murk (the real engine
- * shows stars through it): even at murk 100 the shallowest stars keep alpha
- * 0.6 and the deepest (factor 0.5) keep 0.2.
+ * with murk, the same at every depth:
+ *     alpha = 1 - (murk / 100) * 0.4
+ * so even at murk 100 the starfield keeps alpha 0.6 (the real engine shows
+ * stars through the murk). `factor` (the star's parallax factor) is unused
+ * since the starfield measurement; it stays in the signature for the
+ * Starfield.dim hook.
  */
-export function starfieldMurkAlpha(factor: number, murk: MurkState): number {
+export function starfieldMurkAlpha(_factor: number, murk: MurkState): number {
     const m = effectiveMurk(murk);
-    return Math.max(0,
-        1 - (m / 100) * (STAR_DIM_SHALLOW + STAR_DIM_PER_FACTOR * factor));
+    return Math.max(0, 1 - (m / 100) * STAR_DIM_AT_FULL_MURK);
 }
 
 /**

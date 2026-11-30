@@ -151,9 +151,8 @@ export class Starfield {
     }
 
     /**
-     * Sets each star's alpha from its parallax depth factor. Used by murk to
-     * dim the starfield: a higher factor reads as deeper in the background,
-     * so those stars fade more under dust.
+     * Sets each star's alpha from its parallax depth factor (stars a later
+     * resize adds get it too). Used by murk to dim the starfield.
      */
     dim(alphaFor: (factor: number) => number) {
         this.alphaFor = alphaFor;
