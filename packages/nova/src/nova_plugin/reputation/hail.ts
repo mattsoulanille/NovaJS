@@ -1940,6 +1940,15 @@ export const MISC_STRING_TABLE = 'nova:2002';
  */
 export const NO_RESPONSE_INDEX = 52;
 export const NO_RESPONSE_FALLBACK = 'No response.';
+/**
+ * "Unable to send hail - target ship is entering hyperspace." — the status
+ * line (and no channel) for a hail at a ship that is jumping out (reference
+ * "Request Assistance, H1": a trader that was jumping out, and a Kit
+ * Assist Warship the next wave). See travel's enteringHyperspace.
+ */
+export const ENTERING_HYPERSPACE_INDEX = 53;
+export const ENTERING_HYPERSPACE_FALLBACK =
+    'Unable to send hail - target ship is entering hyperspace.';
 export const DOCKING_DENIED_INDEX = 81;
 export const LANDING_DENIED_INDEX = 82;
 export const CLEARED_TO_DOCK_INDEX = 95;

@@ -8872,6 +8872,24 @@ fuel is refused; a neutral warship sells like the trader; Accept Price is
 greyed for a pilot who cannot pay. Finding 7 (a jumping-out ship) was not
 checked here.
 
+**Applied (H1 finding 7), 2026-11-29** (Matthew: "NPCs can be hailed after
+they jump out of the system"). Before: `y` at a ship in its jump sequence
+opened a channel, and a channel opened before the ship left stayed open
+after it had gone ("No Target" in the pane, the buttons still live). Now
+`y` at a ship that is jumping out (travel's `enteringHyperspace`: every
+stage but 'arriving') prints STR# 2002 53 "Unable to send hail - target
+ship is entering hyperspace." with the can't-do beep and opens nothing
+(`N/display/hail_dialog_plugin.ts` `hailTargetIsEnteringHyperspace`); the
+ship stays targeted until it is gone. An open channel closes when its ship
+starts to jump out (with the same line), leaves (a gate), explodes, or the
+player's lock on it drops (a cloak) (`hailChannelLost`,
+`HailChannelWatchSystem`); applyHail ignores actions at a ship jumping out
+or exploding. The original never meets the open-channel case (its comm
+dialog pauses the game: "Tribute (R18), wave 39", "Request Assistance: the
+refuel and the repair"), so closing it is NovaJS's choice.
+GUESS: the refusal covers the whole sequence (the stop and the turn as
+well as the streak); finding 7's runs did not time the stages.
+
 Confidence: medium for 5 (three refusals, one pilot), high for the fuel
 dialog's texts (screenshots), low for the amount of fuel (bar read).
 

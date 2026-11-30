@@ -4,6 +4,7 @@ import { Entity } from 'nova_ecs/entity';
 import { EcsEvent } from 'nova_ecs/events';
 import { Plugin } from 'nova_ecs/plugin';
 import { Resource } from 'nova_ecs/resource';
+import { System } from 'nova_ecs/system';
 import { World } from 'nova_ecs/world';
 import { Subscription } from 'rxjs';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
@@ -12,8 +13,8 @@ import {
     isPort, displayName, SystemIdResource,
 } from '../nova_plugin/core/index.js';
 import {
-    DisabledComponent, FuelComponent, OutfitsStateComponent, ShipDataComponent,
-    TargetComponent,
+    DisabledComponent, ExplodingComponent, FuelComponent,
+    OutfitsStateComponent, ShipDataComponent, TargetComponent,
 } from '../nova_plugin/ship/index.js';
 import { escortParent, EscortAction } from '../nova_plugin/escorts/index.js';
 import {
@@ -41,6 +42,7 @@ import {
     laterStellarHaggle, lowerPlanetBribe, planetBribeAsk,
     StellarHaggleState, stellarBribeDeclinedText, stellarHaggleFrom,
     lowerMercyPrice, MercyHaggleState, mercyPrice, NO_MERCY_HAGGLE,
+    ENTERING_HYPERSPACE_FALLBACK, ENTERING_HYPERSPACE_INDEX,
 } from '../nova_plugin/reputation/index.js';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import {
@@ -51,7 +53,7 @@ import {
     tributeResponseText,
 } from '../nova_plugin/encounters/index.js';
 import {
-    stellarHostileTo, stellarTakesDemands,
+    enteringHyperspace, JumpComponent, stellarHostileTo, stellarTakesDemands,
 } from '../nova_plugin/travel/index.js';
 import { afterSimulationFrames, SimulationTimeResource } from './simulation_time.js';
 import { isIffHostile } from '../nova_plugin/combat/index.js';
@@ -152,6 +154,20 @@ export const PLAYER_HAIL_SENT_TEXT = 'Message sent.';
 const BOUGHT_OFF_REFRESH_TRIES = 5;
 const HailControlsSubscription =
     new Resource<Subscription>('HailControlsSubscription');
+/** The plugin's per-frame check on an open ship channel (watchChannel). */
+const HailChannelWatchResource =
+    new Resource<() => void>('HailChannelWatch');
+/**
+ * Closes an open channel whose ship has left the system or started its
+ * jump out (hailChannelLost), once per display frame.
+ */
+export const HailChannelWatchSystem = new System({
+    name: 'HailChannelWatchSystem',
+    args: [HailChannelWatchResource] as const,
+    step(watch) {
+        watch();
+    },
+});
 
 /** Fired when a hail dialog action needs a deterministic sim effect. */
 export const HailRequestEvent =
@@ -295,6 +311,61 @@ export function hailTargetIsDisabled(world: World): boolean {
     const shipTarget = shipTargetUuid
         ? world.entities.get(shipTargetUuid) : undefined;
     return !!shipTarget?.components.has(DisabledComponent);
+}
+
+/**
+ * Whether the hail key is aimed at a ship that is JUMPING OUT of the
+ * system (travel's enteringHyperspace: any stage of its jump sequence but
+ * the arrival). The original opens no channel: "Unable to send hail -
+ * target ship is entering hyperspace." on the status line (STR# 2002
+ * index 53; reference "Request Assistance, H1"). The ship stays targeted
+ * until it is gone, when the target pane drops to "No Target" (the sim's
+ * TargetRemovedSystem).
+ */
+export function hailTargetIsEnteringHyperspace(world: World): boolean {
+    const player = getPlayerShip(world);
+    const shipTargetUuid = player?.entity.components.get(TargetComponent)
+        ?.target;
+    const shipTarget = shipTargetUuid
+        ? world.entities.get(shipTargetUuid) : undefined;
+    return enteringHyperspace(shipTarget?.components.get(JumpComponent));
+}
+
+/**
+ * Why an open channel to a SHIP has to close, if it does: the ship is
+ * 'gone' (it left the system — jumped, went through a gate — or was
+ * deleted; it is exploding; or the simulation dropped the player's lock
+ * on it, as a cloak does), or it is 'hyperspace' (it started its jump
+ * out). Undefined while the channel may stay open, and always for a
+ * stellar's channel.
+ *
+ * The original never meets this: its comm dialog pauses the game, so the
+ * hailed ship cannot leave with the channel up. NovaJS's game goes on
+ * under the dialog (display/flight_overlays.ts), and a channel left open
+ * to a ship that had left let the player keep pressing Request Assistance
+ * at it ("NPCs can be hailed after they jump out of the system", Matthew
+ * 2026-11-29). Reads only the mirrored entities, so it is client-local.
+ */
+export function hailChannelLost(world: World, targetUuid: string):
+    'gone' | 'hyperspace' | undefined {
+    const target = world.entities.get(targetUuid);
+    if (!target) {
+        return 'gone';
+    }
+    if (target.components.has(PlanetComponent)) {
+        return undefined;
+    }
+    if (target.components.has(ExplodingComponent)) {
+        return 'gone';
+    }
+    if (enteringHyperspace(target.components.get(JumpComponent))) {
+        return 'hyperspace';
+    }
+    const lock = getPlayerShip(world)?.entity.components.get(TargetComponent);
+    if (lock && lock.target !== targetUuid) {
+        return 'gone';
+    }
+    return undefined;
 }
 
 /** What the player ship needs help with (hail.ts's assistNeed — the same
@@ -1960,6 +2031,49 @@ export const HailDialogPlugin: Plugin = {
             playUiSound(world, { id: BEEP_CANT_DO });
         };
 
+        /**
+         * The original's line for a hail at a ship that is jumping out:
+         * "Unable to send hail - target ship is entering hyperspace."
+         * (STR# 2002 index 53) on the status line. `beep` for the hail key
+         * itself (a refusal, like the others above); an open channel the
+         * ship's jump closes (watchChannel) shows the line alone.
+         */
+        const refuseEnteringHyperspace = async (beep: boolean):
+            Promise<void> => {
+            const miscStrings =
+                await loadStrings(displayAssets, MISC_STRING_TABLE);
+            showStatusMessage(world, miscString(miscStrings,
+                ENTERING_HYPERSPACE_INDEX, ENTERING_HYPERSPACE_FALLBACK));
+            if (beep) {
+                playUiSound(world, { id: BEEP_CANT_DO });
+            }
+        };
+
+        /** The ship the channel being shown (or still rendering) is to. */
+        let channelShip: string | undefined;
+        /**
+         * Closes an open ship channel once the ship has left (see
+         * hailChannelLost): gone, or jumping out, which also puts the
+         * original's "entering hyperspace" line up. Run every display
+         * frame by HailChannelWatchSystem.
+         */
+        const watchChannel = (): void => {
+            if (channelShip === undefined) {
+                return;
+            }
+            const lost = hailChannelLost(world, channelShip);
+            if (!lost) {
+                return;
+            }
+            channelShip = undefined;
+            dialog.withdraw();
+            if (lost === 'hyperspace') {
+                void refuseEnteringHyperspace(false);
+            }
+        };
+        world.resources.set(HailChannelWatchResource, watchChannel);
+        world.addSystem(HailChannelWatchSystem);
+
         let opening = false;
         const openHail = async (): Promise<void> => {
             if (dialog.container.visible || opening) {
@@ -1974,6 +2088,12 @@ export const HailDialogPlugin: Plugin = {
                 // new one (afterSimulationFrames).
                 await afterSimulationFrames(world);
                 if (dialog.container.visible || MenuControls.focused) {
+                    return;
+                }
+                // A ship jumping out takes no hail (reference "Request
+                // Assistance, H1"): the status line says why, no channel.
+                if (hailTargetIsEnteringHyperspace(world)) {
+                    await refuseEnteringHyperspace(true);
                     return;
                 }
                 // Nobody is home on a dead moon, nor on a disabled ship: no
@@ -2014,6 +2134,16 @@ export const HailDialogPlugin: Plugin = {
                 if (landedIn(world) || MenuControls.focused) {
                     return;
                 }
+                // The ship left while the context was computed (the game
+                // goes on under the hail): no channel to a ship that is
+                // not there, nor to one that has started its jump out.
+                const lost = hailChannelLost(world, computed.target);
+                if (lost) {
+                    if (lost === 'hyperspace') {
+                        await refuseEnteringHyperspace(true);
+                    }
+                    return;
+                }
                 currentTarget = computed.target;
                 currentReplies = computed.replies;
                 currentChannel = lastChannel = channel;
@@ -2022,8 +2152,10 @@ export const HailDialogPlugin: Plugin = {
                 currentBribePurpose = computed.context.bribe?.purpose;
                 // Re-add to move above later-added containers (spaceport).
                 stage.addChild(dialog.container);
+                channelShip = computed.target;
                 await dialog.show(computed.context);
             } finally {
+                channelShip = undefined;
                 opening = false;
             }
         };
@@ -2077,6 +2209,8 @@ export const HailDialogPlugin: Plugin = {
     },
     remove(world) {
         flightOverlays(world).unregister('hail channel');
+        world.removeSystem(HailChannelWatchSystem);
+        world.resources.delete(HailChannelWatchResource);
         world.resources.get(HailControlsSubscription)?.unsubscribe();
         const dialog = world.resources.get(HailDialogResource);
         // A channel still open while its world dies (a jump completing

@@ -20,6 +20,7 @@ import {
     MERCY_ACCEPTED_FALLBACK, MERCY_ACCEPTED_FIRST_INDEX, MISC_STRING_TABLE,
     NO_NEED_RESPONSE_COUNT, NO_NEED_RESPONSE_FALLBACK,
     NO_NEED_RESPONSE_FIRST_INDEX, NO_RESPONSE_FALLBACK, NO_RESPONSE_INDEX,
+    ENTERING_HYPERSPACE_FALLBACK, ENTERING_HYPERSPACE_INDEX,
     mercyRefusedText, MERCY_REFUSED_COUNT, MERCY_REFUSED_FALLBACK,
     MERCY_REFUSED_FIRST_INDEX, shipNoResponseText, SHIP_NO_RESPONSE_COUNT,
     SHIP_NO_RESPONSE_FALLBACK, SHIP_NO_RESPONSE_FIRST_INDEX,
@@ -194,6 +195,10 @@ describe('StringTable against real Nova data', () => {
             expect(table.strings[NO_RESPONSE_INDEX]).toBe(NO_RESPONSE_FALLBACK);
             expect(table.strings[NO_RESPONSE_INDEX + 1]).toBe(
                 'Unable to send hail - target ship is entering hyperspace.');
+            // ...which is the line a hail at a ship jumping out gets.
+            expect(ENTERING_HYPERSPACE_INDEX).toBe(NO_RESPONSE_INDEX + 1);
+            expect(table.strings[ENTERING_HYPERSPACE_INDEX])
+                .toBe(ENTERING_HYPERSPACE_FALLBACK);
         });
 
     it('pins the CHANNEL-OPEN group a ship answers a fresh hail with '

@@ -24,6 +24,7 @@ import {
 } from '../nova_plugin/player/index.js';
 import {
     ShipDataComponent, TargetComponent, DisabledComponent, FuelComponent,
+    ExplodingComponent,
 } from '../nova_plugin/ship/index.js';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import {
@@ -39,7 +40,7 @@ import {
     FLOCK_REFUSAL_FALLBACK,
     planetRefusesBribe, planetLowerPriceCounters, bribeDay,
     MERCY_LOWERED_FIRST_INDEX, NO_MERCY_HAGGLE, shipBribePrice,
-    fuelSaleMoodText, hashString,
+    fuelSaleMoodText, hashString, ENTERING_HYPERSPACE_INDEX,
 } from '../nova_plugin/reputation/index.js';
 import {
     boughtOffContext, CANNOT_UPGRADE_TEXT, escortReadout, HailContext, HailPage, HailPress, haggleText,
@@ -53,7 +54,10 @@ import { getDefaultRankData } from 'novadatainterface/rank_data';
 import {
     PlanetComponent, PlanetDataComponent, PlanetTargetComponent,
     StellarBribesComponent, StellarHaggleComponent, SystemVisitComponent,
+    JumpComponent,
 } from '../nova_plugin/travel/index.js';
+import { StatusLineResource } from './status_line_resource.js';
+import type { StatusLine } from './status_message_plugin.js';
 import { TimePlugin } from 'nova_ecs/plugins/time_plugin';
 import { SimulationTimeResource } from './simulation_time.js';
 import * as PIXI from 'pixi.js';
@@ -70,7 +74,7 @@ import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import {
     assistAnswer, computeContext, fuelOffer, HailDialogPlugin, mercyOffer,
     HailDialogResource, hailIsUnanswerable,
-    hailTargetIsDisabled,
+    hailTargetIsDisabled, hailTargetIsEnteringHyperspace, hailChannelLost,
     shipIdentityBlock,
     targetIsFighting,
 } from './hail_dialog_plugin.js';
@@ -3216,5 +3220,239 @@ describe('a NEUTRAL ship\'s answers (reference H1 waves 16 and 17)', () => {
                             .toBe('main');
                     });
             });
+    });
+});
+
+/**
+ * Matthew (2026-11-29): "NPCs can be hailed after they jump out of the
+ * system". Two holes: `y` at a ship in its jump out opened a channel (the
+ * original refuses it, "Unable to send hail - target ship is entering
+ * hyperspace.", reference "Request Assistance, H1"), and a channel opened
+ * before the ship left stayed open after it had gone, its buttons still
+ * live (the original's comm dialog pauses the game, so it never meets
+ * this; NovaJS's game goes on under the dialog).
+ */
+describe('hailing a ship that is leaving the system', () => {
+    const LEAVING = ['stopping', 'aligning', 'spinup', 'accelerating'] as const;
+    const HYPERSPACE_LINE =
+        'Unable to send hail - target ship is entering hyperspace.';
+
+    function jumping(stage: typeof LEAVING[number] | 'arriving') {
+        return (target: Entity) => target.components.set(JumpComponent, {
+            stage, direction: 0, to: '', vanish: true,
+        });
+    }
+
+    describe('hailTargetIsEnteringHyperspace', () => {
+        for (const stage of LEAVING) {
+            it(`is true for a target in its jump out (${stage})`, () => {
+                const { world } = makeWorld(jumping(stage));
+                expect(hailTargetIsEnteringHyperspace(world)).toBeTrue();
+            });
+        }
+
+        it('is false for a ship arriving, or not jumping at all', () => {
+            expect(hailTargetIsEnteringHyperspace(
+                makeWorld(jumping('arriving')).world)).toBeFalse();
+            expect(hailTargetIsEnteringHyperspace(
+                makeWorld(() => undefined).world)).toBeFalse();
+        });
+
+        it('is false with nothing targeted', () => {
+            const { world } = makeWorld(jumping('spinup'));
+            world.entities.get(PLAYER)!.components
+                .set(TargetComponent, { target: undefined });
+            expect(hailTargetIsEnteringHyperspace(world)).toBeFalse();
+        });
+    });
+
+    describe('hailChannelLost', () => {
+        it('keeps a channel to a ship that is still here', () => {
+            const { world } = makeWorld(() => undefined);
+            expect(hailChannelLost(world, TARGET)).toBeUndefined();
+        });
+
+        it('is "gone" once the ship has left the system', () => {
+            const { world } = makeWorld(() => undefined);
+            world.entities.delete(TARGET);
+            expect(hailChannelLost(world, TARGET)).toBe('gone');
+        });
+
+        it('is "hyperspace" while it jumps out, but not as it arrives', () => {
+            expect(hailChannelLost(makeWorld(jumping('accelerating')).world,
+                TARGET)).toBe('hyperspace');
+            expect(hailChannelLost(makeWorld(jumping('arriving')).world,
+                TARGET)).toBeUndefined();
+        });
+
+        it('is "gone" for a ship in its death sequence', () => {
+            const { world } = makeWorld(target =>
+                target.components.set(ExplodingComponent, 1000));
+            expect(hailChannelLost(world, TARGET)).toBe('gone');
+        });
+
+        it('is "gone" when the simulation dropped the player\'s lock on it '
+            + '(a cloak)', () => {
+                const { world } = makeWorld(() => undefined);
+                world.entities.get(PLAYER)!.components
+                    .set(TargetComponent, { target: undefined });
+                expect(hailChannelLost(world, TARGET)).toBe('gone');
+            });
+
+        it('never closes a stellar\'s channel while the stellar is there',
+            () => {
+                const { world } = makeWorld(target =>
+                    target.components.set(PlanetComponent, { id: 'nova:128' }));
+                world.entities.get(PLAYER)!.components
+                    .set(TargetComponent, { target: undefined });
+                expect(hailChannelLost(world, TARGET)).toBeUndefined();
+            });
+    });
+
+    /**
+     * The plugin's own 'y' handler, with a ship targeted. show() is held
+     * open until withdraw() closes it, so a test can watch the channel
+     * while the ship leaves; the status line is a recorder.
+     */
+    async function shipHail(configureTarget: (target: Entity) => void) {
+        installHeadlessPixi();
+        const { world, gameData } = makeWorld(configureTarget);
+        const keys = new Subject<ControlEvent>();
+        const misc: string[] = [];
+        misc[ENTERING_HYPERSPACE_INDEX] = HYPERSPACE_LINE;
+        world.resources.set(SimulationGameDataResource, gameData);
+        world.resources.set(DisplayAssetDataResource, {
+            data: {
+                StringTable: {
+                    get: async (id: string) => id === MISC_STRING_TABLE
+                        ? { strings: misc } : { strings: [] },
+                },
+            },
+        } as unknown as DisplayAssetDataInterface);
+        world.resources.set(ControlsSubject, keys);
+        world.resources.set(Stage, new PIXI.Container());
+        world.resources.set(ScreenSize, { x: 1024, y: 768 });
+        const lines: string[] = [];
+        world.resources.set(StatusLineResource, {
+            setMessage: (message: string) => lines.push(message),
+        } as unknown as StatusLine);
+        let frame = 0;
+        const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+        /** Two mirrored simulation frames (afterSimulationFrames). */
+        const frames = async () => {
+            for (let i = 0; i < 2; i++) {
+                frame++;
+                world.resources.set(SimulationTimeResource, {
+                    time: frame * 1000 / 60, delta_s: 0, delta_ms: 0, frame,
+                });
+                await sleep(10);
+            }
+        };
+        world.resources.set(SimulationTimeResource,
+            { time: 0, delta_s: 0, delta_ms: 0, frame: 0 });
+        await world.addPlugin(HailDialogPlugin);
+        const dialog = world.resources.get(HailDialogResource)!;
+        const state = {
+            shown: undefined as HailContext | undefined,
+            open: false,
+            withdrawn: 0,
+        };
+        let closeShow: (() => void) | undefined;
+        dialog.show = (context: HailContext) => new Promise<void>(resolve => {
+            state.shown = context;
+            state.open = true;
+            closeShow = () => {
+                state.open = false;
+                resolve();
+            };
+        });
+        dialog.withdraw = () => {
+            state.withdrawn++;
+            closeShow?.();
+        };
+        const hail = async () => {
+            const before = lines.length;
+            keys.next({ action: 'hail', state: 'start' });
+            await sleep(5);
+            await frames();
+            for (let i = 0; i < 40 && !state.open && lines.length === before;
+                i++) {
+                await sleep(5);
+            }
+        };
+        const done = async () => {
+            closeShow?.();
+            await sleep(5);
+            await world.removePlugin(HailDialogPlugin);
+        };
+        return { world, state, lines, hail, done };
+    }
+
+    it('`y` at a ship in its jump out opens no channel: the original\'s '
+        + '"entering hyperspace" line instead', async () => {
+            const h = await shipHail(jumping('spinup'));
+            await h.hail();
+            expect(h.state.shown).toBeUndefined();
+            expect(h.lines).toEqual([HYPERSPACE_LINE]);
+            await h.done();
+        });
+
+    it('`y` at the same ship before it starts to leave opens its channel',
+        async () => {
+            const h = await shipHail(() => undefined);
+            await h.hail();
+            expect(h.state.shown?.variant).toBe('ship');
+            expect(h.lines).toEqual([]);
+            await h.done();
+        });
+
+    it('an open channel closes when its ship starts its jump out, with '
+        + 'the same line', async () => {
+            const h = await shipHail(() => undefined);
+            await h.hail();
+            expect(h.state.open).toBeTrue();
+            h.world.step();
+            expect(h.state.open).withContext('still here').toBeTrue();
+
+            jumping('stopping')(h.world.entities.get(TARGET)!);
+            h.world.step();
+            expect(h.state.open).toBeFalse();
+            expect(h.state.withdrawn).toBe(1);
+            await new Promise(r => setTimeout(r, 10));
+            expect(h.lines).toEqual([HYPERSPACE_LINE]);
+            // Once: later frames find no channel to close.
+            h.world.step();
+            expect(h.state.withdrawn).toBe(1);
+            await h.done();
+        });
+
+    it('an open channel closes when its ship is gone from the system '
+        + '(no line: the target pane already says "No Target")', async () => {
+            const h = await shipHail(() => undefined);
+            await h.hail();
+            expect(h.state.open).toBeTrue();
+            h.world.entities.delete(TARGET);
+            h.world.entities.get(PLAYER)!.components
+                .set(TargetComponent, { target: undefined });
+            h.world.step();
+            expect(h.state.open).toBeFalse();
+            await new Promise(r => setTimeout(r, 10));
+            expect(h.lines).toEqual([]);
+
+            // And `y` again with the ship gone: nothing at all.
+            await h.hail();
+            expect(h.state.open).toBeFalse();
+            expect(h.lines).toEqual([]);
+            await h.done();
+        });
+
+    it('an open channel closes when its ship is destroyed', async () => {
+        const h = await shipHail(() => undefined);
+        await h.hail();
+        expect(h.state.open).toBeTrue();
+        h.world.entities.get(TARGET)!.components.set(ExplodingComponent, 1000);
+        h.world.step();
+        expect(h.state.open).toBeFalse();
+        await h.done();
     });
 });
