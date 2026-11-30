@@ -559,7 +559,7 @@ export const DrawStatusBarTarget = new System({
                     : hold?.reason === 'rescue' ? 'waiting' : false,
                 identity.subtitle, government,
                 shipData.targetPict ?? null,
-                enhancementEnabled('enhLiveTargetView'),
+                enhancementEnabled('enhLiveTargetViewOptIn'),
                 // shïp Flags 0x0100 / 0x0200: "Armor: N%", "Shields
                 // Down" / "No Shields" or nothing once the shield is gone.
                 shipData, shield?.max);

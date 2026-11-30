@@ -7,7 +7,14 @@ a player can turn it off.
   inputs their UI lets them make. It can be a per-player toggle: Preferences
   > "NovaJS Enhancements..." (`packages/nova/src/enhancements.ts`). Toggles
   persist with the pilot, default ON (the NovaJS behaviour), and OFF
-  restores the original.
+  restores the original. **Exception:** the live target view defaults OFF
+  (Matthew 2026-11-29: "the original game used pictures for target scan
+  ... we can make the live view an enhancement that's off by default").
+  Only a box the player changed is stored, so a default that flips reaches
+  everyone who never chose; the live view took a new key
+  (`enhLiveTargetViewOptIn`) because older builds stored every box,
+  untouched ones included, and a stored `enhLiveTargetView: true` was
+  usually that old default rather than a choice.
 - **Sim**: the departure changes a simulation rule, which every peer in a
   room must share. A per-player toggle would desync the room, so these have
   no toggle. Making one switchable needs a **room rule**: a setting the
@@ -18,7 +25,7 @@ a player can turn it off.
 | Departure | Ruling / source | Client or sim | Toggle |
 |---|---|---|---|
 | One shift-click on the map plots a whole route, through drawn (incl. unexplored) systems. The original only pins a neighbour of the route's end. | Matthew 2026-11-23, "Map auto routing" (list of UI departures); reference "Route planning through unexplored systems, wave 10" and "Multi-jump routes and the `j` key, wave 11" | client (the route is the player's own input) | `enhMapAutoRoute` "Map auto-routing" |
-| The target display shows the live ship, turning with it. The original shows a fixed picture of the class (PICT 3000 + id - 128). | Matthew 2026-11-23, "Live target render vs the ship's target image"; `space/in_space.png`, `p_properties/general.png` | client | `enhLiveTargetView` "Live target view" |
+| The target display shows the live ship, turning with it, at full alpha whatever the murk or a cloak. The original shows a fixed picture of the class (PICT 3000 + id - 128, drawn as stored; nothing for a ship without one). | Matthew 2026-11-23, "Live target render vs the ship's target image"; Matthew 2026-11-29 (default OFF); `space/in_space.png`, reference "The target pane's picture" | client | `enhLiveTargetViewOptIn` "Live target view", **default OFF** |
 | Player Info prints shield/armor totals, "100% (150)". The original prints "100%". | Matthew: "let's put the total shields / armor next to Shield Status and Armor Status like we do for energy" (`spaceport/player_info.ts` healthStatus) | client | `enhShieldArmorTotals` "Shield and armor totals" |
 | A landed map (the spaceport's `m`, a venue's, the Mission BBS's) shows the galaxy as it stands NOW: a mission accepted in this visit at once reveals or hides the systems its bits gate and marks its destination. The original keeps the map's system visibility stale until the next landing or jump (its Legal Status updates at once). | Matthew 2026-11-27 on #324: "Show the live state" (no setting); reference "#324 mission BBS after an accept, wave 21", finding 4 (`spaceport/mission_board.ts` openMap, `display/starmap_plugin.ts` playerComponent) | client (display only: the bits themselves change at the accept for everyone) | none: ruled live with no setting |
 | The scroll wheel / two-finger scroll moves the outfitter, shipyard and hire grids by rows. The original's wheel does nothing there. | Matthew 2026-11-23, "Scroll wheel to navigate outfitter / shipyard" | client | `enhShopScrollWheel` "Scroll wheel in shops" |

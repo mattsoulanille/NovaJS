@@ -28,7 +28,9 @@ import {
     loadPilotControls, loadPilotSettings, savePilotControls,
     savePilotSettings,
 } from './pilot_registry.js';
-import { ENHANCEMENTS, resolveEnhancements } from '../enhancements.js';
+import {
+    commitEnhancementChoices, ENHANCEMENTS, resolveEnhancements,
+} from '../enhancements.js';
 import {
     fullscreenShortcutLabel, wireFullscreenButton,
 } from '../client/fullscreen.js';
@@ -1018,8 +1020,10 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
  * the original does instead, which is what unchecking it brings back.
  *
  * It edits a copy of the Preferences dialog's working `settings`; its OK
- * copies the boxes back into them (the Preferences OK then persists them
- * with the pilot), its Cancel or Escape drops them. Returns a function
+ * copies the boxes the player CHANGED back into them (the Preferences OK
+ * then persists them with the pilot; an untouched box stays unstored and
+ * follows its default: commitEnhancementChoices), its Cancel or Escape
+ * drops them. Returns a function
  * that closes it as a Cancel, which the Preferences dialog calls when it
  * closes first. `onClose` runs once, however it closes.
  */
@@ -1063,7 +1067,8 @@ export function showEnhancementsSheet(settings: GameSettingsOverride,
     } as Partial<CSSStyleDeclaration>);
     modal.panel.appendChild(box);
 
-    const working = resolveEnhancements(settings);
+    const shown = resolveEnhancements(settings);
+    const working = { ...shown };
     for (const spec of ENHANCEMENTS) {
         const row = document.createElement('label');
         row.dataset.testid = `enh-row-${spec.key}`;
@@ -1117,9 +1122,7 @@ export function showEnhancementsSheet(settings: GameSettingsOverride,
         }
         closed = true;
         if (commit) {
-            for (const { key } of ENHANCEMENTS) {
-                settings[key] = working[key];
-            }
+            commitEnhancementChoices(settings, shown, working);
         }
         document.removeEventListener('keydown', onKey, true);
         modal.close();

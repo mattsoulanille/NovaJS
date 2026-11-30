@@ -2,7 +2,10 @@
  * NovaJS Enhancements: the small, deliberate UI departures from the
  * original game, each behind a per-player toggle (Preferences >
  * "NovaJS Enhancements..."). ON is the NovaJS behaviour Matthew chose and
- * the default; OFF restores what the original does.
+ * the default; OFF restores what the original does. The one exception is
+ * `enhLiveTargetViewOptIn`, OFF by default on Matthew's call (2026-11-29):
+ * the target display shows the original's picture unless a player opts
+ * in (EnhancementSpec.defaultOn).
  *
  * EVERY TOGGLE HERE IS CLIENT-SIDE ONLY, with one ruled exception. A
  * toggle may change what this player sees, or which inputs their UI lets
@@ -20,15 +23,18 @@
  *
  * The values persist per pilot beside the original's Game Settings
  * (GameSettingsOverride, saved with the pilot on the Preferences dialog's
- * OK). The game reads them live through {@link enhancementEnabled}, from a
- * cache the pilot registry clears whenever it is written.
+ * OK). Only a box the player actually changed is stored: an untouched one
+ * follows its default, so a default that later flips reaches every player
+ * who never chose (title_dialogs.ts showEnhancementsSheet). The game reads
+ * them live through {@link enhancementEnabled}, from a cache the pilot
+ * registry clears whenever it is written.
  */
 
 /** The persisted keys, one per enhancement (flat booleans: the pilot
  * registry's settings codec holds only booleans and strings). */
 export type EnhancementKey =
     | 'enhMapAutoRoute'
-    | 'enhLiveTargetView'
+    | 'enhLiveTargetViewOptIn'
     | 'enhShieldArmorTotals'
     | 'enhShopScrollWheel'
     | 'enhTextScrollWheel'
@@ -52,6 +58,47 @@ export interface EnhancementSpec {
     readonly novajs: string;
     /** One line: what the original does instead (the box unchecked). */
     readonly original: string;
+    /** Whether the box starts checked; true unless stated. */
+    readonly defaultOn?: boolean;
+}
+
+/**
+ * Keys an older build stored that no longer mean anything. Until
+ * 2026-11-29 the enhancements sheet's OK wrote EVERY box, untouched ones
+ * included, so a stored `enhLiveTargetView: true` was usually the old
+ * default rather than a choice. When that toggle went default-off it took
+ * a new key (`enhLiveTargetViewOptIn`) so those leftovers cannot keep the
+ * live view on; the sheet drops the old key on its next OK
+ * (pruneRetiredEnhancements).
+ */
+export const RETIRED_ENHANCEMENT_KEYS: readonly string[] = [
+    'enhLiveTargetView',
+];
+
+/** Deletes {@link RETIRED_ENHANCEMENT_KEYS} from a stored settings record. */
+export function pruneRetiredEnhancements(
+    settings: Record<string, unknown>): void {
+    for (const key of RETIRED_ENHANCEMENT_KEYS) {
+        delete settings[key];
+    }
+}
+
+/**
+ * The enhancements sheet's OK: writes into `settings` only the boxes the
+ * player changed (`working` differs from what the sheet `shown` on
+ * opening), so only an explicit choice is ever stored; an untouched box
+ * keeps whatever the record already held (usually nothing: its default).
+ * Also drops the retired keys.
+ */
+export function commitEnhancementChoices(settings: object,
+    shown: Enhancements, working: Enhancements): void {
+    const record = settings as Record<string, unknown>;
+    for (const { key } of ENHANCEMENTS) {
+        if (working[key] !== shown[key]) {
+            record[key] = working[key];
+        }
+    }
+    pruneRetiredEnhancements(record);
 }
 
 /** Every enhancement, in the dialog's order. */
@@ -65,11 +112,18 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'next jump is ignored.',
     },
     {
-        key: 'enhLiveTargetView',
+        // display/status_bar_target.ts targetImageMode. OFF by default
+        // (Matthew 2026-11-29: "the original game used pictures for
+        // target scan ... we can make the live view an enhancement
+        // that's off by default"); a new key so stored leftovers of the
+        // old default-on key do not opt anyone in (RETIRED_ENHANCEMENT_KEYS).
+        key: 'enhLiveTargetViewOptIn',
         label: 'Live target view',
         novajs: 'The target display shows the target ship as it flies, '
             + 'turning with it.',
-        original: 'A fixed picture of the ship class (its target PICT).',
+        original: 'A fixed picture of the ship class (its target PICT); '
+            + 'none for a ship without one.',
+        defaultOn: false,
     },
     {
         key: 'enhShieldArmorTotals',
@@ -206,20 +260,20 @@ export type Enhancements = Record<EnhancementKey, boolean>;
  * pilot's GameSettingsOverride, or anything hand-edited into one). */
 export type StoredEnhancements = Partial<Record<EnhancementKey, unknown>>;
 
-/** All ON: the NovaJS behaviour, and what a player who never opened the
- * dialog gets. */
+/** What a player who never changed a box gets: each spec's defaultOn
+ * (ON, the NovaJS behaviour, unless the spec says otherwise). */
 export function defaultEnhancements(): Enhancements {
     const all = {} as Enhancements;
-    for (const { key } of ENHANCEMENTS) {
-        all[key] = true;
+    for (const { key, defaultOn } of ENHANCEMENTS) {
+        all[key] = defaultOn ?? true;
     }
     return all;
 }
 
 /**
  * The enhancement states a stored settings record describes: each key's
- * stored boolean, or ON when it is absent or not a boolean (a hand-edited
- * or older record).
+ * stored boolean, or its default when it is absent or not a boolean (a
+ * hand-edited or older record).
  */
 export function resolveEnhancements(
     settings: StoredEnhancements | undefined): Enhancements {
@@ -234,8 +288,8 @@ export function resolveEnhancements(
 }
 
 /** Where the live values come from: the active pilot's settings. Set by
- * browser.ts (the title owns the registry); unset, every toggle is ON,
- * which is what the node specs and the worker see. */
+ * browser.ts (the title owns the registry); unset, every toggle is at
+ * its default, which is what the node specs and the worker see. */
 let source: () => StoredEnhancements | undefined =
     () => undefined;
 let cache: Enhancements | undefined;

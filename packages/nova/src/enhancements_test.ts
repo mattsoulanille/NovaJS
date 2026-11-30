@@ -1,5 +1,6 @@
 import 'jasmine';
 import {
+    commitEnhancementChoices,
     currentEnhancements, defaultEnhancements, enhancementEnabled,
     ENHANCEMENTS, invalidateEnhancements, onEnhancementsChanged,
     overrideEnhancements,
@@ -39,9 +40,13 @@ describe('NovaJS Enhancements', () => {
             }
         });
 
-    it('defaults every toggle ON (the NovaJS behaviour)', () => {
-        expect(Object.values(defaultEnhancements()).every(v => v))
-            .toBeTrue();
+    it('defaults every toggle ON (the NovaJS behaviour) but the live '
+        + 'target view, which is OFF (Matthew 2026-11-29)', () => {
+        const defaults = defaultEnhancements();
+        for (const { key } of ENHANCEMENTS) {
+            expect(defaults[key])
+                .withContext(key).toBe(key !== 'enhLiveTargetViewOptIn');
+        }
         expect(resolveEnhancements(undefined)).toEqual(defaultEnhancements());
         expect(resolveEnhancements({})).toEqual(defaultEnhancements());
     });
@@ -54,7 +59,51 @@ describe('NovaJS Enhancements', () => {
         } as StoredEnhancements);
         expect(resolved.enhMapAutoRoute).toBeFalse();
         expect(resolved.enhShopSearch).toBeTrue();
-        expect(resolved.enhLiveTargetView).toBeTrue();
+        expect(resolved.enhLiveTargetViewOptIn).toBeFalse();
+    });
+
+    it('ignores the retired default-on live view key a pilot still holds',
+        () => {
+            // What the sheet's old OK wrote for every untouched box.
+            const stored = { enhLiveTargetView: true } as StoredEnhancements;
+            expect(resolveEnhancements(stored).enhLiveTargetViewOptIn)
+                .toBeFalse();
+            setEnhancementsSource(() => stored);
+            expect(enhancementEnabled('enhLiveTargetViewOptIn')).toBeFalse();
+            // An explicit opt-in is honoured.
+            setEnhancementsSource(() => ({ enhLiveTargetViewOptIn: true }));
+            expect(enhancementEnabled('enhLiveTargetViewOptIn')).toBeTrue();
+        });
+
+    it('the sheet\'s OK stores only the boxes the player changed', () => {
+        // A record from before: the old OK wrote every box.
+        const settings: Record<string, unknown> = {
+            enhLiveTargetView: true, enhShopSearch: true, soundVolume: 'loud',
+        };
+        const shown = resolveEnhancements(settings as StoredEnhancements);
+        const working = { ...shown, enhMapAutoRoute: false };
+        commitEnhancementChoices(settings, shown, working);
+        expect(settings).toEqual({
+            enhShopSearch: true, soundVolume: 'loud', enhMapAutoRoute: false,
+        });
+
+        // Nothing touched: nothing written (the retired key still goes).
+        const fresh: Record<string, unknown> = { enhLiveTargetView: true };
+        const unchanged = resolveEnhancements(fresh as StoredEnhancements);
+        commitEnhancementChoices(fresh, unchanged, { ...unchanged });
+        expect(fresh).toEqual({});
+
+        // Opting in to the live view, then out again in a later visit:
+        // both are explicit, so both are stored.
+        const pilot: Record<string, unknown> = {};
+        const before = resolveEnhancements(pilot as StoredEnhancements);
+        commitEnhancementChoices(pilot, before,
+            { ...before, enhLiveTargetViewOptIn: true });
+        expect(pilot['enhLiveTargetViewOptIn']).toBeTrue();
+        const next = resolveEnhancements(pilot as StoredEnhancements);
+        commitEnhancementChoices(pilot, next,
+            { ...next, enhLiveTargetViewOptIn: false });
+        expect(pilot['enhLiveTargetViewOptIn']).toBeFalse();
     });
 
     it('tells its listeners when the values may have changed (the turret '
@@ -72,9 +121,11 @@ describe('NovaJS Enhancements', () => {
         expect(calls).toBe(2);
     });
 
-    it('is ON everywhere with no source (node specs, the worker)', () => {
+    it('is at its default everywhere with no source (node specs, the '
+        + 'worker)', () => {
+        const defaults = defaultEnhancements();
         for (const { key } of ENHANCEMENTS) {
-            expect(enhancementEnabled(key)).toBeTrue();
+            expect(enhancementEnabled(key)).toBe(defaults[key]);
         }
     });
 
@@ -97,13 +148,13 @@ describe('NovaJS Enhancements', () => {
         const store = new MemoryStorage();
         const a = createPilot(profile('A'), store);
         selectPilot(a.id, store);
-        savePilotSettings({ enhLiveTargetView: false }, store);
+        savePilotSettings({ enhShopSearch: false }, store);
         const b = createPilot(profile('B'), store);
         selectPilot(b.id, store);
         setEnhancementsSource(() => loadPilotSettings(store));
-        expect(enhancementEnabled('enhLiveTargetView')).toBeTrue();
+        expect(enhancementEnabled('enhShopSearch')).toBeTrue();
         selectPilot(a.id, store);
-        expect(enhancementEnabled('enhLiveTargetView')).toBeFalse();
+        expect(enhancementEnabled('enhShopSearch')).toBeFalse();
     });
 
     it('travels with an exported pilot', () => {
