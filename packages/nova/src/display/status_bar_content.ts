@@ -247,6 +247,9 @@ export function jumpArrivalMessage(systemName: string,
  * this hypergate." / "... wormhole." and "You're moving too fast to enter
  * this hypergate." / "... wormhole.".
  */
+/** STR# 2002 index 72: a cloaked ship's `l`. */
+export const CLOAKED_LANDING_MESSAGE = 'Disengage cloaking device first.';
+
 export function landingBlockedMessage(
     reason: LandingBlockReason, isStation: boolean,
     stellarName?: string, gateKind?: GateKind): string {
@@ -262,6 +265,11 @@ export function landingBlockedMessage(
             return `You're too far away to ${place}.`;
         case 'tooFast':
             return `You're moving too fast to ${place}.`;
+        case 'cloaked':
+            // STR# 2002 index 72 (reference "What a cloaked player can do
+            // (cloakland)"): the same line at a planet, a station and
+            // either kind of gate.
+            return CLOAKED_LANDING_MESSAGE;
         default: {
             const unknownReason: never = reason;
             throw new Error(`Unknown landing block reason ${unknownReason}`);

@@ -154,6 +154,16 @@ describe('landingBlockedMessage', () => {
         expect(landingBlockedMessage('tooFast', false))
             .toBe("You're moving too fast to land on this planet.");
     });
+    // STR# 2002 index 72, the same everywhere (reference "What a cloaked
+    // player can do (cloakland)").
+    it('tells a cloaked ship to disengage its cloak, at any stellar', () => {
+        for (const [isStation, gateKind] of [[false, undefined],
+            [true, undefined], [true, 'hypergate'], [false, 'wormhole']] as
+            const) {
+            expect(landingBlockedMessage('cloaked', isStation, undefined,
+                gateKind)).toBe('Disengage cloaking device first.');
+        }
+    });
     it('says "dock at this station" for stations', () => {
         expect(landingBlockedMessage('tooFar', true))
             .toBe("You're too far away to dock at this station.");

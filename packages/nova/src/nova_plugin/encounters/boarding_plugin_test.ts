@@ -55,7 +55,7 @@ import {
 import { CollisionHitterComponent } from '../core/index.js';
 import { HurtboxHullComponent } from '../core/index.js';
 import { isBelowDisableThreshold, REPAIR_MARGIN_FRACTION } from '../ship/index.js';
-import { CargoComponent, ShipPhysicsComponent } from '../ship/index.js';
+import { CargoComponent, CloakActiveComponent, ShipPhysicsComponent } from '../ship/index.js';
 import {
     CollisionEvent, CollisionVulnerabilityComponent,
 } from '../core/index.js';
@@ -316,6 +316,29 @@ describe('boarding in a live world', () => {
             const { world, boarder, target } = await boardingWorld();
             // 11.5 px both ways: 16.3 px away, inside a 12 px square.
             placeBoarder(boarder, target, 11.5, -11.5);
+            press(world, BOARDER, 'board');
+            expect(boarder.components.get(BoardingComponent)?.target)
+                .toEqual(TARGET);
+        });
+
+        // Reference "What a cloaked player can do (cloakland)", finding 3:
+        // a cloaked press does nothing at all, in range and out of it.
+        it('does nothing at all while the boarder is cloaked', async () => {
+            const { world, boarder, target } = await boardingWorld();
+            const reasons = recordBlocked(world);
+            boarder.components.set(CloakActiveComponent, { active: true });
+            placeBoarder(boarder, target, 0, 0);
+            press(world, BOARDER, 'board');
+            placeBoarder(boarder, target, 200, 0);
+            press(world, BOARDER, 'board');
+            expect(boarder.components.has(BoardingComponent)).toBeFalse();
+            expect(reasons).toEqual([]);
+            expect(boarder.components.get(CloakActiveComponent)!.active)
+                .toBeTrue();
+
+            // Decloaked on the same spot it boards.
+            boarder.components.get(CloakActiveComponent)!.active = false;
+            placeBoarder(boarder, target, 0, 0);
             press(world, BOARDER, 'board');
             expect(boarder.components.get(BoardingComponent)?.target)
                 .toEqual(TARGET);

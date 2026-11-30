@@ -5,6 +5,9 @@ import {
     applyCloakDrain,
     applyCloakToggle,
     applyDecloakOnHit,
+    CLOAK_DISENGAGE_MS,
+    CLOAK_ENGAGE_MS,
+    cloakBlocksPilot,
     CloakCapability,
     CloakScannerCapability,
     deriveCloak,
@@ -304,5 +307,33 @@ describe('deriveCloakScanner', () => {
         const outfits: OutfitsState = new Map([['missing', { count: 1 }]]);
         const result = deriveCloakScanner(outfits, mockGameData({ missing: undefined }));
         expect(result).toBeUndefined();
+    });
+});
+
+// Reference "What a cloaked player can do (cloakland)", finding 2: `l`
+// 0.30 s after cloaking landed, 1.06 s after it was refused; 0.85 s after
+// decloaking it was refused, 1.24 s after it was cleared.
+describe('cloakBlocksPilot', () => {
+    it('blocks nothing without a cloak, and a stampless cloak while on',
+        () => {
+            expect(cloakBlocksPilot(undefined, 0)).toBeFalse();
+            expect(cloakBlocksPilot({ active: true }, 0)).toBeTrue();
+            expect(cloakBlocksPilot({ active: false }, 0)).toBeFalse();
+        });
+    it('blocks from the engage point after cloaking, not before', () => {
+        expect(cloakBlocksPilot({ active: true, since: 1000 }, 1300))
+            .toBeFalse();
+        expect(cloakBlocksPilot({ active: true, since: 1000 },
+            1000 + CLOAK_ENGAGE_MS)).toBeTrue();
+        expect(cloakBlocksPilot({ active: true, since: 1000 }, 2060))
+            .toBeTrue();
+    });
+    it('keeps blocking until the disengage point after decloaking', () => {
+        expect(cloakBlocksPilot({ active: false, since: 1000 }, 1850))
+            .toBeTrue();
+        expect(cloakBlocksPilot({ active: false, since: 1000 },
+            1000 + CLOAK_DISENGAGE_MS)).toBeFalse();
+        expect(cloakBlocksPilot({ active: false, since: 1000 }, 2240))
+            .toBeFalse();
     });
 });

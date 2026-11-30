@@ -49,7 +49,8 @@ import {
     alwaysDominatedStellars, DominatedComponent, releaseStellar,
 } from '../player/index.js';
 import {
-    ArmorComponent, DisabledComponent, ShipComponent, ShipDataComponent,
+    ArmorComponent, CloakActiveComponent, DisabledComponent, ShipComponent,
+    ShipDataComponent,
 } from '../ship/index.js';
 import { buildPurchasedShip } from '../../spaceport/shipyard_rules.js';
 import { swapWithStored } from '../../spaceport/ship_storage.js';
@@ -2976,6 +2977,138 @@ describe('AttemptLandingSystem with a disabled ship', () => {
         armor.current = armor.max;
         world.step();
         expect(ship.components.has(DisabledComponent)).toBeFalse();
+        selectCleared(world, ship, port.uuid);
+        place(ship, port.position);
+
+        expect(pressLand(world).lands.map(l => l.uuid)).toEqual([port.uuid]);
+    }, 30_000);
+});
+
+// A cloaked ship cannot land, dock or enter a gate: every `l` says
+// "Disengage cloaking device first." and the cloak stays up; a press with
+// nothing selected still selects the nearest port. MEASURED: reference
+// "What a cloaked player can do (cloakland)", findings 1-2.
+describe('AttemptLandingSystem with a cloaked ship', () => {
+    const PORT = `planet ${SYNTHETIC.planets.port}`;
+    const KESTREL_GATE = `planet ${SYNTHETIC.planets.kestrelGate}`;
+    const OSSORY_RIFT = `planet ${SYNTHETIC.planets.ossoryRift}`;
+
+    async function cloakedHarness(systemId: string = SYSTEM) {
+        const { world, ship } = await makeHarness(getSyntheticGameData(),
+            systemId);
+        ship.components.set(CloakActiveComponent, { active: true });
+        return { world, ship };
+    }
+
+    function pressLandRecordingAll(world: World) {
+        const cleared: unknown[] = [];
+        const requests: unknown[] = [];
+        const subs = [
+            world.events.get(LandingClearedEvent)
+                .subscribe(({ data }) => cleared.push(data)),
+            world.events.get(LandingRequestEvent)
+                .subscribe(({ data }) => requests.push(data)),
+        ];
+        const { lands, blocked } = pressLand(world);
+        subs.forEach(s => s.unsubscribe());
+        return {
+            lands, cleared, requests,
+            reasons: blocked.map(b => b.reason),
+            gateKinds: blocked.map(b => b.gateKind),
+        };
+    }
+
+    function stellarAt(world: World, uuid: string) {
+        const found = stellars(world).find(p => p.uuid === uuid);
+        expect(found).toBeDefined();
+        return found!;
+    }
+
+    it('refuses the cleared port it sits on, every press, and stays '
+        + 'cloaked', async () => {
+            const { world, ship } = await cloakedHarness();
+            const port = stellarAt(world, PORT);
+            selectCleared(world, ship, port.uuid);
+            place(ship, port.position);
+
+            for (let press = 0; press < 2; press++) {
+                expect(pressLandRecordingAll(world)).toEqual({
+                    lands: [], cleared: [], requests: [],
+                    reasons: ['cloaked'], gateKinds: [undefined],
+                });
+            }
+            expect(ship.components.get(CloakActiveComponent)!.active)
+                .toBeTrue();
+        }, 30_000);
+
+    it('selects the nearest port with nothing selected, gives no '
+        + 'clearance and says why, however far out', async () => {
+            const { world, ship } = await cloakedHarness();
+            const port = stellarAt(world, PORT);
+            place(ship, port.position.add(new Vector(1500, 0)));
+
+            expect(pressLandRecordingAll(world)).toEqual({
+                lands: [], cleared: [], requests: [],
+                reasons: ['cloaked'], gateKinds: [undefined],
+            });
+            const target = ship.components.get(PlanetTargetComponent)!;
+            expect(target.target).toEqual(port.uuid);
+            expect(target.cleared).toBeUndefined();
+            expect(target.requested).toBeUndefined();
+        }, 30_000);
+
+    it('does not enter a cleared hypergate', async () => {
+        const { world, ship } = await cloakedHarness(
+            SYNTHETIC.systems.kestrel);
+        const gate = stellarAt(world, KESTREL_GATE);
+        selectCleared(world, ship, gate.uuid);
+        place(ship, gate.position);
+
+        expect(pressLandRecordingAll(world)).toEqual({
+            lands: [], cleared: [], requests: [],
+            reasons: ['cloaked'], gateKinds: ['hypergate'],
+        });
+    }, 30_000);
+
+    it('does not go through a wormhole on the first `l` in its window',
+        async () => {
+            const { world, ship } = await cloakedHarness(
+                SYNTHETIC.systems.ossory);
+            const rift = stellarAt(world, OSSORY_RIFT);
+            place(ship, rift.position);
+
+            expect(pressLandRecordingAll(world)).toEqual({
+                lands: [], cleared: [], requests: [],
+                reasons: ['cloaked'], gateKinds: ['wormhole'],
+            });
+            expect(ship.components.get(PlanetTargetComponent)!.target)
+                .toEqual(rift.uuid);
+        }, 30_000);
+
+    it('lands just after the cloaking `u` (the device is still fading '
+        + 'in), refuses just after the decloaking one', async () => {
+            const { world, ship } = await cloakedHarness();
+            const port = stellarAt(world, PORT);
+            place(ship, port.position);
+            const active = ship.components.get(CloakActiveComponent)!;
+
+            selectCleared(world, ship, port.uuid);
+            active.active = false;
+            active.since = simNow(world);
+            expect(pressLand(world).blocked.map(b => b.reason))
+                .toEqual(['cloaked']);
+
+            selectCleared(world, ship, port.uuid);
+            active.active = true;
+            active.since = simNow(world);
+            expect(pressLand(world).lands.map(l => l.uuid))
+                .toEqual([port.uuid]);
+        }, 30_000);
+
+    it('lands once the cloak is off', async () => {
+        const { world, ship } = await cloakedHarness();
+        const port = stellarAt(world, PORT);
+        ship.components.get(CloakActiveComponent)!.active = false;
         selectCleared(world, ship, port.uuid);
         place(ship, port.position);
 

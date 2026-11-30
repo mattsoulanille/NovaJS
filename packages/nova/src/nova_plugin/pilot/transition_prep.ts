@@ -4,7 +4,7 @@ import { Entity } from 'nova_ecs/entity';
 import { Plugin } from 'nova_ecs/plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { clearCarriedAggressionForTransition } from '../combat/index.js';
-import { clearPlunderRecord, DisabledComponent } from '../ship/index.js';
+import { clearPlunderRecord, CloakActiveComponent, DisabledComponent } from '../ship/index.js';
 import {
     ChooseRandomTargetComponent, clearContrabandScan,
     ContrabandScannedComponent, FormationComponent, NpcComponent,
@@ -304,6 +304,10 @@ function retimeFields<T extends object>(component: Component<T>,
  *    thinks with the escort-command brain, not this one, but a captured
  *    prize carries its whole NPC past, and a released escort thinks
  *    with it again.
+ *  - CloakActive `since`: a pilot who cloaked just before landing (and so
+ *    takes off cloaked, ship/cloak_plugin.ts cloakBlocksPilot) would read
+ *    as still inside the engage window, or a just-decloaked one as still
+ *    blocked, until the clock caught up.
  *  - DisabledState `repairAt`: a disabled escort retried from the lost
  *    roster (fleet_ledger.ts) self-repairs late.
  *  - SentHail `at`: the sender's last player hail reads as fresh, and a
@@ -330,6 +334,7 @@ const CARRIED_CLOCK_FIELDS: ReadonlyArray<
     retimeFields(HyperspaceArrivalComponent, ['at']),
     retimeFields(ContrabandScannedComponent, ['at']),
     retimeFields(PlanetTargetComponent, ['clearedUntil']),
+    retimeFields(CloakActiveComponent, ['since']),
 ];
 
 /**

@@ -30,7 +30,7 @@ import { SimulationGameDataResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
 import { SystemIdResource } from '../core/index.js';
 import { PlayerShipSelector } from '../player/index.js';
-import { DisabledComponent, ExplodingFinishedSystem, ShipComponent, ShipDataComponent } from '../ship/index.js';
+import { CloakActiveComponent, cloakBlocksPilot, DisabledComponent, ExplodingFinishedSystem, ShipComponent, ShipDataComponent } from '../ship/index.js';
 import { Target } from '../ship/index.js';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { OutfitsState, OutfitsStateComponent } from '../ship/index.js';
@@ -223,6 +223,10 @@ registerSimulationBridgeEvent({ event: LandEvent });
  * event is sim-to-display within one build, never persisted. */
 export const LandingBlockReasonType = t.keyof({
     tooFar: null, tooFast: null, unlandable: null, denied: null,
+    // The ship is cloaked: "Disengage cloaking device first." (STR# 2002
+    // index 72), checked before everything else (reference "What a
+    // cloaked player can do (cloakland)").
+    cloaked: null,
 });
 export type LandingBlockReason = t.TypeOf<typeof LandingBlockReasonType>;
 /** Which kind of gate a refusing stellar is, when it is one. */
@@ -903,10 +907,11 @@ const AttemptLandingSystem = new System({
         SimulationGameDataResource, Optional(GovtsResource),
         Optional(TimeResource), Optional(SystemIdResource),
         Optional(JumpComponent), Optional(DominatedComponent),
-        Optional(DisabledComponent)] as const,
+        Optional(DisabledComponent), Optional(CloakActiveComponent)] as const,
     step(planets, playerUuid, { position, velocity }, planetTarget,
         controls, emit, records, shipData, outfits, bribes, ranks, missions,
-        gameData, govts, time, systemId, jump, dominated, disabled) {
+        gameData, govts, time, systemId, jump, dominated, disabled,
+        cloakActive) {
         if (controls.get('land') !== 'start') {
             return;
         }
@@ -933,6 +938,28 @@ const AttemptLandingSystem = new System({
         if (jump) {
             return;
         }
+        // A CLOAKED ship cannot land, dock or enter a hypergate or a
+        // wormhole: every press answers "Disengage cloaking device first."
+        // (STR# 2002 index 72) and the cloak stays up; the press still
+        // SELECTS the nearest port when nothing is selected, and nothing
+        // else happens (no request, no clearance, no gate opening), at any
+        // distance: the cloak is checked before the window (MEASURED:
+        // reference "What a cloaked player can do (cloakland)", findings
+        // 1-2: a planet, a station, a hypergate and a wormhole each said so
+        // at both presses, in their windows; Kit Port 1,000+ px out said
+        // so too, not "too far"). The device blocks from a little after
+        // its `u` until a little after the decloaking one (the fade;
+        // cloakBlocksPilot): `l` just after cloaking lands, and the ship
+        // takes off still cloaked.
+        const cloaked = cloakBlocksPilot(cloakActive, time?.time ?? 0);
+        const refuseCloaked = (planetData: PlanetData | undefined) => {
+            emit(LandingBlockedEvent, {
+                reason: 'cloaked',
+                isStation: planetData?.flags.isStation ?? false,
+                ...(planetData?.gate
+                    ? { gateKind: planetData.gate.kind } : {}),
+            }, [playerUuid]);
+        };
 
         const now = time?.time ?? 0;
         // Whether this stellar's traffic control clears the player now.
@@ -1119,7 +1146,9 @@ const AttemptLandingSystem = new System({
             for (const [uuid, { position: planetPosition }, { id }, planetData]
                 of planets) {
                 if (uuid === planetTarget.target) {
-                    if (!isDisabled) {
+                    if (cloaked) {
+                        refuseCloaked(planetData);
+                    } else if (!isDisabled) {
                         attempt(uuid, planetPosition, id, planetData);
                     }
                     return;
@@ -1167,6 +1196,13 @@ const AttemptLandingSystem = new System({
             }
         }
         selectPlanetTarget(planetTarget, closest?.[0]);
+        // A cloaked ship's press selects and refuses (above). GUESS: with
+        // no port to select it still says so (every measured press had
+        // one).
+        if (cloaked && !isDisabled) {
+            refuseCloaked(closest?.[3]);
+            return;
+        }
         if (!closest || isDisabled) {
             return;
         }

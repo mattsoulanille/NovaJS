@@ -13,8 +13,9 @@ import {
     isPort, displayName, SystemIdResource,
 } from '../nova_plugin/core/index.js';
 import {
-    DisabledComponent, ExplodingComponent, FuelComponent,
-    OutfitsStateComponent, ShipDataComponent, TargetComponent,
+    CloakActiveComponent, cloakBlocksPilot, DisabledComponent,
+    ExplodingComponent, FuelComponent, OutfitsStateComponent,
+    ShipDataComponent, TargetComponent,
 } from '../nova_plugin/ship/index.js';
 import { escortParent, EscortAction } from '../nova_plugin/escorts/index.js';
 import {
@@ -329,6 +330,21 @@ export function hailTargetIsEnteringHyperspace(world: World): boolean {
     const shipTarget = shipTargetUuid
         ? world.entities.get(shipTargetUuid) : undefined;
     return enteringHyperspace(shipTarget?.components.get(JumpComponent));
+}
+
+/**
+ * Whether the player's own ship is cloaked. A cloaked pilot's `y` does
+ * NOTHING: no channel opens and no line is shown, to a ship (a derelict
+ * that answers "No response." to the same press uncloaked) or to a stellar
+ * (whose comm opens uncloaked) alike (MEASURED: reference "What a cloaked
+ * player can do (cloakland)", finding 4).
+ */
+export function hailerIsCloaked(world: World): boolean {
+    // Timed as a landing's refusal (cloakBlocksPilot; GUESS: the fade
+    // windows were measured on landings only).
+    return cloakBlocksPilot(getPlayerShip(world)?.entity.components
+        .get(CloakActiveComponent),
+        world.resources.get(SimulationTimeResource)?.time ?? 0);
 }
 
 /**
@@ -2088,6 +2104,10 @@ export const HailDialogPlugin: Plugin = {
                 // new one (afterSimulationFrames).
                 await afterSimulationFrames(world);
                 if (dialog.container.visible || MenuControls.focused) {
+                    return;
+                }
+                // A cloaked pilot cannot hail anyone (hailerIsCloaked).
+                if (hailerIsCloaked(world)) {
                     return;
                 }
                 // A ship jumping out takes no hail (reference "Request

@@ -60,6 +60,7 @@ import {
 } from '../ship/index.js';
 import { Stat } from '../core/index.js';
 import { FuelComponent } from '../ship/index.js';
+import { CloakActiveComponent, cloakBlocksPilot } from '../ship/index.js';
 import {
     endContrabandHostility, formationsIn, FormationComponent, nextFormationSlot,
     NpcComponent, PlayerPlunderedEvent,
@@ -523,15 +524,28 @@ const BoardingGateSystem = new System({
         Optional(LegalRecordsComponent), Optional(GovtsResource),
         GetEntity, UUID, Entities, SimulationGameDataResource, RandomResource,
         Emit, Optional(LegalGeographyResource),
-        Optional(SystemIdResource)] as const,
+        Optional(SystemIdResource), Optional(CloakActiveComponent),
+        Optional(TimeResource)] as const,
     step(controls, movement, shipData, target, boarding, boarderOutfits,
         boarderWeapons, records, govts, entity, uuid, entities, gameData,
-        random, emit, geography, systemId) {
+        random, emit, geography, systemId, cloakActive, time) {
         if (controls.get('board') !== 'start') {
             return;
         }
         // One session at a time.
         if (boarding) {
+            return;
+        }
+        // A CLOAKED ship cannot board: the press does nothing at all, no
+        // status line at any distance, and the cloak stays up (MEASURED:
+        // reference "What a cloaked player can do (cloakland)", finding 3:
+        // 60 cloaked presses, two 190 degree sweeps in 10 degree steps on
+        // top of a derelict, opened nothing; decloaked on the same spot the
+        // sweep opened the plunder dialog at its ninth heading, and the
+        // same presses 200 px out said "You're not close enough to board
+        // this ship." only once decloaked). Timed like a landing's
+        // refusal (cloakBlocksPilot; GUESS: measured on landings only).
+        if (cloakBlocksPilot(cloakActive, time?.time ?? 0)) {
             return;
         }
 

@@ -17,6 +17,7 @@ import { LandEvent } from "./planet_plugin.js";
 import { PlayerSoundEvent } from "../core/index.js";
 import { Entity } from "nova_ecs/entity";
 import { DisabledComponent } from "../ship/index.js";
+import { CLOAK_OFF_SOUND, CloakActiveComponent } from "../ship/index.js";
 import { Angle } from "nova_ecs/datatypes/angle";
 import { HyperspaceArrivalComponent, jumpBrakeDeceleration, jumpStageDelays, JUMP_BRAKE_MIN_DECEL, JUMP_BRAKE_TIME_S, JUMP_BURN_ANGLE, JUMP_STOPPED_SPEED, JUMP_CLOCK_MS, JUMP_MIN_BURN_MS, NPC_DEPARTURE_DEPART_DELAY_MS, NPC_DEPARTURE_SPINUP_DELAY_MS } from "./jump_plugin.js";
 import { ShipPhysics } from "novadatainterface/ship_data";
@@ -122,6 +123,39 @@ describe('jump sequence', () => {
         // The route is not consumed by a refused jump.
         expect(ship.components.get(JumpRouteComponent)!.route.length)
             .toEqual(1);
+    }, 30_000);
+
+    // Reference "What a cloaked player can do (cloakland)", finding 5: a
+    // cloaked pilot's `j` drops the cloak and jumps; a press the zone
+    // refuses leaves the cloak up.
+    it('keeps the cloak on a jump the no-jump zone refuses', async () => {
+        const { world, ship } = await makeJumpHarness();
+        ship.components.set(CloakActiveComponent, { active: true });
+        ship.components.get(MovementStateComponent)!.position =
+            new Position(0, -(JUMP_DISTANCE / 2));
+        world.step();
+
+        pressHyperjump(world);
+        expect(ship.components.get(JumpComponent)).toBeUndefined();
+        expect(ship.components.get(CloakActiveComponent)!.active).toBeTrue();
+    }, 30_000);
+
+    it('drops a cloaked pilot\'s cloak as the jump starts', async () => {
+        const { world, ship } = await makeJumpHarness();
+        ship.components.set(CloakActiveComponent, { active: true });
+        ship.components.get(MovementStateComponent)!.position =
+            new Position(0, -(JUMP_DISTANCE * 2));
+        world.step();
+        const sounds: string[] = [];
+        world.events.get(PlayerSoundEvent).subscribe(({ data }) => {
+            sounds.push(data.id);
+        });
+
+        pressHyperjump(world);
+        expect(ship.components.get(JumpComponent)).toBeDefined();
+        expect(ship.components.get(CloakActiveComponent)!.active)
+            .toBeFalse();
+        expect(sounds).toContain(CLOAK_OFF_SOUND);
     }, 30_000);
 
     it('stops, aligns, spins up, and accelerates out', async () => {

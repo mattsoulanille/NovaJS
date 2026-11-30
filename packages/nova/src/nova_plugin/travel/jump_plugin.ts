@@ -18,6 +18,7 @@ import { registerSimulationBridgeEvent } from "../../communication/simulation_br
 import { deImmerify } from "../../util/deimmerify.js";
 import { clearPlunderRecord } from "../ship/index.js";
 import { DisabledComponent } from "../ship/index.js";
+import { CLOAK_OFF_SOUND, CloakActiveComponent, dropCloak, isCloaked } from "../ship/index.js";
 import { FuelComponent, FUEL_PER_JUMP } from "../ship/index.js";
 import { ControlledByComponent, ShipControlStateComponent } from "../player/index.js";
 import { ControlShipSystem } from "./ship_controller_plugin.js";
@@ -694,9 +695,10 @@ const PlayerJumpControl = new System({
         JumpRouteComponent, MovementStateComponent, ShipPhysicsComponent,
         FuelComponent, SimulationGameDataResource,
         Optional(DisabledComponent),
-        Optional(HyperspaceArrivalComponent)] as const,
+        Optional(HyperspaceArrivalComponent),
+        Optional(CloakActiveComponent), UUID, Emit, TimeResource] as const,
     step(controlState, entity, systemId, jumpRoute, movement, shipPhysics,
-        fuel, gameData, disabled, arrival) {
+        fuel, gameData, disabled, arrival, cloakActive, uuid, emit, time) {
         // Truthy while held ('start'/'repeat'/true); false on release.
         const held = controlState.get('hyperjump');
         if (!held) {
@@ -734,6 +736,17 @@ const PlayerJumpControl = new System({
         // it is what narrows the type for beginJump.
         if (blocked !== undefined || destination === undefined) {
             return;
+        }
+        // A CLOAKED pilot's jump DROPS THE CLOAK as it starts and goes
+        // ahead: the ship fades in from about 0.25 s after the key while it
+        // turns for the jump, and arrives uncloaked. A refused press (the
+        // no-jump zone above) leaves the cloak up with the usual line
+        // (MEASURED: reference "What a cloaked player can do (cloakland)",
+        // finding 5). The player's own cloak only: NPCs keep theirs through
+        // a jump (shïp Flags2 0x0400, npc/npc_cloak.ts).
+        if (cloakActive && isCloaked(cloakActive)) {
+            dropCloak(cloakActive, time.time);
+            emit(PlayerSoundEvent, { id: CLOAK_OFF_SOUND }, [uuid]);
         }
         // "multi-jump" (ModType 32): a single jump initiation flies up to
         // multiJump hops in all along the route, as ONE jump to the last of

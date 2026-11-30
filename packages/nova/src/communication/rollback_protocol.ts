@@ -1493,6 +1493,21 @@ export const STATE_HASH_INTERVAL = 60;
 //    seed clears them. No input or message kind changes. The derived wire
 //    schema fingerprint changes (7b0808e30843eb9f -> 2992b2f06a17a913),
 //    and the join gate keeps older and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): what a cloaked pilot may do (reference "What a
+//    cloaked player can do (cloakland)"). CloakActiveState gains the
+//    optional number `since` (sim time of the pilot's last cloak toggle,
+//    or of a drop by drain, hit or jump). Sim-rule changes alongside: from
+//    CLOAK_ENGAGE_MS after the cloaking `u` until CLOAK_DISENGAGE_MS after
+//    the decloaking one (ship/cloak_plugin.ts cloakBlocksPilot) `l` only
+//    selects and answers "Disengage cloaking device first." (a new
+//    LandingBlockedEvent reason, `cloaked`) and `b` does nothing; a
+//    cloaked pilot's jump drops the cloak as it starts. The display opens
+//    no comm channel for a cloaked pilot. No input or message kind
+//    changes. The derived wire schema fingerprint changes (2992b2f06a17a913
+//    -> NEWFP), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 8;
 

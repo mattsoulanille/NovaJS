@@ -72,6 +72,11 @@ export const CloakActiveType = t.intersection([t.type({
      * escort draining 8 shield a second went from 100 % to 7 % in about
      * 12 s and sat there, cloaked, for 35 s more. */
     held: t.boolean,
+    /** Sim time (ms) of the pilot's last toggle (CloakControlSystem, and
+     * the drops by drain, hit and jump), which cloakBlocksPilot times the
+     * device's engage and disengage by. Absent on NPC and escort cloaks,
+     * which never need it. */
+    since: t.number,
 })]);
 export type CloakActiveState = t.TypeOf<typeof CloakActiveType>;
 /** Where a held cloak's drain stops, as a fraction of the resource's
@@ -87,6 +92,48 @@ export const CloakActiveComponent =
  */
 export function isCloaked(active: CloakActiveState | undefined): boolean {
     return active?.active === true;
+}
+
+/**
+ * How long after the pilot's `u` the cloak starts to refuse a landing, a
+ * board and a hail, and how long after the decloaking `u` it still does
+ * (ms). The original's device fades out over about 1.4 s and back in over
+ * about 1.25 s, and those actions answer by how far the fade has gone:
+ * `l` 0.30 s after cloaking LANDED (and the ship took off cloaked), 1.06
+ * and 1.16 s after it said "Disengage cloaking device first."; 0.30,
+ * 0.50, 0.75 and 0.85 s after decloaking it still said so, 1.24 and 1.65 s
+ * after it was cleared (reference "What a cloaked player can do
+ * (cloakland)", finding 2). GUESS inside those brackets: one threshold on
+ * the fade, about 40 % cloaked, fits both directions (0.65 s in, 1.0 s
+ * out). Weapons do not wait for it (weapon_plugin.ts, ruling #152).
+ */
+export const CLOAK_ENGAGE_MS = 650;
+export const CLOAK_DISENGAGE_MS = 1000;
+
+/**
+ * Whether the pilot's cloak stops a landing, a board or a hail at sim time
+ * `now`: from CLOAK_ENGAGE_MS after it went on until CLOAK_DISENGAGE_MS
+ * after it went off. A cloak with no `since` (an NPC's, an escort's, or
+ * one set before the stamp existed) blocks exactly while it is on.
+ */
+export function cloakBlocksPilot(active: CloakActiveState | undefined,
+    now: number): boolean {
+    if (!active) {
+        return false;
+    }
+    if (active.since === undefined) {
+        return active.active;
+    }
+    const age = now - active.since;
+    return active.active ? age >= CLOAK_ENGAGE_MS
+        : age < CLOAK_DISENGAGE_MS;
+}
+
+/** Turns a pilot's cloak off at sim time `now` (the stamp
+ * cloakBlocksPilot reads). */
+export function dropCloak(active: CloakActiveState, now: number): void {
+    active.active = false;
+    active.since = now;
 }
 
 /**
@@ -334,8 +381,10 @@ export const CloakControlSystem = new System({
     events: [ShipControlEvent],
     args: [ShipControlStateComponent, CloakComponent,
         Optional(CloakActiveComponent), Optional(ShieldComponent),
-        Optional(DisabledComponent), GetEntity, UUID, Emit] as const,
-    step(controlState, cloak, active, shield, disabled, entity, uuid, emit) {
+        Optional(DisabledComponent), GetEntity, UUID, Emit,
+        Optional(TimeResource)] as const,
+    step(controlState, cloak, active, shield, disabled, entity, uuid, emit,
+        time) {
         if (controlState.get('cloak') !== 'start') {
             return;
         }
@@ -350,10 +399,13 @@ export const CloakControlSystem = new System({
         }
         const current = active?.active ?? false;
         const { next, dropShields } = applyCloakToggle(current, cloak);
+        const since = time?.time ?? 0;
         if (active) {
             active.active = next;
+            active.since = since;
         } else {
-            entity.components.set(CloakActiveComponent, { active: next });
+            entity.components.set(CloakActiveComponent,
+                { active: next, since });
         }
         if (dropShields && shield) {
             // Activation immediately drops shields (bit 0x0004).
@@ -385,6 +437,7 @@ export const CloakDrainSystem = new System({
             active.held === true);
         if (was && !active.active) {
             // Resource exhaustion dropped the cloak.
+            active.since = time.time;
             emit(PlayerSoundEvent, { id: CLOAK_OFF_SOUND }, [uuid]);
         }
     },
@@ -403,11 +456,13 @@ export const CloakDrainSystem = new System({
 export const CloakDecloakOnHitSystem = new System({
     name: 'CloakDecloakOnHitSystem',
     events: [DamagedEvent],
-    args: [CloakActiveComponent, CloakComponent, UUID, Emit] as const,
-    step(active, cloak, uuid, emit) {
+    args: [CloakActiveComponent, CloakComponent, UUID, Emit,
+        Optional(TimeResource)] as const,
+    step(active, cloak, uuid, emit, time) {
         const was = active.active;
         active.active = applyDecloakOnHit(active.active, cloak);
         if (was && !active.active) {
+            active.since = time?.time ?? 0;
             emit(PlayerSoundEvent, { id: CLOAK_OFF_SOUND }, [uuid]);
         }
     },
