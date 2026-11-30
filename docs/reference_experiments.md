@@ -36659,6 +36659,21 @@ shots.
 ignores remaining ammo, so a dry ammo-only warship still counts as armed:
 **mismatch**.
 
+**Applied** (the U1 commit): WeaponState carries the synced ids of the ammo
+outfits feeding an ammo weapon (`ammoOutfits`), and `isArmed` /
+`entityArmed` count that weapon only while one of them holds a round, so
+the corners, the NPC brain and the escorts agree; schema-only, under
+protocol 8.
+
+**Review note (hub, 2026-11-30).** Finding 3 does not reconcile the
+unarmed section's `ammo2` disc: its UA Shell (`wëap 340`, 10 rounds,
+Reload 20) read yellow at the FIRST Tab and was never seen firing, but
+`u1_m_340_vs_134` here shows the same weapon taking about 12 s to empty,
+so it cannot have run dry in a 3 s takeoff wait. The two rigs disagree for
+a reason not yet found. The applied rule only changes the 0-round case,
+which both sections agree on (yellow); an ammo-only ship with rounds stays
+armed, as NovaJS already had it.
+
 **Evidence:** `~/.local/share/novaref/evidence/20261130-u1-ammo/runs/`
 (`20261130-115538-u1_traffic_ammo/`, `20261130-115659-u1_traffic_zero/`,
 `20261130-115819-u1_traffic_f2/`, `20261130-115940-u1_mission_stock/`,
@@ -36747,6 +36762,17 @@ jump time depend on hull `Mass` alone or include equipped outfit mass?
 - **A3:** `packages/nova/src/nova_plugin/npc/npc_decision.ts` (`0x0040` applies
   to AI 4 as well as AI 3): **matches**.
 
+**Applied** (the A1 commit, NpcDecisionSystem only): an armed AI 3 / AI 4
+puts on its hostiles list any non-player ship of a xenophobic govt that
+counts its own govt an enemy, unless its govt counts that one an ally; the
+odds gate (gövt MaxOdds) still applies after. Scope note (hub review): the
+rule is wider than the rig, which had a no-enemies govt hunting an AI 4:
+it holds for any hunter govt and any target AI type, and since every stock
+pirate govt is xenophobic, stock warships of every non-allied govt now
+hunt pirate ships on sight, including govts that do not list pirates as
+enemies (before, those fought a pirate only once it attacked). The player's
+corners and escorts are unchanged (they judge hostility to the player).
+
 **Evidence:** `~/.local/share/novaref/evidence/20261130-arpia-arena/runs/`
 (`20261130-123151-arena_a1_unarmed/`, `20261130-123320-arena_a1_ai4_unarmed/`,
 `20261130-123449-arena_a1_armed_ctrl/`, `20261130-123618-arena_a2_proj_unarmed/`,
@@ -36825,6 +36851,24 @@ accepts every `u` press immediately, and
 `packages/nova/src/display/ship_animation_plugin.ts:71` sets
 `CLOAKED_ALPHA_REVEALED = 0.4`: **mismatch**.
 
+**Review note (hub, 2026-11-30): finding 1's arithmetic.** The delays in
+the table run from one press to the next, and both presses pass through
+the same key latency, so it cancels: the cutoffs are the brackets
+themselves, 712-750 ms into a cloak and 1,425-1,490 ms into a decloak,
+measured from the press that started the fade. Subtracting the 0.12 s
+once gives 592-630 ms for the cloak, which does not hold 660 either. In
+the original's own frame the accepted presses come just after the fade's
+visible half-way step and just after its visible end (both visible about
+0.12 s after the internal event), so "half way" and "complete" stay good
+descriptions; the numbers NovaJS needs, timed from its `since` stamp, are
+the brackets. **Applied:** `cloakToggleLocked` with 730 / 1,460 ms (the
+bracket midpoints; every measured press here and in cloakfade pinned in
+`cloak_plugin_test.ts`) and `CLOAKED_ALPHA_REVEALED` = `CLOAKED_ALPHA_SELF`
+(0.22). Not measured, and so GUESSES: the lock also follows a forced
+decloak (hit, drain), whose `since` it shares, and a decloak that began as
+a mid-fade reversal is locked for the full 1,460 ms although its fade is
+shorter.
+
 **Evidence:** `~/.local/share/novaref/evidence/20261130-cloakfade-cutoff/runs/`
 (`20261130-121320-cf_cloak_cut/`, `20261130-123042-cf_cloak_fine-retry1/`,
 `20261130-121441-cf_decloak_cut/`, `20261130-121604-cf_scanner_ghost/`).
@@ -36877,6 +36921,18 @@ shows right-pane captions for `require`, `credits`, `cargo`, and sell refusals,
 and greys Sell instead of popping a modal alert for `negativeFreeMass` /
 `ammoAboard`: **mismatch**.
 
+**Applied** (the outfitter commits): the four captions only, a blank pane
+for every other buy refusal, no sell caption, and Sell left live with a
+modal Okay alert for `negativeFreeMass` and `ammoAboard`. A capacity
+refusal (launcher room, hardpoint, mass) captions an item that a failed
+Require also refuses, as finding 2's Thunderhead shows (Max is left out:
+the Require rows here were blank and their item's Max is not recorded).
+GUESSES beyond the runs: the three NovaJS-only sell refusals
+(`fightersDeployed`, `cargoAboard`, `hardpoints`, all shortfalls of the
+same kind) take the modal too, with NovaJS's own wording; Availability
+and the BuyRandom day roll are blank like Require; the alert reuses the
+jettison confirm's layout with one Okay button.
+
 **Evidence:** `~/.local/share/novaref/evidence/20261130-outfitter-captions/runs/`
 (`20261130-121001-ocap_buy/`, `20261130-121135-ocap_sell/`,
 `20261130-122829-ocap2/` `02-r1c1.png`..`14-sellclick_baysell.png`).
@@ -36916,6 +36972,12 @@ opening `p` -> Cargo.
 **NovaJS (main 721cae2e).** `packages/nova/src/spaceport/player_info.ts:1035-1125`
 (`cargoListing` / `renderCargo` / `fleetCargoProse`) prints one line per item
 with digits and keeps standard-commodity mission cargo separate: **mismatch**.
+
+**Applied** (the cargo commit): `cargoListing` returns the one sentence
+(`formatCargoSentence`), for the ship's page and the fleet's alike; this
+supersedes the othercargo section's "one item per line". Review note:
+the evidence lists run names only, not
+the timestamped run folders the other sections give.
 
 **Evidence:** `~/.local/share/novaref/evidence/20261130-cargo-sentence/runs/`
 (`cs_nums_a`, `cs_nums_b`, `cs_merge_pass`, `cs_two_comm`, `cs_comm_junk`,
