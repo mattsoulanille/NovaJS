@@ -3057,6 +3057,27 @@ describe('AttemptLandingSystem with a cloaked ship', () => {
             expect(target.requested).toBeUndefined();
         }, 30_000);
 
+    // Matthew on the original (2026-11-29): in a system with nothing to
+    // land on, a cloaked `l` prints nothing, as uncloaked.
+    it('says nothing in a system with no port to select, cloaked or not',
+        async () => {
+            const { world, ship } = await cloakedHarness();
+            for (const { uuid } of stellars(world)) {
+                world.entities.delete(uuid);
+            }
+            const quiet = {
+                lands: [], cleared: [], requests: [], reasons: [],
+                gateKinds: [],
+            };
+
+            expect(pressLandRecordingAll(world)).toEqual(quiet);
+            expect(ship.components.get(PlanetTargetComponent)!.target)
+                .toBeUndefined();
+
+            ship.components.get(CloakActiveComponent)!.active = false;
+            expect(pressLandRecordingAll(world)).toEqual(quiet);
+        }, 30_000);
+
     it('does not enter a cleared hypergate', async () => {
         const { world, ship } = await cloakedHarness(
             SYNTHETIC.systems.kestrel);

@@ -1196,11 +1196,14 @@ const AttemptLandingSystem = new System({
             }
         }
         selectPlanetTarget(planetTarget, closest?.[0]);
-        // A cloaked ship's press selects and refuses (above). GUESS: with
-        // no port to select it still says so (every measured press had
-        // one).
-        if (cloaked && !isDisabled) {
-            refuseCloaked(closest?.[3]);
+        // A cloaked ship's press selects and refuses (above). With no port
+        // to select it says NOTHING, exactly as uncloaked (Matthew on the
+        // original, 2026-11-29: "In an empty system with nothing to land
+        // on, when cloaked, pressing L still prints 'disengage your
+        // cloaking device first'. I checked original nova, and it
+        // doesn't.").
+        if (cloaked && !isDisabled && closest) {
+            refuseCloaked(closest[3]);
             return;
         }
         if (!closest || isDisabled) {

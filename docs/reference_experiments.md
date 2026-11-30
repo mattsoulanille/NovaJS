@@ -34259,8 +34259,13 @@ refused, 0x4000 fires, bays are weapons), jettison already matched.
   blocks, every `l` selects as before (the nearest port when nothing is
   selected) and emits LandingBlockedEvent `cloaked` ("Disengage cloaking
   device first.", `N/display/status_bar_content.ts`), before the window,
-  speed and clearance tests, for planets, stations and both gates. GUESS:
-  the line also when no port is there to select.
+  speed and clearance tests, for planets, stations and both gates. With
+  no port to select, the press says nothing, as it does uncloaked (the
+  first version printed the line there too, a GUESS; Matthew, 2026-11-29,
+  on the original, not a seal run: "In an empty system with nothing to
+  land on, when cloaked, pressing L still prints 'disengage your cloaking
+  device first'. I checked original nova, and it doesn't." Fixed: the line
+  only when the press has a stellar selected or selects one).
 - `N/nova_plugin/encounters/boarding_plugin.ts` BoardingGateSystem: while it
   blocks, `b` does nothing (no event).
 - `N/display/hail_dialog_plugin.ts` `hailerIsCloaked`: while it blocks, `y`
