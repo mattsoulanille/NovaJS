@@ -1601,6 +1601,20 @@ export const STATE_HASH_INTERVAL = 60;
 //    wire schema fingerprint changes (9bb7dc12f9a03072 ->
 //    1dcf1b3515588180), and the join gate keeps older and newer builds
 //    apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): ammo-only warships count as armed only while
+//    their ammo > 0 (reference U1, 2026-11-30). WeaponState gains an
+//    OPTIONAL `ammoOutfits: string[]` (ship/weapons_state.ts: sorted
+//    ammo-outfit ids in OutfitsStateComponent feeding an ammo-using non-bay
+//    weapon). Sim-rule change alongside (npc/on_sight.ts isArmed /
+//    entityArmed, npc/npc_decision.ts): an ammo-using weapon only counts as
+//    arming its ship while at least one of its ammoOutfits has count > 0, so
+//    a dry ammo-only warship reads yellow and stops hunting on sight the
+//    tick its last round is spent. No input or message kind changes. The
+//    derived wire schema fingerprint changes (1dcf1b3515588180 ->
+//    c0523c809db84fa0), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 8;
 

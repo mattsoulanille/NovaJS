@@ -1,7 +1,7 @@
 import { Entity } from 'nova_ecs/entity';
 import { GovtData } from 'novadatainterface/govt_data';
 import { govtDispositionTo, LegalRecords, LocalLaw } from '../reputation/index.js';
-import { WeaponsState, WeaponsStateComponent } from '../ship/index.js';
+import { OutfitsState, OutfitsStateComponent, WeaponsState, WeaponsStateComponent } from '../ship/index.js';
 import { flockRoot } from './allegiance.js';
 import { NpcComponent } from './npc_component.js';
 
@@ -60,39 +60,48 @@ export function huntsOnSight(aiType: number | undefined,
  *    alone: RED (it never fired);
  *  - a fighter bay alone, with two fighters or with none: yellow, and no
  *    fighter was ever launched.
- * NOT FOLLOWED (open, see the reference section): ammo-using weapons alone
- * read yellow there too (2 to 10 rounds, immobile and mobile discs), but
- * wave 15 W1's mobile missile-only traffic hull attacked the player, and
- * stock Auroran / Thamgiir interceptors carry only the ammo-fed Hail
- * Chaingun; until that is settled an ammo weapon counts, rounds or not.
+ *  - an ammo-using weapon alone (reference U1, 2026-11-30): RED and
+ *    attacks while ammo > 0 (mobile traffic and mission-placed alike),
+ *    YELLOW and passive at 0 rounds, flipping immediately from red to
+ *    yellow the instant the final round is spent.
  *
  * A bay is the one weapon whose synced state has no `reach` (WeaponState
  * .reach: "Absent for a bay, whose reach is unbounded"; the brave trader's
- * "unarmed or bay-only, there is no reach" reads it the same way).
+ * "unarmed or bay-only, there is no reach" reads it the same way). An
+ * ammo-using weapon carries its synced `ammoOutfits` list (derived in
+ * outfit_plugin.ts), checked against the ship's synced OutfitsState.
  *
  * `weapons` undefined (not derived yet: its outfit data is still loading)
  * is no verdict and reads ARMED, the stance every ship had before this
  * rule, so a cold cache never paints a warship neutral for a tick.
  *
- * Synced state only (WeaponsState: count and reach, both copied from the
- * data when the state is derived), so the corners, the NPC brain and the
- * escort brains on every peer reach the same answer.
+ * Synced state only (WeaponsState + OutfitsState), so the corners, the NPC
+ * brain and the escort brains on every peer reach the same answer.
  */
-export function isArmed(weapons: WeaponsState | undefined): boolean {
+export function isArmed(weapons: WeaponsState | undefined,
+    outfits?: OutfitsState | undefined): boolean {
     if (weapons === undefined) {
         return true;
     }
     for (const state of weapons.values()) {
-        if (state.count > 0 && state.reach !== undefined) {
-            return true;
+        if (state.count <= 0 || state.reach === undefined) {
+            continue;
         }
+        if (state.ammoOutfits !== undefined) {
+            if (!outfits || !state.ammoOutfits.some(
+                id => (outfits.get(id)?.count ?? 0) > 0)) {
+                continue;
+            }
+        }
+        return true;
     }
     return false;
 }
 
-/** isArmed over a ship entity's own synced WeaponsStateComponent. */
+/** isArmed over a ship entity's own synced WeaponsState + OutfitsState. */
 export function entityArmed(entity: Entity): boolean {
-    return isArmed(entity.components.get(WeaponsStateComponent));
+    return isArmed(entity.components.get(WeaponsStateComponent),
+        entity.components.get(OutfitsStateComponent));
 }
 
 /**

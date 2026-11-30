@@ -273,11 +273,16 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
             // listed person once at their percent after the traffic
             // (spawnListedPersons), so the genesis draws, the people present
             // and everything after differ.
+            //
+            // Kestrel's genesis and stepped hashes were re-pinned for U1
+            // (ammo-only warships, 2026-11-30): WeaponState now carries
+            // `ammoOutfits` for ammo-using non-bay weapons (Kestrel spawns an
+            // ammo-bearing ship; Thessaly and both Random states did not move).
             const gameData = await getSyntheticGameData();
             const pins: Array<[string, string, string, number[]]> = [
                 [THESSALY, '7cc57866', '6864107a',
                     [2371270647, 961659501, 2459625435, 396450625]],
-                [SYNTHETIC.systems.kestrel, 'c6268b6d', '4fea9d70',
+                [SYNTHETIC.systems.kestrel, '3aa62e9d', '9503ffe5',
                     [4129999877, 2737187703, 3462068314, 1491742324]],
             ];
             for (const [systemId, genesis, stepped, random] of pins) {

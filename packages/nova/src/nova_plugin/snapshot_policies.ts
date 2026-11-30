@@ -267,7 +267,9 @@ export function configureSnapshotPolicies(world: World) {
         clone: map => {
             const copy: WeaponsState = new Map();
             for (const [id, state] of map) {
-                copy.set(id, { ...state });
+                copy.set(id, state.ammoOutfits
+                    ? { ...state, ammoOutfits: [...state.ammoOutfits] }
+                    : { ...state });
             }
             return copy;
         },

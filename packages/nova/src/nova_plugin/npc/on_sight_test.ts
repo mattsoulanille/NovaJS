@@ -1,7 +1,7 @@
 import 'jasmine';
 import { getDefaultGovtData, GovtData } from 'novadatainterface/govt_data';
 import { Entity } from 'nova_ecs/entity';
-import { WeaponState, WeaponsState, WeaponsStateComponent } from '../ship/index.js';
+import { OutfitsState, OutfitsStateComponent, WeaponState, WeaponsState, WeaponsStateComponent } from '../ship/index.js';
 import { localLaw } from '../reputation/index.js';
 import {
     attacksOnSight, entityArmed, huntsOnSight, isArmed,
@@ -87,6 +87,34 @@ describe('isArmed (on-sight hunting needs a weapon)', () => {
         expect(entityArmed(new Entity('ship')
             .addComponent(WeaponsStateComponent,
                 weapons(['nova:128', GUN])))).toBeTrue();
+    });
+
+    it('an ammo-only ship is armed while ammo > 0 and unarmed at 0 (U1)', () => {
+        const AMMO_GUN: Partial<WeaponState> = {
+            ...GUN, ammoOutfits: ['nova:155'],
+        };
+        const loaded: OutfitsState = new Map([['nova:155', { count: 5 }]]);
+        const empty: OutfitsState = new Map([['nova:155', { count: 0 }]]);
+
+        expect(isArmed(weapons(['nova:155', AMMO_GUN]), loaded)).toBeTrue();
+        expect(isArmed(weapons(['nova:155', AMMO_GUN]), empty)).toBeFalse();
+        expect(isArmed(weapons(['nova:155', AMMO_GUN]), undefined)).toBeFalse();
+        expect(isArmed(weapons(['nova:155', { ...GUN, ammoOutfits: [] }]),
+            loaded)).toBeFalse();
+
+        // Adding an unlimited gun keeps the ship armed even when ammo is 0.
+        expect(isArmed(weapons(['nova:155', AMMO_GUN], ['nova:128', GUN]),
+            empty)).toBeTrue();
+
+        // entityArmed flips immediately when the last round is decremented.
+        const ship = new Entity('ship')
+            .addComponent(WeaponsStateComponent,
+                weapons(['nova:155', AMMO_GUN]))
+            .addComponent(OutfitsStateComponent,
+                new Map([['nova:155', { count: 1 }]]));
+        expect(entityArmed(ship)).toBeTrue();
+        ship.components.get(OutfitsStateComponent)!.get('nova:155')!.count = 0;
+        expect(entityArmed(ship)).toBeFalse();
     });
 });
 

@@ -128,12 +128,22 @@ export function applyOutfitPhysics(basePhysics: ShipPhysics,
 function deriveWeaponsState(outfits: OutfitsState,
     gameData: SimulationGameDataInterface): WeaponsState | undefined {
         const weaponsState: WeaponsState = new Map<string, WeaponState>();
+        const ammoBySupply = new Map<string, string[]>();
+        const ammoWeaponSupply = new Map<string, string>();
 
         for (const [id, state] of outfits) {
             const outfit = gameData.data.Outfit.getCached(id);
             if (!outfit) {
                 // Not loaded yet; retry next step.
                 return undefined;
+            }
+            if (outfit.ammoFor) {
+                let ids = ammoBySupply.get(outfit.ammoFor);
+                if (!ids) {
+                    ids = [];
+                    ammoBySupply.set(outfit.ammoFor, ids);
+                }
+                ids.push(id);
             }
 
             if (outfit.weapons) {
@@ -176,7 +186,21 @@ function deriveWeaponsState(outfits: OutfitsState,
                     if (weapon.destroyShipWhenFiring) {
                         weaponState.suicideReach = weaponReach(weapon);
                     }
+                    if (weapon.type !== 'BayWeaponData'
+                        && weapon.ammoType !== 'unlimited'
+                        && weapon.ammoType[0] === 'weapon') {
+                        ammoWeaponSupply.set(weaponId, weapon.ammoType[1]);
+                    }
                 }
+            }
+        }
+        for (const ids of ammoBySupply.values()) {
+            ids.sort();
+        }
+        for (const [weaponId, supply] of ammoWeaponSupply) {
+            const weaponState = weaponsState.get(weaponId);
+            if (weaponState) {
+                weaponState.ammoOutfits = [...(ammoBySupply.get(supply) ?? [])];
             }
         }
         return weaponsState;

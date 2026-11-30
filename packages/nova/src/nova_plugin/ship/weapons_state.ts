@@ -57,6 +57,20 @@ const WeaponState = t.intersection([t.type({
      */
     turreted: t.boolean,
     /**
+     * For an ammo-using non-bay weapon (wëap AmmoType 0..255), the sorted
+     * global ids of the ammo outfits in OutfitsStateComponent that feed its
+     * supply (empty when the ship carries none). Absent for unlimited,
+     * energy/fuel and bay weapons.
+     *
+     * Carried in synced state so `on_sight.ts`'s `isArmed` can tell whether
+     * an ammo-only warship still has rounds left (reference U1, 2026-11-30:
+     * armed while ammo > 0, immediately flips yellow and breaks off when the
+     * last round is spent) without reading `getCached` — so the display's
+     * target brackets, the NPC brain and every peer agree on the exact tick
+     * `consumeAmmo` decrements the last round to 0.
+     */
+    ammoOutfits: t.array(t.string),
+    /**
      * Simulation time of the last shot this weapon ACTUALLY emitted, set
      * by WeaponsSystem on the same branch that stamps the local
      * `lastFired` reload clock — i.e. only when `fireFromEntity` really

@@ -633,9 +633,11 @@ export const NpcDecisionSystem = new System({
         // prize (DeathEvent deletes it moments later), so it is never a
         // plunder candidate either.
         // Whether this ship has anything to hunt with (on_sight.ts's
-        // isArmed, the same reading of its synced weapons the corners take
-        // of it): an unarmed warship or interceptor hunts nobody on sight.
-        const armed = isArmed(weapons);
+        // isArmed, the same reading of its synced weapons + ammo the
+        // corners take of it): an unarmed or dry ammo-only warship or
+        // interceptor hunts nobody on sight.
+        const armed = isArmed(weapons,
+            entity.components.get(OutfitsStateComponent));
         const hostiles: Array<readonly [string, number]> = [];
         const plunderable: Array<readonly [string, number]> = [];
         // PLAYER ships an interceptor might scan for contraband (case 4,
