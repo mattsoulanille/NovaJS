@@ -42,7 +42,7 @@ import {
     NPC_PLUNDER_SEEK_RANGE, npcPlunderEligible, npcPlundersHulks,
 } from './npc_plunder.js';
 import { chooseNearest } from './npc_targeting.js';
-import { attacksOnSight, huntsOnSight } from './on_sight.js';
+import { attacksOnSight, huntsOnSight, isArmed } from './on_sight.js';
 import { warshipRetreat } from './npc_retreat.js';
 import { ShootAllWeaponsAI } from './npc_plugin.js';
 import {
@@ -632,6 +632,10 @@ export const NpcDecisionSystem = new System({
         // a hulk that has begun its death sequence is a corpse, not a
         // prize (DeathEvent deletes it moments later), so it is never a
         // plunder candidate either.
+        // Whether this ship has anything to hunt with (on_sight.ts's
+        // isArmed, the same reading of its synced weapons the corners take
+        // of it): an unarmed warship or interceptor hunts nobody on sight.
+        const armed = isArmed(weapons);
         const hostiles: Array<readonly [string, number]> = [];
         const plunderable: Array<readonly [string, number]> = [];
         // PLAYER ships an interceptor might scan for contraband (case 4,
@@ -719,13 +723,13 @@ export const NpcDecisionSystem = new System({
             // gating the list on the AI type changes no decision; it is
             // here so the colour and the brain share one call.
             const otherGovtData = lookupGovt(gameData, otherGovt);
-            if (attacksOnSight(npc.aiType, govtData, otherGovtData,
+            if (attacksOnSight(npc.aiType, armed, govtData, otherGovtData,
                 otherRecords, law,
                 // ränk 0x0100 for THIS ship's government: its holder is not
                 // attacked on sight.
                 ranksSuppressAggression(otherSuppressGovts, govtData?.id),
                 otherScanned?.hostile)
-                || (huntsOnSight(npc.aiType)
+                || (huntsOnSight(npc.aiType, armed)
                     && attackingProtectee(otherUuid)
                     && govtDisposition(govtData, otherGovtData) !== 'ally')) {
                 hostiles.push([otherUuid, distanceSquared] as const);
@@ -768,11 +772,19 @@ export const NpcDecisionSystem = new System({
         // interceptors take the nearer of the two; a trader answers its
         // aggressor first, else its owner, as at the spawn. Synced state
         // only; no PRNG draw.
+        //
+        // An UNARMED warship or interceptor (isArmed; only cases 3 and 4
+        // read `retaliation`) fights nobody, not even who shot it:
+        // reference "Unarmed on-sight hostiles (unarmed)", run `provoke`:
+        // the player shot the unarmed always-hostile disc to 85% shield
+        // and its corners stayed yellow for the 70 s after (an attacker's
+        // turn red). What it does instead is unmeasured (that disc could
+        // not move): it goes on with its business.
         const retaliation: Array<readonly [string, number]> = [];
-        if (aggressorEntry) {
+        if (aggressorEntry && armed) {
             retaliation.push([aggressorEntry[0], aggressorEntry[1]]);
         }
-        if (swornEntry && swornEntry[0] !== aggressorEntry?.[0]) {
+        if (armed && swornEntry && swornEntry[0] !== aggressorEntry?.[0]) {
             retaliation.push([swornEntry[0], swornEntry[1]]);
         }
         const provoker = aggressorEntry ?? swornEntry;

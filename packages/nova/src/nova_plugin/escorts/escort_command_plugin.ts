@@ -593,10 +593,12 @@ export interface EscortHostilityContext {
  *    suppression set folded in the way the corners fold it (the baked
  *    synced component; the sim cannot read ränk data — see
  *    rank_logic.ts). Hostile means the ship would attack the owner ON
- *    SIGHT — a warship or interceptor of a govt hostile to them — so a
- *    trader of a hostile govt is left alone until it actually attacks,
- *    as reference Q2c's protecting escort left the always-attacks govt's
- *    traders alone.
+ *    SIGHT — an ARMED warship or interceptor of a govt hostile to them —
+ *    so a trader of a hostile govt is left alone until it actually
+ *    attacks, as reference Q2c's protecting escort left the always-attacks
+ *    govt's traders alone, and so is an unarmed warship (reference
+ *    "Unarmed on-sight hostiles (unarmed)": an untargeted `f` sent the
+ *    escorts after its armed twin only).
  *  - POSTURE (tier 3a): currently attacking the root or the escort itself.
  *    Two ways a ship can be flying an attack: an NPC brain in mode
  *    'attack' (or the legacy dev-enemy ShootAllWeapons marker), and — for

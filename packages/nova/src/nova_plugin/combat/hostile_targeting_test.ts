@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { isLeft } from 'fp-ts/lib/Either.js';
 import { getDefaultGovtData, GovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
@@ -64,9 +65,10 @@ function parkedWarship() {
  */
 async function makeWorld() {
     const gameData = new MockGameData();
-    gameData.data.Ship.map.set('test:ship', {
+    // Armed: an unarmed warship is not hostile on sight (on_sight.ts).
+    gameData.data.Ship.map.set('test:ship', armTestHull(gameData, {
         ...getDefaultShipData(), id: 'test:ship',
-    });
+    }));
     const pirates = govt({ id: PIRATES });
     // Xenophobic: "attacks everyone except allies", so this govt is
     // hostile to a govt-less player by politics alone.

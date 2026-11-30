@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { getDefaultGovtData, GovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
@@ -192,7 +193,7 @@ describe('reference A14: whose record makes a ship attack (pure rule)', () => {
                 // The brain's own predicate (warships and interceptors
                 // alike, c15-c18), and the government stance the comm
                 // channel reads, say the same.
-                expect(attacksOnSight(cell.aiType, self, undefined, records,
+                expect(attacksOnSight(cell.aiType, true, self, undefined, records,
                     law)).toBe(expected);
                 expect(shipDisposition(self, undefined, records, law)
                     === 'hostile').toBe(expected);
@@ -260,8 +261,9 @@ describe('reference A14: whose record makes a ship attack (pure rule)', () => {
 describe('reference A14 in a live world: the brain and the brackets', () => {
     async function run(cell: Cell): Promise<World> {
         const gameData = new MockGameData();
-        gameData.data.Ship.map.set('test:ship',
-            { ...getDefaultShipData(), id: 'test:ship' });
+        // Armed: an unarmed warship hunts nobody on sight (on_sight.ts).
+        gameData.data.Ship.map.set('test:ship', armTestHull(gameData,
+            { ...getDefaultShipData(), id: 'test:ship' }));
         for (const g of GOVTS) {
             gameData.data.Govt.map.set(g.id, g);
         }

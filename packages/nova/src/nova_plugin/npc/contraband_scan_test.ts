@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { getDefaultGovtData, GovtData } from 'novadatainterface/govt_data';
 import { getDefaultJunkData } from 'novadatainterface/junk_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
@@ -118,12 +119,14 @@ interface WorldOptions {
 
 async function scanWorld(options: WorldOptions = {}) {
     const gameData = new MockGameData();
-    gameData.data.Ship.map.set(CUTTER_HULL, { ...getDefaultShipData(), id: CUTTER_HULL });
+    // Armed: an unarmed interceptor hunts nobody on sight (on_sight.ts).
+    gameData.data.Ship.map.set(CUTTER_HULL,
+        armTestHull(gameData, { ...getDefaultShipData(), id: CUTTER_HULL }));
     gameData.data.Ship.map.set(PLAYER_HULL, { ...getDefaultShipData(), id: PLAYER_HULL });
     const hull = (id: string, physics: Partial<ShipData['physics']>) => {
         const base = getDefaultShipData();
-        gameData.data.Ship.map.set(id,
-            { ...base, id, physics: { ...base.physics, ...physics } });
+        gameData.data.Ship.map.set(id, armTestHull(gameData,
+            { ...base, id, physics: { ...base.physics, ...physics } }));
     };
     hull(LEAD_HULL, { speed: 60, acceleration: 40, turnRate: Math.PI / 3 });
     hull(ESCORT_HULL,

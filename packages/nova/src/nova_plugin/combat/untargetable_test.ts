@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { getDefaultGovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
@@ -30,9 +31,10 @@ const TRADERS = 'test:traders';
 async function makeWorld(preyShip: string, withPlayer: boolean) {
     const gameData = new MockGameData();
     // Strength > 0: a zero-strength ship never fights (oddsFavorable).
-    gameData.data.Ship.map.set(PLAIN, {
+    // Armed: an unarmed warship hunts nobody on sight (on_sight.ts).
+    gameData.data.Ship.map.set(PLAIN, armTestHull(gameData, {
         ...getDefaultShipData(), id: PLAIN, strength: 10,
-    });
+    }));
     gameData.data.Ship.map.set(GHOST, {
         ...getDefaultShipData(), id: GHOST, strength: 10, untargetable: true,
     });

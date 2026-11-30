@@ -1,6 +1,7 @@
 import { Entity } from 'nova_ecs/entity';
 import { GovtData } from 'novadatainterface/govt_data';
 import { govtDispositionTo, LegalRecords, LocalLaw } from '../reputation/index.js';
+import { WeaponsState, WeaponsStateComponent } from '../ship/index.js';
 import { flockRoot } from './allegiance.js';
 import { NpcComponent } from './npc_component.js';
 
@@ -29,16 +30,74 @@ import { NpcComponent } from './npc_component.js';
  */
 
 /**
- * Whether a ship of this AI type hunts its government's enemies on sight:
- * warships (3) and interceptors (4). The cases of NpcDecisionSystem's AI
- * switch that read its hostiles list are exactly these.
+ * Whether a ship of this AI type, `armed` or not (isArmed), hunts its
+ * government's enemies on sight: ARMED warships (3) and interceptors (4).
+ * The cases of NpcDecisionSystem's AI switch that read its hostiles list
+ * are exactly these.
+ *
+ * An UNARMED one hunts nobody (reference "Unarmed on-sight hostiles
+ * (unarmed)", docs/reference_experiments.md): on the original an AI 3 of
+ * the always-attacks-the-player gövt 362 with no weapon shows YELLOW
+ * corners where its armed twin shows red, the player's escorts on an
+ * untargeted `f` leave it alone, and it never closes on the player (wave
+ * 36). Nor does it fight back: shot by the player it stayed yellow
+ * (NpcDecisionSystem gives an unarmed hunter no `retaliation` either).
  */
-export function huntsOnSight(aiType: number | undefined): boolean {
-    return aiType === 3 || aiType === 4;
+export function huntsOnSight(aiType: number | undefined,
+    armed: boolean): boolean {
+    return armed && (aiType === 3 || aiType === 4);
 }
 
 /**
- * Whether a ship flying AI `aiType` for government `selfGovt` attacks a
+ * WHAT COUNTS AS ARMED for hunting on sight (huntsOnSight): the ship
+ * mounts a weapon that is not a fighter bay. Reference "Unarmed on-sight
+ * hostiles (unarmed)", docs/reference_experiments.md, immobile AI 3 discs
+ * of the always-attacks gövt 362 on the original:
+ *  - no weapon: yellow (fnotarget; wave 36: it never closes in);
+ *  - a point-defense turret alone (Guidance 9): RED, and it shot at the
+ *    player;
+ *  - a gun with wëap Flags2 0x0100 "AI ships won't use this weapon"
+ *    alone: RED (it never fired);
+ *  - a fighter bay alone, with two fighters or with none: yellow, and no
+ *    fighter was ever launched.
+ * NOT FOLLOWED (open, see the reference section): ammo-using weapons alone
+ * read yellow there too (2 to 10 rounds, immobile and mobile discs), but
+ * wave 15 W1's mobile missile-only traffic hull attacked the player, and
+ * stock Auroran / Thamgiir interceptors carry only the ammo-fed Hail
+ * Chaingun; until that is settled an ammo weapon counts, rounds or not.
+ *
+ * A bay is the one weapon whose synced state has no `reach` (WeaponState
+ * .reach: "Absent for a bay, whose reach is unbounded"; the brave trader's
+ * "unarmed or bay-only, there is no reach" reads it the same way).
+ *
+ * `weapons` undefined (not derived yet: its outfit data is still loading)
+ * is no verdict and reads ARMED, the stance every ship had before this
+ * rule, so a cold cache never paints a warship neutral for a tick.
+ *
+ * Synced state only (WeaponsState: count and reach, both copied from the
+ * data when the state is derived), so the corners, the NPC brain and the
+ * escort brains on every peer reach the same answer.
+ */
+export function isArmed(weapons: WeaponsState | undefined): boolean {
+    if (weapons === undefined) {
+        return true;
+    }
+    for (const state of weapons.values()) {
+        if (state.count > 0 && state.reach !== undefined) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** isArmed over a ship entity's own synced WeaponsStateComponent. */
+export function entityArmed(entity: Entity): boolean {
+    return isArmed(entity.components.get(WeaponsStateComponent));
+}
+
+/**
+ * Whether a ship flying AI `aiType`, `armed` or not (isArmed), for
+ * government `selfGovt` attacks a
  * ship of government `otherGovt` (with `otherRecords`, its legal records
  * when it is a player) on sight, before either has fired, in a system
  * where `law` is in force: it hunts (huntsOnSight) and its government
@@ -51,11 +110,11 @@ export function huntsOnSight(aiType: number | undefined): boolean {
  * hunter engages (an interceptor stays near its planet, a warship
  * outmatched holds off), not WHETHER it is hostile.
  */
-export function attacksOnSight(aiType: number | undefined,
+export function attacksOnSight(aiType: number | undefined, armed: boolean,
     selfGovt: GovtData | undefined, otherGovt: GovtData | undefined,
     otherRecords: LegalRecords | undefined, law: LocalLaw,
     otherRankSuppresses?: boolean, otherDetectedBy?: string): boolean {
-    return huntsOnSight(aiType) && govtDispositionTo(selfGovt, otherGovt,
+    return huntsOnSight(aiType, armed) && govtDispositionTo(selfGovt, otherGovt,
         otherRecords, law, otherRankSuppresses, otherDetectedBy) === 'enemy';
 }
 

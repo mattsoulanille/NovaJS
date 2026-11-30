@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { getDefaultFleetData } from 'novadatainterface/fleet_data';
 import { GovtData, getDefaultGovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
@@ -330,9 +331,12 @@ describe('reinforcement fleets in the sim', () => {
         for (const [id, strength] of [[TRADER_HULL, 50], [PLAYER_HULL, 100],
             [WEAK_HULL, 1], [LEAD_HULL, 80], [GUARD_HULL, 40],
             [HUNTER_HULL, 10], [PREY_6_HULL, 6], [PREY_5_HULL, 5]] as const) {
-            gameData.data.Ship.map.set(id, hull(id, strength));
+            // Armed (an inert gun): an unarmed warship fights nobody
+            // (on_sight.ts).
+            gameData.data.Ship.map.set(id,
+                armTestHull(gameData, hull(id, strength)));
         }
-        const anchored = hull(ANCHORED_HULL, 50);
+        const anchored = armTestHull(gameData, hull(ANCHORED_HULL, 50));
         gameData.data.Ship.map.set(ANCHORED_HULL, {
             ...anchored, physics: { ...anchored.physics, speed: 0 },
         });

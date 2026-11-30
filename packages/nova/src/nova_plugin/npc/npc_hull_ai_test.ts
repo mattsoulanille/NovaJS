@@ -102,6 +102,8 @@ const NANITES_OUTFIT = 'test:nanites-outfit';
 const STANDOFF_NANITES = 'test:standoff-nanites';
 const CLOAKER = 'test:cloaker';
 const CLOAKER_NO_DEVICE = 'test:cloaker-no-device';
+/** CLOAKER with a gun: an unarmed warship hunts nobody (on_sight.ts). */
+const ARMED_CLOAKER = 'test:armed-cloaker';
 const TARGET_HULL = 'test:target';
 
 const SPEED = 100;
@@ -198,6 +200,7 @@ async function hullWorld() {
         hull(STANDOFF_NANITES, { prefersStandoff: true },
             { [NANITES_OUTFIT]: 1 }),
         hull(CLOAKER, flyingAround, { [CLOAK]: 1 }),
+        hull(ARMED_CLOAKER, flyingAround, { [CLOAK]: 1, [GUN_OUTFIT]: 1 }),
         hull(CLOAKER_NO_DEVICE, flyingAround, {}),
         hull(TARGET_HULL, {}, {}, {
             physics: {
@@ -836,7 +839,7 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
         it('a hostile 0x0800 warship attacks uncloaked (C1)', async () => {
             const { world, addShip } = await hullWorld();
             await addShip('enemy', TARGET_HULL, 400, 0, THEM);
-            const ship = await addShip('wraith', CLOAKER, 0, 0, US,
+            const ship = await addShip('wraith', ARMED_CLOAKER, 0, 0, US,
                 { aiType: 3 });
             let attacked = false;
             let cloaked = false;

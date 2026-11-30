@@ -6,7 +6,7 @@ import { CloakActiveComponent, CloakScannerComponent, isTargetable } from '../sh
 import { ExplodingComponent } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { OwnerComponent } from '../ship/index.js';
-import { attacksOnSight, isAttackingPlayer, isInFlock, onSightAiType, waitingForRescue } from '../npc/index.js';
+import { attacksOnSight, entityArmed, isAttackingPlayer, isInFlock, onSightAiType, waitingForRescue } from '../npc/index.js';
 import { GovtComponent } from '../core/index.js';
 import {
     Disposition, govtDisposition, LegalRecords, LocalLaw, localLawIn,
@@ -131,9 +131,9 @@ export { isAttackingPlayer } from '../npc/index.js';
  *           original paints it red all the same (reference "A trader shot
  *           by the player's escort, wave 12").
  *  4. Political: onSightDisposition below — hostile when the ship would
- *     attack the player ON SIGHT (a warship or interceptor of a govt
- *     hostile to them; NOT a trader of one), friendly when its govt is
- *     allied with the player's.
+ *     attack the player ON SIGHT (an ARMED warship or interceptor of a
+ *     govt hostile to them; NOT a trader of one, nor an unarmed hunter),
+ *     friendly when its govt is allied with the player's.
  *  5. Everything else: neutral.
  *
  * `now` is the SIMULATION clock in milliseconds (tier 3b compares
@@ -255,7 +255,7 @@ export function isFightingPlayerFlock(targetEntity: Entity,
  * on sight, not when its government merely dislikes them.
  *
  *  - 'hostile': the ship's NPC brain hunts the player on sight
- *    (on_sight.ts's attacksOnSight: a warship or interceptor whose
+ *    (on_sight.ts's attacksOnSight: an ARMED warship or interceptor whose
  *    government counts the player as an enemy, by gövt enemies classes,
  *    the xenophobic or always-attacks flags, a criminal record in the
  *    system `law` governs, when that government enforces it, or its
@@ -277,7 +277,12 @@ export function isFightingPlayerFlock(targetEntity: Entity,
  *    behavioural tier, which is checked first.
  *
  * The AI type is the ship's own, or its flock root's for a bay fighter,
- * which has no brain of its own (on_sight.ts's onSightAiType).
+ * which has no brain of its own (on_sight.ts's onSightAiType). Whether it
+ * is armed is read off its own synced weapons (on_sight.ts's entityArmed):
+ * an UNARMED warship of a govt hostile to the player hunts nobody, and is
+ * neutral here (reference "Unarmed on-sight hostiles (unarmed)": yellow
+ * corners on the original where its armed twin's were red) until it
+ * attacks, when the behavioural tier, checked first, paints it red.
  *
  * The government's stance on its own — what decides whether its ships
  * talk to the player, offer missions or come to help — is still
@@ -290,7 +295,7 @@ export function onSightDisposition(targetUuid: string, targetEntity: Entity,
     getEntity: (uuid: string) => Entity | undefined,
     playerDetectedBy?: string): Disposition {
     if (attacksOnSight(onSightAiType(targetUuid, targetEntity, getEntity),
-        targetGovt, playerGovt, playerRecords, law,
+        entityArmed(targetEntity), targetGovt, playerGovt, playerRecords, law,
         rankSuppressesAggression, playerDetectedBy)) {
         return 'hostile';
     }

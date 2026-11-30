@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { getDefaultGovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
@@ -52,16 +53,20 @@ const SHOT: WeaponDamage = {
  * twice the warship's, so a MaxOdds under 200 calls the fight
  * unfavorable). The attacker "fires" only through `hit`.
  */
-async function standoff(govtId: string) {
+async function standoff(govtId: string, armed = true) {
     const gameData = new MockGameData();
     const hull = getDefaultShipData();
-    gameData.data.Ship.map.set(HULL, {
+    const warshipHull = {
         ...hull, id: HULL, strength: 50,
         physics: {
             ...hull.physics, shield: 1000, shieldRecharge: 0,
             armor: 30000, armorRecharge: 0,
         },
-    });
+    };
+    // Armed (an inert gun) unless the spec says otherwise: an unarmed
+    // warship hunts nobody on sight (on_sight.ts's isArmed).
+    gameData.data.Ship.map.set(HULL,
+        armed ? armTestHull(gameData, warshipHull) : warshipHull);
     const govt = getDefaultGovtData();
     gameData.data.Govt.map.set(ODDS0, { ...govt, id: ODDS0, maxOdds: 0 });
     gameData.data.Govt.map.set(ODDS1, { ...govt, id: ODDS1, maxOdds: 1 });
@@ -155,6 +160,29 @@ describe('an AI 3 warship attacked against the odds', () => {
             expect(warship(world).npc.mode).toBe('attack');
             expect(warship(world).target).toBe('attacker');
         });
+
+    // Reference "Unarmed on-sight hostiles (unarmed)": an unarmed AI 3 of
+    // a govt hostile to its prey never goes after it (wave 36: an unarmed
+    // always-hostile raider never closed on the player in 150 s).
+    it('left alone, an UNARMED xenophobic MaxOdds 1000 warship never '
+        + 'starts that fight', async () => {
+            const world = await standoff(ODDS1000_XENO, false);
+            run(world, 10_000);
+            expect(warship(world).npc.mode).not.toBe('attack');
+            expect(warship(world).target).toBeUndefined();
+        });
+
+    // Reference "Unarmed on-sight hostiles (unarmed)", run `provoke`: shot
+    // by the player, the unarmed always-hostile disc stayed yellow for the
+    // 70 s after; an attacker's corners are red.
+    it('an UNARMED warship does not fight back either', async () => {
+        const world = await standoff(ODDS1000_XENO, false);
+        hit(world);
+        run(world, 10_000);
+        expect(warship(world).npc.aggressor).toBe('attacker');
+        expect(warship(world).npc.mode).not.toBe('attack');
+        expect(warship(world).target).toBeUndefined();
+    });
 
     it('a hostile it would not take on does not shield its aggressor',
         async () => {

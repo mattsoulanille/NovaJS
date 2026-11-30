@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { getDefaultGovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
@@ -275,13 +276,14 @@ const NO_DAMAGE: WeaponDamage = {
 async function tankFight(govtId: string, random?: Random) {
     const gameData = new MockGameData();
     const hull = getDefaultShipData();
-    gameData.data.Ship.map.set(HULL, {
+    // Armed (an inert gun): an unarmed warship fights nobody (on_sight.ts).
+    gameData.data.Ship.map.set(HULL, armTestHull(gameData, {
         ...hull, id: HULL, strength: 1000,
         physics: {
             ...hull.physics, shield: TANK_SHIELD, shieldRecharge: 0,
             armor: 30000, armorRecharge: 0,
         },
-    });
+    }));
     const flagged = getDefaultGovtData();
     gameData.data.Govt.map.set(RETREATER, {
         ...flagged, id: RETREATER, maxOdds: 1000,

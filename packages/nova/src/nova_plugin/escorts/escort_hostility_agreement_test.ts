@@ -15,7 +15,7 @@ import { ShootAllWeaponsComponent } from '../npc/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
 import { LegalRecordsComponent, localLawIn } from '../reputation/index.js';
 import { ShipComponent } from '../ship/index.js';
-import { TargetComponent } from '../ship/index.js';
+import { TargetComponent, WeaponsStateComponent } from '../ship/index.js';
 
 /**
  * ============================================================================
@@ -252,6 +252,93 @@ const ROWS: Row[] = [
                 .addComponent(ShipComponent, { id: 'nova:1' })
                 .addComponent(GovtComponent, { id: 'nova:164' })
                 .addComponent(NpcComponent, { aiType: 3, mode: 'patrol' }),
+            root: new Entity(ROOT),
+        }),
+    },
+    // An UNARMED hunter hunts nobody on sight (on_sight.ts's isArmed;
+    // reference "Unarmed on-sight hostiles (unarmed)": yellow corners on
+    // the original, and the escorts' untargeted `f` left it alone).
+    {
+        name: 'an UNARMED warship (AI 3) of an always-attacks-player govt',
+        hostile: false,
+        build: () => ({
+            other: new Entity(OTHER)
+                .addComponent(ShipComponent, { id: 'nova:1' })
+                .addComponent(GovtComponent, { id: 'nova:164' })
+                .addComponent(NpcComponent, { aiType: 3, mode: 'patrol' })
+                .addComponent(WeaponsStateComponent, new Map()),
+            root: new Entity(ROOT),
+        }),
+    },
+    {
+        name: 'an UNARMED interceptor (AI 4) of a govt the owner is CRIMINAL '
+            + 'with',
+        hostile: false,
+        build: () => ({
+            other: new Entity(OTHER)
+                .addComponent(ShipComponent, { id: 'nova:1' })
+                .addComponent(GovtComponent, { id: 'nova:157' })
+                .addComponent(NpcComponent, { aiType: 4, mode: 'patrol' })
+                .addComponent(WeaponsStateComponent, new Map()),
+            root: new Entity(ROOT)
+                .addComponent(LegalRecordsComponent,
+                    new Map([[CIVVIE_SPACE, -30_000]])),
+        }),
+    },
+    {
+        name: 'the same unarmed warship once it ATTACKS the owner',
+        hostile: true,
+        build: () => ({
+            other: new Entity(OTHER)
+                .addComponent(ShipComponent, { id: 'nova:1' })
+                .addComponent(GovtComponent, { id: 'nova:164' })
+                .addComponent(NpcComponent, { aiType: 3, mode: 'attack' })
+                .addComponent(TargetComponent, { target: ROOT })
+                .addComponent(WeaponsStateComponent, new Map()),
+            root: new Entity(ROOT),
+        }),
+    },
+    {
+        name: 'an ARMED warship (a gun) of an always-attacks-player govt',
+        hostile: true,
+        build: () => ({
+            other: new Entity(OTHER)
+                .addComponent(ShipComponent, { id: 'nova:1' })
+                .addComponent(GovtComponent, { id: 'nova:164' })
+                .addComponent(NpcComponent, { aiType: 3, mode: 'patrol' })
+                .addComponent(WeaponsStateComponent, new Map([['nova:128',
+                    { count: 2, firing: false, fireGroup: 'primary',
+                        reach: 600 }]])),
+            root: new Entity(ROOT),
+        }),
+    },
+    {
+        name: 'a warship of an always-attacks-player govt with POINT DEFENSE '
+            + 'only (armed: red on the original)',
+        hostile: true,
+        build: () => ({
+            other: new Entity(OTHER)
+                .addComponent(ShipComponent, { id: 'nova:1' })
+                .addComponent(GovtComponent, { id: 'nova:164' })
+                .addComponent(NpcComponent, { aiType: 3, mode: 'patrol' })
+                .addComponent(WeaponsStateComponent, new Map([['nova:133',
+                    { count: 1, firing: false, fireGroup: 'pointDefense',
+                        reach: 300 }]])),
+            root: new Entity(ROOT),
+        }),
+    },
+    {
+        name: 'a warship of an always-attacks-player govt with a FIGHTER BAY '
+            + 'only (unarmed: yellow on the original)',
+        hostile: false,
+        build: () => ({
+            other: new Entity(OTHER)
+                .addComponent(ShipComponent, { id: 'nova:1' })
+                .addComponent(GovtComponent, { id: 'nova:164' })
+                .addComponent(NpcComponent, { aiType: 3, mode: 'patrol' })
+                // A bay's state has no reach (WeaponState.reach).
+                .addComponent(WeaponsStateComponent, new Map([['nova:150',
+                    { count: 1, firing: false, fireGroup: 'secondary' }]])),
             root: new Entity(ROOT),
         }),
     },

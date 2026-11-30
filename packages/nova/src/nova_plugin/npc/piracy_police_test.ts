@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { GovtData, getDefaultGovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
@@ -240,11 +241,14 @@ describe('piracy police and distress calls in the sim', () => {
     beforeEach(async () => {
         gameData = new MockGameData();
         const hull = getDefaultShipData();
-        gameData.data.Ship.map.set(HULL, { ...hull, id: HULL });
-        gameData.data.Ship.map.set(QUIET_HULL,
-            { ...hull, id: QUIET_HULL, inheritedNoGreetings: true });
-        gameData.data.Ship.map.set(WARSHIP_HULL,
-            { ...hull, id: WARSHIP_HULL, strength: 100 });
+        // Armed (an inert gun): an unarmed warship fights nobody
+        // (on_sight.ts).
+        gameData.data.Ship.map.set(HULL,
+            armTestHull(gameData, { ...hull, id: HULL }));
+        gameData.data.Ship.map.set(QUIET_HULL, armTestHull(gameData,
+            { ...hull, id: QUIET_HULL, inheritedNoGreetings: true }));
+        gameData.data.Ship.map.set(WARSHIP_HULL, armTestHull(gameData,
+            { ...hull, id: WARSHIP_HULL, strength: 100 }));
         for (const g of GOVTS) {
             gameData.data.Govt.map.set(g.id, g);
         }

@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { getDefaultGovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
@@ -53,20 +54,21 @@ const PEER = 'test peer';
 
 async function makeWorld() {
     const gameData = new MockGameData();
-    gameData.data.Ship.map.set('test:ship', {
+    // Armed: an unarmed warship is not hostile on sight (on_sight.ts).
+    gameData.data.Ship.map.set('test:ship', armTestHull(gameData, {
         ...getDefaultShipData(),
         id: 'test:ship',
-    });
+    }));
     // A class that INHERITS gövt 0x0400 from its attributes govt (the stock
     // Wraith (Adult) nova:185, InherentGovt 159).
     // A hull that cannot move (Speed / Accel 0): reference "A paid ship
     // bribe (A8), wave 37"'s anchored Kit Bribe Warship, shïp 589.
     const anchored = getDefaultShipData();
-    gameData.data.Ship.map.set('test:anchored', {
+    gameData.data.Ship.map.set('test:anchored', armTestHull(gameData, {
         ...anchored,
         id: 'test:anchored',
         physics: { ...anchored.physics, speed: 0, acceleration: 0 },
-    });
+    }));
     gameData.data.Ship.map.set('test:wraith', {
         ...getDefaultShipData(),
         id: 'test:wraith',

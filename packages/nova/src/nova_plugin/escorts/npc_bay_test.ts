@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { getDefaultGovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultOutfitData } from 'novadatainterface/outfit_data';
@@ -105,12 +106,14 @@ async function makeWorld({ fighterLoad = 1, npcCarrier = true }: {
         id: ENEMY_SHIP,
         strength: 1,
     });
-    const carrierData: ShipData = {
+    // Armed besides the bay (an inert gun): a bay-only hunter hunts nobody
+    // on sight (on_sight.ts's isArmed), so it would never launch.
+    const carrierData: ShipData = armTestHull(gameData, {
         ...getDefaultShipData(),
         id: CARRIER_SHIP,
         strength: 100,
         outfits: { [BAY_OUTFIT]: 1, [FIGHTER_OUTFIT]: fighterLoad },
-    };
+    });
     gameData.data.Ship.map.set(CARRIER_SHIP, carrierData);
 
     const pirate = getDefaultGovtData();

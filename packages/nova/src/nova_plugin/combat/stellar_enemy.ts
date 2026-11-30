@@ -109,6 +109,11 @@ export function isStellarEnemy(targetUuid: string, target: Entity,
     const targetGovt = lookupGovt(target.components.get(GovtComponent)?.id);
     return govtDisposition(planetGovt, targetGovt) === 'enemy'
         || attacksOnSight(onSightAiType(targetUuid, target, ctx.getEntity),
-            targetGovt, planetGovt, undefined, law);
+            // Armed or not: the stellar's quarrel is with a hunter of a
+            // government hostile to it, and ARPIA's Spaceball, the ship the
+            // Goal's weapon exists for, is an UNARMED AI 4 (an unarmed
+            // hunter hunts nobody itself: on_sight.ts's isArmed; whether the
+            // original's stellars skip one is unmeasured).
+            true, targetGovt, planetGovt, undefined, law);
 }
 

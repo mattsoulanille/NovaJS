@@ -1,4 +1,5 @@
 import 'jasmine';
+import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { getDefaultGovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
@@ -34,9 +35,10 @@ const ENEMY_GOVT = 'test:pirates';
  */
 async function makeTargetingWorld() {
     const gameData = new MockGameData();
-    gameData.data.Ship.map.set('test:ship', {
+    // Armed: an unarmed warship is not hostile on sight (on_sight.ts).
+    gameData.data.Ship.map.set('test:ship', armTestHull(gameData, {
         ...getDefaultShipData(), id: 'test:ship',
-    });
+    }));
     const pirates = { ...getDefaultGovtData(), id: ENEMY_GOVT };
     pirates.flags.xenophobic = true;
     gameData.data.Govt.map.set(ENEMY_GOVT, pirates);
