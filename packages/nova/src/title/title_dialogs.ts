@@ -42,6 +42,7 @@ import {
     fullscreenShortcutLabel, wireFullscreenButton,
 } from '../client/fullscreen.js';
 import { isReturnPress } from '../input_focus.js';
+import { listNavTarget } from './list_navigation.js';
 
 // ---------------------------------------------------------------------------
 // Shared modal scaffolding.
@@ -405,12 +406,56 @@ export interface PilotDialogActions {
 }
 
 /**
+ * The pilot list's height: as much of the window as the rest of the
+ * dialog leaves (about 300 px of title, status line and two button rows,
+ * plus a margin), never under 160 px, and capped so a tall window still
+ * reads as a dialog. 280 px at the smallest 800x600 window, 560 px at
+ * 1920x1080. A longer list scrolls (wheel, scrollbar, keyboard).
+ */
+export const OPEN_PILOT_LIST_MAX_HEIGHT =
+    'max(160px, min(560px, calc(100vh - 320px)))';
+
+const OPEN_PILOT_LIST_CLASS = 'nova-open-pilot-list';
+
+/**
+ * A scrollbar that is always drawn, like an OS file list's: macOS hides
+ * overlay scrollbars until the list is scrolled, which leaves a long
+ * pilot list with no sign that it scrolls at all. Styling the WebKit
+ * scrollbar (Chrome, Safari, Edge) turns the overlay off; Firefox keeps
+ * its own. A pseudo-element cannot be set inline, so it is one sheet,
+ * added the first time the dialog opens.
+ */
+function ensureOpenPilotListStyle(): void {
+    const id = `${OPEN_PILOT_LIST_CLASS}-style`;
+    if (document.getElementById(id)) {
+        return;
+    }
+    const style = document.createElement('style');
+    style.id = id;
+    const list = `.${OPEN_PILOT_LIST_CLASS}`;
+    style.textContent = [
+        `${list}::-webkit-scrollbar { width: 12px; }`,
+        `${list}::-webkit-scrollbar-track { background: #f2f2f2;`
+        + ' border-left: 1px solid #e0e0e0; border-radius: 0 6px 6px 0; }',
+        `${list}::-webkit-scrollbar-thumb { background: #b4b4b4;`
+        + ' border-radius: 6px; border: 3px solid #f2f2f2; }',
+        `${list}::-webkit-scrollbar-thumb:hover { background: #8e8e8e; }`,
+    ].join('\n');
+    document.head.appendChild(style);
+}
+
+/**
  * "Open pilot" — the browser stand-in for the original's OS file dialog.
  *
  * The original opens a `Pilots` folder through the native Open panel, so
  * there is no in-game list art to copy; this is a plain list in the
  * existing title-dialog style, plus the file operations a browser needs
  * to make pilot files portable at all (import/export).
+ *
+ * `entries` are shown in the order given (the title sorts them most
+ * recently used first) with the first one selected. The list scrolls
+ * when it does not fit; Up / Down, Page Up / Page Down and Home / End
+ * move the selection and keep it in view, as an OS file list does.
  *
  * Resolves the chosen entry id, or null on Cancel.
  */
@@ -426,12 +471,20 @@ export function showOpenPilotDialog(entries: PilotEntry[],
         } as Partial<CSSStyleDeclaration>);
         modal.panel.appendChild(title);
 
+        ensureOpenPilotListStyle();
         const list = document.createElement('div');
+        list.className = OPEN_PILOT_LIST_CLASS;
         list.dataset.testid = 'open-pilot-list';
+        list.setAttribute('role', 'listbox');
+        list.setAttribute('aria-label', 'Pilots');
         Object.assign(list.style, {
             border: '1px solid #c4c4c4', borderRadius: '6px',
-            background: '#fff', minHeight: '160px', maxHeight: '260px',
+            background: '#fff', minHeight: '160px',
+            maxHeight: OPEN_PILOT_LIST_MAX_HEIGHT,
             overflowY: 'auto', padding: '4px',
+            // Rows measure their offsetTop from the list (keepInView), and
+            // a wheel at the list's end does not scroll anything behind.
+            position: 'relative', overscrollBehavior: 'contain',
         } as Partial<CSSStyleDeclaration>);
         modal.panel.appendChild(list);
 
@@ -465,16 +518,41 @@ export function showOpenPilotDialog(entries: PilotEntry[],
             btn.style.opacity = on ? '1' : '0.5';
         };
 
-        const select = (id: string | undefined) => {
+        /** Scrolls the list just enough to show `row` whole. */
+        const keepInView = (row: HTMLElement) => {
+            const pad = 4;
+            const top = row.offsetTop - pad;
+            const bottom = row.offsetTop + row.offsetHeight + pad;
+            if (top < list.scrollTop) {
+                list.scrollTop = top;
+            } else if (bottom > list.scrollTop + list.clientHeight) {
+                list.scrollTop = bottom - list.clientHeight;
+            }
+        };
+
+        const select = (id: string | undefined, reveal = false) => {
             selectedId = id;
             for (const [rid, row] of rows) {
-                row.style.background = rid === id ? '#2b6cff' : 'transparent';
-                row.style.color = rid === id ? '#fff' : '#111';
+                const on = rid === id;
+                row.style.background = on ? '#2b6cff' : 'transparent';
+                row.style.color = on ? '#fff' : '#111';
+                row.setAttribute('aria-selected', on ? 'true' : 'false');
+                if (on && reveal) {
+                    keepInView(row);
+                }
             }
             for (const btn of [open, exportBtn, deleteBtn, historyBtn,
                 forkBtn]) {
                 setEnabled(btn, id !== undefined);
             }
+        };
+
+        /** Rows a visible page holds (Page Up / Page Down step). */
+        const pageSize = (): number => {
+            const first = rows.values().next().value;
+            const rowHeight = first?.offsetHeight ?? 0;
+            return rowHeight > 0
+                ? Math.floor(list.clientHeight / rowHeight) - 1 : 1;
         };
 
         const renderList = () => {
@@ -493,6 +571,7 @@ export function showOpenPilotDialog(entries: PilotEntry[],
             for (const entry of current) {
                 const row = document.createElement('div');
                 row.dataset.testid = `open-pilot-entry-${entry.id}`;
+                row.setAttribute('role', 'option');
                 Object.assign(row.style, {
                     padding: '6px 10px', borderRadius: '4px', cursor: 'pointer',
                 } as Partial<CSSStyleDeclaration>);
@@ -513,9 +592,14 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 rows.set(entry.id, row);
                 list.appendChild(row);
             }
-            // Keep the selection if it survived, else preselect the first.
-            select(current.some(e => e.id === selectedId)
-                ? selectedId : current[0].id);
+            // Keep the selection if it survived, else preselect the first
+            // (the most recently used), and show it.
+            if (current.some(e => e.id === selectedId)) {
+                select(selectedId, true);
+            } else {
+                list.scrollTop = 0;
+                select(current[0].id);
+            }
         };
 
         const refresh = (message: string) => {
@@ -645,8 +729,16 @@ export function showOpenPilotDialog(entries: PilotEntry[],
         const abort = () => { cleanup(); resolve(null); };
         const onKey = (e: KeyboardEvent) => {
             if (suspended) { return; }
-            if (isReturnPress(e)) { e.preventDefault(); confirm(); }
-            else if (e.key === 'Escape') { e.preventDefault(); abort(); }
+            if (isReturnPress(e)) { e.preventDefault(); confirm(); return; }
+            if (e.key === 'Escape') { e.preventDefault(); abort(); return; }
+            if (e.altKey || e.ctrlKey || e.metaKey) { return; }
+            const index = current.findIndex(entry => entry.id === selectedId);
+            const target = listNavTarget(e.key, index < 0 ? undefined : index,
+                current.length, pageSize());
+            if (target !== undefined) {
+                e.preventDefault();
+                select(current[target].id, true);
+            }
         };
         open.addEventListener('click', confirm);
         cancel.addEventListener('click', abort);
