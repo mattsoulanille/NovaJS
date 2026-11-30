@@ -514,10 +514,13 @@ describe('ProjectileCollisionSystem filtering', () => {
         }
 
         function addHullShip(uuid: string) {
-            // A circle covering the beam origin: any beam hits at once.
+            // A circle across the beam's path, 50 px out (a beam starting
+            // INSIDE a ship passes through it unless aimed at it).
             const ship = addShip(uuid);
-            ship.components.set(HitboxHullComponent, new CompositeHull(
-                [new SAT.Circle(new SAT.Vector(0, 0), 20)]));
+            const ahead = movement().rotation.getUnitVector().scale(50);
+            const hull = new CompositeHull([new SAT.Circle(new SAT.Vector(), 20)]);
+            hull.pos = new SAT.Vector(ahead.x, ahead.y);
+            ship.components.set(HitboxHullComponent, hull);
             return ship;
         }
 
