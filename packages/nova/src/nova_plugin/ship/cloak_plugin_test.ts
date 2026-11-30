@@ -7,9 +7,12 @@ import {
     applyDecloakOnHit,
     CLOAK_DISENGAGE_MS,
     CLOAK_ENGAGE_MS,
+    CLOAK_TOGGLE_CLOAKING_LOCK_MS,
+    CLOAK_TOGGLE_DECLOAKING_LOCK_MS,
     cloakBlocksPilot,
     CloakCapability,
     CloakScannerCapability,
+    cloakToggleLocked,
     deriveCloak,
     deriveCloakScanner,
     isCloaked,
@@ -132,6 +135,35 @@ describe('applyCloakToggle', () => {
         expect(applyCloakToggle(true, cloak).dropShields).toBe(false);  // off
         const noDrop = capability({ dropsShieldsOnActivate: false });
         expect(applyCloakToggle(false, noDrop).dropShields).toBe(false);
+    });
+});
+
+describe('cloakToggleLocked (reference cloakfade cutoff, 2026-11-30)', () => {
+    it('allows the first toggle and when since or sim time is absent', () => {
+        expect(cloakToggleLocked(undefined, 1000)).toBe(false);
+        expect(cloakToggleLocked({ active: true }, 1000)).toBe(false);
+        expect(cloakToggleLocked({ active: true, since: 1000 }, undefined))
+            .toBe(false);
+    });
+
+    it('ignores u while cloaking until 660 ms (50% engagement step)', () => {
+        const active = { active: true, since: 1000 };
+        expect(cloakToggleLocked(active, 1000)).toBe(true);
+        expect(cloakToggleLocked(active,
+            1000 + CLOAK_TOGGLE_CLOAKING_LOCK_MS - 1)).toBe(true);
+        expect(cloakToggleLocked(active,
+            1000 + CLOAK_TOGGLE_CLOAKING_LOCK_MS)).toBe(false);
+    });
+
+    it('ignores u while decloaking until 1320 ms (fade complete)', () => {
+        const active = { active: false, since: 2000 };
+        expect(cloakToggleLocked(active, 2000)).toBe(true);
+        expect(cloakToggleLocked(active,
+            2000 + CLOAK_TOGGLE_CLOAKING_LOCK_MS)).toBe(true);
+        expect(cloakToggleLocked(active,
+            2000 + CLOAK_TOGGLE_DECLOAKING_LOCK_MS - 1)).toBe(true);
+        expect(cloakToggleLocked(active,
+            2000 + CLOAK_TOGGLE_DECLOAKING_LOCK_MS)).toBe(false);
     });
 });
 

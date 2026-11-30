@@ -3,6 +3,7 @@ import {
     CLOAK_FADE_MS, CLOAKED_ALPHA_SELF, cloakFadeAlpha, cloakFadeProgress,
     selfCloakAlpha, stepCloakFade,
 } from './cloak_fade.js';
+import { CLOAKED_ALPHA_REVEALED } from './ship_animation_plugin.js';
 
 /**
  * The cloak fade measured on the original (reference "How a cloak fades
@@ -118,9 +119,12 @@ describe('cloak fade', () => {
             expect(cloakFadeAlpha(0.5, false, 'ownEscort', floor)).toBeCloseTo(0.5, 6);
         });
 
-        it('fades a scanner-revealed ship to its ghost', () => {
-            expect(cloakFadeAlpha(1, true, 'revealed', 0.4)).toBeCloseTo(0.4, 6);
-            expect(cloakFadeAlpha(0.5, true, 'revealed', 0.4)).toBeCloseTo(0.7, 6);
+        it('fades a scanner-revealed ship to the self ghost level (~0.22)', () => {
+            expect(CLOAKED_ALPHA_REVEALED).toEqual(CLOAKED_ALPHA_SELF);
+            expect(cloakFadeAlpha(1, true, 'revealed', CLOAKED_ALPHA_REVEALED))
+                .toBeCloseTo(CLOAKED_ALPHA_SELF, 6);
+            expect(cloakFadeAlpha(0.5, true, 'revealed', CLOAKED_ALPHA_REVEALED))
+                .toBeCloseTo(0.5 + 0.5 * CLOAKED_ALPHA_SELF, 6);
         });
     });
 });

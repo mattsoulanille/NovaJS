@@ -66,9 +66,11 @@ export function areaShimmerAlpha(elapsedMs: number): number {
 }
 /** Display-only: when each graphic's shimmer began (its phase). */
 const areaShimmerStart = new WeakMap<AnimationGraphic, number>();
-// A cloaked ship revealed on screen by the player's cloak scanner shows
-// as a faint ghost rather than fully solid.
-const CLOAKED_ALPHA_REVEALED = 0.4;
+// A cloaked ship revealed on screen by the player's cloak scanner
+// (ModType 30, oütf 448): MEASURED (reference "Cloak fade `u` cutoff...",
+// 2026-11-30, cf_scanner_ghost) at steady brightness 0.202, matching the
+// player's own cloaked ghost (CLOAKED_ALPHA_SELF, 0.216-0.22).
+export const CLOAKED_ALPHA_REVEALED = CLOAKED_ALPHA_SELF;
 const UNCLOAKED_ALPHA = 1.0;
 
 /**

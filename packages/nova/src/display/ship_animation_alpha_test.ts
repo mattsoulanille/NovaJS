@@ -21,7 +21,7 @@ import { AnimationGraphicComponent } from './animation_graphic_plugin.js';
 import { CloakDisplayPlugin } from './cloak_display_plugin.js';
 import {
     AREA_SHIMMER_MIN_ALPHA, AREA_SHIMMER_PERIOD_MS, areaShimmerAlpha,
-    CLOAKED_ALPHA_OWN_ESCORT, ShipAnimationSystem,
+    CLOAKED_ALPHA_OWN_ESCORT, CLOAKED_ALPHA_REVEALED, ShipAnimationSystem,
 } from './ship_animation_plugin.js';
 import { FormationComponent, NpcComponent } from '../nova_plugin/npc/index.js';
 import {
@@ -170,7 +170,7 @@ describe('ship alpha: murk composed with cloak', () => {
         const graphic = addShip('ship', 100, true);
         world.step();
         expect(graphic.container.alpha)
-            .toBeCloseTo(0.4 * MURK_ALPHA_AT_100, 6);
+            .toBeCloseTo(CLOAKED_ALPHA_REVEALED * MURK_ALPHA_AT_100, 6);
     });
 
     it('composes last by its `after` edge, not by insertion order', async () => {
@@ -213,7 +213,8 @@ describe('ship alpha without a murk system', () => {
 
 /**
  * The cloak scanner's on-screen reveal (oütf ModType 30, ModVal 0x0002):
- * a cloaked ship shows as a faint ghost (0.4) to a player carrying one.
+ * a cloaked ship shows as a faint ghost (CLOAKED_ALPHA_REVEALED, matching
+ * self-cloak ~0.22; reference 2026-11-30) to a player carrying one.
  * ShipAnimationSystem's query reads CloakScannerComponent, which the
  * sim never sends, so until CloakDisplayPlugin derived it here the
  * query was always empty and the reveal unreachable.
@@ -225,7 +226,7 @@ describe('cloak scanner on-screen reveal', () => {
             new Map([[SCANNER, { count: 1 }]]));
         const graphic = addShip('ship', 100, true);
         world.step();
-        expect(graphic.container.alpha).toBeCloseTo(0.4, 6);
+        expect(graphic.container.alpha).toBeCloseTo(CLOAKED_ALPHA_REVEALED, 6);
     });
 
     it('hides a cloaked ship from a player without one', async () => {

@@ -117,6 +117,38 @@ export const CLOAK_ENGAGE_MS = 650;
 export const CLOAK_DISENGAGE_MS = 1000;
 
 /**
+ * How long after a cloak or decloak begins before another `u` press is
+ * accepted (ms). MEASURED (reference "Cloak fade `u` cutoff...", 2026-11-30):
+ * in a 1.32 s fade (subtracting ~0.12 s input latency), `u` is ignored until
+ * the 50% engagement step when cloaking (0.712 s ignored vs 0.750 s accepted
+ * -> 660 ms) and until the full fade finishes when decloaking (1.425 s
+ * ignored vs 1.490 s accepted -> 1320 ms).
+ */
+export const CLOAK_TOGGLE_CLOAKING_LOCK_MS = 660;
+export const CLOAK_TOGGLE_DECLOAKING_LOCK_MS = 1320;
+
+/**
+ * Whether a pilot's `u` press at sim time `now` is ignored because the
+ * previous cloak or decloak fade has not yet passed its cutoff. A ship with
+ * no prior toggle (`active` or `active.since` absent) or no sim clock is
+ * never locked.
+ */
+export function cloakToggleLocked(active: CloakActiveState | undefined,
+    now: number | undefined): boolean {
+    if (!active || active.since === undefined || now === undefined) {
+        return false;
+    }
+    const age = now - active.since;
+    if (age < 0) {
+        return false;
+    }
+    const lockMs = active.active
+        ? CLOAK_TOGGLE_CLOAKING_LOCK_MS
+        : CLOAK_TOGGLE_DECLOAKING_LOCK_MS;
+    return age < lockMs;
+}
+
+/**
  * Whether the pilot's cloak stops a landing, a board or a hail at sim time
  * `now`: from CLOAK_ENGAGE_MS after it went on until CLOAK_DISENGAGE_MS
  * after it went off. A cloak with no `since` (an NPC's, an escort's, or
@@ -401,6 +433,9 @@ export const CloakControlSystem = new System({
         // force-decloaks (ShipDisableSystem), and the cloak cannot be
         // re-engaged until the ship is repaired.
         if (disabled) {
+            return;
+        }
+        if (cloakToggleLocked(active, time?.time)) {
             return;
         }
         const current = active?.active ?? false;
