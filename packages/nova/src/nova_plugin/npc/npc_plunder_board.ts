@@ -68,8 +68,9 @@ function endBoardRun(npc: NpcState) {
  * the point of the behavior is the denial alone.
  *
  * FROM A DISABLED PLAYER it takes cargo and credits, then lets him go —
- * the original, measured (A9, wave 38): the costliest cargo its own free
- * hold takes moves into its hold (npcPlunderCargoPlan), a drawn share of
+ * the original, measured (A9, wave 38): the cargo its own free
+ * hold takes, whole commodities in a drawn order, moves into its hold
+ * (npcPlunderCargoPlan, one RandomResource draw), a drawn share of
  * the cash is deducted (npcPlunderCredits, one RandomResource draw), and
  * PlayerPlunderedEvent tells the victim. Then the pirate turns
  * non-hostile toward him and, when it can, leaves the system by the
@@ -148,7 +149,8 @@ export const NpcPlunderBoardSystem = new System({
             // reaches this line has just flipped `plundered` from unset.
             const credits = prize.components.get(CreditsComponent);
             if (credits) {
-                const tons = takeCargo(boarder, prize, prizeUuid, entities);
+                const tons = takeCargo(boarder, prize, prizeUuid, entities,
+                    random.next());
                 const taken = npcPlunderCredits(credits.credits,
                     random.next());
                 credits.credits -= taken;
@@ -170,17 +172,21 @@ export const NpcPlunderBoardSystem = new System({
 /**
  * Moves the plunder's cargo from the victim's hold into the boarder's, up
  * to the boarder's free hold (its effective cargo space less what it
- * already carries), costliest first. Returns the tons moved.
+ * already carries), whole commodities in a drawn order (`roll`,
+ * npcPlunderCargoPlan). Returns the tons moved.
  *
  * The victim's hold is its FLEET's: the player's trade goods are one pool
  * that sits in its cargo escorts first (ship/fleet_holds.ts, measured at
  * the exchange), so the pirate chooses from the whole manifest and the
- * tons come out by the pool's drain order. Taking from the pool is a GUESS
- * by consistency (A9 measured the take with no cargo escorts along).
+ * tons come out by the pool's drain order. MEASURED (backlog follow-up to
+ * cargofirst, blc_pirate / blc_order): with hired 50 t + 30 t cargo
+ * escorts holding all of an 80 t pool or 80 of an 85 t one (the player's
+ * own hold empty or 5 t by the pool's shape), the pirate still took a
+ * full 50 t ("50 tons of cargo and ... credits stolen!") off the fleet.
  */
 function takeCargo(boarder: Entity, victim: Entity, victimUuid: string,
     entities: Parameters<typeof flightFleet>[0]
-        & { get(uuid: string): Entity | undefined }): number {
+        & { get(uuid: string): Entity | undefined }, roll: number): number {
     const victimCargo = victim.components.get(CargoComponent);
     const boarderCargo = boarder.components.get(CargoComponent);
     const physics = boarder.components.get(ShipPhysicsComponent)
@@ -193,7 +199,7 @@ function takeCargo(boarder: Entity, victim: Entity, victimUuid: string,
     const free = physics.freeCargo - cargoUsed(boarderCargo);
     let tons = 0;
     for (const [key, take] of npcPlunderCargoPlan(
-        flightFleetManifest(fleet), free)) {
+        flightFleetManifest(fleet), free, roll)) {
         const taken = removeFromFlightFleet(fleet, key, take);
         if (taken > 0) {
             boarderCargo.set(key, (boarderCargo.get(key) ?? 0) + taken);

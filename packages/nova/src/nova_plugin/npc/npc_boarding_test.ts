@@ -441,25 +441,35 @@ describe('pirates plundering a disabled player', () => {
         expect(npcPlunderCredits(10, 0.99)).toBeLessThanOrEqual(10);
     });
 
-    it('takes cargo up to the free hold, costliest commodity first', () => {
-        // The reference's one ordering run: 30 t equipment + 50 t
-        // industrial into a 50 t hold took all 30 t of equipment and 20 t
-        // of industrial.
+    it('takes whole commodities in a DRAWN order: a start, then the '
+        + 'commodity order, wrapping', () => {
+        // The three measured takes into a 50 t hold, each with a start
+        // that fits it (a9_xp; blc_pirate; blc_order).
+        const xp = new Map([['cargo:1', 50], ['cargo:5', 30]]);
+        for (const roll of [2 / 6, 3 / 6, 4 / 6, 5 / 6, 0.999]) {
+            expect(npcPlunderCargoPlan(xp, 50, roll))
+                .toEqual([['cargo:5', 30], ['cargo:1', 20]]);
+        }
         expect(npcPlunderCargoPlan(new Map([
-            ['cargo:1', 50], ['cargo:5', 30],
-        ]), 50)).toEqual([['cargo:5', 30], ['cargo:1', 20]]);
+            ['cargo:0', 40], ['cargo:5', 40],
+        ]), 50, 0)).toEqual([['cargo:0', 40], ['cargo:5', 10]]);
+        const order = new Map([['cargo:0', 15], ['cargo:1', 45],
+            ['cargo:5', 25]]);
+        expect(npcPlunderCargoPlan(order, 50, 1 / 6))
+            .toEqual([['cargo:1', 45], ['cargo:5', 5]]);
+        // ...and no fixed order: the same goods from another start.
+        expect(npcPlunderCargoPlan(xp, 50, 0)).toEqual([['cargo:1', 50]]);
         // All of it when it fits; nothing into a full hold.
-        expect(npcPlunderCargoPlan(new Map([['cargo:0', 20]]), 50))
+        expect(npcPlunderCargoPlan(new Map([['cargo:0', 20]]), 50, 0.5))
             .toEqual([['cargo:0', 20]]);
-        expect(npcPlunderCargoPlan(new Map([['cargo:0', 20]]), 0))
+        expect(npcPlunderCargoPlan(new Map([['cargo:0', 20]]), 0, 0.5))
             .toEqual([]);
-        // Luxury (900) > medical (750) > equipment (550); jünk after the
-        // standard goods; mission cargo never.
+        // jünk after the standard goods; mission cargo never.
         expect(npcPlunderCargoPlan(new Map([
             ['mission:test:courier', 5], ['junk:test:1', 4],
             ['cargo:5', 1], ['cargo:2', 1], ['cargo:3', 1],
-        ]), 100)).toEqual([
-            ['cargo:3', 1], ['cargo:2', 1], ['cargo:5', 1],
+        ]), 100, 3 / 6)).toEqual([
+            ['cargo:3', 1], ['cargo:5', 1], ['cargo:2', 1],
             ['junk:test:1', 4],
         ]);
     });
@@ -509,17 +519,22 @@ describe('pirates plundering a disabled player', () => {
                 pirateHold: 50, cargo: [['cargo:1', 50], ['cargo:5', 30]],
             });
             expect(runUntilBoarded(world)).toBeTrue();
-            expect([...hulk.components.get(CargoComponent)!])
-                .toEqual([['cargo:1', 30]]);
-            expect(new Map(pirate.components.get(CargoComponent)!))
-                .toEqual(new Map([['cargo:5', 30], ['cargo:1', 20]]));
+            // 50 t, whole commodities from the drawn start: all the
+            // industrial (starts 0-1), or the equipment then 20 industrial.
+            const left = new Map(hulk.components.get(CargoComponent)!);
+            const took = new Map(pirate.components.get(CargoComponent)!);
+            expect([
+                JSON.stringify([[['cargo:5', 30]], [['cargo:1', 50]]]),
+                JSON.stringify([[['cargo:1', 30]],
+                    [['cargo:1', 20], ['cargo:5', 30]]]),
+            ]).toContain(JSON.stringify([[...left].sort(), [...took].sort()]));
         });
 
     // The player's goods are one pool that sits in its cargo escorts first
     // (ship/fleet_pool.ts, measured at the exchange), so the pirate's
     // choice is the fleet's manifest; the tons come out of the player's own
-    // hold first, then the escorts'. (A GUESS by consistency: A9 measured
-    // the take with no cargo escorts along.)
+    // hold first, then the escorts'. (MEASURED, backlog follow-up to
+    // cargofirst: a fleet whose escorts held all its goods still lost 50 t.)
     it('takes from the FLEET\'s pool when the player has cargo escorts',
         async () => {
             const { world, pirate, hulk } = await playerWorld({
@@ -543,14 +558,18 @@ describe('pirates plundering a disabled player', () => {
                 new Map([['cargo:1', 40], ['cargo:5', 20]]));
             world.entities.set('escort', escort);
             expect(runUntilBoarded(world)).toBeTrue();
-            // Costliest first over the pool: 20 equipment, then 30 of the
-            // 50 industrial (the ship's 10 first).
-            expect(new Map(pirate.components.get(CargoComponent)!))
-                .toEqual(new Map([['cargo:5', 20], ['cargo:1', 30]]));
+            // A full 50 t off the pool (measured, blc_pirate / blc_order),
+            // whichever start was drawn: all 50 industrial, or 20
+            // equipment then 30 industrial; the ship's own 10 go first.
+            const took = new Map(pirate.components.get(CargoComponent)!);
+            expect([...took.values()].reduce((a, b) => a + b, 0)).toBe(50);
             expect(hulk.components.get(CargoComponent)!.has('cargo:1'))
                 .toBeFalse();
-            expect(escort.components.get(CargoComponent))
-                .toEqual(new Map([['cargo:1', 20]]));
+            const left = new Map(escort.components.get(CargoComponent)!);
+            expect([
+                JSON.stringify([['cargo:5', 20]]),
+                JSON.stringify([['cargo:1', 20]]),
+            ]).toContain(JSON.stringify([...left].sort()));
         });
 
     it('tells the player what happened: tons and credits', async () => {

@@ -18121,6 +18121,12 @@ the cash with a 2,000 floor. Not changed: 5, the 0x1000 | 0x0004 oddity
 (NovaJS would still attack). Schema: protocol 8, wire fingerprint
 2b73837b144ad4ac -> c2400d1f6cb2ce64 (with A10's event, 4b1e7204).
 
+**Later (2026-11-30, backlog follow-up under "Fleet cargo fill and drain
+order (cargofirst)"):** finding 2's "costliest commodity first" did not
+hold: two more takes went food before equipment and industrial before
+equipment, so the order is drawn (whole commodities from a random start);
+and a pirate takes from the fleet's pool when cargo escorts carry it.
+
 ### Jump phases and fuel (U8), wave 38: from rest `j` to arrival is 4.8 s (turn, a short hold, about 3.5 s of acceleration); departure and arrival are ONE frame (a white flash), the 100 fuel comes off on it; the ship arrives at top speed about 1,350 px out heading for the centre; nothing the player does stops a jump once pressed, and his weapons are locked (2026-11-26)
 
 **Question** (catalogue U8): the hyperspace sequence's timings (from `j`
@@ -33259,8 +33265,59 @@ disable in a real sim world, then the death and a release moving nothing).
 **Evidence:** `~/.local/share/novaref/evidence/20261130-blcargo/`
 (`tools/gen.mjs` wrote `pilots/` and `scen/`, `tools/queue.sh` ran them;
 `runs/blc_kill/20261129-203143-blc_kill/`: `02-formed.png`,
-`04-burst-00.png`, `12-trade.png`, `recording.mp4`, `pilot-leave1/`; the 5 fps strips `runs/blc_kill/kill_strip.png` and `hud_strip.png` from 0.1 s before the first bomb;
-`tools/pilotcargo.mjs` reads the pull).
+`04-burst-00.png`, `12-trade.png`, `recording.mp4`, `pilot-leave1/`; the
+5 fps strips `runs/blc_kill/kill_strip.png` and `hud_strip.png` from 0.1 s
+before the first bomb; `tools/pilotcargo.mjs` reads the pull).
+
+**FC2: a pirate boarding the disabled player whose escorts carry the
+goods** (NovaJS took from the fleet's pool as a GUESS by consistency; A9
+wave 38 had no escorts). Rig: run-only
+`scripts/novaref/kits/xf_blcargo_pirate.mjs` (the red 50 t and blue 30 t AI
+1 discs made UNTARGETABLE, Flags2 0x0004, so the pirate goes for the
+player) beside wave 38's A9 rig: the Kit Fragile Trader (200 t, armor
+1,500, no shield) at Kit Pirate Board Port, mïsn 1019's xenophobic Kit
+Pirate (gövt 289, a 50 t hold) put on the port by the landing offer.
+Scenarios `blc_pirate` and `blc_order` (wave 38's a9m.sh, scripted: land,
+Yes, Leave, Tab, a window shot every ~7 s for 3 minutes). The pool's
+shape puts every ton the escorts' 80 t can take in the escorts, so under
+"the player's own hold only" the pirate would get 0 t and 5 t.
+
+| run | pool before (HUD) | the line | pool after (HUD) |
+|---|---|---|---|
+| blc_pirate | food 40 / equipment 40, Free 200, 49,800 cr | "50 tons of cargo and 3,436 credits stolen!" | **equipment 30**, Free 250, 46,364 cr |
+| blc_order | food 15 / industrial 45 / equipment 25, Free 195, 49,800 cr | "50 tons of cargo and 2,838 credits stolen!" | **food 15 / equipment 20**, Free 245, 46,962 cr |
+
+The escorts stayed in formation and were never attacked; the pirate
+disabled the player, sat on him and left as in A9.
+
+Findings:
+1. **The pirate takes from the fleet's whole pool**: a full 50 t both
+   times, where the player's own share was 0 t / 5 t; the HUD's goods and
+   Free (the fleet's) show the loss. NovaJS's guess was right.
+2. **Whole commodities in turn, in no fixed order**: all 40 food then 10
+   equipment; all 45 industrial then 5 equipment with the food untouched;
+   wave 38's a9_xp took all 30 equipment then 20 industrial. Equipment
+   went before industrial once and after it once, at the same port, so it
+   is neither the costliest first (A9's reading, which NovaJS applied:
+   blc_pirate would have taken 40 equipment + 10 food) nor the
+   smallest or largest stack first. A drawn starting commodity followed by
+   the commodity order (food, industrial, medical, luxury, metal,
+   equipment, wrapping) fits all three (starts 0, 1 and 2-5).
+3. Credits: 3,436 and 2,838 of 49,800 are exactly 23 and 19 steps of
+   0.3% (floor), inside the 17-35 steps wave 39 measured (no change).
+
+**Applied:** `npc/npc_plunder.ts` `npcPlunderCargoPlan(cargo, free, roll)`
+takes whole commodities from a drawn start in the commodity order
+(wrapping), then jünk, never mission cargo, with one more RandomResource
+draw in `npc/npc_plunder_board.ts` (before the credit draw). GUESS on the
+shape: a full shuffle of the goods aboard fits the three takes too. Specs:
+`npc/npc_boarding_test.ts` (the three measured takes with fitting draws;
+the world takes, the fleet's included, accept any draw's outcome).
+
+**Evidence:** `runs/blc_pirate/20261129-211407-blc_pirate/` (`05-tab.png`
+before, `15-f09.png` / `16-f10.png` the line and the HUD after,
+`recording.mp4`) and `runs/blc_order/20261129-215454-blc_order/` (the same
+shots), under the same evidence folder.
 
 ### A mass expansion on a negative-Holds hull (idamass), NOVAREF_OWNER=idamass: the original refuses it (Buy grey) and says NOTHING: no caption, the pane showing only the price, with 66 tons free (2026-11-29)
 

@@ -81,8 +81,9 @@ export const NPC_PLUNDER_TAKES_FROM_PLAYERS = true;
  * disabled and not shot again.
  *
  *  - CARGO: as much as the pirate's own free hold takes (all 20 t of food;
- *    50 of 80 t into a 50 t hold), the costliest commodity first (30 t of
- *    equipment before 20 t of industrial; one run). npcPlunderCargoPlan.
+ *    50 of 80 t into a 50 t hold), one commodity after another in a DRAWN
+ *    order (npcPlunderCargoPlan; not the costliest first, backlog
+ *    follow-up to cargofirst).
  *  - CREDITS: a drawn share of the purse. npcPlunderCredits.
  */
 
@@ -121,44 +122,39 @@ export function npcPlunderCredits(playerCredits: number,
 }
 
 /**
- * The rank of a cargo key for a pirate's take: the standard commodities
- * by base price, dearest first (equipment, 550, before industrial, 350:
- * the one measured order), then jünk (GUESS: unmeasured; a jünk's price is
- * game data the board does not read), and mission cargo never (GUESS: no
- * run carried any; taking it would leave a mission no way to finish).
- * Returns undefined for a key the pirate does not take.
- */
-function cargoTakeRank(key: string): number | undefined {
-    const standard = /^cargo:(\d+)$/.exec(key);
-    if (standard) {
-        const price = STANDARD_COMMODITY_BASE_PRICES[Number(standard[1])];
-        return price === undefined ? undefined : -price;
-    }
-    if (key.startsWith('junk:')) {
-        return 0;
-    }
-    return undefined;
-}
-
-/**
  * What a pirate takes from a disabled player's hold: up to `freeSpace`
- * tons, the costliest commodity first (cargoTakeRank), ties by key so
- * every peer moves the same tons of the same commodities. Returns [key,
- * tons] entries with tons > 0.
+ * tons, whole commodities one after another, given ONE uniform draw `roll`
+ * in [0, 1) from the seeded RandomResource. The standard commodities go in
+ * their own order (food, industrial, medical, luxury, metal, equipment)
+ * from a DRAWN starting one, wrapping round; then jünk (by key; GUESS:
+ * unmeasured); mission cargo never (GUESS: no run carried any; taking it
+ * would leave a mission no way to finish). Returns [key, tons] entries
+ * with tons > 0.
+ *
+ * MEASURED, three takes into the Kit Pirate's 50 t hold: industrial 50 /
+ * equipment 30 -> all 30 equipment, then 20 industrial (A9, wave 38,
+ * a9_xp); food 40 / equipment 40 -> all 40 food, then 10 equipment; food
+ * 15 / industrial 45 / equipment 25 -> all 45 industrial, then 5
+ * equipment, the food untouched (backlog follow-up to cargofirst,
+ * blc_pirate / blc_order). Whole commodities in turn, but no fixed order:
+ * equipment came before industrial once and after it once, at the same
+ * port, so neither price (wave 38's "costliest first") nor the stack sizes
+ * decide it. A drawn start, then the commodity order, fits all three
+ * (starts 2-5, 0 and 1). GUESS on the shape: a full shuffle fits too.
  */
 export function npcPlunderCargoPlan(cargo: ReadonlyMap<string, number>,
-    freeSpace: number): [string, number][] {
-    const ranked: [string, number][] = [];
-    for (const key of cargo.keys()) {
-        const rank = cargoTakeRank(key);
-        if (rank !== undefined) {
-            ranked.push([key, rank]);
-        }
+    freeSpace: number, roll: number): [string, number][] {
+    const count = STANDARD_COMMODITY_BASE_PRICES.length;
+    const start = Math.min(count - 1, Math.max(0, Math.floor(roll * count)));
+    const order: string[] = [];
+    for (let i = 0; i < count; i++) {
+        order.push(`cargo:${(start + i) % count}`);
     }
-    ranked.sort(([a, ra], [b, rb]) => ra - rb || (a < b ? -1 : a > b ? 1 : 0));
+    order.push(...[...cargo.keys()].filter(key => key.startsWith('junk:'))
+        .sort());
     let remaining = Math.max(0, Math.floor(freeSpace));
     const plan: [string, number][] = [];
-    for (const [key] of ranked) {
+    for (const key of order) {
         if (remaining <= 0) {
             break;
         }
