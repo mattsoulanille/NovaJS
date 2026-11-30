@@ -54,7 +54,10 @@ import { LeaveGateMapEvent, OpenGateMapEvent } from './gate_map_plugin.js';
  * so the visible closing is about 0.5 s (wave 25's 0.4-0.6 s at 10 fps).
  * Standing open it runs frames 37-41 IN ORDER, again one a tick (g1's
  * 30 fps samples step +2 mod 5: 37, 39, 41, 38, 40), and frame 36 never
- * shows. (Wave 60's "about 1.9 s" runs from the start of an NPC's opening
+ * shows. Confirmed at 60 fps (reference "Hypergate approach
+ * (gateapproach)": 37, 38, 39, 40, 41, 37, ... one a captured frame); a
+ * clip drawn at about 35-40 frames a second shows the same five frames
+ * as 37, 39, 41, 38, 40, which looks like a longer loop but is not. (Wave 60's "about 1.9 s" runs from the start of an NPC's opening
  * to the ship coming out: the opening itself is done by 0.7 s and the gate
  * works for the rest.)
  *

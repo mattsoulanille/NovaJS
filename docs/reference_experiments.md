@@ -36037,6 +36037,162 @@ and pilot reads agree); 4 is an inference from 1.
 `19-extras_c2`; `pilotspecs/`, `scen/ts_run.json`, `tools/` `run.sh`,
 `ask.mjs`, `explored.mjs`, `recover.json`).
 
+### Hypergate approach (gateapproach), NOVAREF_OWNER=gateapproach: traffic control's request line and its clearance (pressed, or on approach with no press, at any speed) each play ONE snd 151 (Beep2) with the line and nothing else, at a port too; "too far" plays 153; an open gate loops sprite frames 37-41 in order, one a 60 Hz frame (a 5-frame loop, not a longer one); it gives up about 24 s after the clearance, silently (sitting beside it; coasting through and away did not close it on leaving the zone); a later `l` asks again (2026-11-30)
+
+**Questions** (Matthew, 2026-11-29, with a 2 s screen recording of the
+original's open gate, `ui_screenshots/hypergate_loop_(more_than_full_loop).mov`):
+"On the first landing request to a hypergate, it says something like
+'hypergate is energized...' ... It plays beep2 / nova:151. If you're too
+far away, it doesn't open yet, but then when you get closer, it
+automatically opens, says something like 'cleared for hypergate entry',
+and plays beep2 again. Also, I think it plays a longer loop of frames
+while open." and "after some amount of time ... an open hypergate gives up
+waiting for you to land and closes." So: the request's and the
+clearance's sounds, the approach's auto-opening (distance, speed), the
+open loop, the give-up (sitting beside the gate vs flying away) and a
+later `l`.
+
+**Rigs** (stock kit, no new ids: wave 29 / 30 / 31 pilots and systems).
+All recorded with sound (BlackHole, `"audio": true`), keys frame-stamped.
+- `ga_rest225`: wave 30's `w30_gate_225`, the Kit Lancer at rest 225 px
+  from a usable kit gate (stock hypergate art): `l`, 32 s, `l`, 32 s;
+  recorded at **60 fps** for the open loop.
+- `ga_rest300`: wave 29's `w29_gate_300` (at rest, 300 px): `l`, 30 s,
+  `l`, 3 s, `l`.
+- `ga_toward2` / `ga_toward_fast`: wave 30's `w30_move_toward`, the Kit
+  Ring Lancer on Kit Gate Toward (gate at (1100, 0)), turned east from
+  window shots by an in-run script step (`tools/turn.mjs`, to -3.6 deg, so
+  it passes 70-110 px from the gate's centre), then ONE keys step:
+  `Up@120` (it coasts at about 39 px/s, read from the gate's blue centroid
+  per frame) with `l` 13.5, 14.5, 15.5, 16.5 s later, or `Up@450` (about
+  154 px/s) with `l` 4.3 and 4.8 s later; then no press for 50 / 40 s, and
+  one late `l`. (`ga_toward`, the first try, pressed once at 541 px: it
+  only showed that a press beyond the 498-500 px selection circle is
+  silent.)
+- `ga_port_req` / `ga_port_clear`: the same questions at a PORT, wave 29's
+  Kit Request Port 1,000 px off (`l`, 4 s, `l`) and wave 31's Kit Land
+  P250 230 (at rest 230 px from a 250 px port: `l`).
+
+Sounds are identified by power spectrum (`scripts/novaref/analysis/
+beep_id.mjs`, new: snd_match.mjs's 11025 Hz analysis folds Beep2's 5.1 /
+6.0 kHz tones and scored every burst 0.3-0.4; by spectrum every 151 burst
+here scores 0.95-0.98 against 151 and at most 0.91 against anything else,
+a pair included, and escortsounds' known 153 scores 0.915). Bursts are
+the audio's RMS onsets (`tools/env.mjs`), lines `tools/sl_changes.mjs`
+crops, the gate's state its blue pixel count (`tools/blue.mjs`,
+`tools/bluexy.mjs`), and sprite frames are matched against rlëD 2001's 42
+frames (`tools/loopmatch.mjs`).
+
+| run | input (video s) | sound (onset) | status line | gate |
+|---|---|---|---|---|
+| rest225 | `l` 5.203, at rest 225 px | **151** alone (5.312) | "Cleared for hypergate entry, w30-gate-225." (#91), from frame +8, 4.6 s | opens (half blue 5.73) |
+| rest225 | no press | nothing | nothing | **closes** at 29.63 (24.4 s after the press) |
+| rest225 | `l` 37.357 | **151** alone (37.465) | #91 again | opens 37.87, closes 61.27 (23.9 s) |
+| rest300 | `l` 5.221, at rest 300 px | **151** alone (5.252) | "Hypergate is online. Begin initial approach." | stays CLOSED |
+| rest300 | `l` 30.2 s later, `l` 3.2 s after that | **153** each | "You're too far away to enter this hypergate." each | closed |
+| toward2 | `l` x3 at about 560-480 px | nothing | nothing | idle |
+| toward2 | `l` 41.541 (inside 500 px) | **151** alone (41.574) | "Hypergate is energized. Begin initial approach." | closed |
+| toward2 | NO press, 5.87 s later, coasting 39 px/s | **151** alone (47.407) | "You are cleared for hypergate entry." (#93) | **opens** about 250 px ahead |
+| toward2 | no press: coasting through and on | nothing | nothing | stays fully open until it starts to scroll off screen, 14 s after the clearance (1.3 s after the ship left the 249 px square) |
+| toward2 | `l` 91.694 (44.3 s after the clearance, about 1,500 px past) | **151** alone (91.728) | "Hypergate is online, w30-move-toward. Begin initial approach." | |
+| toward_fast | `l` 28.884 | **151** alone | "Hypergate is energized, w30-move-toward. Begin initial approach." | |
+| toward_fast | `l` 29.437 | **153** | "You're too far away to enter this hypergate." | |
+| toward_fast | NO press, 0.6 s later, coasting 154 px/s | **151** alone (30.068) | "Cleared for hypergate entry, w30-move-toward." (#91) | **opens** (blue centroid about 230 px ahead) |
+| toward_fast | `l` 69.589 (39.5 s after) | **151** alone | "Hypergate is online, w30-move-toward. Begin initial approach." | |
+| port_req | `l`, port 1,000 px off | **151** alone | "Landing request received. Begin initial approach." | |
+| port_req | `l` 4.15 s later | **153** | "You're too far away to land on this planet." | |
+| port_clear | `l`, at rest 230 px | **151** alone | "Cleared to land, w31-land-p250-230. Welcome to Kit Land P250 230." | |
+
+**The open loop.** rest225's 60 fps frames 420-480 (gate at rest, 2.0 s
+after the opening): every frame matches sprite frame 37, 38, 39, 40 or 41
+(rmse at most 15.8 of 255, the runner-up at least 6.3 worse), IN ORDER,
+one per 1/60 s (37 38 39 40 41 37 38 ...; 5 of the 61 captures repeat a
+frame); frame 36 never shows. The jumpflash run's 60 fps `jf_gate` shows
+the same, after the opening's 31, 32, 33 ... 41 one a frame. Matthew's
+clip (428 x 402, gate at 2x, 122 captures in 2.03 s): every capture
+matches 37-41 (rmse at most 13.4, margin at least 7.7), but in the order
+**37, 39, 41, 38, 40** (78 of 79 changes +2 mod 5, one +4), each drawn
+frame held 1-2 captures: 80 drawn frames in the clip, so the game there
+drew about 35-40 frames a second and each drawn frame was two loop steps
+on. It is the SAME five-frame loop, seen at half the draw rate, which
+makes it look less regular; it is not a longer loop.
+
+**Findings.**
+1. **snd 151 marks every traffic-control answer, and nothing else plays
+   with it**: the request line (a gate's "Hypergate is energized /
+   online", a port's "Landing request received"), a pressed clearance (a
+   gate's, a port's) and the clearance a standing request gets on
+   approach, one 151 each, its onset 0.02-0.12 s after the key's stamp
+   (with the line, which shows 0.1-0.13 s after it). The `l` that SELECTS the stellar plays
+   no target beep (150) of its own. A refusal ("too far") is 153, as
+   NovaJS had it; a press beyond the 498-500 px selection circle with
+   nothing selected is silent.
+2. **The approach clears with no press at any speed**: 39 and 154 px/s
+   both got the clearance line, the 151 and the opening as the gate came
+   about 230-250 px ahead (wave 30's 249 square; NovaJS's
+   StellarAutoClearanceSystem is distance-only already). Its line is a
+   draw like a pressed one's: #93 at 39 px/s, #91 at 154 px/s (and wave
+   30's run), not always #91.
+3. **The give-up is the clearance's lapse, silent**: sitting beside it,
+   the gate began closing 24.4 and 23.9 s after the press (wave 33's 24.67
+   s, wave 36's 24.18-24.54 s clock), with no sound and no line. Flying
+   away did not close it on leaving the zone: the coasting ship left the
+   249 px square 12.8 s after the clearance and the gate was still fully
+   open 1.3 s later, when it began to scroll off screen (the close itself
+   was off screen, so a close between 14 and 24 s is not ruled out).
+4. **A later `l` asks again**: after the lapse, at rest inside the zone a
+   fresh clearance (#91, 151, the gate reopens); 1,500 px and 6,000 px
+   away (the gate still selected) a fresh REQUEST line with 151. A request
+   that is never followed by an approach does not lapse into a fresh one:
+   at rest 300 px out the press 30 s later still said "too far" (wave
+   29's 41 s).
+5. **The open loop is frames 37-41 in order, one a 60 Hz frame** (as
+   NovaJS's gate_animation_plugin already plays it); Matthew's "longer
+   loop" is the same loop drawn at about 35-40 frames a second.
+
+**NovaJS (main 339ad111).** 1: **mismatch**: the request and clearance
+lines were silent (status_message_plugin.ts: "No beep: nothing was
+refused") and the selecting `l` beeped 150 (TargetPlanetBeep); "too far"
+153 **matches**. 2: **matches** (distance only) but the automatic line was
+always #91 (status_message_plugin.ts `automatic ? 0`). 3: **matches**
+(STELLAR_CLEARANCE_MS 24.4 s for gates too; the gate closes when
+holdsGateClearance fails; the lapse is silent; no zone test). 4:
+**matches** (a lapsed clearance re-answers the press by the zone, any
+distance). 5: **matches**.
+
+**Applied (gateapproach, 2026-11-30)** (1 and 2; 3-5 already matched). `N/display/ui_sound_triggers_plugin.ts`:
+TrafficRequestBeep / TrafficClearedBeep play snd 151 (`BEEP_TRAFFIC_CONTROL`,
+`N/display/ui_sound.ts`) on the local player's LandingRequestEvent /
+LandingClearedEvent (stations: the planets' rule, a GUESS: none was
+measured), and TargetPlanetBeep skips its 150 when the new selection
+already holds that press's request or clearance (`trafficControlAnswered`,
+`N/display/ui_sound_logic.ts`: PlanetTarget `requested` / `cleared` naming
+the selection, set on the press's tick). `N/display/status_message_plugin.ts`
+draws the automatic clearance's form like a pressed one's. Display-only
+(no sim or schema change). Specs in `N/display/ui_sound_triggers_test.ts`;
+`N/scripts/gate_approach_browser.mjs` drives the whole approach in
+headless Chrome (Alphara, a Raven holding ränk 147): request 373 px out
+(151 alone, gate closed), the clearance on approach (151 alone, the gate
+opens, its loop 37-41 one a 60 Hz frame), the silent close 24.4 s later,
+a fresh clearance (151) on the next `l`.
+
+Confidence: high for 1 (12 answers on two stellar kinds, every burst
+identified by spectrum; stations unmeasured), 2 (two speeds), 4 and 5
+(60 fps, two recordings), 3 when sitting beside the gate (two closes);
+low for 3 when flying away (only 1.3 s past the zone's edge were seen;
+NovaJS keeps the time-only rule).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-gateapproach/`
+(`runs/20261130-002235-ga_rest225/`, `runs/20261130-011848-ga_rest300/`,
+`runs/20261130-013830-ga_toward2/`, `runs/20261130-012843-ga_toward_fast/`,
+`runs/20261130-013122-ga_port_req/`, `runs/20261130-013315-ga_port_clear-retry1/`,
+`runs/20261130-011040-ga_toward/`: `recording.mp4` with sound,
+`recording.audio.mka`, `recording.events.json`; `analysis/`: the line
+crops `r225_lines.png`, `r300_lines.png`, `t2_lines.png`, `fast_lines.png`,
+`pr_lines.png`, `pc_line.png`, the frame matches `r225_loop.txt`,
+`matthew_clip_loopmatch.txt`, `jumpflash_jf_gate_60fps_match.txt`, the
+coast track `t2_blue.txt`; `tools/`, `scen/`).
+
 ## Pending
 
 | id | question | status |
