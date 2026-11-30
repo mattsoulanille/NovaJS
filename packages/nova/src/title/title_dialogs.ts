@@ -366,6 +366,12 @@ export interface PilotEntry {
     name: string;
     /** Secondary line (ship / date), optional. */
     detail?: string;
+    /**
+     * Set when the pilot has another copy of its game set aside that might
+     * be the newer one (client/pilot_store.ts, a contested backup): says
+     * which, for the Restore confirmation ("the copy set aside on ...").
+     */
+    restorable?: string;
 }
 
 /**
@@ -403,6 +409,12 @@ export interface PilotDialogActions {
      * it the Fork button is not shown.
      */
     onFork?(id: string): Promise<string>;
+    /**
+     * Makes the pilot's set-aside copy (PilotEntry.restorable) its game,
+     * keeping the current one aside in turn. Resolves a message. Optional:
+     * without it the Restore button is not shown.
+     */
+    onRestore?(id: string): Promise<string>;
 }
 
 /**
@@ -507,6 +519,9 @@ export function showOpenPilotDialog(entries: PilotEntry[],
         const deleteBtn = button('Delete', 'open-pilot-delete', false);
         const historyBtn = button('History…', 'open-pilot-history', false);
         const forkBtn = button('Fork…', 'open-pilot-fork', false);
+        const restoreBtn = button('Restore copy…', 'open-pilot-restore', false);
+        restoreBtn.title = 'This pilot has another copy of its game set aside '
+            + '(it might be newer): switch to it. The current game is kept.';
         forkBtn.title = 'Copy this pilot, as it stands, into a new pilot '
             + '(History… copies an earlier checkpoint).';
         // While the rollback view owns the screen, this dialog is hidden
@@ -545,6 +560,8 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 forkBtn]) {
                 setEnabled(btn, id !== undefined);
             }
+            setEnabled(restoreBtn, id !== undefined
+                && current.some(e => e.id === id && e.restorable));
         };
 
         /** Rows a visible page holds (Page Up / Page Down step). */
@@ -663,6 +680,26 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 selectedId = undefined;
                 refresh(`Deleted ${label}.`);
             });
+            if (actions.onRestore) {
+                const onRestore = actions.onRestore.bind(actions);
+                restoreBtn.addEventListener('click', () => {
+                    const entry = current.find(e => e.id === selectedId);
+                    if (!entry?.restorable || suspended) { return; }
+                    if (!window.confirm(`Switch ${entry.name} to ${entry.restorable}? `
+                        + 'The game it has now is kept, and can be switched '
+                        + 'back the same way.')) {
+                        return;
+                    }
+                    suspended = true;
+                    onRestore(entry.id).then(
+                        message => refresh(message),
+                        e => {
+                            console.warn('Pilot restore failed:', e);
+                            refresh('Could not restore that copy.');
+                        },
+                    ).finally(() => { suspended = false; });
+                });
+            }
             if (actions.onRollback) {
                 const onRollback = actions.onRollback.bind(actions);
                 historyBtn.addEventListener('click', () => {
@@ -707,7 +744,8 @@ export function showOpenPilotDialog(entries: PilotEntry[],
         if (actions) {
             const fileButtons = [importBtn, exportBtn, deleteBtn,
                 ...(actions.onRollback ? [historyBtn] : []),
-                ...(actions.onFork ? [forkBtn] : [])];
+                ...(actions.onFork ? [forkBtn] : []),
+                ...(actions.onRestore ? [restoreBtn] : [])];
             for (const b of fileButtons) {
                 b.style.marginLeft = '0';
                 b.style.marginRight = '8px';

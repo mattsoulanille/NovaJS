@@ -321,6 +321,40 @@ try {
         && backups.some(k => afterStale.values[k] === staleHistory),
     `old-build tab: the stale copies are kept as backups (${backups.join(', ')})`);
     check(lsAfterStale.length === 0, 'old-build tab: localStorage cleared again');
+
+    // ── 3c. Same-day progress nothing can prove newer: kept aside as a
+    // contested copy, which the Open Pilot dialog offers to restore ────
+    const sameDay = JSON.stringify({ ...file.save, data: {
+        ...file.save.data, credits: (file.save.data.credits ?? 0) + 12345 } });
+    await page.evaluate((key, s) => localStorage.setItem(key, s),
+        victimKey, sameDay);
+    await openTitle(page);
+    check((await idbContents(page)).values[victimKey]
+        === realBefore.values[victimKey], 'same-day copy: the stored save stays');
+    await openPilotDialog(page);
+    const noted = (await dialogEntries(page)).find(e => e.id === victim.id);
+    check(/another copy set aside/.test(noted?.text ?? ''),
+        `same-day copy: the dialog notes it (${noted?.text})`);
+    await page.click(`[data-testid=open-pilot-entry-${victim.id}]`);
+    page.once('dialog', d => d.accept());
+    await page.click('[data-testid=open-pilot-restore]');
+    await page.waitForFunction(() => /set aside|no longer/.test(
+        document.querySelector('[data-testid=open-pilot-status]')?.textContent ?? ''),
+    { timeout: 30000 });
+    console.log(`  ${await status(page)}`);
+    const restored = await idbContents(page);
+    check(restored.values[victimKey] === sameDay,
+        'same-day copy: Restore made it the pilot\'s game');
+    check(Object.entries(restored.values).some(([k, v]) =>
+        k.startsWith(`${victimKey}:backup:`) && k.endsWith(':contested')
+        && v === realBefore.values[victimKey]),
+    'same-day copy: the game it replaced is kept, restorable');
+    const sideCount = await page.evaluate(() => window.novaPilotStore.status().backups);
+    console.log(`  side records listed (not loaded): ${sideCount}`);
+    await page.screenshot({ path: path.join(OUT, 'pilotidb_3c_restored.png') });
+    await page.click('[data-testid=open-pilot-cancel]');
+    await wait(500);
+    await openTitle(page);
     await openPilotDialog(page);
 
     // ── 4. Play the newest fork: land, depart, save, reload ───────────

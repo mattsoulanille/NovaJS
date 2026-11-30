@@ -27,6 +27,7 @@ import type { PlayerStartOptions } from '../client/player_start.js';
 import type { ClientRuntime } from '../client/runtime.js';
 import { playerLeftByHyperspace } from '../client/transit.js';
 import { isMuted } from '../client/mute.js';
+import { currentPilotStore } from '../client/pilot_store.js';
 import { isTextEntryActive } from '../input_focus.js';
 import { resetDiscovery, sanitizePlayerName, sanitizeShipName } from '../nova_plugin/player/index.js';
 import { ControlAction, ControlEvent } from '../nova_plugin/core/index.js';
@@ -705,9 +706,20 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                             parts.push(`· ${checkpoints} checkpoint`
                                 + `${checkpoints === 1 ? '' : 's'}`);
                         }
+                        // A copy of this pilot's game that lost a tie when
+                        // it moved to IndexedDB (client/pilot_store.ts).
+                        const [setAside] = currentPilotStore()
+                            ?.contestedBackups(p.saveKey) ?? [];
+                        if (setAside) {
+                            parts.push('· another copy set aside');
+                        }
                         return {
                             id: p.id, name: p.name,
                             detail: parts.join(' ') || undefined,
+                            ...(setAside ? {
+                                restorable: 'the copy set aside on '
+                                    + new Date(setAside.at).toLocaleString(),
+                            } : {}),
                         };
                     };
                     // Most recently used first (pilot_registry.ts
@@ -762,6 +774,18 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         onDelete: (id) => { deletePilot(id); },
                         onRollback: openRollbackView,
                         onFork: id => forkWithPrompt(id, 'current'),
+                        onRestore: async id => {
+                            const pilot = listPilots().find(p => p.id === id);
+                            const store = currentPilotStore();
+                            const [setAside] = pilot && store
+                                ? store.contestedBackups(pilot.saveKey) : [];
+                            if (!pilot || !store || !setAside
+                                || !await store.restoreBackup(setAside.key)) {
+                                return 'That copy is no longer there.';
+                            }
+                            return `${pilot.name} now has the copy that was `
+                                + 'set aside; the game it had is kept the same way.';
+                        },
                     };
                     const chosen =
                         await showOpenPilotDialog(listEntries(), actions);
