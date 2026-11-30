@@ -54,6 +54,16 @@ export const NpcState = t.intersection([t.type({
     nextDecision: t.number,
     /** Uuid of the ship that most recently damaged this NPC. */
     aggressor: t.string,
+    /** The player-side ship whose STRAY hits (not aimed at this ship) are
+     * being timed (npc/stray_fire.ts): kept up long enough, they provoke it
+     * like an aimed hit. Set only while that clock runs. */
+    strayFrom: t.string,
+    /** Sim time (ms) of `strayFrom`'s first stray hit in the current run
+     * of them (npc/stray_fire.ts). Set with `strayFrom`. */
+    strayStart: t.number,
+    /** Sim time (ms) of `strayFrom`'s latest stray hit: a pause longer than
+     * STRAY_GAP_MS after it starts the clock over. Set with `strayFrom`. */
+    strayLast: t.number,
     /** Sim time (ms) `aggressor` was first recorded, i.e. how long this
      * ship has been under its current attacker (set when the aggressor
      * CHANGES, npc_targeting.ts's provoke). Meaningful only while

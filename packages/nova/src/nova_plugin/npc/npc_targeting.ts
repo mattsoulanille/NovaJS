@@ -21,6 +21,7 @@ import { flockPlayer, sameFlock } from './allegiance.js';
 import { FormationComponent } from './npc_formation.js';
 import { addDamageLoad } from './npc_retreat.js';
 import { piracyWitnesses } from './piracy_police.js';
+import { clearStrayTally, strayHitDamage, strayProvokes } from './stray_fire.js';
 import { alliedDefenders } from './allied_defenders.js';
 import {
     distressCallDue, DistressCallEvent, sendsDistressCalls,
@@ -303,9 +304,13 @@ function provokeFleet(leader: string, source: string,
  * Only an ATTACK is recorded, not every hit (provokes, below):
  *  - a hit AIMED at this ship (aimedAt: the shot, its firer or the firer's
  *    flock root targets it);
- *  - any hit from a player's side (a player's ship, or a ship in a
- *    player's flock), deliberate or stray, exactly as before: the
- *    player-side rules are not this change's to move;
+ *  - a damaging STRAY hit from a ship on a player's side (a player's ship,
+ *    or a ship in a player's flock) once that ship's strays have kept
+ *    coming for strayProvokeMs (npc/stray_fire.ts's strayProvokes times
+ *    them). Reference "Stray shots and hostility (strayshot)": an AI 3
+ *    warship the player hit with nothing or another ship targeted stayed
+ *    neutral through a few hits of any damage and turned about 3.7 s into
+ *    fire that kept coming, while ONE hit with it targeted turned it;
  *  - any hit from a ship whose government this ship's government already
  *    counts as an ENEMY (govtDisposition): it is at war with the shooter,
  *    so a stray from it is still an enemy's fire. (Not measured; no
@@ -399,13 +404,19 @@ export const NpcAggressionSystem = new System({
             }
             const shooterGovt = getEntity(source)
                 ?.components.get(GovtComponent);
-            const provokes = aimedAt(uuid, weapon, source, getEntity)
-                || getEntity(source)?.components.has(ControlledByComponent)
-                || flockPlayer(source, getEntity) !== undefined
+            const attack = aimedAt(uuid, weapon, source, getEntity)
                 || govtDisposition(govtData, shooterGovt
                     ? gameData.data.Govt.getCached(shooterGovt.id)
                     : undefined) === 'enemy';
-            if (!provokes) {
+            if (attack) {
+                if (npc.strayFrom === source) {
+                    clearStrayTally(npc);
+                }
+            } else if (!isPlayerSideShip(source, getEntity)
+                || !strayProvokes(npc, source,
+                    strayHitDamage(damage, scale), time.time)) {
+                // A stray from an NPC never provokes; one from a player's
+                // side only once enough of it has landed (stray_fire.ts).
                 return;
             }
             const now = time.time;

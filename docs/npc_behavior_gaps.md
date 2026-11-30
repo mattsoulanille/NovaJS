@@ -813,7 +813,11 @@ reference run:
 3. **Only firing counts, not boarding.** Wave 13's board drew nothing from
    non-nosy police; nosy police were not tested with a board.
 4. **Every hit that provokes the victim provokes the witnesses,** stray
-   player hits included.
+   player hits included. Since strayshot (2026-11-29) a stray player hit
+   provokes the victim only once enough strays have landed
+   (npc/stray_fire.ts), so the witnesses wait for the same hit. Still a
+   GUESS: whether police watching a ship take a few strays (not enough
+   to turn it) turn on the player anyway.
 5. ~~**Self-defence is not piracy.**~~ **MEASURED: there is no
    self-defence exemption.** A hostile's posture is no excuse (wave 16: a
    0x0004 raider standing off 500 px that had not fired), nor a hit 72 s

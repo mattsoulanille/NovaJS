@@ -39,6 +39,7 @@ import {
 import { NpcComponent } from './npc_component.js';
 import { FormationComponent } from './npc_formation.js';
 import { policeDefendVictim } from './piracy_police.js';
+import { strayProvokeMs } from './stray_fire.js';
 
 /**
  * ============================================================================
@@ -299,7 +300,8 @@ describe('piracy police and distress calls in the sim', () => {
 
     /** A hit on `victim` through the real DamagedEvent path. */
     function hit(victim: string, firer: string,
-        { group, aimed }: { group?: string, aimed: boolean }) {
+        { group, aimed, damage = NO_DAMAGE }:
+            { group?: string, aimed: boolean, damage?: WeaponDamage }) {
         const shot = new Entity('shot').addComponent(SourceComponent, firer);
         if (group !== undefined) {
             shot.components.set(FiringGroupComponent, { group });
@@ -310,8 +312,7 @@ describe('piracy police and distress calls in the sim', () => {
         const shotUuid = `shot ${now()}`;
         world.entities.set(shotUuid, shot);
         world.step();
-        world.emit(DamagedEvent, { damage: NO_DAMAGE, damager: shotUuid },
-            [victim]);
+        world.emit(DamagedEvent, { damage, damager: shotUuid }, [victim]);
         world.step();
         world.entities.delete(shotUuid);
         world.step();
@@ -502,10 +503,25 @@ describe('piracy police and distress calls in the sim', () => {
                 expect(npc('police').aggressor).toBe('player');
             });
 
-        it('a stray player hit counts as the victim\'s own rule does',
-            async () => {
+        it('stray player fire counts only once it provokes the victim, '
+            + 'after strayProvokeMs of it (reference strayshot)', async () => {
                 await scene(NOSY, SHIPPING);
-                hit('victim', 'player', { group: 'player', aimed: false });
+                const stray = { group: 'player', aimed: false,
+                    damage: { ...NO_DAMAGE, shield: 10, armor: 10 } };
+                const start = now();
+                let provokedAt: number | undefined;
+                while (provokedAt === undefined
+                    && now() - start < strayProvokeMs(1) + 2000) {
+                    hit('victim', 'player', stray);
+                    if (npc('victim').aggressor !== undefined) {
+                        provokedAt = now() - start;
+                        break;
+                    }
+                    expect(npc('police').aggressor).toBeUndefined();
+                    advance(800);
+                }
+                expect(provokedAt).toBeGreaterThanOrEqual(strayProvokeMs(1));
+                expect(npc('victim').aggressor).toBe('player');
                 expect(npc('police').aggressor).toBe('player');
             });
 

@@ -25,8 +25,8 @@ import {
     SimulationGameDataResource, SystemIdResource,
 } from '../core/index.js';
 import {
-    flockPlayer, NpcAggressionSystem, NpcAttackStartEvent, NpcComponent,
-    responsibleShip, SystemHoldComponent,
+    flockPlayer, isPlayerSideShip, NpcAggressionSystem, NpcAttackStartEvent,
+    NpcComponent, responsibleShip, SystemHoldComponent,
 } from '../npc/index.js';
 import {
     ControlledByComponent, dayNumber, GameDateComponent,
@@ -844,7 +844,7 @@ export const ReinforcementCallSystem = new System({
     args: [DamagedEvent, NpcComponent, UUID, Entities, TimeResource,
         SimulationGameDataResource, Optional(ReinforcementFleetResource),
         Optional(SystemIdResource), OddsShipsQuery, PlayersQuery] as const,
-    step({ damager }, _npc, uuid, entities, time, gameData, reinforcements,
+    step({ damager }, npc, uuid, entities, time, gameData, reinforcements,
         systemId, ships, players) {
         if (!reinforcements || systemId === undefined) {
             return;
@@ -852,6 +852,17 @@ export const ReinforcementCallSystem = new System({
         const getEntity = (id: string) => entities.get(id);
         const source = responsibleShip(entities.get(damager), getEntity);
         if (source === undefined || source === uuid) {
+            return;
+        }
+        // A PLAYER-side hit calls only when it PROVOKED the victim
+        // (NpcAggressionSystem, which runs first, recorded its shooter as
+        // the aggressor): a player's stray is not an attack until enough of
+        // it has landed (npc/stray_fire.ts, reference "Stray shots and
+        // hostility (strayshot)"). GUESS: the R19 calls were all from aimed
+        // hits; a stray one was not tried. An NPC's hit keeps #382's rule
+        // (any hit from off the fleet's side may call, stray or aimed): an
+        // NPC's stray on a fleet-side NPC was not measured.
+        if (isPlayerSideShip(source, getEntity) && npc.aggressor !== source) {
             return;
         }
         considerCall(uuid, source, 'hit', {

@@ -1508,6 +1508,22 @@ export const STATE_HASH_INTERVAL = 60;
 //    changes. The derived wire schema fingerprint changes (2992b2f06a17a913
 //    -> 8a3f7be0e3aad666), and the join gate keeps older and newer builds
 //    apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): stray fire from a player's side (reference
+//    "Stray shots and hostility (strayshot)"). NpcState gains three
+//    optional fields: `strayFrom` (the player-side ship whose strays are
+//    being timed), `strayStart` and `strayLast` (its first and latest
+//    stray hit in the current run of them). Sim-rule change alongside
+//    (npc/stray_fire.ts, NpcAggressionSystem): a player-side hit provokes
+//    an NPC at once only when it is aimed at it (or comes from an enemy
+//    govt); a stray provokes only once that shooter's strays have kept
+//    coming, no pause over 2 s, for 3.7 s (6.5 s for an AI 4); and a
+//    player-side hit now calls the reinforcement fleet only when it
+//    provoked (an NPC's hit keeps #382's NPC-caused rule). No input or
+//    message kind changes. The derived wire schema fingerprint changes
+//    (8a3f7be0e3aad666 -> f63f304a07489e82), and the join gate keeps older
+//    and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 
