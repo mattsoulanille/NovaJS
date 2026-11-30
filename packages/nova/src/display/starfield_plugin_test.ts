@@ -2,157 +2,144 @@ import 'jasmine';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import * as PIXI from 'pixi.js';
 import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
-import { Starfield } from './starfield_plugin.js';
+import { STAR_DENSITY, STAR_FACTOR_RANGE, Starfield } from './starfield_plugin.js';
 
-describe('Starfield spatial grid and lazy sprites', () => {
+/** The star sprites attached to the starfield's container. */
+function sprites(starfield: Starfield) {
+    return starfield.container.children.filter(
+        (c): c is PIXI.Sprite => c instanceof PIXI.Sprite);
+}
+
+/** PIXI.Texture.WHITE is 16 px, so the field has a 17 px margin per side. */
+const FUDGE = 17;
+
+describe('Starfield (wrapping field, measured on the original)', () => {
     beforeAll(() => installHeadlessPixi());
 
-    it('draws only stars inside the viewport, lazily materializes sprites, and handles resize', () => {
-        const starfield = new Starfield({
-            textures: [PIXI.Texture.WHITE],
-            density: 0.00002,
-            positionFactorRange: [0, 0.5],
-            seed: 'nova:162',
+    function make(seed = 'nova:130', density = STAR_DENSITY,
+        positionFactorRange = STAR_FACTOR_RANGE) {
+        return new Starfield({
+            textures: [PIXI.Texture.WHITE], density, positionFactorRange, seed,
         });
+    }
 
-        // Construction should not attach any star sprites yet (only the graphics child).
-        expect(starfield.container.children.length).toBe(1);
+    it('holds density x the padded view area stars, whatever the ship does', () => {
+        const starfield = make();
+        // Nothing before the first resize.
+        expect(sprites(starfield).length).toBe(0);
 
-        starfield.resize(1280, 800);
-        starfield.draw(new Vector(0, 0));
-        const visibleAtOrigin = starfield.container.children.length - 1;
-        expect(visibleAtOrigin).toBeGreaterThan(0);
-        // Only the viewport's stars are attached, far fewer than the ~8000 total.
-        expect(visibleAtOrigin).toBeLessThan(500);
-
-        // Moving across the system swaps which stars are attached.
-        starfield.draw(new Vector(5000, -4000));
-        const visibleFar = starfield.container.children.length - 1;
-        expect(visibleFar).toBeGreaterThan(0);
-        expect(visibleFar).toBeLessThan(500);
-
-        // Resizing detaches previous visible stars; next draw re-attaches them cleanly.
-        starfield.resize(640, 400);
-        expect(starfield.container.children.length).toBe(1);
-        starfield.draw(new Vector(0, 0));
-        const visibleSmaller = starfield.container.children.length - 1;
-        expect(visibleSmaller).toBeGreaterThan(0);
-        expect(visibleSmaller).toBeLessThan(visibleAtOrigin);
+        starfield.resize(1726, 1080);
+        const expected = Math.round(STAR_DENSITY
+            * (1726 + 2 * FUDGE) * (1080 + 2 * FUDGE));
+        // The original: about 20 stars on a 1726x1080 play area.
+        expect(expected).toBeGreaterThanOrEqual(18);
+        expect(expected).toBeLessThanOrEqual(24);
+        for (const ship of [new Vector(0, 0), new Vector(5000, -4000),
+            new Vector(-9999, 9999)]) {
+            starfield.draw(ship);
+            expect(sprites(starfield).length).toBe(expected);
+        }
     });
 
-    it('preserves dim() alpha for both already-visible and lazily created stars', () => {
-        const starfield = new Starfield({
-            textures: [PIXI.Texture.WHITE],
-            density: 0.00002,
-            positionFactorRange: [0, 0.5],
-            seed: 'nova:155',
-        });
+    it('keeps the same first stars when the view grows or shrinks', () => {
+        const starfield = make();
+        starfield.resize(800, 600);
+        const small = starfield.stars.map(s => [s.u, s.v, s.factor]);
+        starfield.resize(1920, 1080);
+        expect(starfield.stars.length).toBeGreaterThan(small.length);
+        expect(starfield.stars.slice(0, small.length)
+            .map(s => [s.u, s.v, s.factor])).toEqual(small);
+        starfield.resize(800, 600);
+        expect(sprites(starfield).length).toBe(small.length);
+    });
+
+    it('draws every star on a whole pixel inside the padded view', () => {
+        const starfield = make();
         starfield.resize(1280, 800);
-        // Dim BEFORE any star sprites have been materialized.
-        starfield.dim(factor => 0.8 - 0.6 * factor);
+        for (const ship of [new Vector(0, 0), new Vector(1234.56, -987.25),
+            new Vector(-10000, 3000.5)]) {
+            starfield.draw(ship);
+            for (const s of sprites(starfield)) {
+                expect(Number.isInteger(s.position.x)).toBe(true);
+                expect(Number.isInteger(s.position.y)).toBe(true);
+                expect(s.position.x).toBeGreaterThanOrEqual(-(1280 + 2 * FUDGE) / 2 - 1);
+                expect(s.position.x).toBeLessThan((1280 + 2 * FUDGE) / 2);
+                expect(s.position.y).toBeGreaterThanOrEqual(-(800 + 2 * FUDGE) / 2 - 1);
+                expect(s.position.y).toBeLessThan((800 + 2 * FUDGE) / 2);
+            }
+        }
+    });
 
+    it('moves each star at (1 - factor) of the ship and wraps it to the '
+        + 'opposite edge on the same row', () => {
+        const starfield = make('nova:131', 30e-6);
+        starfield.resize(640, 480);
+        const width = 640 + 2 * FUDGE;
+        const stars = starfield.stars;
         starfield.draw(new Vector(0, 0));
-        const spritesOrigin = starfield.container.children.filter(
-            (c): c is PIXI.Sprite => c instanceof PIXI.Sprite);
-        expect(spritesOrigin.length).toBeGreaterThan(0);
-        for (const sprite of spritesOrigin) {
-            expect(sprite.alpha).toBeGreaterThanOrEqual(0.5 - 1e-6);
-            expect(sprite.alpha).toBeLessThanOrEqual(0.8 + 1e-6);
-        }
+        const at0 = stars.map(s => [s.sprite.position.x, s.sprite.position.y]);
+        // A small step: every star shifts by about -dx * (1 - factor).
+        starfield.draw(new Vector(10, 0));
+        stars.forEach((s, i) => {
+            const dx = s.sprite.position.x - at0[i]![0]!;
+            const want = -10 * (1 - s.factor);
+            // One pixel of rounding, or a wrap across the field.
+            const unwrapped = Math.abs(dx - want) <= 1 ? dx
+                : dx - Math.sign(dx) * width;
+            expect(Math.abs(unwrapped - want)).toBeLessThanOrEqual(1);
+            expect(s.sprite.position.y).toBe(at0[i]![1]!);
+        });
+        // Far enough that every star crossed the left edge at least once:
+        // they are all still on the field, each on its own row.
+        starfield.draw(new Vector(5 * width, 0));
+        stars.forEach((s, i) => {
+            expect(s.sprite.position.y).toBe(at0[i]![1]!);
+            expect(Math.abs(s.sprite.position.x)).toBeLessThanOrEqual(width / 2 + 1);
+        });
+    });
 
-        // Scroll to a completely new region (materializing fresh sprites).
+    it('spreads the speeds over the measured 0.65-1.0 of the ship\'s', () => {
+        const starfield = make('nova:200', 200e-6);
+        starfield.resize(1920, 1080);
+        const speeds = starfield.stars.map(s => 1 - s.factor);
+        expect(Math.min(...speeds)).toBeGreaterThanOrEqual(0.65);
+        expect(Math.max(...speeds)).toBeLessThanOrEqual(1);
+        expect(Math.min(...speeds)).toBeLessThan(0.67);
+        expect(Math.max(...speeds)).toBeGreaterThan(0.98);
+    });
+
+    it('applies dim() to the current stars and to ones a resize adds', () => {
+        const starfield = make();
+        starfield.resize(800, 600);
+        starfield.dim(factor => 0.8 - factor);
+        for (const s of starfield.stars) {
+            expect(s.sprite.alpha).toBeCloseTo(0.8 - s.factor);
+        }
+        starfield.resize(1920, 1200);
         starfield.draw(new Vector(6000, 6000));
-        const spritesFar = starfield.container.children.filter(
-            (c): c is PIXI.Sprite => c instanceof PIXI.Sprite);
-        expect(spritesFar.length).toBeGreaterThan(0);
-        for (const sprite of spritesFar) {
-            expect(sprite.alpha).toBeGreaterThanOrEqual(0.5 - 1e-6);
-            expect(sprite.alpha).toBeLessThanOrEqual(0.8 + 1e-6);
+        for (const s of starfield.stars) {
+            expect(s.sprite.alpha).toBeCloseTo(0.8 - s.factor);
         }
-
-        // Re-dimming updates both already-materialized and future stars.
         starfield.dim(() => 0.25);
-        for (const sprite of spritesFar) {
-            expect(sprite.alpha).toBeCloseTo(0.25);
-        }
-        starfield.draw(new Vector(-6000, -6000));
-        const spritesOther = starfield.container.children.filter(
-            (c): c is PIXI.Sprite => c instanceof PIXI.Sprite);
-        expect(spritesOther.length).toBeGreaterThan(0);
-        for (const sprite of spritesOther) {
-            expect(sprite.alpha).toBeCloseTo(0.25);
+        for (const s of sprites(starfield)) {
+            expect(s.alpha).toBeCloseTo(0.25);
         }
     });
 
     it('produces deterministic star placement for the same seed', () => {
-        const a = new Starfield({
-            textures: [PIXI.Texture.WHITE],
-            density: 0.00001,
-            positionFactorRange: [0, 0.5],
-            seed: 'same-seed',
-        });
-        const b = new Starfield({
-            textures: [PIXI.Texture.WHITE],
-            density: 0.00001,
-            positionFactorRange: [0, 0.5],
-            seed: 'same-seed',
-        });
+        const a = make('same-seed');
+        const b = make('same-seed');
         a.resize(800, 600);
         b.resize(800, 600);
         a.draw(new Vector(123, -456));
         b.draw(new Vector(123, -456));
-
-        const coords = (sf: Starfield) => sf.container.children
-            .filter((c): c is PIXI.Sprite => c instanceof PIXI.Sprite)
+        const coords = (sf: Starfield) => sprites(sf)
             .map(s => [s.position.x, s.position.y]);
         expect(coords(a)).toEqual(coords(b));
         expect(coords(a).length).toBeGreaterThan(0);
+        const c = make('other-seed');
+        c.resize(800, 600);
+        c.draw(new Vector(123, -456));
+        expect(coords(c)).not.toEqual(coords(a));
     });
-
-    it('attaches exactly the stars a brute-force screen test finds, at the '
-        + 'old RBush placement (pos + ship * (factor - 1))', () => {
-            const starfield = new Starfield({
-                textures: [PIXI.Texture.WHITE],
-                density: 0.00002,
-                positionFactorRange: [0, 0.5],
-                seed: 'nova:130',
-            });
-            // The stars and the padded screen (resize adds `fudge`, the
-            // largest star texture, on every side, as the RBush version
-            // did), for the brute force: private on purpose.
-            const internals = starfield as unknown as {
-                allStars: Array<{ position: Vector, factor: number }>,
-                screen: { width: number, height: number },
-            };
-            const stars = internals.allStars;
-            const ships = [
-                new Vector(0, 0), new Vector(1234.5, -987.25),
-                new Vector(9990, 9990), new Vector(-10000, 3000),
-                // Beyond the boundary: the grid's edge cells must cover it.
-                new Vector(14000, -12500),
-            ];
-            for (const [width, height] of [[1280, 800], [640, 400], [1920, 1080]]) {
-                starfield.resize(width!, height!);
-                expect(internals.screen.width).toBeGreaterThan(width!);
-                for (const ship of ships) {
-                    starfield.draw(ship);
-                    const expected = stars
-                        .map(star => [
-                            star.position.x + ship.x * (star.factor - 1),
-                            star.position.y + ship.y * (star.factor - 1),
-                        ] as const)
-                        .filter(([x, y]) =>
-                            Math.abs(x) <= internals.screen.width / 2
-                            && Math.abs(y) <= internals.screen.height / 2)
-                        .map(([x, y]) => `${x},${y}`)
-                        .sort();
-                    const actual = starfield.container.children
-                        .filter((c): c is PIXI.Sprite => c instanceof PIXI.Sprite)
-                        .map(s => `${s.position.x},${s.position.y}`)
-                        .sort();
-                    expect(actual).withContext(`${width}x${height} at ${ship.x},${ship.y}`)
-                        .toEqual(expected);
-                }
-            }
-        });
 });

@@ -1,7 +1,3 @@
-// The system boundary should probably not be defined in position.ts.
-// This is the distance from the center of the system to the boundary.
-// The system width and height are both 2*BOUNDARY
-import { BOUNDARY } from "nova_ecs/datatypes/position";
 import { Vector } from "nova_ecs/datatypes/vector";
 import { Plugin } from "nova_ecs/plugin";
 import { MovementStateComponent, MovementSystem } from "nova_ecs/plugins/movement_plugin";
@@ -20,87 +16,86 @@ import { texturesFromFrames } from "./textures_from_frames.js";
 const STAR_ID = "nova:700";
 
 /**
- * Uniform spatial grid resolution over [-BOUNDARY, +BOUNDARY]^2.
- * Each star's screen-independent anchor `position / (1 - factor)` lies in
- * [-BOUNDARY, +BOUNDARY], so indexing stars into a fixed grid makes
- * construction O(N) and `resize()` O(1) — avoiding RBush's O(N²) quickselect
- * degeneration when `StarfieldResize` re-loaded STR-sorted stars on frame 1.
+ * Stars per square pixel of the (padded) view. Measured on the original
+ * (docs/reference_experiments.md, "Starfield (starfield)"): about 20 stars
+ * in its 1726x1080 play area at 1920x1080, 10-11 per megapixel.
  */
-const GRID_SIZE = 32;
-const GRID_SPAN = 2 * BOUNDARY;
-const CELL_SIZE = GRID_SPAN / GRID_SIZE;
+export const STAR_DENSITY = 11e-6;
+
+/**
+ * The range of a star's parallax factor: it moves on screen at
+ * `1 - factor` of the ship's speed. Measured on the original: 0.65-1.0 of
+ * the ship's speed, spread evenly in between (no discrete layers).
+ */
+export const STAR_FACTOR_RANGE: [number, number] = [0, 0.35];
 
 interface StarfieldArgs {
     textures: PIXI.Texture[],
+    /** Stars per square pixel of the view. */
     density: number,
     positionFactorRange: [number, number],
     seed?: string,
 }
 
-interface Star {
-    texture: PIXI.Texture,
-    /** Lazily materialized when the star first enters the viewport. */
-    sprite: PIXI.Sprite | undefined,
-    /** Cached alpha set by `dim()`, applied when the sprite is created or live. */
-    alpha: number,
-    position: Vector,
+export interface Star {
+    sprite: PIXI.Sprite,
+    /** Where the star sits in the wrapped field, as fractions of its size. */
+    u: number,
+    v: number,
     factor: number,
-    /** The draw() generation that last found this star on screen. */
-    seen: number,
 }
 
-function gridCellIndex(coord: number): number {
-    const idx = Math.floor((coord + BOUNDARY) / CELL_SIZE);
-    if (idx < 0) return 0;
-    if (idx >= GRID_SIZE) return GRID_SIZE - 1;
-    return idx;
+/** `n` modulo `m`, in [0, m). */
+function wrap(n: number, m: number) {
+    const r = n % m;
+    return r < 0 ? r + m : r;
 }
 
+/**
+ * The space view's starfield, drawn the way the original draws it: a fixed
+ * set of stars on a field the size of the view that WRAPS at its edges, so a
+ * star that leaves one edge comes back in at the opposite one with the same
+ * speed and sprite (the original: same row, same speed). Each star moves at
+ * `1 - factor` of the ship's speed. The view always holds the same number
+ * of stars, `density` per square pixel of the field (the view plus a
+ * margin of one star sprite on every side, so stars wrap off screen).
+ *
+ * A star's place is a pure function of the ship's position (no per-frame
+ * state): `(u * W - x * (1 - factor)) mod W`, so the same position always
+ * shows the same stars and a jump's coasting layer (jump_starfield.ts) can
+ * keep drawing them. Stars are drawn on whole pixels, as the original's are.
+ */
 export class Starfield {
     private textures: PIXI.Texture[];
     private positionFactorRange: [number, number];
-    private maxFactor: number;
+    private density: number;
     container = new PIXI.Container();
+    /**
+     * Every star made so far, in the order the seeded generator made them;
+     * the first `count` are shown. A bigger view makes more (the same
+     * first ones), a smaller one hides the rest.
+     */
     private allStars: Star[] = [];
-    private cells: Star[][];
+    private count = 0;
     private screen = { width: 100, height: 100 };
-    private graphics = new PIXI.Graphics();
     private fudge: number;
     private random: () => number;
-    /**
-     * Stars currently on screen — the only ones attached to the
-     * container. Every star used to be a permanent (mostly hidden)
-     * child, which made PIXI walk all ~8000 of them per frame in
-     * render, updateTransform and the cursor plugin's modal-shield
-     * scan; keeping the display list to the visible few hundred is
-     * what makes the starfield cheap.
-     */
-    private visibleStars: Star[] = [];
-    private generation = 0;
+    private alphaFor: ((factor: number) => number) | undefined;
 
     constructor({ textures, density, positionFactorRange, seed }: StarfieldArgs) {
         this.textures = textures;
         this.positionFactorRange = positionFactorRange;
-        this.maxFactor = Math.min(0.999, Math.max(
-            positionFactorRange[0], positionFactorRange[1]));
-        this.container.addChild(this.graphics);
-        const count = density * (2 * BOUNDARY) ** 2;
+        this.density = density;
         this.container.name = 'Starfield';
-
-        this.cells = Array.from({ length: GRID_SIZE * GRID_SIZE }, () => []);
         this.random = alea(seed ?? 'stars');
-        for (let i = 0; i < count; i++) {
-            const star = this.makeStar();
-            this.allStars.push(star);
-            const inv = 1 / (1 - star.factor);
-            const col = gridCellIndex(star.position.x * inv);
-            const row = gridCellIndex(star.position.y * inv);
-            this.cells[row * GRID_SIZE + col]!.push(star);
-        }
-
         this.fudge = this.textures.length > 0
             ? Math.max(...this.textures.map(t => Math.max(t.width, t.height))) + 1
             : 1;
+    }
+
+    /** The stars currently on the field. */
+    get stars(): readonly Readonly<Star>[] {
+        return this.allStars.slice(0, this.count);
     }
 
     private sampleRange(min: number, max: number) {
@@ -109,78 +104,28 @@ export class Starfield {
 
     private makeStar(): Star {
         const texture = this.textures[
-            Math.floor(this.random() * this.textures.length)];
-        // Tracker issue: stars with a larger parallax factor are packed
-        // into a smaller square, so density is not uniform across layers.
+            Math.floor(this.random() * this.textures.length)]!;
         const factor = this.sampleRange(...this.positionFactorRange);
-
-        const maxDistance = BOUNDARY * (1 - factor);
-
-        const position = new Vector(
-            this.sampleRange(-maxDistance, maxDistance),
-            this.sampleRange(-maxDistance, maxDistance),
-        );
-
-        return {
-            texture,
-            sprite: undefined,
-            alpha: 1,
-            position,
-            factor,
-            seen: -1,
-        }
+        const u = this.random();
+        const v = this.random();
+        const sprite = new PIXI.Sprite(texture);
+        sprite.alpha = this.alphaFor ? this.alphaFor(factor) : 1;
+        return { sprite, u, v, factor };
     }
 
     draw(shipPos: Vector) {
-        const { x, y } = shipPos;
-        const halfW = this.screen.width / 2;
-        const halfH = this.screen.height / 2;
-        // A star at (px, py) with factor f is on screen iff
-        //   |px + x * (f - 1)| <= halfW  <=>  |px / (1 - f) - x| <= halfW / (1 - f).
-        // Using maxFactor gives a conservative screen-independent cell window.
-        const searchHalfX = halfW / (1 - this.maxFactor);
-        const searchHalfY = halfH / (1 - this.maxFactor);
-        const minCol = gridCellIndex(x - searchHalfX);
-        const maxCol = gridCellIndex(x + searchHalfX);
-        const minRow = gridCellIndex(y - searchHalfY);
-        const maxRow = gridCellIndex(y + searchHalfY);
-
-        const generation = ++this.generation;
-        const nowVisible: Star[] = [];
-        for (let row = minRow; row <= maxRow; row++) {
-            const rowOffset = row * GRID_SIZE;
-            for (let col = minCol; col <= maxCol; col++) {
-                const cell = this.cells[rowOffset + col]!;
-                for (let i = 0; i < cell.length; i++) {
-                    const star = cell[i]!;
-                    const scale = star.factor - 1;
-                    const sx = star.position.x + x * scale;
-                    const sy = star.position.y + y * scale;
-                    if (sx >= -halfW && sx <= halfW && sy >= -halfH && sy <= halfH) {
-                        star.seen = generation;
-                        let sprite = star.sprite;
-                        if (!sprite) {
-                            sprite = new PIXI.Sprite(star.texture);
-                            sprite.alpha = star.alpha;
-                            star.sprite = sprite;
-                        }
-                        sprite.position.x = sx;
-                        sprite.position.y = sy;
-                        if (sprite.parent !== this.container) {
-                            this.container.addChild(sprite);
-                        }
-                        nowVisible.push(star);
-                    }
-                }
-            }
+        const { width, height } = this.screen;
+        const halfW = width / 2;
+        const halfH = height / 2;
+        for (let i = 0; i < this.count; i++) {
+            const star = this.allStars[i]!;
+            const speed = 1 - star.factor;
+            // Whole pixels, like the original's (and no sub-pixel blur).
+            star.sprite.position.x = Math.floor(
+                wrap(star.u * width - shipPos.x * speed, width) - halfW);
+            star.sprite.position.y = Math.floor(
+                wrap(star.v * height - shipPos.y * speed, height) - halfH);
         }
-        // Detach stars that left the screen since the last frame.
-        for (const star of this.visibleStars) {
-            if (star.seen !== generation && star.sprite) {
-                this.container.removeChild(star.sprite);
-            }
-        }
-        this.visibleStars = nowVisible;
     }
 
     /**
@@ -189,33 +134,32 @@ export class Starfield {
      * so those stars fade more under dust.
      */
     dim(alphaFor: (factor: number) => number) {
-        for (let i = 0; i < this.allStars.length; i++) {
-            const star = this.allStars[i]!;
-            const alpha = alphaFor(star.factor);
-            star.alpha = alpha;
-            if (star.sprite) {
-                star.sprite.alpha = alpha;
-            }
+        this.alphaFor = alphaFor;
+        for (const star of this.allStars) {
+            star.sprite.alpha = alphaFor(star.factor);
         }
     }
 
     resize(width: number, height: number) {
         this.screen.width = width + this.fudge * 2;
         this.screen.height = height + this.fudge * 2;
-        this.container.position.x = this.screen.width / 2 - this.fudge;
-        this.container.position.y = this.screen.height / 2 - this.fudge;
+        this.container.position.x = Math.floor(this.screen.width / 2) - this.fudge;
+        this.container.position.y = Math.floor(this.screen.height / 2) - this.fudge;
 
-        // The next draw() re-attaches whatever the resized screen shows.
-        for (const star of this.visibleStars) {
-            if (star.sprite) {
-                this.container.removeChild(star.sprite);
+        const count = Math.max(0, Math.round(
+            this.density * this.screen.width * this.screen.height));
+        while (this.allStars.length < count) {
+            this.allStars.push(this.makeStar());
+        }
+        for (let i = 0; i < this.allStars.length; i++) {
+            const sprite = this.allStars[i]!.sprite;
+            if (i < count && sprite.parent !== this.container) {
+                this.container.addChild(sprite);
+            } else if (i >= count && sprite.parent === this.container) {
+                this.container.removeChild(sprite);
             }
         }
-        this.visibleStars = [];
-
-        // this.graphics.clear();
-        // this.graphics.lineStyle(1, 0xff0000, 0.5);
-        // this.graphics.drawRect(-this.screen.width / 2, -this.screen.height / 2, this.screen.width, this.screen.height);
+        this.count = count;
     }
 }
 
@@ -270,8 +214,8 @@ export function takeStarfield(world: World): Starfield | undefined {
     return starfield;
 }
 
-export function starfield({ density = 0.00002,
-    positionFactorRange = [0, 0.5] as [number, number] } = {}): Plugin {
+export function starfield({ density = STAR_DENSITY,
+    positionFactorRange = STAR_FACTOR_RANGE } = {}): Plugin {
     return {
         name: 'Starfield',
         async build(world) {
