@@ -34655,6 +34655,131 @@ edges and the spread are not pinned, and only AI 3 and AI 4 were timed).
 `build/`, `tools/gen.mjs`, `tools/queue*.sh`, `tools/reads.mjs`,
 `tools/timing.py`; `combo_beam.png` the beam through B).
 
+### Point defense covering the fleet (pdcover), NOVAREF_OWNER=pdcover: an escort's point defense shoots every missile aimed at its LEADER (the player's hired escorts at the player's, an NPC fleet's escorts at their lead's) and nothing else aimed at someone else: the player's own PD never shoots a missile at its escort, an escort never one at the escort beside it, an NPC fleet's escort or lead never one at a fleetmate (neutral or hostile fleet), and a bystander never one at a stranger, neutral or an enemy of the launcher (2026-11-29)
+
+**Question** (Matthew, REF_PD_COVER_FLOCK): "Escorts should collaboratively
+try to shoot down threats with their point defense. For example, if one of
+them, or the main ship, is targeted by a missile that's in range of
+another's point defense, that one should try to shoot it down." Does the
+original's point defense fire at a missile aimed at someone else of its
+fleet?
+
+**Rig** (no kit ids: the run-only `scripts/novaref/kits/xp_pdcover.mjs`,
+sorting after `testkit`, one build per cell by environment). Every PD is a
+Guidance-10 beam (Reload 0, Count 1, BeamLength 600, width 3, 1 armor
+damage) of its own exact colour, so each frame says who is firing: wëap 349
+orange on the red disc 721 (escort A), 350 violet on the green disc 722
+(escort B), 352 cyan the player's (a pilot weapon on the Kit Lancer 703,
+Flags2 0x00C0: not PD-vulnerable), 353 white on the fleet lead 720, 354
+yellow on a stranger. The missile is wëap 348 PC Missile (Guidance 1, Speed
+300, Count 450, GuidedTurn 30, 1 / 1 damage, Durability 30000 so PD never
+kills it and every PD frame can be counted, Flags 0, so PD-vulnerable).
+Read off 30 fps recordings: `tools/beams.mjs` (per-frame colour counts),
+`tools/lines.mjs` (beam-shaped components only: discs, stars and shot
+streaks excluded), `tools/permissile.mjs` (frames grouped into engagements,
+one per missile), and frame tiles checked by eye for who the missile flew
+at.
+
+- **atmate / atlead** (Kit Sub Range, sÿst 2045): the player with hired
+  escorts A and B in formation; the traffic Kit Raider (shïp 707, gövt 362
+  "always attacks the player", Flags2 0, armed only with wëap 348). The
+  cells meant to steer the raider with shïp Flags2 0x0004 (on the player in
+  atmate, on A and B in atlead), but the raider shot every missile at the
+  PLAYER in both: a player hull's 0x0004 does not keep an NPC off it.
+- **immune**: atmate with the missile's Flags 0x0080 (the control).
+- **stranger / strangerenemy2**: the player alone, and the Kit Sub Target
+  (shïp 836, immobile, gövt 363, placed 150 px north of the port by kit
+  mïsn 1023) with the yellow PD; in strangerenemy2 gövt 363 lists the
+  raider's 362 as an enemy and two raiders fly (avgShips 2; strangerenemy's
+  first run saw no raider in 160 s).
+- **cloaked**: the player cloaked (oütf 266) to push the raider onto an
+  escort: the raider never attacked the escorts (no missile in 3 minutes).
+- **escattack**: no traffic; the Kit Sub Target made an anchored AI 3
+  shooter (düde 319 AI 3, gövt 363, wëap 348) 150 px from the player;
+  escort A also carries the 1-damage Kit Tickler, and the player targets
+  the shooter and orders `f`: A provokes it and every missile flies at A.
+- **fleet / fleethostile**: Kit Fleet Six (sÿst 1252, flët 312: the white
+  lead 720, red x2, green x2, blue, yellow) with the white / orange / violet
+  PD on 720 / 721 / 722; the player fires wëap 348 (primary) at a member
+  picked with `loops/tab_to.mjs` (taught "white" for this). fleethostile:
+  a record of -500 in sÿst 1252 and the Tickler on every disc, so the fleet
+  attacks the player.
+- **fleetlead2**: the neutral, unarmed fleet with every escort at Flags2
+  0x0004 (Tab picks the lead), seven 4-missile volleys at the lead.
+
+**Findings.**
+
+1. **Escorts cover their leader.** atmate: 29 missiles, all at the player;
+   escort A's PD fired at 28, escort B's at 28, the player's own at 27,
+   each 26-48 frames a missile (B and the player frame for frame together).
+   atlead repeated it: 24 missiles, A 24, B 24, the player 23 (the one miss
+   is B's beam lying over the player's on the same line). The escorts fire
+   from their formation slots, 40-100 px from the player.
+2. **The control:** with the 0x0080 missile (immune) no PD fired at all in
+   11 missiles, so no beam frame above was ever at the raider itself.
+3. **Nobody covers an escort.** escattack: 33 missiles at escort A; A's PD
+   fired at each (2,546 frames in all); B's never (0 frames, often a disc's
+   width from A while the missile closed) and the player's never (0
+   frames, the player 150-250 px away, well within 600 px).
+4. **NPC fleets: the escorts cover the lead, nobody covers an escort.**
+   fleetlead2: 28 missiles at the lead in 7 volleys: the lead's white PD
+   fired and so did BOTH red and BOTH green escorts at every volley
+   (orange 1,954 frames, violet 1,983, the beams crossing 300-500 px). In
+   fleet (neutral) and fleethostile (the fleet attacking the player), with
+   the missiles at a green or a red escort, only that escort's PD fired:
+   a red disc a disc's width from the targeted green, and the lead 100-300
+   px off, never did (orange 0 frames in fleethostile; in fleet the
+   targeted red fired at its own missiles 312 frames).
+5. **Strangers never.** stranger: 27 missiles at the player passing 150-250
+   px from the neutral stranger: the player's PD fired at all 27, the
+   stranger's never (its yellow count was the explosions). strangerenemy2:
+   about 50 missiles, the stranger an ENEMY of the raider's govt: never
+   either. So the launcher's hostility does not decide it; the fleet
+   relation does.
+6. Side findings: a player hull's shïp Flags2 0x0004 does not stop a
+   hostile from targeting the player (atmate); a cloaked player's raider
+   ignored the player's visible escorts for three minutes (cloaked).
+
+**The rule:** a point defense fires at a PD-vulnerable missile aimed at its
+own ship or at its flock's LEADER (the player above a hired escort, the
+lead of an NPC fleet), never at one aimed at anyone else. Not measured:
+which of two missiles a turret takes (one at itself, one at its leader),
+and a bay fighter's leader (the carrier or the player).
+
+**NovaJS before.** `combat/point_defense.ts` `isPointDefenseCandidate`
+took a missile only when its target was the turret's own ship or its
+OwnerComponent owner, and a hired escort has no OwnerComponent, so an
+escort's PD let every missile through to the player (the measured
+mismatch).
+
+**NovaJS now** (c6b25780; a room rule, because Matthew asked for more than the
+original does): `pointDefense` in `core/room_rules.ts`, default `novajs`;
+`combat/flock.ts` `pointDefenseCovers` / `pointDefenseFlockFacts` feed
+`targetCovered` to the candidacy rule and its collision twins. Under
+`original` exactly the rule above (flockRoot of the turret's ship is the
+missile's target); under `novajs` any ship of the flock covers any other
+(sameFlock: leader, escorts, bay fighters, NPC fleets alike), Matthew's
+ask. Both rules exclude a missile launched by the turret's own flock and
+keep "the closest missile" (GUESS). Specs:
+`point_defense_test.ts`, `point_defense_integration_test.ts` ("covering
+the fleet"), `room_seed_integration_test.ts`; browser check
+`packages/nova/scripts/pd_cover_browser.mjs` (a Fed Destroyer with two
+hired Fed Destroyers against a Manticore in nova:402: under `novajs` 128
+PD rounds at missiles, the player 44 and the escorts 43 at missiles aimed
+at an escort; under `original` 110, the escorts 52 at missiles aimed at
+the player, none at an escort's).
+
+Confidence: high for findings 1-3 and 5 (two to three runs, every missile
+of a run); high for the escorts covering an NPC lead (one run, 7 volleys,
+all four escorts every volley) and medium for "an NPC escort / lead never
+covers a fleetmate" (two runs, three volleys each, read from tiles).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-pdcover/`
+(`runs/<cell>/<ts>-pc_<cell>/recording.mp4`, `beams.jsonl`, `lines.jsonl`,
+tiles `*.png`; `tools/gen.mjs` builds the plug-ins, pilots and scenarios,
+`tools/queue.sh` runs them; `fleetlead` (the hostile fleet's lead flew off
+screen) and `fleetlead2-flake` (an open_pilot flake) are failed attempts).
+
 ## Pending
 
 | id | question | status |
