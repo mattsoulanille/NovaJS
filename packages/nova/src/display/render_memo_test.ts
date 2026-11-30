@@ -80,10 +80,12 @@ describe('TargetPane live FBO memoization', () => {
     function makePaneWithSpyRenderer() {
         let renderCalls = 0;
         let visibleDuringRender: boolean | undefined;
+        let alphaDuringRender: number | undefined;
         const renderer = {
             render(displayObject: PIXI.DisplayObject) {
                 renderCalls++;
                 visibleDuringRender = displayObject.visible;
+                alphaDuringRender = displayObject.alpha;
             },
         } as unknown as PIXI.IRenderer;
         const pane = new TargetPane(renderer);
@@ -103,6 +105,7 @@ describe('TargetPane live FBO memoization', () => {
             pane,
             get renderCalls() { return renderCalls; },
             get visibleDuringRender() { return visibleDuringRender; },
+            get alphaDuringRender() { return alphaDuringRender; },
         };
     }
 
@@ -148,7 +151,7 @@ describe('TargetPane live FBO memoization', () => {
         const tex2 = { id: 'frame2' } as unknown as PIXI.Texture;
         const { graphic, container, baseSprite, glowSprite } = fakeShipGraphic(tex1);
 
-        pane.drawTarget('Pirate Viper', 100, 100, graphic);
+        pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
         expect(harness.renderCalls).toBe(1);
         // Even though the ship container was offscreen-culled (visible=false),
         // TargetPane unhid it for the FBO pass and restored its original state.
@@ -158,27 +161,59 @@ describe('TargetPane live FBO memoization', () => {
         expect(container.position.y).toBe(-5678);
 
         // Identical frame: skips FBO render completely.
-        pane.drawTarget('Pirate Viper', 100, 100, graphic);
+        pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
         expect(harness.renderCalls).toBe(1);
 
         // Small engine glow shimmer while thrusting: still skips FBO render.
         glowSprite.alpha = 0.82;
-        pane.drawTarget('Pirate Viper', 100, 100, graphic);
+        pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
         expect(harness.renderCalls).toBe(1);
 
         // Texture frame changes (ship turned to a new sprite frame): redraws.
         baseSprite.texture = tex2;
-        pane.drawTarget('Pirate Viper', 100, 100, graphic);
+        pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
         expect(harness.renderCalls).toBe(2);
 
         // Engine glow turns off: redraws.
         glowSprite.alpha = 0;
-        pane.drawTarget('Pirate Viper', 100, 100, graphic);
+        pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
         expect(harness.renderCalls).toBe(3);
 
         // Clearing and re-locking target invalidates cache -> redraws.
         pane.clearTarget();
-        pane.drawTarget('Pirate Viper', 100, 100, graphic);
+        pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
         expect(harness.renderCalls).toBe(4);
+    });
+
+    /**
+     * Matthew 2026-11-29: "Ship target scan seems to dim with murk. It
+     * probably shouldn't." The ship's container alpha is MurkFadeSystem's
+     * murk-by-distance fade times the cloak's; the thumbnail rendered the
+     * container as its root, so it carried that alpha.
+     */
+    it('draws the live ship at full alpha whatever its murk / cloak fade, '
+        + 'and leaves the in-space fade as it was', () => {
+        const harness = makePaneWithSpyRenderer();
+        const { pane } = harness;
+        const tex = { id: 'frame1' } as unknown as PIXI.Texture;
+        const { graphic, container } = fakeShipGraphic(tex);
+
+        container.alpha = 0.3; // murk 20 at about 500 px
+        pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '',
+            null, true);
+        expect(harness.renderCalls).toBe(1);
+        expect(harness.alphaDuringRender).toBe(1);
+        expect(container.alpha).toBe(0.3);
+
+        // The fade changing as the ship moves through the murk (or
+        // shimmers in an area cloak) is not a reason to re-render.
+        container.alpha = 0.05;
+        pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '',
+            null, true);
+        container.alpha = 0.9;
+        pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '',
+            null, true);
+        expect(harness.renderCalls).toBe(1);
+        expect(container.alpha).toBe(0.9);
     });
 });

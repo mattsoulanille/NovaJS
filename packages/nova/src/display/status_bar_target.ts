@@ -118,7 +118,6 @@ export class TargetPane {
     private lastRenderGraphic?: AnimationGraphic;
     private lastRenderWidth = 0;
     private lastRenderHeight = 0;
-    private lastRenderContainerAlpha = -1;
     private lastRenderLayers: {
         name: string,
         visible: boolean,
@@ -280,7 +279,6 @@ export class TargetPane {
         this.lastRenderGraphic = undefined;
         this.lastRenderWidth = 0;
         this.lastRenderHeight = 0;
-        this.lastRenderContainerAlpha = -1;
         this.lastRenderLayers.length = 0;
         this.lastPercent = undefined;
     }
@@ -294,11 +292,11 @@ export class TargetPane {
      */
     private needsLiveRender(shipGraphic: AnimationGraphic,
         width: number, height: number): boolean {
-        const containerAlpha = Math.round(shipGraphic.container.alpha * 20) / 20;
+        // No container alpha here: the thumbnail is always drawn at full
+        // alpha (drawTarget), so the murk / cloak fade never changes it.
         let dirty = this.lastRenderGraphic !== shipGraphic
             || this.lastRenderWidth !== width
             || this.lastRenderHeight !== height
-            || this.lastRenderContainerAlpha !== containerAlpha
             || this.lastRenderLayers.length !== shipGraphic.sprites.size;
 
         let idx = 0;
@@ -336,7 +334,6 @@ export class TargetPane {
         this.lastRenderGraphic = shipGraphic;
         this.lastRenderWidth = width;
         this.lastRenderHeight = height;
-        this.lastRenderContainerAlpha = containerAlpha;
         this.lastRenderLayers.length = 0;
         for (const [layerName, sprite] of shipGraphic.sprites) {
             const ps = sprite.pixiSprite;
@@ -447,14 +444,24 @@ export class TargetPane {
                 const prevPivotX = shipContainer.pivot.x;
                 const prevPivotY = shipContainer.pivot.y;
                 const prevVisible = shipContainer.visible;
+                const prevAlpha = shipContainer.alpha;
                 // The live container is borrowed for the thumbnail (and
                 // may be culled offscreen: ObjectDrawSystem hides what is
                 // out of view), so everything setTransform resets, and its
-                // visibility, is put back afterwards.
+                // visibility and alpha, are put back afterwards.
                 shipContainer.setTransform();
                 shipContainer.position.x = shipGraphic.size.x / 2;
                 shipContainer.position.y = shipGraphic.size.y / 2;
                 shipContainer.visible = true;
+                // The container's alpha is the in-space fade
+                // (system_environment_plugin.ts MurkFadeSystem: murk by
+                // distance times the cloak's AnimationGraphic.cloakAlpha).
+                // A root's own alpha applies when PIXI renders it, so the
+                // thumbnail dimmed with murk and vanished with a cloak
+                // (Matthew 2026-11-29: "Ship target scan seems to dim with
+                // murk"). The pane is a sensor readout, not a view of
+                // space: draw the ship at full alpha.
+                shipContainer.alpha = 1;
                 try {
                     this.renderer.render(shipContainer, { renderTexture });
                 } finally {
@@ -464,6 +471,7 @@ export class TargetPane {
                     shipContainer.skew.set(prevSkewX, prevSkewY);
                     shipContainer.pivot.set(prevPivotX, prevPivotY);
                     shipContainer.visible = prevVisible;
+                    shipContainer.alpha = prevAlpha;
                 }
             }
             this.sprite.texture = renderTexture;
