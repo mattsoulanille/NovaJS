@@ -10,7 +10,7 @@ import {
 import { novaDataInstalled, requireNovaData } from '../test_support/nova_data_gate.js';
 import { offerSubstitutions } from './mission_offers.js';
 import { MissionUniverse } from './mission_universe.js';
-import { cargoListing } from './player_info.js';
+import { cargoListing, formatCargoSentence } from './player_info.js';
 
 /**
  * ============================================================================
@@ -114,7 +114,14 @@ describe('mission cargo names', () => {
                 .toBe('1 ton of artwork.');
         });
 
-        it('lists the hold, naming mission cargo from its mission', () => {
+        it('lists the hold in one sentence, spelling 1-10 and naming mission '
+            + 'cargo from its mission', () => {
+            const fullNames = ['Food', 'Industrial', 'Medical Supplies',
+                'Luxury Goods', 'Metal', 'Equipment', '*Admiral Raczak',
+                'Artwork'];
+            const fullLower = ['food', 'industrial goods', 'medical supplies',
+                'luxury goods', 'metal', 'equipment', '*Admiral Raczak',
+                'artwork'];
             const cargo = new Map([
                 ['cargo:0', 10],
                 [missionCargoKey('nova:394'), 1],
@@ -122,17 +129,90 @@ describe('mission cargo names', () => {
                 [missionCargoKey('nova:600'), 2],
             ]);
             const missions = new Map([
-                ['nova:394', { cargoType: 1 }],
-                ['nova:500', { cargoType: 2 }],
+                ['nova:394', { cargoType: 6 }],
+                ['nova:500', { cargoType: 7 }],
                 // A mission whose cargo type is unknown.
                 ['nova:600', { cargoType: -1 }],
             ]);
-            expect(cargoListing(cargo, missions, NAMES, LOWER)).toEqual({
-                items: ['10 tons of food.', 'Admiral Raczak.',
-                    '3 tons of artwork.', '2 tons of mission cargo.'],
+            expect(cargoListing(cargo, missions, fullNames, fullLower)).toEqual({
+                items: ['Ten tons of food, Admiral Raczak, three tons of '
+                    + 'artwork, and two tons of mission cargo.'],
                 held: 16,
             });
         });
+
+        it('spells 1-10 and uses digits for 11+ (reference cs_nums_a / b)',
+            () => {
+                const names = ['Food', 'Industrial', 'Medical Supplies',
+                    'Luxury Goods', 'Metal', 'Equipment'];
+                const lower = ['food', 'industrial goods', 'medical supplies',
+                    'luxury goods', 'metal', 'equipment'];
+                const cargoA = new Map([
+                    ['cargo:0', 1], ['cargo:1', 2], ['cargo:2', 9],
+                    ['cargo:3', 10], ['cargo:4', 11], ['cargo:5', 12],
+                ]);
+                expect(cargoListing(cargoA, undefined, names, lower)).toEqual({
+                    items: ['One ton of food, two tons of industrial goods, '
+                        + 'nine tons of medical supplies, ten tons of luxury '
+                        + 'goods, 11 tons of metal, and 12 tons of equipment.'],
+                    held: 45,
+                });
+                const cargoB = new Map([
+                    ['cargo:0', 13], ['cargo:1', 19],
+                    ['cargo:2', 20], ['cargo:3', 21],
+                ]);
+                expect(cargoListing(cargoB, undefined, names, lower)).toEqual({
+                    items: ['13 tons of food, 19 tons of industrial goods, '
+                        + '20 tons of medical supplies, and 21 tons of '
+                        + 'luxury goods.'],
+                    held: 73,
+                });
+            });
+
+        it('merges standard-commodity mission cargo into its commodity and '
+            + 'places 0-ton passengers between commodities and jünk '
+            + '(reference cs_merge_pass / cs_pass_2junk)', () => {
+                const names = ['Food', 'Industrial', 'Medical Supplies',
+                    'Luxury Goods', 'Metal', 'Equipment', '*Passengers'];
+                const lower = ['food', 'industrial goods', 'medical supplies',
+                    'luxury goods', 'metal', 'equipment', '*passengers'];
+                const cargo = new Map([
+                    ['cargo:0', 3],
+                    [missionCargoKey('nova:100'), 4],
+                    ['junk:nova:132', 1],
+                ]);
+                const missions = new Map([
+                    ['nova:100', { cargoType: 0 }],
+                    ['nova:200', { cargoType: 6, cargoQty: 0,
+                        cargoLoaded: true }],
+                ]);
+                expect(cargoListing(cargo, missions, names, lower,
+                    id => id === 'nova:132' ? 'stuffed knup-knups' : undefined))
+                    .toEqual({
+                        items: ['Seven tons of food, passengers, and one ton '
+                            + 'of stuffed knup-knups.'],
+                        held: 8,
+                    });
+                // 0-ton passenger first: capitalized, followed by 2 jünks.
+                const passOnly = new Map([
+                    ['junk:nova:132', 1], ['junk:nova:138', 5],
+                ]);
+                const passMissions = new Map([
+                    ['nova:200', { cargoType: 6, cargoQty: 0,
+                        cargoLoaded: true }],
+                ]);
+                expect(cargoListing(passOnly, passMissions, names, lower,
+                    id => id === 'nova:132' ? 'stuffed knup-knups'
+                        : id === 'nova:138' ? 'ancient Vell-os sculpture'
+                            : undefined)).toEqual({
+                    items: ['Passengers, one ton of stuffed knup-knups, and '
+                        + 'five tons of ancient Vell-os sculpture.'],
+                    held: 6,
+                });
+                expect(formatCargoSentence(['three tons of food',
+                    'five tons of metal']))
+                    .toBe('Three tons of food and five tons of metal.');
+            });
 
         it('lists a 0-ton passenger aboard by name (reference "Jettison '
             + 'cargo, wave 55": "... and Barry Fletcher.")', () => {
@@ -145,7 +225,7 @@ describe('mission cargo names', () => {
                 ]);
                 expect(cargoListing(new Map([['cargo:0', 2]]), missions,
                     NAMES, LOWER)).toEqual({
-                    items: ['2 tons of food.', 'Admiral Raczak.'],
+                    items: ['Two tons of food and Admiral Raczak.'],
                     held: 2,
                 });
                 expect(cargoListing(new Map(), missions, NAMES, LOWER))
@@ -182,12 +262,10 @@ describe('mission cargo names', () => {
                 const missions = new Map([['nova:1100', { cargoType: 7 }]]);
                 const { items, held } = cargoListing(cargo, missions, names,
                     lower, id => lcNames.get(id));
-                expect(items).toEqual(['3 tons of equipment.',
-                    '4 tons of military stores.',
-                    '1 ton of stuffed knup-knups.',
-                    '5 tons of ancient Vell-os sculpture.',
-                    '2 tons of hypergate passes.',
-                    '1 ton of cargo.']);
+                expect(items).toEqual(['Three tons of equipment, four tons of '
+                    + 'military stores, one ton of stuffed knup-knups, five '
+                    + 'tons of ancient Vell-os sculpture, two tons of '
+                    + 'hypergate passes, and one ton of cargo.']);
                 expect(held).toBe(16);
                 expect(items.join(' ')).not.toContain('junk:');
             });

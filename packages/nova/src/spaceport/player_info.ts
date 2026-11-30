@@ -17,7 +17,7 @@ import {
 } from '../nova_plugin/ship/index.js';
 import { ControlEvent, displayName } from '../nova_plugin/core/index.js';
 import {
-    cargoName, missionCargoKey, missionCargoName, playerInfoMissionCargoLine,
+    cargoName, missionCargoKey, missionCargoName,
     STANDARD_CARGO_NAMES_LOWER, weightlessCargoAboard, WeightlessCargoFields,
 } from '../nova_plugin/missions/index.js';
 import {
@@ -1032,9 +1032,51 @@ export interface ExtrasOutfitInfo {
     showAsRank: boolean;
 }
 
-/** "N ton(s) of <what>." for one Cargo page item. */
-function tonsOfLine(tons: number, what: string): string {
-    return `${tons} ton${tons === 1 ? '' : 's'} of ${what}.`;
+/** Standard commodities occupy STR# 4000/4001 indices 0..5. */
+const STANDARD_CARGO_COUNT = 6;
+
+/**
+ * Counts 1..10 spelled out on the Cargo page; 11+ stay in digits
+ * (reference "Player-info Cargo page writes one sentence", 2026-11-30:
+ * `cs_nums_a` / `cs_nums_b` measured 1, 2, 9, 10 spelled out and 11, 12,
+ * 13, 19, 20, 21 in digits).
+ */
+const CARGO_COUNT_WORDS = [
+    'zero', 'one', 'two', 'three', 'four', 'five',
+    'six', 'seven', 'eight', 'nine', 'ten',
+];
+
+function cargoCountWord(tons: number): string {
+    return tons >= 1 && tons <= 10 ? CARGO_COUNT_WORDS[tons] : String(tons);
+}
+
+/** Lowercase clause "<N> ton(s) of <what>" for one Cargo page item. */
+function tonsOfClause(tons: number, what: string): string {
+    return `${cargoCountWord(tons)} ton${tons === 1 ? '' : 's'} of ${what}`;
+}
+
+/**
+ * Joins lowercase Cargo page clauses into the original's single sentence
+ * (reference "Player-info Cargo page writes one sentence", 2026-11-30):
+ *  - 0 items: "Nothing."
+ *  - 1 item:  "A."
+ *  - 2 items: "A and B." (no comma)
+ *  - 3+ items: "A, B, and C." (Oxford comma)
+ * Capitalizing only the first letter of the sentence.
+ */
+export function formatCargoSentence(clauses: readonly string[]): string {
+    if (clauses.length === 0) {
+        return 'Nothing.';
+    }
+    const first = clauses[0].charAt(0).toUpperCase() + clauses[0].slice(1);
+    if (clauses.length === 1) {
+        return `${first}.`;
+    }
+    if (clauses.length === 2) {
+        return `${first} and ${clauses[1]}.`;
+    }
+    return `${first}, ${clauses.slice(1, -1).join(', ')}, and `
+        + `${clauses[clauses.length - 1]}.`;
 }
 
 /** A jünk key's resource id as a number, for the Cargo page's order. */
@@ -1044,22 +1086,19 @@ function junkOrder(key: string): number {
 }
 
 /**
- * The Cargo page's item lines ("Nothing." for an empty hold) and the tons
- * they hold. MEASURED (reference "Other cargo: jünk the port doesn't
- * trade (othercargo)", oc_a / oc_b): "Three tons of equipment, four tons
- * of military stores, one ton of stuffed knup-knups, and five tons of
- * ancient Vell-os sculpture." So:
- * - standard commodities first, in STR# 4000 order, by their STR# 4001
- *   lowercase names ("equipment");
- * - then mission cargo, named from the active mission that carries it,
- *   with the Bible's '*' rule (playerInfoMissionCargoLine: "Space probe.",
- *   "Admiral Raczak." for stock "*Admiral Raczak"), and a 0-ton passenger
- *   by name (GUESS: with the other mission cargo; never seen beside jünk);
- * - then jünk in id order, by its LCName (`junkNameLower`, "ancient
- *   Vell-os sculpture"), never by its key. A jünk whose data is not to
- *   hand, or any other key, reads "cargo".
- * One ton is singular. (The original runs the items into one sentence and
- * spells small figures out; this page keeps one item per line.)
+ * The Cargo page's sentence ("Nothing." for an empty hold) and the tons
+ * held. MEASURED (reference "Other cargo: jünk the port doesn't trade
+ * (othercargo)", oc_b, and "Player-info Cargo page writes one sentence",
+ * 2026-11-30):
+ *  - standard commodities (0..5) first, in STR# 4000 order, by their STR#
+ *    4001 lowercase names ("equipment"); non-quantityless mission cargo of
+ *    standard type 0..5 merges its tonnage into that commodity;
+ *  - then mission cargo (and 0-ton passengers), named from the active
+ *    mission with the Bible's '*' rule (leading '*' stripped, no tonnage
+ *    prefix for quantityless/0-ton entries);
+ *  - then jünk in id order, by its LCName (`junkNameLower`), never by key.
+ * Counts 1..10 are spelled out ("one".."ten"), 11+ are digits, one ton is
+ * singular, and all clauses join into one sentence via formatCargoSentence.
  */
 export function cargoListing(cargo: ReadonlyMap<string, number>,
     missions: ReadonlyMap<string, WeightlessCargoFields> | undefined,
@@ -1067,7 +1106,7 @@ export function cargoListing(cargo: ReadonlyMap<string, number>,
     junkNameLower: (junkId: string) => string | undefined = () => undefined):
     { items: string[], held: number } {
     let held = 0;
-    const standard: [number, string][] = [];
+    const standardTons = new Map<number, number>();
     const missionItems: string[] = [];
     const junk: [string, string][] = [];
     const other: string[] = [];
@@ -1078,50 +1117,59 @@ export function cargoListing(cargo: ReadonlyMap<string, number>,
         held += count;
         if (key.startsWith('cargo:')) {
             const index = Number(key.slice('cargo:'.length));
-            const lower = cargoNamesLower[index]
-                || STANDARD_CARGO_NAMES_LOWER[index]
-                || cargoName(index, cargoNames).toLowerCase();
-            standard.push([index, tonsOfLine(count, lower)]);
+            standardTons.set(index, (standardTons.get(index) ?? 0) + count);
         } else if (key.startsWith('junk:')) {
             const name = junkNameLower(key.slice('junk:'.length))?.trim();
-            junk.push([key, tonsOfLine(count, name || 'cargo')]);
+            junk.push([key, tonsOfClause(count, name || 'cargo')]);
         } else if (key.startsWith('mission:')) {
             let named = false;
             for (const [missionId, active] of missions ?? []) {
                 if (missionCargoKey(missionId) === key
                     && active.cargoType >= 0) {
-                    missionItems.push(playerInfoMissionCargoLine(
-                        missionCargoName(active.cargoType, cargoNames,
-                            cargoNamesLower), count));
+                    const info = missionCargoName(active.cargoType, cargoNames,
+                        cargoNamesLower);
+                    if (!info.quantityless
+                        && active.cargoType < STANDARD_CARGO_COUNT) {
+                        standardTons.set(active.cargoType,
+                            (standardTons.get(active.cargoType) ?? 0) + count);
+                    } else if (info.quantityless) {
+                        missionItems.push(info.lower);
+                    } else {
+                        missionItems.push(tonsOfClause(count, info.lower));
+                    }
                     named = true;
                     break;
                 }
             }
             if (!named) {
-                missionItems.push(tonsOfLine(count, 'mission cargo'));
+                missionItems.push(tonsOfClause(count, 'mission cargo'));
             }
         } else {
-            other.push(tonsOfLine(count, 'cargo'));
+            other.push(tonsOfClause(count, 'cargo'));
         }
     }
     // A mission's cargo that weighs nothing (a passenger) holds no tons,
-    // so it has no key above: the original lists it by name all the same
-    // ("... and Barry Fletcher.", reference "Jettison cargo, wave 55").
+    // so it has no key above: the original lists it by name between standard
+    // commodities and jünk ("... and Barry Fletcher.", wave 55; cs_pass_2junk).
     for (const [, active] of missions ?? []) {
         if (weightlessCargoAboard(active)) {
-            missionItems.push(playerInfoMissionCargoLine(missionCargoName(
-                active.cargoType, cargoNames, cargoNamesLower), 0));
+            missionItems.push(missionCargoName(
+                active.cargoType, cargoNames, cargoNamesLower).lower);
         }
     }
-    standard.sort((a, b) => a[0] - b[0]);
+    const standard = [...standardTons.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([index, tons]) => {
+            const lower = cargoNamesLower[index]
+                || STANDARD_CARGO_NAMES_LOWER[index]
+                || cargoName(index, cargoNames).toLowerCase();
+            return tonsOfClause(tons, lower);
+        });
     junk.sort((a, b) => junkOrder(a[0]) - junkOrder(b[0])
         || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    const items = [...standard.map(([, line]) => line), ...missionItems,
-        ...junk.map(([, line]) => line), ...other];
-    if (items.length === 0) {
-        items.push('Nothing.');
-    }
-    return { items, held };
+    const clauses = [...standard, ...missionItems,
+        ...junk.map(([, clause]) => clause), ...other];
+    return { items: [formatCargoSentence(clauses)], held };
 }
 
 /**
