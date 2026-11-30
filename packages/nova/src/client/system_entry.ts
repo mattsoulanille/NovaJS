@@ -49,7 +49,7 @@ import { GateArrivalAnticipationEvent } from '../display/gate_animation_plugin.j
 import {
     addBelowJumpFade, holdStatusBarForDeparture, jumpFadeCovering,
 } from '../display/jump_fade_plugin.js';
-import { setArrivalRoute } from '../display/status_message_plugin.js';
+import { setArrivalAbandoned, setArrivalRoute } from '../display/status_message_plugin.js';
 import { PixiAppResource } from '../display/pixi_app_resource.js';
 import { LoopingSounds } from '../display/sound_plugin.js';
 import { DisplayRoot } from '../display/stage_resource.js';
@@ -617,6 +617,9 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         // wave 27"). Set before the world's first step composes the line.
         setArrivalRoute(displayWorld, plan.gateKind);
     }
+    // "(Two fighters abandoned)": the fighters that could not make the jump
+    // and were still out when the player left (FightersAbandonedEvent).
+    setArrivalAbandoned(displayWorld, fleet.takeAbandonedFighters());
     window.simulationWorker = worker;
     if (!heldOrigin) {
         window.displayWorld = displayWorld;

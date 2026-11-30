@@ -7,7 +7,7 @@ import { GameDateComponent, PlayerShipSelector } from '../nova_plugin/player/ind
 import { ArrivalRoute } from './status_bar_content.js';
 import {
     ArrivalShownResource, DateSuffixResource, DrawStatusMessage,
-    setArrivalRoute, StatusLineResource,
+    setArrivalAbandoned, setArrivalRoute, StatusLineResource,
 } from './status_message_plugin.js';
 
 /**
@@ -81,5 +81,29 @@ describe('the arrival status line', () => {
             .toBe('hyperspace');
         expect(lines.length).toBe(1);
         expect(() => setArrivalRoute(new World(), 'wormhole')).not.toThrow();
+    });
+
+    // Reference "Fighters across a jump (fighterjump)": "Arriving in the XJ
+    // Jump B system on June 24th, 1177 NC.  (Two fighters abandoned)".
+    it('ends "(Two fighters abandoned)" after a jump that abandoned two',
+        () => {
+            const { world, lines } = makeWorld();
+            setArrivalAbandoned(world, 2);
+            world.step();
+            expect(lines).toEqual(['Jumping into the Kit Gate N3 system on '
+                + 'June 23rd, 1177 NC.  (Two fighters abandoned)']);
+        });
+
+    it('adds nothing for none, and "(One fighter abandoned)" for one', () => {
+        const none = makeWorld();
+        setArrivalAbandoned(none.world, 0);
+        none.world.step();
+        expect(none.lines).toEqual(
+            ['Jumping into the Kit Gate N3 system on June 23rd, 1177 NC.']);
+        const one = makeWorld();
+        setArrivalAbandoned(one.world, 1);
+        one.world.step();
+        expect(one.lines[0]).toMatch(/NC\.  \(One fighter abandoned\)$/);
+        expect(() => setArrivalAbandoned(new World(), 3)).not.toThrow();
     });
 });

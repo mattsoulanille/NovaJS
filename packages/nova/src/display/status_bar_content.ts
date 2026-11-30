@@ -380,7 +380,7 @@ export function energyTransferMessage(ship: string,
 
 /** STR# 2002 indexes 159-162 (0-based), the stock wording as fallback:
  * two forms each for one fighter and for several. */
-export const FIGHTER_DOCKED_AT_JUMP_LINES = {
+export const FIGHTER_RECALLED_AT_JUMP_LINES = {
     one: [
         { index: 159, stock: 'Wait for me!' },
         { index: 160, stock: 'Don\'t leave without me!' },
@@ -393,7 +393,7 @@ export const FIGHTER_DOCKED_AT_JUMP_LINES = {
 
 /**
  * The player jumped while `count` of their bay fighters that cannot make a
- * jump were out: they dock at once, and the status line says
+ * jump were out: they are called home to dock, and the status line says
  * "Fed Anaconda:  Don't leave without us!" (reference "Fighters across a
  * jump (fighterjump)": the hull's name, two spaces, then one of STR# 2002
  * 161 "Wait for us!" / 162 "Don't leave without us!", or 159 "Wait for
@@ -402,12 +402,38 @@ export const FIGHTER_DOCKED_AT_JUMP_LINES = {
  * `misc` is the scenario's STR# 2002 (the stock wording when it has
  * nothing there).
  */
-export function fighterDockedAtJumpMessage(misc: readonly string[],
+export function fighterRecalledAtJumpMessage(misc: readonly string[],
     ship: string, count: number, roll: number): string {
-    const forms = count > 1 ? FIGHTER_DOCKED_AT_JUMP_LINES.many
-        : FIGHTER_DOCKED_AT_JUMP_LINES.one;
+    const forms = count > 1 ? FIGHTER_RECALLED_AT_JUMP_LINES.many
+        : FIGHTER_RECALLED_AT_JUMP_LINES.one;
     const line = forms[roll < 0.5 ? 0 : 1];
     return `${ship}:  ${misc[line.index]?.trim() || line.stock}`;
+}
+
+/** STR# 2002 indexes 163 / 164 (0-based), the stock wording as fallback. */
+export const FIGHTERS_ABANDONED_LINES = {
+    one: { index: 163, stock: 'fighter abandoned' },
+    many: { index: 164, stock: 'fighters abandoned' },
+} as const;
+
+/** The count's word: "Two fighters abandoned" (measured for two). GUESS:
+ * the other small counts are spelled the same way, larger ones in digits. */
+const COUNT_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six',
+    'Seven', 'Eight', 'Nine', 'Ten'];
+
+/**
+ * What the arrival line adds, in brackets after two spaces, for `count`
+ * fighters a jump abandoned: "Two fighters abandoned" (reference "Fighters
+ * across a jump (fighterjump)": "Arriving in the XJ Jump B system on June
+ * 24th, 1177 NC.  (Two fighters abandoned)"). `misc` is the scenario's
+ * STR# 2002 (the stock wording when it has nothing there).
+ */
+export function fightersAbandonedText(misc: readonly string[],
+    count: number): string {
+    const line = count === 1 ? FIGHTERS_ABANDONED_LINES.one
+        : FIGHTERS_ABANDONED_LINES.many;
+    return `${COUNT_WORDS[count] ?? String(count)} `
+        + `${misc[line.index]?.trim() || line.stock}`;
 }
 
 /** STR# 2002 index 383, verbatim. */

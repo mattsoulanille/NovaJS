@@ -23,8 +23,8 @@ import {
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { Optional } from 'nova_ecs/optional';
-import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterDockedAtJumpMessage } from "./status_bar_content.js";
-import { FightersDockedAtJumpEvent } from '../nova_plugin/escorts/index.js';
+import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterRecalledAtJumpMessage, fightersAbandonedText } from "./status_bar_content.js";
+import { FightersRecalledAtJumpEvent } from '../nova_plugin/escorts/index.js';
 import { LandingBlockedEvent, LandingClearedEvent, LandingRequestEvent } from "../nova_plugin/travel/index.js";
 import { AssistCompleteEvent, BayCaptureEvent, BOARD_SOUND, CaptureAssignedEvent, BoardingBlockedEvent, BoardingRepelledEvent, EscortRepairedEvent, MissionCargoRetrievedEvent, PlunderSelfDestructEvent, RescueBoardedEvent, SentHail, SentHailComponent, ShipDisabledEvent, ShipRepairedEvent } from "../nova_plugin/encounters/index.js";
 import { missionCargoName } from '../nova_plugin/missions/index.js';
@@ -149,7 +149,27 @@ const DistressLinesResource = new Resource<{ lines: string[] }>(
  * and how the player came in (which picks the line's lead). */
 export const ArrivalShownResource = new Resource<{
     shown: boolean, route: ArrivalRoute,
+    /** Appended to the line, e.g. "  (Two fighters abandoned)". */
+    tail?: string,
 }>('StatusLineArrivalShown');
+
+/**
+ * Tells a freshly built display world that the jump into it abandoned
+ * `count` of the player's fighters (fighters that cannot make a jump and
+ * were still out at the departure: escorts/player_escort_plugin.ts
+ * abandonFightersLeftBehind), so its arrival line ends "  (Two fighters
+ * abandoned)" (reference "Fighters across a jump (fighterjump)"). Called by
+ * the client's system entry before the world first steps; a no-op for 0, on
+ * a world without the plugin, or once the line is up.
+ */
+export function setArrivalAbandoned(world: World, count: number) {
+    const arrival = world.resources.get(ArrivalShownResource);
+    if (arrival && !arrival.shown && count > 0) {
+        const misc = world.resources.get(ReinforcementLinesResource)?.lines
+            ?? [];
+        arrival.tail = `  (${fightersAbandonedText(misc, count)})`;
+    }
+}
 
 /**
  * Tells a freshly built display world how the player is entering it, so its
@@ -216,7 +236,7 @@ export const DrawStatusMessage = new System({
             if (systemName) {
                 statusLine.setMessage(
                     jumpArrivalMessage(systemName, date, dateSuffix.suffix,
-                        arrivalShown.route),
+                        arrivalShown.route) + (arrivalShown.tail ?? ''),
                     time);
                 arrivalShown.shown = true;
             }
@@ -648,22 +668,22 @@ const ShowBayCaptureMessage = new System({
     },
 });
 
-// The player jumped with fighters out that cannot make a jump: they docked
-// at once (escorts/player_escort_plugin.ts FighterJumpDockSystem) and one
+// The player jumped with fighters out that cannot make a jump: they are
+// called home (escorts/player_escort_plugin.ts FighterJumpRecallSystem) and one
 // of them says "<hull>:  Don't leave without us!" (reference "Fighters
 // across a jump (fighterjump)"). Emitted at the player's ship, so it shows
-// on that player's screen only; the hull's name comes from game data (the
-// fighter itself is already gone). Which of the two forms ("Wait for us!"
+// on that player's screen only; the hull's name comes from game data.
+// Which of the two forms ("Wait for us!"
 // or "Don't leave without us!") is a display-side draw: the line is this
 // player's alone and the simulation never reads it.
-const ShowFightersDockedAtJumpMessage = new System({
-    name: 'ShowFightersDockedAtJumpMessage',
-    events: [FightersDockedAtJumpEvent],
-    args: [FightersDockedAtJumpEvent, StatusLineResource, TimeResource,
+const ShowFightersRecalledAtJumpMessage = new System({
+    name: 'ShowFightersRecalledAtJumpMessage',
+    events: [FightersRecalledAtJumpEvent],
+    args: [FightersRecalledAtJumpEvent, StatusLineResource, TimeResource,
         SimulationGameDataResource, ReinforcementLinesResource,
         PlayerShipSelector] as const,
     step({ shipId, count }, statusLine, { time }, gameData, { lines }) {
-        statusLine.setMessage(fighterDockedAtJumpMessage(lines,
+        statusLine.setMessage(fighterRecalledAtJumpMessage(lines,
             displayNameOf(gameData.data.Ship.getCached(shipId)?.name)
                 ?? 'Fighter', count, Math.random()), time);
     },
@@ -813,7 +833,7 @@ export const StatusMessagePlugin: Plugin = {
         world.addSystem(ShowCargoRetrievedMessage);
         world.addSystem(ShowRescueBoardedMessage);
         world.addSystem(ShowAssistCompleteMessage);
-        world.addSystem(ShowFightersDockedAtJumpMessage);
+        world.addSystem(ShowFightersRecalledAtJumpMessage);
         world.resources.set(SeenPlayerHailsResource, new Map());
         world.addSystem(ShowPlayerHailMessage);
     },
@@ -839,7 +859,7 @@ export const StatusMessagePlugin: Plugin = {
         world.removeSystem(ShowCargoRetrievedMessage);
         world.removeSystem(ShowRescueBoardedMessage);
         world.removeSystem(ShowAssistCompleteMessage);
-        world.removeSystem(ShowFightersDockedAtJumpMessage);
+        world.removeSystem(ShowFightersRecalledAtJumpMessage);
         world.removeSystem(ShowPlayerHailMessage);
         world.resources.delete(SeenPlayerHailsResource);
         // Destroyed, children included: the line's Text owns a canvas

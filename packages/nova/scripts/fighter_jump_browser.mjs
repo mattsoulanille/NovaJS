@@ -34,6 +34,8 @@ const HOLD = process.env.HOLD === '1';
 const PRE_RECALL = process.env.PRE_RECALL === '1';
 /** Seconds to wait in the new system before the recall. */
 const SETTLE_S = Number(process.env.SETTLE_S ?? 0);
+/** How far from the centre (px) the player flies before the jump. */
+const FLY_OUT = Number(process.env.FLY_OUT ?? 1300);
 const OUT = process.env.OUT ?? os.tmpdir();
 const CHROME = process.env.CHROME_PATH
     ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -179,7 +181,7 @@ await wait(300);
 await tap('Escape', 80);
 await wait(800);
 await page.keyboard.down('ArrowUp');
-await page.waitForFunction(() => {
+await page.waitForFunction(flyOut => {
     for (const entity of window.displayWorld?.entities.values() ?? []) {
         let player = false, movement;
         for (const [c, v] of entity.components) {
@@ -188,11 +190,11 @@ await page.waitForFunction(() => {
             else if (c.name === 'MovementState') movement = v;
         }
         if (player && movement) {
-            return Math.hypot(movement.position.x, movement.position.y) > 1300;
+            return Math.hypot(movement.position.x, movement.position.y) > flyOut;
         }
     }
     return false;
-}, { timeout: 60000, polling: 20 });
+}, { timeout: 120000, polling: 20 }, FLY_OUT);
 await page.keyboard.up('ArrowUp');
 await wait(300);
 if (PRE_RECALL) {
@@ -225,6 +227,8 @@ await page.waitForFunction(hop => {
     return s?.kind === 'inSpace' && s.system?.systemId === hop;
 }, { timeout: 60000, polling: 50 }, hop);
 await wait(3000);
+const arrivalLine = (await texts()).find(t => /system on/.test(t));
+console.log(`arrival line: ${arrivalLine ?? "(none)"}`);
 for (let t = 0; t < SETTLE_S; t += 5) {
     await wait(5000);
     const sx = await sample();

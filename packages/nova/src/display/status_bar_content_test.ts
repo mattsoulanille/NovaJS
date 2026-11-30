@@ -4,10 +4,25 @@ import {
     standardCargoIndex, ordinal, formatLongDate, jumpArrivalMessage,
     landingBlockedMessage, bayCaptureMessage, targetGovtLabel,
     clearanceDeniedMessage, ESCORT_GOVT_LABEL, FIGHTER_GOVT_LABEL, UNEXPLORED_SYSTEM,
-    fighterDockedAtJumpMessage,
+    fighterRecalledAtJumpMessage, fightersAbandonedText,
 } from './status_bar_content.js';
 
-describe('fighterDockedAtJumpMessage', () => {
+describe('fightersAbandonedText', () => {
+    it('counts in words: "Two fighters abandoned" (measured), "One fighter '
+        + 'abandoned"', () => {
+        expect(fightersAbandonedText([], 2)).toBe('Two fighters abandoned');
+        expect(fightersAbandonedText([], 1)).toBe('One fighter abandoned');
+        expect(fightersAbandonedText([], 12)).toBe('12 fighters abandoned');
+    });
+    it('reads the scenario\'s STR# 2002 163 / 164', () => {
+        const misc: string[] = [];
+        misc[163] = 'craft lost';
+        misc[164] = 'craft lost';
+        expect(fightersAbandonedText(misc, 3)).toBe('Three craft lost');
+    });
+});
+
+describe('fighterRecalledAtJumpMessage', () => {
     // Reference "Fighters across a jump (fighterjump)": the hull's name,
     // two spaces, STR# 2002 161 / 162 (more than one) or 159 / 160 (one).
     const misc: string[] = [];
@@ -17,25 +32,25 @@ describe('fighterDockedAtJumpMessage', () => {
     misc[162] = 'Don\'t leave without us!';
 
     it('speaks for several fighters, in either form', () => {
-        expect(fighterDockedAtJumpMessage(misc, 'Fed Anaconda', 2, 0.9))
+        expect(fighterRecalledAtJumpMessage(misc, 'Fed Anaconda', 2, 0.9))
             .toBe('Fed Anaconda:  Don\'t leave without us!');
-        expect(fighterDockedAtJumpMessage(misc, 'Fed Anaconda', 2, 0.1))
+        expect(fighterRecalledAtJumpMessage(misc, 'Fed Anaconda', 2, 0.1))
             .toBe('Fed Anaconda:  Wait for us!');
     });
     it('speaks for one, in either form', () => {
-        expect(fighterDockedAtJumpMessage(misc, 'Thunderhead', 1, 0.9))
+        expect(fighterRecalledAtJumpMessage(misc, 'Thunderhead', 1, 0.9))
             .toBe('Thunderhead:  Don\'t leave without me!');
-        expect(fighterDockedAtJumpMessage(misc, 'Thunderhead', 1, 0.1))
+        expect(fighterRecalledAtJumpMessage(misc, 'Thunderhead', 1, 0.1))
             .toBe('Thunderhead:  Wait for me!');
     });
     it('reads the scenario\'s strings, the stock wording when absent', () => {
         const plugin: string[] = [];
         plugin[162] = 'Wait up!';
-        expect(fighterDockedAtJumpMessage(plugin, 'TIE Fighter', 3, 0.7))
+        expect(fighterRecalledAtJumpMessage(plugin, 'TIE Fighter', 3, 0.7))
             .toBe('TIE Fighter:  Wait up!');
-        expect(fighterDockedAtJumpMessage([], 'TIE Fighter', 1, 0.7))
+        expect(fighterRecalledAtJumpMessage([], 'TIE Fighter', 1, 0.7))
             .toBe('TIE Fighter:  Don\'t leave without me!');
-        expect(fighterDockedAtJumpMessage([], 'TIE Fighter', 2, 0.2))
+        expect(fighterRecalledAtJumpMessage([], 'TIE Fighter', 2, 0.2))
             .toBe('TIE Fighter:  Wait for us!');
     });
 });

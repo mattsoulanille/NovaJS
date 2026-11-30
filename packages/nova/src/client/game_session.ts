@@ -56,6 +56,7 @@ import { MissionSystemMoveEvent } from '../nova_plugin/missions/index.js';
 import { MultiRoomResource, NovaPlugin } from '../nova_plugin/nova_plugin.js';
 import {
     EscortJumpEvent, EscortLandedEvent, FighterDockedEvent,
+    FightersAbandonedEvent,
 } from '../nova_plugin/escorts/index.js';
 import { DeathEvent } from '../nova_plugin/ship/index.js';
 import { PlayerShipSelector, AnalogControlState } from '../nova_plugin/player/index.js';
@@ -323,6 +324,20 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
                     ? target : target.uuid);
             }
         });
+        // Fighters ABANDONED at a jump (escorts/player_escort_plugin.ts
+        // abandonFightersLeftBehind): their removal is final, no round is
+        // owed (noted like a death), and the local player's next arrival
+        // line says how many were left.
+        world.events.get(FightersAbandonedEvent).subscribe(
+            ({ data, entities }) => {
+                for (const target of entities ?? []) {
+                    fleet.noteDeath(typeof target === 'string'
+                        ? target : target.uuid);
+                }
+                if (isLocalCarriedEscort(runtime, world, data.player)) {
+                    fleet.noteAbandonedFighters(data.count);
+                }
+            });
         world.events.get(FinishJumpEvent).subscribe(({ data }) => {
             // Every peer simulates every ship's jump; only follow it to
             // the new system if the jumping ship is the local player's.

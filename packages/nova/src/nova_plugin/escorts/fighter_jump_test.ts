@@ -9,7 +9,9 @@ import { Vector } from 'nova_ecs/datatypes/vector';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { RandomResource } from 'nova_ecs/plugins/random_plugin';
 import { makeSystem } from '../make_system.js';
-import { ControlledByComponent, PlayerEscortComponent } from '../player/index.js';
+import {
+    ControlledByComponent, EscortCommandComponent, PlayerEscortComponent,
+} from '../player/index.js';
 import {
     ArmorComponent, DisabledComponent, makeShip, OutfitsStateComponent,
     WeaponsStateComponent,
@@ -18,8 +20,8 @@ import { completeEntity } from '../spawn/index.js';
 import { JumpComponent } from '../travel/index.js';
 import { BayFighterComponent, FighterDockedEvent } from './bay_plugin.js';
 import {
-    EscortJump, EscortJumpEvent, FightersDockedAtJump,
-    FightersDockedAtJumpEvent,
+    EscortJump, EscortJumpEvent, FightersAbandoned, FightersAbandonedEvent,
+    FightersRecalledAtJump, FightersRecalledAtJumpEvent,
 } from './player_escort_plugin.js';
 
 /**
@@ -31,9 +33,10 @@ import {
  * hull holds at least one jump's fuel (shïp Fuel 300 and 100) follow the
  * carrier through the jump and stay launched (the bay count unchanged); a
  * hull with less (Fuel 75, the Star Wars TIE fighter; Fuel 0, the Extra
- * Outfits Stand-Off Rocket Launcher) docks two frames after `j`, the bay
- * count back up, and the status line says "<hull>:  Don't leave without
- * us!" or "Wait for us!" ("me!" for one). Nothing is left behind.
+ * Outfits Stand-Off Rocket Launcher) is called home at `j` ("<hull>:  Don't
+ * leave without us!" or "Wait for us!", "me!" for one) and docks, the bay
+ * count back up; one too far to make it before the carrier leaves is
+ * abandoned, uncredited ("(Two fighters abandoned)" on the arrival line).
  *
  * The player's jump is SET rather than keyed, as in escort_warp_out_test:
  * that is exactly what beginJump writes, and the only way to run it in a
@@ -107,6 +110,22 @@ async function makeWorld(fighterFuel: number) {
         }
     }
 
+    /** Holds every fighter (`v`) `distance` px off the player (well inside
+     * the system: positions wrap). */
+    function holdFar(distance: number) {
+        for (const uuid of fighters()) {
+            const fighter = world.entities.get(uuid)!;
+            fighter.components.set(EscortCommandComponent,
+                { command: 'holdPosition' });
+            const movement = fighter.components.get(MovementStateComponent)!;
+            fighter.components.set(MovementStateComponent, {
+                ...movement, position: new Position(-distance, 0),
+                velocity: new Vector(0, 0),
+            });
+        }
+        world.step();
+    }
+
     function beginPlayerJump() {
         player.components.set(JumpComponent, {
             to: 'test:destination', stage: 'stopping', direction: 0,
@@ -121,19 +140,26 @@ async function makeWorld(fighterFuel: number) {
     world.events.get(FighterDockedEvent).subscribe(({ entities }) => {
         docked.push(...(entities ?? []).map(String));
     });
-    const lines: Array<{ data: FightersDockedAtJump, targets?: string[] }> = [];
-    world.events.get(FightersDockedAtJumpEvent).subscribe(
+    const recalled: Array<{ data: FightersRecalledAtJump,
+        targets?: string[] }> = [];
+    world.events.get(FightersRecalledAtJumpEvent).subscribe(
         ({ data, entities }) => {
-            lines.push({ data, targets: entities?.map(String) });
+            recalled.push({ data, targets: entities?.map(String) });
+        });
+    const abandoned: Array<{ data: FightersAbandoned,
+        targets?: string[] }> = [];
+    world.events.get(FightersAbandonedEvent).subscribe(
+        ({ data, entities }) => {
+            abandoned.push({ data, targets: entities?.map(String) });
         });
 
     return {
-        world, player, fighters, magazine, launch, beginPlayerJump, carried,
-        docked, lines,
+        world, player, fighters, magazine, launch, holdFar, beginPlayerJump,
+        carried, docked, recalled, abandoned,
     };
 }
 
-/** Steps until the player has left (its departure), at most `max`. */
+/** Steps until the player has left (its departure). */
 function stepThroughJump(world: Awaited<ReturnType<typeof makeWorld>>['world']) {
     for (let i = 0; i < 2000 && world.entities.has(PLAYER); i++) {
         world.step();
@@ -155,13 +181,14 @@ describe('bay fighters across a jump', () => {
                 // Both rode the jump; nothing docked, no round came back.
                 expect(w.carried.map(c => c.uuid).sort()).toEqual(out.sort());
                 expect(w.docked).toEqual([]);
-                expect(w.lines).toEqual([]);
+                expect(w.recalled).toEqual([]);
+                expect(w.abandoned).toEqual([]);
                 expect(w.magazine()).toBe(BAY_SIZE - 2);
             });
     }
 
     for (const fuel of [75, 0]) {
-        it(`dock at once when the jump begins, refunding the bay, with `
+        it(`are called home at the jump and dock, refunding the bay, with `
             + `Fuel ${fuel}`, async () => {
             const w = await makeWorld(fuel);
             w.launch(2);
@@ -169,19 +196,24 @@ describe('bay fighters across a jump', () => {
             const out = w.fighters();
             w.beginPlayerJump();
             w.world.step();
-            // Gone on the jump's first tick, both rounds back in the bay.
-            expect(w.fighters()).toEqual([]);
-            expect(w.magazine()).toBe(BAY_SIZE);
-            expect(w.docked.sort()).toEqual(out.sort());
-            // One line, at the player: "<hull>:  Don't leave without us!".
-            expect(w.lines).toEqual([{
+            // Called home on the jump's first tick, with one line at the
+            // player: "<hull>:  Don't leave without us!".
+            expect(w.recalled).toEqual([{
                 data: { shipId: FIGHTER_ID, count: 2 }, targets: [PLAYER],
             }]);
+            for (const uuid of out) {
+                expect(w.world.entities.get(uuid)?.components
+                    .get(EscortCommandComponent)?.command)
+                    .toBe('returnToBay');
+            }
             stepThroughJump(w.world);
-            // None rode the jump, none was left behind, one line only.
-            expect(w.carried).toEqual([]);
-            expect(w.lines.length).toBe(1);
+            // Both docked before the player left; both rounds are back.
+            expect(w.docked.sort()).toEqual(out.sort());
             expect(w.magazine()).toBe(BAY_SIZE);
+            // None rode the jump, none was abandoned, one line only.
+            expect(w.carried).toEqual([]);
+            expect(w.abandoned).toEqual([]);
+            expect(w.recalled.length).toBe(1);
         });
     }
 
@@ -190,10 +222,44 @@ describe('bay fighters across a jump', () => {
         w.launch(1);
         w.beginPlayerJump();
         w.world.step();
-        expect(w.lines.map(line => line.data)).toEqual(
+        expect(w.recalled.map(line => line.data)).toEqual(
             [{ shipId: FIGHTER_ID, count: 1 }]);
-        expect(w.magazine()).toBe(BAY_SIZE);
     });
+
+    it('abandons, uncredited, fighters too far to make it home in time',
+        async () => {
+            const w = await makeWorld(0);
+            w.launch(2);
+            const out = w.fighters();
+            w.holdFar(3_000);
+            w.beginPlayerJump();
+            stepThroughJump(w.world);
+            // Called home, never got there: deleted at the departure with
+            // no credit, and the arrival line's count.
+            expect(w.recalled.map(line => line.data.count)).toEqual([2]);
+            expect(w.abandoned).toEqual([{
+                data: { player: PLAYER, count: 2 }, targets: out.sort(),
+            }]);
+            for (const uuid of out) {
+                expect(w.world.entities.has(uuid)).toBeFalse();
+            }
+            expect(w.docked).toEqual([]);
+            expect(w.carried).toEqual([]);
+            expect(w.magazine()).toBe(BAY_SIZE - 2);
+        });
+
+    it('does not abandon fighters that can jump, however far they are',
+        async () => {
+            const w = await makeWorld(300);
+            w.launch(2);
+            const out = w.fighters();
+            w.holdFar(3_000);
+            w.beginPlayerJump();
+            stepThroughJump(w.world);
+            expect(w.carried.map(c => c.uuid).sort()).toEqual(out.sort());
+            expect(w.abandoned).toEqual([]);
+            expect(w.magazine()).toBe(BAY_SIZE - 2);
+        });
 
     it('leaves a DISABLED fighter that cannot jump where it is, still owned',
         async () => {
@@ -212,12 +278,15 @@ describe('bay fighters across a jump', () => {
                 .toEqual(PLAYER);
             expect(w.carried).toEqual([]);
             expect(w.docked).toEqual([]);
+            expect(w.recalled).toEqual([]);
+            expect(w.abandoned).toEqual([]);
             expect(w.magazine()).toBe(BAY_SIZE - 1);
         });
 
     it('draws nothing from the PRNG', async () => {
         const w = await makeWorld(0);
         w.launch(2);
+        w.holdFar(3_000);
         const random = w.world.resources.get(RandomResource)!;
         const realNext = random.next.bind(random);
         let draws = 0;
@@ -226,8 +295,8 @@ describe('bay fighters across a jump', () => {
             return realNext();
         });
         w.beginPlayerJump();
-        w.world.step();
-        expect(w.fighters()).toEqual([]);
+        stepThroughJump(w.world);
+        expect(w.abandoned.length).toBe(1);
         expect(draws).toBe(0);
     });
 });

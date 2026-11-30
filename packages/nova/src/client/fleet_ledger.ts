@@ -232,6 +232,26 @@ export class FleetLedger {
      * duplicate the launch's slots and stack two escorts on one station.
      */
     private slotFloor: { player: string, next: number } | undefined;
+    /**
+     * How many of the local player's fighters the departure just abandoned
+     * (FightersAbandonedEvent: fighters that cannot make a jump and were
+     * still out when the player left), for the next arrival line's "(Two
+     * fighters abandoned)" (reference "Fighters across a jump
+     * (fighterjump)"). Taken by the system entry that shows it.
+     */
+    private abandonedFighters = 0;
+
+    /** Notes `count` of the local player's fighters abandoned at a jump. */
+    noteAbandonedFighters(count: number): void {
+        this.abandonedFighters += count;
+    }
+
+    /** The abandoned fighters the next arrival line reports, cleared. */
+    takeAbandonedFighters(): number {
+        const count = this.abandonedFighters;
+        this.abandonedFighters = 0;
+        return count;
+    }
 
     /** Every roster, in the order the save unions them. */
     get rosters(): readonly CarriedEscort[][] {
@@ -566,6 +586,7 @@ export class FleetLedger {
         this.recentDeaths.clear();
         this.restoredSave = undefined;
         this.slotFloor = undefined;
+        this.abandonedFighters = 0;
     }
 }
 
