@@ -146,15 +146,17 @@ export const NpcState = t.intersection([t.type({
      * cloaked (npc/escort_cloak.ts): the area cloak catches it only at the
      * leader's cloak onset. Set only while the leader is cloaked. */
     leaderWasCloaked: t.boolean,
-    /** Sim time (ms) a formation follower with no cloaking device first
-     * saw its leader cloaked (npc/lost_leader.ts): it loses the leader
-     * LOST_LEADER_HALT_DELAY_MS later. Set only while the leader is
-     * cloaked or the follower is still holding its lost-leader point. */
+    /** Sim time (ms) a formation follower with no cloaking device last
+     * saw its cloaked leader (npc/lost_leader.ts): at the cloak, or the
+     * leader farther than LOST_LEADER_SIGHT_RANGE. It loses the leader
+     * LOST_LEADER_HALT_DELAY_MS later. Set while it keeps formation on a
+     * cloaked leader or chases it; cleared when it loses it. */
     leaderCloakedAt: t.number,
     /** The point (world px) a formation follower that has lost its cloaked
-     * leader flies to and holds (npc/lost_leader.ts): where it braked to
-     * at the loss, then where it last saw the leader. Both set together,
-     * only while the leader is lost. */
+     * leader flies to (npc/lost_leader.ts): where it brakes to at a loss,
+     * which it holds, or, while it chases the leader it sees again, the
+     * leader's position. Both set together, only while the leader is lost
+     * or chased. */
     lostGoalX: t.number,
     lostGoalY: t.number,
     /** Sim time (ms) the lost leader decloaked (npc/lost_leader.ts): the

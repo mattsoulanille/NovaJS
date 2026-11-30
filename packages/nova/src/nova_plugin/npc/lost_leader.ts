@@ -36,38 +36,57 @@ import { NpcState } from './npc_component.js';
  *    1.3 s after the key (the decloak delay escorts with a device take,
  *    ESCORT_CLOAK_OFF_DELAY_MS).
  *
+ * Reference "Escorts and a fast leader (fastlead)" (2026-11-29) re-read
+ * those runs' chases on the leader's track: the escort sets off at full
+ * speed when the leader is about 365 px away and keeps CHASING the leader
+ * (it does not stop where the leader was when it set off): from the fast
+ * player it held about 262-290 px/s until 0.9-1.9 s after the gap had come
+ * back under 365 px (fifteen chases, median about 1.2 s), then braked to a
+ * halt from full speed where it was, 120-250 px behind the leader, and the
+ * leader drew away to 365 px again; so 9.1 s a cycle and 55-65 px at its
+ * closest. Neither of Matthew's two candidates is it: a slow escort first
+ * in the roster held nobody back (no lead escort), and Flags 0x0040 hulls
+ * never went over their own top speed in the chase (no afterburner).
+ *
  * Here: a formation follower holding formation whose leader is cloaked,
  * with no working cloaking device of its own, not cloaked itself (an NPC
  * fleet escort its lead's area cloak covers keeps its slot) and not caught
  * in the player's area-cloak shimmer (escortcloak finding 6: it kept its
- * slot), LOSES the leader LOST_LEADER_HALT_DELAY_MS after it first sees it
- * cloaked. From then it flies to and holds a point (NpcState lostGoalX /
- * lostGoalY): first its own stopping point (it brakes where it is), then,
- * on every tick the leader is farther than LOST_LEADER_SIGHT_RANGE from
- * it, the leader's position: the last place it saw it. FormationSystem
- * flies it there and stops it on the point (steerLostLeaderHold). The same
- * rule covers an NPC fleet's escorts (GUESS: the old escortcloak control
- * run shows a cloaked AI 1 lead's deviceless fleet sitting still for 8-12 s
- * at a time and moving off between, not measured further).
+ * slot), LOSES the leader LOST_LEADER_HALT_DELAY_MS after it last saw it
+ * (NpcState leaderCloakedAt): at the cloak, or later whenever the leader is
+ * farther than LOST_LEADER_SIGHT_RANGE from it, which counts as seeing it.
+ * Lost, it brakes to a halt where it is and holds that point (NpcState
+ * lostGoalX / lostGoalY). Seeing the leader again it CHASES it: its point
+ * is the leader's position, with the leader's velocity fed forward, every
+ * tick until it loses it again, LOST_LEADER_HALT_DELAY_MS after the leader
+ * came back within range. FormationSystem flies it (steerLostLeaderHold).
+ * The same rule covers an NPC fleet's escorts (GUESS: the old escortcloak
+ * control run shows a cloaked AI 1 lead's deviceless fleet sitting still
+ * for 8-12 s at a time and moving off between, not measured further).
  *
- * Not modelled: what brought the original's flock closer than that to a
- * FAST leader, and past one that had stopped. The point those runs flew
- * for was ahead of where the leader was seen at 365 px (led along its
- * motion), but no single lead fits them and the slow runs, whose points
- * had none. Here a fast leader's flock chases about 365 px behind it
- * instead of hopping up close every 9 s, and a leader that has stopped is
- * reached on its spot, not overshot.
+ * In a headless check (fastlead's nj_lost.mjs, a disc-like hull) this
+ * chases a 132 px/s leader every 8.5-9.0 s to about 100 px behind it and
+ * rests about 250-290 px behind; it fits the slow (44 px/s) runs less well
+ * than the old "fly to where you saw it" rule did (a hop every 11.5 s to
+ * about 95 px behind, the original every 8.4 s, resting about 220 px
+ * behind): there the original lost the leader 0-0.6 s after the gap came
+ * back under 365 px, not 0.9-1.9 s (GUESS: one delay for both; a shorter
+ * one makes the chase stutter). Not modelled: the overshoot past a leader
+ * that STOPPED after an 800 px hop (120-250 px past it); here the chase
+ * ends on it.
  *
  * Synced state and the sim clock only: no PRNG, no wall clock.
  */
 
-/** The follower loses its leader this long after it first sees it cloaked
- * (reference: the halts began 1.80-1.90 s after the cloak key in four
- * runs). */
+/** The follower loses its leader this long after it last saw it: the
+ * cloak, or the leader beyond LOST_LEADER_SIGHT_RANGE (reference: the
+ * halts began 1.80-1.90 s after the cloak key in four runs; fastlead: the
+ * chases of a fast leader ended 0.9-1.9 s after it came back within
+ * range). */
 export const LOST_LEADER_HALT_DELAY_MS = 1850;
-/** A lost follower takes a fresh look at its leader whenever the leader is
- * farther than this (px; reference: the slow runs' hops set off with the
- * player 357-368 px from the escort's point, five hops). */
+/** A lost follower sees its cloaked leader whenever the leader is farther
+ * than this (px; reference: the slow runs' hops set off with the player
+ * 357-368 px from the escort's point, five hops). */
 export const LOST_LEADER_SIGHT_RANGE = 365;
 /** After the leader decloaks a lost follower holds its point this much
  * longer before it takes up formation (reference: about 1.3 s after the
@@ -78,6 +97,14 @@ export const LOST_LEADER_REJOIN_DELAY_MS = ESCORT_CLOAK_OFF_DELAY_MS;
 interface Point {
     readonly x: number;
     readonly y: number;
+}
+
+/** Where a lost follower flies: a point, and, while it chases a leader it
+ * sees, that leader's velocity (fed forward, so it can close on a moving
+ * leader rather than only reach where it was). */
+export interface LostLeaderGoal extends Point {
+    readonly vx?: number;
+    readonly vy?: number;
 }
 
 interface Body {
@@ -93,6 +120,18 @@ export function clearLostLeader(npc: NpcState) {
     delete npc.leaderBackAt;
 }
 
+/** A lost follower chasing its leader: the point is the leader's position
+ * (kept as the point it holds should the chase end in a decloak), with the
+ * leader's velocity fed forward. */
+function chase(npc: NpcState, leader: Body): LostLeaderGoal {
+    npc.lostGoalX = leader.position.x;
+    npc.lostGoalY = leader.position.y;
+    return {
+        x: npc.lostGoalX, y: npc.lostGoalY,
+        vx: leader.velocity.x, vy: leader.velocity.y,
+    };
+}
+
 /**
  * Steps a formation follower's lost-leader state at sim time `now` and
  * returns the point it should fly to and hold, or undefined while it keeps
@@ -101,7 +140,7 @@ export function clearLostLeader(npc: NpcState) {
  */
 export function lostLeaderGoal(npc: NpcState, now: number,
     eligible: boolean, leaderCloaked: boolean, follower: Body, leader: Body,
-    acceleration: number): Point | undefined {
+    acceleration: number): LostLeaderGoal | undefined {
     if (!eligible) {
         clearLostLeader(npc);
         return undefined;
@@ -122,26 +161,43 @@ export function lostLeaderGoal(npc: NpcState, now: number,
         return undefined;
     }
     delete npc.leaderBackAt;
-    if (npc.leaderCloakedAt === undefined) {
+    const dx = leader.position.x - follower.position.x;
+    const dy = leader.position.y - follower.position.y;
+    // Farther than the sight range, it sees its cloaked leader (whatever
+    // the radar bit).
+    const sees = dx * dx + dy * dy
+        > LOST_LEADER_SIGHT_RANGE * LOST_LEADER_SIGHT_RANGE;
+    if (!lost && npc.leaderCloakedAt === undefined) {
+        // The cloak: it keeps formation for the loss delay.
         npc.leaderCloakedAt = now;
     }
-    if (!lost) {
-        if (now - npc.leaderCloakedAt < LOST_LEADER_HALT_DELAY_MS) {
+    if (sees) {
+        npc.leaderCloakedAt = now;
+        if (!lost) {
+            // Still in formation (a follower left far behind at the
+            // cloak): it keeps it while it sees the leader.
             return undefined;
         }
-        // The loss: brake to a halt where it is.
+        // Halted, or already chasing: it chases the leader it sees.
+        return chase(npc, leader);
+    }
+    if (npc.leaderCloakedAt !== undefined) {
+        // In formation (not lost) or chasing (lost): the leader is within
+        // sight range, out of sight; it loses it the delay after it last
+        // saw it.
+        if (now - npc.leaderCloakedAt < LOST_LEADER_HALT_DELAY_MS) {
+            if (!lost) {
+                return undefined;
+            }
+            return chase(npc, leader);
+        }
+        // The loss: brake to a halt where it is, and hold that point.
         const { x: vx, y: vy } = follower.velocity;
         const speed = Math.sqrt(vx * vx + vy * vy);
         const reach = acceleration > 0 ? speed / (2 * acceleration) : 0;
         npc.lostGoalX = follower.position.x + vx * reach;
         npc.lostGoalY = follower.position.y + vy * reach;
-    }
-    const dx = leader.position.x - follower.position.x;
-    const dy = leader.position.y - follower.position.y;
-    if (dx * dx + dy * dy
-        > LOST_LEADER_SIGHT_RANGE * LOST_LEADER_SIGHT_RANGE) {
-        npc.lostGoalX = leader.position.x;
-        npc.lostGoalY = leader.position.y;
+        delete npc.leaderCloakedAt;
     }
     return { x: npc.lostGoalX!, y: npc.lostGoalY! };
 }
@@ -170,23 +226,29 @@ const BURN_ALIGNMENT = 0.4;
  * point, no faster than it can still stop from in the distance left after
  * a half turn (LOST_LEADER_BRAKE_FRACTION of its acceleration), and turns
  * and burns along the difference; once on the point and slow it trims the
- * drift left without turning, as formation station-keeping does. Pure
+ * drift left without turning, as formation station-keeping does. A goal
+ * with a velocity (the chase of a leader it sees) adds that velocity to
+ * the wanted one, within the hull's top speed, and is never held. Pure
  * (writes `movement` only); `physics` is the hull's own (inertial) or
  * effective (inertialess, `inertialess` set) numbers.
  */
 export function steerLostLeaderHold(movement: MovementState,
-    physics: SteeringPhysics & { inertialess?: boolean }, goal: Point,
-    delta_s: number) {
+    physics: SteeringPhysics & { inertialess?: boolean },
+    goal: LostLeaderGoal, delta_s: number) {
     const target = new Position(goal.x, goal.y);
+    const goalVelocity = goal.vx === undefined || goal.vy === undefined
+        ? undefined : new Vector(goal.vx, goal.vy);
     if (physics.inertialess) {
-        steerInertialessTo(movement, target, physics, delta_s);
+        steerInertialessTo(movement, target, physics, delta_s,
+            { goalVelocity });
         return;
     }
     const toGoal = target.subtract(movement.position);
     const distance = toGoal.length;
     const velocity = Vector.fromVectorLike(movement.velocity);
     const speed = velocity.length;
-    if (distance <= LOST_LEADER_HOLD_RADIUS && speed < LOST_LEADER_HOLD_SPEED) {
+    if (!goalVelocity && distance <= LOST_LEADER_HOLD_RADIUS
+        && speed < LOST_LEADER_HOLD_SPEED) {
         const budget = physics.acceleration * LOST_LEADER_TRIM_FRACTION
             * delta_s;
         movement.velocity = speed <= budget ? new Vector(0, 0)
@@ -202,8 +264,12 @@ export function steerLostLeaderHold(movement: MovementState,
     const want = Math.min(physics.speed, Math.sqrt(2
         * LOST_LEADER_BRAKE_FRACTION * Math.max(0, physics.acceleration)
         * room));
-    const desired = distance > 1e-9 ? toGoal.normalize(want)
+    const closing = distance > 1e-9 ? toGoal.normalize(want)
         : new Vector(0, 0);
+    // Chasing, the leader's velocity on top, within the hull's top speed.
+    const fed = goalVelocity ? goalVelocity.add(closing) : closing;
+    const desired = fed.length > physics.speed
+        ? fed.normalize(physics.speed) : fed;
     const correction = desired.subtract(velocity);
     if (correction.length < physics.acceleration * delta_s) {
         movement.accelerating = 0;

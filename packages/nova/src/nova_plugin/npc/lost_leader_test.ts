@@ -54,23 +54,42 @@ describe('lostLeaderGoal', () => {
                 true, true, follower, leader, 200)).toEqual(at(0, 25));
         });
 
-    it('holds its point while the leader is within sight range, and takes '
-        + 'the leader\'s position whenever it is farther', () => {
+    it('holds its point while the leader is within sight range, and chases '
+        + 'it once it is farther, until the halt delay after it came back '
+        + 'within range (reference fastlead)', () => {
             const state = npc();
             const follower = body(0, 0);
             lostLeaderGoal(state, 0, true, true, follower, body(0, 50), 100);
             lostLeaderGoal(state, LOST_LEADER_HALT_DELAY_MS, true, true,
                 follower, body(0, 50), 100);
+            expect(state.leaderCloakedAt).toBeUndefined();
             // 14 s with the leader 300 px off: never moves.
             expect(lostLeaderGoal(state, 15_000, true, true, follower,
                 body(0, LOST_LEADER_SIGHT_RANGE - 65), 100)).toEqual(at(0, 0));
-            const seen = lostLeaderGoal(state, 16_000, true, true, follower,
-                body(0, LOST_LEADER_SIGHT_RANGE + 1, 0, 44), 100)!;
-            expect(seen.x).toBe(0);
-            expect(seen.y).toBe(LOST_LEADER_SIGHT_RANGE + 1);
-            // Flying there, the leader back within range: the point stays.
-            expect(lostLeaderGoal(state, 17_000, true, true, body(0, 200),
-                body(0, 450, 0, 44), 100)).toEqual(seen);
+            // Seen: the point is the leader, its velocity fed forward.
+            expect(lostLeaderGoal(state, 16_000, true, true, follower,
+                body(0, LOST_LEADER_SIGHT_RANGE + 1, 0, 132), 100))
+                .toEqual({ x: 0, y: LOST_LEADER_SIGHT_RANGE + 1, vx: 0,
+                    vy: 132 });
+            expect(state.leaderCloakedAt).toBe(16_000);
+            // Back within range, it still chases (the leader, wherever it
+            // is now) until the halt delay after it last saw it...
+            expect(lostLeaderGoal(state,
+                16_000 + LOST_LEADER_HALT_DELAY_MS - 1, true, true,
+                body(0, 300, 0, 262), body(0, 450, 0, 132), 100))
+                .toEqual({ x: 0, y: 450, vx: 0, vy: 132 });
+            // ...then brakes to a halt where it is: 262 px/s at 100 px/s²,
+            // 343.22 px on.
+            const halt = lostLeaderGoal(state,
+                16_000 + LOST_LEADER_HALT_DELAY_MS, true, true,
+                body(0, 300, 0, 262), body(0, 460, 0, 132), 100)!;
+            expect(halt.x).toBe(0);
+            expect(halt.y).toBeCloseTo(300 + 262 * 262 / 200, 6);
+            expect(halt.vx).toBeUndefined();
+            expect(state.leaderCloakedAt).toBeUndefined();
+            // And holds it while the leader stays in range.
+            expect(lostLeaderGoal(state, 30_000, true, true,
+                body(0, 600), body(0, 700), 100)).toEqual(halt);
         });
 
     it('holds the point the rejoin delay after the leader decloaks, then '
@@ -251,13 +270,70 @@ describe('FormationSystem with a cloaked leader (reference cloakfollow)',
                 const after = state(world, 'escort-0');
                 expect(after.x).toBeCloseTo(before.x, 6);
                 expect(after.y).toBeCloseTo(before.y, 6);
-                // Now 700 px on: the escort flies up to it.
+                // Now 700 px on: the escort chases it, loses it again the
+                // halt delay after it came within range, and halts by it.
                 world.entities.get(LEADER)!.components.get(
                     MovementStateComponent)!.position = new Position(0, 950);
                 stepSeconds(world, 20);
                 const there = state(world, 'escort-0');
                 expect(there.speed).toBeLessThan(1);
-                expect(Math.hypot(there.x, there.y - 950)).toBeLessThan(15);
+                expect(Math.hypot(there.x, there.y - 950)).toBeLessThan(60);
+            });
+
+        it('chases a FAST leader up close every 8-10 s and rests behind it '
+            + '(reference fastlead: 55-65 px at its closest, every 9.1 s)',
+            async () => {
+                const world = await flock(132);
+                // The kit discs: Speed 600 (262 px/s), Accel 600.
+                for (const slot of [0, 1]) {
+                    const components = world.entities.get(`escort-${slot}`)!
+                        .components;
+                    const physics = components.get(ShipPhysicsComponent)!;
+                    components.set(ShipPhysicsComponent,
+                        { ...physics, speed: 262, acceleration: 102 });
+                    const movement = components.get(MovementPhysicsComponent)!;
+                    movement.maxVelocity = 262;
+                    movement.acceleration = 102;
+                }
+                stepSeconds(world, 5);
+                setCloak(world, true);
+                stepSeconds(world, 4);
+                const chases: number[] = [];
+                const closests: number[] = [];
+                let chasing = false;
+                let closest = Infinity;
+                stepSeconds(world, 45, (time) => {
+                    const npc = world.entities.get('escort-0')!.components
+                        .get(NpcComponent)!;
+                    const escort = state(world, 'escort-0');
+                    const leader = state(world, LEADER);
+                    const gap = Math.hypot(leader.x - escort.x,
+                        leader.y - escort.y);
+                    const now = npc.lostGoalX !== undefined
+                        && npc.leaderCloakedAt !== undefined;
+                    if (now && !chasing) {
+                        chases.push(time);
+                    }
+                    if (now) {
+                        closest = Math.min(closest, gap);
+                    } else if (chasing) {
+                        closests.push(closest);
+                        closest = Infinity;
+                    }
+                    chasing = now;
+                    // Never left more than the sight range plus its
+                    // run-up behind.
+                    expect(gap).toBeLessThan(LOST_LEADER_SIGHT_RANGE + 200);
+                });
+                expect(chases.length).toBeGreaterThanOrEqual(4);
+                for (let i = 1; i < chases.length; i++) {
+                    expect(chases[i] - chases[i - 1]).toBeGreaterThan(7500);
+                    expect(chases[i] - chases[i - 1]).toBeLessThan(10_500);
+                }
+                expect(closests.length).toBeGreaterThanOrEqual(3);
+                for (const gap of closests) {
+                    expect(gap).toBeLessThan(150);
+                }
             });
 
         it('takes up formation again after the leader decloaks', async () => {
