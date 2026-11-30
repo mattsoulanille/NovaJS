@@ -34780,6 +34780,89 @@ tiles `*.png`; `tools/gen.mjs` builds the plug-ins, pilots and scenarios,
 `tools/queue.sh` runs them; `fleetlead` (the hostile fleet's lead flew off
 screen) and `fleetlead2-flake` (an open_pilot flake) are failed attempts).
 
+### Core thruster (corethruster), NOVAREF_OWNER=corethruster: ARPIA's Illyana and Sylvatha burn only their outer thrusters in flight and the middle core plume only for a jump, because their shän Flags 0x0046 FOLD (0x0002 wins over 0x0004) and the second of their two sets is a glow without the core; with several "mutually exclusive" extra-frame bits set the original honours the LOWEST (0x0002 over 0x0008, 0x0004 over 0x0008) (2026-11-29)
+
+**Question** (Matthew): "Some ships, like the arpian illyana and sylvatha,
+have thrusters that are only supposed to be on when they're jumping (the
+middle core thruster). It's off during normal flight, and only the others
+are used."
+
+**The data.** shän arpia:415 (Illyana; also its 438 / 457 / 458 variants)
+and arpia:416 (Sylvatha; 435 / 461) carry Flags 0x0046 (0x0002 fold +
+0x0004 KeyCarried + 0x0040 hide lights when disabled), BaseSetCount 2,
+AnimDelay 0, FramesPer 64, and a 225 px glow rlëD (1534 / 1536) of 128
+frames, two sets. Decoded: the two base sets and the two light sets are
+pixel-identical (0 / 3 / 1 differing pixels over all 64 headings); only
+the GLOW differs, set 0 with the middle core plume and set 1 without it
+(10,654 / 13,984 differing pixels). Carachnor (419 / 455 / 463) and Ekrid
+Malrow (417) share the flags. The Bible gives no "glow only in
+hyperspace" field: the core is the fold. NovaJS parsed 0x0046 as
+KeyCarried (the higher bit overwrote the lower), whose display consumer
+does not exist, so every sprite stayed on set 0: the core burned whenever
+the ship thrust.
+
+**Rig** (run-only `scripts/novaref/kits/ct_corethruster.mjs`, no test kit;
+the hulls' shïp / shän / rlëD bytes are parsed out of the canonical ARPIA
+plug-in at build time, ARPIA's own ids, shïps stripped of ARPIA weapons,
+outfits, bits and strings). shïp 415 / 416 the two hulls; probes 417
+(Sylvatha, shän Flags 0x000A, AnimDelay 15), 418 (0x000C, AnimDelay 15),
+419 (0x0004 alone; not run, 418 already showed KeyCarried's set with
+nothing carried). The Illyana keeps its KeyCarried 449 (no such ship in
+the rig; nothing carried). One scenario per hull (`scen/ct_flight.json`,
+pilot at Snowmelt): Enter Ship, land at once, refuse the intro mission,
+take off, thrust, turn, thrust + turn, reverse, fly out 4 s, `\` `j`,
+arrive, 30 fps window recording.
+
+**Findings** (read off the recordings, player-centred crops; frame numbers
+from `recording.events.json`):
+1. **Flight (416, 415):** thrusting, turning while thrusting and reversing
+   show the two outer plumes only, at every heading the run passed through;
+   no glow at all while turning without thrust (so not the 0x0001 + 0x0002
+   turning-glow case).
+2. **Jump (416):** `j` at frame 1785; the hull turns to the route with no
+   glow (1785-1811); the burn's first glow frame (1812, faint) already
+   carries the core plume, which burns with the outer ones through the
+   burn and fades with them (1882-1891). The arrival in Kon shows no glow
+   (the ship drifts in), so nothing to see there. The Illyana (415) the
+   same: `j` at 1742, a glowless turn, the core with the burn's first
+   glow (about 1786) through its fade.
+3. **Landing and take-off:** both instant for this hull at rest on the
+   port (spaceport the frame after the second `l`; at take-off the hull is
+   on the planet at full size, no glow). Nothing to see.
+4. **0x000A (417):** flight like 416 (no core, no blink at AnimDelay 15's
+   half-second cadence over 3.3 s of thrust); jump with a steady core
+   (2.8 s): the fold beat the in-sequence animation.
+5. **0x000C (418):** the core burned in EVERY flight frame (48 frames
+   every 2nd one over 3.2 s, no half-second blink): KeyCarried (nothing
+   carried: set 0) beat the in-sequence animation.
+
+**NovaJS now:**
+- `P/resource_parsers/shan_resource.ts` `extraFramePurpose`: the LOWEST
+  extra-frame bit wins (0x0001 banking, 0x0002 folding, 0x0004
+  KeyCarried, 0x0008 animation); 0x0001 + 0x0002 keep banking with the
+  turning glow flag. 0x0046 is folding, so the ARPIA hulls fold display-side
+  off the jump state like the Argosy (`advanceJumpFold`): set 1 (no core)
+  outside a jump, set 0 (core) within a frame (AnimDelay 0) of the jump
+  starting; the glow layer follows the fold as every multi-set layer does.
+  GUESS: 0x0001 over 0x0004 / 0x0008 (no probe; banking is the lowest bit
+  either way). The fold keys off the whole jump sequence (stopping,
+  aligning, spin-up, burn, arrival); the original showed glow only in the
+  burn, so only the burn could be read.
+- Headless: `N/scripts/core_thruster_browser.mjs` (lit glow frames by set
+  per phase): Sylvatha before the fix flight 495 lit frames on set 0 (the
+  core), after 0 on set 0 / 398 on set 1; the jump burn 163-201 on set 0
+  both times. Illyana after: flight 0 / 731, burn 199 on set 0.
+
+Confidence: high for the flight / jump rule (two hulls, one run each, every
+frame of the thrust, turn and burn) and the two precedence probes (one run each, every
+2nd frame); the KeyCarried-while-carrying display (0x0004 with a carried
+ship) is still not built (no stock shän uses it).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-corethruster/`
+(`runs2/<shïp>/<ts>-ct_flight/recording.mp4` + shots; `runs/` holds the
+first two runs, stuck in the spaceport behind the intro mission; `scen/`,
+`pilots/`, `plugins/`).
+
 ## Pending
 
 | id | question | status |
