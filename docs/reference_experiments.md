@@ -33207,6 +33207,61 @@ and the pulled pilot, seven release readings on one formula), high for 6
 cargo array; `queue.sh` ran them; `tools/gen_cf_a.mjs` / `gen_cf_c.mjs`
 wrote the scenarios).
 
+#### Backlog follow-up (NOVAREF_OWNER=backlog, 2026-11-30)
+
+**FC1: a DESTROYED cargo escort** (finding 4 left it unmeasured; NovaJS
+applied the release rule as a GUESS). Rig: run-only
+`scripts/novaref/kits/xf_blcargo_kill.mjs`, cf_c's fleet (the Kit Lancer
+200 t at Kit Port, hired red 50 t and blue 30 t AI 1 discs, pool food 21 /
+industrial 14 / medical 35) with red made FRAGILE (shield 0, armor 60, no
+recharge); the player carries only the Kit Blast Bomb (wëap 370, 50 / 50,
+300 px blast), which hits his own escorts (B-series B1). Scenario
+`blc_kill`: Enter Ship, let the escorts form up, then bombs at rest; land,
+Trade Center, Leave + pilot pull. The HUD's cargo box read per frame off
+the recording (5 fps strips).
+
+| moment | red | HUD (Food / Ind / Med, Free) |
+|---|---|---|
+| formed up | in its slot | 21 / 14 / 35, Free 210 |
+| first bomb hits (0.4 s after Space): armor 60 -> 10, **disabled** | drifting, still drawn | **17 / 11 / 28, Free 174** on that frame |
+| second bomb (1.9 s later): red explodes | gone | 17 / 11 / 28, Free 174 (no change) |
+| landed: Trade Center | | "In Fleet:" 17 / 11 / 28; ship line 174, fleet line 174 |
+| pilot pull after Leave | | cargo [17, 11, 28, 0, 0, 0]; escorts: blue only |
+
+Findings:
+1. **A lost escort takes its share rounded UP**: the fleet kept
+   floor(held x 230 / 280) of each good (17.25 / 11.5 / 28.75 -> 17 / 11 /
+   28), where a release keeps held - floor(held x 50 / 280) (18 / 12 / 29,
+   cf_c). Rounding the taken share to the nearest would leave 29 medical.
+   All three goods fit one formula; one run.
+2. **It happens at the DISABLE, not the death**: the HUD's goods and Free
+   (now the 230 t fleet's) changed on the frame the first bomb disabled
+   red, about 2 s before it blew up, and not again. A disabled escort's
+   hold is out of the fleet.
+3. The landed exchange and the pulled pilot agree with the HUD (ship line
+   200 - (56 - 30) = 174, the pool shape of finding 1 above).
+
+**NovaJS before:** `FleetCargoEscortDeathSystem` applied the release rule
+at the DeathEvent (the explosion's end): 18 / 12 / 29, about 2 s late, and
+a disabled escort's hold still counted in the fleet (HUD Free, buys in
+flight, the pirate's take). **Applied:** `ship/fleet_pool.ts`
+`keptAfterLeaving(..., 'lost')` / `leavePool(..., 'lost')` keep
+floor(held x staying / total); `ship/fleet_holds.ts` takes a DISABLED ship
+out of the fleet (`shipCarriesFleetCargo`) and
+`escortDisabledLeavesFleetCargo` moves the lost share as
+`encounters/disabled_plugin.ts` ShipDisableSystem disables a player's
+cargo escort; the death system only catches an escort that dies without
+having been disabled. GUESS (not run): a disabled cargo escort that
+repairs itself rejoins the fleet with what its hold took. Specs:
+`ship/fleet_pool_test.ts`, `escorts/fleet_cargo_members_test.ts` (the
+disable in a real sim world, then the death and a release moving nothing).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-blcargo/`
+(`tools/gen.mjs` wrote `pilots/` and `scen/`, `tools/queue.sh` ran them;
+`runs/blc_kill/20261129-203143-blc_kill/`: `02-formed.png`,
+`04-burst-00.png`, `12-trade.png`, `recording.mp4`, `pilot-leave1/`; the 5 fps strips `runs/blc_kill/kill_strip.png` and `hud_strip.png` from 0.1 s before the first bomb;
+`tools/pilotcargo.mjs` reads the pull).
+
 ### A mass expansion on a negative-Holds hull (idamass), NOVAREF_OWNER=idamass: the original refuses it (Buy grey) and says NOTHING: no caption, the pane showing only the price, with 66 tons free (2026-11-29)
 
 **Why.** Matthew (2026-11-29): "The IDA Frigate Warship seems to have

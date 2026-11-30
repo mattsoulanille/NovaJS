@@ -14,8 +14,9 @@ import {
     NO_DEAL, PlayerEscortComponent,
 } from '../player/index.js';
 import {
-    applyJettisonCargo, Cargo, CargoComponent, DeathEvent,
-    escortLeavesFleetCargo, FiringGroupComponent, makeShip, SourceComponent,
+    applyJettisonCargo, ArmorComponent, Cargo, CargoComponent, DeathEvent,
+    DisabledComponent, escortLeavesFleetCargo, FiringGroupComponent, makeShip,
+    ShipDataComponent, shipCarriesFleetCargo, SourceComponent,
 } from '../ship/index.js';
 import { completeEntity } from '../spawn/index.js';
 import { applyEscortAction } from './escort_action.js';
@@ -139,16 +140,58 @@ describe('an escort leaving the cargo fleet in flight', () => {
                 new Map([[FOOD, 16], [IND, 11], [MED, 26]]));
         });
 
-    it('takes the same share when DESTROYED (a GUESS by the release rule)',
-        async () => {
-            const { world, pool } = await makeFleet({
-                ship: [], red: [[FOOD, 50]], blue: [[FOOD, 20]],
-            });
-            const time = world.resources.get(TimeResource)!;
-            world.emit(DeathEvent, { ...time }, [RED]);
-            world.step();
-            expect(pool(PLAYER, BLUE)).toEqual(new Map([[FOOD, 58]]));
+    it('loses the share rounded UP when DESTROYED (blc_kill: 21 / 14 / 35 '
+        + '-> 17 / 11 / 28)', async () => {
+        const { world, pool } = await makeFleet({
+            ship: [], red: [[FOOD, 21], [IND, 14], [MED, 15]],
+            blue: [[MED, 20]],
         });
+        const time = world.resources.get(TimeResource)!;
+        world.emit(DeathEvent, { ...time }, [RED]);
+        world.step();
+        expect(pool(PLAYER, BLUE)).toEqual(
+            new Map([[FOOD, 17], [IND, 11], [MED, 28]]));
+    });
+
+    it('loses it at the DISABLE, not the explosion (blc_kill: the HUD read '
+        + '17 / 11 / 28, Free 174, on the disabling hit)', async () => {
+        const { world, pool, cargoOf } = await makeFleet({
+            ship: [], red: [[FOOD, 21], [IND, 14], [MED, 15]],
+            blue: [[MED, 20]],
+        });
+        world.step();
+        // Nothing has left yet.
+        expect(pool(PLAYER, RED, BLUE)).toEqual(
+            new Map([[FOOD, 21], [IND, 14], [MED, 35]]));
+        const red = world.entities.get(RED)!;
+        red.components.get(ArmorComponent)!.current = 1;
+        world.step();
+        expect(red.components.has(DisabledComponent)).toBeTrue();
+        expect(pool(PLAYER, BLUE)).toEqual(
+            new Map([[FOOD, 17], [IND, 11], [MED, 28]]));
+        // The disabled hold carries the share it lost, and is out of the
+        // fleet: no longer a freighter of the player's.
+        expect(cargoOf(RED)).toEqual(new Map([[FOOD, 4], [IND, 3], [MED, 7]]));
+        expect(shipCarriesFleetCargo(red,
+            red.components.get(ShipDataComponent))).toBeFalse();
+        // Its death later moves nothing more, nor does a release.
+        const time = world.resources.get(TimeResource)!;
+        world.emit(DeathEvent, { ...time }, [RED]);
+        world.step();
+        escortLeavesFleetCargo(world.entities, PLAYER, RED);
+        expect(pool(PLAYER, BLUE)).toEqual(
+            new Map([[FOOD, 17], [IND, 11], [MED, 28]]));
+    });
+
+    it('a RELEASE of the same escort keeps 18 / 12 / 29 (cf_c)', async () => {
+        const { world, pool } = await makeFleet({
+            ship: [], red: [[FOOD, 21], [IND, 14], [MED, 15]],
+            blue: [[MED, 20]],
+        });
+        escortLeavesFleetCargo(world.entities, PLAYER, RED);
+        expect(pool(PLAYER, BLUE)).toEqual(
+            new Map([[FOOD, 18], [IND, 12], [MED, 29]]));
+    });
 
     it('leaves mission cargo in the player\'s hold alone', async () => {
         const { world, cargoOf } = await makeFleet({

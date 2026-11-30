@@ -40,10 +40,17 @@ export function entityCarriesFleetCargo(entity: Entity,
 /**
  * A cargo-carrying escort of a player DIED: the fleet keeps its
  * proportional share of the pool, as for a release
- * (ship/fleet_holds.ts escortLeavesFleetCargo). The rule is MEASURED for a
- * release only; for a death it is a GUESS by the same rule (the original
- * keeps one pool, so it has no "goods aboard that escort" to lose). Runs on
- * the DeathEvent tick, before DeathAISystem deletes the escort.
+ * (ship/fleet_holds.ts escortLeavesFleetCargo), but with the dead hold's
+ * share rounded UP ('lost'). MEASURED (reference "Fleet cargo fill and
+ * drain order, cargofirst", backlog follow-up, blc_kill): food 21 /
+ * industrial 14 / medical 35 in a 200 + 50 + 30 t fleet, the 50 t escort
+ * destroyed by the player's own blast -> 17 / 11 / 28 (a release leaves
+ * 18 / 12 / 29). On the original that loss came when the blast DISABLED
+ * it, which ShipDisableSystem does (ship/fleet_holds.ts
+ * escortDisabledLeavesFleetCargo); a disabled escort is out of the fleet,
+ * so this is a no-op for it and only catches an escort that dies without
+ * having been disabled. Runs on the DeathEvent tick, before DeathAISystem
+ * deletes the escort.
  */
 export const FleetCargoEscortDeathSystem = new System({
     name: 'FleetCargoEscortDeathSystem',
@@ -51,7 +58,7 @@ export const FleetCargoEscortDeathSystem = new System({
     args: [DeathEvent, PlayerEscortComponent, CargoComponent, UUID,
         Entities] as const,
     step(_death, marker, _cargo, uuid, entities) {
-        escortLeavesFleetCargo(entities, marker.player, uuid);
+        escortLeavesFleetCargo(entities, marker.player, uuid, 'lost');
     },
     // Among the DeathEvent handlers (shared: *): the last before
     // DeathAISystem deletes the escort, after the player respawn — which

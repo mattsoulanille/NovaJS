@@ -100,8 +100,9 @@ import {
  * release: 70 t in a 280 t fleet, the 50 t escort released, 58 t left).
  * In flight ship/fleet_holds.ts escortLeavesFleetCargo repacks the pool
  * when the player releases a cargo escort, and
- * escorts/fleet_cargo_members.ts does the same when one dies (a GUESS by
- * the same rule). The released or dead escort's own CargoComponent is left
+ * escorts/fleet_cargo_members.ts does the same when one dies (measured:
+ * the same proportion, the dead hold's share rounded up instead of down).
+ * The released or dead escort's own CargoComponent is left
  * holding its share and goes with it.
  *
  * ONLY LANDED ESCORTS TRADE. The holds come from the client's landed

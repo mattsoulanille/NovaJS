@@ -3,6 +3,7 @@ import { Entity } from 'nova_ecs/entity';
 import { MissionShipComponent, PlayerEscortComponent } from '../player/index.js';
 import { BayFighterComponent } from './bay_fighter_component.js';
 import { CargoComponent } from './cargo_plugin.js';
+import { DisabledComponent } from './disabled_component.js';
 import {
     addToPool, isMissionCargoKey, leavePool, poolGoods, poolHoldFree,
     PoolHold, removeFromPool,
@@ -55,10 +56,26 @@ export function carriesCargo(shipData: ShipData): boolean {
 
 /**
  * Whether an escort ENTITY can carry the fleet's trade goods in flight: a
- * trader hull ({@link carriesCargo}) that is neither a bay-launched fighter
- * nor a mission ship.
+ * trader hull ({@link isFreighterHull}) that is not DISABLED.
+ *
+ * A disabled escort's hold is out of the fleet: MEASURED (reference "Fleet
+ * cargo fill and drain order, cargofirst", backlog follow-up, blc_kill:
+ * the HUD's fleet Free fell from 210 to 174, the 50 t escort's room and
+ * its share of the goods gone, on the frame the blast DISABLED it, 2 s
+ * before it blew up). Its share leaves with it at that moment
+ * ({@link escortDisabledLeavesFleetCargo}).
  */
 export function shipCarriesFleetCargo(entity: Entity,
+    shipData: ShipData | undefined): boolean {
+    return !entity.components.has(DisabledComponent)
+        && isFreighterHull(entity, shipData);
+}
+
+/**
+ * A trader hull ({@link carriesCargo}) that is neither a bay-launched
+ * fighter nor a mission ship, disabled or not.
+ */
+function isFreighterHull(entity: Entity,
     shipData: ShipData | undefined): boolean {
     const components = entity.components;
     if (components.has(SourceComponent)
@@ -149,17 +166,51 @@ type EntityMapLike = {
  * MEASURED for a release (reference "Fleet cargo fill and drain order,
  * cargofirst": 70 t of food in a 200 + 50 + 30 t fleet, the 50 t escort
  * released, 58 t left — not 20 t, which "its own 50 t gone" would give).
+ * MEASURED for a LOSS too (`how` 'lost', the backlog's blc_kill: the same
+ * proportion with the lost hold's share rounded UP, 21 / 14 / 35 -> 17 /
+ * 11 / 28 where a release leaves 18 / 12 / 29). The loss happens when the
+ * escort is DISABLED ({@link escortDisabledLeavesFleetCargo}); a disabled
+ * escort is already out of the fleet, so releasing it or its death later
+ * moves nothing more.
  *
- * No-op unless the leaver is a cargo-carrying escort of `player` and the
- * player's ship is in this world with a hold.
+ * No-op unless the leaver is a cargo-carrying escort of `player` (and not
+ * disabled) and the player's ship is in this world with a hold.
  */
 export function escortLeavesFleetCargo(entities: EntityMapLike,
+    player: string, escortUuid: string,
+    how: 'released' | 'lost' = 'released'): void {
+    const escort = entities.get(escortUuid);
+    if (!escort
+        || !shipCarriesFleetCargo(escort,
+            escort.components.get(ShipDataComponent))) {
+        return;
+    }
+    leaveFleet(entities, player, escortUuid, escort, how);
+}
+
+/**
+ * `player`'s cargo escort `escortUuid` has JUST BEEN DISABLED (called once,
+ * on the tick DisabledComponent goes on): it leaves the fleet as a lost
+ * hold, its share of each good rounded up going with it. MEASURED
+ * (backlog follow-up to cargofirst, blc_kill): the HUD went from Food 21 /
+ * Ind 14 / Med 35, Free 210 to 17 / 11 / 28, Free 174 on the frame the
+ * player's own blast disabled the 50 t escort, not at its explosion 2 s
+ * later. GUESS (not run): a disabled escort that repairs itself rejoins
+ * the fleet with what its hold took.
+ */
+export function escortDisabledLeavesFleetCargo(entities: EntityMapLike,
     player: string, escortUuid: string): void {
     const escort = entities.get(escortUuid);
     if (!escort
-        || escort.components.get(PlayerEscortComponent)?.player !== player
-        || !shipCarriesFleetCargo(escort,
-            escort.components.get(ShipDataComponent))) {
+        || !isFreighterHull(escort, escort.components.get(ShipDataComponent))) {
+        return;
+    }
+    leaveFleet(entities, player, escortUuid, escort, 'lost');
+}
+
+function leaveFleet(entities: EntityMapLike, player: string,
+    escortUuid: string, escort: Entity, how: 'released' | 'lost'): void {
+    if (escort.components.get(PlayerEscortComponent)?.player !== player) {
         return;
     }
     const leaving = flightHold(escort);
@@ -168,7 +219,7 @@ export function escortLeavesFleetCargo(entities: EntityMapLike,
     if (!leaving || !fleet) {
         return;
     }
-    leavePool(fleet.ship, fleet.escorts, leaving);
+    leavePool(fleet.ship, fleet.escorts, leaving, how);
 }
 
 /**

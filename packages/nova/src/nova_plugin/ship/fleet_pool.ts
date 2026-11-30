@@ -165,14 +165,24 @@ export function poolGoods(ship: PoolHold, escorts: readonly PoolHold[]): Cargo {
  * 14 / medical 35, 50 of 280 leaving -> 18 / 12 / 29 (3.75 / 2.5 / 6.25
  * taken -> 3 / 2 / 6; rounding the KEPT share to the nearest would have
  * left 17 food). Integer arithmetic, so every peer rounds alike.
+ *
+ * A DESTROYED escort (`how` 'lost') rounds the other way: the fleet keeps
+ * `floor(held x (total - leaving) / total)`, so the dead hold's share is
+ * rounded UP. MEASURED (backlog follow-up to cargofirst, blc_kill): food 21
+ * / industrial 14 / medical 35, the 50 t escort of 280 destroyed -> 17 /
+ * 11 / 28 (17.25 / 11.5 / 28.75 kept -> 17 / 11 / 28), where the release
+ * rule gives 18 / 12 / 29.
  */
 export function keptAfterLeaving(held: number, leaving: number,
-    total: number): number {
+    total: number, how: 'released' | 'lost' = 'released'): number {
     if (total <= 0 || leaving <= 0) {
         return held;
     }
     if (leaving >= total) {
         return 0;
+    }
+    if (how === 'lost') {
+        return Math.floor(held * (total - leaving) / total);
     }
     return held - Math.floor(held * leaving / total);
 }
@@ -186,13 +196,14 @@ export function keptAfterLeaving(held: number, leaving: number,
  * the player's hold) goes with the leaver too, the highest key first.
  */
 export function leavePool(ship: PoolHold, staying: readonly PoolHold[],
-    leaving: PoolHold): void {
+    leaving: PoolHold, how: 'released' | 'lost' = 'released'): void {
     const total = [ship, ...staying, leaving]
         .reduce((sum, hold) => sum + hold.capacity, 0);
     const goods = poolGoods(ship, [...staying, leaving]);
     const kept: Cargo = new Map();
     for (const [key, held] of goods) {
-        addTons(kept, key, keptAfterLeaving(held, leaving.capacity, total));
+        addTons(kept, key,
+            keptAfterLeaving(held, leaving.capacity, total, how));
     }
     // Empty every hold of trade goods, then pack the kept goods back.
     for (const hold of [ship, ...staying]) {

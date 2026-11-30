@@ -117,10 +117,35 @@ describe('the fleet cargo pool', () => {
                 expect(shipFree(ship)).toBe(147);
             });
 
+        it('keeps floor(held x the staying space / the fleet\'s) when the '
+            + 'escort is DESTROYED (measured, blc_kill)', () => {
+                // 21 / 14 / 35, the 50 t red of 280 destroyed -> 17 / 11 / 28.
+                expect(keptAfterLeaving(21, 50, 280, 'lost')).toBe(17);
+                expect(keptAfterLeaving(14, 50, 280, 'lost')).toBe(11);
+                expect(keptAfterLeaving(35, 50, 280, 'lost')).toBe(28);
+                // A whole share: the two rules agree.
+                expect(keptAfterLeaving(56, 50, 280, 'lost')).toBe(46);
+                expect(keptAfterLeaving(56, 50, 280)).toBe(46);
+
+                const ship = hold(200);
+                const red = hold(50);
+                const blue = hold(30);
+                addToPool(ship, [red, blue], FOOD, 21);
+                addToPool(ship, [red, blue], IND, 14);
+                addToPool(ship, [red, blue], MED, 35);
+                leavePool(ship, [blue], red, 'lost');
+                expect(poolGoods(ship, [blue])).toEqual(new Map([
+                    [FOOD, 17], [IND, 11], [MED, 28]]));
+                // The HUD after the kill: Free 174 (230 - 56).
+                expect(shipFree(ship) + 30 - cargoUsed(blue.cargo)).toBe(174);
+            });
+
         it('keeps everything when no hold leaves, nothing when all of it does',
             () => {
                 expect(keptAfterLeaving(9, 0, 100)).toBe(9);
                 expect(keptAfterLeaving(9, 100, 100)).toBe(0);
+                expect(keptAfterLeaving(9, 0, 100, 'lost')).toBe(9);
+                expect(keptAfterLeaving(9, 100, 100, 'lost')).toBe(0);
             });
     });
 });

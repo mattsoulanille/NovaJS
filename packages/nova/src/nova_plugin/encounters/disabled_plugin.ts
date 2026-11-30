@@ -1,5 +1,5 @@
 import * as t from 'io-ts';
-import { Emit, GetEntity, UUID } from 'nova_ecs/arg_types';
+import { Emit, Entities, GetEntity, UUID } from 'nova_ecs/arg_types';
 import { EcsEvent } from 'nova_ecs/events';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Optional } from 'nova_ecs/optional';
@@ -26,7 +26,8 @@ import {
 } from '../npc/index.js';
 import { OutfitsStateComponent } from '../ship/index.js';
 import { ProvideFromCache } from '../core/index.js';
-import { ControlledByComponent, ShipControlEvent, ShipControlStateComponent } from '../player/index.js';
+import { ControlledByComponent, PlayerEscortComponent, ShipControlEvent, ShipControlStateComponent } from '../player/index.js';
+import { escortDisabledLeavesFleetCargo } from '../ship/index.js';
 import { ControlShipSystem } from '../travel/index.js';
 import { ShipDataComponent, ShipPhysicsComponent, StellarDefenderComponent } from '../ship/index.js';
 import {
@@ -136,9 +137,9 @@ export const ShipDisableSystem = new System({
     args: [ArmorComponent, ShipDataComponent, RepairComponent, TimeResource,
         RandomResource, Optional(ControlledByComponent),
         Optional(CloakActiveComponent), Optional(ExplodingComponent),
-        GetEntity, UUID, Emit] as const,
+        GetEntity, UUID, Emit, Entities] as const,
     step(armor, shipData, repair, time, random, controlledBy, cloakActive,
-        exploding, entity, uuid, emit) {
+        exploding, entity, uuid, emit, entities) {
         const disabled = entity.components.get(DisabledComponent);
         const fraction = shipData.disableArmorFraction;
 
@@ -164,6 +165,14 @@ export const ShipDisableSystem = new System({
                     jump !== undefined && jump.stage !== 'arriving'
                         ? { jumpCollapsed: true } : {},
                     [uuid]);
+            }
+            // A player's cargo escort leaves the fleet's goods pool as it is
+            // disabled, its share rounded up going with it (reference
+            // "Fleet cargo ... cargofirst", backlog follow-up, blc_kill).
+            const escortOf = entity.components.get(PlayerEscortComponent)
+                ?.player;
+            if (escortOf !== undefined) {
+                escortDisabledLeavesFleetCargo(entities, escortOf, uuid);
             }
             // Disabling drops the cloak through the existing decloak
             // transition (state flip + one cloak-off sound).
