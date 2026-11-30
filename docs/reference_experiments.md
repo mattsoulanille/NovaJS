@@ -33825,6 +33825,67 @@ applied: threshold unmeasured). The plunder readout's
 `run_b/20261129-154945-oc_b/01-offer.png`, `03-trade.png`,
 `05-p-cargo.png`; `pilots/`).
 
+### The target pane's picture, NOVAREF_OWNER=targetpane: the original draws the ship's target PICT exactly as stored (1:1, true colour, centred: a 128 x 64 PICT's top-left 24 px in from the pane's); the stock PICTs ARE the red, scan-lined renders; a byte-identical plug-in copy looks the same; a plug-in hull with no PICT shows nothing (2026-11-29)
+
+**Question** (Matthew, FIX_TARGET_PANE_MURK_PICT: "the original game used
+pictures for target scan"): how does the original draw a target's picture
+(size, position, colouring, the yellow wedge NovaJS's target PICTs carry),
+and what does a ship with no target PICT show?
+
+**Rig:** stock Tau Ceti traffic (pilot copy of `w17_tauceti`), Tab through
+the ships with a window shot of each target pane, 24 shots a run.
+- `tp_cal`: a run-only plug-in (`kits/tp_pictcal.mjs`) OVERRIDES every stock
+  target PICT (3000-3059, 3146-3148, 3250-3252, 3284, 3767) with a synthetic
+  128 x 64 card encoded like the stock ones (PICT v2, DirectBitsRect 32-bit
+  packType 4, stock 3003's own header bytes): even ids a calibration card (a
+  1 px white frame on the edge; red, green, blue, white, yellow, magenta,
+  cyan, grey 128 and grey 64 patches; 0-255 ramps; ticks every 8 px), odd
+  ids black with a grey and a white block.
+- `tp_clone`: a run-only plug-in re-adds every stock target PICT byte for
+  byte.
+
+**Findings:**
+
+- `tp_cal`: every pane showed its card unchanged. The calibration card's
+  frame sat at window (670, 354) - (797, 417): 128 x 64, 1:1, its top-left
+  (24, 24) inside the 176 x 112 targeting area (centred). Every patch and
+  ramp sample read back EXACTLY (255,0,0 / 0,255,0 / 0,0,255 / 255,255,0 /
+  ... / ramps 0, 64, 129, 193, 255 per channel): no tint, no filter, no
+  added scan lines, no crop or stretch. The block card's blocks sat where
+  the card has them. The ship's subtitle is drawn over the picture.
+- The stock target PICTs (seal's `Nova Ships 7.ndat`, identical to the
+  repo's) are themselves red renders with dark scan lines and no wedge:
+  stock PICT 3003 decoded with novaparse matches `space/in_space.png`'s
+  Leviathan pixel for pixel (1,569 red pixels in both, bbox 98 x 56 at PICT
+  (12, 3) = screen (1770, 357)). `tp_clone` showed the same red pictures as
+  the stock game.
+- The yellow-wedge, grey ship pictures NovaJS had been showing (and turning
+  red from their blue channel) are NOT stock: they are the `extra-outfits`
+  "NewTargets v3" plug-in in `Nova_Data/Plug-ins`, which replaces all 65
+  stock target PICTs with different art and adds 20. The original would draw
+  those as they are, wedge and all.
+- A plug-in hull with no target PICT (the kit's shïp 891 Kit Tough Red,
+  wave 49 `ecq_a.panels.png`; Kit RH Hunter, wave 36 `hunt_*_tabs.png`) shows
+  an empty picture area with its name and readout.
+- Disabled ships keep their picture (`space/board_ship.png`,
+  `capture_assignment.png`). Not measured: a cloaked target that stays
+  targeted (a scanner), a plug-in PICT of another size (assumed centred).
+
+**NovaJS before:** with "Live target view" on (the default), the ship's
+live sprite, red, at the container alpha MurkFadeSystem gives it (so it
+dimmed with murk and a cloak); off, the PICT through a red-from-blue colour
+matrix (wrong for every PICT: the stock ones lost most of their red, the
+NewTargets ones showed their wedge red), and the live sprite for a ship
+with no PICT. **Applied (this branch):** the PICT drawn as stored; nothing
+for a ship without one; the live view an enhancement OFF by default
+(`enhLiveTargetViewOptIn`) and drawn at full alpha.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-targetpane/`
+(`runs/20261129-160718-tp_cal/` shots 02-25, `montage_a.png`,
+`montage_b.png`; `runs/20261129-163636-tp_clone/` the same;
+`runs/20261129-162241-tp_clone/` a title-screen flake; `kits/`, `scen/`,
+`tools/check_cards.mjs`).
+
 ## Pending
 
 | id | question | status |

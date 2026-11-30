@@ -36,44 +36,31 @@ import { DrawStatusBarSecondaryWeapon } from "./status_bar_weapon.js";
 
 /**
  * What the target pane draws for the locked ship:
- *  - 'live': the ship's own sprite, rendered as it flies (NovaJS; the
- *    "Live target view" enhancement, ON by default);
- *  - 'pict': the ship class's fixed HUD target render, PICT 3000 + id - 128
- *    (ShipData.targetPict), as the original does — the enhancement OFF;
- *  - 'none': nothing to draw yet.
- * With the enhancement off, a ship with no target PICT (plug-in ships
- * routinely have none) still gets the live render rather than a blank.
+ *  - 'pict': the ship class's target PICT, 3000 + id - 128 (or the one it
+ *    shares: ShipData.targetPict), exactly as stored, as the original
+ *    does (the default);
+ *  - 'live': the ship's own sprite, rendered red as it flies (NovaJS; the
+ *    "Live target view" enhancement, OFF by default);
+ *  - 'none': nothing: a ship with no target PICT (plug-in ships often
+ *    have none), as in the original, or no graphic yet for the live view.
+ *
+ * The original draws the PICT verbatim (reference "The target pane's
+ * picture", 2026-11-29): a plug-in's 128 x 64 test card came out pixel
+ * for pixel, true colour, 1:1, its top-left 24 px in from the pane's
+ * (centred); the stock PICTs are themselves the red, scan-lined renders
+ * the pane shows (PICT 3003 matches space/in_space.png's Leviathan pixel
+ * for pixel). A plug-in hull with no PICT shows an empty picture area
+ * (Kit Tough Red, wave 49 `ecq_a.panels.png`).
  */
 export type TargetImageMode = 'live' | 'pict' | 'none';
 
 export function targetImageMode(liveView: boolean, hasGraphic: boolean,
     targetPict: string | null | undefined): TargetImageMode {
-    if (!liveView && targetPict) {
-        return 'pict';
+    if (liveView) {
+        return hasGraphic ? 'live' : 'none';
     }
-    return hasGraphic ? 'live' : 'none';
+    return targetPict ? 'pict' : 'none';
 }
-
-/**
- * The colour matrix that turns a HUD target PICT into the original's red
- * target image: red = the PICT's BLUE channel, green = blue = 0.
- *
- * Why blue: the stock target PICTs are colour renders over a yellow
- * scan-line wedge (R = G, B = 0), and the original's pane shows the ship
- * in red with no wedge at all (space/in_space.png, the Leviathan: PICT
- * 3003, the same picture at the same heading whatever the ship's real
- * one). Of R, G, B, min, max and luminance, the blue channel correlates
- * best with that capture's red (0.55 against 0.45 for red or luminance),
- * and it is the one channel the wedge has none of. The capture also draws
- * the picture about 1.5x wider than tall relative to the PICT, which is
- * not reproduced: it is drawn 1:1.
- */
-export const TARGET_PICT_MATRIX: readonly number[] = [
-    0, 0, 1, 0, 0,
-    0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0,
-    0, 0, 0, 1, 0,
-];
 
 /** The bright one-word status a readout puts in the Disabled slot, if any. */
 function statusText(readout: TargetReadout): string | undefined {
@@ -89,9 +76,8 @@ function statusText(readout: TargetReadout): string | undefined {
 /**
  * The target pane: the locked ship's name, class subtitle and government,
  * its shield / armor / Shields Down / No Shields / Disabled readout (none
- * for a shïp Flags 0x0200 hull, target_readout.ts), and its sprite
- * rendered red —
- * or a dim "No Target".
+ * for a shïp Flags 0x0200 hull, target_readout.ts), and its picture
+ * (targetImageMode) — or a dim "No Target".
  */
 export class TargetPane {
     /**
@@ -134,9 +120,6 @@ export class TargetPane {
         disabled: PIXI.Text, noTarget: PIXI.Text, name: PIXI.Text,
         subtitle: PIXI.Text, govt: PIXI.Text, imagePlaceholder: PIXI.Text,
     };
-
-    /** Lazily made: the 'pict' mode's red-from-blue filter. */
-    private pictFilter?: PIXI.ColorMatrixFilter;
 
     constructor(private renderer: PIXI.Renderer | PIXI.IRenderer,
         private displayAssets?: Pick<DisplayAssetDataInterface,
@@ -270,8 +253,6 @@ export class TargetPane {
         this.texts = undefined;
         this.renderTexture?.destroy(true);
         this.renderTexture = undefined;
-        this.pictFilter?.destroy();
-        this.pictFilter = undefined;
         this.invalidateRenderCache();
     }
 
@@ -353,7 +334,7 @@ export class TargetPane {
         shipGraphic?: AnimationGraphic,
         disabled: boolean | 'waiting' = false,
         subtitle = "", government = "", targetPict: string | null = null,
-        liveView = true, healthFlags: TargetHealthFlags = SHOW_ARMOR_FLAGS,
+        liveView = false, healthFlags: TargetHealthFlags = SHOW_ARMOR_FLAGS,
         shieldMax?: number) {
         // Mid-reload (an ïntf swap) the texts are destroyed and `texts`
         // is unset until build() has awaited the new PICT. The other
@@ -397,14 +378,14 @@ export class TargetPane {
         const mode = targetImageMode(liveView, shipGraphic !== undefined,
             this.displayAssets ? targetPict : null);
         if (mode === 'pict' && targetPict && this.displayAssets) {
-            // The original's fixed picture, drawn red from its blue
-            // channel (TARGET_PICT_MATRIX). Textures are cached by PIXI,
-            // so asking every frame costs a map lookup.
+            // The original's fixed picture, as stored: 1:1, untinted,
+            // centred on the pane (targetImageMode). Textures are cached
+            // by PIXI, so asking every frame costs a map lookup.
             this.invalidateRenderCache();
             this.sprite.texture = this.displayAssets.textureFromPict(
                 targetPict);
             this.sprite.tint = 0xFFFFFF;
-            this.sprite.filters = [this.redFromBlue()];
+            this.sprite.filters = null;
             this.sprite.scale.set(1, 1);
             this.sprite.visible = true;
         } else if (mode === 'live' && shipGraphic) {
@@ -487,15 +468,6 @@ export class TargetPane {
             this.invalidateRenderCache();
             this.sprite.visible = false;
         }
-
-    }
-    private redFromBlue(): PIXI.ColorMatrixFilter {
-        if (!this.pictFilter) {
-            this.pictFilter = new PIXI.ColorMatrixFilter();
-            this.pictFilter.matrix =
-                [...TARGET_PICT_MATRIX] as PIXI.ColorMatrix;
-        }
-        return this.pictFilter;
     }
 
     clearTarget() {

@@ -91,12 +91,14 @@ export const TARGET_NAME_Y = 337 - 330 - TEXT_INK_TOP;
 export const TARGET_SUBTITLE_Y = 351 - 330 - TEXT_INK_TOP;
 
 /**
- * The target display draws the locked ship's sprite in RED ONLY: every pixel
- * in the reference target pane is #RR0000 (probe_colors on in_space.png,
- * board_ship.png and capture_assignment.png finds no green or blue at all),
- * which a PIXI tint of 0xFF0000 reproduces exactly — it multiplies the
- * sprite's channels by (1, 0, 0), keeping the red channel and zeroing the
- * other two.
+ * The "Live target view" enhancement draws the locked ship's sprite in RED
+ * ONLY, to look like the original's pictures: every pixel in the reference
+ * target pane is #RR0000 (probe_colors on in_space.png, board_ship.png and
+ * capture_assignment.png finds no green or blue at all) because the stock
+ * target PICTs are themselves red renders (the original draws a PICT as
+ * stored: status_bar_target.ts targetImageMode). A PIXI tint of 0xFF0000
+ * multiplies the sprite's channels by (1, 0, 0), keeping the red channel
+ * and zeroing the other two.
  */
 export const TARGET_SPRITE_TINT = 0xFF0000;
 
