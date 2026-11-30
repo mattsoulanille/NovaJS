@@ -35671,6 +35671,123 @@ each Leave; A's re-landing hit all six locations).
 `pilot-leave1/2`; `runs/20261129-202826-yo_r/` `04-yard1`, `05-land1`,
 `06-yard2`, `07-bar2`).
 
+### Fighters across a jump (fighterjump), NOVAREF_OWNER=fighterjump: launched fighters whose hull holds a jump's fuel (shïp Fuel 300, 100) follow the carrier through the jump and stay launched, the bay count unchanged, even held 2,000 px away; a hull with less (Fuel 75, Fuel 0) is called home at `j` ("<hull>:  Wait for us!" / "Don't leave without us!") and docks, credited, if it reaches the carrier before it leaves; one that does not is abandoned, uncredited, gone from the old system, and the arrival line ends "  (Two fighters abandoned)" (2026-11-29)
+
+**Question** (Matthew, 2026-11-29: "If I jump with my fighters out and then
+recall them in the next system, my ammo does not get refunded."; and via
+the hub: bay craft with little or no fuel, the Star Wars plug-in's TIE
+fighter (shïp Fuel 75) and the Extra Outfits plug-in's Stand-Off Rocket
+Launcher (Fuel 0) and Defense Drone (Fuel 10), "get LEFT BEHIND when the
+carrier jumps"?). What does the original do with launched fighters when
+the carrier jumps, what does the bay count read in the next system, and
+what happens to a fighter that cannot follow?
+
+**Plug-ins on seal.** Neither the Star Wars plug-in nor Extra Outfits is
+installed on seal (its Plug-ins folder is empty by rule), and nothing was
+installed. Stand-ins: stock bays with their hulls' Fuel overridden in a
+run-only kit plug-in (the hub's suggestion).
+
+**Rig** (`scripts/novaref/kits/xj_fighterjump.mjs`, run-only, no shared-kit
+ids; `evidence/20261129-fighterjump/tools/gen.mjs` builds the pilots and
+scenarios, `tools/queue.sh` runs them). Kit Sub Range (sÿst 2045) linked to
+a run-only sÿst 1690 "XJ Jump B" (30 map units east, port at its centre),
+and a decoration stellar "XJ Pad" (spöb 1397, flags 0) 1,150 px east of Kit
+Sub Range's centre: the pilot starts there, outside the no-jump zone and on
+the jump's heading, so it launches and jumps without flying out. The pilot
+flies the Kit Lancer (shïp 703, Speed 800) with ONE stock bay; the bay's
+hull overridden to Speed 900 / Accel 2000 / Turn 60 (to keep formation)
+and the Fuel under test:
+
+| case | bay (rounds) | hull, Fuel |
+|---|---|---|
+| f300 | Viper Bay, wëap 149 (4) | Fed Viper, 300 (its stock Fuel) |
+| f100 | Pirate Viper Bay, wëap 169 (4) | Pirate Viper, 100 (exactly one jump) |
+| f75 | Thunderhead Bay, wëap 153 (3) | Thunderhead, 75 (the TIE fighter's) |
+| f0 | Anaconda Bay, wëap 150 (2) | Fed Anaconda, 0 (the S-O Rocket Launcher's) |
+
+Steps: Enter Ship at the pad, `w` (the bay on the secondary panel, "Viper
+Bay - 4"), two launches (Control taps 2.8 s apart; the Thunderhead bay's
+reload let only one out), 4 s in formation, `\`, `j`, window shots every
+~2 s through the arrival, Down, `c` in the new system, then `\` `j` back to
+Kit Sub Range (arriving beside the pad) and `c` again; recorded at 30 fps.
+Variants: **f0one** (one fighter), and fighters ordered to hold (`v`)
+before the jump: **f0hold0** (held beside the player), **f0hold400** (the
+player thrusts 0.4 s away and brakes: fighters about 95 px off at the `j`
+frame), **f0hold900** (0.9 s: about 350 px off, off screen, from the
+radar), **f0far** and **f300far** (2.5 s of thrust: about 2,000 px, 65 radar
+px). Readings: the secondary panel's "<bay> - N" per frame, the status
+line, the radar, and the fighters on screen.
+
+| run | bay before / after launch | at `j` | after the jump (B) | back in A |
+|---|---|---|---|---|
+| f300 (1 run) | 4 / 2 | both turn with the player and jump | both in formation, **2** | both in formation, **2**; `c` changed nothing |
+| f100 (2 runs) | 4 / 2 | both jump | both in formation, **2** | both again, **2** |
+| f300far | 4 / 2 | held about 2,000 px off | both arrived after the player and rejoined, **2** | both, **2** |
+| f75 (2 runs) | 3 / 2 | "Thunderhead:  Don't leave without me!" (run 1), "Thunderhead:  Wait for me!" (run 2); the fighter gone, **3** | none, **3** | none, 3 |
+| f0 (2 runs) | 2 / 0 | "Fed Anaconda:  Don't leave without us!" (both runs); the fighters vanished 2 frames after the `j` frame, the count **0 -> 2 in that frame** | none, **2** | none, 2 |
+| f0one | 2 / 1 | "Fed Anaconda:  Don't leave without me!"; **1 -> 2** | none, 2 | none, 2 |
+| f0hold0 | 2 / 0 | "Don't leave without us!", both docked at once, **2** | 2 | 2 |
+| f0hold400 | 2 / 0 | "Fed Anaconda:  Wait for us!"; both FLEW to the player (frames 1148-1151) and docked, the count 0 -> 1 -> 2 by frame 1157 (12 frames, 0.4 s) | 2 | 2 |
+| f0hold900 | 2 / 0 | "Wait for us!"; both flew after the player, which turned and accelerated away from them; the count stayed **0** | arrival line "Jumping into the XJ Jump B system on June 24th, 1177 NC.  **(Two fighters abandoned)**", **0** | none, 0 |
+| f0far | 2 / 0 | "Don't leave without us!" at frame 1301 (3 frames after `j`); the count stayed **0** | "Arriving in the XJ Jump B system on June 24th, 1177 NC.  **(Two fighters abandoned)**", **0** | no fighter on screen or on the radar by the pad, **0** |
+
+**Findings.**
+1. A launched fighter whose hull holds at least one jump's fuel (Fuel 300,
+   and exactly 100) FOLLOWS its carrier through the jump and STAYS
+   LAUNCHED: no credit at the jump, the bay count the same in the new
+   system and on the way back, and it rejoins formation even from 2,000 px
+   away. The Fuel-100 pair followed both ways of the round trip, so the
+   rule reads the hull's fuel capacity (or the fighters' fuel is not spent
+   by a jump). `c` docks nothing (as "escortorders" found).
+2. A fighter whose hull holds LESS than one jump (Fuel 75 and 0) is called
+   home at `j`: the status line says "<hull>:  Don't leave without us!" or
+   "<hull>:  Wait for us!" (STR# 2002 162 / 161; "me" forms 160 / 159 for a
+   single fighter; both forms seen, so it seems to be a draw), two spaces
+   after the colon, held like other ship lines. It flies to the carrier and
+   docks, the bay count up by one per fighter, at once from formation (2
+   frames) and within 0.4 s from 95 px.
+3. One that does not reach the carrier before it leaves (350 and 2,000 px
+   off, the carrier accelerating away) is ABANDONED: no credit, it was not
+   in the old system on the way back, and the arrival line ends with two
+   spaces and "(Two fighters abandoned)" (STR# 2002 164; 163 "fighter
+   abandoned"; "Two" is not in any stock STR#).
+4. So nothing is ever both out and credited, and nothing is "left behind"
+   to be recovered.
+
+Side finding: the arrival line's lead varies on the original: "Jumping into
+the", "Arriving in the" and "Entering the" (STR# 2002 43 / 44 / 42) all
+appeared after ordinary jumps in these runs (f300far, f0far, f300 back);
+NovaJS always says "Jumping into the" (not changed here).
+
+**NovaJS (base 9578066c): mismatch for the low-fuel fighters.** Fighters
+with a jump's fuel already followed and stayed launched, and Alt+C
+(returnToBay) in the new system docks them with the refund (browser:
+Fed Carrier Vipers 4 -> 2, jump, Alt+C, 4; also held 3,500 px off). But a
+Fuel-0 fighter was LEFT BEHIND (escortFollows: no hyperdrive), still owned
+in the old system, its round gone with it: nothing came back to recall,
+which fits the report for the Extra Outfits craft. A Fuel-75 TIE was
+carried along. **Applied:** `FighterJumpRecallSystem`
+(`N/nova_plugin/escorts/player_escort_plugin.ts`) calls every one of the
+player's fighters whose hull holds less than `FUEL_PER_JUMP` home when the
+jump begins (returnToBay on the return flow; the dock refunds the bay) with
+the status line (one form drawn display-side); at the departure
+`abandonFightersLeftBehind` deletes the ones still out, uncredited, and the
+client adds "  (Two fighters abandoned)" to the arrival line. GUESSES: the
+capacity reading; a disabled fighter stays (as other disabled escorts); a
+hired carrier's wing is called to its carrier by the same rule; count words
+past "Two". Browser: Star Destroyer TIEs docked at the jump (45 -> 48),
+and held 3,500 px off were abandoned ("(Three fighters abandoned)", 45).
+
+Confidence: high for 1 (four runs), 2 and 3 (nine low-fuel runs, frame
+counts from the recordings); the exact reach limit between 95 and 350 px is
+not measured (it depends on the fighter's speed and how fast the carrier
+leaves, which NovaJS simulates rather than fixes).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-fighterjump/`
+(`runs/<case>.<n>/<ts>-fj_<case>/`: shots, `recording.mp4`,
+`recording.events.json`; `sheets/` contact sheets; `tools/gen.mjs`,
+`tools/queue.sh`).
+
 ## Pending
 
 | id | question | status |
