@@ -74,7 +74,12 @@ import { NpcComponent, NpcState } from './npc_component.js';
  * 0), so an escort engaging on an attack or defend order burns as an
  * attacking NPC does. In formation behind a fast player and chasing a
  * cloaked one they never went over their top speed, so it burns only while
- * engaged (GUESS for defend: only attack orders were run).
+ * engaged. MEASURED for defend too (the fastlead section's backlog
+ * follow-up, 2026-11-30): on `d` beside an anchored hostile that fired at
+ * the player, four Flags 0x0040 escorts engaged it at once and their world
+ * speeds had a 90th percentile of 351-487 px/s (31-44% of samples over 300)
+ * over 40 s, as on the `f` that followed (406-461 px/s, 34-44%); none
+ * burned on the way back to formation.
  */
 
 /**
