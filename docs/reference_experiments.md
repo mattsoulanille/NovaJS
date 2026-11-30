@@ -36283,6 +36283,114 @@ W1).
 (`10-t0-tab-00`, `22-t40-tab-00`: PD bolts), `runs/provoke/20261130-091134-ua_provoke/`
 (`17-shot`: 85%); `tools/` gen.mjs, census.mjs, queue2.sh; `scen/`, `pilotspecs/`).
 
+### Starfield (starfield), NOVAREF_OWNER=starfield: a FIXED set of about 20 stars (spïn 700's 16 sprites, whole pixels, no twinkle) on a field the size of the play area that wraps, a star re-entering at the opposite edge at a random place along it with its speed and sprite; each moves at 0.65-1.0 of the ship's screen speed, spread evenly (no layers, no depth-brightness link); the count is the same windowed (640x604) and fullscreen (1726x1080), in every system tried, murk 50 included, so the density is ~10 per megapixel at 1920x1080 and ~50 in the window; murk tints and dims every star alike (2026-11-30)
+
+**Question** (Matthew, 2026-11-29): "I think original nova had a sparser
+starfield. Can we measure this and adjust ours? Could also be worth it to
+look at star min / max depth." NovaJS (main 81519591,
+`N/display/starfield_plugin.ts`): `density` 0.00002 per square world px
+over a 20,000 px square of world-anchored stars, parallax factor uniform
+in [0, 0.5], packed so a star of factor f appears at density / (1 - f)^2:
+about 40 stars per megapixel, moving at 0.5-1.0 of the ship, drawn at
+sub-pixel positions; murk dimmed deeper stars more.
+
+**Rig.** No plug-in. Pilots `sf_sol` (stock Shuttle at Earth, Sol: murk 0),
+`sf_holpa` (Holpa Station: murk 50, interference 50, background #180808),
+`sf_rigel` (Neo New York, Rigel: murk 0). Each run: Enter Ship, rest 3 s
+plus two shots, `Up@300` and a 9 s coast (the Shuttle is inertial, so a
+constant velocity), shots; windowed (832x604, play area x 0-636) for all
+three, and `sf_sol_full` with prefs `RunInAWindow 0` (1920x1080, play area
+x 0-1725). Star counts: 5x5-or-smaller blobs of the play area away from big
+objects (`count.mjs`, `--bg` for a coloured background). Depth: every star
+tracked frame to frame in the recording (`tools/track.mjs`, mp4 pts), its
+velocity by least squares over the coast, divided by the velocity of
+Earth (a stellar: parallax 1) fully on screen in the same window
+(`tools/summ.py`); also the five wave-43 Kit Ruler recordings, whose ship
+speed came from the moon decorations (`u4.phases.txt`), per phase
+(`tools/phase_ratios.sh`). Wraps: each track leaving an edge paired with
+the first one entering the opposite edge with the same velocity
+(`tools/wraps.py`). Matthew's 1920x1080 shots
+(`ui_screenshots/original_macos_screenshots/space/`, 21 frames) counted
+the same way. The original's prefs have ParallaxStarfield = 1.
+
+| source | play area | stars on it (frames) | per megapixel |
+|---|---|---|---|
+| Matthew's shots, 1920x1080 | 1726x1080 (1.86 MP) | 18-20 (21 shots) | 9.7-10.7 |
+| `sf_sol_full`, 1920x1080 | 1726x1080 | 17-20 (shots), mean 19.6 (1,075 frames, 14-23) | 9.1-10.7 |
+| `sf_sol_win`, window | 637x604 (0.385 MP) | 18-19 (shots), mean 19.0 (1,138 frames, 15-22) | 47-49 |
+| `sf_rigel_win`, window | 637x604 | 17-20 | 44-52 |
+| `sf_holpa_win` (murk 50), window | 637x604 | 18-20 | 47-52 |
+| wave 43 `u4d_a` (a kit system), window | 636x604 | 14-23 | ~47 |
+
+**Findings.**
+1. **A fixed number of stars, not a density.** About 20 on the play area
+   at both sizes (19.0 vs 19.6 mean over whole recordings, a 4.8x area
+   ratio), in every system tried; Holpa's murk 50 / interference 50 hides
+   none. The fullscreen coast tracked exactly 20 distinct stars. Per
+   megapixel: ~10 at 1920x1080, ~50 in the 832x604 window.
+2. **The field wraps at the play area, re-placing along the edge.** A star
+   leaving an edge re-enters at the opposite one after a few hidden pixels
+   (0.1-0.13 s at 90-130 px/s, 0.4-1.0 s at 12-35 px/s: about 5-15 px off
+   screen) with the same velocity and sprite, but at a RANDOM place along
+   that edge: 14 of 14 matched pairs in `sf_sol_win`, 13 in `u4a_a`,
+   3 in `sf_sol_full` moved 3-574 px along the edge from where it left.
+3. **Depth: 0.65-1.0 of the ship's screen speed, continuous.** Earth-
+   referenced, `sf_sol_win` 0.674-1.011 (37 tracks), `sf_sol_full`
+   0.668-0.949 (the 20 stars of the field; 0.670-0.951 after the second
+   burn); ruler-referenced (wave 43, 10 phases at 43-262 px/s, 23-50
+   tracks each) 0.650-1.007; Holpa's min / max speed 0.656. No discrete
+   layers (the values spread over the whole range); wave 42's "two speed
+   clusters" were two groups of stars in a ~20-star field. Velocity cosines
+   with the ship's 0.998-1.000.
+4. **No brightness, size or colour link to depth.** All 16 frames of spïn
+   700 (5x5 crosses: frames 0-7 a grey ramp, 8-15 tinted; the shots show
+   their exact colours: #181818 .. #ffffff, #422929, #394252, #9c5a6b,
+   #a57363, #949ca5, #d6bdbd) appear, each across the whole speed range;
+   stars sit on whole pixels (13-px crosses, never blurred); no twinkle
+   (rest shots 3.6 s apart identical, rest tracks of 15 s keep their peak).
+5. **Murk:** Holpa (murk 50) keeps every star, tinted toward the
+   background and dimmed (the white centre #ffffff -> #bdadad, frame 6's
+   #c6c6c6 arms -> #7b6b6b), the slowest and fastest stars of a sprite
+   alike.
+
+**NovaJS (main 81519591):** 1 **mismatch** (~40 per MP at 1920x1080, and a
+density, not a count); 2 **mismatch** (world-anchored stars, no wrap);
+3 **mismatch** (0.5-1.0); 4 matches the sprites and their uniform pick,
+**mismatch** on sub-pixel positions (blurred crosses); 5 **mismatch**
+(deeper stars dimmed more).
+
+**Applied (starfield, display only).** `N/display/starfield_plugin.ts`: the
+Starfield is now a wrapping field the size of the world view plus a
+sprite-sized margin, `STAR_DENSITY` 11e-6 stars per square pixel of it
+(23 on the 1,932x1,092 field at 1920x1080, ~20 on the 1726x1080 play area),
+`STAR_FACTOR_RANGE` [0, 0.35] (speeds 0.65-1.0, uniform), positions a pure
+function of the ship's position with the along-edge place re-drawn per
+lap by a hash (so the jump layer and teardown are unchanged), floored to
+whole pixels. `N/display/system_environment_plugin.ts`
+`starfieldMurkAlpha` = 1 - (murk / 100) * 0.4 at every depth (murk 50:
+0.8, within ~10 of #bdadad under the ambient haze; GUESS: linear, only
+murk 50 measured). **Choice for the maintainer:** the original holds a
+fixed ~20 stars whatever the view's size; NovaJS keeps a DENSITY tuned to
+Matthew's 1920x1080 reference, so a small browser window shows fewer stars
+than the original's 832x604 window (5 vs 20) and a 4K window more (~90).
+A fixed count (20 on the field) is a one-line change in `resize`. Specs:
+`N/display/starfield_plugin_test.ts` (count, whole pixels, speed range,
+wrap and re-placement, purity, dim, seeds), `system_environment_test.ts`.
+Headless (`N/scripts/starfield_density_browser.mjs`, 1920x1080): before
+68-80 stars on the play area (36-43 per MP, speeds 0.50-0.99), after
+16-23 (8.6-12.3 per MP, 0.65-0.99); the same pixel counter as the
+original's shots reads 17-22 crisp 13-px crosses.
+
+Confidence: high for 1-4 (two sizes, three systems, 21 ground-truth shots,
+~140 tracks); medium for 5's numbers (one murk level).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-starfield/`
+(`runs/20261130-091623-sf_sol_win/`, `runs/20261130-092205-sf_sol_full/`,
+`runs/20261130-092756-sf_holpa_win/`, `runs/20261130-092906-sf_rigel_win/`:
+shots, `recording.mp4`, `recording.events.json`; `sol_win_coast1.jsonl`,
+`sol_full_c1.jsonl`, `sol_full_c2.jsonl`, `holpa.jsonl`, `w43/*.jsonl`
+(track output); `tools/`, `scen/`, `pilots/`).
+
 ## Pending
 
 | id | question | status |
