@@ -36519,6 +36519,107 @@ per cell.
 (`14-w-00`: a Far bolt on the way to the player, Near silent); `tools/`
 gen.mjs, census.mjs, bolts.mjs, queue.sh; `scen/`, `pilotspecs/`).
 
+### Scanner behaviour after a scan (scanhover), NOVAREF_OWNER=scanhover: with other ships in the system the AI 4 cutters never sit on the player; they BUZZ ship after ship at top speed, through each (closest 6-17 px at the median), NPCs and a 0x0800 derelict included, and come back past the player every few seconds to every 20 s; one scan line came about 80 s after a jump-in, with a cutter about 100 px off (2026-11-30)
+
+**Question** (Matthew's playtest, 2026-11-30): "A fed patrol boat is
+scanning my ship repeatedly and is just essentially trying to hold
+position over my ship. I think in original nova, they don't need to get
+this close to scan, and after scanning me, they go scan something else and
+only then come back to scan me again" (Altair: the patrol boat, two RAGE
+Gunboats and a disabled pirate Argosy). Waves 16-19 saw kit cutters sit
+23-51 px from a clean pilot for 8+ minutes, but in systems with NOTHING
+else in them.
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/xh_scanhover.mjs`: kit
+sÿst 2069 Kit Scan Range (gövt 354 Kit Customs: ScanMask 0x0001, fine 500;
+port at 0,0; linked only to 2068 Kit Scan Gate) rebuilt with traffic of
+the kit's AI 4 Kit Customs Cutter (red disc, Speed / Accel 300) and green
+AI 1 traders of the neutral 363 (kit shïp 722 slowed to 300), 30 / 70,
+AvgShips 4; one landing places an immobile yellow AI 1 of 363 at (230,
+140) and a magenta AI 1 of a run-only 0x0800 derelict gövt 283 at (-240,
+-160). Kit Lancer pilots, clean unless noted. Recordings at 10 fps
+(the jump-ins 30 fps for the first 105 s), a Tab census every ~45 s
+(`tools/census.mjs`), red / green / yellow / magenta blobs per frame
+(`tools/blobs.mjs`), passes within 60 px of the player (`tools/near.mjs`),
+cutter tracks (`tools/tracks.mjs`).
+
+| run | the player | what the cutters did (6 min) |
+|---|---|---|
+| others_a | on the port, the yellow 269 px off | **three cutters shuttled between the player and the yellow the whole time**: 84 passes within 60 px of the player (closest p25 / 50 / 75: 6 / 8 / 11 px, 1.5 s each), as many within 60 px of the yellow; each flew the line through both at about 250-300 px/s, overshot the player by about 140 px and the yellow by about 90, turned, and came back; never at rest |
+| away_a | Up 0.9 s off the port, about 330 px W of it, the derelict 175 px off | 18 passes by the player (closest 8 / 17 / 22 px, 1.1 s) and 20 by the grey-bracketed magenta DERELICT (11-50 px); the rest of the time elsewhere (the yellow, the traders, off screen) |
+| away_b | the same | 26 passes by the player (9 / 17 / 30 px, 1.1 s); 18 cutter frames beside a green trader |
+| jump_clean | jumped in from 2068, adrift far from the port | first pass 24 s after the arrival, then 21 passes in 6 min (9 / 17 / 24 px, 1.1 s), none longer than 1.6 s |
+| jump_pod | the same with the Kit Contraband Pod | passes at 53 px (24 s after arrival) and 10 px (72 s) with no line; **"Kit Customs Cutter: sh-jump-pod, your posession of a kit contraband pod has been detected. You have been fined 500 credits." at 79 s**, the cutter 103 px off and closing after its 10 px pass and a 236 px swing out; then the cutters attacked |
+| placed | on the port, yellow and magenta placed, cutters only (AvgShips 1) | no cutter ever came: Tab found only the two placed ships (the placed pair seems to have filled the slot) |
+
+**Findings.**
+1. **After a scan a cutter does not sit on the player while there are
+   other ships to buzz.** It flies ship to ship at top speed, THROUGH each
+   one (passes within 6-17 px at the median, 1-1.5 s within 60 px),
+   overshoots 90-150 px, turns and heads for the next. The player is passed
+   again and again: every ~4 s by one of three cutters (each one every
+   ~13 s) with one other ship 270 px off, every ~15-20 s with several
+   ships spread out.
+2. **NPCs are buzzed too**, a neutral immobile AI 1 and a 0x0800 derelict
+   (grey brackets) alike; a green trader at least once. No cutter was seen
+   buzzing another cutter (GUESS: own govt not buzzed).
+3. **The pick is not "nearest but the last"**: off the port the derelict
+   175 px from the player was buzzed no more often than the player, and the
+   cutters spent most of their time elsewhere. Strict alternation with two
+   ships (others_a) fits any rule that skips the ship buzzed last.
+4. **Scan distance:** one scan line, 79 s after a jump-in, with the
+   nearest cutter 103 px off, coming back after a 10 px pass 7 s before
+   that had said nothing (nor had a 53 px pass at 24 s). So the scan does
+   not land on the first close pass; the trigger is open (one sample).
+   Waves 11 / 24 saw it within 3 s with idle cutters beside the arrival.
+5. Wave 18's four cutters "sat 23-51 px from the player, not moving" with
+   nothing else in the system, the player on the port: unchanged (not
+   re-run; the placed run had no cutter).
+
+**NovaJS before (main 6ad21530).** `chooseScanTarget` flew an AI 4 to a
+player ship due a scan and then kept it on that ship for the visit
+(`holdingScan`), steering it to 10 px at 20 px/s: an inertial hull never
+settled, so it turned and burned on top of the player all visit. NPCs were
+never buzzed. Headless trace (Altair, the Fed Patrol Boat and two RAGE
+Gunboats as AI 4 Federation, a disabled pirate Argosy 390 px off): one
+scan at 7.8 s, then all three at 0-35 px from the player, 5-29 px/s, for
+the remaining 110 s, never near the Argosy.
+
+**Applied (scanhover).** `N/npc/contraband_target.ts` `chooseScanTarget`:
+a player ship due a scan first (as before); else a BUZZ of any ship within
+3000 px but the one buzzed last (NpcState `scanLast`, new), drawn from the
+world PRNG in uuid order, NPCs and derelicts included, not the
+interceptor's own govt's or its allies' (GUESS); else a SIT by the scanned
+player ship it buzzed last, now only when it is the one ship there (and a
+pick that is the only ship there is a sit at once). `contraband_scan.ts`:
+a buzz counts within `CONTRABAND_BUZZ_RADIUS` 40 px, then the next think
+(next tick) turns it for another ship; the scan of a due player still
+lands at 150 px. `npc_steering.ts` `steerBuzz`: straight through at top
+speed, no braking. The sit is 40 px at rest (`CONTRABAND_SIT_RADIUS` 40,
+`CONTRABAND_SIT_STOP_SPEED` 3), the wave-18 numbers. Protocol 8 note,
+fingerprint 9bb7dc12f9a03072 -> 1dcf1b3515588180. After: the same trace
+has each scanner alternate player / Argosy, passing each and swinging
+200-650 px out (the Patrol Boat's slow turn) every ~13 s. Specs in
+`N/npc/contraband_scan_test.ts` (buzz with a bystander, a derelict, an
+own-govt ship, a sit broken by an arrival, a rollback replay of buzzes);
+headless browser `packages/nova/scripts/scan_buzz_browser.mjs`.
+**Not applied:** finding 4's late scan (NovaJS still scans a due pilot
+at 150 px on the way in).
+
+Confidence: high for 1 and 2 (four runs, thousands of tracked frames);
+medium for 3; low for 4 (one sample); the own-govt exclusion is a guess.
+Open: the scan trigger (more pod jump-ins with a radar census), whether
+cutters buzz their own govt's or allies' ships, a lone cutter with one
+other ship off the port.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-scanhover/`
+(`runs/others_a/20261130-094839-sh_others_a/` `tracks.txt`, `summ.txt`;
+`runs/away_a/20261130-100556-sh_away_a/`, `runs/away_b/20261130-103049-sh_away_b/`,
+`runs/jump_clean/`, `runs/jump_pod/20261130-095630-sh_jump_pod/`
+(`fr/linestack.png`: the line from frame 3056 of `recording-arrival.mp4`),
+`runs/placed/`; `tools/` gen.mjs, census.mjs, blobs.mjs, near.mjs,
+tracks.mjs, summ.mjs, statusline.mjs, queue.sh; `scen/`, `pilotspecs/`).
+
 ## Pending
 
 | id | question | status |
