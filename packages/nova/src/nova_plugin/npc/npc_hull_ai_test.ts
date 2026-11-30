@@ -731,6 +731,83 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 expect(Math.min(...short)).toBeLessThan(100);
                 expect(Math.max(...short)).toBeGreaterThan(200);
             });
+
+        /** Degrees the ship's nose turns through, and the share of samples
+         * with its nose within `tolerance` rad of the enemy at the origin. */
+        function noseLog(world: World, uuid: string) {
+            let turned = 0;
+            let previous: Angle | undefined;
+            let onTarget = 0;
+            let samples = 0;
+            return {
+                sample() {
+                    const movement = world.entities.get(uuid)!.components
+                        .get(MovementStateComponent)!;
+                    const rotation = Angle.fromAngleLike(movement.rotation);
+                    if (previous) {
+                        turned += Math.abs(rotation.distanceTo(previous).angle);
+                    }
+                    previous = rotation;
+                    const toEnemy = new Position(0, 0)
+                        .subtract(movement.position);
+                    samples++;
+                    if (Math.abs(rotation.distanceTo(toEnemy.angle).angle)
+                        < 0.25) {
+                        onTarget++;
+                    }
+                },
+                get turnedDegrees() { return turned * 180 / Math.PI; },
+                get onTargetShare() { return onTarget / samples; },
+            };
+        }
+
+        it('an INERTIAL hull creeps in and holds nose on, without spinning '
+            + '(the Striker spun on the spot, firing; 2026-11-30)',
+            async () => {
+                const { world, addShip } = await hullWorld();
+                await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+                // 1,500 px out, 420 px past its 1,080 px hold: the creep.
+                await addShip('standoff', STANDOFF, -1500, 0, US,
+                    { aiType: 3 });
+                runFor(world, 3);
+                const nose = noseLog(world, 'standoff');
+                const ranges: number[] = [];
+                runFor(world, 60, () => {
+                    nose.sample();
+                    ranges.push(range(world, 'standoff'));
+                });
+                // Before: the creep's single-tick burns flipped the steering
+                // error round, and the nose chased it, turning through
+                // thousands of degrees a minute.
+                expect(nose.turnedDegrees).toBeLessThan(90);
+                expect(nose.onTargetShare).toBeGreaterThan(0.95);
+                // Crept in, and not past its hold.
+                expect(ranges[ranges.length - 1]!).toBeLessThan(1500 - 150);
+                expect(Math.min(...ranges))
+                    .toBeGreaterThan(band.far - 2 * STANDOFF_HULL_BAND);
+            });
+
+        it('an INERTIAL hull pushed while it holds stops the drift nose on',
+            async () => {
+                const { world, addShip } = await hullWorld();
+                await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+                const ship = await addShip('standoff', STANDOFF, -900, 0, US,
+                    { aiType: 3 });
+                runFor(world, 3);
+                const nose = noseLog(world, 'standoff');
+                // A knock straight out (a hit from the target), then one
+                // across: neither is a reason to turn its back.
+                for (const push of [new Vector(-12, 0), new Vector(0, 12)]) {
+                    const movement = ship.components
+                        .get(MovementStateComponent)!;
+                    movement.velocity = Vector.fromVectorLike(
+                        movement.velocity).add(push);
+                    runFor(world, 10, () => nose.sample());
+                }
+                expect(speedOf(world, 'standoff')).toBeLessThan(5);
+                expect(nose.onTargetShare).toBeGreaterThan(0.8);
+                expect(nose.turnedDegrees).toBeLessThan(270);
+            });
     });
 
     describe('NPC cloaking (shïp Flags2 0x0800)', () => {

@@ -134,6 +134,24 @@ export const STANDOFF_CREEP_RANGE = 1000;
  * stand-off holds (60 px) at the same hold speed. */
 export const STANDOFF_HULL_BAND = 30;
 /**
+ * An INERTIAL standoff hull holding (or creeping in to) its band flies
+ * nose on its target (steerNoseOnHold) and leaves any velocity error of
+ * up to this many ticks of its own thrust alone, apart from the closing
+ * speed it can trim with the nose where it is. Fitted, not measured: the
+ * deadband has to be wider than one tick of thrust (one tick can then
+ * never flip the error round), and three ticks (6 px/s for a Striker, 10
+ * with its AI afterburner) is still far under any drift the eye reads as
+ * "moving" at a hold.
+ */
+export const STANDOFF_HOLD_DEADBAND_TICKS = 3;
+/** ...and inside that deadband it only thrusts (to close in, or to stop an
+ * outward drift) with its nose within this angle (rad) of the target, so
+ * the trim never pushes it sideways. GUESS. */
+export const STANDOFF_HOLD_THRUST_TOLERANCE = 0.2;
+/** Outside the deadband, it burns along the error once its nose is within
+ * this angle (rad) of it: the brake's alignment in steerArrive. */
+const STANDOFF_HOLD_BURN_TOLERANCE = 0.4;
+/**
  * A hull whose LONGEST weapon is a FIXED gun (not a turret) reaching less
  * than this does not stand off at all: it makes ordinary attack passes.
  * MEASURED: kit hulls whose only gun was a fixed 150 px or 250 px gun flew
@@ -485,6 +503,72 @@ export function steerStandoff(movement: MovementState, physics: ArrivePhysics,
     if (held) {
         movement.turnTo = targetUuid;
     }
+}
+
+/**
+ * An INERTIAL standoff hull (shïp Flags2 0x0002) holding its band, or
+ * creeping in to it: nose on its target, closing at `closingSpeed` (0 to
+ * hold; STANDOFF_CREEP_SPEED to creep in). The reference hull "holds
+ * still, nose on its attacker, firing" ("Standoff attacks (shïp Flags2
+ * 0x0002)").
+ *
+ * WHY NOT THE ARRIVAL PRIMITIVE. These speeds are far below one tick of
+ * an inertial hull's thrust: a Striker (nova:163, 121.5 px/s², 194 with
+ * its AI afterburner) changes speed by 2-3 px/s a TICK, about the whole
+ * 4.5 px/s creep. Flown by steerArrive (steering by the velocity error,
+ * and braking retrograde to under 1 px/s to stop), every single-tick burn
+ * overshot and flipped the error's direction, the nose chased it, and
+ * the hull spun round and round on the spot, its fixed beam firing the
+ * whole time: Matthew's "NPCs ... sort of just spin left and right at
+ * random, firing their weapons" (a Striker fighting a Fed Destroyer in
+ * Kania, 2026-11-30).
+ *
+ * So the velocity error (`closingSpeed` toward the target, minus the
+ * velocity) is left alone within STANDOFF_HOLD_DEADBAND_TICKS ticks of
+ * thrust: the nose stays on the target and thrusts, only while it points
+ * there (STANDOFF_HOLD_THRUST_TOLERANCE), when that tick leaves the
+ * closing speed still no faster than wanted. That stops an outward drift
+ * (knockback pushes a hull AWAY from the guns hitting it) and creeps in,
+ * without ever overshooting into a turn. A bigger error (coming out of
+ * the retreat or a fast approach, a hard push across) is burned off
+ * along the error, as the arrival does, until it is back inside. With
+ * `stopInward` (the caller's: the hull is inside its hold), so is any
+ * closing faster than half a tick of thrust, the creep it came in on:
+ * nose-on thrust cannot stop that, and left alone it carried the hull
+ * right through its band (the reference's Krypt Pod "crept 790 -> 166
+ * px, then held 166 px still"). That costs one turn round and back, not a
+ * spin: the burn leaves the closing speed within half a tick of zero,
+ * under the trigger. Small drifts across, and in through the hold's own
+ * +/- STANDOFF_HULL_BAND, are left: every hull of the reference drifted a
+ * little at its hold.
+ * `tickThrust` is the speed one tick of thrust gives this tick
+ * (effective acceleration x delta). No PRNG.
+ */
+export function steerNoseOnHold(movement: MovementState, targetUuid: string,
+    enemy: Position, closingSpeed: number, tickThrust: number,
+    stopInward = false) {
+    const toEnemy = enemy.subtract(movement.position);
+    const along = toEnemy.lengthSquared > 1e-12
+        ? toEnemy.normalize(1)
+        : movement.rotation.getUnitVector();
+    const velocity = Vector.fromVectorLike(movement.velocity);
+    const error = along.scale(closingSpeed).subtract(velocity);
+    const closing = velocity.dot(along);
+    movement.turnBack = false;
+    if (tickThrust > 0
+        && (error.length > STANDOFF_HOLD_DEADBAND_TICKS * tickThrust
+            || (stopInward && closing > closingSpeed + tickThrust / 2))) {
+        const heading = error.angle;
+        movement.turnTo = heading;
+        movement.accelerating = Math.abs(movement.rotation
+            .distanceTo(heading).angle) < STANDOFF_HOLD_BURN_TOLERANCE ? 1 : 0;
+        return;
+    }
+    movement.turnTo = targetUuid;
+    movement.accelerating = tickThrust > 0
+        && closing + tickThrust <= closingSpeed
+        && Math.abs(movement.rotation.distanceTo(along.angle).angle)
+        < STANDOFF_HOLD_THRUST_TOLERANCE ? 1 : 0;
 }
 
 /**
@@ -843,6 +927,24 @@ export const NpcSteeringSystem = new System({
                             + steering.speed * steering.speed
                                 / (2 * steering.acceleration);
                     const inner = band.near - stopping - STANDOFF_HULL_BAND;
+                    const creeping = distance > band.far + STANDOFF_HULL_BAND
+                        && distance - band.far <= STANDOFF_CREEP_RANGE;
+                    if (!steering.inertialess && distance >= inner
+                        && (creeping
+                            || distance <= band.far + STANDOFF_HULL_BAND)) {
+                        // An inertial hull holds, or creeps in, nose on
+                        // (steerNoseOnHold: the arrival primitive spun it
+                        // on the spot at these speeds).
+                        // Drifting in is tolerated down to the hold's
+                        // near edge (the creep coasting in), stopped
+                        // past it.
+                        steerNoseOnHold(movement, target.target!, enemy,
+                            creeping ? STANDOFF_CREEP_SPEED : 0,
+                            (movementPhysics?.acceleration
+                                ?? steering.acceleration) * time.delta_s,
+                            distance < band.far - STANDOFF_HULL_BAND);
+                        break;
+                    }
                     if (distance >= inner
                         && distance <= band.far + STANDOFF_HULL_BAND) {
                         // In the band: stop where it is, then face it.
