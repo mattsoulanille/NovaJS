@@ -3,7 +3,7 @@
  * 12: pick a Kit Prey / Kit Brave Trader among several ships). Run as
  * `{"script": "../loops/tab_to.mjs", "args": {"colour": "cyan"}}`.
  *
- *  - `args.colour`: "yellow" | "cyan" | "green" | "magenta" | "red" |
+ *  - `args.colour`: "yellow" | "cyan" | "green" | "magenta" | "red" | "white" |
  *    "blue". The target panel shows only the NAME of a kit hull (no
  *    picture), so the loop finds the target brackets in the play area
  *    (analysis/brackets.mjs, any bracket colour) and counts that colour's
@@ -27,6 +27,8 @@ export const COLOUR_TESTS = {
     magenta: (r, g, b) => r > 170 && b > 170 && g < 90,
     red: (r, g, b) => r > 170 && g < 90 && b < 90,
     blue: (r, g, b) => r < 90 && g < 90 && b > 170,
+    // pdcover (2026-11-29): the white Kit Disc Leader (720) of the kit's disc fleets.
+    white: (r, g, b) => r > 200 && g > 200 && b > 200,
 };
 
 /** Pixels of `colour` within `radius` px of (cx, cy) in a PNG. */
