@@ -35788,6 +35788,142 @@ leaves, which NovaJS simulates rather than fixes).
 `recording.events.json`; `sheets/` contact sheets; `tools/gen.mjs`,
 `tools/queue.sh`).
 
+### Untargeted attack order (fnotarget), NOVAREF_OWNER=fnotarget: `f` with nothing targeted sends the escorts and the player's bay fighters after the ships attacking the player, one after another, and back to formation when none is left, the order still reading Attack; ships that are not in a fight with the player (neutrals, an UNARMED always-hostile warship with yellow corners) are left alone until the player shoots one; an `f` with no target while they attack keeps their victim (no line); a targeted attack moves on at its victim's DISABLE and goes on like an untargeted one (2026-11-29)
+
+**Question** (Matthew, 2026-11-29): "`F` without a target selected should
+tell escorts to generally go attack things that are iff hostile to the
+player. I don't think it changes their target if they're already attacking
+stuff." Known before: `f` with no target sets the order to Attack and
+prints "New escort orders assigned:  All ships will attack." (STR# 2002
+153), measured only in an empty system ("Escort order status lines,
+escortorders"; "Mission escort orders").
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/xn_fnotarget.mjs` (kit
+sÿst 2153 Kit Fight Range rebuilt for the run: no traffic, port spöb 2154
+at 0,0, decoration markers spöb 1292 FN Near (200, 120), 233 px, and 1293
+FN Far (-260, -190), 322 px, both on screen). Targets: kit discs 724
+(yellow) and 721 (red) made immobile (Speed / Accel 0, Turn 30), Shield
+600 / Armor 900, no recharge, each with ONE Kit Raider Gun (wëap 367, a
+20-damage turret) unless said otherwise; düde 559 / 560, AI 3 of the
+always-attacks-player gövt 362 (neutral cases: gövt 363). The yellow comes
+from the landing offer (mïsn 997), the red from a Mission BBS job (kit
+mïsn 1049, DispWeight 30000), both accepted in ONE landing (a second
+landing's offer never came: an accept whose mission stays active brings
+nothing until the next system entry, yardoffer). Pilot: Kit Lancer at
+Kit Fight Port, two hired Kit Disc Blue Fixed (shïp 769: blue, 2 x wëap
+368 FIXED guns, which never fire from a formation slot, E-fight wave 5),
+and in some runs a Kit Disc Bay (wëap 298) with two green Kit Bay Discs
+(shïp 602, given one Kit Fixed Gun for the run) launched before the order.
+Modes: `two` (both armed), `swap` (places swapped: red Near, yellow Far),
+`mirror` (markers mirrored: Near (-200, -120), Far (260, 190)), `mixed`
+(red armed, yellow unarmed), `unarmed`, `neutral` (both gövt 363,
+unarmed, the player given a Kit Escort Gun turret), `late` (one mobile
+armed red, ShipStart 1, jumping in after the take-off). Tracking: every
+disc per frame by colour (`evidence/.../tools/track.mjs`); brackets
+(`analysis/brackets.mjs`) for corner colours; target panel and escort
+panel from the shots. Generator `tools/gen.mjs`, queue `tools/queue.sh`.
+
+| run | setup | what the escorts did after the order |
+|---|---|---|
+| unarmed_a | one UNARMED hostile yellow on Near (first take) | `f` at 12.2 s, "... will attack.": **nobody moved for 75 s** |
+| mixed_a | yellow Near unarmed, red Far armed | out at once (0.7 s) to the **armed red**, destroyed it about 14 s after `f`, back in formation 21 s after `f`; the unarmed yellow **never attacked** (65 s). Its corners when Tabbed: **YELLOW** |
+| two_b | both armed (red corners both), bay fighters out | escorts and fighters out within 0.3 s; the escorts to the **Far red** first (dead 9.5 s after `f`), then the **Near yellow** (dead 17.5 s), formation 33 s after `f`; the panel then read Fighters **Attack**, Warships **Attack** |
+| two_c | the same | escorts to the **Near yellow** first (dead 9.5 s after), then the red (18.4 s), formation 24 s after |
+| two_d | the same | escorts to the **Near yellow** first (dead 12 s after), then the red (18.4 s), formation 26 s after |
+| swap_a | red Near, yellow Far | escorts to the **Far yellow** first (dead 15 s after), then the red (21 s), formation 33 s after |
+| swap_b | the same | escorts to the **Near red** first (dead 10.7 s after), then the yellow (18.7 s), formation 28 s after |
+| mirror_a | yellow (-200,-120), red Far (260, 190) | escorts to the **Far red** first (dead 9 s after), then the yellow (19 s), formation 28 s after |
+| mirror_b | the same | escorts to the **Far red** first (dead 9 s after), then the yellow (19 s), formation 31 s after |
+| keep_a | `f` on the red; Tab to No Target and `f` 12.7 s later | the second `f` printed **no line**; they finished the red, then the yellow, then formation; panel Attack |
+| keep_b | `f` on the red, `Tab` (No Target) 1.1 s later, `f` 2.2 s after the first | **no line** for the second `f` (the first's "attacking target." still up); they **kept the Far red** (the yellow was nearer); then as keepctl |
+| keepctl_a | `f` on the red only | on the red; its target panel read "Shields Down" 2 s, **"Disabled"** at 24.0 s, and the escorts were already on their way to the **yellow** (23.5 s); the disabled red blew up at 27.2 s with them by the yellow (fire not identified); the yellow destroyed at 38 s; formation at 49 s; the panel still **Attack** |
+| keepctl_b | the same | the same: "Shield: 30%" 4 s after `f`, "Shields Down" 7 s, **"Disabled"** at 24.0 s with the escorts already turning for the yellow (23.5 s); the red blew up at 27.2 s, the yellow destroyed at 38.5 s, formation at 49 s |
+| neutral_a | both neutral, unarmed | `f`: nobody moved for 36 s. Then the player Tabbed to the yellow and fired 1.5 s: the escorts were out within about 1.5 s, while the yellow was still targeted and its corners still **yellow**; destroyed it, back in formation |
+| neutral2_a | as neutral_a, but the player cleared the target (two Tabs) right after the burst | the escorts were starting out as the target cleared (0.3 s before), went on after the yellow with nothing targeted, destroyed it 12 s later, formation |
+| late_a | a mobile armed red jumps in | it was on the radar 2.2 s after the Leave, the `f` 0.4 s later: the escorts went out to it (off screen) and came back 36 s later |
+| late_b | the same, `f` every 0.55 s from 1.1 s after the Leave | the line "... will attack." was up from the `f` at 1.2 s after the Leave; the red showed on the radar **2.1 s later**; the escorts left formation 2 s after that, toward it, off screen |
+
+**Findings.**
+1. **(a) Hostiles present, nothing targeted: `f` sends every escort,
+   bay fighters too, after them,** within a second, one after another,
+   each destroyed (the attack outlives a disable when nobody else is left).
+   The two hired escorts always took the same ship; the two fighters often
+   split between the two.
+2. **Which one first is NOT decided by the places:** the farther ship 4
+   times in 7 (two_b, swap_a, mirror_a, mirror_b), the nearer 3 times
+   (two_c, two_d, swap_b), and identical setups went either way (two_b /
+   two_c / two_d, swap_a / swap_b), so neither the place, the ship, the
+   direction nor the distance decides it; both were firing at the player
+   about once a second, so "the last to fire" could not be told apart. **They move on
+   after a kill** (every run) and, once nothing hostile is left, fly back
+   into formation; the order stays Attack on the panel (**(e)**).
+3. **What "hostile" means:** ships in a fight with the player. Armed
+   always-hostile warships (red corners) are attacked; an UNARMED one of
+   the same govt has **yellow** corners and is never attacked (unarmed_a,
+   mixed_a; wave 36: such a ship never approaches); neutrals are left
+   alone (**(c)**) until the player shoots one (neutral_a, still yellow
+   corners), which the escorts then attack, the player's target cleared
+   or not (neutral2_a).
+4. **(b) An `f` with no target while they are attacking keeps their
+   victim** (keep_b: the farther red kept over the nearer yellow) and
+   **prints no line**, so the original treats it as no change of order.
+5. **A TARGETED attack ends at its victim's DISABLE** when another hostile
+   is about: the escorts go for it (keepctl_a, keepctl_b, keep_a, keep_b), and the
+   order goes on like an untargeted one (the yellow next, then formation
+   with the panel still Attack). With nobody else, the disabled victim is
+   destroyed (EC wave 48).
+6. **(d) A hostile that arrives after the order is attacked:** late_b's
+   red jumped in 2.1 s after the `f` and the escorts went out to it 2 s
+   later; so is a ship that becomes a hostile after it (neutral_a,
+   neutral2_a after the player's shots).
+
+**NovaJS before (main a816c1cb): mismatch.** `f` with no target set
+`{ command: 'attack' }` and the escorts kept formation
+(`N/nova_plugin/escorts/escort_command_plugin.ts`); a targeted attack
+fought its victim through the disable until death, then stood down to
+Formation; an `f` with no target replaced an attack in progress and
+printed "... will attack.".
+
+**Applied (fnotarget).** `EscortCommandState` gains `untargeted: true`
+(`N/nova_plugin/player/escort_command.ts`; wire fingerprint 2ed36329b0c6cddb
+-> 189a614dfd35f0d4, "Also under 8"). `f` with no target gives `{ attack,
+untargeted }`, and leaves an escort already on an attack as it is
+(EscortCommandInputSystem). EscortCommandBehaviorSystem's UNTARGETED
+ATTACK (`generalAttackVictim`): the hostile being engaged rides in the
+order's `target` (as defend's intruder does, so formation keeping, the
+cloak, the afterburner and a carrier's wings read it unchanged); it keeps
+it while it is up and still hostile, else takes the nearest ship
+`isHostileTo` the owner (the HUD's red corners) anywhere in the system,
+never a disabled one, finishes a victim it disabled only when nobody else
+is left, and keeps formation with the order standing when there is none.
+A targeted attack hands over to the same rule once its victim is disabled
+(and another hostile is about) or gone; a mission's escort still stands
+down when its victim is gone. The status line and the escort's voice
+(`N/display/escort_order_message.ts` escortOrderEntryChanges, used by
+`escort_voice.ts`) count an `f` with no target as no change for an escort
+already attacking. GUESSES: the pick is the nearest (the original's rule
+is unknown, item 2); no range limit; a disabled ship left for another is
+not gone back to.
+
+Not matched (separate task): NovaJS paints an UNARMED always-hostile
+warship red, and its brain hunts the player, so its escorts attack it
+(item 3).
+
+Confidence: high for 1, 3, 4, 5 (every run shows them; keep twice,
+keepctl twice with the panel's "Disabled"); medium for 2 (seven runs, no
+rule found); medium for 6 (one clean late arrival, late_b).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-fnotarget/`
+(`runs/<case>_<sample>/<ts>-fn_<case>/`: shots, `recording.mp4`,
+`recording.events.json`, `track.txt`; two_b 20261129-232133, two_c
+20261130-002917, swap_a 20261130-002528, mirror_a 20261130-003831, mixed_a
+20261129-233252, keep_a 20261129-235010, keep_b 20261130-004601, keepctl_a
+20261130-004219 (`*-w-02.png`: "Disabled"), neutral_a 20261130-000459,
+neutral2_a 20261130-004934, mirror_b 20261130-005253, two_d
+20261130-010309, swap_b 20261130-005918, keepctl_b 20261130-010658,
+unarmed_a 20261129-225629, late_a
+20261130-001958, late_b 20261130-005641; `tools/`).
+
 ## Pending
 
 | id | question | status |
