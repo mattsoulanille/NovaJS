@@ -19,7 +19,8 @@ import {
     WeaponsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import {
-    JumpComponent, JumpRouteComponent, PlanetTargetComponent,
+    JumpComponent, JumpRouteComponent, LandingClearedEvent,
+    LandingRequestEvent, PlanetTargetComponent,
 } from '../nova_plugin/travel/index.js';
 import { NpcComponent } from "../nova_plugin/npc/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
@@ -135,6 +136,77 @@ describe('UI sound triggers (audio-layer spy)', () => {
         world.step();
         expect(played).toContain('nova:150');
     });
+
+    // Reference "Hypergate approach (gateapproach)": traffic control's
+    // request line and clearance each play one snd 151, at a hypergate and
+    // at a port alike, and the `l` that selects the stellar plays nothing
+    // else (no 150).
+    it('beeps 151 alone on the `l` that requests a hypergate', async () => {
+        const { world, played, player } = await makeWorld();
+        player.components.set(PlanetTargetComponent,
+            { target: 'gate', requested: 'gate' });
+        world.emit(LandingRequestEvent, { kind: 'hypergate',
+            stellarName: 'HG-Test', form: 0 }, [PLAYER]);
+        world.step();
+        expect(played).toEqual(['nova:151']);
+    });
+
+    it('beeps 151 alone on the `l` that requests a port', async () => {
+        const { world, played, player } = await makeWorld();
+        player.components.set(PlanetTargetComponent,
+            { target: 'port', requested: 'port' });
+        world.emit(LandingRequestEvent, { kind: 'planet',
+            stellarName: 'Test Port', form: 2 }, [PLAYER]);
+        world.step();
+        expect(played).toEqual(['nova:151']);
+    });
+
+    it('beeps 151 alone on the `l` that selects and clears a stellar',
+        async () => {
+            for (const kind of ['hypergate', 'planet', 'station'] as const) {
+                const { world, played, player } = await makeWorld();
+                player.components.set(PlanetTargetComponent,
+                    { target: 'it', cleared: 'it', clearedUntil: 24400 });
+                world.emit(LandingClearedEvent, { kind }, [PLAYER]);
+                world.step();
+                expect(played).withContext(kind).toEqual(['nova:151']);
+            }
+        });
+
+    it('beeps 151 again on the clearance a request gets on approach, with '
+        + 'no press', async () => {
+        const { world, played, player } = await makeWorld();
+        player.components.set(PlanetTargetComponent,
+            { target: 'gate', requested: 'gate' });
+        world.step();
+        played.length = 0;
+        player.components.set(PlanetTargetComponent,
+            { target: 'gate', cleared: 'gate', clearedUntil: 30000 });
+        world.emit(LandingClearedEvent, { kind: 'hypergate', automatic: true },
+            [PLAYER]);
+        world.step();
+        expect(played).toEqual(['nova:151']);
+    });
+
+    it('still beeps 150 alone for a stellar selected by a click', async () => {
+        const { world, played, player } = await makeWorld();
+        player.components.set(PlanetTargetComponent, { target: 'gate' });
+        world.step();
+        expect(played).toEqual(['nova:150']);
+    });
+
+    it('does not beep for another ship\'s traffic-control answer',
+        async () => {
+            const { world, played } = await makeWorld();
+            const other = new Entity('other');
+            other.components.set(PlanetTargetComponent, { target: undefined });
+            world.entities.set('other', other);
+            world.emit(LandingRequestEvent, { kind: 'hypergate',
+                stellarName: 'HG-Test', form: 0 }, ['other']);
+            world.emit(LandingClearedEvent, { kind: 'planet' }, ['other']);
+            world.step();
+            expect(played).not.toContain('nova:151');
+        });
 
     it('beeps 151 the moment your own ship becomes disabled', async () => {
         const { world, played, player } = await makeWorld();

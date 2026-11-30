@@ -16,7 +16,8 @@ import {
 import { selectNearestHostile, styleForTarget } from '../nova_plugin/combat/index.js';
 import {
     JumpBlocker, JumpComponent, JumpRouteComponent, JUMP_DISTANCE, jumpBlocker,
-    jumpRadiusFor, PlanetTargetComponent,
+    jumpRadiusFor, LandingClearedEvent, LandingRequestEvent,
+    PlanetTargetComponent,
 } from '../nova_plugin/travel/index.js';
 import { JUMP_NO_FUEL_MESSAGE, JUMP_TOO_CLOSE_MESSAGE } from './status_bar_content.js';
 import { showStatusMessage } from './status_line_resource.js';
@@ -24,12 +25,12 @@ import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { defaultSimulationTime, SimulationTimeResource } from './simulation_time.js';
 import {
-    BEEP_CANT_DO, BEEP_DISABLED, BEEP_JUMP_READY, BEEP_TARGET_PLANET,
-    BEEP_TARGET_SHIP, playUiSound, SOUND_FIRST_HOSTILE, UiSoundEvent,
+    BEEP_CANT_DO, BEEP_DISABLED, BEEP_TRAFFIC_CONTROL, BEEP_JUMP_READY,
+    BEEP_TARGET_PLANET, BEEP_TARGET_SHIP, playUiSound, SOUND_FIRST_HOSTILE, UiSoundEvent,
 } from './ui_sound.js';
 import {
     firstHostileEdge, initialJumpReadyState, JumpReadyState, jumpReadyEdge,
-    risingEdge, targetChangedEdge,
+    risingEdge, targetChangedEdge, trafficControlAnswered,
 } from './ui_sound_logic.js';
 
 /**
@@ -66,14 +67,17 @@ export const TargetShipBeepSystem = new System({
 });
 
 // A planet/stellar was selected (number keys, click, nav all write
-// PlanetTargetComponent).
+// PlanetTargetComponent). Not when the selecting `l` was answered by
+// traffic control there (trafficControlAnswered): that press plays the
+// answer's beep (TrafficRequestBeep / TrafficClearedBeep) and nothing else.
 const TargetPlanetBeepSystem = new System({
     name: 'TargetPlanetBeep',
     args: [PlanetTargetComponent, UiSoundTriggerStateResource, Emit,
         PlayerShipSelector] as const,
-    step({ target }, state, emit) {
+    step(planetTarget, state, emit) {
+        const { target } = planetTarget;
         const { beep, next } = targetChangedEdge(state.prevPlanetTarget, target);
-        if (beep) {
+        if (beep && !trafficControlAnswered(planetTarget)) {
             emit(UiSoundEvent, { id: BEEP_TARGET_PLANET });
         }
         state.prevPlanetTarget = next;
@@ -81,6 +85,32 @@ const TargetPlanetBeepSystem = new System({
     // #156 pin (shared: ShipControl, Emit, UiSoundTriggerState):
     // UiSoundTriggersPlugin's registration order.
     after: [TargetShipBeepSystem],
+});
+
+// Traffic control answered the player: snd 151 "Beep2" with the request
+// line ("Hypergate is energized. Begin initial approach.", "Landing
+// request received. ...": the selecting `l` outside the clearance zone)
+// and again with the clearance (an `l` inside the zone, or entering it
+// with a standing request, no press). MEASURED (reference "Hypergate
+// approach (gateapproach)"): at a hypergate and at a port, one 151 per
+// line, from the same frame as the line, and nothing else (the selecting
+// press plays no 150); a station is a GUESS (the planets' rule). A
+// refusal ("too far", a denial) is LandingBlockedEvent's 153 instead.
+const TrafficRequestBeepSystem = new System({
+    name: 'TrafficRequestBeep',
+    events: [LandingRequestEvent],
+    args: [LandingRequestEvent, Emit, PlayerShipSelector] as const,
+    step(_request, emit) {
+        emit(UiSoundEvent, { id: BEEP_TRAFFIC_CONTROL });
+    },
+});
+const TrafficClearedBeepSystem = new System({
+    name: 'TrafficClearedBeep',
+    events: [LandingClearedEvent],
+    args: [LandingClearedEvent, Emit, PlayerShipSelector] as const,
+    step(_cleared, emit) {
+        emit(UiSoundEvent, { id: BEEP_TRAFFIC_CONTROL });
+    },
 });
 
 // Your own ship became disabled (DisabledComponent appears). Optional so the
@@ -309,6 +339,8 @@ export const UiSoundTriggersPlugin: Plugin = {
         });
         world.addSystem(TargetShipBeepSystem);
         world.addSystem(TargetPlanetBeepSystem);
+        world.addSystem(TrafficRequestBeepSystem);
+        world.addSystem(TrafficClearedBeepSystem);
         world.addSystem(DisabledBeepSystem);
         world.addSystem(JumpReadyBeepSystem);
         world.addSystem(FirstHostileBeepSystem);
@@ -386,6 +418,8 @@ export const UiSoundTriggersPlugin: Plugin = {
         world.removeSystem(FirstHostileBeepSystem);
         world.removeSystem(JumpReadyBeepSystem);
         world.removeSystem(DisabledBeepSystem);
+        world.removeSystem(TrafficClearedBeepSystem);
+        world.removeSystem(TrafficRequestBeepSystem);
         world.removeSystem(TargetPlanetBeepSystem);
         world.removeSystem(TargetShipBeepSystem);
         world.resources.delete(UiSoundTriggerStateResource);

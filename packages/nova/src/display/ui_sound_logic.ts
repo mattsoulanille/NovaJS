@@ -5,7 +5,26 @@
  * audio) so the edge semantics are unit-testable in isolation.
  */
 
-import { canJump, JumpReadinessInputs } from '../nova_plugin/travel/index.js';
+import {
+    canJump, JumpReadinessInputs, PlanetTarget,
+} from '../nova_plugin/travel/index.js';
+
+/**
+ * Whether the stellar selection the ship holds was made by an `l` that
+ * traffic control ANSWERED there: PlanetTarget `requested` (the request
+ * line) or `cleared` (the clearance) naming the selection, both set on
+ * the tick of that press. That press plays the answer's snd 151 alone,
+ * not the selection beep (150). MEASURED (reference "Hypergate approach
+ * (gateapproach)"): a hypergate's request and clearance and a port's
+ * request and clearance each played one 151 and nothing else; a station
+ * is a GUESS (the planets' rule).
+ */
+export function trafficControlAnswered(planetTarget: PlanetTarget):
+    boolean {
+    const { target } = planetTarget;
+    return target !== undefined && (planetTarget.requested === target
+        || planetTarget.cleared === target);
+}
 
 /** A target selection changed to a new, non-empty target this tick. */
 export function targetChangedEdge(prev: string | undefined,

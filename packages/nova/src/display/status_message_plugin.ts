@@ -280,7 +280,7 @@ const ShowLandingBlockedMessage = new System({
 // GUESS that it is always that form: one run). At a port or a station:
 // the two pieces the sim drew (stellarClearedMessage; reference "Planet
 // and station clearance, wave 31", finding 1), automatic or not.
-// No beep: nothing was refused.
+// Its beep, snd 151, is ui_sound_triggers_plugin.ts TrafficClearedBeep.
 const ShowLandingClearedMessage = new System({
     name: 'ShowLandingClearedMessage',
     events: [LandingClearedEvent],
@@ -308,7 +308,8 @@ const ShowLandingClearedMessage = new System({
 // initial approach." etc., status_bar_content.ts landingRequestMessage;
 // reference "Hypergate `l` range and the request lines, wave 29"). The
 // form comes from the sim's salted hash (LandingRequestEvent `form`), so
-// it is the same on every peer. No beep: nothing was refused.
+// it is the same on every peer. Its beep, snd 151, is
+// ui_sound_triggers_plugin.ts TrafficRequestBeep.
 const ShowLandingRequestMessage = new System({
     name: 'ShowLandingRequestMessage',
     events: [LandingRequestEvent],

@@ -51,6 +51,11 @@ export const BEEP_CANT_DO = 'nova:153';
 /** snd 154 "beep 5": a jump became possible (jump route + far enough out). */
 export const BEEP_JUMP_READY = 'nova:154';
 
+/** snd 151 "beep 2" again: traffic control answers the player at a
+ * hypergate, a port or a station (the request line, and the clearance,
+ * pressed or on approach; reference "Hypergate approach (gateapproach)"). */
+export const BEEP_TRAFFIC_CONTROL = BEEP_DISABLED;
+
 // Map open/close reuse the ship/planet target beeps (Matthew's assignment).
 export const BEEP_MAP_OPEN = BEEP_TARGET_SHIP;   // snd 152
 export const BEEP_MAP_CLOSE = BEEP_TARGET_PLANET; // snd 150
