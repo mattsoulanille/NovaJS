@@ -292,18 +292,28 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 weapons({ [MISSILE]: missile }), outfits(ammo))).toBeFalse();
         });
 
-        it('is not when anything else is mounted: a gun, a fuel weapon',
-            () => {
+        it('counts only the ammo-using weapons: a gun or a fuel weapon '
+            + 'beside the empty missiles does not keep it in (bayammo)', () => {
                 const dry = new Map([[MISSILES, { count: 0 }]]);
                 const all = weapons({
                     [MISSILE]: missile, [GUN]: gun, [FUEL_GUN]: fuelGun,
                 });
                 expect(outOfAmmo(new Map([[MISSILE, state(1)], [GUN, state(1)]]),
-                    dry, all, outfits(ammo))).toBeFalse();
+                    dry, all, outfits(ammo))).toBeTrue();
                 expect(outOfAmmo(new Map([[MISSILE, state(1)],
                     [FUEL_GUN, state(1)]]), dry, all, outfits(ammo)))
+                    .toBeTrue();
+                // Missiles left: still in.
+                expect(outOfAmmo(new Map([[MISSILE, state(1)], [GUN, state(1)]]),
+                    new Map([[MISSILES, { count: 2 }]]), all, outfits(ammo)))
                     .toBeFalse();
             });
+
+        it('is never for a ship with no ammo-using weapon', () => {
+            const all = weapons({ [GUN]: gun, [FUEL_GUN]: fuelGun });
+            expect(outOfAmmo(new Map([[GUN, state(1)], [FUEL_GUN, state(1)]]),
+                new Map(), all, outfits(ammo))).toBeFalse();
+        });
 
         it('is not for an unarmed ship, or a weapon not staged', () => {
             expect(outOfAmmo(new Map(), new Map(), weapons({}), outfits({})))
@@ -344,25 +354,29 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 expect(departedAt! - dryAt!).toBeGreaterThanOrEqual(0);
             });
 
-        it('stays with a gun aboard, or without the flag', async () => {
-            const { world, addShip } = await hullWorld();
-            await addShip('enemy', TARGET_HULL, 600, 0, THEM);
-            const gunner = await addShip('gunner', GUN_AND_MISSILE, 0, 0, US,
-                { aiType: 3 });
-            const unflagged = await addShip('unflagged', MISSILE_ONLY_NO_FLAG,
-                0, 50, US, { aiType: 3 });
-            const modes = new Set<string | undefined>();
-            runFor(world, 30, () => {
-                modes.add(npcOf(world, 'gunner')?.mode);
-                modes.add(npcOf(world, 'unflagged')?.mode);
+        it('leaves with a gun aboard too once its missiles are spent '
+            + '(bayammo w1gun); without the flag it stays', async () => {
+                const { world, addShip } = await hullWorld();
+                await addShip('enemy', TARGET_HULL, 600, 0, THEM);
+                const gunner = await addShip('gunner', GUN_AND_MISSILE, 0, 0,
+                    US, { aiType: 3 });
+                const unflagged = await addShip('unflagged',
+                    MISSILE_ONLY_NO_FLAG, 0, 50, US, { aiType: 3 });
+                const gunnerModes = new Set<string | undefined>();
+                const unflaggedModes = new Set<string | undefined>();
+                runFor(world, 30, () => {
+                    gunnerModes.add(npcOf(world, 'gunner')?.mode);
+                    unflaggedModes.add(npcOf(world, 'unflagged')?.mode);
+                });
+                expect(gunner.components.get(OutfitsStateComponent)!
+                    .get(MISSILES)?.count ?? 0).toBe(0);
+                expect(unflagged.components.get(OutfitsStateComponent)!
+                    .get(MISSILES)?.count ?? 0).toBe(0);
+                expect(gunnerModes.has('attack')).toBeTrue();
+                expect(gunnerModes.has('depart')).toBeTrue();
+                expect(unflaggedModes.has('attack')).toBeTrue();
+                expect(unflaggedModes.has('depart')).toBeFalse();
             });
-            expect(gunner.components.get(OutfitsStateComponent)!
-                .get(MISSILES)?.count ?? 0).toBe(0);
-            expect(unflagged.components.get(OutfitsStateComponent)!
-                .get(MISSILES)?.count ?? 0).toBe(0);
-            expect(modes.has('attack')).toBeTrue();
-            expect(modes.has('depart')).toBeFalse();
-        });
     });
 
     describe('AI afterburner (shïp Flags 0x0040)', () => {

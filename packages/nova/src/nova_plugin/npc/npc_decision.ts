@@ -725,10 +725,10 @@ export const NpcDecisionSystem = new System({
             }
         }
 
-        // OUT OF AMMO (shïp Flags2 0x0080; npc_out_of_ammo.ts, reference
-        // W1 wave 15): a hull with the flag whose every weapon draws from
-        // an empty magazine leaves by the ordinary jump-out, whatever its
-        // AI type. Not while held, not a ship already fleeing (it is
+        // OUT OF AMMO (shïp Flags2 0x0080; npc_out_of_ammo.ts, references
+        // W1 wave 15 and bayammo): a hull with the flag whose every
+        // AMMO-USING weapon draws from an empty magazine (its guns do not
+        // count) leaves by the ordinary jump-out, whatever its AI type. Not while held, not a ship already fleeing (it is
         // leaving anyway), and not a ship protecting a player (it stays
         // with them; unmeasured). Synced state and staged caches only; it
         // returns before any draw below, the same way for every peer.

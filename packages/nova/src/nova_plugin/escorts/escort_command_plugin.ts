@@ -52,7 +52,8 @@ import { TargetComponent } from '../ship/index.js';
 import {
     shortestSuicideReachOfStates, suicideWeaponInReachState, weaponReach,
 } from '../ship/index.js';
-import { WeaponsStateComponent, WeaponState } from '../ship/index.js';
+import { OutfitsStateComponent, WeaponsStateComponent, WeaponState } from '../ship/index.js';
+import { outOfAmmo } from '../npc/index.js';
 
 /**
  * ============================================================================
@@ -866,6 +867,68 @@ export function formationTurretKind(weapon: WeaponData | undefined)
 }
 
 /**
+ * ============================================================================
+ * A bay fighter out of ammo flies home and docks (shïp Flags2 0x0080)
+ * ============================================================================
+ *
+ * EVN Bible, shïp Flags2 0x0080: "AI ships of this type will run away/dock
+ * if out of ammo for all ammo-using weapons". For a bay fighter the "dock"
+ * is its carrier's hangar: a fighter of such a hull whose ammo-using
+ * weapons are all spent (npc_out_of_ammo.ts's outOfAmmo) is given
+ * 'returnToBay', and EscortCommandBehaviorSystem flies it home to dock
+ * (ReturnAI, CollectableEscortAI), refunding its round to the bay. The
+ * carrier relaunches it as a fresh hull with its stock loadout (bay_plugin:
+ * docking replenishes), on the bay's reload, while it still fights.
+ *
+ * MEASURED (reference "Bay fighters out of ammo (bayammo)"): the stock Fed
+ * Anaconda (2 Light Blasters, 6 IR missiles) turned for its NPC carrier at
+ * its sixth missile and docked; the player's two came home with their
+ * target still alive and no order, and came back out with missiles again
+ * though the player carried none (the free refill); with 30 rockets added
+ * it went home only when those were spent too; without the flag it never
+ * did; a fighting NPC carrier relaunched it, full, again and again.
+ *
+ * Every launched fighter of such a hull, whoever's carrier launched it:
+ * an NPC carrier's wings (NpcWingCommandSystem's mirror skips a wing
+ * already flying home, so the recall sticks), a carrier escort's wings
+ * (EscortCommandPropagationSystem, the same), and the player's own
+ * fighters. The recall is re-applied every tick while the fighter is dry,
+ * so an order given to a dry fighter on its way home (the player's `f`)
+ * does not turn it back into the fight. Orphans (no EscortCommand: their
+ * carrier is dead, OrphanedBayFighterSystem) are ordinary NPCs and fall
+ * under npc_decision.ts's own out-of-ammo rule instead.
+ *
+ * Runs after the two mirrors and before the behavior system, so a dry
+ * wing's mirrored order never reaches the steering. Synced state and the
+ * staged weapon / outfit caches only; no PRNG, no clock; the write is
+ * idempotent.
+ */
+export const OutOfAmmoFighterSystem = new System({
+    name: 'OutOfAmmoFighter',
+    args: [BayFighterComponent, EscortCommandComponent, ShipDataComponent,
+        WeaponsStateComponent, Optional(OutfitsStateComponent),
+        SimulationGameDataResource, GetEntity] as const,
+    step(_bayFighter, command, shipData, weapons, outfits, gameData,
+        entity) {
+        if (command.command === 'returnToBay'
+            || !shipData.aiFlags.runsAwayWhenOutOfAmmo
+            || !entity.components.has(ReturnWhenTargetRemovedComponent)) {
+            return;
+        }
+        if (!outOfAmmo(weapons, outfits,
+            id => gameData.data.Weapon.getCached(id),
+            id => gameData.data.Outfit.getCached(id))) {
+            return;
+        }
+        entity.components.set(EscortCommandComponent,
+            { command: 'returnToBay' });
+    },
+    after: [TimeSystem, EscortCommandPropagationSystem,
+        NpcWingCommandSystem],
+    before: [MovementSystem],
+});
+
+/**
  * Executes each escort's current command every tick: steering, firing,
  * command completion, and the formation-time turret rule
  * ({@link formationTurretKind}). Formation STATION-KEEPING itself stays in FormationSystem
@@ -1192,7 +1255,8 @@ export const EscortCommandBehaviorSystem = new System({
             weapon.firing = chosen !== undefined;
         }
     },
-    after: [TimeSystem, EscortCommandPropagationSystem, NpcWingCommandSystem],
+    after: [TimeSystem, EscortCommandPropagationSystem, NpcWingCommandSystem,
+        OutOfAmmoFighterSystem],
     // NpcPlunderBoardSystem is a #237 pin (shared: *).
     before: [MovementSystem, NpcPlunderBoardSystem],
 });
@@ -1206,6 +1270,7 @@ export const EscortCommandPlugin: Plugin = {
         world.addSystem(EscortCommandInputSystem);
         world.addSystem(EscortCommandPropagationSystem);
         world.addSystem(NpcWingCommandSystem);
+        world.addSystem(OutOfAmmoFighterSystem);
         world.addSystem(EscortCommandBehaviorSystem);
     },
 };
