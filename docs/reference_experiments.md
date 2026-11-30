@@ -36263,7 +36263,8 @@ unmeasured). Synced state only, no schema change. **Not applied:** finding
 5 (ammo-only stays armed in NovaJS: stock Auroran and Thamgiir
 interceptors carry only the ammo-fed Hail Chaingun, and W1 disagrees;
 needs a ruling or a traffic rig) and finding 3's PD-at-ships (a separate
-point_defense.ts question). Specs: `N/npc/on_sight_test.ts`,
+point_defense.ts question; measured and applied in "Point defense at ships
+(pdships)" below). Specs: `N/npc/on_sight_test.ts`,
 `escort_hostility_agreement_test.ts` (unarmed / PD-only / bay-only rows),
 `npc_fight_back_test.ts` (an unarmed xenophobic warship neither starts
 nor returns a fight); specs whose hunters were weaponless default hulls
@@ -36430,6 +36431,93 @@ Confidence: high for 1-4 (two sizes, three systems, 21 ground-truth shots,
 shots, `recording.mp4`, `recording.events.json`; `sol_win_coast1.jsonl`,
 `sol_full_c1.jsonl`, `sol_full_c2.jsonl`, `holpa.jsonl`, `w43/*.jsonl`
 (track output); `tools/`, `scen/`, `pilots/`).
+
+### Point defense at ships (pdships), NOVAREF_OWNER=pdships: an NPC's point-defense turret fires at the player's ship only when the player's hull carries shïp Flags2 0x0008 AND the NPC is hostile to the player: an always-hostile AI 3's PD shot at the PD-vulnerable Kit Lancer in every run, never at the same hull with 0x0008 cleared, and an independent (neutral, yellow) AI 3's identical PD at the same distance never fired at the PD-vulnerable one (2026-11-30)
+
+**Question** (unarmed's finding 3, the hub's brief FIX_PD_AT_SHIPS). In
+unarmed's `pd` run an immobile always-hostile AI 3 whose only weapon was a
+point-defense turret (wëap Guidance 9) shot at the PLAYER'S SHIP. Was that
+because the player's hull is PD prey (the Bible's shïp Flags2 0x0008, "Ship
+can be fired on by point defense systems", ~:2572), and does the turret
+need the player to be its enemy? Matthew (2026-11-30): "This depends on
+whether your ship has the 'vulnerable to PD' tag, and nova is inconsistent
+with how it respects that. I'm fine with us just saying that if there's a
+hostile ship vulnerable to PD in range and no other priority targets, we
+can fire on it, if we can't figure out Nova's rules for this."
+
+**The unarmed run's player hull.** shïp 703 Kit Lancer
+(`kits/testkit.mjs`): Flags2 **0x00C8** = 0x0080 | 0x0040 | **0x0008**, so
+it WAS PD-vulnerable. (pdcover cleared the flag on purpose, 0x00C0, so its
+player PD-beam rig could not be shot at.)
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/xp_pdships.mjs`: unarmed's
+scaffold imported in its `pd` mode (sÿst 2153 Kit Fight Range, no traffic;
+immobile discs, Shield 600 / Armor 900, Near at 233 px, Far at 322 px; one
+landing places both; wëap 341 UA PD = the Kit Raider Gun as Guidance 9),
+re-armed per PD_MODE. Census at 0, 40 and 70 s (Tab x4 each) with 14 watch
+shots between, as unarmed. Bolts counted per window shot by
+`tools/bolts.mjs` (warm-coloured clusters off the discs, the planet and the
+static stars, classified by which disc-to-player line they lie on), and
+the shots checked by eye.
+
+| run | player hull | Near (233 px) | Far (322 px) | corners | PD bolts at the player (26 shots) |
+|---|---|---|---|---|---|
+| unarmed `pd` (control, 2026-11-30) | Kit Lancer, 0x00C8 (PD prey) | UA PD, gövt 362 | UA NoAI, gövt 362 | red / red | **18** from Near |
+| `safe` | Kit Lancer overridden to **0x00C0** (not PD prey) | UA PD, gövt 362 | UA PD, gövt 362 | red / red (x3) | **0** (neither disc) |
+| `neutral` | Kit Lancer, 0x00C8 (PD prey) | UA PD, AI 3 of **no gövt** (-1) | UA PD, gövt 362 | **yellow** / red (x3) | **0** from Near; **22** from Far |
+
+**Findings.**
+1. **The flag matters**: the same hostile PD discs that shoot a 0x0008
+   hull never fired at the hull without it (`safe`), in 70 s at 233 and
+   322 px.
+2. **Hostility matters**: an independent AI 3 (yellow corners) with the
+   identical turret, at the distance where the hostile one fires, never
+   fired at the PD-vulnerable player; the hostile Far disc in the same run
+   fired at it throughout (`neutral`).
+3. Nova's rule here is simple and consistent with Matthew's fallback: a
+   PD turret fires at a ship that is PD-vulnerable and hostile to it, in
+   range. Not measured: whether an incoming missile is preferred (no
+   missile was in the air in these runs); NovaJS keeps its missiles-first
+   priority.
+
+**NovaJS before (main 140f10cd).** point_defense.ts already had the rule
+(missiles first, then the nearest HOSTILE PD-vulnerable ship, any ship
+class with the flag, the player's included), but `hostile` was the
+corner rule (hostility.ts styleForTarget) read from the turret owner's
+seat, which is written for a BRAINLESS viewer: it asks how the target is
+disposed toward the viewer. For an NPC owner looking at a flagless player
+it found nothing (the player hunts nobody), so an NPC's PD never shot a
+player ship; the integration spec "fires at a hostile player whose hull is
+PD-vulnerable" failed (no shot).
+
+**Applied (pdships).** `combat/hostility.ts` `isPointDefenseEnemy`: the
+corner rule from the owner's seat, OR, when the owner has an NPC brain (not
+a stellar), the same rule from the TARGET's seat (the NPC is red on that
+ship's HUD), with a disabled target excluded. Used for the `hostile` fact
+by the turret's aim (`fire_weapon_plugin.ts` choosePointDefenseTarget) and
+by the PD round's and PD beam's hit test (`projectile_plugin.ts`,
+`beam_plugin.ts`), so aim and damage agree. Player-owned turrets (the
+player's ship, hired escorts, bay fighters: owner = the player) are
+unchanged: only ships red on the player's HUD. Applies to NPC turrets on
+any PD-vulnerable ship they are at war with, including another NPC's
+fighters. Synced state only, no schema change. Specs:
+`N/combat/point_defense_integration_test.ts` "an NPC's turret at the
+player (reference pdships)" (fires at a hostile PD-vulnerable player; not
+at a hull without the flag; not as an AI 1 raider trader; not after a
+bribe; an incoming missile first; the round damages the player). Headless:
+`packages/nova/scripts/pd_ships_browser.mjs` (a plug-in puts AI 3 pirates
+armed only with the stock Quad Light Blaster Turret, wëap 133, Guidance 9,
+in Kania: 25 pirate PD shots aimed at a Shuttle player, nova:128 with
+0x0008; 0 at a Leviathan player, nova:131 without it).
+
+Confidence: high for 1 and 2 (26 shots per run, every one classified, by
+script and by eye, against a 18/26 and 22/26 positive control); one run
+per cell.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-pdships/`
+(`runs/safe/20261130-094008-pd_safe/`, `runs/neutral/20261130-094425-pd_neutral/`
+(`14-w-00`: a Far bolt on the way to the player, Near silent); `tools/`
+gen.mjs, census.mjs, bolts.mjs, queue.sh; `scen/`, `pilotspecs/`).
 
 ## Pending
 
