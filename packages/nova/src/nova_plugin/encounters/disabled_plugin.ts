@@ -21,7 +21,9 @@ import { deriveRepair, DisabledComponent, DisabledState, disabledCoastSpeed, isB
 import { registerEntityDeriver } from '../core/index.js';
 import { SimulationGameDataResource } from '../core/index.js';
 import { ArmorComponent, ExplodingComponent, ShieldComponent } from '../ship/index.js';
-import { FormationSystem, NpcAfterburnerSystem, NpcSteeringSystem } from '../npc/index.js';
+import {
+    FormationCarrySystem, FormationSystem, NpcAfterburnerSystem, NpcSteeringSystem,
+} from '../npc/index.js';
 import { OutfitsStateComponent } from '../ship/index.js';
 import { ProvideFromCache } from '../core/index.js';
 import { ControlledByComponent, ShipControlEvent, ShipControlStateComponent } from '../player/index.js';
@@ -370,7 +372,7 @@ export const DisabledMovementSystem = new System({
     after: [TimeSystem, ShipDisableSystem, ControlShipSystem,
         JumpSequenceSystem, EffectiveMovementPhysicsSystem,
         NpcSteeringSystem, NpcAfterburnerSystem, FormationSystem,
-        EscortCommandBehaviorSystem,
+        FormationCarrySystem, EscortCommandBehaviorSystem,
         EscortLandingSystem, ReturnAI, FollowAI,
         // A hulk in a gravity well is pulled, then coasts (GUESS: not
         // measured on a disabled ship).

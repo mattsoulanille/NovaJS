@@ -12,7 +12,9 @@ import {
     DisabledComponent, isCloaked,
 } from '../ship/index.js';
 import { EscortCommandComponent } from '../player/index.js';
-import { EffectiveMovementPhysicsSystem, JumpComponent } from '../travel/index.js';
+import {
+    EffectiveMovementPhysicsSystem, GravitySystem, JumpComponent,
+} from '../travel/index.js';
 import { NpcAfterburnerSystem } from './npc_afterburner.js';
 import { NpcComponent } from './npc_component.js';
 import { NpcDecisionSystem } from './npc_decision.js';
@@ -232,7 +234,10 @@ export const FormationCarrySystem = new System({
                 movementPhysics.maxVelocity, movement.velocity.length);
         }
     },
+    // (shared: MovementPhysics) GravitySystem also writes the velocity;
+    // BayLaunchBrakeSystem and DisabledMovementSystem pin themselves after
+    // this one.
     after: [FormationSystem, EffectiveMovementPhysicsSystem,
-        NpcAfterburnerSystem],
+        NpcAfterburnerSystem, GravitySystem],
     before: [MovementSystem],
 });

@@ -34,7 +34,7 @@ import { WeaponConstructors, WeaponEntry } from '../combat/index.js';
 import { BeamCollisionSystem, BeamResetSystem, BlastCollisionSystem, DropExplodingTargetSystem, TargetIndexProvider } from '../combat/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
 import { DeathAIComponent } from '../npc/index.js';
-import { FormationComponent, FormationSystem, NpcAfterburnerSystem, NpcComponent, NpcSteeringSystem, nextFormationSlot } from '../npc/index.js';
+import { FormationCarrySystem, FormationComponent, FormationSystem, NpcAfterburnerSystem, NpcComponent, NpcSteeringSystem, nextFormationSlot } from '../npc/index.js';
 import { GravitySystem } from '../travel/index.js';
 import { EscortLandingComponent, PlayerEscortComponent } from '../player/index.js';
 import { ShipComponent, shipSlotFree } from '../ship/index.js';
@@ -591,7 +591,7 @@ export const BayLaunchBrakeSystem = new System({
     // before the move (encounters' DisabledMovementSystem, which coasts a
     // hulk, runs after it).
     after: [TimeSystem, FormationSystem, GravitySystem,
-        NpcAfterburnerSystem],
+        NpcAfterburnerSystem, FormationCarrySystem],
     before: [MovementSystem],
 });
 
