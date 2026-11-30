@@ -266,7 +266,8 @@ export type LandingRequestKind = t.TypeOf<typeof LandingRequestKindType>;
  *
  * The line: a gate's is one of STR# 2002 one-based 91-93 ("You are cleared
  * for hypergate entry." etc.; reference "Gate map, wave 27"), the form
- * picked display-side (#91 when `automatic`); a station's or planet's is
+ * drawn display-side, `automatic` or not (reference "Hypergate approach
+ * (gateapproach)": #91 and #93 on approach); a station's or planet's is
  * #94-96 / #97-99 ("Cleared to dock" / "<ship>, you're cleared to land."
  * / "You are cleared to land.") then #100 "Commence final approach." or
  * #101 "Welcome to <port>.", the two pieces drawn in the sim by salted
@@ -280,7 +281,8 @@ export const LandingClearedEventType = t.intersection([
     t.type({ kind: LandingRequestKindType }),
     t.partial({
         /** Cleared on entering the zone with a standing request, no press
-         * (a gate's line is then #91: GUESS that it always is, one run). */
+         * (a gate's line is drawn as a pressed one's: reference "Hypergate
+         * approach (gateapproach)", #91 twice and #93 once). */
         automatic: t.boolean,
         /** A port's or station's display name, for #101 "Welcome to". */
         stellarName: t.string,

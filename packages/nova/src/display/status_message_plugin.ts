@@ -275,9 +275,10 @@ const ShowLandingBlockedMessage = new System({
 // 1 / 6 / 3; reference "Hypergate clearance lines, wave 28"). Math.random
 // is fine here: the line is this client's own status line and nothing in
 // the simulation reads it. The clearance a standing request gets on
-// entering the zone with no press (`automatic`) is #91, "Cleared for
-// hypergate entry, <ship>." (reference "Hypergates, wave 30", finding 3;
-// GUESS that it is always that form: one run). At a port or a station:
+// entering the zone with no press (`automatic`) draws the same way: #91
+// in wave 30's run and gateapproach's fast one, #93 "You are cleared for
+// hypergate entry." in its slow one (reference "Hypergate approach
+// (gateapproach)"; wave 30's "always #91" GUESS is gone). At a port or a station:
 // the two pieces the sim drew (stellarClearedMessage; reference "Planet
 // and station clearance, wave 31", finding 1), automatic or not.
 // Its beep, snd 151, is ui_sound_triggers_plugin.ts TrafficClearedBeep.
@@ -287,7 +288,7 @@ const ShowLandingClearedMessage = new System({
     args: [LandingClearedEvent, StatusLineResource, TimeResource,
         PlayerShipSelector, Optional(PlayerNamesComponent),
         Optional(ShipDataComponent)] as const,
-    step({ kind, automatic, form, welcome, stellarName }, statusLine,
+    step({ kind, form, welcome, stellarName }, statusLine,
         { time }, _player, names, shipData) {
         const shipName = playerShipName(names, shipData && displayName(shipData.name));
         if (kind !== 'hypergate') {
@@ -296,8 +297,7 @@ const ShowLandingClearedMessage = new System({
                 time);
             return;
         }
-        const gateForm = automatic ? 0
-            : Math.floor(Math.random() * HYPERGATE_CLEARED_FORMS);
+        const gateForm = Math.floor(Math.random() * HYPERGATE_CLEARED_FORMS);
         statusLine.setMessage(hypergateClearedMessage(gateForm, shipName),
             time);
     },
