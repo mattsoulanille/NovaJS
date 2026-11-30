@@ -6,7 +6,9 @@ import { Position, wrapNearestDelta } from "nova_ecs/datatypes/position";
 import { Vector } from "nova_ecs/datatypes/vector";
 import { Optional } from "nova_ecs/optional";
 import { MovementState, MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
-import { TimeResource } from "nova_ecs/plugins/time_plugin";
+import {
+    TimeResource, TimeScaleResource, TimeSystem,
+} from "nova_ecs/plugins/time_plugin";
 import { Query } from "nova_ecs/query";
 import { System } from "nova_ecs/system";
 import * as PIXI from "pixi.js";
@@ -38,15 +40,58 @@ import { DrawStatusBarTarget } from "./status_bar_target.js";
  * 251.1 / 249.7 / 250.0 ms — blip positions, the centre arrow, the target
  * blip's flash and the sensor static alike, and nothing on it (the player's
  * dot included) changes in between. Everything the radar shows therefore
- * steps on this quantum of the display world's clock (TimeResource), never
- * per display frame and never Date.now. Maintainer ruling 2026-10-03: "We
- * can match the 4 per second update frequency."
+ * steps on this quantum of REAL time (radarRealTime), never per display
+ * frame and never Date.now. Maintainer ruling 2026-10-03: "We can match the
+ * 4 per second update frequency."
+ *
+ * The quantum is REAL time at every game speed: Matthew, 2026-11-29, on the
+ * original, "the radar update frequency stays constant between 1x and 2x
+ * speed. 2x doesn't make it update twice as many times per real second."
+ * So the target flash and the centre arrow's blink, which go one refresh
+ * on / one off, keep their 500 ms real period at 2x as well.
  */
 export const RADAR_REFRESH_MS = 250;
 
-/** Which radar refresh `time` (display-world ms) falls in. */
+/** Which radar refresh `time` (real ms, radarRealTime) falls in. */
 export function radarRefreshIndex(time: number): number {
     return Math.floor(time / RADAR_REFRESH_MS);
+}
+
+/** The radar's real-time clock: unscaled ms since the radar first stepped. */
+export interface RadarRealClock {
+    /** Real ms accumulated so far. */
+    real: number;
+    /** The display clock (TimeResource.time) when `real` was last advanced. */
+    lastDisplayTime: number | undefined;
+}
+
+/**
+ * Advances the radar's real-time clock to the display world's clock reading
+ * `displayTime` and returns the real ms so far.
+ *
+ * The display world's TimeResource is the wall clock SCALED by the room's
+ * speed (TimeScaleResource: 2 at 2x, #371 R2), so it runs twice as fast as
+ * real time at 2x. Dividing each frame's advance by the scale in force for
+ * that frame recovers the real elapsed time: TimeSystem adds exactly
+ * rawWallDelta * scale, and applyDisplaySpeed changes the scale only between
+ * steps, so this step's TimeSystem and this system read the same scale.
+ * Deriving it from the display clock (rather than a second Date read) keeps
+ * one time source for the display world, so jasmine's mockDate and the
+ * specs that set TimeResource directly drive the radar as before. Display
+ * only: nothing here reaches the sim or the wire.
+ */
+export function radarRealTime(clock: RadarRealClock, displayTime: number,
+    scale: number): number {
+    if (clock.lastDisplayTime !== undefined) {
+        const delta = displayTime - clock.lastDisplayTime;
+        // A clock that steps backwards (a reset) or a nonsense scale adds
+        // nothing rather than rewinding the radar.
+        if (delta > 0 && scale > 0) {
+            clock.real += delta / scale;
+        }
+    }
+    clock.lastDisplayTime = displayTime;
+    return clock.real;
 }
 
 /**
@@ -572,8 +617,12 @@ export class RadarPane {
     }
 }
 
-/** The radar refresh (radarRefreshIndex) DrawRadar last drew. */
-const RadarTime = new Component<{ lastRefresh: number }>('RadarTime');
+/**
+ * The radar refresh (radarRefreshIndex) DrawRadar last drew, and the real-
+ * time clock it counts refreshes on.
+ */
+const RadarTime = new Component<{ lastRefresh: number }
+    & RadarRealClock>('RadarTime');
 
 /**
  * Whether a ship's cloak takes it off the radar: actively cloaked with a
@@ -614,7 +663,8 @@ export function blipDisposition(style: TargetCornerStyle): Disposition {
 
 export const DrawRadar = new System({
     name: 'DrawRadar',
-    args: [Optional(RadarTime), TimeResource, SimulationTimeResource,
+    args: [Optional(RadarTime), TimeResource, Optional(TimeScaleResource),
+        SimulationTimeResource,
         StatusBarResource, MovementStateComponent,
     new Query([UUID, MovementStateComponent, ShipDataComponent,
         Optional(CloakActiveComponent), Optional(CloakComponent),
@@ -623,17 +673,22 @@ export const DrawRadar = new System({
         PlanetComponent] as const),
         SimulationGameDataResource, GetEntity, UUID, Entities,
         PlayerShipSelector, Optional(SystemIdResource)] as const,
-    step(radarTime, { time }, simTime, statusBar, { position }, ships, planets,
-        gameData, entity, playerUuid, entities, _player, systemId) {
+    step(radarTime, { time }, timeScale, simTime, statusBar, { position },
+        ships, planets, gameData, entity, playerUuid, entities, _player,
+        systemId) {
         if (!radarTime) {
-            radarTime = { lastRefresh: NaN };
+            radarTime = {
+                lastRefresh: NaN, real: 0, lastDisplayTime: undefined,
+            };
             entity.components.set(RadarTime, radarTime);
         }
-        // One redraw per RADAR_REFRESH_MS quantum of the display clock, on
-        // the quantum boundary: everything below — blip positions, sizes,
-        // the static roll, the arrow's direction and blink, the target
-        // flash — holds still for the whole quantum, as the original's does.
-        const refresh = radarRefreshIndex(time);
+        // One redraw per RADAR_REFRESH_MS quantum of REAL time, on the
+        // quantum boundary: everything below — blip positions, sizes, the
+        // static roll, the arrow's direction and blink, the target flash —
+        // holds still for the whole quantum, as the original's does, and
+        // there are four quanta per real second at 1x and 2x alike.
+        const refresh = radarRefreshIndex(
+            radarRealTime(radarTime, time, timeScale?.scale ?? 1));
         if (refresh !== radarTime.lastRefresh) {
             // Hide ships that are actively cloaked with a radar-hiding
             // cloak (bit 0x0002 "visible on radar" clear), unless the
@@ -783,7 +838,9 @@ export const DrawRadar = new System({
     },
     // #156 pin (shared: OutfitsState, ShipControl, SimulationGameData):
     // StatusBarPlugin registers after SystemEnvironmentPlugin.
-    after: [MurkOutfitSystem],
+    // TimeSystem: the refresh clock reads this frame's display time (by
+    // name alone, "DrawRadar" sorted before "time" and lagged a frame).
+    after: [MurkOutfitSystem, TimeSystem],
 });
 
 /**

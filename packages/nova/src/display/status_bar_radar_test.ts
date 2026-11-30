@@ -7,7 +7,9 @@ import { getDefaultStatusBarData } from 'novadatainterface/status_bar_data';
 import { Entity } from 'nova_ecs/entity';
 import { Position } from 'nova_ecs/datatypes/position';
 import { MovementState, MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
-import { TimeResource } from 'nova_ecs/plugins/time_plugin';
+import {
+    TimePlugin, TimeResource, TimeScaleResource,
+} from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { getIntegrationGameData } from '../communication/simulation_test_fixture.js';
@@ -32,7 +34,8 @@ import { StatusBar } from './status_bar.js';
 import {
     blipPixels, centerArrowPixels, centerArrowShown, CENTER_ARROW_HEAD,
     CENTER_ARROW_RADIUS, CENTER_ARROW_TAIL, CENTER_ARROW_TIP, DrawRadar, linePixels, RadarPane, radarBlinkOn,
-    radarCenterPixel, radarRefreshIndex, RADAR_REFRESH_MS, shipBlipSize,
+    radarCenterPixel, radarRealTime, radarRefreshIndex, RADAR_REFRESH_MS,
+    shipBlipSize,
     planetRadarShape, stellarRadarShape, stellarRadarSize,
     STELLAR_RING_MIN_SIZE, STELLAR_RING_PIXELS,
 } from './status_bar_radar.js';
@@ -57,7 +60,7 @@ describe('radar refresh clock (#358: the original redraws at 4 Hz)', () => {
         expect(radarRefreshIndex(250)).toBe(1);
         expect(radarRefreshIndex(499)).toBe(1);
         expect(radarRefreshIndex(500)).toBe(2);
-        // The display world's clock is epoch ms: still whole quanta.
+        // Any origin works: still whole quanta.
         const t = 1_790_000_000_125;
         expect(radarRefreshIndex(t + 124)).toBe(radarRefreshIndex(t));
         expect(radarRefreshIndex(t + 125)).toBe(radarRefreshIndex(t) + 1);
@@ -74,6 +77,33 @@ describe('radar refresh clock (#358: the original redraws at 4 Hz)', () => {
             expect(radarBlinkOn(radarRefreshIndex(t))).toBeFalse();
         }
         expect(radarBlinkOn(-1)).toBeFalse();
+    });
+});
+
+describe('radarRealTime (the refresh clock is real time at any speed)', () => {
+    it('counts the display clock\'s advance at 1x', () => {
+        const clock = { real: 0, lastDisplayTime: undefined };
+        expect(radarRealTime(clock, 1_790_000_000_000, 1)).toBe(0);
+        expect(radarRealTime(clock, 1_790_000_000_016, 1)).toBe(16);
+        expect(radarRealTime(clock, 1_790_000_000_266, 1)).toBe(266);
+    });
+
+    it('halves the display clock\'s advance at 2x, and follows a speed '
+        + 'change from the next frame', () => {
+        const clock = { real: 0, lastDisplayTime: undefined };
+        radarRealTime(clock, 1000, 2);
+        // 500 real ms at 2x is 1000 display ms.
+        expect(radarRealTime(clock, 2000, 2)).toBe(500);
+        // Back to 1x: display ms are real ms again.
+        expect(radarRealTime(clock, 2100, 1)).toBe(600);
+    });
+
+    it('never runs backwards', () => {
+        const clock = { real: 0, lastDisplayTime: undefined };
+        radarRealTime(clock, 1000, 1);
+        expect(radarRealTime(clock, 1300, 1)).toBe(300);
+        expect(radarRealTime(clock, 900, 1)).toBe(300);
+        expect(radarRealTime(clock, 1000, 1)).toBe(400);
     });
 });
 
@@ -467,6 +497,82 @@ describe('DrawRadar cadence', () => {
             }
         }
         expect(drawnAt).toEqual([0, 1, 2, 3]);
+    });
+
+    /**
+     * The real display clock: TimePlugin's wall-clock TimeSystem under
+     * jasmine's mocked Date, scaled by TimeScaleResource exactly as
+     * applyDisplaySpeed sets it for a 1x or 2x room. Steps one 60 fps
+     * frame at a time over `realMs` of REAL time and returns the real
+     * times (ms from the start) at which the radar redrew, with the arrow
+     * and flash arguments it drew with.
+     */
+    async function radarAtSpeed(speed: number, realMs: number) {
+        jasmine.clock().install();
+        try {
+            jasmine.clock().mockDate(new Date(1_790_000_000_000));
+            const world = new World('radar speed test');
+            await world.addPlugin(TimePlugin);
+            world.resources.set(TimeScaleResource, { scale: speed });
+            world.resources.set(SimulationTimeResource,
+                { time: 0, delta_ms: 0, delta_s: 0, frame: 0 });
+            world.resources.set(SimulationGameDataResource, gameData);
+            const drawRadar = jasmine.createSpy('drawRadar');
+            world.resources.set(StatusBarResource, {
+                radar: { drawRadar },
+            } as unknown as StatusBar);
+            world.addSystem(DrawRadar);
+            const player = new Entity('player');
+            player.components.set(PlayerShipSelector, undefined);
+            player.components.set(MovementStateComponent,
+                { position: new Position(-9000, 2000) } as MovementState);
+            player.components.set(TargetComponent, { target: 'npc' });
+            world.entities.set('player', player);
+            const draws: { at: number, arrow: boolean, flash: unknown }[] = [];
+            const frameMs = 1000 / 60;
+            let displayStart: number | undefined;
+            let displayEnd = 0;
+            for (let frame = 0; frame * frameMs < realMs; frame++) {
+                const at = Math.round(frame * frameMs);
+                jasmine.clock().mockDate(
+                    new Date(1_790_000_000_000 + at));
+                const before = drawRadar.calls.count();
+                world.step();
+                displayEnd = world.resources.get(TimeResource)!.time;
+                displayStart ??= displayEnd;
+                if (drawRadar.calls.count() > before) {
+                    const args = drawRadar.calls.mostRecent().args;
+                    draws.push({
+                        at, arrow: args[4] !== null, flash: args[5],
+                    });
+                }
+            }
+            return { draws, displayMs: displayEnd - displayStart! };
+        } finally {
+            jasmine.clock().uninstall();
+        }
+    }
+
+    it('redraws 4 times per REAL second at 1x and at 2x (Matthew, '
+        + '2026-11-29: "2x doesn\'t make it update twice as many times per '
+        + 'real second")', async () => {
+        for (const speed of [1, 2]) {
+            const { draws, displayMs } = await radarAtSpeed(speed, 2000);
+            // The display clock really did run at the room's pace...
+            expect(displayMs).toBeCloseTo(1983 * speed, -1);
+            // ...but the radar redrew on 250 ms boundaries of REAL time:
+            // 8 refreshes in 2 real s, the first at the first frame.
+            expect(draws.map(d => d.at))
+                .withContext(`${speed}x`)
+                .toEqual([0, 250, 500, 750, 1000, 1250, 1500, 1750]);
+        }
+    });
+
+    it('blinks the arrow and the target flash with a 500 ms REAL period at '
+        + '2x', async () => {
+        const { draws } = await radarAtSpeed(2, 1000);
+        expect(draws.map(d => d.arrow)).toEqual([true, false, true, false]);
+        expect(draws.map(d => d.flash)).toEqual(['npc', null, 'npc', null]);
     });
 
     it('passes the arrow and the target flash on alternate refreshes only',
