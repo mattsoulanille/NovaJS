@@ -1,7 +1,8 @@
 import * as t from 'io-ts';
 import { BayWeaponData, WeaponData } from 'novadatainterface/weapon_data';
 import { ShipAccelerationConversionFactor } from 'novaparse/parsers/constants';
-import { Emit, Entities, GetEntity, GetWorld, RunQueryFunction, UUID } from 'nova_ecs/arg_types';
+import { Emit, EmitFunction, Entities, GetEntity, GetWorld, RunQueryFunction, UUID } from 'nova_ecs/arg_types';
+import { EntityMap } from 'nova_ecs/entity_map';
 import { Component } from 'nova_ecs/component';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
@@ -26,18 +27,18 @@ import { registerSimulationBridgeEvent } from '../../communication/simulation_br
 import { deriveEntityComponents, SimulationGameDataResource } from '../core/index.js';
 import { OutfitsStateComponent, refreshShipPhysics, ShipPhysicsComponent } from '../ship/index.js';
 import { HitboxHullComponent, HurtboxHullComponent } from '../core/index.js';
-import { CollisionEvent, CollisionHitterComponent, CollisionVulnerabilityComponent } from '../core/index.js';
+import { CollisionEvent, CollisionHitterComponent, CollisionSystem, CollisionVulnerabilityComponent, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
 import { EscortCommandComponent, findControlledEntity } from '../player/index.js';
 import { ExitPointData } from '../combat/index.js';
 import { GovtComponent } from '../core/index.js';
 import { WeaponConstructors, WeaponEntry } from '../combat/index.js';
-import { BeamCollisionSystem, BeamResetSystem, BlastCollisionSystem, DropExplodingTargetSystem, TargetIndexProvider } from '../combat/index.js';
+import { BeamCollisionSystem, BeamDamageSystem, BeamResetSystem, BeamSystem, BlastCollisionSystem, DropExplodingTargetSystem, ProjectileProximityFuseSystem, TargetIndexProvider } from '../combat/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
 import { DeathAIComponent } from '../npc/index.js';
 import { FormationCarrySystem, FormationComponent, FormationSystem, NpcAfterburnerSystem, NpcComponent, NpcSteeringSystem, nextFormationSlot } from '../npc/index.js';
-import { GravitySystem } from '../travel/index.js';
-import { EscortLandingComponent, PlayerEscortComponent } from '../player/index.js';
-import { ShipComponent, shipSlotFree } from '../ship/index.js';
+import { GravitySystem, StellarAutoClearanceSystem } from '../travel/index.js';
+import { EscortLandingComponent, PlayerEscortComponent, SetControlledShipSystem } from '../player/index.js';
+import { ShipComponent, ShipDataComponent, shipSlotFree } from '../ship/index.js';
 import { SoundEvent } from '../core/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { WeaponsStateComponent } from '../ship/index.js';
@@ -203,7 +204,7 @@ export function fighterHome(fighter: Entity,
 
 /**
  * A bay fighter DOCKED with its carrier and was deleted for it
- * (CollectableEscortAI). Forwarded to the display like DeathEvent, for
+ * (BayDockRangeSystem / CollectableEscortAI). Forwarded to the display like DeathEvent, for
  * the one consumer that needs to tell this deletion from a loss: the
  * client's fleet ledger reads a removal that neither a death nor a
  * docking explains as a LOST fighter and refunds its round at the
@@ -640,45 +641,142 @@ const ReturnVulnerabilitySystem = new System({
     after: [BeamResetSystem, DropExplodingTargetSystem],
 });
 
+/**
+ * Docks returning fighter `uuid` into `home` (fighterHome) and deletes it.
+ *
+ * Docking restocks the bay: the round is credited back BEFORE the fighter
+ * is deleted, while its link to the launching bay is still readable. A
+ * fighter with no BayFighterComponent (state from a peer that predates it,
+ * or a collectable escort that a bay never launched) just docks and
+ * vanishes. Only its own carrier's bay takes the round back. A nested
+ * fighter whose carrier is gone docks at the player's ship and is
+ * credited to nothing: never to the player's own bay, and a carrier that
+ * docked comes back out with a full bay anyway (docking replenishes, see
+ * fighterHome's section).
+ *
+ * Deterministic: synced components only; no PRNG.
+ */
+function dockFighter(entity: Entity, uuid: string, home: string,
+    entities: EntityMap, gameData: SimulationGameDataInterface,
+    emit: EmitFunction, now: number) {
+    const source = entity.components.get(SourceComponent);
+    const bayFighter = entity.components.get(BayFighterComponent);
+    const carrier = entities.get(home);
+    if (bayFighter && carrier && home === source) {
+        refundFighterToBay(carrier, bayFighter.bayWeaponId, gameData);
+    }
+    entities.delete(uuid);
+    // Tell the display this deletion was a docking (issue #258): an event
+    // touches no simulation state and draws no PRNG.
+    emit(FighterDockedEvent, { carrier: home }, [uuid]);
+}
+
 const CollectableEscortAI = new System({
     name: 'CollectableEscortAI',
     events: [CollisionEvent],
-    args: [CollisionEvent, SourceComponent, Entities, UUID,
-        Optional(BayFighterComponent), SimulationGameDataResource,
-        CollectableEscortComponent, Emit, GetEntity] as const,
-    step(collision, source, entities, uuid, bayFighter, gameData, _c, emit,
-        entity) {
+    args: [CollisionEvent, Entities, UUID, SimulationGameDataResource,
+        CollectableEscortComponent, Emit, GetEntity, TimeResource] as const,
+    step(collision, entities, uuid, gameData, _c, emit, entity, time) {
         // It docks with the ship it is flying home to: its carrier, or
         // for a nested fighter whose carrier is gone, the player's ship
         // (fighterHome). Contact with anything else is not a docking.
+        // Only for a home with no sprite frame width to measure a reach
+        // by: otherwise BayDockRangeSystem docks it at bayDockReach, and
+        // contact alone does not (MEASURED: the original's Anaconda
+        // overlapped a Shuttle-sized carrier's sprite before it docked).
         const home = fighterHome(entity, entities);
-        if (home === undefined || collision.other !== home) {
+        if (home === undefined || collision.other !== home
+            || (entities.get(home)?.components.get(ShipDataComponent)
+                ?.spriteFrameWidth ?? 0) > 0) {
             return;
         }
-        // Docking restocks the bay: credit the round back BEFORE the
-        // fighter is deleted, while its link to the launching bay is
-        // still readable. A fighter with no BayFighterComponent (state
-        // from a peer that predates it, or a collectable escort that a
-        // bay never launched) just docks and vanishes, exactly as
-        // before.
-        // Only its own carrier's bay takes the round back. A nested
-        // fighter whose carrier is gone docks at the player's ship and is
-        // credited to nothing: never to the player's own bay, and a
-        // carrier that docked comes back out with a full bay anyway
-        // (docking replenishes, see fighterHome's section).
-        const carrier = entities.get(home);
-        if (bayFighter && carrier && home === source) {
-            refundFighterToBay(carrier, bayFighter.bayWeaponId, gameData);
-        }
-        entities.delete(uuid);
-        // Tell the display this deletion was a docking (issue #258):
-        // an event touches no simulation state and draws no PRNG.
-        emit(FighterDockedEvent, { carrier: home }, [uuid]);
+        dockFighter(entity, uuid, home, entities, gameData, emit, time.time);
     },
     // #237 pins (shared: *): among the CollisionEvent handlers, after
-    // beam's and before blast's.
-    after: [BeamCollisionSystem],
+    // beam's and before blast's. Reads the clock (the bay's reload
+    // restarts at the dock): after TimeSystem.
+    after: [TimeSystem, BeamCollisionSystem],
     before: [BlastCollisionSystem],
+});
+
+/**
+ * How near its carrier a returning fighter docks: max(|dx|, |dy|) between
+ * their centres under this many px, for a carrier whose base sprite frame
+ * is `carrierFrameWidth` px wide (ShipData.spriteFrameWidth). See
+ * BayDockRangeSystem for the measurement: the reach is the frame width
+ * itself (a square twice the sprite's), up to BAY_DOCK_REACH_CAP.
+ */
+export function bayDockReach(carrierFrameWidth: number): number {
+    return Math.min(carrierFrameWidth, BAY_DOCK_REACH_CAP);
+}
+/** The largest bayDockReach, px. MEASURED: see BayDockRangeSystem. */
+export const BAY_DOCK_REACH_CAP = 145;
+
+/**
+ * A returning fighter docks when it is within bayDockReach of its home,
+ * whether or not the two touch.
+ *
+ * MEASURED (reference "Bay fighters out of ammo (bayammo)", backlog
+ * follow-up, 2026-11-30: the player's own carrier, whose centre is the
+ * screen's, so the dock point reads straight off the frames; ~90 docks of
+ * a dry Fed Anaconda flying home): the fighter vanished in place, at the
+ * same max(|dx|, |dy|) from the carrier's centre whatever its angle of
+ * approach (the circle distance scattered by up to 60 px). Its last frame
+ * before the dock, by the carrier's sprite frame width W:
+ *    W  24 (Shuttle art)        21-24 px, median 23 (21 docks)
+ *    W 128 (Fed Carrier)       122-129, median 127 (9; bayammo's NPC ana1
+ *                              carrier alike, ~135 by eye)
+ *    W 144 (Leviathan art)     138-144, median 141 (26)
+ *    W 184 (Aurora Carrier art) 140-152, median 148 (31)
+ * Less half a frame's flight (2-3 px), the reach is W up to a cap near 145
+ * (the Leviathan's ~139 is 3-5 px inside its W: within the centre and
+ * centroid reading). So well off a big carrier's hull, and overlapping a
+ * small one's sprite (contact alone does not dock it). NovaJS docked on
+ * hull contact (66-74 px from a Fed Carrier). Like U9's landing square
+ * (1.7 W capped near 212), a frame-width square with a cap.
+ *
+ * Runs after the move, so it reads where the ships now are.
+ * Deterministic: synced positions and frame widths; fighters handled in
+ * the query's order, each deletion its own; no PRNG.
+ */
+export const BayDockRangeSystem = new System({
+    name: 'BayDockRange',
+    args: [ReturnComponent, CollectableEscortComponent,
+        MovementStateComponent, Optional(EscortLandingComponent), Entities,
+        UUID, SimulationGameDataResource, Emit, GetEntity,
+        TimeResource] as const,
+    step(_return, _collectable, movement, landing, entities, uuid, gameData,
+        emit, entity, time) {
+        if (landing) {
+            // Landing with the player wins over the bay (ReturnAI).
+            return;
+        }
+        const home = fighterHome(entity, entities);
+        if (home === undefined) {
+            return;
+        }
+        const homeEntity = entities.get(home);
+        const homeMovement = homeEntity?.components.get(MovementStateComponent);
+        if (!homeMovement) {
+            return;
+        }
+        const reach = bayDockReach(homeEntity!.components
+            .get(ShipDataComponent)?.spriteFrameWidth ?? 0);
+        const dx = Math.abs(movement.position.x - homeMovement.position.x);
+        const dy = Math.abs(movement.position.y - homeMovement.position.y);
+        if (Math.max(dx, dy) >= reach) {
+            return;
+        }
+        dockFighter(entity, uuid, home, entities, gameData, emit, time.time);
+    },
+    // After the move (it reads where the ships now are) and before
+    // anything that hits, fuses on or clears a ship this tick, so a docked
+    // fighter takes no part in them (#237 pins, shared: *).
+    after: [TimeSystem, MovementSystem],
+    before: [UpdateHitboxHullSystem, UpdateHurtboxHullSystem,
+        CollisionSystem, ProjectileProximityFuseSystem, BeamSystem,
+        BeamDamageSystem, StellarAutoClearanceSystem,
+        SetControlledShipSystem],
 });
 
 /**
@@ -788,7 +886,7 @@ export const OrphanedBayFighterSystem = new System({
 });
 
 /** Flips a fighter into the return-and-collect flow: fly home and be
- * scooped up on contact with the carrier. Triggered by the returnToBay
+ * scooped up within bayDockReach of the carrier (BayDockRangeSystem). Triggered by the returnToBay
  * escort command (escort_command_plugin). */
 export function startReturnHome(entity: Entity) {
     entity.components.set(ReturnComponent, undefined);
@@ -831,7 +929,7 @@ export const HOME_THRUST_ALIGNMENT = 0.6;
 
 /**
  * Flies an INERTIAL bay fighter home into its carrier (`home`, `homeUuid`)
- * so that it docks on contact instead of orbiting it.
+ * so that it reaches its dock instead of orbiting it.
  *
  * WHY NOT "NOSE ON THE CARRIER, FULL THRUST": that is a central force. A
  * fighter with any velocity across the line home keeps it, and thrusting
@@ -852,8 +950,8 @@ export const HOME_THRUST_ALIGNMENT = 0.6;
  * leads a carrier under way rather than chasing where it was), and it
  * burns along the error between that and its own velocity, which cancels
  * the drift across the line home (the arrival's #316 cure, npc_steering's
- * steerArrive). It never slows down: docking is the collision with the
- * carrier's hull (CollectableEscortAI), at any speed. On course the error
+ * steerArrive). It never slows down: it docks on crossing the carrier's
+ * dock reach (BayDockRangeSystem), at any speed. On course the error
  * is a sliver whose direction is noise, so the nose is pulled toward the
  * carrier as well (HOME_PULL_FRACTION); it thrusts only while roughly
  * aligned (HOME_THRUST_ALIGNMENT).
@@ -980,6 +1078,7 @@ export const BayPlugin: Plugin = {
         world.addSystem(ReturnAI);
         world.addSystem(ReturnVulnerabilitySystem);
         world.addSystem(CollectableEscortAI);
+        world.addSystem(BayDockRangeSystem);
         world.addSystem(OrphanedBayFighterSystem);
         world.addSystem(BayLaunchBrakeSystem);
     }
