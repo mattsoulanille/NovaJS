@@ -1478,6 +1478,21 @@ export const STATE_HASH_INTERVAL = 60;
 //    message kind changes. The derived wire schema fingerprint changes
 //    (77769a52b6163052 -> 7b0808e30843eb9f), and the join gate keeps older
 //    and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): an NPC's hypergate arrival is staged so the gate
+//    opens before the ship comes out (reference "NPC hypergate traffic,
+//    wave 60", "What an arrival looks like"). NpcSpawner gains the optional
+//    array `gateArrivals` (NpcGateArrivalType: gate uuid, `emergeAt`,
+//    `heading`, the hull `ship`, and a düde's `{aiType, govt}` or a whole
+//    FleetSpawn). Sim-rule change alongside (spawn/npc_spawn_plugin.ts
+//    NpcRespawnSystem, gateEmergeTime, emergeGateArrivals): a respawn drawn
+//    through a gate is recorded there and inserted GATE_ARRIVAL_LEAD_MS
+//    (2 s) later, or GATE_ARRIVAL_SPACING_MS after another pending at that
+//    gate; a staged arrival counts against the population target; a room
+//    seed clears them. No input or message kind changes. The derived wire
+//    schema fingerprint changes (7b0808e30843eb9f -> 2992b2f06a17a913),
+//    and the join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

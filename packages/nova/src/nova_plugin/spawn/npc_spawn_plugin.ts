@@ -36,7 +36,9 @@ import { DeathAIComponent } from '../npc/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
 import { FormationComponent, NpcComponent, formationSlotPosition, formationSpacing } from '../npc/index.js';
 import {
-    gateEmergenceState, gateUse, isWorkingHypergate, MAY_GATE_ARRIVAL_CHANCE,
+    GATE_ARRIVAL_LEAD_MS, GATE_ARRIVAL_SPACING_MS, GATE_SILHOUETTE_MS,
+    gateEmergenceKinematics, gateEmergenceState, gateUse, isWorkingHypergate,
+    MAY_GATE_ARRIVAL_CHANCE,
 } from '../npc/index.js';
 import { PlanetDataComponent } from '../travel/index.js';
 import { PersComponent } from './pers_plugin.js';
@@ -290,6 +292,33 @@ export const PersSpawnEntry = t.intersection([t.type({
 export type PersSpawnEntry = t.TypeOf<typeof PersSpawnEntry>;
 
 /**
+ * A traffic arrival through a hypergate that has been drawn but is not out
+ * yet (npc/npc_hypergate.ts; reference "NPC hypergate traffic, wave 60":
+ * the gate opens about 2 s before the ship comes out). The respawn tick
+ * that draws it records what comes out, and NpcRespawnSystem inserts it at
+ * `emergeAt`; meanwhile every peer's display opens the gate and fades the
+ * hull's silhouette in (display/gate_animation_plugin.ts,
+ * gate_silhouette_plugin.ts).
+ */
+export const NpcGateArrivalType = t.intersection([t.type({
+    /** The gate's entity uuid. */
+    gate: t.string,
+    /** Sim time (ms) the ship comes out. */
+    emergeAt: t.number,
+    /** The heading (radians) it comes out on, drawn with the arrival. */
+    heading: t.number,
+    /** The hull that comes out (a fleet's lead): what the silhouette
+     * shows. */
+    ship: t.string,
+}), t.partial({
+    /** A düde ship: its AI type and govt. */
+    dude: t.type({ aiType: t.number, govt: t.union([t.string, t.null]) }),
+    /** A whole flët (its escorts' counts are drawn as it comes out). */
+    fleet: FleetSpawn,
+})]);
+export type NpcGateArrival = t.TypeOf<typeof NpcGateArrivalType>;
+
+/**
  * Per-system NPC spawner state, attached to a dedicated entity with
  * the deterministic uuid 'npc spawner' (like 'asteroid field').
  */
@@ -331,6 +360,12 @@ export const NpcSpawnerType = t.intersection([t.type({
      * did.
      */
     awaitingEntrant: t.boolean,
+    /**
+     * The gate arrivals drawn and not out yet, in the order they were
+     * drawn (NpcGateArrivalType). Absent while there are none, and on
+     * pre-staging snapshots.
+     */
+    gateArrivals: t.array(NpcGateArrivalType),
 })]);
 export type NpcSpawnerType = t.TypeOf<typeof NpcSpawnerType>;
 export const NpcSpawnerComponent = new Component<NpcSpawnerType>('NpcSpawner');
@@ -1189,12 +1224,106 @@ export function gateArrivalState(world: World,
         return undefined;
     }
     gates.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-    const [, gate] = gates.length === 1 ? gates[0]
+    const [gateUuid, gate] = gates.length === 1 ? gates[0]
         : gates[random.below(gates.length)];
     const position = gate.components.get(MovementStateComponent)!.position;
     const data = gate.components.get(PlanetDataComponent)!;
-    return gateEmergenceState(Position.fromVectorLike(position),
-        data.gate?.emergenceAngle ?? null, shipData.physics.speed, random);
+    return {
+        gate: gateUuid,
+        ...gateEmergenceState(Position.fromVectorLike(position),
+            data.gate?.emergenceAngle ?? null, shipData.physics.speed,
+            random),
+    };
+}
+
+/**
+ * Where a gate arrival STAGED now (spawnNpc with a GateStaging) is due:
+ * GATE_ARRIVAL_LEAD_MS from now, the gate's whole opening; or, when one is
+ * already pending at that gate, out of the same opening
+ * GATE_ARRIVAL_SPACING_MS after the last of them (and never sooner than
+ * its silhouette needs).
+ */
+export function gateEmergeTime(pending: readonly NpcGateArrival[],
+    gate: string, now: number): number {
+    let last: number | undefined;
+    for (const arrival of pending) {
+        if (arrival.gate === gate) {
+            last = Math.max(last ?? -Infinity, arrival.emergeAt);
+        }
+    }
+    return last === undefined ? now + GATE_ARRIVAL_LEAD_MS
+        : Math.max(now + GATE_SILHOUETTE_MS, last + GATE_ARRIVAL_SPACING_MS);
+}
+
+/** Where spawnNpc puts a gate arrival instead of inserting it at once: the
+ * spawner's pending list and the sim time it is drawn at. */
+export interface GateStaging {
+    readonly pending: NpcGateArrival[];
+    readonly now: number;
+}
+
+/**
+ * Brings out every staged gate arrival due by `now` (in the order they were
+ * drawn), dropping it from `spawner.gateArrivals`: a düde ship or a whole
+ * flët at the gate's centre on its drawn heading, leaving at once
+ * (leaveFromGate), exactly as an unstaged gate arrival used to appear. A
+ * full system (the ship cap) or a gate gone from the world drops it.
+ * Returns how many ships came out. Deterministic: synced state, staged
+ * caches, and the fleet's escort counts from the world's Random.
+ */
+export function emergeGateArrivals(world: World,
+    gameData: SimulationGameDataInterface, ids: IdFactory, random: Random,
+    spawner: NpcSpawnerType, now: number): number {
+    const pending = spawner.gateArrivals;
+    if (!pending || pending.length === 0) {
+        return 0;
+    }
+    // The epsilon: the sim clock advances in 1000/60 ms steps, so the tick
+    // an arrival staged LEAD_MS ahead is due on can fall a rounding error
+    // short of it.
+    const isDue = (arrival: NpcGateArrival) =>
+        arrival.emergeAt <= now + 1e-6;
+    const due = pending.filter(isDue);
+    if (due.length === 0) {
+        return 0;
+    }
+    const rest = pending.filter(arrival => !isDue(arrival));
+    if (rest.length > 0) {
+        spawner.gateArrivals = rest;
+    } else {
+        delete spawner.gateArrivals;
+    }
+    let count = 0;
+    for (const arrival of due) {
+        const gatePosition = world.entities.get(arrival.gate)
+            ?.components.get(MovementStateComponent)?.position;
+        const shipData = gameData.data.Ship.getCached(arrival.ship);
+        if (!gatePosition || !shipData) {
+            continue;
+        }
+        const state = gateEmergenceKinematics(
+            Position.fromVectorLike(gatePosition), new Angle(arrival.heading),
+            shipData.physics.speed);
+        if (arrival.fleet) {
+            const inserted = spawnFleet(world, gameData, ids, random,
+                arrival.fleet, shipData, state);
+            const lead = inserted.length > 0
+                ? world.entities.get(inserted[0]) : undefined;
+            if (lead) {
+                leaveFromGate(lead, state.rotation);
+            }
+            count += inserted.length;
+        } else if (arrival.dude) {
+            const ship = makeNpcShip(shipData, arrival.dude.aiType,
+                arrival.dude.govt, state.position, state.rotation,
+                state.velocity);
+            leaveFromGate(ship, state.rotation);
+            if (insertNpc(world, gameData, ids.next('npc'), ship)) {
+                count++;
+            }
+        }
+    }
+    return count;
 }
 
 /** Marks a ship that has just come out of a hypergate: it leaves at once,
@@ -1232,7 +1361,8 @@ export function spawnNpc(world: World,
     gameData: SimulationGameDataInterface, ids: IdFactory, random: Random,
     candidates: readonly NpcSpawnEntry[], atEdge: boolean,
     persCandidates: readonly PersSpawnEntry[] = [],
-    bits: ReadonlySet<number> = NO_SPAWN_BITS): number {
+    bits: ReadonlySet<number> = NO_SPAWN_BITS,
+    gateStaging?: GateStaging): number {
     // The tables `bits` (the room's spawn bits, or the empty set before
     // the latch — spawn_bits.ts) admit; for an ungated table, the table.
     const entries = effectiveNpcSpawnEntries(candidates, bits);
@@ -1272,6 +1402,18 @@ export function spawnNpc(world: World,
             // through the system's hypergate (gateArrivalState).
             const gate = gateArrivalState(world, gameData, entry.dude.govt,
                 shipData, random);
+            if (gate && gateStaging) {
+                // It comes out once the gate has opened (NpcGateArrivalType).
+                gateStaging.pending.push({
+                    gate: gate.gate,
+                    emergeAt: gateEmergeTime(gateStaging.pending, gate.gate,
+                        gateStaging.now),
+                    heading: gate.rotation.angle,
+                    ship: choice.id,
+                    dude: { aiType: entry.dude.aiType, govt: entry.dude.govt },
+                });
+                return spawnedPers;
+            }
             throughGate = gate !== undefined;
             state = gate ?? jumpInState(shipData, random);
         } else {
@@ -1304,6 +1446,17 @@ export function spawnNpc(world: World,
     if (atEdge) {
         const gate = gateArrivalState(world, gameData, fleet.govt, leadData,
             random);
+        if (gate && gateStaging) {
+            gateStaging.pending.push({
+                gate: gate.gate,
+                emergeAt: gateEmergeTime(gateStaging.pending, gate.gate,
+                    gateStaging.now),
+                heading: gate.rotation.angle,
+                ship: fleet.leadShip,
+                fleet,
+            });
+            return spawnedPers;
+        }
         throughGate = gate !== undefined;
         leadState = gate ?? jumpInState(leadData, random);
     } else {
@@ -1622,6 +1775,8 @@ export function applyRoomSeed(world: World, seed: number) {
     spawner.targetCount = 0;
     spawner.avgShips = avgShips ?? spawner.avgShips ?? 0;
     delete spawner.spawnBits;
+    // A staged gate arrival belongs to the genesis draw too.
+    delete spawner.gateArrivals;
     spawner.awaitingEntrant = true;
 }
 
@@ -1668,6 +1823,12 @@ export function populateForEntrant(world: World,
  * a respawn on the entrant's own tick already sees them — or, in a
  * seeded room still waiting for its first entrant, spawns nothing until
  * that entrant's tick, which spawns the initial population instead.
+ *
+ * A replacement that comes through a hypergate is STAGED
+ * (NpcGateArrivalType) and counts against the target while it waits; this
+ * system brings it out, last thing on the tick it is due
+ * (emergeGateArrivals), so the count never sees a ship both staged and
+ * live.
  */
 export const NpcRespawnSystem = new System({
     name: 'NpcRespawnSystem',
@@ -1680,32 +1841,47 @@ export const NpcRespawnSystem = new System({
                 entrants);
             return;
         }
-        latchSpawnBits(spawner, entrants);
-        if (trafficCount(liveNpcs) >= spawner.targetCount) {
-            // Nothing owed. Written only on the change, so a full system's
-            // spawner state stays still.
-            if (spawner.nextSpawn !== NPC_RESPAWN_NONE_PENDING) {
-                spawner.nextSpawn = NPC_RESPAWN_NONE_PENDING;
-            }
-            return;
-        }
-        if (spawner.nextSpawn < 0) {
-            // A shortfall first seen: the replacement comes after a drawn
-            // delay (NPC_RESPAWN_MIN_MS..MAX_MS, reference A11 wave 41).
-            spawner.nextSpawn = time.time + npcRespawnDelay(random);
-            return;
-        }
-        if (time.time < spawner.nextSpawn) {
-            return;
-        }
-        spawner.nextSpawn = NPC_RESPAWN_NONE_PENDING;
-        spawnNpc(world, gameData, ids, random, spawner.entries, true,
-            spawner.persEntries ?? [], latchedSpawnBits(spawner));
+        respawnTraffic(world, gameData, ids, random, spawner,
+            trafficCount(liveNpcs), entrants, time.time);
+        emergeGateArrivals(world, gameData, ids, random, spawner, time.time);
     },
     // After TimeSystem for the same late-join determinism reason as
     // AsteroidMotionSystem.
     after: [TimeSystem],
 });
+
+/** NpcRespawnSystem's replacement clock, given the live traffic count. */
+function respawnTraffic(world: World, gameData: SimulationGameDataInterface,
+    ids: IdFactory, random: Random, spawner: NpcSpawnerType, live: number,
+    entrants: readonly Entrant[], now: number) {
+    latchSpawnBits(spawner, entrants);
+    const staged = spawner.gateArrivals?.length ?? 0;
+    if (live + staged >= spawner.targetCount) {
+        // Nothing owed. Written only on the change, so a full system's
+        // spawner state stays still.
+        if (spawner.nextSpawn !== NPC_RESPAWN_NONE_PENDING) {
+            spawner.nextSpawn = NPC_RESPAWN_NONE_PENDING;
+        }
+        return;
+    }
+    if (spawner.nextSpawn < 0) {
+        // A shortfall first seen: the replacement comes after a drawn
+        // delay (NPC_RESPAWN_MIN_MS..MAX_MS, reference A11 wave 41).
+        spawner.nextSpawn = now + npcRespawnDelay(random);
+        return;
+    }
+    if (now < spawner.nextSpawn) {
+        return;
+    }
+    spawner.nextSpawn = NPC_RESPAWN_NONE_PENDING;
+    const pending = [...spawner.gateArrivals ?? []];
+    spawnNpc(world, gameData, ids, random, spawner.entries, true,
+        spawner.persEntries ?? [], latchedSpawnBits(spawner),
+        { pending, now });
+    if (pending.length > staged) {
+        spawner.gateArrivals = pending;
+    }
+}
 
 export const NpcSpawnPlugin: Plugin = {
     name: 'NpcSpawnPlugin',

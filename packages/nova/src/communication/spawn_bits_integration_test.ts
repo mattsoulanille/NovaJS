@@ -155,7 +155,9 @@ describe('Room spawn bits (#140)', () => {
                 expect(spawnerOf(peer.world).spawnBits).toBeUndefined();
                 await peer.client.addEntity('pilot',
                     await pilotShip(peer.world, 'pilot', bits));
-                for (let tick = 0; tick < 30; tick++) {
+                // Long enough for a ship staged through the room's
+                // hypergate to come out (GATE_ARRIVAL_LEAD_MS, 2 s).
+                for (let tick = 0; tick < 150; tick++) {
                     peer.host.step();
                     await yieldTurn();
                 }
@@ -293,7 +295,9 @@ describe('Room spawn bits (#140)', () => {
                 const a = await makeHost(comms.get('a'));
                 await a.client.addEntity('ship a',
                     await pilotShip(a.world, 'a', [STORY_BIT]));
-                await run([a], 120);
+                // 2.5 s: the first ship comes through the room's
+                // hypergate, staged GATE_ARRIVAL_LEAD_MS (2 s) ahead.
+                await run([a], 150);
                 expect(spawnerOf(a.world).spawnBits).toEqual([STORY_BIT]);
                 expect(npcShips(a.world)).toContain(SYNTHETIC.ships.ghost);
 

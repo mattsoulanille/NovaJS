@@ -52,11 +52,18 @@ import { landable } from '../core/index.js';
  *    park but the way out (mode 'gate': fly to the centre, then leave the
  *    world); a 'prefer' warship takes it whenever it has nothing to fight;
  *    a fleet escort follows its leader in;
- *  - the display opens the gate for a ship coming out (it appears beside
- *    it) and for one flying in once it is GATE_NPC_OPEN_RANGE away
- *    (display/gate_animation_plugin.ts). NOT modelled: the ~1.9 s the
- *    original's gate stands open before a ship comes out, and the grey
- *    silhouette fade either way (the ship simply appears / vanishes).
+ *  - a gate arrival is STAGED: the respawn tick that draws it records it
+ *    on the spawner (NpcSpawner `gateArrivals`) and the ship comes out
+ *    GATE_ARRIVAL_LEAD_MS later, so every peer's display sees the arrival
+ *    coming and plays the gate's whole opening before it (and the grey
+ *    silhouette fading in for its last GATE_SILHOUETTE_MS); an arrival
+ *    drawn while another is pending at the same gate comes out of that
+ *    opening, GATE_ARRIVAL_SPACING_MS after it;
+ *  - the display opens the gate for a staged arrival and closes it
+ *    shortly after the ship is out, and opens it for one flying in once it
+ *    is GATE_NPC_OPEN_RANGE away, the silhouette fading out at the centre
+ *    as it goes (display/gate_animation_plugin.ts,
+ *    display/gate_silhouette_plugin.ts).
  */
 
 export type GateUse = 'never' | 'may' | 'prefer';
@@ -112,13 +119,46 @@ export function gateEmergenceState(gatePosition: Position,
     const heading = emergenceAngle !== null
         ? new Angle(emergenceAngle * Math.PI / 180)
         : new Angle(random.next() * 2 * Math.PI);
-    const unit = heading.getUnitVector();
+    return gateEmergenceKinematics(gatePosition, heading, topSpeed);
+}
+
+/** The emergence state for a heading already chosen (a staged arrival
+ * keeps its heading from the tick that drew it): at the gate's centre,
+ * facing `heading`, at GATE_EMERGENCE_SPEED_FACTOR times `topSpeed`. No
+ * draws. */
+export function gateEmergenceKinematics(gatePosition: Position,
+    heading: Angle, topSpeed: number) {
     return {
         position: new Position(gatePosition.x, gatePosition.y),
         rotation: heading,
-        velocity: unit.scale(topSpeed * GATE_EMERGENCE_SPEED_FACTOR),
+        velocity: heading.getUnitVector()
+            .scale(topSpeed * GATE_EMERGENCE_SPEED_FACTOR),
     };
 }
+
+/**
+ * How long before an NPC comes out of a gate the gate starts opening: the
+ * respawn that draws a gate arrival stages it (NpcSpawner `gateArrivals`)
+ * and the ship comes out this much later. MEASURED (wave 60 base, re-read
+ * from `spells.jsonl` / `silhouettes.jsonl` for this change, ~25 single
+ * openings at 10 fps): the grey silhouette starts 1.5-1.7 s after the
+ * gate's blue lightning first shows (frame ~10 of the opening, ~0.17 s in)
+ * and lasts 0.3-0.4 s, so the ship comes out 1.9-2.1 s after the opening
+ * starts (the reference's "about 1.9 s").
+ */
+export const GATE_ARRIVAL_LEAD_MS = 2000;
+
+/** For how long before an NPC comes out the display fades its flat grey
+ * silhouette in at the gate's centre (wave 60: 0.3-0.4 s at 10 fps,
+ * `f25_3.png`, `emerge_zoom.png`); the departure's fade-out at the centre
+ * takes as long ("faded within about 0.3 s"). */
+export const GATE_SILHOUETTE_MS = 350;
+
+/** The least time between two NPCs coming out of one opening (wave 60:
+ * three ships out of one opening 1.3-1.8 s apart; spells of 3.4-6 s held
+ * two or three). An arrival drawn while another is pending at the same
+ * gate comes out this long after it, through the same opening. */
+export const GATE_ARRIVAL_SPACING_MS = 1500;
 
 /** Within this distance of a gate's centre (and slow enough) an NPC flying
  * into it is gone. Tighter than a trader's park (90 px): the original's

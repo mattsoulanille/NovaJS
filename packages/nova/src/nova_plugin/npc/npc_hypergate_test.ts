@@ -15,14 +15,18 @@ import { World } from 'nova_ecs/world';
 import { GovtComponent } from '../core/index.js';
 import { makeSystem } from '../make_system.js';
 import { makeShip } from '../ship/index.js';
-import { completeEntity, gateArrivalState } from '../spawn/index.js';
+import {
+    completeEntity, emergeGateArrivals, gateArrivalState, NpcGateArrival,
+    gateEmergeTime, NpcSpawnerComponent, spawnNpc,
+} from '../spawn/index.js';
+import { IdFactoryResource } from '../core/index.js';
 import { JumpComponent, JUMP_DISTANCE, PlanetDataComponent } from '../travel/index.js';
 import { NpcComponent, NpcState } from './npc_component.js';
 import { PlanetEntry, traderDestinations } from './npc_decision.js';
 import { FormationComponent } from './npc_formation.js';
 import {
-    GATE_EMERGENCE_SPEED_FACTOR, gateEmergenceState, gateUse,
-    isWorkingHypergate,
+    GATE_ARRIVAL_LEAD_MS, GATE_ARRIVAL_SPACING_MS, GATE_EMERGENCE_SPEED_FACTOR,
+    GATE_SILHOUETTE_MS, gateEmergenceState, gateUse, isWorkingHypergate,
 } from './npc_hypergate.js';
 
 /**
@@ -340,4 +344,138 @@ describe('NPC hypergate traffic (reference "NPC hypergate traffic, wave 60")',
                 expect(gone.size).withContext(g).toBeGreaterThan(0);
             }
         }, 240_000);
+
+        it('a gate arrival is STAGED GATE_ARRIVAL_LEAD_MS ahead (the gate '
+            + 'opens first, wave 60) and comes out then, at the centre',
+            async () => {
+            const { world } = await gateWorld(PREFER, 3);
+            const spawner = world.entities.get('npc spawner')!
+                .components.get(NpcSpawnerComponent)!;
+            const gatePosition = new Position(125, 300);
+            const atGate = () => [...world.entities]
+                .filter(([, e]) => e.components.has(NpcComponent)
+                    && Position.fromVectorLike(e.components
+                        .get(MovementStateComponent)!.position)
+                        .subtract(gatePosition).length < 1)
+                .map(([uuid]) => uuid);
+            let staged: NpcGateArrival | undefined;
+            let stagedAt = 0;
+            const end = now(world) + 120_000;
+            while (now(world) < end && !staged) {
+                world.step();
+                if (spawner.gateArrivals?.length) {
+                    staged = spawner.gateArrivals[0];
+                    stagedAt = now(world);
+                }
+            }
+            expect(staged).toBeDefined();
+            expect(staged!.emergeAt - stagedAt).toBe(GATE_ARRIVAL_LEAD_MS);
+            expect(staged!.gate).toBe(gateUuid(world, GATE));
+            expect(staged!.ship).toBe(HULL);
+            expect(staged!.dude).toEqual({ aiType: 1, govt: PREFER });
+            // Nothing comes out while the gate opens...
+            const before = new Set(atGate());
+            while (now(world) + 1000 / 60 < staged!.emergeAt - 1e-6) {
+                world.step();
+                expect(atGate().filter(uuid => !before.has(uuid)))
+                    .toEqual([]);
+            }
+            // ...and the ship is out on the tick it is due, off the list.
+            world.step();
+            expect(now(world)).toBeGreaterThanOrEqual(staged!.emergeAt - 1e-6);
+            const out = atGate().filter(uuid => !before.has(uuid));
+            expect(out.length).toBe(1);
+            const ship = world.entities.get(out[0])!;
+            const npc = ship.components.get(NpcComponent)!;
+            expect(npc.mode).toBe('depart');
+            expect(npc.departHeading).toBeCloseTo(staged!.heading, 12);
+            const v = ship.components.get(MovementStateComponent)!.velocity;
+            expect(Math.hypot(v.x, v.y)).toBeCloseTo(
+                200 * GATE_EMERGENCE_SPEED_FACTOR, 6);
+            expect(spawner.gateArrivals ?? []).toEqual([]);
+        }, 120_000);
+
+        it('gateEmergeTime: the first arrival waits for the whole opening; '
+            + 'one drawn while another is pending at that gate comes out of '
+            + 'the same opening GATE_ARRIVAL_SPACING_MS after it', () => {
+            const arrival = (gate: string, emergeAt: number): NpcGateArrival =>
+                ({ gate, emergeAt, heading: 0, ship: HULL });
+            expect(gateEmergeTime([], 'g', 1000))
+                .toBe(1000 + GATE_ARRIVAL_LEAD_MS);
+            // Drawn just after the first: out SPACING after it.
+            expect(gateEmergeTime([arrival('g', 3000)], 'g', 1100))
+                .toBe(3000 + GATE_ARRIVAL_SPACING_MS);
+            // Drawn as the first is about to come out: still SPACING after.
+            expect(gateEmergeTime([arrival('g', 3000)], 'g', 2900))
+                .toBe(3000 + GATE_ARRIVAL_SPACING_MS);
+            // After the last of several.
+            expect(gateEmergeTime([arrival('g', 3000),
+                arrival('g', 4500)], 'g', 3000))
+                .toBe(4500 + GATE_ARRIVAL_SPACING_MS);
+            // Another gate's pending arrival does not count.
+            expect(gateEmergeTime([arrival('h', 3000)], 'g', 1000))
+                .toBe(1000 + GATE_ARRIVAL_LEAD_MS);
+            // Never sooner than the silhouette needs.
+            expect(gateEmergeTime([arrival('g', 0)], 'g', 5000))
+                .toBe(5000 + GATE_SILHOUETTE_MS);
+            // Wave 60: three out of one opening 1.3-1.8 s apart.
+            expect(GATE_ARRIVAL_SPACING_MS).toBeGreaterThanOrEqual(1300);
+            expect(GATE_ARRIVAL_SPACING_MS).toBeLessThanOrEqual(1800);
+        });
+
+        it('two arrivals drawn on one tick come out of one opening, '
+            + 'GATE_ARRIVAL_SPACING_MS apart, each at the centre', async () => {
+            const { world, gameData } = await gateWorld(PREFER, 3);
+            const spawner = world.entities.get('npc spawner')!
+                .components.get(NpcSpawnerComponent)!;
+            const random = world.resources.get(RandomResource)!;
+            const ids = world.resources.get(IdFactoryResource)!;
+            const t0 = now(world);
+            const pending: NpcGateArrival[] = [];
+            spawnNpc(world, gameData, ids, random, spawner.entries, true, [],
+                undefined, { pending, now: t0 });
+            spawnNpc(world, gameData, ids, random, spawner.entries, true, [],
+                undefined, { pending, now: t0 });
+            expect(pending.map(a => a.emergeAt)).toEqual([
+                t0 + GATE_ARRIVAL_LEAD_MS,
+                t0 + GATE_ARRIVAL_LEAD_MS + GATE_ARRIVAL_SPACING_MS]);
+            spawner.gateArrivals = pending;
+            const npcCount = () => [...world.entities.values()]
+                .filter(e => e.components.has(NpcComponent)).length;
+            const base = npcCount();
+            // Nothing before the first is due.
+            expect(emergeGateArrivals(world, gameData, ids, random, spawner,
+                t0 + GATE_ARRIVAL_LEAD_MS - 1)).toBe(0);
+            expect(emergeGateArrivals(world, gameData, ids, random, spawner,
+                t0 + GATE_ARRIVAL_LEAD_MS)).toBe(1);
+            expect(spawner.gateArrivals!.length).toBe(1);
+            expect(emergeGateArrivals(world, gameData, ids, random, spawner,
+                t0 + GATE_ARRIVAL_LEAD_MS + GATE_ARRIVAL_SPACING_MS - 1))
+                .toBe(0);
+            expect(emergeGateArrivals(world, gameData, ids, random, spawner,
+                t0 + GATE_ARRIVAL_LEAD_MS + GATE_ARRIVAL_SPACING_MS)).toBe(1);
+            expect(spawner.gateArrivals).toBeUndefined();
+            expect(npcCount()).toBe(base + 2);
+        });
+
+        it('a staged arrival counts against the population while it waits '
+            + '(no second replacement drawn for it)', async () => {
+            const { world } = await gateWorld(PREFER, 3);
+            const spawner = world.entities.get('npc spawner')!
+                .components.get(NpcSpawnerComponent)!;
+            let maxStaged = 0;
+            const end = now(world) + 120_000;
+            while (now(world) < end) {
+                world.step();
+                const live = [...world.entities.values()]
+                    .filter(e => e.components.has(NpcComponent)).length;
+                const staged = spawner.gateArrivals?.length ?? 0;
+                maxStaged = Math.max(maxStaged, staged);
+                if (staged > 0) {
+                    expect(live + staged).toBeLessThanOrEqual(
+                        spawner.targetCount);
+                }
+            }
+            expect(maxStaged).toBeGreaterThan(0);
+        }, 120_000);
     });
