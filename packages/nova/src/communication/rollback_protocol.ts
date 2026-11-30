@@ -1584,7 +1584,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    escort goes after the owner's iff-hostile ships one after another
 //    and keeps formation while there are none. No input or message kind
 //    changes. The derived wire schema fingerprint changes
-//    (7859dc75bdb77dd7 -> NEWFP), and the join gate keeps
+//    (7859dc75bdb77dd7 -> 9bb7dc12f9a03072), and the join gate keeps
 //    older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;

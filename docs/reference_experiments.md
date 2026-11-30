@@ -35886,7 +35886,7 @@ printed "... will attack.".
 
 **Applied (fnotarget).** `EscortCommandState` gains `untargeted: true`
 (`N/nova_plugin/player/escort_command.ts`; wire fingerprint 2ed36329b0c6cddb
--> 189a614dfd35f0d4, "Also under 8"). `f` with no target gives `{ attack,
+-> 9bb7dc12f9a03072, "Also under 8"). `f` with no target gives `{ attack,
 untargeted }`, and leaves an escort already on an attack as it is
 (EscortCommandInputSystem). EscortCommandBehaviorSystem's UNTARGETED
 ATTACK (`generalAttackVictim`): the hostile being engaged rides in the
