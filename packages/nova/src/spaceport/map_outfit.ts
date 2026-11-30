@@ -1,4 +1,10 @@
 import { OutfitData } from 'novadatainterface/outfit_data';
+import { Entity } from 'nova_ecs/entity';
+import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
+import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
+import {
+    OutfitsStateComponent, ShipPhysicsComponent, WeaponsStateComponent,
+} from '../nova_plugin/ship/index.js';
 import {
     DISCOVERY_LANDED, MapOutfitSystem, mapOutfitSystems, SystemAdjacency, defaultDiscoveryStore,
     DiscoveryStore,
@@ -31,15 +37,40 @@ import { MissionUniverse } from './mission_universe.js';
  * DefaultItems explicitly may not include "fake IDs, maps, etc." (Bible
  * :2548).
  *
- * THE VELL-OS ABILITY IS THE EXCEPTION, and it is built out of the same
- * parts. Buying the Vell-os power oütf nova:251 "Vell-os Area Map" sets
- * control bit 450 (its OnPurchase). Bit 450 enables crön nova:381 "Vell-os
- * Area Map cron" (Random 100, Duration 0, both holdoffs 0), whose OnEnd is
- * `G342` — so the pilot is handed a fresh nova:342 "Area Map - Vell-os"
- * (radius 2) over and over. A map GRANTED that way is never bought, so it
- * stays in the player's outfits, and NovaJS re-applies it on every system
- * entry (starmap_plugin) rather than once a day: the pilot's ability maps
- * two jumps around wherever they arrive, which is what the power is for.
+ * A GRANTED MAP IS A ONE-SHOT TOO, applied where the player is when it is
+ * granted (reference "Kept map outfits (toposense)", measured on a
+ * run-only copy of ARPIA's Topographic Sensor): a set string's `Gxxx` of a
+ * ModType 16 item explores the map's reach around the player's system at
+ * that moment, and the item never stays aboard — neither the OnPurchase
+ * grant nor the daily crön grants left one in the pilot's outfits. That is
+ * how both "topographic" outfits work:
+ *   - stock Vell-os "Topographic Sense" (oütf nova:251) sets bit 450 on
+ *     purchase (mïsn nova:130 sets it too); bit 450 enables crön nova:381
+ *     (Random 100, Duration 0, both holdoffs 0), whose OnEnd `G342` grants
+ *     nova:342 "Area Map - Vell-os" (radius 2) every day;
+ *   - ARPIA's "Topographic Sensor" (arpia:455) has OnPurchase `b972 G492`
+ *     and OnSell `!b972`; bit 972 enables crön arpia:388 (the same shape),
+ *     OnEnd `g492`: arpia:492 "Arpia Area Map;map", radius 2.
+ * A jump passes at least one day, and the day's grant is applied around
+ * the ARRIVAL system: two jumps along a comb mapped the spur beside each
+ * arrival and not the one beside the departure. So the pilot's ability
+ * maps two jumps around wherever they arrive, which is what both powers
+ * are for. Selling ARPIA's sensor clears its bit and the crön stops.
+ *
+ * In NovaJS the grants of a jump's days land on the ship while it is
+ * between simulations (client/transit.ts), and the grants of a landing
+ * (its day, an outfit's OnPurchase, a mission's set strings) on the docked
+ * ship, so every map aboard is SETTLED — applied and taken off — just
+ * before the ship goes back into a world: at the system entry, from the
+ * system entered, and at the lift-off, from the system lifted off in
+ * (settleCarriedMapOutfits; client/system_entry.ts, client/docking.ts).
+ * The original applies a docked grant at once; the lift-off is the first
+ * moment the result can be seen (the map is not open in the spaceport),
+ * and it is the same system. A map item that is merely HELD — a pilot
+ * file written with one aboard — does nothing in the original, ever
+ * (measured: Enter Ship and two arrivals mapped nothing); NovaJS settles
+ * it at the next entry or lift-off instead, which is also what clears the
+ * stacks of nova:342 / arpia:492 that earlier NovaJS saves piled up.
  */
 
 /**
@@ -81,10 +112,8 @@ export function applyMapOutfit(modVal: number, fromSystem: string,
 }
 
 /**
- * Applies every map outfit the player is carrying, from `fromSystem`. Used
- * on system entry, where the only maps still aboard are ones a set string
- * granted (the Vell-os ability; see the module comment). Returns the
- * systems revealed, deduplicated.
+ * Applies every map outfit in `outfitIds` from `fromSystem` (see
+ * settleCarriedMapOutfits). Returns the systems revealed, deduplicated.
  */
 export function applyOwnedMapOutfits(outfitIds: Iterable<string>,
     fromSystem: string, universe: MissionUniverse,
@@ -103,4 +132,52 @@ export function applyOwnedMapOutfits(outfitIds: Iterable<string>,
         }
     }
     return [...revealed];
+}
+
+/**
+ * Settles every map outfit aboard `entity` (the player's ship) at
+ * `systemId`: applies each from there, with the entity's own control bits
+ * for the Visibility tests, and takes the maps off the ship (a map is
+ * information; see the module comment). Called just before the ship is
+ * inserted into a world — the system entry and the lift-off — so the
+ * removal rides the insertion record. Returns the systems revealed.
+ */
+export async function settleCarriedMapOutfits(entity: Entity, systemId: string,
+    gameData: SimulationGameDataInterface,
+    discovery: DiscoveryStore = defaultDiscoveryStore()): Promise<string[]> {
+    const outfits = entity.components.get(OutfitsStateComponent);
+    if (!outfits || outfits.size === 0) {
+        return [];
+    }
+    const maps = new Map<string, OutfitData>();
+    for (const [id, { count }] of outfits) {
+        if (count <= 0) {
+            continue;
+        }
+        try {
+            const outfit = await gameData.data.Outfit.get(id);
+            if (outfit.map !== null) {
+                maps.set(id, outfit);
+            }
+        } catch {
+            // An id this data set doesn't have: nothing to apply.
+        }
+    }
+    if (maps.size === 0) {
+        return [];
+    }
+    const universe = MissionUniverse.shared(gameData);
+    await universe.load();
+    const revealed = applyOwnedMapOutfits(maps.keys(), systemId, universe,
+        id => maps.get(id), discovery,
+        entity.components.get(ControlBitsComponent) ?? new Set());
+    // Re-read: the awaits above may have let the entity change.
+    const current = entity.components.get(OutfitsStateComponent) ?? new Map();
+    entity.components.set(OutfitsStateComponent, new Map(
+        [...current].filter(([id]) => !maps.has(id))));
+    // Re-derived from the new outfits, as after a crön's grant
+    // (mission_session.ts commitCronOutfits).
+    entity.components.delete(WeaponsStateComponent);
+    entity.components.delete(ShipPhysicsComponent);
+    return revealed;
 }

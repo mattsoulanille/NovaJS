@@ -6,7 +6,6 @@ import { EcsEvent } from 'nova_ecs/events';
 import { Subscription } from 'rxjs';
 import { Component } from 'nova_ecs/component';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
-import { OutfitData } from 'novadatainterface/outfit_data';
 import {
     DisplayAssetDataResource, SimulationGameDataResource, ControlsSubject, SystemIdResource,
 } from '../nova_plugin/core/index.js';
@@ -18,7 +17,6 @@ import {
 import {
     OutfitsStateComponent, ShipDataComponent,
 } from '../nova_plugin/ship/index.js';
-import { applyOwnedMapOutfits } from '../spaceport/map_outfit.js';
 import {
     FinishJumpEvent, JumpComponent, JumpRouteComponent, StellarBribesComponent,
 } from '../nova_plugin/travel/index.js';
@@ -306,33 +304,10 @@ export const StarmapPlugin: Plugin = {
         const universe = MissionUniverse.shared(simulationData);
         void universe.load();
 
-        // A map outfit still ABOARD on arrival maps the area around the
-        // system just entered. In the stock data the only way to be
-        // carrying one is a set string that granted it — the Vell-os Area
-        // Map ability (crön nova:381 -> oütf nova:342) — because buying a
-        // map consumes it in the outfitter. See spaceport/map_outfit.ts.
-        void universe.load().then(async () => {
-            const outfits = playerComponent(world, OutfitsStateComponent);
-            if (!outfits) {
-                return;
-            }
-            const mapOutfits = new Map<string, OutfitData>();
-            for (const [id, { count }] of outfits) {
-                if (count <= 0) {
-                    continue;
-                }
-                try {
-                    const outfit = await simulationData.data.Outfit.get(id);
-                    if (outfit.map !== null) {
-                        mapOutfits.set(id, outfit);
-                    }
-                } catch {
-                    // An id this data set doesn't have: nothing to apply.
-                }
-            }
-            applyOwnedMapOutfits(mapOutfits.keys(), systemId, universe,
-                id => mapOutfits.get(id), discovery, getPlayerBits());
-        }).catch(e => console.warn('Failed to apply map outfits:', e));
+        // A map outfit aboard is applied by the system entry, which holds
+        // the arriving ship itself (client/system_entry.ts,
+        // spaceport/map_outfit.ts applyCarriedMapOutfits): here, the player's
+        // ship is not in this world yet.
         const getMissionMarks = () => playerMissionMarks(world, universe);
 
         const starmap = new Starmap(displayAssets, simulationData, systemId,

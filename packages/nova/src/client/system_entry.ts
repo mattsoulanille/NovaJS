@@ -78,6 +78,7 @@ import {
     restorePendingHires, takePendingHires,
 } from '../spaceport/pending_escorts.js';
 import { resetOfferRolls } from '../spaceport/mission_offers.js';
+import { settleCarriedMapOutfits } from '../spaceport/map_outfit.js';
 import { claimActiveSystem } from './active_system_claim.js';
 import {
     arrive, beginTransit, claimSystem, ClientState, liveSystem, LiveSystem,
@@ -720,6 +721,15 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // insertion record keeps this on the owner-driven input path.
     reconcileRouteOnArrival(entity, to,
         entity.components.has(GateArrivalComponent) ? 'gate' : 'jump');
+    // A map granted on the way (a jump's days: the Vell-os and ARPIA
+    // "topographic" crons) explores the area around the system entered,
+    // and comes off the ship before it is encoded (spaceport/map_outfit.ts).
+    try {
+        await settleCarriedMapOutfits(entity, to, gameData);
+    } catch (e) {
+        console.warn('Failed to apply map outfits:', e);
+    }
+    scope.check();
     // THE ONE INSERTION SEQUENCE (client/fleet_insertion.ts): player,
     // carried escorts, mission ships. A fresh world has a fresh slot run
     // (the floor was reset above), so stations start at 0.

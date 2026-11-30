@@ -28,6 +28,7 @@ import type { World } from 'nova_ecs/world';
 import { v4 } from 'uuid';
 import { OpenGateMapEvent } from '../display/gate_map_plugin.js';
 import { OpenSpaceportEvent } from '../display/spaceport_plugin.js';
+import { settleCarriedMapOutfits } from '../spaceport/map_outfit.js';
 import { showDepartureMessages } from '../display/status_message_plugin.js';
 import {
     DISCOVERY_LANDED, markDiscovered, PlayerShipSelector,
@@ -284,6 +285,16 @@ export async function runDockingFrame(runtime: ClientRuntime,
             const missionShips = await prepareMissionShips(gameData,
                 launching, docked.uuid, live.systemId, missionBaseSlot, world);
             fleet.noteSlotsUsed(docked.uuid, missionBaseSlot);
+            // A map granted while docked (the landing's day, an outfit's
+            // OnPurchase, a mission's set string) explores the area around
+            // this system and comes off the ship before it is encoded
+            // (spaceport/map_outfit.ts).
+            try {
+                await settleCarriedMapOutfits(launching, live.systemId,
+                    gameData);
+            } catch (e) {
+                console.warn('Failed to apply map outfits:', e);
+            }
             // THE ONE INSERTION SEQUENCE (client/fleet_insertion.ts):
             // player (stamped with the multiplayer identity — a ship
             // bought at the shipyard is a fresh entity), returning

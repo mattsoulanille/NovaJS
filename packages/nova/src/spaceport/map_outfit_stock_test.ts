@@ -146,10 +146,10 @@ describe('stock map outfits', () => {
     });
 
     it('applies the Vell-os Area Map that a set string granted', async () => {
-        // What the crön hands the pilot: oütf nova:342, ModVal 2. Held
-        // outfits are re-applied on every system entry (starmap_plugin),
-        // which is what makes the ability map the area around wherever the
-        // pilot arrives.
+        // What the crön hands the pilot: oütf nova:342, ModVal 2. A jump's
+        // grant is settled at the system entry, around the system entered
+        // (settleCarriedMapOutfits), which is what makes the ability map
+        // the area around wherever the pilot arrives.
         const gameData = await getIntegrationGameData();
         const vellos = await gameData.data.Outfit.get('nova:342');
         expect(vellos.map).toBe(2);
