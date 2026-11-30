@@ -51,7 +51,8 @@ import testkit from "./testkit.mjs";
 const AI = Number(process.env.SS_AI ?? 3);
 const GOVT = Number(process.env.SS_GOVT ?? 363);
 const BPOS = process.env.SS_BPOS ?? "port";
-const ESC = process.env.SS_ESC === "1";
+const TWIN = process.env.SS_TWIN === "1";
+const ESC = process.env.SS_ESC === "1" || TWIN;
 const SHIELD = Number(process.env.SS_SH ?? 1000);
 const ASEQ = process.env.SS_ASEQ === "1";
 const FDMG = Number(process.env.SS_FDMG ?? 10);
@@ -83,7 +84,7 @@ const still = { speed: 0, accel: 0, turn: 30, shieldRecharge: 0, armorRecharge: 
 const bOnMark = BPOS === "mark" || ESC;
 
 export default {
-    name: `xs-strayshot-ai${AI}-g${GOVT}-sh${SHIELD}-ar${ARMOR}-f${FDMG}r${FREL}-${bOnMark ? "mark" : "port"}${ESC ? "-esc" : ""}${ASEQ ? "-aseq" : ""}`,
+    name: `xs-strayshot-ai${AI}-g${GOVT}-sh${SHIELD}-ar${ARMOR}-f${FDMG}r${FREL}-${bOnMark ? "mark" : "port"}${ESC ? "-esc" : ""}${TWIN ? "-twin" : ""}${ASEQ ? "-aseq" : ""}`,
     resources: [
         { ...kit("sÿst", 1453), set: { ...kit("sÿst", 1453).set, spobs: [1031, 1292, 1293, ...Array(13).fill(-1)] } },
         marker(1292, "SS Mark A", 250, 0),
@@ -93,7 +94,7 @@ export default {
         over("düde", 538, { ai: AI, govt: GOVT }),
         // SS_ASEQ=1: A comes as the NEXT landing's spaceport offer (B's acceptance sets its bit), not a BBS job:
         // a stock BBS job sometimes sat above the kit's and was taken instead (pea, combo).
-        over("mïsn", 1050, { shipStart: bOnMark ? -3 : -1, ...(ASEQ ? { onAccept: "!b9285 b9284" } : {}) }),
+        over("mïsn", 1050, { shipStart: bOnMark ? -3 : -1, ...(TWIN ? { shipCount: 2 } : {}), ...(ASEQ ? { onAccept: "!b9285 b9284" } : {}) }),
         over("shïp", 719, { ...still, ai: 1, shield: 30000, armor: 30000, weapons: none4, weaponCounts: zero4 }),
         over("düde", 537, { ai: 3, govt: 363 }),
         over("mïsn", 1049, { availLoc: ASEQ ? 3 : 0, dispWeight: 30000, shipStart: -2 }),
