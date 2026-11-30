@@ -55,6 +55,7 @@ a player can turn it off.
 | An OWNED escort (provenance "captured": a prize kept with "Use As Escort", the hull the pilot left for a prize with "Use As My Ship", a stored ship sent along from the hangar, or the pilot's old hull left behind in a hangar swap) that lands with the player is rearmed back up to the ammo it had aboard when it became an escort, never past it (and, like every restock, only as far as the hull's free mass allows), at the same lift-offs where a hired escort is rearmed to its ship class's stock loadout (Matthew 2026-11-27). Fuel and hull repair are the same for both. Ammo outfits the snapshot does not name are left alone, and an upgrade swaps in the new class's stock loadout as the new target. Escorts made from the player's own ships, and ship storage itself, are NovaJS additions, so this is a rule for a NovaJS feature. Escorts saved before the rule take their counts at load as the target. | Matthew 2026-11-24: "refill their ammo stores to whatever the player left the ship with when they swapped it to an escort", "at the same events as we refill normal hired escorts" (`spaceport/escort_restock.ts`, `player/player_escort.ts` OWNED ESCORT AMMO) | sim (it decides what the escort carries at lift-off) | room rule |
 | The per-day BuyRandom / HireRandom roll is off: anything with a nonzero chance is offered every day. | Matthew 2026-08-14: "disabled for now" (`spaceport/day_roll.ts` BUY_RANDOM_DAY_ROLL_ENABLED) | sim (a shop's stock is shared by everyone docked there) | room rule |
 | Higher engine limits: a system holds up to 256 submunitions and 512 projectiles in all (a ship's own shots get the top 256), 128 beam submunitions and 256 beams, and 110 ships besides the pilots' (128 in all for a planet's defenders); every descendant of one directly fired shot shares a budget of 256 spawns, and a refused beam keeps its weapon ready. The original holds 128 projectiles and 64 beams, whatever fired them, a refused shot or beam costing its weapon's reload (beams measured, wave 60; projectiles confirmed by Matthew 2026-11-28), and 55 ships besides the player (64 in all for defenders) (Max Shots / Beams On Screen, Max Ships In System; measured, waves 58 and 60). | Matthew 2026-11-27: "I'd like to raise this limit if possible ... (firing a weapon and having the projectiles never appear...)", with a guard against cheat weapons that "sub into 5 copies of self" (`core/engine_limits.ts`, `ship/ship_cap.ts`); reference "The shot cap, wave 58" and the beam and ship cap sections after it | sim | room rule `limits`: `novajs` (default) or `original` (see "Room rules") |
+| A point defense weapon shoots a missile aimed at ANY ship of its flock (its leader, a fellow escort, the leader's escorts, bay fighters; NPC fleets alike), not only one aimed at its own ship. The original's escorts (the player's and an NPC fleet's) cover their leader alone; nobody else covers anyone (reference "Point defense covering the fleet (pdcover)"). | Matthew 2026-11-29: "Escorts should collaboratively try to shoot down threats with their point defense ... if one of them, or the main ship, is targeted by a missile that's in range of another's point defense, that one should try to shoot it down" (`combat/flock.ts` pointDefenseCovers) | sim | room rule `pointDefense`: `novajs` (default) or `original` (see "Room rules") |
 | A wormhole holds the exit an entry drew for 7 s of simulation time, restarted by every entry, so another pilot (or anything else that goes through it) close behind comes out at the same exit. The original draws every entry's exit on its own. | Matthew 2026-11-28: "a specific wormhole goes to the same destination for like 7 seconds ... to explain why escorts follow you successfully, and to let multiplayer ships follow you if they're quick" (`travel/gate_transit_plugin.ts` WORMHOLE_WINDOW_MS, wormholeExit) | sim | room rule `wormholes`: `novajs` (default) or `original` (see "Room rules") |
 
 No longer departures (they were listed as deliberate non-fidelity, but now
@@ -82,6 +83,34 @@ per server today: every room of a server runs the same ones.
 |---|---|---|
 | `limits`: the engine's population limits (`core/engine_limits.ts` ENGINE_LIMITS, `ship/ship_cap.ts`) | `novajs` (default), `original` | `NOVA_ROOM_LIMITS` |
 | `wormholes`: whether a wormhole holds its exit for a moment after a ship goes through (`travel/gate_transit_plugin.ts` WORMHOLE_WINDOW_MS) | `novajs` (default), `original` | `NOVA_ROOM_WORMHOLES` |
+| `pointDefense`: which missiles aimed at someone else a point defense weapon shoots (`combat/flock.ts` pointDefenseCovers) | `novajs` (default), `original` | `NOVA_ROOM_POINT_DEFENSE` |
+
+### `pointDefense`
+
+Matthew 2026-11-29: "Escorts should collaboratively try to shoot down
+threats with their point defense. For example, if one of them, or the main
+ship, is targeted by a missile that's in range of another's point defense,
+that one should try to shoot it down."
+
+Under both rules a point defense weapon shoots a PD-vulnerable missile
+aimed at its own ship, and never a missile launched by its own flock.
+Under `original` an escort's point defense also shoots a missile aimed at
+its flock's LEADER (the player above a hired escort, the lead of an NPC
+fleet) and nothing else, as measured on the original
+(docs/reference_experiments.md, "Point defense covering the fleet
+(pdcover)"): the player's hired escorts shot every missile a raider
+launched at the player, and an NPC fleet's escorts every missile the
+player launched at their lead, but the player's own point
+defense never shot a missile aimed at its escort, an escort never shot one
+aimed at its fellow escort right beside it, and a fleetmate of an NPC fleet
+never shot one aimed at its fleetmate. Under `novajs` every ship of a flock
+covers every other: the leader covers its escorts, escorts cover each other
+and the leader, and bay fighters are part of it, for the player's flock and
+NPC fleets alike. A missile aimed at a ship outside the flock is never
+covered under either rule (the original's bystanders, neutral or hostile to
+the launcher, never shot one). Which of several missiles a turret takes is
+unchanged: the closest, whoever it flies at (a GUESS: the original's choice
+between a missile at itself and one at a flock-mate was not measured).
 
 ### `wormholes`
 

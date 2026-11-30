@@ -76,7 +76,7 @@ describe('point defense target selection', () => {
     });
 
     describe('missile candidacy', () => {
-        it('ignores a missile flying at somebody else', () => {
+        it('ignores a missile flying at somebody it does not cover', () => {
             expect(selectPointDefenseTarget(
                 [missile('passingBy', 20, { target: 'someoneElse' })], FIRER))
                 .toBeUndefined();
@@ -94,6 +94,34 @@ describe('point defense target selection', () => {
                 [missile('ours', 20, { owner: 'carrier' })], FIRER))
                 .toBeUndefined();
         });
+
+        // Reference pdcover: the player's escorts shot every missile a
+        // raider launched at the player (flock.ts pointDefenseCovers
+        // decides who is covered; here it is a given fact).
+        it('takes a missile flying at a ship it COVERS (a flock-mate)', () => {
+            expect(selectPointDefenseTarget([missile('atOurLeader', 20,
+                { target: 'ourLeader', targetCovered: true })], FIRER)?.uuid)
+                .toBe('atOurLeader');
+        });
+
+        it('never shoots our own side\'s missile, covered target or not',
+            () => {
+                expect(selectPointDefenseTarget([
+                    missile('ours', 20, { owner: 'carrier',
+                        target: 'ourLeader', targetCovered: true }),
+                    missile('flock', 20, { owner: 'ourEscort', inFlock: true,
+                        target: 'ourLeader', targetCovered: true }),
+                ], FIRER)).toBeUndefined();
+            });
+
+        it('takes the closest missile, ours or a covered ship\'s (GUESS)',
+            () => {
+                expect(selectPointDefenseTarget([
+                    missile('atUs', 60),
+                    missile('atMate', 30, { target: 'ourLeader',
+                        targetCovered: true }),
+                ], FIRER)?.uuid).toBe('atMate');
+            });
     });
 
     describe('fighter candidacy', () => {
@@ -229,6 +257,13 @@ describe('pointDefenseMayDamage (collision-time twin of candidacy)', () => {
             uuid: 'm', kind: 'missile', owner: 'enemy', hostile: false,
             inFlock: false, target: 'someoneElse',
         }, FIRER_NO_RANGE)).toBeFalse();
+    });
+
+    it('lets a PD shot hurt a missile flying at a ship it covers', () => {
+        expect(pointDefenseMayDamage({
+            uuid: 'm', kind: 'missile', owner: 'enemy', hostile: false,
+            inFlock: false, target: 'ourEscort', targetCovered: true,
+        }, FIRER_NO_RANGE)).toBeTrue();
     });
 
     it('never hurts our own wing or flock', () => {

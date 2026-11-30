@@ -24,6 +24,13 @@ import { NpcComponent } from '../npc/index.js';
 import { makeShip } from '../ship/index.js';
 import { makeSystem } from '../make_system.js';
 import { TargetComponent } from '../ship/index.js';
+import {
+    ControlledByComponent, NO_DEAL, PlayerEscortComponent,
+} from '../player/index.js';
+import { FormationComponent } from '../npc/index.js';
+import {
+    applyRoomRules, DEFAULT_ROOM_RULES, roomRulesOf,
+} from '../core/index.js';
 
 // The battlefield ship: a Wren Skiff, which the flag happens to mark too,
 // but it is only ever the SHOOTER here.
@@ -407,6 +414,173 @@ describe('point defense against fighters', () => {
             expect(damaged).withContext('PD shots pass through it')
                 .not.toContain('ghost');
         }, 120_000);
+    });
+
+    // --- covering the fleet ---------------------------------------------
+
+    /**
+     * WHOM a point defense covers besides its own ship: the room's
+     * `pointDefense` rule (core/room_rules.ts, flock.ts
+     * pointDefenseCovers). Measured on the original (docs/
+     * reference_experiments.md, "Point defense covering the fleet
+     * (pdcover)"): an escort covers its LEADER and nobody else ('original');
+     * the default 'novajs' covers the whole flock (Matthew's ask).
+     *
+     * The player's flock: a player 'leader' (a Heron Warden, which PD may
+     * not aim at) and two hired escorts, 'escortA' / 'escortB'. An NPC
+     * fleet: 'npcLead' with 'npcEscort1' / 'npcEscort2' in formation on
+     * it. The raider carrier 'enemyCarrier' (xenophobic Verge Raiders) is
+     * the launcher; every missile below is parked beside the turret ship
+     * and far from the ship it flies at, so only "covering" explains a
+     * shot.
+     */
+    describe('covering the fleet (reference pdcover)', () => {
+        async function fleetSetUp(rule?: 'original' | 'novajs') {
+            const { gameData, world } = await makeBattlefield();
+            if (rule) {
+                applyRoomRules(world, { ...DEFAULT_ROOM_RULES,
+                    pointDefense: rule });
+            }
+            const place: [string, number, number][] = [];
+            const leader = await addShip(world, gameData, CAPITAL_SHIP,
+                'leader', 1000, 1000);
+            place.push(['leader', 1000, 1000]);
+            leader.components.set(ControlledByComponent, { peerId: 'peer' });
+            for (const [uuid, x] of [['escortA', 2000], ['escortB', 3000]] as const) {
+                const escort = await addShip(world, gameData, CAPITAL_SHIP,
+                    uuid, x, 1000);
+                escort.components.set(PlayerEscortComponent, {
+                    player: 'leader', parent: 'leader', provenance: 'hired',
+                    deal: NO_DEAL,
+                });
+                place.push([uuid, x, 1000]);
+            }
+            await addShip(world, gameData, CAPITAL_SHIP, 'npcLead', 1000, 3000);
+            place.push(['npcLead', 1000, 3000]);
+            for (const [uuid, x, slot] of [['npcEscort1', 2000, 0],
+                ['npcEscort2', 3000, 1]] as const) {
+                const escort = await addShip(world, gameData, CAPITAL_SHIP,
+                    uuid, x, 3000);
+                escort.components.set(FormationComponent,
+                    { leader: 'npcLead', slot });
+                place.push([uuid, x, 3000]);
+            }
+            await addShip(world, gameData, SKIFF, 'enemyCarrier',
+                1000, 5000, RAIDER_GOVT);
+            place.push(['enemyCarrier', 1000, 5000]);
+            // An independent (no govt) bystander, in nobody's flock.
+            await addShip(world, gameData, CAPITAL_SHIP, 'bystander',
+                4000, 1000);
+            place.push(['bystander', 4000, 1000]);
+            settle(world);
+            for (const [uuid, x, y] of place) {
+                pin(world.entities.get(uuid)!, x, y);
+            }
+            const pd = getWeapon(world, FLAK_POINT_DEFENSE);
+            /** What `turret` shoots with one enemy missile parked beside it,
+             * flying at `target`. */
+            const coverShot = (turret: string, target: string) => {
+                const at = world.entities.get(turret)!
+                    .components.get(MovementStateComponent)!.position;
+                addMissile(world, 'incoming', at.x + 50, at.y,
+                    'enemyCarrier', target);
+                return pdTargetOf(pd.fireFromEntity(turret, false));
+            };
+            return { gameData, world, pd, coverShot };
+        }
+
+        it('runs the whole-flock rule by default', async () => {
+            const { world } = await fleetSetUp();
+            expect(roomRulesOf(world.entities).pointDefense).toBe('novajs');
+        }, 120_000);
+
+        describe("under 'novajs' (the default): the whole flock", () => {
+            const cases: [string, string, string][] = [
+                ['an escort covers its LEADER', 'escortA', 'leader'],
+                ['an escort covers a FELLOW escort', 'escortB', 'escortA'],
+                ['the leader covers its escort', 'leader', 'escortB'],
+                ['an NPC escort covers its fleet lead', 'npcEscort1', 'npcLead'],
+                ['an NPC escort covers a fleetmate', 'npcEscort2', 'npcEscort1'],
+                ['an NPC fleet lead covers its escort', 'npcLead', 'npcEscort2'],
+            ];
+            for (const [name, turret, target] of cases) {
+                it(name, async () => {
+                    const { coverShot } = await fleetSetUp('novajs');
+                    expect(coverShot(turret, target)).toBe('incoming');
+                }, 120_000);
+            }
+        });
+
+        describe("under 'original': an escort covers its leader only", () => {
+            it('an escort covers its LEADER (the player)', async () => {
+                const { coverShot } = await fleetSetUp('original');
+                expect(coverShot('escortA', 'leader')).toBe('incoming');
+            }, 120_000);
+
+            it('an NPC escort covers its fleet LEAD', async () => {
+                const { coverShot } = await fleetSetUp('original');
+                expect(coverShot('npcEscort2', 'npcLead')).toBe('incoming');
+            }, 120_000);
+
+            const never: [string, string, string][] = [
+                ['an escort never covers a fellow escort', 'escortB', 'escortA'],
+                ['the leader never covers its escort', 'leader', 'escortB'],
+                ['an NPC escort never covers a fleetmate', 'npcEscort2',
+                    'npcEscort1'],
+                ['an NPC fleet lead never covers its escort', 'npcLead',
+                    'npcEscort2'],
+            ];
+            for (const [name, turret, target] of never) {
+                it(name, async () => {
+                    const { coverShot } = await fleetSetUp('original');
+                    expect(coverShot(turret, target)).toBeUndefined();
+                }, 120_000);
+            }
+        });
+
+        for (const rule of ['original', 'novajs'] as const) {
+            it(`never covers a stranger, nor another flock ('${rule}')`,
+                async () => {
+                    const { coverShot } = await fleetSetUp(rule);
+                    expect(coverShot('bystander', 'leader')).toBeUndefined();
+                }, 120_000);
+
+            it(`never shoots its own side's missile ('${rule}')`, async () => {
+                const { world, pd } = await fleetSetUp(rule);
+                addMissile(world, 'ours', 2050, 1000, 'leader', 'escortB');
+                addMissile(world, 'mates', 2060, 1000, 'escortB', 'leader');
+                expect(pd.fireFromEntity('escortA', false)).toBeUndefined();
+            }, 120_000);
+        }
+
+        it('a PD shot hurts an enemy missile flying at a covered ship',
+            async () => {
+                const { world, pd } = await fleetSetUp();
+                const damaged: string[] = [];
+                world.addSystem(new System({
+                    name: 'PointDefenseCoverDamageRecorder',
+                    events: [DamagedEvent],
+                    args: [DamagedEvent, UUID] as const,
+                    step(_event, uuid) { damaged.push(uuid); },
+                }));
+                // A REAL missile (the bare entities above have no hull to
+                // collide with): the raider launches at the leader and the
+                // round is parked beside escort A.
+                await loadWeaponsGameData(world, [SYNTHETIC.weapons.missile]);
+                const launcher = getWeapon(world, SYNTHETIC.weapons.missile);
+                world.entities.get('enemyCarrier')!.components
+                    .set(TargetComponent, { target: 'leader' });
+                const missile = launcher.fireFromEntity('enemyCarrier', false);
+                expect(missile).withContext('the raider launches').toBeDefined();
+                const missileUuid = [...world.entities]
+                    .find(([, e]) => e === missile)![0];
+                settle(world, 2);
+                pin(missile!, 2030, 1000);
+                expect(pdTargetOf(pd.fireFromEntity('escortA', false)))
+                    .toBe(missileUuid);
+                settle(world, 10);
+                expect(damaged).toContain(missileUuid);
+            }, 120_000);
     });
 
     // --- determinism ----------------------------------------------------

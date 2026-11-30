@@ -333,8 +333,8 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
 
         it("carries the room's rules beside the seed, the server's alone",
             async () => {
-                const ORIGINAL: RoomRules =
-                    { limits: 'original', wormholes: 'original' };
+                const ORIGINAL: RoomRules = { limits: 'original',
+                    wormholes: 'original', pointDefense: 'original' };
                 const server = new MockCommunicator('server');
                 const relay = new RollbackRelay(server, { autoClock: false,
                     roomSeed: 5, roomRules: ORIGINAL });
@@ -347,10 +347,19 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
                 const decoded = InputRecordType.decode(
                     { tick: 1, inputs: [{ kind: 'roomRules',
                         rules: { limits: 'novajs', wormholes: 'novajs',
-                            extra: 1 } }] });
+                            pointDefense: 'novajs', extra: 1 } }] });
                 expect(isRight(decoded)).toBeTrue();
                 expect(isLeft(InputRecordType.decode({ tick: 1, inputs: [
                     { kind: 'roomRules', rules: { limits: 'lots',
+                        wormholes: 'novajs', pointDefense: 'novajs' } }] })))
+                    .toBeTrue();
+                expect(isLeft(InputRecordType.decode({ tick: 1, inputs: [
+                    { kind: 'roomRules', rules: { limits: 'novajs',
+                        wormholes: 'novajs', pointDefense: 'all' } }] })))
+                    .toBeTrue();
+                // ... and one without `pointDefense`.
+                expect(isLeft(InputRecordType.decode({ tick: 1, inputs: [
+                    { kind: 'roomRules', rules: { limits: 'novajs',
                         wormholes: 'novajs' } }] })))
                     .toBeTrue();
                 // A record names every rule: one without `wormholes` is
@@ -376,8 +385,15 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
         it("reads the server's rules leniently, the overrides strictly",
             () => {
                 expect(parseRoomRules(undefined)).toEqual(DEFAULT_ROOM_RULES);
-                expect(DEFAULT_ROOM_RULES).toEqual(
-                    { limits: 'novajs', wormholes: 'novajs' });
+                expect(DEFAULT_ROOM_RULES).toEqual({ limits: 'novajs',
+                    wormholes: 'novajs', pointDefense: 'novajs' });
+                expect(parseRoomRules({ pointDefense: 'original' })).toEqual(
+                    { ...DEFAULT_ROOM_RULES, pointDefense: 'original' });
+                expect(parseRoomRules({ pointDefense: 'flock' })).toEqual(
+                    DEFAULT_ROOM_RULES);
+                expect(parseRoomRules({ pointDefense: 'novajs' },
+                    { pointDefense: 'original' }).pointDefense)
+                    .toBe('original');
                 expect(parseRoomRules({ limits: 'original' })).toEqual(
                     { ...DEFAULT_ROOM_RULES, limits: 'original' });
                 expect(parseRoomRules({ wormholes: 'original' })).toEqual(
@@ -403,6 +419,8 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
                     .toThrowError(/NOVA_ROOM_LIMITS/);
                 expect(() => parseRoomRules({}, { wormholes: 'orignal' }))
                     .toThrowError(/NOVA_ROOM_WORMHOLES/);
+                expect(() => parseRoomRules({}, { pointDefense: 'orignal' }))
+                    .toThrowError(/NOVA_ROOM_POINT_DEFENSE/);
             });
 
         it('is fresh per room on the server unless NOVA_ROOM_SEED pins it',
@@ -714,8 +732,8 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
             + 'and a late joiner restored from a baseline', async () => {
                 // The original's rules (core/room_rules.ts), not the
                 // defaults, so a world that missed the record would show.
-                const ORIGINAL: RoomRules =
-                    { limits: 'original', wormholes: 'original' };
+                const ORIGINAL: RoomRules = { limits: 'original',
+                    wormholes: 'original', pointDefense: 'original' };
                 await openRoom(VAEL, 9, vaelData(), ORIGINAL);
                 const a = await join('a');
                 await enter(a, [], [STORY_BIT]);

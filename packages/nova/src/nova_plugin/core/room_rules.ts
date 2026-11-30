@@ -44,6 +44,22 @@ import { World } from 'nova_ecs/world';
  *    destination for like 7 seconds ... to explain why escorts follow
  *    you successfully, and to let multiplayer ships follow you if
  *    they're quick").
+ *  - `pointDefense`: which missiles aimed at SOMEONE ELSE a point defense
+ *    weapon shoots (combat/point_defense.ts, combat/flock.ts
+ *    pointDefenseCovers). 'original' is the original's rule, measured on
+ *    the reference Mac (docs/reference_experiments.md, "Point defense
+ *    covering the fleet (pdcover)"): an escort's point defense covers its
+ *    LEADER and nobody else (the player's hired escorts shot every missile
+ *    a raider launched at the player, an NPC fleet's escorts every one the
+ *    player launched at their lead; the player's own point defense, a
+ *    fellow escort's and a fleetmate's never shot a missile at an escort).
+ *    'novajs', the default, covers the whole flock: every ship's point
+ *    defense shoots at a missile aimed at any ship of its flock, the
+ *    leader, a fellow escort, a bay fighter (Matthew: "Escorts should
+ *    collaboratively try to shoot down threats with their point defense.
+ *    For example, if one of them, or the main ship, is targeted by a
+ *    missile that's in range of another's point defense, that one should
+ *    try to shoot it down.").
  */
 
 export const LimitsRuleType = t.union([
@@ -58,9 +74,16 @@ export const WormholesRuleType = t.union([
 ]);
 export type WormholesRule = t.TypeOf<typeof WormholesRuleType>;
 
+export const PointDefenseRuleType = t.union([
+    t.literal('original'),
+    t.literal('novajs'),
+]);
+export type PointDefenseRule = t.TypeOf<typeof PointDefenseRuleType>;
+
 export const RoomRulesType = t.strict({
     limits: LimitsRuleType,
     wormholes: WormholesRuleType,
+    pointDefense: PointDefenseRuleType,
 });
 export type RoomRules = t.TypeOf<typeof RoomRulesType>;
 
@@ -68,6 +91,7 @@ export type RoomRules = t.TypeOf<typeof RoomRulesType>;
 export const DEFAULT_ROOM_RULES: Readonly<RoomRules> = Object.freeze({
     limits: 'novajs',
     wormholes: 'novajs',
+    pointDefense: 'novajs',
 });
 
 export const RoomRulesComponent = new Component<RoomRules>('RoomRules');
@@ -90,6 +114,7 @@ export function roomRulesOf(
 export function applyRoomRules(world: World, rules: RoomRules) {
     const copy: RoomRules = {
         limits: rules.limits, wormholes: rules.wormholes,
+        pointDefense: rules.pointDefense,
     };
     const existing = world.entities.get(ROOM_RULES_UUID);
     if (existing) {
@@ -107,6 +132,8 @@ export interface RoomRulesOverrides {
     limits?: string;
     /** NOVA_ROOM_WORMHOLES */
     wormholes?: string;
+    /** NOVA_ROOM_POINT_DEFENSE */
+    pointDefense?: string;
 }
 
 /** One environment override: unset or empty means none; anything else
@@ -129,9 +156,10 @@ function parseOverride<A>(type: t.Type<A, A, unknown>, name: string,
  * the defaults). A missing or malformed value falls back to the default
  * for that rule (each rule read on its own, so one bad rule does not
  * reset another); an environment override (NOVA_ROOM_LIMITS,
- * NOVA_ROOM_WORMHOLES) wins when set. Throws on an override that names
- * no value of its rule, so a typo in a deployment's environment fails
- * loudly instead of silently running the default.
+ * NOVA_ROOM_WORMHOLES, NOVA_ROOM_POINT_DEFENSE) wins when set. Throws on
+ * an override that names no value of its rule, so a typo in a
+ * deployment's environment fails loudly instead of silently running the
+ * default.
  */
 export function parseRoomRules(settings: unknown,
     overrides: RoomRulesOverrides = {}): RoomRules {
@@ -145,10 +173,19 @@ export function parseRoomRules(settings: unknown,
     if (!isLeft(wormholes) && wormholes.right.wormholes !== undefined) {
         rules.wormholes = wormholes.right.wormholes;
     }
+    const pointDefense = t.partial({ pointDefense: PointDefenseRuleType })
+        .decode(settings);
+    if (!isLeft(pointDefense)
+        && pointDefense.right.pointDefense !== undefined) {
+        rules.pointDefense = pointDefense.right.pointDefense;
+    }
     rules.limits = parseOverride(LimitsRuleType, 'NOVA_ROOM_LIMITS',
         overrides.limits) ?? rules.limits;
     rules.wormholes = parseOverride(WormholesRuleType, 'NOVA_ROOM_WORMHOLES',
         overrides.wormholes) ?? rules.wormholes;
+    rules.pointDefense = parseOverride(PointDefenseRuleType,
+        'NOVA_ROOM_POINT_DEFENSE', overrides.pointDefense)
+        ?? rules.pointDefense;
     return rules;
 }
 

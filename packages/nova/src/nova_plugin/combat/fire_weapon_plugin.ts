@@ -41,7 +41,7 @@ import { ExplodingComponent, ExplodingFinishedSystem } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { applyExitPoint, closestExitPointIndex, ExitPointData, getExitPointData } from './exit_point.js';
 import { FiringGroup, FiringGroupComponent } from '../ship/index.js';
-import { isInFlock } from './flock.js';
+import { isInFlock, pointDefenseFlockFacts } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { GovtComponent } from '../core/index.js';
 import { firstOrderLead, firstOrderWithFallback } from './guidance.js';
@@ -53,7 +53,7 @@ import { TargetComponent } from '../ship/index.js';
 import { WeaponsStateComponent } from '../ship/index.js';
 import { aimsTurretsAccurately } from '../player/index.js';
 import { burstSize, ShotEnd, submunitionFires } from './submunition_rule.js';
-import { engineLimitsOf, ShotFamilyBudget, splitFamilyBudget } from '../core/index.js';
+import { engineLimitsOf, roomRulesOf, ShotFamilyBudget, splitFamilyBudget } from '../core/index.js';
 
 // Re-exported so the ~40 existing importers of these three keep working.
 export { OwnerComponent, SourceComponent, VulnerableToPD };
@@ -443,6 +443,10 @@ export abstract class WeaponEntry {
      * politics of a hireling. An independent NPC owns itself and so
      * judges for itself.
      *
+     * WHOM it covers besides its own ship (a missile aimed at its flock's
+     * leader, or at any flock-mate) is the room's `pointDefense` rule
+     * (flock.ts pointDefenseCovers, reference "pdcover").
+     *
      * Cost: hostility is asked only about SHIPS that are already inside
      * the turret's reach — a handful of entities on a busy tick, and
      * zero on a quiet one. Distance is measured first for exactly that
@@ -454,6 +458,8 @@ export abstract class WeaponEntry {
         const viewerEntity = this.entities.get(viewerUuid) ?? firer;
         const myScanner = viewerEntity.components.get(CloakScannerComponent);
         const getEntity = (uuid: string) => this.entities.get(uuid);
+        // Whom this turret covers besides its own ship (room rule).
+        const coverRule = roomRulesOf(this.entities).pointDefense;
 
         const candidates: (PointDefenseCandidate
             & { movement: MovementState })[] = [];
@@ -504,13 +510,12 @@ export abstract class WeaponEntry {
                     now: this.time.time,
                     systemId: this.systemId,
                 }),
-                // Checked for MISSILES too, and deliberately: a shot
-                // fired by our escort carries that escort as its owner,
-                // so only the flock walk (not the owner comparison)
-                // recognises it as ours.
-                inFlock: isInFlock(uuid, viewerUuid, getEntity)
-                    || (viewerUuid !== source
-                        && isInFlock(uuid, source, getEntity)),
+                // inFlock is checked for MISSILES too, and deliberately: a
+                // shot fired by our escort carries that escort as its
+                // owner, so only the flock walk (not the owner comparison)
+                // recognises it as ours. targetCovered: the room's rule.
+                ...pointDefenseFlockFacts(uuid, entity, isShip, viewerUuid,
+                    source, coverRule, getEntity),
                 movement,
             });
         }

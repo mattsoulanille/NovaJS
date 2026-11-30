@@ -1524,6 +1524,25 @@ export const STATE_HASH_INTERVAL = 60;
 //    message kind changes. The derived wire schema fingerprint changes
 //    (8a3f7be0e3aad666 -> f63f304a07489e82), and the join gate keeps older
 //    and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): point defense covering the fleet (Matthew:
+//    "Escorts should collaboratively try to shoot down threats with their
+//    point defense"; reference "Point defense covering the fleet
+//    (pdcover)"). The room rules gain a third rule, `pointDefense:
+//    'original' | 'novajs'` (core/room_rules.ts), so the `roomRules`
+//    input's `rules` and the RoomRules component name it too (required:
+//    the relay always writes the server's full rules). Sim-rule change
+//    alongside (combat/flock.ts pointDefenseCovers, point_defense.ts): a
+//    point defense also shoots a missile aimed at a ship it COVERS: its
+//    flock's leader under 'original' (measured: escorts cover their
+//    leader, the player or an NPC fleet's lead, and nobody else covers
+//    anyone), any ship of its
+//    flock under 'novajs', the default; and a missile launched by a ship
+//    of its own flock is never prey. No component, input or message kind
+//    is added. The derived wire schema fingerprint changes
+//    (f63f304a07489e82 -> NEWFP), and the join gate keeps
+//    older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

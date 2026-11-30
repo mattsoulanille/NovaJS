@@ -20,7 +20,7 @@ import { CollisionEvent, CollisionHitterComponent } from '../core/index.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
 import { ShipComponent } from '../ship/index.js';
-import { isInFlock } from './flock.js';
+import { pointDefenseFlockFacts } from './flock.js';
 import { pointDefenseMayDamage } from './point_defense.js';
 import { isHostileTarget } from './hostility.js';
 import { plunderArmorFloor } from './plunder_spare.js';
@@ -29,7 +29,7 @@ import { DamagedEvent } from '../ship/index.js';
 import { applyExitPoint, ExitPointData } from './exit_point.js';
 import { FireSubs, liveTargetMovement, WeaponConstructors, WeaponEntry } from './fire_weapon_plugin.js';
 import { ShotEnd } from './submunition_rule.js';
-import { engineLimitsOf, spawnAllowed } from '../core/index.js';
+import { engineLimitsOf, roomRulesOf, spawnAllowed } from '../core/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
 import { disabledCancelsImmunity, FiringGroupComponent, firingImmune, victimFiringGroup } from '../ship/index.js';
 import { GovtComponent } from '../core/index.js';
@@ -596,10 +596,9 @@ export const BeamCollisionSystem = new System({
                         gameData, now: time.time,
                         systemId: world.resources.get(SystemIdResource),
                     }),
-                    inFlock: isInFlock(collision.other, viewerUuid, getEntity)
-                        || (viewerUuid !== sourceUuid
-                            && isInFlock(collision.other, sourceUuid,
-                                getEntity)),
+                    ...pointDefenseFlockFacts(collision.other, other, isShip,
+                        viewerUuid, sourceUuid,
+                        roomRulesOf(entities).pointDefense, getEntity),
                 }, { owner: viewerUuid, source: sourceUuid });
             if (!mayDamage) {
                 return;

@@ -194,6 +194,7 @@ async function startGame() {
     const roomRules = parseRoomRules(settings.roomRules, {
         limits: process.env.NOVA_ROOM_LIMITS,
         wormholes: process.env.NOVA_ROOM_WORMHOLES,
+        pointDefense: process.env.NOVA_ROOM_POINT_DEFENSE,
     });
     console.log(`room rules: ${JSON.stringify(roomRules)}`);
     world.resources.set(RoomRulesResource, roomRules);

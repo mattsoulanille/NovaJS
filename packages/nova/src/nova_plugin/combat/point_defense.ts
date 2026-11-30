@@ -68,6 +68,14 @@ export interface PointDefenseCandidate {
     /** What the candidate currently has targeted, if anything. */
     target?: string;
     /**
+     * For a missile: whether its target is a ship this turret COVERS
+     * besides its own — the flock's leader under the room's 'original'
+     * point defense rule, any ship of the flock under 'novajs'
+     * (flock.ts pointDefenseCovers). Ignored for fighters; optional so a
+     * caller with no target to judge leaves it out (false).
+     */
+    targetCovered?: boolean;
+    /**
      * Whether the FIRING side calls this candidate hostile, per the one
      * hostility rule (hostility.ts). Always false for missiles, which
      * are judged by who they are flying at instead.
@@ -106,11 +114,15 @@ export interface PointDefenseFirer {
  *
  * Then the halves differ, deliberately:
  *
- *  - A MISSILE is prey only when it is flying at US (its target is our
- *    owner or the turret's own ship). This is the rule point defense has
- *    always had here, kept verbatim: a missile crossing the screen on
- *    its way to someone else is not "incoming", and burning rounds on it
- *    would drain a turret that exists to save its own ship.
+ *  - A MISSILE is prey when it is flying at US (its target is our owner
+ *    or the turret's own ship) or at a ship the turret COVERS
+ *    (`targetCovered`: the flock's leader under the room's 'original'
+ *    rule, the whole flock under 'novajs'; flock.ts pointDefenseCovers,
+ *    measured in docs/reference_experiments.md "Point defense covering
+ *    the fleet (pdcover)"). A missile crossing the screen on its way to
+ *    a stranger is never "incoming", hostile launcher or not (the
+ *    original's neutral bystander never shot one), and burning rounds on
+ *    it would drain a turret that exists to save its own side.
  *
  *  - A FIGHTER is prey ONLY when it is HOSTILE to us (hostility.ts — the
  *    same verdict that paints the target corners red and that the 'r'
@@ -144,7 +156,8 @@ export function isPointDefenseCandidate(candidate: PointDefenseCandidate,
     }
     if (candidate.kind === 'missile') {
         return candidate.target === firer.owner
-            || candidate.target === firer.source;
+            || candidate.target === firer.source
+            || candidate.targetCovered === true;
     }
     return candidate.hostile;
 }
@@ -195,9 +208,10 @@ function outranks(candidate: PointDefenseCandidate,
  * WHAT A POINT DEFENSE SHOT MAY HURT — the collision-time twin of the
  * candidacy rule above (Matthew's ruling): a PD round or beam damages
  * only something the turret would have FILTERED THROUGH to aim at — a
- * missile flying at us, a ship hostile to us — never merely "a fighter"
- * or "a missile". A stray burst that crosses a neutral PD-vulnerable
- * fighter, or somebody else's missile, passes straight through instead
+ * missile flying at us or at a ship we cover, a ship hostile to us —
+ * never merely "a fighter" or "a missile". A stray burst that crosses a
+ * neutral PD-vulnerable fighter, or a stranger's missile, passes straight
+ * through instead
  * of landing the few points of damage that turn a bystander into an
  * enemy (recent aggression flips them red at the first hit).
  *

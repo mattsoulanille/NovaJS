@@ -3,6 +3,7 @@
   "relativeDataPath": "../Nova_Data",
   "roomRules": {
     "limits": "novajs",
-    "wormholes": "novajs"
+    "wormholes": "novajs",
+    "pointDefense": "novajs"
   }
 }

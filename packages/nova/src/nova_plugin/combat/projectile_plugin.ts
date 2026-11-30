@@ -33,7 +33,7 @@ import { ExitPointData } from './exit_point.js';
 import { spatialBroadphase, ToroidalGrid } from '../core/index.js';
 import { FireSubs, FireSubsFunction, ShipPointDefenseVulnerabilitySystem, SubCounts, WeaponConstructors, WeaponEntry } from './fire_weapon_plugin.js';
 import { ShotEnd } from './submunition_rule.js';
-import { engineLimitsOf, ShotFamilyBudget, spawnAllowed } from '../core/index.js';
+import { engineLimitsOf, roomRulesOf, ShotFamilyBudget, spawnAllowed } from '../core/index.js';
 import { ActiveSecondaryProvider } from './weapon_plugin.js';
 import { BeamCollisionSystem, BeamDamageSystem } from './beam_plugin.js';
 import { KillCreditSystem } from '../reputation/index.js';
@@ -42,7 +42,7 @@ import {
     BLAST_FLOCK_RULE, blastFriendlyFire, disabledCancelsImmunity, FiringGroup,
     FiringGroupComponent, firingImmune, victimFiringGroup,
 } from '../ship/index.js';
-import { isInFlock, provokeGuidedLock } from './flock.js';
+import { pointDefenseFlockFacts, provokeGuidedLock } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
 import { isHostileTarget } from './hostility.js';
@@ -530,10 +530,9 @@ function projectileMayStrike(shot: ShotContext, otherUuid: string,
                     gameData, now: time.time,
                     systemId: world.resources.get(SystemIdResource),
                 }),
-                inFlock: isInFlock(otherUuid, viewerUuid, getEntity)
-                    || (viewerUuid !== sourceUuid
-                        && isInFlock(otherUuid, sourceUuid,
-                            getEntity)),
+                ...pointDefenseFlockFacts(otherUuid, other, isShip,
+                    viewerUuid, sourceUuid,
+                    roomRulesOf(entities).pointDefense, getEntity),
             }, { owner: viewerUuid, source: sourceUuid });
         if (!mayDamage) {
             return false;
