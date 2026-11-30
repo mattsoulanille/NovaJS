@@ -38,6 +38,10 @@
  *            farther than a hostile that does not shoot.
  *   swap     as two, with the places swapped: the yellow on Far, the red
  *            on Near (is a pick by place or by ship?).
+ *   mirror   as two, with the markers mirrored through the port: Near at
+ *            (-200, -120), Far at (260, 190) (two and swap both went for
+ *            the ship at Far, up-left: the farther one, or the up-left
+ *            one?).
  *   late     kit mïsn 1073 (bit 9359, overridden) instead: ONE red, mobile
  *            (Speed / Accel 300) and armed with the Kit Raider Gun, that
  *            jumps in after the take-off (ShipStart 1): a hostile arriving
@@ -96,16 +100,17 @@ const target = { speed: 0, accel: 0, turn: 30, shield: 600, armor: 900, shieldRe
     weapons: none4, weaponCounts: zero4, weaponAmmo: zero4, flags: 0, flags2: 0, strength: 50 };
 const raiderGun = { weapons: [367, -1, -1, -1], weaponCounts: [1, 0, 0, 0], weaponAmmo: zero4 };
 const govt = MODE === "neutral" ? 363 : 362;
-const yellowArmed = MODE === "two" || MODE === "swap";
-const redArmed = MODE === "two" || MODE === "swap" || MODE === "mixed" || MODE === "late";
+const mirror = MODE === "mirror";
+const yellowArmed = MODE === "two" || MODE === "swap" || mirror;
+const redArmed = MODE === "two" || MODE === "swap" || mirror || MODE === "mixed" || MODE === "late";
 const swap = MODE === "swap";
 const fight = kit("sÿst", 2153);
 
 const resources = [
     { ...fight, set: { ...fight.set, spobs: [2154, 1292, 1293, ...none16].slice(0, 16),
         dudes: none8, dudeProbs: zero8, avgShips: 0 } },
-    marker(1292, "FN Near", 200, 120),
-    marker(1293, "FN Far", -260, -190),
+    marker(1292, "FN Near", mirror ? -200 : 200, mirror ? -120 : 120),
+    marker(1293, "FN Far", mirror ? 260 : -260, mirror ? 190 : -190),
     over("shïp", 724, yellowArmed ? { ...target, ...raiderGun } : target),
     over("shïp", 721, { ...target, ...(redArmed ? raiderGun : {}), ...(MODE === "late" ? { speed: 300, accel: 300 } : {}) }),
     dude(559, "FN Yellow", 3, govt, 724),
