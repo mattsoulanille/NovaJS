@@ -185,13 +185,13 @@ describe('a credit grant while docked', () => {
     it('reaches the open outfitter\'s pane, gate and the status bar at once', async () => {
         const { docked, view, pane, leave, entity } = await shop();
         expect(pane()).toEqual({ youHave: '92,513 cr', buy: 'grey',
-            caption: 'Can\'t afford this item!' });
+            caption: '' });
 
         docked.applyExternalCredits(DEBUG_CREDITS_GRANT);
         // The playtest's balance: 1.09M on the bar, 1.092M in the pane
         // (not 1.925M), and the 1.5M item still honestly unaffordable.
         expect(pane()).toEqual({ youHave: '1.092M cr', buy: 'grey',
-            caption: 'Can\'t afford this item!' });
+            caption: '' });
         expect(docked.component(CreditsComponent)?.credits)
             .toBe(START + DEBUG_CREDITS_GRANT);
 

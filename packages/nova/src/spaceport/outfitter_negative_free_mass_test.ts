@@ -4,6 +4,7 @@ import { getDefaultOutfitData, OutfitData } from 'novadatainterface/outfit_data'
 import { getDefaultPlanetData, PlanetData } from 'novadatainterface/planet_data';
 import { getDefaultShipData, ShipData } from 'novadatainterface/ship_data';
 import { getDefaultSpriteSheetData } from 'novadatainterface/sprite_sheet_data';
+import { getDefaultProjectileWeaponData } from 'novadatainterface/weapon_data';
 import { Entity } from 'nova_ecs/entity';
 import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import * as PIXI from 'pixi.js';
@@ -157,8 +158,10 @@ describe('the outfitter on a negative free mass', () => {
         shipData?: ShipData;
         itemGrid?: { selection?: OutfitData, items: OutfitData[] };
         buyOutfit(): void;
+        sellOutfit(): void;
         refreshTradeState(): void;
-        buttons: { buy: { state: string } };
+        sellRefusalAlert: { shown: boolean, message: string, confirm(): void };
+        buttons: { buy: { state: string }, sell: { state: string } };
         text: { status: PIXI.Text };
         outfits: Map<string, number>;
     }
@@ -195,20 +198,41 @@ describe('the outfitter on a negative free mass', () => {
             select(id);
             view.buyOutfit();
         };
+        const sellButton = (id: string) => {
+            select(id);
+            view.refreshTradeState();
+            return { state: view.buttons.sell.state,
+                caption: view.text.status.text };
+        };
+        const sell = (id: string) => {
+            select(id);
+            view.sellOutfit();
+        };
         const count = (id: string) => view.outfits.get(id) ?? 0;
-        return { buyButton, buy, count };
+        return { buyButton, buy, sellButton, sell, count, view };
     }
 
     it('sells the weightless and the mass-freeing item on a negative '
         + 'free mass, and still refuses one with mass', async () => {
-            const { buyButton, buy, count } = await shop();
+            const { buyButton, buy, sellButton, sell, count, view } =
+                await shop();
             expect(buyButton(IFF_DECODER))
                 .toEqual({ state: 'normal', caption: '' });
-            // Buy is live; the line under it is the SELL refusal
-            // (STR# 2002 index 206), since selling a retool would
-            // free less than nothing. That rule is unchanged.
+            // Reference "Outfitter refusal captions" (2026-11-30): sell
+            // refusals never appear in the right info pane; negativeFreeMass
+            // keeps Sell enabled and pops a modal "Okay" alert on click.
             expect(buyButton(MASS_RETOOL)).toEqual({ state: 'normal',
-                caption: NEGATIVE_FREE_MASS_REFUSAL });
+                caption: '' });
+            expect(sellButton(MASS_RETOOL)).toEqual({ state: 'normal',
+                caption: '' });
+            sell(MASS_RETOOL);
+            expect(view.sellRefusalAlert.shown).toBeTrue();
+            expect(view.sellRefusalAlert.message)
+                .toBe(NEGATIVE_FREE_MASS_REFUSAL);
+            expect(count(MASS_RETOOL)).toBe(3);
+            view.sellRefusalAlert.confirm();
+            await settle();
+            expect(view.sellRefusalAlert.shown).toBeFalse();
             expect(buyButton(ESCAPE_POD)).toEqual({ state: 'grey',
                 caption: "Can't hold any of this item!" });
 
@@ -283,5 +307,161 @@ describe('the outfitter on a negative free mass', () => {
             const { buyButton } = await shop();
             expect(buyButton(MASS_RETOOL).caption)
                 .not.toBe(NO_MASS_EXPANSIONS_CAPTION);
+        });
+
+    it('matches reference refusal captions: right pane only for capacity / '
+        + 'hardpoints / mass, blank for require / credits / cargo, and modal '
+        + 'alert for ammoAboard sell refusal', async () => {
+            const BAY_WEAP = 'test:bayweap';
+            const BAY_OUTFIT = 'test:bay';
+            const FIGHTER_AMMO = 'test:fighter';
+            const NO_HP_GUN = 'test:gun';
+            const OWNED_GUN = 'test:ownedgun';
+            const REQUIRE_ITEM = 'test:req';
+            const EXPENSIVE = 'test:pricey';
+            const CARGO_RETOOL = 'test:cargoretool';
+            const CANT_SELL = 'test:cantsell';
+
+            const data = new MockGameData();
+            data.data.Planet.map.set(PLANET_ID, {
+                ...getDefaultPlanetData(), id: PLANET_ID, name: 'Test Port',
+                landingPict: '', landingDesc: '',
+                flags: {
+                    ...getDefaultPlanetData().flags,
+                    hasShipyard: false, hasOutfitter: true, hasBar: false,
+                    hasCommodityExchange: false,
+                },
+            } as PlanetData);
+            data.data.Ship.map.set(SHIP_ID, {
+                ...getDefaultShipData(), id: SHIP_ID, name: 'Test Hull',
+                price: 100_000, pict: '',
+                physics: {
+                    ...getDefaultShipData().physics, freeMass: 100,
+                    freeCargo: 10, maxGuns: 1, maxTurrets: 0,
+                },
+            });
+            data.data.Weapon.map.set(BAY_WEAP, {
+                ...getDefaultProjectileWeaponData(), id: BAY_WEAP, maxAmmo: 3,
+            });
+            const items: OutfitData[] = [
+                outfit(BAY_OUTFIT, 'Test Bay',
+                    { max: 2, weapons: { [BAY_WEAP]: 1 } }, { freeMass: 1 }),
+                outfit(FIGHTER_AMMO, 'Test Fighter',
+                    { max: 10, ammoFor: BAY_WEAP }, { freeMass: 0 }),
+                outfit(NO_HP_GUN, 'New Gun',
+                    { max: 4, fixedGun: true }, { freeMass: 1 }),
+                outfit(OWNED_GUN, 'Owned Gun',
+                    { max: 4, fixedGun: true }, { freeMass: 1 }),
+                outfit(REQUIRE_ITEM, 'Licensed Item',
+                    { max: 1, require: '0000000000000010' }, { freeMass: 0 }),
+                outfit(EXPENSIVE, 'Expensive Item',
+                    { max: 1, price: 500_000 }, { freeMass: 0 }),
+                outfit(CARGO_RETOOL, 'Mass Expansion',
+                    { max: 5 }, { freeMass: -10, freeCargo: -10 }),
+                outfit(CANT_SELL, 'Permanent Item',
+                    { max: 1, cantSell: true }, { freeMass: 0 }),
+            ];
+            for (const item of items) {
+                data.data.Outfit.map.set(item.id, item);
+            }
+            data.data.SpriteSheet.map.set('nova:0', getDefaultSpriteSheetData());
+
+            const controlEvents = new Subject<ControlEvent>();
+            const spaceport = new Spaceport(displayAssets(),
+                data as unknown as SimulationGameDataInterface,
+                PLANET_ID, controlEvents);
+            await spaceport.buildPromise;
+            const entity = new Entity('pilot')
+                .addComponent(ShipComponent, { id: SHIP_ID })
+                .addComponent(MultiplayerData, { owner: 'peer-1' })
+                .addComponent(CreditsComponent, { credits: 10_000 })
+                .addComponent(OutfitsStateComponent, new Map([
+                    [OWNED_GUN, { count: 1 }],
+                    [CANT_SELL, { count: 1 }],
+                ]))
+                .addComponent(CargoComponent, new Map([['cargo:0', 5]]))
+                .addComponent(MissionsComponent, new Map())
+                .addComponent(ControlBitsComponent, new Set<number>())
+                .addComponent(ActiveRanksComponent, new Set<string>())
+                .addComponent(GameDateComponent, { day: 1, month: 1, year: 1177 });
+            spaceport.setDockedShip(new DockedShip(entity, () => { }));
+            void spaceport.show(entity);
+            await waitFor(() => spaceport.onMainScreen, 'spaceport opened');
+            controlEvents.next({ action: 'outfitter', state: 'start' });
+            await settle();
+            await waitFor(() => !spaceport.onMainScreen, 'outfitter opened');
+            const view = (spaceport as unknown as { outfitter: Outfitter })
+                .outfitter as unknown as OutfitterView;
+            await waitFor(() => view.shipData !== undefined
+                && (view.itemGrid?.items.length ?? 0) === items.length,
+                'outfitter stocked');
+
+            const check = (id: string) => {
+                view.itemGrid!.selection =
+                    view.itemGrid!.items.find(i => i.id === id)!;
+                view.refreshTradeState();
+                return {
+                    buy: view.buttons.buy.state,
+                    sell: view.buttons.sell.state,
+                    caption: view.text.status.text,
+                };
+            };
+
+            // Hardpoints & launcher-ammo show "Can't have any of this item!"
+            // at owned === 0 and "Can't have any more!" at owned > 0.
+            expect(check(NO_HP_GUN)).toEqual({
+                buy: 'grey', sell: 'grey',
+                caption: "Can't have any of this item!",
+            });
+            expect(check(OWNED_GUN)).toEqual({
+                buy: 'grey', sell: 'normal',
+                caption: "Can't have any more!",
+            });
+            expect(check(FIGHTER_AMMO)).toEqual({
+                buy: 'grey', sell: 'grey',
+                caption: "Can't have any of this item!",
+            });
+
+            // Require, credits, and cargo-vs-mass-expansion grey Buy with a
+            // BLANK right pane.
+            expect(check(REQUIRE_ITEM)).toEqual({
+                buy: 'grey', sell: 'grey', caption: '',
+            });
+            expect(check(EXPENSIVE)).toEqual({
+                buy: 'grey', sell: 'grey', caption: '',
+            });
+            expect(check(CARGO_RETOOL)).toEqual({
+                buy: 'grey', sell: 'grey', caption: '',
+            });
+            // cantSell greys Sell with a blank pane.
+            expect(check(CANT_SELL)).toEqual({
+                buy: 'grey', sell: 'grey', caption: "Can't have any more!",
+            });
+
+            // Buy 1 bay and 3 fighters -> launchers full ("Can't have any
+            // more!"), and selling the bay leaves Sell enabled with a blank
+            // pane and pops a modal "Okay" alert on click.
+            view.itemGrid!.selection =
+                view.itemGrid!.items.find(i => i.id === BAY_OUTFIT)!;
+            view.buyOutfit();
+            view.itemGrid!.selection =
+                view.itemGrid!.items.find(i => i.id === FIGHTER_AMMO)!;
+            view.buyOutfit();
+            view.buyOutfit();
+            view.buyOutfit();
+            expect(check(FIGHTER_AMMO)).toEqual({
+                buy: 'grey', sell: 'normal',
+                caption: "Can't have any more!",
+            });
+            expect(check(BAY_OUTFIT)).toEqual({
+                buy: 'normal', sell: 'normal', caption: '',
+            });
+            view.sellOutfit();
+            expect(view.sellRefusalAlert.shown).toBeTrue();
+            expect(view.sellRefusalAlert.message).toContain('Test Bay');
+            expect(view.text.status.text).toBe('');
+            view.sellRefusalAlert.confirm();
+            await settle();
+            expect(view.sellRefusalAlert.shown).toBeFalse();
         });
 });

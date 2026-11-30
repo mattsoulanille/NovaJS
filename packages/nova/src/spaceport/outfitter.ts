@@ -21,6 +21,7 @@ import { ShipComponent, CargoComponent, cargoUsed } from '../nova_plugin/ship/in
 import {
     numericId, resolveNumberedResource, setStringPrefix,
 } from "../nova_plugin/missions/index.js";
+import { AlertConfirmDialog, JETTISON_CONFIRM_LAYOUT } from "./alert_confirm.js";
 import { Button, ButtonClick } from "./button.js";
 import { ButtonLabel } from "./button_labels.js";
 import { DEBUG_FLAGS } from "../debug_flags.js";
@@ -32,7 +33,7 @@ import { MissionSession } from "./mission_session.js";
 import { applyMapOutfit } from "./map_outfit.js";
 import { MissionUniverse } from "./mission_universe.js";
 import { DeployedOutfitCounts } from "./deployed_outfits.js";
-import { AMMO_SELL_INDICES, AMMO_SELL_STRINGS, AmmoSellStrings, BuyDenialReason, canBuyOutfit, canSellOutfit, freeCargo, freeMass, govtsAllied, hasPurchaseSideEffects, installedMass, maxBuyCount, maxSellCount, sellRefund, outfitPrice, OutfitterContext, OutfitterStellar, SELL_REFUSAL_TABLE, stellarOf, visibleOutfits } from "./outfitter_rules.js";
+import { AMMO_SELL_INDICES, AMMO_SELL_STRINGS, AmmoSellStrings, BuyDenialReason, canBuyOutfit, canSellOutfit, freeCargo, freeMass, govtsAllied, hasPurchaseSideEffects, installedMass, maxBuyCount, maxSellCount, sellRefund, outfitPrice, OutfitterContext, OutfitterStellar, SELL_REFUSAL_TABLE, SellDenialReason, stellarOf, visibleOutfits } from "./outfitter_rules.js";
 import { PlanetData } from "novadatainterface/planet_data";
 import { QuantityDialog } from "./quantity_dialog.js";
 import { ScrollArrow } from "./scroll_arrow.js";
@@ -163,6 +164,26 @@ export const STATUS_WRAP_WIDTH = 138;
  */
 export const NO_MASS_EXPANSIONS_CAPTION = "Can't take mass expansions!";
 
+/**
+ * Sell refusals that keep the Sell button enabled and pop a modal "Okay"
+ * alert dialog when clicked (reference "Outfitter refusal captions",
+ * 2026-11-30: `negativeFreeMass` and `ammoAboard` leave Sell enabled and
+ * alert on click; `notOwned`, `cantSell` and `notStocked` grey Sell with
+ * no caption; sell refusals never print in the right info pane).
+ */
+export function isModalSellRefusal(reason: SellDenialReason): boolean {
+    switch (reason) {
+        case 'negativeFreeMass':
+        case 'ammoAboard':
+        case 'fightersDeployed':
+        case 'cargoAboard':
+        case 'hardpoints':
+            return true;
+        default:
+            return false;
+    }
+}
+
 export class Outfitter extends Menu<Entity> {
     private itemGrid?: ItemGrid<OutfitData>;
     /**
@@ -180,6 +201,7 @@ export class Outfitter extends Menu<Entity> {
      */
     private planetData?: PlanetData;
     private quantityDialog: QuantityDialog;
+    private sellAlert: AlertConfirmDialog;
     private pictContainer = new PIXI.Container();
     /**
      * THE LANDING'S TRANSACTION (landed_transaction.ts). Attached by the
@@ -419,6 +441,8 @@ export class Outfitter extends Menu<Entity> {
         this.addButtons(this.buttons);
 
         this.quantityDialog = new QuantityDialog(controlEvents);
+        this.sellAlert = new AlertConfirmDialog(controlEvents,
+            'OutfitterSellAlert', JETTISON_CONFIRM_LAYOUT, /* okOnly */ true);
 
         // The selected item's picture. x 175 (not 174): sweeping our
         // capture against shipyard/earth_spaceport.png's Shuttle artwork
@@ -505,8 +529,9 @@ export class Outfitter extends Menu<Entity> {
         this.itemGrid.setFilter(this.search.query.value);
         this.updateArrows();
 
-        // On top of everything, so its modal shield covers the screen.
-        this.container.addChild(this.quantityDialog.container);
+        // On top of everything, so their modal shields cover the screen.
+        this.container.addChild(this.quantityDialog.container,
+            this.sellAlert.container);
 
         // Keyboard grid navigation can scroll the page too, so keep the
         // arrows' enabled state in sync.
@@ -1003,82 +1028,61 @@ export class Outfitter extends Menu<Entity> {
         this.runSetString(outfit.onSell, setStringPrefix(outfit));
     }
 
+    /** The modal "Okay" alert shown on sell refusals, for headless tests. */
+    get sellRefusalAlert(): AlertConfirmDialog {
+        return this.sellAlert;
+    }
+
     /**
      * The original outfitter's denial captions, shown persistently at the
      * bottom of the right info pane while a denied selection is
      * highlighted, with the Buy button greyed.
      *
-     * All four wordings are read straight off the reference screenshots
-     * (outfitter/earth_outfitter_cant_*.png):
+     * MEASURED (reference "Outfitter refusal captions", 2026-11-30):
+     * Only four capacity/hardpoint/mass buy refusals print in the right
+     * pane:
+     *  - no free gun/turret hardpoint, or `maxAmmo > 0` ammo with 0
+     *    launchers (`owned === 0`): "Can't have any of this item!"
+     *  - max count reached, launchers full, or no free hardpoint
+     *    (`owned > 0`): "Can't have any more!"
+     *  - insufficient free mass (`owned === 0` / `> 0`):
+     *    "Can't hold any of this item!" / "Can't hold any more!"
      *
-     *   cant_have_any                     "Can't have any of this item!"
-     *   cant_have_any_more                "Can't have any more!"
-     *   cant_hold_any                     "Can't hold any of this item!"
-     *   cant_hold_any_more                "Can't hold any of this item!"
-     *   carbon_fiber_cant_hold_any_more   "Can't hold any more!"
+     * Failed Require, Availability, credits, cargo (Mass Expansion leaving
+     * less hold than cargo aboard), unstocked 0x0800 items, and map-bought-
+     * this-visit grey Buy with a BLANK right pane.
      *
-     * Note the pair in the middle: the file NAMED cant_hold_any_more in
-     * fact shows the "of this item" wording (an unowned outfit that will
-     * not fit), and it is the carbon-fibre capture -- an outfit the pilot
-     * already owns three of -- that shows the "any more" one. So the
-     * "more" variants are the plain "Can't hold any more!" /
-     * "Can't have any more!", NOT the longer sentence we used to print.
+     * `noMassExpansions` stays behind the "Explain refused mass expansions"
+     * enhancement toggle (off = blank, as measured in `idamass`).
      */
-    private denialCaption(reason: BuyDenialReason, owned: number,
-        fallback: string): string {
+    private denialCaption(reason: BuyDenialReason, owned: number): string {
         switch (reason) {
-            case 'availability':
-            case 'require':
-                return owned > 0
-                    ? "Can't have any more!"
-                    : "Can't have any of this item!";
             case 'maxCount':
                 return "Can't have any more!";
-            // A failed BuyRandom day roll hides the item outright
-            // (day_roll.ts), so this caption is the backstop for a stale
-            // selection; the references show no wording of its own, and
-            // "can't have any of this item" is what the shop is saying.
-            case 'notAvailableToday':
+            case 'needsLauncher':
+            case 'gunHardpoints':
+            case 'turretHardpoints':
                 return owned > 0
                     ? "Can't have any more!"
                     : "Can't have any of this item!";
             case 'mass':
-            case 'cargo':
                 return owned > 0
                     ? "Can't hold any more!"
                     : "Can't hold any of this item!";
-            // A hull that takes no mass expansions (shïp Holds < 0): the
-            // original greys Buy on a Mass Expansion and says NOTHING, the
-            // pane showing only its price, as for any weightless item
-            // (reference "A mass expansion on a negative-Holds hull
-            // (idamass)", 2026-11-29: a Starbridge with Holds -45 and 66 t
-            // free). The mass wording NovaJS printed here, beside the
-            // Warship's "Available: 0 tons", read as a negative free mass
-            // (BUG_IDA_NEGATIVE_MASS). The "Explain refused mass
-            // expansions" enhancement (on by default) says why instead.
             case 'noMassExpansions':
                 return enhancementEnabled('enhMassExpansionCaption')
                     ? NO_MASS_EXPANSIONS_CAPTION : '';
-            // The original greys Buy on every map after one is bought this
-            // visit and shows no caption at all (reference "Map outfits
-            // ... two maps at Kel'ar Iy", 2026-11-28).
+            case 'require':
+            case 'availability':
+            case 'notAvailableToday':
+            case 'notStocked':
             case 'mapBoughtThisVisit':
-                return '';
+            case 'cargo':
             case 'credits':
-                // The Bible/STR# have no dedicated outfitter money
-                // caption; this matches the existing captions' style.
-                return "Can't afford this item!";
-            default:
-                // Hardpoint / launcher denials keep the descriptive
-                // rule message (the references don't show them).
-                return fallback;
+                return '';
         }
     }
 
-    /**
-     * Recomputes the Buy/Sell button states and the persistent denial
-     * caption for the current selection, as the original does.
-     */
     /**
      * Money moved from OUTSIDE the outfitter while it is open — the status
      * bar's debug grant, through LandedTransaction.applyExternalCredits
@@ -1109,48 +1113,16 @@ export class Outfitter extends Menu<Entity> {
         const buyCheck = canBuyOutfit(outfit, context);
         const sellCheck = canSellOutfit(outfit, context);
         this.buttons.buy.state = buyCheck.allowed ? 'normal' : 'grey';
-        this.buttons.sell.state = sellCheck.allowed ? 'normal' : 'grey';
+        // Modal sell refusals (negativeFreeMass, ammoAboard, etc.) leave Sell
+        // enabled and pop an "Okay" alert on click; permanent/unowned
+        // refusals grey Sell with no caption (reference 2026-11-30).
+        this.buttons.sell.state = sellCheck.allowed
+            || isModalSellRefusal(sellCheck.reason) ? 'normal' : 'grey';
+        // Sell refusals never print in the right info pane.
         this.text.status.text = buyCheck.allowed
-            ? this.sellDenialCaption(sellCheck)
+            ? ''
             : this.denialCaption(buyCheck.reason,
-                context.outfits.get(outfit.id) ?? 0, buyCheck.message);
-    }
-
-    /**
-     * The caption for a selection that may be BOUGHT but not sold. The
-     * original does caption sell-side refusals — stock STR# 2002 index 206
-     * ("Can't sell that item, because your ship would have negative free
-     * mass afterwards.") and the launcher sentence at 207-211 are both
-     * sell captions — so a greyed Sell button is allowed to explain itself.
-     *
-     * Three of the six reasons do. 'ammoAboard' and 'negativeFreeMass' are
-     * the two the original itself has strings for, and 'fightersDeployed'
-     * is the same shortfall reached by rounds that cannot be sold to clear
-     * it (see canSellOutfit). The rest would be noise on the line the buy
-     * captions own: 'notOwned' is true of every item on the shelf the
-     * player hasn't bought yet, and 'cantSell' / 'notStocked' are permanent
-     * properties the player cannot act on. The captioned three are all
-     * both surprising and fixable, and saying nothing leaves the player
-     * prodding a dead button.
-     */
-    private sellDenialCaption(
-        sellCheck: ReturnType<typeof canSellOutfit>): string {
-        if (sellCheck.allowed) {
-            return '';
-        }
-        switch (sellCheck.reason) {
-            case 'ammoAboard':
-            case 'negativeFreeMass':
-            case 'fightersDeployed':
-            // The two twins of the negative-free-mass refusal (a granted
-            // hold or hardpoints that are still in use) are captioned for
-            // the same reason it is: surprising, and fixable by the player.
-            case 'cargoAboard':
-            case 'hardpoints':
-                return sellCheck.message;
-            default:
-                return '';
-        }
+                context.outfits.get(outfit.id) ?? 0);
     }
 
     private buyOutfit(click?: ButtonClick) {
@@ -1212,7 +1184,8 @@ export class Outfitter extends Menu<Entity> {
         if (max <= 0) {
             const check = canBuyOutfit(outfit, context);
             if (!check.allowed) {
-                this.text.status.text = check.message;
+                this.text.status.text = this.denialCaption(check.reason,
+                    context.outfits.get(outfit.id) ?? 0);
             }
             return;
         }
@@ -1271,7 +1244,9 @@ export class Outfitter extends Menu<Entity> {
             // Selling something not aboard is meaningless even for debug.
             if (!(check.reason !== 'notOwned'
                 && this.debugOverride(click, check.message))) {
-                this.text.status.text = check.message;
+                if (isModalSellRefusal(check.reason) && !this.sellAlert.shown) {
+                    void this.sellAlert.show(check.message, 'Okay');
+                }
                 return;
             }
         }
@@ -1308,8 +1283,9 @@ export class Outfitter extends Menu<Entity> {
         const max = maxSellCount(outfit, context);
         if (max <= 0) {
             const check = canSellOutfit(outfit, context);
-            if (!check.allowed) {
-                this.text.status.text = check.message;
+            if (!check.allowed && isModalSellRefusal(check.reason)
+                && !this.sellAlert.shown) {
+                void this.sellAlert.show(check.message, 'Okay');
             }
             return;
         }
@@ -1524,6 +1500,9 @@ export class Outfitter extends Menu<Entity> {
      * meanwhile (landed_transaction.ts, credit_commit.ts).
      */
     protected override done() {
+        if (this.sellAlert.shown) {
+            this.sellAlert.cancel();
+        }
         this.search.close();
         this.stopFollowingShipChanges?.();
         this.stopFollowingShipChanges = undefined;

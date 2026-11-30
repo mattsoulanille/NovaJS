@@ -57,7 +57,8 @@ export class AlertConfirmDialog {
     private keyListener = (event: KeyboardEvent) => this.onKey(event);
 
     constructor(controlEvents: Observable<ControlEvent>, name: string,
-        layout: AlertConfirmLayout = JETTISON_CONFIRM_LAYOUT) {
+        layout: AlertConfirmLayout = JETTISON_CONFIRM_LAYOUT,
+        okOnly = false) {
         this.container.name = name;
         this.container.visible = false;
 
@@ -93,8 +94,10 @@ export class AlertConfirmDialog {
         const cancel = new AquaButton('Cancel', left + layout.cancelX,
             top + layout.buttonY, layout.buttonWidth, layout.buttonHeight,
             false, () => this.result.next(false));
-        this.confirmButton = new AquaButton('OK', left + layout.confirmX,
-            top + layout.buttonY, layout.buttonWidth, layout.buttonHeight,
+        cancel.container.visible = !okOnly;
+        this.confirmButton = new AquaButton(okOnly ? 'Okay' : 'OK',
+            left + layout.confirmX, top + layout.buttonY,
+            layout.buttonWidth, layout.buttonHeight,
             true, () => this.result.next(true));
         this.container.addChild(cancel.container,
             this.confirmButton.container);
@@ -102,15 +105,22 @@ export class AlertConfirmDialog {
         this.controls = new MenuControls(controlEvents, {});
         // `y` presses OK and `n` Cancel, through the key relay
         // (MenuControls.pressAnswerKey), like any choice dialog's.
-        this.controls.answerButtons = {
-            yes: () => this.result.next(true),
-            no: () => this.result.next(false),
-        };
+        this.controls.answerButtons = okOnly
+            ? { yes: () => this.result.next(true) }
+            : {
+                yes: () => this.result.next(true),
+                no: () => this.result.next(false),
+            };
     }
 
     /** Whether the alert is up. */
     get shown(): boolean {
         return this.container.visible;
+    }
+
+    /** Current alert message text (for headless inspection). */
+    get message(): string {
+        return this.promptText.text;
     }
 
     private onKey(event: KeyboardEvent) {
