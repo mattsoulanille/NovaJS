@@ -46,7 +46,7 @@ import {
 import { pointDefenseFlockFacts, provokeGuidedLock } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
-import { isHostileTarget } from './hostility.js';
+import { isPointDefenseEnemy } from './hostility.js';
 import { ShipComponent } from '../ship/index.js';
 import { pointDefenseMayDamage } from './point_defense.js';
 import { GovtComponent } from '../core/index.js';
@@ -534,7 +534,7 @@ function projectileMayStrike(shot: ShotContext, otherUuid: string,
                 owner: other.components.get(OwnerComponent)?.owner
                     ?? otherUuid,
                 target: other.components.get(TargetComponent)?.target,
-                hostile: isShip && isHostileTarget(otherUuid, other, {
+                hostile: isShip && isPointDefenseEnemy(otherUuid, other, {
                     viewerUuid, viewerEntity, entities,
                     gameData, now: time.time,
                     systemId: world.resources.get(SystemIdResource),

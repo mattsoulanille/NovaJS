@@ -583,6 +583,112 @@ describe('point defense against fighters', () => {
             }, 120_000);
     });
 
+    // --- an NPC's turret at the player ----------------------------------
+
+    /**
+     * AN NPC'S POINT DEFENSE AT THE PLAYER'S OWN HULL (reference
+     * "Point defense at ships (pdships)"): on the original, an immobile
+     * always-hostile AI 3 whose only weapon was a Guidance 9 turret shot
+     * its bolts at the player, whose hull carried shïp Flags2 0x0008.
+     *
+     * The turret's owner here is an NPC, and the player has no brain and
+     * (usually) no government: read from the NPC's seat alone, the
+     * corner rule finds nothing hostile ABOUT the player. What makes them
+     * enemies is the NPC's own disposition, which is the same rule read
+     * from the player's seat (the NPC is red on the player's HUD), so a
+     * brain-ful owner's turret reads both seats (hostility.ts
+     * isPointDefenseEnemy).
+     *
+     * 'raider' is a xenophobic Verge Raiders warship (AI 3); 'player' is a
+     * flagless, brainless ship parked 100 units off its +x side.
+     */
+    describe("an NPC's turret at the player (reference pdships)", () => {
+        async function npcSetUp(playerClass: string, raiderAi = 3) {
+            const { gameData, world } = await makeBattlefield();
+            const raider = await addShip(world, gameData, SKIFF, 'raider',
+                1000, 1000, RAIDER_GOVT);
+            raider.components.set(NpcComponent,
+                { aiType: raiderAi, nextDecision: Number.MAX_SAFE_INTEGER });
+            const player = await addShip(world, gameData, playerClass,
+                'player', 1100, 1000);
+            settle(world);
+            pin(raider, 1000, 1000);
+            pin(player, 1100, 1000);
+            return { gameData, world, raider, player };
+        }
+
+        it('fires at a hostile player whose hull is PD-vulnerable',
+            async () => {
+                const { world } = await npcSetUp(PD_FIGHTER);
+                const pd = getWeapon(world, FLAK_POINT_DEFENSE);
+                const shot = pd.fireFromEntity('raider', false);
+                expect(shot).withContext('the turret fires').toBeDefined();
+                expect(pdTargetOf(shot)).toBe('player');
+            }, 120_000);
+
+        it('holds fire at a hostile player whose hull lacks the flag',
+            async () => {
+                const { world } = await npcSetUp(TOUGH_FIGHTER);
+                const pd = getWeapon(world, FLAK_POINT_DEFENSE);
+                expect(pd.fireFromEntity('raider', false))
+                    .withContext('Flags2 0x0008 clear: not PD prey')
+                    .toBeUndefined();
+            }, 120_000);
+
+        it('holds fire at a PD-vulnerable player it is not at war with',
+            async () => {
+                // A raider TRADER (AI 1) hunts nobody on sight (reference
+                // K9), so the player is no enemy of its turret.
+                const { world } = await npcSetUp(PD_FIGHTER, 1);
+                const pd = getWeapon(world, FLAK_POINT_DEFENSE);
+                expect(pd.fireFromEntity('raider', false))
+                    .withContext('a neutral owner starts no war')
+                    .toBeUndefined();
+            }, 120_000);
+
+        it('holds fire at a player who bought it off', async () => {
+            // A bribe (hail_plugin's pacifiedFrom) ends the war from the
+            // NPC's seat, so the turret stands down with the brain.
+            const { world, raider } = await npcSetUp(PD_FIGHTER);
+            raider.components.set(NpcComponent, {
+                aiType: 3, nextDecision: Number.MAX_SAFE_INTEGER,
+                pacifiedFrom: 'player',
+            });
+            const pd = getWeapon(world, FLAK_POINT_DEFENSE);
+            expect(pd.fireFromEntity('raider', false))
+                .withContext('a paid-off warship is no enemy')
+                .toBeUndefined();
+        }, 120_000);
+
+        it('still shoots an incoming missile first', async () => {
+            const { world } = await npcSetUp(PD_FIGHTER);
+            addMissile(world, 'missile', 1000 - PD_RANGE + 40, 1000,
+                'player', 'raider');
+            const pd = getWeapon(world, FLAK_POINT_DEFENSE);
+            expect(pdTargetOf(pd.fireFromEntity('raider', false)))
+                .withContext('missiles outrank ships for every owner')
+                .toBe('missile');
+        }, 120_000);
+
+        it('and its round damages the player it aimed at', async () => {
+            const { world, player } = await npcSetUp(PD_FIGHTER);
+            pin(player, 1030, 1000);
+            const damaged: string[] = [];
+            world.addSystem(new System({
+                name: 'PointDefensePlayerDamageRecorder',
+                events: [DamagedEvent],
+                args: [DamagedEvent, UUID] as const,
+                step(_event, uuid) { damaged.push(uuid); },
+            }));
+            const pd = getWeapon(world, FLAK_POINT_DEFENSE);
+            expect(pd.fireFromEntity('raider', false)).toBeDefined();
+            settle(world, 30);
+            expect(damaged)
+                .withContext('the collision gate agrees with the aim')
+                .toContain('player');
+        }, 120_000);
+    });
+
     // --- determinism ----------------------------------------------------
 
     describe('determinism', () => {

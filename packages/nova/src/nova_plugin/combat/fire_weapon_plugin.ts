@@ -47,7 +47,7 @@ import { isInFlock, pointDefenseFlockFacts } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { GovtComponent } from '../core/index.js';
 import { firstOrderLead, firstOrderWithFallback } from './guidance.js';
-import { isHostileTarget } from './hostility.js';
+import { isHostileTarget, isPointDefenseEnemy } from './hostility.js';
 import { PointDefenseCandidate, selectPointDefenseTarget } from './point_defense.js';
 import { certainlyBeyond } from '../core/index.js';
 import { ShipComponent, ShipDataComponent, ShipDataProvider } from '../ship/index.js';
@@ -443,7 +443,10 @@ export abstract class WeaponEntry {
      * the ship it belongs to, so an escort's point defense engages the
      * enemies its master is at war with rather than the (usually empty)
      * politics of a hireling. An independent NPC owns itself and so
-     * judges for itself.
+     * judges for itself, from both seats (hostility.ts
+     * isPointDefenseEnemy): the player it hunts on sight is its enemy
+     * even though nothing about the player says so (reference
+     * "pdships").
      *
      * WHOM it covers besides its own ship (a missile aimed at its flock's
      * leader, or at any flock-mate) is the room's `pointDefense` rule
@@ -504,7 +507,7 @@ export abstract class WeaponEntry {
                 distanceSquared,
                 owner: candidateOwner?.owner ?? uuid,
                 target: candidateTarget?.target,
-                hostile: isShip && isHostileTarget(uuid, entity, {
+                hostile: isShip && isPointDefenseEnemy(uuid, entity, {
                     viewerUuid,
                     viewerEntity,
                     entities: this.entities,

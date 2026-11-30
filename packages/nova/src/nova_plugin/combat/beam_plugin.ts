@@ -22,7 +22,7 @@ import { gameDataRefType } from '../core/index.js';
 import { ShipComponent } from '../ship/index.js';
 import { pointDefenseFlockFacts } from './flock.js';
 import { pointDefenseMayDamage } from './point_defense.js';
-import { isHostileTarget } from './hostility.js';
+import { isPointDefenseEnemy } from './hostility.js';
 import { plunderArmorFloor } from './plunder_spare.js';
 import { CreateTime, CreateTimeArgProvider } from '../core/index.js';
 import { DamagedEvent } from '../ship/index.js';
@@ -611,11 +611,12 @@ export const BeamCollisionSystem = new System({
                     owner: other.components.get(OwnerComponent)?.owner
                         ?? collision.other,
                     target: other.components.get(TargetComponent)?.target,
-                    hostile: isShip && isHostileTarget(collision.other, other, {
-                        viewerUuid, viewerEntity, entities,
-                        gameData, now: time.time,
-                        systemId: world.resources.get(SystemIdResource),
-                    }),
+                    hostile: isShip && isPointDefenseEnemy(collision.other,
+                        other, {
+                            viewerUuid, viewerEntity, entities,
+                            gameData, now: time.time,
+                            systemId: world.resources.get(SystemIdResource),
+                        }),
                     ...pointDefenseFlockFacts(collision.other, other, isShip,
                         viewerUuid, sourceUuid,
                         roomRulesOf(entities).pointDefense, getEntity),

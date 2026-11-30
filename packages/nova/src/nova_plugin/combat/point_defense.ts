@@ -77,8 +77,9 @@ export interface PointDefenseCandidate {
     targetCovered?: boolean;
     /**
      * Whether the FIRING side calls this candidate hostile, per the one
-     * hostility rule (hostility.ts). Always false for missiles, which
-     * are judged by who they are flying at instead.
+     * hostility rule (hostility.ts isPointDefenseEnemy: the owner's HUD,
+     * plus, for an NPC owner, its own disposition). Always false for
+     * missiles, which are judged by who they are flying at instead.
      */
     hostile: boolean;
     /**
@@ -139,6 +140,15 @@ export interface PointDefenseFirer {
  *    without it, "PD-vulnerable ship in range" would include our own
  *    wing, passing traders and allied patrols, and a point defense
  *    turret would start wars on its own.
+ *
+ *    'Fighter' is shorthand for any PD-vulnerable SHIP, the player's own
+ *    hull included: on the original an always-hostile AI 3 whose only
+ *    weapon was a point defense turret shot it at the player's Flags2
+ *    0x0008 hull (reference "Point defense at ships (pdships)"). An NPC
+ *    owner's "hostile" reads both seats of the hostility rule
+ *    (hostility.ts isPointDefenseEnemy), since nothing about a flagless
+ *    player marks them as the enemy of a xenophobic warship that hunts
+ *    them on sight.
  */
 export function isPointDefenseCandidate(candidate: PointDefenseCandidate,
     firer: PointDefenseFirer): boolean {

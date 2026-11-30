@@ -372,6 +372,50 @@ export function isHostileTarget(targetUuid: string, targetEntity: Entity,
 }
 
 /**
+ * Whether a POINT DEFENSE turret whose owner is the viewer may treat the
+ * SHIP `targetUuid` as an enemy (combat/point_defense.ts's `hostile`
+ * fact, asked by the turret's aim and by its rounds' and beams' hit test
+ * alike, so the two cannot disagree).
+ *
+ * The corner rule above is written from a BRAINLESS viewer's seat (a
+ * player's): it asks what the TARGET's disposition is toward the viewer —
+ * its government, its posture, what it has done lately. That is the whole
+ * story for a player's turret, and it stays the whole story there. For an
+ * NPC owner it misses half: a xenophobic warship IS at war with a flagless
+ * player, but nothing about the player says so; the war is the NPC's own
+ * disposition, and the NPC's brain hunts the player for exactly that
+ * reason (npc_decision.ts runs the same on-sight predicate). Read from the
+ * TARGET's seat, the same rule says it: the NPC is red on that ship's HUD.
+ *
+ * So an owner with an NPC brain reads BOTH seats: the target is an enemy
+ * when either side's corners would paint the other red. MEASURED for the
+ * player's seat (reference "Point defense at ships (pdships)": an
+ * always-hostile AI 3 with only a PD turret shot its bolts at the
+ * PD-vulnerable player). A player-owned turret (a player's ship, hired
+ * escort or bay fighter: the owner is the player) is unchanged — Matthew's
+ * ruling keeps it to ships red on its owner's HUD, so a lock or a hail
+ * never starts a war. A disabled target is no enemy from either seat (the
+ * first seat already reads it gray; the mirror would not), and a stellar
+ * viewer keeps its own enemy list (isHostileTarget's first branch).
+ *
+ * Pure over synced state and the simulation clock.
+ */
+export function isPointDefenseEnemy(targetUuid: string, targetEntity: Entity,
+    ctx: HostileScanContext): boolean {
+    if (isHostileTarget(targetUuid, targetEntity, ctx)) {
+        return true;
+    }
+    if (!ctx.viewerEntity.components.has(NpcComponent)
+        || ctx.viewerEntity.components.has(PlanetComponent)
+        || targetEntity.components.has(DisabledComponent)) {
+        return false;
+    }
+    return isIffHostile(ctx.viewerUuid, ctx.viewerEntity, targetUuid,
+        targetEntity, ctx.gameData,
+        uuid => entityFrom(ctx.entities, uuid), ctx.now, ctx.systemId);
+}
+
+/**
  * Entity lookup over the scan's entity collection. An `Iterable` of
  * pairs is the common denominator between the simulation's EntityMap and
  * the display world's, and both of those ARE Maps, so take the fast path
