@@ -70,32 +70,56 @@ describe('Starfield (wrapping field, measured on the original)', () => {
         }
     });
 
-    it('moves each star at (1 - factor) of the ship and wraps it to the '
-        + 'opposite edge on the same row', () => {
+    it('moves each star at (1 - factor) of the ship, and a star that wraps '
+        + 'comes back at the opposite edge at a new place along it', () => {
         const starfield = make('nova:131', 30e-6);
         starfield.resize(640, 480);
         const width = 640 + 2 * FUDGE;
         const stars = starfield.stars;
+        // Between two wraps (each star at a lap boundary only once in a
+        // long while), a small step shifts every star that did not wrap by
+        // about -dx * (1 - factor) and leaves its row alone.
         starfield.draw(new Vector(0, 0));
         const at0 = stars.map(s => [s.sprite.position.x, s.sprite.position.y]);
-        // A small step: every star shifts by about -dx * (1 - factor).
         starfield.draw(new Vector(10, 0));
+        let wrapped = 0;
         stars.forEach((s, i) => {
             const dx = s.sprite.position.x - at0[i]![0]!;
             const want = -10 * (1 - s.factor);
-            // One pixel of rounding, or a wrap across the field.
-            const unwrapped = Math.abs(dx - want) <= 1 ? dx
-                : dx - Math.sign(dx) * width;
-            expect(Math.abs(unwrapped - want)).toBeLessThanOrEqual(1);
-            expect(s.sprite.position.y).toBe(at0[i]![1]!);
+            if (Math.abs(dx - want) <= 1) {
+                expect(s.sprite.position.y).toBe(at0[i]![1]!);
+            } else {
+                // Wrapped from the left edge to the right one.
+                wrapped++;
+                expect(Math.abs(dx - want - width)).toBeLessThanOrEqual(1);
+            }
         });
-        // Far enough that every star crossed the left edge at least once:
-        // they are all still on the field, each on its own row.
-        starfield.draw(new Vector(5 * width, 0));
-        stars.forEach((s, i) => {
-            expect(s.sprite.position.y).toBe(at0[i]![1]!);
-            expect(Math.abs(s.sprite.position.x)).toBeLessThanOrEqual(width / 2 + 1);
-        });
+        expect(wrapped).toBeLessThan(stars.length / 4);
+
+        // One star over many laps across the left edge: back on the right
+        // edge each time, on rows spread over the field.
+        const star = stars[0]!;
+        const speed = 1 - star.factor;
+        const rows = new Set<number>();
+        for (let lap = 0; lap < 20; lap++) {
+            starfield.draw(new Vector(lap * width / speed, 0));
+            rows.add(star.sprite.position.y);
+            expect(Math.abs(star.sprite.position.x)).toBeLessThanOrEqual(width / 2 + 1);
+        }
+        expect(rows.size).toBeGreaterThan(15);
+    });
+
+    it('places the stars by the ship\'s position alone', () => {
+        const starfield = make();
+        starfield.resize(1280, 800);
+        const at = (ship: Vector) => {
+            starfield.draw(ship);
+            return sprites(starfield).map(s => [s.position.x, s.position.y]);
+        };
+        const a = at(new Vector(321, -654));
+        at(new Vector(9000, 4000));
+        at(new Vector(-5000, 12));
+        expect(at(new Vector(321, -654))).toEqual(a);
     });
 
     it('spreads the speeds over the measured 0.65-1.0 of the ship\'s', () => {

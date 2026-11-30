@@ -43,27 +43,39 @@ export interface Star {
     u: number,
     v: number,
     factor: number,
+    /** Seeds the star's new place along an edge each time it wraps. */
+    key: number,
 }
 
-/** `n` modulo `m`, in [0, m). */
-function wrap(n: number, m: number) {
-    const r = n % m;
-    return r < 0 ? r + m : r;
+/**
+ * A fraction in [0, 1) from two integers (a 32-bit mix): where a star
+ * comes back in along the edge on its `lap`-th wrap.
+ */
+function hash01(key: number, lap: number) {
+    let h = Math.imul(key ^ Math.imul(lap, 0x85ebca6b), 0xc2b2ae35);
+    h ^= h >>> 16;
+    h = Math.imul(h, 0x27d4eb2d);
+    h ^= h >>> 15;
+    return (h >>> 0) / 4294967296;
 }
 
 /**
  * The space view's starfield, drawn the way the original draws it: a fixed
- * set of stars on a field the size of the view that WRAPS at its edges, so a
- * star that leaves one edge comes back in at the opposite one with the same
- * speed and sprite (the original: same row, same speed). Each star moves at
- * `1 - factor` of the ship's speed. The view always holds the same number
- * of stars, `density` per square pixel of the field (the view plus a
- * margin of one star sprite on every side, so stars wrap off screen).
+ * set of stars on a field the size of the view that WRAPS at its edges. A
+ * star that leaves one edge comes back in at the opposite one, with the
+ * same speed and sprite, at a NEW place along that edge (measured: the
+ * original re-places it at random along the edge, after a few hidden
+ * pixels). Each star moves at `1 - factor` of the ship's speed. The view
+ * always holds the same number of stars, `density` per square pixel of the
+ * field (the view plus a margin of one star sprite on every side, so stars
+ * wrap off screen).
  *
  * A star's place is a pure function of the ship's position (no per-frame
- * state): `(u * W - x * (1 - factor)) mod W`, so the same position always
- * shows the same stars and a jump's coasting layer (jump_starfield.ts) can
- * keep drawing them. Stars are drawn on whole pixels, as the original's are.
+ * state): along x, `u * W - x * (1 - factor)` taken modulo W, the number of
+ * whole laps picking (by a hash) where along y it re-enters, and the same
+ * the other way. So the same position always shows the same stars and a
+ * jump's coasting layer (jump_starfield.ts) can keep drawing them. Stars are
+ * drawn on whole pixels, as the original's are.
  */
 export class Starfield {
     private textures: PIXI.Texture[];
@@ -108,9 +120,10 @@ export class Starfield {
         const factor = this.sampleRange(...this.positionFactorRange);
         const u = this.random();
         const v = this.random();
+        const key = Math.floor(this.random() * 4294967296) | 0;
         const sprite = new PIXI.Sprite(texture);
         sprite.alpha = this.alphaFor ? this.alphaFor(factor) : 1;
-        return { sprite, u, v, factor };
+        return { sprite, u, v, factor, key };
     }
 
     draw(shipPos: Vector) {
@@ -120,11 +133,20 @@ export class Starfield {
         for (let i = 0; i < this.count; i++) {
             const star = this.allStars[i]!;
             const speed = 1 - star.factor;
+            const x = star.u * width - shipPos.x * speed;
+            const y = star.v * height - shipPos.y * speed;
+            // Laps: how many times the star has wrapped across each edge.
+            const lapX = Math.floor(x / width);
+            const lapY = Math.floor(y / height);
+            // A wrap across the left/right edges re-places it along y, a
+            // wrap across the top/bottom along x (both while off screen).
+            let sx = x - lapX * width + hash01(star.key ^ 0x5bd1e995, lapY) * width;
+            let sy = y - lapY * height + hash01(star.key, lapX) * height;
+            if (sx >= width) sx -= width;
+            if (sy >= height) sy -= height;
             // Whole pixels, like the original's (and no sub-pixel blur).
-            star.sprite.position.x = Math.floor(
-                wrap(star.u * width - shipPos.x * speed, width) - halfW);
-            star.sprite.position.y = Math.floor(
-                wrap(star.v * height - shipPos.y * speed, height) - halfH);
+            star.sprite.position.x = Math.floor(sx - halfW);
+            star.sprite.position.y = Math.floor(sy - halfH);
         }
     }
 
