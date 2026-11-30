@@ -34863,6 +34863,82 @@ ship) is still not built (no stock shän uses it).
 first two runs, stuck in the spaceport behind the intro mission; `scen/`,
 `pilots/`, `plugins/`).
 
+### jünk that multiplies or perishes in the hold (Gwaark Bacteria), NOVAREF_OWNER=gwaark: the Tribbles flag (0x0001) adds ONE ton per jünk type, and the Perishable flag (0x0002) takes one away, on a FLIGHT clock: a step every 4.66 s in space, every fourth followed ~0.48 s later by an extra one (3.73 s a ton on average); landed, nothing; the calendar (a day landed, a 3-day jump) adds nothing; whatever the amount; both flags cancel; a perishable at 0 is gone; growth stops at a full hold; Enter Ship adds 3 at once (2026-11-29)
+
+**Question** (Matthew 2026-11-29: "I sort of remember that Gwaark Bacteria
+from arpia was supposed to duplicate in your cargo hold as you fly
+around."). ARPIA's jünk arpia:151 "Gwaark Bacteria" (abbrev "Gwaarks",
+bought at Kerensky and Retsim, sold at ARPIA's stations, base 3250) sets
+jünk Flags 0x0001, the Bible's "Tribbles flag - When in your cargo bay, the
+commodity multiplies like tribbles"; it is the only jünk in the installed
+data with 0x0001 or 0x0002 ("Perishable ... gradually decays away"). ARPIA's
+"Gwaark Delivery Cron 1-4" and "Gwaark Desaturation Cron" (crön arpia:413-
+417) only throttle the Gwaark80 / Gwaark300 delivery jobs (mïsn arpia:1092 /
+1093) for 99 days once three have been done; no mïsn or crön touches the
+hold. NovaJS parsed both flags and never acted on them. How much, how
+often, on what clock, and up to what?
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/gw_tribbles.mjs`: jünk 205
+GW Tribbles (0x0001), 206 GW Perish (0x0002), 207 GW Plain (0), 208 / 209
+small tribbles / perish, 210 GW Both (0x0003), traded nowhere. Pilots
+`scripts/novaref/pilots/gw_a-d.json` (pilot-make `junk`): a stock Cambrian
+(3500 t) at Earth. Scenarios `scripts/novaref/scenarios/gw_days_a.json`
+(100 t each of 205 / 206 / 207; 12 x Leave, pull, land), `gw_c.json` (1000 t
+of 205 and 206, 10 t of 208 and 209, 100 t of 210; the player-info Cargo
+page after Enter Ship, after 60 s idle in space, before and after a jump;
+pulls after each Leave), `gw_b.json` (3495 t of 205, 5 t free), `gw_d.json`
+(100 t of 205 alone, a 30 fps window recording of Enter Ship, 90 s idle, the
+map, a jump, 30 s; `scripts/novaref/analysis/freeocr.mjs` reads the
+status bar's Free: number in every frame).
+
+| run | readings |
+|---|---|
+| gw_days_a | pulls after each Leave: 205 = 104, 106, 108 ... 126 (+2 a cycle, +4 the first, which includes Enter Ship); 206 = 96, 94 ... 74; 207 = 100 throughout; one day a cycle |
+| gw_c | Cargo page 5.5 s after Enter Ship: 1004 / 996 / 14 / 6 / 100; pull after land + Leave (a day): the same; Cargo page after 65 s idle: 1021 / 979 / 31 / (209 gone) / 100; pulls 1022 / 978 / 32, then 1024 / 976 / 34; Cargo page 5 s after a Leave: 1026; after a 3-day jump (June 26 -> 29) about 30 s of flight later: 1033 / 967 / 43 / 100 |
+| gw_b | 3499, 3500, 3500, 3500 (and 3500 at the quit) |
+| gw_d | Free: 3400 -> 3397 in the first THREE frames after Enter Ship (frames 118-120); then one ton at frames 256, 393, 532, 667, 815, 951, 1093, 1229, 1378 ... (139.8 frames = 4.66 s apart, 19 intervals of 134-149), with an EXTRA ton 12-15 frames after every fourth (681, 1244, 1805, 2376, 2927, 3691, 4254, 4815); 25 t from 256 to 2927; the step due under the open map (frames 3055-3239) came at 3252; the jump (frames 3542-3690) neither added nor skipped one |
+
+**Findings.**
+1. **A flight-time clock, not the calendar.** Landed, nothing changes; a
+   day landed adds nothing; a 3-day jump adds only its seconds of flight;
+   65 s idle in space with no day passing added 17 t. The map pauses it.
+2. **One ton per step per jünk type, whatever the amount**: 1000 t and 10 t
+   moved alike (+4, +18, +2). A perishable that reaches 0 is gone (209: 6
+   -> gone).
+3. **The cadence**: a step every 4.66 s, every fourth followed ~0.48 s
+   later by a second one: 5 t per 18.6 s, 3.73 s a ton on average.
+4. **Both bits (0x0003) cancel**: 210 stayed at 100.
+5. **A full hold stops the growth**, nothing overflows.
+6. **Enter Ship adds 3 steps at once** (gw_d frames 118-120; gw_c's 1004 at
+   5.5 s = 3 + one step), a Leave from a spaceport does not (gw_d's first
+   regular step came 4.6 s after the launch; gw_days_a's cycles +2 each).
+
+So, for ARPIA: Gwaark Bacteria bought at Retsim grow by about a ton every
+3.7 s of flight, around 16 t a minute, until the fleet's hold is full.
+
+**NovaJS before (main afb8a91b): mismatch.** `JunkData.multiplies` /
+`decays` were parsed (`P/resource_parsers/junk_resource.ts`) and read by
+nothing: a Gwaark hold never changed.
+
+**Applied (this branch):** `N/nova_plugin/ship/junk_upkeep.ts`
+`JunkUpkeepSystem` (in the ship domain, after TimeSystem): on the
+simulation clock's steps (`junkUpkeepSteps`: multiples of 4660 ms plus
+one 480 ms after every fourth), each player ship's FLEET pool (the
+original's one pool, `fleet_holds.ts`) gains a ton of every Tribbles jünk
+aboard (escorts first, `addToFlightFleet`, so a full fleet stops it) and
+loses a ton of every Perishable one (`removeFromFlightFleet`); both bits or
+neither: nothing. NPC holds are not stepped. Deterministic: synced fixed-step
+time, uuid / key order, jünk staged at world genesis. NOT applied: the
+Enter Ship burst of 3 (NovaJS's clock starts with the world), the clock's
+phase (NovaJS's world time, not the launch); the clock is the
+simulation's, so it stops exactly when the simulation does. Specs:
+`N/nova_plugin/ship/junk_upkeep_test.ts`.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-gwaark/`
+(`runs/<ts>-gw_days_a`, `-gw_c` (shots 02 / 04 / 07 / 12 the Cargo pages),
+`-gw_b`, `-gw_d` (`recording-d.mp4`, `freeocr.txt`, `crops/`); `kits/`,
+`pilots/`, `scen/`, `tools/`).
+
 ## Pending
 
 | id | question | status |

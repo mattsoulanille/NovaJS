@@ -1,0 +1,9 @@
+{
+  "name": "novaref-gw-c",
+  "edits": {
+    "ship": 160, "stellar": 128, "credits": 1000000, "fuel": 3000,
+    "clearMissions": true, "clearMissionBits": true, "clearLegal": true,
+    "junk": { "205": 1000, "206": 1000, "208": 10, "209": 10, "210": 100 },
+    "nickname": "Probe", "shipName": "gw-c"
+  }
+}

@@ -1,0 +1,19 @@
+{
+ "name": "gw_b",
+ "_comment": "CHECK_GWAARK_GROWTH run 3 (the cap): pilot gw_b (Cambrian 3500 t at Earth) with 3495 t of jünk 205 Tribbles (5 t free). Land, then 4 x (Leave, pull, land). Does the growth stop at the hold, and does it overflow?",
+ "pilot": { "as": "novaref-scenario" },
+ "plugins": ["../kits/gw_tribbles.mjs"],
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "keys": "l wait 1500 l wait 9000" },
+  { "shot": "landed0", "window": true },
+  { "repeat": 4, "steps": [
+    { "keys": "Return wait 4000" },
+    { "pull": "b{i}" },
+    { "keys": "l wait 1500 l wait 9000" },
+    { "shot": "port-{i}", "window": true }
+  ] }
+ ],
+ "pull": true
+}

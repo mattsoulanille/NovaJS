@@ -1,0 +1,20 @@
+{
+ "name": "gw_days_a",
+ "_comment": "CHECK_GWAARK_GROWTH: pilot gw_a (stock Cambrian, 3500 t hold, at Earth) holds 100 t each of jünk 205 GW Tribbles (Flags 0x0001), 206 GW Perish (0x0002), 207 GW Plain (0, control); none is traded anywhere. Land, then 12 x (Leave = the day passes and the pilot is written, pull, land again). The pulls give the tonnage per day.",
+ "pilot": { "as": "novaref-scenario" },
+ "plugins": ["../kits/gw_tribbles.mjs"],
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "shot": "space0", "window": true },
+  { "keys": "l wait 1500 l wait 9000" },
+  { "shot": "landed0", "window": true },
+  { "repeat": 12, "steps": [
+    { "keys": "Return wait 4000" },
+    { "pull": "d{i}" },
+    { "keys": "l wait 1500 l wait 9000" },
+    { "shot": "port-{i}", "window": true }
+  ] }
+ ],
+ "pull": true
+}

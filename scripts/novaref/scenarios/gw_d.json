@@ -1,0 +1,26 @@
+{
+ "name": "gw_d",
+ "_comment": "CHECK_GWAARK_GROWTH run 4 (timing): pilot gw_d (Cambrian 3500 t at Earth) with 100 t of jünk 205 Tribbles only, so the status bar's Free: falls one ton per growth step. Recorded (window): Enter Ship, 90 s idle beside Earth, one jump (map Tab), 30 s after arrival. tools/freechanges.mjs reads every change of the Free: digits with its frame time.",
+ "pilot": { "as": "novaref-scenario" },
+ "plugins": ["../kits/gw_tribbles.mjs"],
+ "steps": [
+  { "move": true },
+  { "record": "start", "window": true },
+  { "wait": 1500 },
+  { "keys": "e wait 3000" },
+  { "shot": "space0", "window": true },
+  { "wait": 90000 },
+  { "shot": "space90", "window": true },
+  { "keys": "m wait 1500" },
+  { "keys": "Tab wait 600" },
+  { "shot": "route", "window": true },
+  { "keys": "m wait 1200" },
+  { "keys": "down:Up wait 7000 up:Up wait 300" },
+  { "keys": "down:j wait 4000 up:j wait 9000" },
+  { "shot": "arrived", "window": true },
+  { "wait": 30000 },
+  { "shot": "end", "window": true },
+  { "record": "stop", "label": "d" }
+ ],
+ "pull": false
+}
