@@ -175,14 +175,17 @@ describe('Orders after "return to ship" (rtsticky)', () => {
                 expect(fighter.components.has(ReturnComponent))
                     .withContext(`${uuid} not flying home`).toBeFalse();
             }
-            // The victim goes: the attack order ends in formation, not
-            // in the hangar.
+            // The victim goes: the order stays Attack, as an untargeted one
+            // with nobody hostile left (reference "Untargeted attack order
+            // (fnotarget)": the panel still read Attack), so the fighters
+            // keep formation, not the hangar.
             steps(world, 1);
             world.entities.delete('raider');
             steps(world, 1);
             for (const [uuid, fighter] of fighters(world)) {
-                expect(fighter.components.get(EscortCommandComponent)!
-                    .command).toBe('formation');
+                expect(fighter.components.get(EscortCommandComponent))
+                    .toEqual(jasmine.objectContaining({ command: 'attack',
+                        untargeted: true, target: undefined }));
                 expectInFormation(world, uuid, fighter);
             }
             // Defend, then formation.
