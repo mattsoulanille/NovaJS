@@ -473,11 +473,22 @@ function pointInConvexPolygon(point: Vector, points: Vector[]): boolean {
 // Computes the fraction along the beam (0..1) at which the beam first hits the
 // given hull, or Infinity if it does not. `shapes` are the hull's component SAT
 // shapes (a hull may be decomposed into several convex polygons and/or circles).
-// A beam whose origin (`start`) lies inside ANY component shape hits immediately
-// at the origin (fraction 0); otherwise the beam segment `start`->`end` is
-// raycast against every component and the nearest crossing is returned.
+// A beam whose origin (`start`) lies inside ANY component shape PASSES THROUGH
+// the whole hull (Infinity) unless the beam is aimed at that hull
+// (`aimedAtHull`), which it then hits at once at the origin (fraction 0);
+// otherwise the beam segment `start`->`end` is raycast against every component
+// and the nearest crossing is returned.
+//
+// Reference "Stray shots and hostility (strayshot)" and its backlog follow-up:
+// on the original a fixed beam fired with nothing targeted from inside a
+// bystander passed through it (eight pulses, its shield never moved), while
+// the player's TURRET beam held on the ship it started inside, his target,
+// took its shield (0.5 s: 100 -> 97 %, 2 s: 94 %). Whether a FIXED beam fired
+// at its own target from inside it hits is a GUESS (taken as aimed: hits).
 export function beamHullHitFraction(start: Vector, end: Vector,
-    shapes: readonly (SAT.Polygon | SAT.Circle)[]): number {
+    shapes: readonly (SAT.Polygon | SAT.Circle)[],
+    aimedAtHull = false): number {
+    const originInside = aimedAtHull ? 0 : Infinity;
     const beamVector = end.subtract(start);
     let minT = Infinity;
     for (const shape of shapes) {
@@ -488,12 +499,13 @@ export function beamHullHitFraction(start: Vector, end: Vector,
                     .rotate(shape.angle)
                     .add(shape.pos));
 
-            // If the beam originates inside this convex component, the beam
-            // hits immediately at its origin. A ray starting inside a convex
-            // polygon only crosses the exit edge, so the edge raycast below
-            // would otherwise report the (wrong) exit point instead.
+            // A beam that originates inside this convex component hits at
+            // its origin when aimed at the hull and passes through it
+            // otherwise. (A ray starting inside a convex polygon only crosses
+            // the exit edge, so the edge raycast below would report the exit
+            // point instead.)
             if (pointInConvexPolygon(start, points)) {
-                return 0;
+                return originInside;
             }
 
             for (let i = 0; i < points.length; i++) {
@@ -512,9 +524,9 @@ export function beamHullHitFraction(start: Vector, end: Vector,
             const d = beamVector; // Direction vector (full length)
             const f = start.subtract(c);
 
-            // Beam origin inside the circle => immediate hit at the origin.
+            // Beam origin inside the circle: as for a polygon above.
             if (f.dot(f) <= r * r) {
-                return 0;
+                return originInside;
             }
 
             const a = d.dot(d);
@@ -545,9 +557,10 @@ export const BeamCollisionSystem = new System({
     args: [CollisionEvent, Entities, Optional(OwnerComponent),
         Optional(FiringGroupComponent), BeamDataComponent,
         BeamStateComponent, MovementStateComponent,
-        Optional(SourceComponent), UUID, TimeResource, GetWorld] as const,
+        Optional(SourceComponent), UUID, TimeResource, GetWorld,
+        Optional(TargetComponent)] as const,
     step(collision, entities, owner, firingGroup, beamData, beamState,
-        movement, source, uuid, time, world) {
+        movement, source, uuid, time, world, target) {
         // Optional: a test world without game data can't judge hostility
         // and keeps the plain collision rules.
         const gameData = world.resources.get(SimulationGameDataResource);
@@ -615,7 +628,10 @@ export const BeamCollisionSystem = new System({
         const beamVector = movement.rotation.getUnitVector().scale(beamData.beamAnimation.length);
         const end = start.add(beamVector);
 
-        const minT = beamHullHitFraction(start, end, otherHull.shapes);
+        // Aimed at this hull: the beam's own target (a turret beam held on
+        // it, or a beam fired with it targeted).
+        const aimed = target?.target === collision.other;
+        const minT = beamHullHitFraction(start, end, otherHull.shapes, aimed);
 
         if (minT !== Infinity) {
             // We found a hit.

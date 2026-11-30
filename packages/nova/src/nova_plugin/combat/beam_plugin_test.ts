@@ -15,31 +15,44 @@ describe('beamHullHitFraction', () => {
     const start = new Vector(0, 0);
     const end = new Vector(0, -100);
 
+    // Reference "Stray shots and hostility (strayshot)" + its backlog
+    // follow-up: a beam starting inside a ship passes through it unless it
+    // is aimed at that ship.
     describe('origin inside a single convex polygon', () => {
-        it('registers an immediate hit at the origin (fraction 0)', () => {
-            // A square from (-50,-50) to (50,50) that contains the origin.
-            const square = polygon([-50, -50], [50, -50], [50, 50], [-50, 50]);
-            const fraction = beamHullHitFraction(start, end, [square]);
-            expect(fraction).toBe(0);
+        // A square from (-50,-50) to (50,50) that contains the origin.
+        const square = polygon([-50, -50], [50, -50], [50, 50], [-50, 50]);
+
+        it('passes through when not aimed at the hull (Infinity)', () => {
+            expect(beamHullHitFraction(start, end, [square])).toBe(Infinity);
+        });
+
+        it('hits at the origin (fraction 0) when aimed at the hull', () => {
+            expect(beamHullHitFraction(start, end, [square], true)).toBe(0);
         });
 
         it('works regardless of vertex winding order', () => {
             // Same square but wound the opposite way.
-            const square = polygon([-50, 50], [50, 50], [50, -50], [-50, -50]);
-            const fraction = beamHullHitFraction(start, end, [square]);
-            expect(fraction).toBe(0);
+            const wound = polygon([-50, 50], [50, 50], [50, -50], [-50, -50]);
+            expect(beamHullHitFraction(start, end, [wound], true)).toBe(0);
+            expect(beamHullHitFraction(start, end, [wound])).toBe(Infinity);
         });
     });
 
     describe('origin inside one component of a multi-polygon (ACD) hull', () => {
-        it('registers an immediate hit even when other components are far away', () => {
-            // Two disjoint squares (an approximate convex decomposition of some
-            // larger shape). The origin is inside the second one only.
-            const farAway = polygon([200, 200], [260, 200], [260, 260], [200, 260]);
-            const containsOrigin = polygon([-30, -30], [30, -30], [30, 30], [-30, 30]);
-            const fraction = beamHullHitFraction(start, end,
-                [farAway, containsOrigin]);
-            expect(fraction).toBe(0);
+        // Two components of one hull. The origin is inside the second one;
+        // the beam would cross the first further on.
+        const ahead = polygon([-20, -80], [20, -80], [20, -60], [-20, -60]);
+        const containsOrigin = polygon([-30, -30], [30, -30], [30, 30], [-30, 30]);
+
+        it('aimed: an immediate hit even with other components ahead', () => {
+            expect(beamHullHitFraction(start, end, [ahead, containsOrigin], true))
+                .toBe(0);
+        });
+
+        it('not aimed: passes through the WHOLE hull, the components ahead '
+            + 'included', () => {
+            expect(beamHullHitFraction(start, end, [ahead, containsOrigin]))
+                .toBe(Infinity);
         });
     });
 
@@ -84,11 +97,12 @@ describe('beamHullHitFraction', () => {
     });
 
     describe('circle components', () => {
-        it('registers an immediate hit when the origin is inside a circle', () => {
-            const circle = new SAT.Circle(new SAT.Vector(0, 0), 50);
-            const fraction = beamHullHitFraction(start, end, [circle]);
-            expect(fraction).toBe(0);
-        });
+        it('origin inside a circle: a hit at once when aimed, else through',
+            () => {
+                const circle = new SAT.Circle(new SAT.Vector(0, 0), 50);
+                expect(beamHullHitFraction(start, end, [circle], true)).toBe(0);
+                expect(beamHullHitFraction(start, end, [circle])).toBe(Infinity);
+            });
 
         it('returns the near-edge crossing when the origin is outside a circle', () => {
             // Circle centred at (0,-60), radius 20 => near edge at y=-40.
