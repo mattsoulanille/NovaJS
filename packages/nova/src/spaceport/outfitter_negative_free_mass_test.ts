@@ -321,6 +321,7 @@ describe('the outfitter on a negative free mass', () => {
             const EXPENSIVE = 'test:pricey';
             const CARGO_RETOOL = 'test:cargoretool';
             const CANT_SELL = 'test:cantsell';
+            const LICENSED_FIGHTER = 'test:licensedfighter';
 
             const data = new MockGameData();
             data.data.Planet.map.set(PLANET_ID, {
@@ -360,6 +361,9 @@ describe('the outfitter on a negative free mass', () => {
                     { max: 5 }, { freeMass: -10, freeCargo: -10 }),
                 outfit(CANT_SELL, 'Permanent Item',
                     { max: 1, cantSell: true }, { freeMass: 0 }),
+                outfit(LICENSED_FIGHTER, 'Licensed Fighter',
+                    { max: 10, ammoFor: BAY_WEAP, require: '0000000000000010' },
+                    { freeMass: 0 }),
             ];
             for (const item of items) {
                 data.data.Outfit.map.set(item.id, item);
@@ -418,6 +422,12 @@ describe('the outfitter on a negative free mass', () => {
                 caption: "Can't have any more!",
             });
             expect(check(FIGHTER_AMMO)).toEqual({
+                buy: 'grey', sell: 'grey',
+                caption: "Can't have any of this item!",
+            });
+            // Finding 2: a fighter with neither its licence nor a bay (the
+            // Earth Thunderhead screenshot) is captioned for the missing bay.
+            expect(check(LICENSED_FIGHTER)).toEqual({
                 buy: 'grey', sell: 'grey',
                 caption: "Can't have any of this item!",
             });

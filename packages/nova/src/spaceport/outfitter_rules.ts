@@ -968,6 +968,55 @@ function massRefuses(outfit: OutfitData, context: OutfitterContext): boolean {
     return mass > 0 && mass > freeMass(context);
 }
 
+/**
+ * The capacity gates of canBuyOutfit, in its order: Max, launcher room for
+ * ammunition, a free gun / turret hardpoint, free mass. Undefined when all
+ * pass. Split out so the outfitter's caption can read them on their own:
+ * on the original these are the only buy refusals with a caption, and one
+ * captions an item even when an earlier gate refuses it too (reference
+ * "Outfitter refusal captions", 2026-11-30, finding 2: the Thunderhead
+ * with neither its licence nor a bay says "Can't have any of this item!").
+ */
+export function capacityDenial(outfit: OutfitData,
+    context: OutfitterContext): OutfitterCheck<BuyDenialReason> | undefined {
+    // Deployed units (fighters still in flight) count as owned: they
+    // come back, and the Max is a limit on how many the player HAS,
+    // not on how many happen to be sitting in the bay right now.
+    const owned = ownedCount(outfit.id, context);
+    if (owned >= effectiveMax(outfit, context)) {
+        return denied('maxCount', 'You can\'t carry any more of these.');
+    }
+
+    if (outfit.ammoFor) {
+        const capacity = ammoCapacity(outfit, context);
+        if (capacity !== undefined
+            && ownedAmmoCount(outfit.ammoFor, context) >= capacity) {
+            return denied('needsLauncher', capacity === 0
+                ? 'You need a launcher for this ammunition.'
+                : 'Your launchers can\'t hold any more ammunition.');
+        }
+    }
+
+    if (outfit.fixedGun) {
+        const { max, used } = hardpoints(context, 'gun');
+        if (used >= max) {
+            return denied('gunHardpoints', 'You have no free gun hardpoint.');
+        }
+    }
+    if (outfit.turret) {
+        const { max, used } = hardpoints(context, 'turret');
+        if (used >= max) {
+            return denied('turretHardpoints',
+                'You have no free turret hardpoint.');
+        }
+    }
+
+    if (massRefuses(outfit, context)) {
+        return denied('mass', 'You don\'t have enough free mass.');
+    }
+    return undefined;
+}
+
 /** Checks every purchase requirement for buying one of this outfit. */
 export function canBuyOutfit(outfit: OutfitData,
     context: OutfitterContext): OutfitterCheck<BuyDenialReason> {
@@ -1003,40 +1052,9 @@ export function canBuyOutfit(outfit: OutfitData,
             'You have already bought a map on this visit.');
     }
 
-    // Deployed units (fighters still in flight) count as owned: they
-    // come back, and the Max is a limit on how many the player HAS,
-    // not on how many happen to be sitting in the bay right now.
-    const owned = ownedCount(outfit.id, context);
-    if (owned >= effectiveMax(outfit, context)) {
-        return denied('maxCount', 'You can\'t carry any more of these.');
-    }
-
-    if (outfit.ammoFor) {
-        const capacity = ammoCapacity(outfit, context);
-        if (capacity !== undefined
-            && ownedAmmoCount(outfit.ammoFor, context) >= capacity) {
-            return denied('needsLauncher', capacity === 0
-                ? 'You need a launcher for this ammunition.'
-                : 'Your launchers can\'t hold any more ammunition.');
-        }
-    }
-
-    if (outfit.fixedGun) {
-        const { max, used } = hardpoints(context, 'gun');
-        if (used >= max) {
-            return denied('gunHardpoints', 'You have no free gun hardpoint.');
-        }
-    }
-    if (outfit.turret) {
-        const { max, used } = hardpoints(context, 'turret');
-        if (used >= max) {
-            return denied('turretHardpoints',
-                'You have no free turret hardpoint.');
-        }
-    }
-
-    if (massRefuses(outfit, context)) {
-        return denied('mass', 'You don\'t have enough free mass.');
+    const capacity = capacityDenial(outfit, context);
+    if (capacity) {
+        return capacity;
     }
 
     const cargoUse = outfit.physics.freeCargo ?? 0;

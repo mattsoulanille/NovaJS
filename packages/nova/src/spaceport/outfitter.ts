@@ -33,7 +33,7 @@ import { MissionSession } from "./mission_session.js";
 import { applyMapOutfit } from "./map_outfit.js";
 import { MissionUniverse } from "./mission_universe.js";
 import { DeployedOutfitCounts } from "./deployed_outfits.js";
-import { AMMO_SELL_INDICES, AMMO_SELL_STRINGS, AmmoSellStrings, BuyDenialReason, canBuyOutfit, canSellOutfit, freeCargo, freeMass, govtsAllied, hasPurchaseSideEffects, installedMass, maxBuyCount, maxSellCount, sellRefund, outfitPrice, OutfitterContext, OutfitterStellar, SELL_REFUSAL_TABLE, SellDenialReason, stellarOf, visibleOutfits } from "./outfitter_rules.js";
+import { AMMO_SELL_INDICES, AMMO_SELL_STRINGS, AmmoSellStrings, BuyDenialReason, canBuyOutfit, canSellOutfit, capacityDenial, freeCargo, freeMass, govtsAllied, hasPurchaseSideEffects, installedMass, maxBuyCount, maxSellCount, sellRefund, outfitPrice, OutfitterContext, OutfitterStellar, SELL_REFUSAL_TABLE, SellDenialReason, stellarOf, visibleOutfits } from "./outfitter_rules.js";
 import { PlanetData } from "novadatainterface/planet_data";
 import { QuantityDialog } from "./quantity_dialog.js";
 import { ScrollArrow } from "./scroll_arrow.js";
@@ -1055,6 +1055,25 @@ export class Outfitter extends Menu<Entity> {
      * `noMassExpansions` stays behind the "Explain refused mass expansions"
      * enhancement toggle (off = blank, as measured in `idamass`).
      */
+    private buyCaption(outfit: OutfitData, context: OutfitterContext,
+        reason: BuyDenialReason): string {
+        // A capacity refusal captions the item even when an earlier gate
+        // (Require, Availability, the day roll) refuses it first: the
+        // Thunderhead with neither its licence nor a bay reads "Can't have
+        // any of this item!" (reference finding 2). Max is left out: the
+        // write-up's Require rows (owned 0 and 1) were blank, and which
+        // Max that kit item had is not recorded.
+        if (reason === 'require' || reason === 'availability'
+            || reason === 'notAvailableToday') {
+            const capacity = capacityDenial(outfit, context);
+            if (capacity && !capacity.allowed
+                && capacity.reason !== 'maxCount') {
+                reason = capacity.reason;
+            }
+        }
+        return this.denialCaption(reason, context.outfits.get(outfit.id) ?? 0);
+    }
+
     private denialCaption(reason: BuyDenialReason, owned: number): string {
         switch (reason) {
             case 'maxCount':
@@ -1121,8 +1140,7 @@ export class Outfitter extends Menu<Entity> {
         // Sell refusals never print in the right info pane.
         this.text.status.text = buyCheck.allowed
             ? ''
-            : this.denialCaption(buyCheck.reason,
-                context.outfits.get(outfit.id) ?? 0);
+            : this.buyCaption(outfit, context, buyCheck.reason);
     }
 
     private buyOutfit(click?: ButtonClick) {
@@ -1184,8 +1202,8 @@ export class Outfitter extends Menu<Entity> {
         if (max <= 0) {
             const check = canBuyOutfit(outfit, context);
             if (!check.allowed) {
-                this.text.status.text = this.denialCaption(check.reason,
-                    context.outfits.get(outfit.id) ?? 0);
+                this.text.status.text = this.buyCaption(outfit, context,
+                    check.reason);
             }
             return;
         }
