@@ -34270,7 +34270,7 @@ refused, 0x4000 fires, bays are weapons), jettison already matched.
   starts drops the pilot's cloak (the cloak-off sound); a refused press
   keeps it.
 - Schema: `since` (rollback_protocol.ts "Also under 8"; wire fingerprint
-  77769a52b6163052 -> 65a277839912324e).
+  2992b2f06a17a913 -> 8a3f7be0e3aad666).
 
 **Not modelled:** NovaJS's sprite has no fade (the cloak still appears and
 vanishes at once); the jump's decloak starts with the jump rather than

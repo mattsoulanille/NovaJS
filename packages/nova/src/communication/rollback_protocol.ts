@@ -1506,7 +1506,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    cloaked pilot's jump drops the cloak as it starts. The display opens
 //    no comm channel for a cloaked pilot. No input or message kind
 //    changes. The derived wire schema fingerprint changes (2992b2f06a17a913
-//    -> NEWFP), and the join gate keeps older and newer builds
+//    -> 8a3f7be0e3aad666), and the join gate keeps older and newer builds
 //    apart.
 
 export const PROTOCOL_VERSION = 8;
