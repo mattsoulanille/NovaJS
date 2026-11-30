@@ -741,6 +741,15 @@ export const NpcDecisionSystem = new System({
                 // attacked on sight.
                 ranksSuppressAggression(otherSuppressGovts, govtData?.id),
                 otherScanned?.hostile)
+                // Reference A1 (2026-11-30): an armed neutral warship or
+                // interceptor attacks a xenophobic (gövt 0x0001) NPC on
+                // sight even if that NPC is unarmed and never fired (ARPIA
+                // Spaceball arena). Only for non-allies and non-player ships.
+                || (huntsOnSight(npc.aiType, armed)
+                    && otherRecords === undefined
+                    && otherGovtData?.flags.xenophobic === true
+                    && govtDisposition(otherGovtData, govtData) === 'enemy'
+                    && govtDisposition(govtData, otherGovtData) !== 'ally')
                 || (huntsOnSight(npc.aiType, armed)
                     && attackingProtectee(otherUuid)
                     && govtDisposition(govtData, otherGovtData) !== 'ally')) {

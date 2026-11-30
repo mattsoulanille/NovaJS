@@ -206,6 +206,79 @@ describe('an AI 3 warship attacked against the odds', () => {
         });
 });
 
+describe('neutral warships attack unarmed xenophobic NPCs on sight (A1)', () => {
+    async function arena(hunterAi: 3 | 4, hunterGovt: string, targetGovt: string) {
+        const gameData = new MockGameData();
+        const base = getDefaultShipData();
+        const unarmed = {
+            ...base, id: 'test:ball', strength: 10,
+            physics: { ...base.physics, shield: 1000, armor: 1000 },
+        };
+        const armed = armTestHull(gameData, {
+            ...base, id: 'test:hunter', strength: 50,
+            physics: { ...base.physics, shield: 1000, armor: 1000 },
+        });
+        gameData.data.Ship.map.set(unarmed.id, unarmed);
+        gameData.data.Ship.map.set(armed.id, armed);
+        const g = getDefaultGovtData();
+        gameData.data.Govt.map.set('test:neutral', {
+            ...g, id: 'test:neutral', maxOdds: 1000,
+        });
+        gameData.data.Govt.map.set('test:xeno', {
+            ...g, id: 'test:xeno', maxOdds: 1000,
+            flags: { ...g.flags, xenophobic: true },
+        });
+        const world = await makeSystem('test:arena', gameData, undefined,
+            { npcs: false });
+        const ball = makeShip(unarmed);
+        ball.components.set(MovementStateComponent, {
+            ...ball.components.get(MovementStateComponent)!,
+            position: new Position(0, 0),
+        });
+        ball.components.set(GovtComponent, { id: targetGovt });
+        ball.components.set(NpcComponent, { aiType: 4 });
+        await completeEntity(world, ball);
+        world.entities.set('ball', ball);
+
+        const hunter = makeShip(armed);
+        hunter.components.set(MovementStateComponent, {
+            ...hunter.components.get(MovementStateComponent)!,
+            position: new Position(400, 0),
+        });
+        hunter.components.set(GovtComponent, { id: hunterGovt });
+        hunter.components.set(NpcComponent, { aiType: hunterAi });
+        await completeEntity(world, hunter);
+        world.entities.set('warship', hunter);
+
+        world.step();
+        return world;
+    }
+
+    for (const ai of [3, 4] as const) {
+        it(`neutral AI ${ai} attacks an unarmed xenophobic AI 4 NPC on sight`,
+            async () => {
+                const world = await arena(ai, 'test:neutral', 'test:xeno');
+                run(world, 3000);
+                expect(warship(world).npc.mode).toBe('attack');
+                expect(warship(world).target).toBe('ball');
+            });
+    }
+
+    it('neutral AI 3 ignores a non-xenophobic neutral NPC', async () => {
+        const world = await arena(3, 'test:neutral', 'test:neutral');
+        run(world, 5000);
+        expect(warship(world).npc.mode).not.toBe('attack');
+        expect(warship(world).target).toBeUndefined();
+    });
+
+    it('same-govt xenophobic warships do not attack each other', async () => {
+        const world = await arena(3, 'test:xeno', 'test:xeno');
+        run(world, 5000);
+        expect(warship(world).npc.mode).not.toBe('attack');
+        expect(warship(world).target).toBeUndefined();
+    });
+});
+
 describe('Singularity\'s Scourge ships (real plug-in data)', () => {
     const SINGULARITY = 'singularity';
     /** Stock gövt 194, redefined by the plug-in as "scourge". */
