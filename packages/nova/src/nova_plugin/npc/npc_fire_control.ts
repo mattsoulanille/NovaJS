@@ -1,7 +1,10 @@
 import { Entities, UUID } from 'nova_ecs/arg_types';
 import { Optional } from 'nova_ecs/optional';
 import { EntityMap } from 'nova_ecs/entity_map';
+import { Angle } from 'nova_ecs/datatypes/angle';
+import { Position } from 'nova_ecs/datatypes/position';
 import { MovementState, MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { WeaponData } from 'novadatainterface/weapon_data';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
 import { System } from 'nova_ecs/system';
 import { EscortCommandComponent, MissionShipComponent } from '../player/index.js';
@@ -23,6 +26,65 @@ import { WeaponsState, WeaponsStateComponent } from '../ship/index.js';
 
 /** NPCs only fire within this range of their target. */
 const NPC_FIRE_RANGE = 1200;
+
+/**
+ * An NPC fires a weapon that points where the HULL points (a fixed gun, a
+ * rocket, a fixed beam) only while its nose is within this angle (rad) of
+ * its target. GUESS for the angle (the miners' MINE_AIM_TOLERANCE); the
+ * rule itself follows the reference: an NPC's fixed-gun fire goes AT its
+ * target ("Standoff attacks": a bolt every 1.8 s "at the player" from the
+ * hold; short guns "about once a pass" on attack passes), and escorts
+ * whose only weapons are fixed guns never fired from a formation slot
+ * that did not point them at a raider ("E-fight wave 5").
+ */
+export const NPC_FIXED_AIM_TOLERANCE = 0.25;
+
+/** Front / rear quadrant half-angle: combat's QUADRANT_HALF_ANGLE (Bible
+ * Guidance 7 / 8, "+/-45° off the ship's nose"), with its boundaries. */
+const QUADRANT_HALF_ANGLE = Math.PI / 4;
+
+/**
+ * Whether an NPC's `weapon` bears on a target at `target`: a hull-aimed
+ * weapon (wëap Guidance unguided / rocket / beam) within
+ * NPC_FIXED_AIM_TOLERANCE of the nose; a front- or rear-quadrant gun
+ * with the target in its own quadrant (out of it the gun fires straight
+ * along its axis, as a player's does, reference "Turret blind spots" wave
+ * 45: for an NPC that is a shot at nothing, so it holds; GUESS, the
+ * original's NPC was not watched with its target out of the arc); every
+ * other weapon (turrets, guided missiles, bombs, bays, point defence) aims
+ * or steers itself and always bears. Without this an NPC sprayed its
+ * fixed guns wherever its hull pointed while turning onto its target, and
+ * round the whole circle while it spun on the spot (see steerNoseOnHold,
+ * npc_steering.ts): Matthew's "NPCs sometimes fire randomly in all
+ * directions rather than firing at their target" (2026-11-30).
+ */
+export function npcWeaponBears(weapon: WeaponData,
+    movement: Pick<MovementState, 'position' | 'rotation'>,
+    target: Position): boolean {
+    if (!('guidance' in weapon)) {
+        return true;
+    }
+    const guidance = weapon.guidance;
+    if (guidance !== 'unguided' && guidance !== 'rocket'
+        && guidance !== 'beam' && guidance !== 'frontQuadrant'
+        && guidance !== 'rearQuadrant') {
+        return true;
+    }
+    const toTarget = target.subtract(movement.position);
+    if (toTarget.lengthSquared < 1e-12) {
+        return true;
+    }
+    const bearing = Math.abs(Angle.fromAngleLike(movement.rotation)
+        .distanceTo(toTarget.angle).angle);
+    switch (guidance) {
+        case 'frontQuadrant':
+            return bearing < QUADRANT_HALF_ANGLE;
+        case 'rearQuadrant':
+            return bearing > 3 * QUADRANT_HALF_ANGLE;
+        default:
+            return bearing <= NPC_FIXED_AIM_TOLERANCE;
+    }
+}
 
 /**
  * A miner's trigger (mode 'mine', npc_mining.ts): every weapon it mines
@@ -239,6 +301,11 @@ export const NpcFireControlSystem = new System({
             // which CHOOSES a victim rather than just aiming at the
             // ship's existing target (escort_command_plugin).
             weapon.target = target.target;
+            if (!npcWeaponBears(weaponData, movement, other!.position)) {
+                // Not pointed at the target: hold (npcWeaponBears).
+                weapon.firing = false;
+                continue;
+            }
             // NPC_FIRE_RANGE is a flat 1200px for every weapon, which is
             // the wrong price for a SUICIDE weapon (wëap AmmoType -999):
             // firing one out of range does not waste a round, it wastes

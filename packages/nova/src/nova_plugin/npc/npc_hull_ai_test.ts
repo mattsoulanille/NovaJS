@@ -40,6 +40,7 @@ import {
     npcCloaksWhileFlying,
 } from './npc_cloak.js';
 import { NpcComponent, NpcState } from './npc_component.js';
+import { NPC_FIXED_AIM_TOLERANCE } from './npc_fire_control.js';
 import { outOfAmmo } from './npc_out_of_ammo.js';
 import {
     STANDOFF_HULL_BAND, STANDOFF_MIN_REACH, STANDOFF_MIN_TURRET_REACH,
@@ -963,4 +964,38 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
         const policies = world.resources.get(SnapshotPoliciesResource)!;
         expect([...policies.unhandled]).toEqual([]);
     });
+});
+
+describe('NPC fire discipline (Matthew, 2026-11-30: "fire randomly in all '
+    + 'directions")', () => {
+    it('a fixed gun fires only with the nose on the target, never while '
+        + 'the hull is still turning onto it', async () => {
+            const { world, addShip } = await hullWorld();
+            await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+            // Nose along -y (Angle 0), the enemy along +x: 90° to turn.
+            const ship = await addShip('control', CONTROL, -600, 0, US,
+                { aiType: 3 });
+            let offWhileFiring = 0;
+            let fired = 0;
+            let before = Infinity;
+            runFor(world, 10, () => {
+                const movement = ship.components.get(MovementStateComponent)!;
+                const gun = ship.components.get(WeaponsStateComponent)
+                    ?.get(GUN);
+                const toEnemy = new Position(0, 0).subtract(movement.position);
+                const off = Math.abs(Angle.fromAngleLike(movement.rotation)
+                    .distanceTo(toEnemy.angle).angle);
+                if (gun?.firing) {
+                    fired++;
+                    // The trigger is set mid-step, between this sample
+                    // and the last (the hull turns and moves after it).
+                    offWhileFiring = Math.max(offWhileFiring,
+                        Math.min(before, off));
+                }
+                before = off;
+            });
+            expect(npcOf(world, 'control')?.mode).toBe('attack');
+            expect(fired).toBeGreaterThan(0);
+            expect(offWhileFiring).toBeLessThanOrEqual(NPC_FIXED_AIM_TOLERANCE);
+        });
 });
