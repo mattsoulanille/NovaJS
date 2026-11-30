@@ -36620,6 +36620,347 @@ other ship off the port.
 `runs/placed/`; `tools/` gen.mjs, census.mjs, blobs.mjs, near.mjs,
 tracks.mjs, summ.mjs, statusline.mjs, queue.sh; `scen/`, `pilotspecs/`).
 
+### Ammo-only warships are armed while ammo > 0 and flip to yellow the instant the last round is spent (U1, 2026-11-30)
+
+**Question.** Does an always-hostile AI 3 warship (`gövt 362`) whose only
+weapons use ammo attack the player and show red corners (mobile traffic vs
+mission-placed, 0 rounds vs > 0 rounds, `flags2: 0` vs `flags2: 0x0080`)?
+
+**Rig.** Run-only plug-ins built off `scripts/novaref/kits/testkit.mjs`
+resources (`gövt 362` always attacks player; immobile and mobile AI 3 discs
+carrying only stock `wëap 155` Hail Chaingun, stock `wëap 134` IR Missile,
+`wëap 289` Kit Ammo Missile, or `wëap 340` UA Shell), 30 fps video + Tab
+shots.
+
+| run | placement & mobility | weapon / ammo / flags2 | observed |
+|---|---|---|---|
+| `u1_traffic_ammo` | traffic, mobile | Blue: `wëap 155` 50 rds; Red: `wëap 289` 5 rds; `flags2: 0` | **Both RED**; Blue chased & fired continuously; Red chased, fired all 5 missiles, then **immediately flipped to yellow corners** and broke off |
+| `u1_traffic_zero` | traffic, mobile | `wëap 155` 0 rds, `wëap 289` 0 rds, `wëap 134` 0 rds; `flags2: 0` | **All YELLOW**; all 3 drifted past and never attacked |
+| `u1_traffic_f2` | traffic, mobile | same as `u1_traffic_ammo`, `flags2: 0x0080` | **RED while ammo > 0**, flips yellow / breaks off when empty |
+| `u1_mission_stock` | mission-placed, mobile | `wëap 155` 50 rds; `flags2: 0` | **RED**, chases and fires |
+| `u1_mission_mobile_f2` | mission-placed, mobile | `wëap 155` 50 rds; `flags2: 0x0080` | **RED**, chases and fires |
+| `u1_m_0_vs_289` | mission-placed, immobile | `wëap 155` 0 rds vs `wëap 289` 5 rds | `155` (0 rds) **YELLOW**; `289` (5 rds) **RED** and fired missiles |
+| `u1_m_340_vs_134` | mission-placed, immobile | `wëap 340` 10 rds vs `wëap 134` 6 rds (reload 15) | `340` **RED at t=0**, fired all 10 rounds, **flipped YELLOW by t=12**; `134` emptied its 6 rounds during the 3 s takeoff wait and read yellow by first Tab |
+
+**Findings.**
+1. An always-hostile AI 3 carrying only ammo-using weapons is **armed (red
+   corners, attacks)** iff at least one mounted ammo weapon has **ammo > 0**,
+   regardless of traffic vs mission placement, mobile vs immobile, or `flags2
+   0x0080`.
+2. With **0 rounds** (whether spawned empty or after firing the last round),
+   its corners are **yellow** and it does not attack; the transition from red
+   to yellow happens the instant the final round is spent.
+3. This resolves the earlier `unarmed` contradiction: `xu_unarmed.mjs` used
+   small magazines (`wëap 340` / `289`) that emptied during the initial takeoff
+   wait before the first Tab capture.
+
+**NovaJS (main 721cae2e).** `packages/nova/src/nova_plugin/npc/on_sight.ts:81`
+(`isArmed`) checks only `state.count > 0 && state.reach !== undefined` and
+ignores remaining ammo, so a dry ammo-only warship still counts as armed:
+**mismatch**.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-u1-ammo/runs/`
+(`20261130-115538-u1_traffic_ammo/`, `20261130-115659-u1_traffic_zero/`,
+`20261130-115819-u1_traffic_f2/`, `20261130-115940-u1_mission_stock/`,
+`20261130-120116-u1_mission_mobile_f2/`, `20261130-120338-u1_m_0_vs_289/`,
+`20261130-120457-u1_m_340_vs_134/`).
+
+### Jump-time outfits (ModType 22) sum with a 1-day floor, off hull Mass (J1, 2026-11-30)
+
+**Question.** Do multiple `ModType 22` jump-time outfits add (same outfit and
+distinct outfits, positive and negative), is there a 1-day floor, and does base
+jump time depend on hull `Mass` alone or include equipped outfit mass?
+
+**Rig.** Clean pilot starting June 24, 1177 on Earth (Sol), one hyperjump Sol
+-> Tichel, reading the arrival status line date (`01-arr1.png`).
+
+| run | hull `Mass` | outfits (`ModType 22` / mass) | arrival date | days |
+|---|---|---|---|---|
+| `j1_50_base` | 50 t | none | June 25 | 1 |
+| `j1_150_base` | 150 t | none | June 26 | 2 |
+| `j1_200_base` | 200 t | none | June 27 | 3 |
+| `j1_200_m1` | 200 t | 1 × `-1` | June 26 | 2 |
+| `j1_200_m1x2` | 200 t | 2 × `-1` | June 25 | 1 |
+| `j1_200_m1_m2` | 200 t | 1 × `-1` + 1 × `-2` | June 25 | 1 |
+| `j1_50_m5` | 50 t | 1 × `-5` | June 25 | 1 (floor) |
+| `j1_199_heavy` | 199 t | 2 × 50 t heavy outfits | June 26 | 2 |
+| `j1_200_p2` | 200 t | 1 × `+2` | June 29 | 5 |
+
+**Findings.**
+1. Base jump days use the hull's `Mass` field only (`1–99 t` -> 1 d,
+   `100–199 t` -> 2 d, `200+ t` -> 3 d); equipped outfit mass does not shift
+   base days (`199 t + 100 t outfits` = 2 d).
+2. Multiple `ModType 22` outfits (copies of the same outfit and distinct
+   outfits, negative and positive) sum as `max(1, base + sum(ModVal * count))`
+   with a 1-day floor.
+
+**NovaJS (main 721cae2e).** `packages/nova/src/nova_plugin/player/calendar.ts:98-116`
+(`baseDaysPerJump` / `daysPerJump`) and `packages/nova/src/client/jump_days.ts:57-63`:
+**matches**.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-j1-jumpdays/runs/`
+(`20261130-114847-j1_50_base/` through `20261130-115437-j1_200_p2-retry1/`,
+`01-arr1.png`).
+
+### ARPIA arena mechanics: neutral warships and govt -1 stellars attack xenophobic ships; AI 4 burns on 0x0040 (A1–A3, 2026-11-30)
+
+**Question.** Three stand-in checks for ARPIA's Spaceball arena:
+- **A1:** Does an armed AI 3 / AI 4 warship of a neutral govt (`gövt 363`, no
+  enemies, not xenophobic) attack an unarmed xenophobic (`gövt 344`, Flags
+  `0x0001`) AI 4 ship that never fired?
+- **A2:** Does an armed `govt -1` stellar (`flags2: 0`) fire at a xenophobic
+  NPC with either a projectile turret (`wëap 367`) or a PD turret (`wëap 341`,
+  guidance 9, against `flags2: 0x0008`)?
+- **A3:** Does an AI 4 ship with `shïp` AI flags `0x0040` or `0x0020` chasing
+  the player use its afterburner?
+
+| run | setup | observed |
+|---|---|---|
+| `arena_a1_unarmed` | Neutral AI 3 (`gövt 363`) + unarmed xenophobic AI 4 (`gövt 344`) | **Attacked on sight**: target shield dropped 92% -> 69% |
+| `arena_a1_ai4_unarmed` | Neutral AI 4 (`gövt 363`) + unarmed xenophobic AI 4 (`gövt 344`) | **Attacked on sight**: target shield dropped 92% -> 68% |
+| `arena_a1_armed_ctrl` | Neutral AI 3 (`gövt 363`) + armed xenophobic AI 4 (`gövt 344`) | Control: target shield dropped 92% -> 68% |
+| `arena_a2_proj_unarmed` / `armed` | Armed `govt -1` stellar (`wëap 367` projectile turret) + xenophobic target | **Fired on sight**: shield dropped 90% -> 76% (both unarmed & armed) |
+| `arena_a2_pd_unarmed` / `armed` | Armed `govt -1` stellar (`wëap 341` PD turret) + `flags2: 0x0008` xenophobic target | **Fired on sight**: shield dropped 87% -> 68–69% (both unarmed & armed) |
+| `a3d_ai4_ctrl` | Traffic `sÿst 1598` (`shïp 439`, 300/300/30), AI 4, `flags: 0` | Speed p50/p75/p90/p95 = **73.9 / 90.9 / 109.0 / 117.1 px/s** |
+| `a3d_ai3_0040` | Same rig, AI 3, `flags: 0x0040` | Speed p50/p75/p90/p95 = **147.1 / 162.0 / 187.9 / 206.5 px/s** |
+| `a3d_ai4_0040` | Same rig, AI 4, `flags: 0x0040` | Speed p50/p75/p90/p95 = **136.5 / 160.4 / 181.9 / 201.5 px/s** |
+| `a3d_ai4_0020` | Same rig, AI 4, `flags: 0x0020`, rating 1500 | Speed p50/p75/p90/p95 = **83.9 / 94.4 / 107.2 / 114.3 px/s** (no burn in single sample) |
+
+**Findings.**
+1. **A1 — YES.** Armed neutral AI 3 and AI 4 warships both attack an unarmed
+   xenophobic (`gövt` Flags `0x0001`) ship on sight even though it never fired
+   at them.
+2. **A2 — YES.** An armed `govt -1` stellar fires on a xenophobic NPC on sight
+   with both ordinary turrets and PD turrets (against `flags2: 0x0008` hulls),
+   armed or unarmed.
+3. **A3 — YES for `0x0040`.** On the `sÿst 1598` traffic rig, AI 4 `0x0040`
+   matches AI 3 `0x0040` almost identically (~1.8× speed distribution over
+   control). (Side observation: mission-placed `a3c` ships did not burn for
+   either AI 3 or AI 4; `0x0020` was not observed burning in the single rating
+   1500 sample.)
+
+**NovaJS (main 721cae2e).**
+- **A1:** `packages/nova/src/nova_plugin/npc/npc_decision.ts:736-746` checks
+  only one-way `attacksOnSight(npc.aiType, armed, govtData, otherGovtData, ...)`,
+  so neutral warships ignore an unarmed xenophobic ship: **mismatch**.
+- **A2:** `packages/nova/src/nova_plugin/combat/stellar_enemy.ts`: **matches**.
+- **A3:** `packages/nova/src/nova_plugin/npc/npc_decision.ts` (`0x0040` applies
+  to AI 4 as well as AI 3): **matches**.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-arpia-arena/runs/`
+(`20261130-123151-arena_a1_unarmed/`, `20261130-123320-arena_a1_ai4_unarmed/`,
+`20261130-123449-arena_a1_armed_ctrl/`, `20261130-123618-arena_a2_proj_unarmed/`,
+`20261130-123904-arena_a2_pd_unarmed/`, `20261130-130728-a3d_ai3_0040/`,
+`20261130-130840-a3d_ai4_ctrl/`, `20261130-130952-a3d_ai4_0040/`,
+`20261130-131104-a3d_ai4_0020/`).
+
+### NPC missile pacing scales strictly with weapon Reload (no AI think/lock-on delay, 2026-11-30)
+
+**Question.** What sets the gap between NPC missile shots — weapon `Reload`,
+an AI think interval, or a lock-on time — and why did earlier Anaconda salvos
+take ~1.5 s in one run and ~12 s in another?
+
+**Rig.** Always-hostile AI 3 missile boats spawning against a stationary
+player, 30 fps recordings measuring launch-frame timestamps per missile.
+
+| run | hull & weapon | Reload / ammo | observed launch intervals |
+|---|---|---|---|
+| `mp_anaconda_stock` | Stock `Fed Anaconda` (`shïp 145`), 2× `wëap 134` | Reload 15, 6 rds | All 6 fired in **~1.6 s** at **~0.30–0.35 s** (two alternating launchers) |
+| `mp_m_r5` | Single launcher, ammo-using guided missile | Reload 5 | **0.233 s** between consecutive launches on inbound pass |
+| `mp_m_r15` | Single launcher, ammo-using guided missile | Reload 15 | **0.700 s** between consecutive launches on inbound pass (exact 3.00:1 vs Reload 5) |
+| `mp_m_noammo_r15` | Single launcher, unlimited-ammo guided missile | Reload 15, unlimited | **0.67–0.77 s** (identical to ammo-using Reload 15) |
+| `mp_m_r60` | Single launcher, close-in strafing | Reload 60 | Holds fire while extending away; fires once aligned back toward player (**~3.3–4.7 s** per pass) |
+
+**Findings.**
+1. On a straight inbound approach there is **no multi-second AI think or
+   lock-on delay**: single-launcher cadence scales strictly linearly with
+   weapon `Reload` (~0.047 s per Reload unit, i.e. ~1.4× of `Reload/30`), and
+   two launchers alternate at half that spacing (~0.30–0.35 s on stock Fed
+   Anaconda, emptying 6 missiles in ~1.6 s).
+2. Close-in strafing runs stretch the same 6-round magazine to ~12 s because
+   the ship holds fire while extending away and only fires when lined back up
+   on the player.
+
+**NovaJS (main 721cae2e).** Stock Anaconda emptying 6 IR missiles in ~1.25 s on
+an inbound pass is close to the original's ~1.6 s (weapon reload tick pacing,
+not a missing multi-second lock-on timer): **matches** (no artificial AI
+missile cooldown needed).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-missile-pacing/runs/`
+(`20261130-122154-mp_anaconda_stock/`, `20261130-122305-mp_m_r5/`,
+`20261130-122416-mp_m_r15/`, `20261130-122527-mp_m_r60/`,
+`20261130-122638-mp_m_noammo_r15/`).
+
+### Cloak fade `u` cutoff sits at 50% into cloak (660 ms) and 100% into decloak (1320 ms); scanner ghost matches self ghost (~0.20) (2026-11-30)
+
+**Question.** Where in the 1.32 s cloak fade and 1.32 s decloak fade does EV
+Nova start accepting a second `u` press, and how bright is a cloaked NPC
+revealed by a cloak scanner (`ModType 30`, `oütf 448`)?
+
+**Rig.** Solid-disc player hull with Wraith cloaking device (`oütf 447`),
+30 fps video (`ffmpeg -vsync 0` + `ffprobe` packet PTS) sweeping the delay
+between `u` presses down to single-frame resolution, plus a cloaked NPC disc
+observed by a player carrying `oütf 448` (ModType 30, ModVal `0x0002`).
+
+| run | direction / subject | `u` delay from previous press (or ghost reading) | observed |
+|---|---|---|---|
+| `cf_cloak_cut` | Cloak fade | 0.856 s, 0.99 s, 1.12 s, 1.252 s | **All accepted** (fade reversed immediately) |
+| `cf_cloak_fine` | Cloak fade (fine bracket) | **0.712 s** (1 frame before 0.675 -> 0.497 step) vs **0.750 s** (1 frame after step) | **0.712 s ignored; 0.750 s accepted** (reverses from current brightness) |
+| `cf_decloak_cut` | Decloak fade | **1.425 s** (brightness 0.956, fade still running) vs **1.490 s** (brightness 0.971, fade finished) | **1.425 s ignored; 1.490 s accepted** |
+| `cf_scanner_ghost` | Cloak scanner (`oütf 448`) on cloaked NPC disc | steady cloaked brightness | **0.202** with the same dark ghost + grey arcs + magenta lightning look as self-cloak (0.216–0.22), NOT 0.4 |
+
+**Findings.**
+1. Subtracting the ~0.12 s key-to-frame latency measured in `cloakfade`:
+   - **Cloak fade:** `u` is ignored until the **50% engagement step**
+     (`>= 660 ms`, `CLOAK_FADE_MS / 2`), after which it is accepted and
+     reverses the fade from its current level.
+   - **Decloak fade:** `u` is ignored until the **entire decloak fade
+     completes** (`>= 1320 ms`, `CLOAK_FADE_MS`).
+2. **Cloak scanner ghost:** A scanner-revealed cloaked ship renders at the same
+   ghost brightness (~0.20–0.22, matching `CLOAKED_ALPHA_SELF`) as the player's
+   own cloaked ship, not 0.4.
+
+**NovaJS (main 721cae2e).** `packages/nova/src/nova_plugin/ship/cloak_plugin.ts:290-302,392-425`
+accepts every `u` press immediately, and
+`packages/nova/src/display/ship_animation_plugin.ts:71` sets
+`CLOAKED_ALPHA_REVEALED = 0.4`: **mismatch**.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-cloakfade-cutoff/runs/`
+(`20261130-121320-cf_cloak_cut/`, `20261130-123042-cf_cloak_fine-retry1/`,
+`20261130-121441-cf_decloak_cut/`, `20261130-121604-cf_scanner_ghost/`).
+
+### Outfitter refusal captions: only capacity/hardpoint/mass buy refusals show in the right pane; sell refusals use modal alerts (2026-11-30)
+
+**Question.** Which buy and sell refusals print a persistent caption in the
+outfitter's right info pane, which really says `"Can't have any of this item!"`,
+and how does the original wrap a long sell refusal in that box?
+
+**Rig.** Two run-only outfitter test kits (`ocap_buy` / `ocap_sell` and
+`ocap2`) on a Shuttle (`shïp 128`, free mass / hardpoints / credits / cargo
+controlled), selecting every refusal cell and clicking Sell on active sell
+refusals.
+
+| refusal case | Buy / Sell button | right-pane caption | on click |
+|---|---|---|---|
+| No free gun hardpoint (`owned = 0`) | Buy grey | `"Can't have any of this item!"` | — |
+| No free turret hardpoint (`owned = 0`) | Buy grey | `"Can't have any of this item!"` | — |
+| `maxAmmo > 0` ammo with 0 launchers (e.g. Thunderhead fighter) | Buy grey | `"Can't have any of this item!"` | — |
+| Max count reached | Buy grey | `"Can't have any more!"` | — |
+| `maxAmmo > 0` launchers full (e.g. 3/3 Thunderheads) | Buy grey | `"Can't have any more!"` | — |
+| No free gun/turret hardpoint (`owned > 0`) | Buy grey | `"Can't have any more!"` | — |
+| Insufficient free mass (`owned = 0` / `> 0`) | Buy grey | `"Can't hold any of this item!"` / `"Can't hold any more!"` | — |
+| Failed `Require` (`owned = 0` or `1`) | Buy grey | *(none — blank)* | — |
+| Can't afford | Buy grey | *(none — blank)* | — |
+| Mass Expansion leaving less hold than cargo aboard | Buy grey | *(none — blank)* | — |
+| Unstocked `0x0800` sell-anywhere item | Buy grey, Sell live | *(none — blank)* | — |
+| Owned unstocked item without `0x0800` | *(not listed in grid)* | — | — |
+| Sell `notOwned` or `cantSell` (`0x0008`) | Sell grey | *(none — blank)* | — |
+| Sell `negativeFreeMass` | **Sell ENABLED** | *(none — blank)* | **Modal "Okay" alert:** `"Can't sell that item, because your ship would have negative free mass afterwards."` |
+| Sell `ammoAboard` (bay/launcher with rounds aboard) | **Sell ENABLED** | *(none — blank)* | **Modal "Okay" alert:** `"You need to sell three Thunderheads before you can sell your oc2 baysell."` |
+
+**Findings.**
+1. Only the **four short buy refusals** (hardpoint / launcher-ammo / maxCount
+   -> `"Can't have any of this item!"` / `"Can't have any more!"`; mass ->
+   `"Can't hold any of this item!"` / `"Can't hold any more!"`) ever appear in
+   the right pane. `Require`, affordability, cargo-vs-mass-expansion, and
+   unstocked `0x0800` items grey Buy with a **blank** pane.
+2. `"Can't have any of this item!"` on `earth_outfitter_cant_have_any.png` was
+   caused by **0 Thunderhead bays** (`maxAmmo > 0` with no launcher), NOT by
+   the missing licence. (Note: `maxAmmo <= 0` ammo like stock IR Missile
+   `wëap 134` is buyable with 0 launchers.)
+3. **Sell refusals NEVER appear in the right pane**, so the right pane never
+   wraps multi-line text. `negativeFreeMass` and `ammoAboard` keep Sell enabled
+   and show a **modal "Okay" alert dialog** when clicked.
+
+**NovaJS (main 721cae2e).** `packages/nova/src/spaceport/outfitter.ts:1027-1076,1100-1154,1257-1284`
+shows right-pane captions for `require`, `credits`, `cargo`, and sell refusals,
+and greys Sell instead of popping a modal alert for `negativeFreeMass` /
+`ammoAboard`: **mismatch**.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-outfitter-captions/runs/`
+(`20261130-121001-ocap_buy/`, `20261130-121135-ocap_sell/`,
+`20261130-122829-ocap2/` `02-r1c1.png`..`14-sellclick_baysell.png`).
+
+### Player-info Cargo page writes one sentence: 1–10 spelled out, 11+ digits, mission cargo merges into standard commodities (2026-11-30)
+
+**Question.** On the `p` Cargo page, where does number spelling stop, how does
+mission cargo of standard type `0..5` merge into bought commodities, where does
+a 0-ton passenger go, and how are 1 / 2 / 3+ items joined?
+
+**Rig.** Seven pilot setups on a 150 t kit hull (`cs_nums_a`, `cs_nums_b`,
+`cs_merge_pass`, `cs_two_comm`, `cs_comm_junk`, `cs_pass_only`, `cs_pass_2junk`),
+opening `p` -> Cargo.
+
+| run | hold contents | rendered sentence on original |
+|---|---|---|
+| `cs_nums_a` | 1, 2, 9, 10, 11, 12 t (6 commodities) | `"One ton of food, two tons of industrial goods, nine tons of medical supplies, ten tons of luxury goods, 11 tons of metal, and 12 tons of equipment."` |
+| `cs_nums_b` | 13, 19, 20, 21 t (4 commodities) | `"13 tons of food, 19 tons of industrial goods, 20 tons of medical supplies, and 21 tons of luxury goods."` |
+| `cs_two_comm` | 3 t Food, 5 t Metal | `"Three tons of food and five tons of metal."` |
+| `cs_comm_junk` | 2 t Food, 4 t jünk | `"Two tons of food and four tons of ..."` |
+| `cs_pass_only` | 0-ton `*Eamon Flannigan` | `"Eamon Flannigan."` |
+| `cs_pass_2junk` | 0-ton `*passengers`, 2 jünks | `"Passengers, <junk1>, and <junk2>."` (leading `*` stripped, capitalized when first) |
+| `cs_merge_pass` | 3 t bought Food + 4 t mission Food + 0-ton passenger + jünk | `"Seven tons of food, ..."` (bought + mission Food merged to 7 t; passenger placed between standard commodities and jünk) |
+
+**Findings.**
+1. **Number spelling:** `1–10` are spelled out (`one`..`ten`, capitalized only
+   at the start of the sentence; `"one ton"` singular, `"two tons"` plural);
+   **`11+` use digits** (`11 tons`..`21 tons`).
+2. **Standard-commodity mission cargo (`cargoType 0..5`)** merges its tonnage
+   into that commodity's entry rather than printing a separate mission line.
+3. **0-ton passengers** appear with mission cargo **between standard
+   commodities and jünk**, using STR# 4001 with leading `*` stripped and no
+   tonnage prefix.
+4. **Joining:** 1 item `"A."`, 2 items `"A and B."` (no comma), 3+ items
+   `"A, B, and C."` (Oxford comma).
+
+**NovaJS (main 721cae2e).** `packages/nova/src/spaceport/player_info.ts:1035-1125`
+(`cargoListing` / `renderCargo` / `fleetCargoProse`) prints one line per item
+with digits and keeps standard-commodity mission cargo separate: **mismatch**.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-cargo-sentence/runs/`
+(`cs_nums_a`, `cs_nums_b`, `cs_merge_pass`, `cs_two_comm`, `cs_comm_junk`,
+`cs_pass_only`, `cs_pass_2junk`).
+
+### Grants past free mass (`G`), `S`-started mission dialogs, and Shipyard Info crewless/weaponless hulls (Items 11, 12, 14, 18, 2026-11-30)
+
+**Rig.** Targeted medium/backlog checks run in the same session:
+- **Item 11 (`m11_misn_grant`, `m11_onpurchase_grant`):** 5 t free mass on a
+  Shuttle; mission `OnAccept` `G` and outfit `OnPurchase` `G` granting a 50 t
+  outfit. (Boarding ammo plunder not run.)
+- **Item 12 (`m12_s_and_deadline`):** Mission A with `DatePostInc: 10` and
+  `OnAccept: "S..."` starting Mission B (`TimeLimit: 5`, `BriefText`,
+  `LoadCargText`, mission cargo). (`PreHoldoff` not run.)
+- **Item 14 (`si_pic_crew0`):** Shipyard Info on both a full picture sheet
+  (`dësc` Graphic `20128`) and a compact sheet for a `Crew: 0` weaponless hull
+  and a `Crew: 0` armed hull (2 Light Blasters).
+- **Item 18 (ARPIA on seal):** Directory check of `~/Library/Application
+  Support/EV Nova/Plug-Ins/` and `/Applications/EV Nova.app/`.
+
+**Findings.**
+1. **Item 11 (partly answered):** Both mission `OnAccept` `G` grants and outfit
+   `OnPurchase` `G` grants are **capped by free mass** — neither granted the
+   50 t outfit when free mass was 5 t (`Available` stayed `5 tons`).
+2. **Item 12 (partly answered):**
+   - **`S`-started missions are NOT silent:** EV Nova skips `OfferText`, then
+     displays **`BriefText`** and **`LoadCargText`** modal dialogs and loads
+     the mission cargo. **NovaJS (`startMissionById`) mismatch** (starts
+     silently).
+   - **`DatePostInc` on Accept:** `DatePostInc` does not fire on Accept (only
+     on completion), so Mission B's `TimeLimit: 5` counted from the current
+     date (`June 24 + 5 = June 29`).
+3. **Item 14 (answered):** Confirmed on both picture and compact sheets:
+   `Crew: 0` omits the `Crew` row; weaponless hull displays `"No standard
+   weapons"` (STR# 2002 #241); armed `Crew: 0` hull displays `"Standard
+   Weapons:"` + `"2 Light Blasters"`. **NovaJS matches.**
+4. **Item 18 (answered):** **ARPIA is NOT installed on seal** (`Plug-Ins/` is
+   empty and no ARPIA files exist on seal).
+
+**Evidence:**
+- Item 11 & 12: `~/.local/share/novaref/evidence/20261130-medium-batch/runs/`
+  (`20261130-125259-m11_misn_grant/`, `20261130-125353-m11_onpurchase_grant/`,
+  `20261130-125448-m12_s_and_deadline/`).
+- Item 14: `~/.local/share/novaref/evidence/20261130-shipyard-info/runs/20261130-121735-si_pic_crew0/`.
+
 ## Pending
 
 | id | question | status |
