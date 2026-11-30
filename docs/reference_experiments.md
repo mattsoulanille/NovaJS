@@ -27492,6 +27492,37 @@ and the grey silhouette fading in / out (the NPC simply appears at / leaves
 from the centre); the gate govt's enemies (no stock gate has any); 0x0080
 wormhole preference (not measured).
 
+**Applied 2026-11-29 (Matthew: "the hypergate should play its opening
+animation before the ship exits").** Re-reading base's `spells.jsonl`
+against `silhouettes.jsonl` (about 25 single openings): the silhouette
+starts 1.5-1.7 s after the blue lightning first shows (sprite frame ~10,
+~0.17 s into the opening) and lasts 0.3-0.4 s, so the ship comes out
+1.9-2.1 s after the opening starts; the lightning is gone 0.5-0.6 s after
+the ship, so the closing starts ~0.1-0.15 s after it. NovaJS now STAGES a
+gate arrival: the respawn that draws it records it on the spawner
+(NpcSpawner `gateArrivals`: gate, `emergeAt`, heading, hull, düde or flët)
+and `emergeGateArrivals` inserts it `GATE_ARRIVAL_LEAD_MS` (2,000) later,
+or `GATE_ARRIVAL_SPACING_MS` (1,500) after another pending at that gate
+(one opening); a staged arrival counts against the population
+(`N/nova_plugin/spawn/npc_spawn_plugin.ts`, `N/nova_plugin/npc/npc_hypergate.ts`).
+The display opens the gate while one is pending, starts closing
+`GATE_NPC_ARRIVAL_HOLD_MS` (150) after the ship is out, and holds it
+`GATE_SILHOUETTE_MS` (350) after an NPC goes in
+(`N/display/gate_animation_plugin.ts`); `N/display/gate_silhouette_plugin.ts`
+draws the flat grey hull (0x8c) fading in over the last 350 ms before the
+ship and out over 350 ms after one goes in. A fleet comes out together,
+escorts in their slots (no fleet was in the rig). Schema: NpcSpawner
+`gateArrivals` (fingerprint 7b0808e30843eb9f -> 2992b2f06a17a913, under
+protocol 8). Specs: `npc_hypergate_test.ts` (staged 2 s ahead, nothing out
+before, out on the tick due; gateEmergeTime; two out of one opening; the
+population count), `gate_animation_test.ts` "NPC gate traffic (wave 60)".
+Browser check (`N/scripts/npc_gate_arrival_frames.mjs`, Koria, 300 s, per
+display frame): 8 arrivals (4 openings, one a 5-ship fleet), each opening
+started 1.98-2.02 s and was fully open 1.28-1.34 s before the ship, closing
+started 0.12-0.13 s and closed 0.72-0.77 s after it; before the change all
+7 recorded arrivals snapped from closed to frame 37 on the frame the ship
+appeared.
+
 Confidence: high for the qualitative rule (38 / 0 in base, both
 directions in swap, the AI 3 repeat); medium for the 'may' rate (counts
 from contact sheets, jump-ins not counted) and the emergence speed (a few
