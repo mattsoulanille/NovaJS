@@ -13,12 +13,16 @@ import {
 import {
     OwnerComponent, SourceComponent,
 } from '../nova_plugin/combat/index.js';
-import { FiringGroupComponent, ShipDataComponent, TargetComponent } from '../nova_plugin/ship/index.js';
+import {
+    DisabledComponent, FiringGroupComponent, ShipDataComponent, TargetComponent,
+} from '../nova_plugin/ship/index.js';
 import {
     GateArrivalComponent, JumpComponent,
 } from '../nova_plugin/travel/index.js';
 import {
-    FormationComponent, formationSlotPosition, formationSpacing, NpcComponent,
+    FormationComponent, FormationMember, FormationPlan, formationPlan,
+    formationPlanPosition, formationSlotPosition, formationSpacing,
+    NpcComponent,
 } from '../nova_plugin/npc/index.js';
 
 /**
@@ -430,7 +434,7 @@ const MAX_CARRY_DEPTH = 8;
 function placeCarriedEscort(escort: CarriedEscort, player: string,
     attachTo: string, station: Station, slot: number,
     remap: ReadonlyMap<string, string>, ownerUuid?: string,
-    emerge = false): Entity | undefined {
+    emerge = false, plan?: FormationPlan): Entity | undefined {
     const movement = escort.entity.components.get(MovementStateComponent);
     if (!movement) {
         return undefined;
@@ -442,6 +446,10 @@ function placeCarriedEscort(escort: CarriedEscort, player: string,
         // among the leader and all its escorts) from the first tick.
         position: emerge
             ? new Position(station.position.x, station.position.y)
+            : plan
+            // The station FormationSystem will hold it on (formationPlan).
+            ? formationPlanPosition(plan, station.position, station.rotation,
+                slot)
             : formationSlotPosition(station.position, station.rotation,
                 slot, formationSpacing(Math.max(station.frameWidth,
                     escort.entity.components.get(ShipDataComponent)
@@ -533,6 +541,42 @@ export function prepareCarriedEscort(escort: CarriedEscort,
 }
 
 /**
+ * `entity` as a member of `leader`'s formation (FormationMember): its slot,
+ * whether it is a bay fighter, its hull's frame width. Undefined when it
+ * holds no formation on `leader`, or holds no station there because it is
+ * DISABLED (npc_formation_system.ts formationMembers).
+ */
+export function formationMemberOf(entity: Entity, leader: string,
+    frameWidthOf: FrameWidthOf = shipDataFrameWidth):
+    FormationMember | undefined {
+    const formation = entity.components.get(FormationComponent);
+    if (formation?.leader !== leader
+        || entity.components.has(DisabledComponent)) {
+        return undefined;
+    }
+    return {
+        slot: formation.slot,
+        fighter: entity.components.has(BayFighterComponent),
+        frameWidth: frameWidthOf(entity),
+    };
+}
+
+/** A ship entity's sprite frame width (ShipData.spriteFrameWidth). */
+export type FrameWidthOf = (entity: Entity) => number;
+
+/**
+ * The frame width from the entity's own ShipDataComponent, 0 without one.
+ * ShipDataComponent is PROVIDED (from ShipComponent's id) when an entity
+ * enters a world, so an entity built or decoded outside one (a fresh
+ * hire, a carried escort, the player between worlds) may not have it yet:
+ * placements that can look the hull up pass a FrameWidthOf that does
+ * (client/fleet_insertion.ts resolveFrameWidths).
+ */
+export function shipDataFrameWidth(entity: Entity): number {
+    return entity.components.get(ShipDataComponent)?.spriteFrameWidth ?? 0;
+}
+
+/**
  * Prepares a whole carried batch for re-insertion, minting the uuid each
  * escort will be inserted under.
  *
@@ -547,6 +591,23 @@ export function prepareCarriedEscort(escort: CarriedEscort,
  * Slots run from `firstSlot` for the player's own followers, and from 0
  * for any carrier in the batch (whose formation is new too).
  *
+ * Every escort is put on the station FormationSystem will hold it on
+ * (formationPlan): its rank among ALL of its leader's followers, in the
+ * layout of their count, at the group's spacing. For the player that is
+ * this batch's direct escorts plus `others`: the followers the caller is
+ * putting in beside the batch (hires, mission ships) and the ones already
+ * flying on the player. Placing by slot number instead filled a triangle
+ * row by row, which differs from every count's layout that leaves a cell
+ * empty (six escorts left row 2's centre empty and flew out of the
+ * arrival triangle to it), and moved each lift-off's batch further out as
+ * the client's slot run grew from landing to landing (Matthew,
+ * 2026-11-29). The original's escorts sit on their slots from the first
+ * frame after a take-off (reference F1c, wave 22: pilot-loaded escorts
+ * at 0.5 px).
+ *
+ * `frameWidthOf` gives each hull's sprite frame for the group spacing (see
+ * shipDataFrameWidth).
+ *
  * With `emergence`, a direct escort of the player held for that gate
  * arrival (`emergeAtGate === emergence.gate`) comes out AT the gate's
  * centre, at rest, facing the emergence direction (reference wave 59); a
@@ -554,7 +615,9 @@ export function prepareCarriedEscort(escort: CarriedEscort,
  */
 export function prepareCarriedEscorts(escorts: readonly CarriedEscort[],
     leaderUuid: string, leader: Entity, firstSlot: number,
-    mintUuid: () => string, ownerUuid?: string, emergence?: GateEmergence):
+    mintUuid: () => string, ownerUuid?: string, emergence?: GateEmergence,
+    others: readonly FormationMember[] = [],
+    frameWidthOf: FrameWidthOf = shipDataFrameWidth):
     Array<{ uuid: string, entity: Entity }> {
     const leaderStation = stationOf(leader);
     if (!leaderStation) {
@@ -574,34 +637,21 @@ export function prepareCarriedEscorts(escorts: readonly CarriedEscort[],
     for (const escort of escorts) {
         remap.set(escort.uuid, mintUuid());
     }
-    const stations = new Map<string, Station>([[leaderUuid, leaderStation]]);
-    const nextSlot = new Map<string, number>([[leaderUuid, firstSlot]]);
-    const prepared: Array<{ uuid: string, entity: Entity }> = [];
 
-    const place = (escort: CarriedEscort, attachTo: string) => {
-        const emerge = emergence !== undefined && attachTo === leaderUuid
-            && escort.emergeAtGate === emergence.gate;
-        const station = emerge
-            ? { ...leaderStation, position: emergence.position,
-                rotation: emergence.rotation, velocity: new Vector(0, 0) }
-            : stations.get(attachTo)!;
+    // Pass 1: who follows whom, and in which slot. A carrier comes before
+    // the fighters it carries, so pass 2 knows its station.
+    const nextSlot = new Map<string, number>([[leaderUuid, firstSlot]]);
+    const assigned = new Set<string>([leaderUuid]);
+    const order: Array<{ escort: CarriedEscort, attachTo: string,
+        slot: number }> = [];
+    const assign = (escort: CarriedEscort, attachTo: string) => {
         const slot = nextSlot.get(attachTo) ?? 0;
         nextSlot.set(attachTo, slot + 1);
-        const uuid = remap.get(escort.uuid)!;
-        const entity = placeCarriedEscort(escort, leaderUuid, attachTo,
-            station, slot, remap, ownerUuid, emerge);
-        if (!entity) {
-            console.warn(`Carried escort ${escort.uuid} has no movement `
-                + `state; skipped`);
-            return;
+        order.push({ escort, attachTo, slot });
+        if (escort.entity.components.has(MovementStateComponent)) {
+            assigned.add(remap.get(escort.uuid)!);
         }
-        const ownStation = stationOf(entity);
-        if (ownStation) {
-            stations.set(uuid, ownStation);
-        }
-        prepared.push({ uuid, entity });
     };
-
     let remaining = [...escorts];
     for (let depth = 0; depth < MAX_CARRY_DEPTH && remaining.length > 0;
         depth++) {
@@ -612,9 +662,9 @@ export function prepareCarriedEscorts(escorts: readonly CarriedEscort[],
             const carrier = parent !== undefined && parent !== escort.uuid
                 ? remap.get(parent) : undefined;
             if (carrier === undefined) {
-                place(escort, leaderUuid); // A direct escort of the player.
-            } else if (stations.has(carrier)) {
-                place(escort, carrier);
+                assign(escort, leaderUuid); // A direct escort of the player.
+            } else if (assigned.has(carrier)) {
+                assign(escort, carrier);
             } else {
                 deferred.push(escort); // Its carrier is not placed yet.
             }
@@ -627,7 +677,61 @@ export function prepareCarriedEscorts(escorts: readonly CarriedEscort[],
     // Anything whose carrier never got placed joins the player directly
     // rather than being dropped: ownership is never lost.
     for (const escort of remaining) {
-        place(escort, leaderUuid);
+        assign(escort, leaderUuid);
+    }
+
+    // Each leader's formation as FormationSystem will see it: the player's
+    // takes `others` too; a carrier's is this batch's fighters on it.
+    const members = new Map<string, FormationMember[]>(
+        [[leaderUuid, [...others]]]);
+    for (const { escort, attachTo, slot } of order) {
+        if (escort.entity.components.has(DisabledComponent)
+            || !escort.entity.components.has(MovementStateComponent)) {
+            // Holds no station (formationMembers), or is skipped below.
+            continue;
+        }
+        const list = members.get(attachTo) ?? [];
+        list.push({
+            slot,
+            fighter: escort.entity.components.has(BayFighterComponent),
+            frameWidth: frameWidthOf(escort.entity),
+        });
+        members.set(attachTo, list);
+    }
+    const frameWidths = new Map<string, number>(
+        [[leaderUuid, frameWidthOf(leader)]]);
+    for (const { escort } of order) {
+        frameWidths.set(remap.get(escort.uuid)!, frameWidthOf(escort.entity));
+    }
+    const plans = new Map<string, FormationPlan>();
+    for (const [leader, list] of members) {
+        plans.set(leader, formationPlan(frameWidths.get(leader) ?? 0, list));
+    }
+
+    // Pass 2: put each one on its station.
+    const stations = new Map<string, Station>([[leaderUuid, leaderStation]]);
+    const prepared: Array<{ uuid: string, entity: Entity }> = [];
+    for (const { escort, attachTo, slot } of order) {
+        const emerge = emergence !== undefined && attachTo === leaderUuid
+            && escort.emergeAtGate === emergence.gate;
+        const station = emerge
+            ? { ...leaderStation, position: emergence.position,
+                rotation: emergence.rotation, velocity: new Vector(0, 0) }
+            : stations.get(attachTo)!;
+        const uuid = remap.get(escort.uuid)!;
+        const entity = placeCarriedEscort(escort, leaderUuid, attachTo,
+            station, slot, remap, ownerUuid, emerge,
+            plans.get(attachTo) ?? formationPlan(0, []));
+        if (!entity) {
+            console.warn(`Carried escort ${escort.uuid} has no movement `
+                + `state; skipped`);
+            continue;
+        }
+        const ownStation = stationOf(entity);
+        if (ownStation) {
+            stations.set(uuid, ownStation);
+        }
+        prepared.push({ uuid, entity });
     }
     return prepared;
 }

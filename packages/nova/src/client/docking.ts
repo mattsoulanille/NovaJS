@@ -46,7 +46,9 @@ import {
     requestLaunch, swapDockedShip,
 } from './client_state.js';
 import { insertPlayerAndFleet } from './fleet_insertion.js';
-import { prepareMissionShips, refundLostFighters } from './fleet_ledger.js';
+import {
+    liveFormationMembers, prepareMissionShips, refundLostFighters,
+} from './fleet_ledger.js';
 import type { ClientRuntime } from './runtime.js';
 
 /**
@@ -293,6 +295,10 @@ export async function runDockingFrame(runtime: ClientRuntime,
                 hires: pendingEscorts, missionShips,
                 ownerUuid: communicator.uuid ?? undefined,
                 baseSlot: launchBaseSlot, mintUuid: v4,
+                // Escorts still flying on the player (they never made it
+                // down) share the formation the launch is placed in.
+                liveFollowers: await liveFormationMembers(world, docked.uuid,
+                    id => gameData.data.Ship.get(id)),
                 getShip: id => gameData.data.Ship.get(id),
             });
             // An escort whose own insertion rejected goes back on a
@@ -392,6 +398,8 @@ export async function runDockingFrame(runtime: ClientRuntime,
                 missionShips: gateMissionShips,
                 ownerUuid: communicator.uuid ?? undefined,
                 baseSlot: gateBaseSlot, mintUuid: v4,
+                liveFollowers: await liveFormationMembers(world, docked.uuid,
+                    id => gameData.data.Ship.get(id)),
                 getShip: id => gameData.data.Ship.get(id),
             });
             // Failed insertions by origin, as at the spaceport launch

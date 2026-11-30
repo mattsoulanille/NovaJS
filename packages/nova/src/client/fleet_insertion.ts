@@ -1,3 +1,5 @@
+import { Angle } from 'nova_ecs/datatypes/angle';
+import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
@@ -9,14 +11,17 @@ import {
 } from '../nova_plugin/player/index.js';
 import { enhancementEnabled } from '../enhancements.js';
 import {
-    Cargo, CargoComponent, FiringGroupComponent, ShipDataComponent,
+    Cargo, CargoComponent, FiringGroupComponent, ShipComponent,
+    ShipDataComponent,
 } from '../nova_plugin/ship/index.js';
 import {
-    FormationComponent, formationSlotPosition, formationSpacing,
+    FormationComponent, FormationMember, formationPlan, formationPlanPosition,
+    formationSlotPosition, formationSpacing,
 } from '../nova_plugin/npc/index.js';
 import { makeNpcShip } from '../nova_plugin/spawn/index.js';
 import {
-    CarriedEscort, GateEmergence, prepareCarriedEscorts,
+    CarriedEscort, formationMemberOf, FrameWidthOf, GateEmergence,
+    prepareCarriedEscorts, shipDataFrameWidth,
 } from '../spaceport/landed_escorts.js';
 import type { PendingHire } from '../spaceport/pending_escorts.js';
 
@@ -103,6 +108,13 @@ export interface FleetInsertion {
     ownerUuid?: string;
     /** The first formation slot this insertion may use. */
     baseSlot: number;
+    /**
+     * The player's followers already flying in the world it goes into (a
+     * same-system lift-off: escorts that never landed), as formation
+     * members (landed_escorts.ts formationMemberOf): they share the
+     * formation the inserted ships are placed in (formationPlan).
+     */
+    liveFollowers?: readonly FormationMember[];
     mintUuid: () => string;
     getShip: (id: string) => Promise<ShipData>;
 }
@@ -184,6 +196,68 @@ export function buildHiredEscort(shipData: ShipData, leaderUuid: string,
 }
 
 /**
+ * A FrameWidthOf for `entities` that looks up, through `getShip`, the hull
+ * of any entity whose ShipDataComponent is not there yet (it is provided
+ * when the entity enters a world: a fresh hire, a carried escort or the
+ * player between worlds has none), so a placement spaces the group on the
+ * same frames FormationSystem will. `known` adds widths the caller already
+ * has. An entity not resolved reads 0 (the smallest step).
+ */
+export async function resolveFrameWidths(entities: Iterable<Entity>,
+    getShip: (id: string) => Promise<ShipData>,
+    known: ReadonlyMap<Entity, number> = new Map()): Promise<FrameWidthOf> {
+    const widths = new Map(known);
+    for (const entity of entities) {
+        if (widths.has(entity)) {
+            continue;
+        }
+        const own = entity.components.get(ShipDataComponent);
+        const id = entity.components.get(ShipComponent)?.id;
+        if (own) {
+            widths.set(entity, own.spriteFrameWidth);
+        } else if (id !== undefined) {
+            try {
+                widths.set(entity, (await getShip(id)).spriteFrameWidth);
+            } catch (e) {
+                console.warn(`No ship data for ${id}:`, e);
+            }
+        }
+    }
+    return entity => widths.get(entity) ?? shipDataFrameWidth(entity);
+}
+
+/**
+ * Moves each of `ships` (followers of `leader`, each with its
+ * FormationComponent set) onto its station in the formation of `members`
+ * (formationPlan): every follower holding a station on `leader`, `ships`
+ * among them. What puts a hire where FormationSystem will hold it rather
+ * than on the slot-number triangle buildHiredEscort's provisional
+ * placement uses.
+ */
+export function placeOnFormationStations(ships: readonly Entity[],
+    leader: Entity, members: readonly FormationMember[],
+    leaderFrameWidth: number): void {
+    const leaderMovement = leader.components.get(MovementStateComponent);
+    if (!leaderMovement) {
+        return;
+    }
+    const plan = formationPlan(leaderFrameWidth, members);
+    for (const ship of ships) {
+        const movement = ship.components.get(MovementStateComponent);
+        const formation = ship.components.get(FormationComponent);
+        if (movement && formation) {
+            ship.components.set(MovementStateComponent, {
+                ...movement,
+                position: formationPlanPosition(plan,
+                    Position.fromVectorLike(leaderMovement.position),
+                    Angle.fromAngleLike(leaderMovement.rotation),
+                    formation.slot),
+            });
+        }
+    }
+}
+
+/**
  * Inserts a carried batch at formation stations on `leader`, from
  * `baseSlot`. Returns the escorts that could not be inserted (see the
  * module comment) and the next free slot.
@@ -195,15 +269,18 @@ export function buildHiredEscort(shipData: ShipData, leaderUuid: string,
  * rather than uuid-borne, so re-minting is safe.
  *
  * `emergence` puts the rows held for that gate arrival at the gate's centre
- * instead (prepareCarriedEscorts).
+ * instead (prepareCarriedEscorts). `others` are the leader's other
+ * followers (already flying, or going in beside the batch): the batch is
+ * placed on the stations of the formation they all share.
  */
 export async function insertEscortBatch(bridge: FleetBridge,
     leaderUuid: string, leader: Entity, escorts: readonly CarriedEscort[],
     baseSlot: number, mintUuid: () => string, ownerUuid?: string,
-    emergence?: GateEmergence):
+    emergence?: GateEmergence, others: readonly FormationMember[] = [],
+    frameWidthOf: FrameWidthOf = shipDataFrameWidth):
     Promise<FleetInsertionResult> {
     const prepared = prepareCarriedEscorts(escorts, leaderUuid, leader,
-        baseSlot, mintUuid, ownerUuid, emergence);
+        baseSlot, mintUuid, ownerUuid, emergence, others, frameWidthOf);
     // prepareCarriedEscorts places each roster row's OWN entity object, so
     // a placed entity pairs back with its row; a failure hands the row
     // back under the uuid it was placed under.
@@ -258,17 +335,23 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
     // with the caller's rosters untouched.
     await bridge.addEntity(playerUuid, player);
 
-    const escortResult = await insertEscortBatch(bridge, playerUuid, player,
-        escorts, baseSlot, mintUuid, ownerUuid);
-    const failed = [...escortResult.failed];
-    const { reinserted } = escortResult;
-    let slot = escortResult.nextSlot;
+    // The hires are built BEFORE the carried batch is placed, so the
+    // whole fleet can be put on the stations of the one formation it
+    // shares (formationPlan): the carried escorts, the hires, the mission
+    // ships in formation on the player and whatever already flies on it.
+    const hireSlot = baseSlot + escorts.length;
+    const built: Entity[] = [];
+    const hireWidths = new Map<Entity, number>();
+    let slot = hireSlot;
     for (const { shipId, cargo } of hires) {
         let escort: Entity | undefined;
         try {
             const shipData = await getShip(shipId);
             escort = buildHiredEscort(shipData, playerUuid, player, slot,
                 ownerUuid, cargo);
+            if (escort) {
+                hireWidths.set(escort, shipData.spriteFrameWidth);
+            }
         } catch (e) {
             console.warn(`Failed to build hired escort ${shipId}:`, e);
             continue;
@@ -278,6 +361,37 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
                 + 'state');
             break;
         }
+        built.push(escort);
+        slot++;
+    }
+    const frameWidthOf = await resolveFrameWidths(
+        [player, ...escorts.map(({ entity }) => entity), ...missionShips],
+        getShip, hireWidths);
+    const others: FormationMember[] = [...args.liveFollowers ?? []];
+    for (const ship of [...built, ...missionShips]) {
+        const member = formationMemberOf(ship, playerUuid, frameWidthOf);
+        if (member) {
+            others.push(member);
+        }
+    }
+
+    const escortResult = await insertEscortBatch(bridge, playerUuid, player,
+        escorts, baseSlot, mintUuid, ownerUuid, undefined, others,
+        frameWidthOf);
+    const failed = [...escortResult.failed];
+    const { reinserted } = escortResult;
+
+    // The hires' stations in that same formation: the carried batch's
+    // direct escorts now carry their formation on the player.
+    placeOnFormationStations(built, player, [...others,
+        ...escorts.flatMap(({ entity }) => {
+            // An entry with no movement state was skipped (not placed).
+            const member = entity.components.has(MovementStateComponent)
+                ? formationMemberOf(entity, playerUuid, frameWidthOf)
+                : undefined;
+            return member ? [member] : [];
+        })], frameWidthOf(player));
+    for (const escort of built) {
         const uuid = mintUuid();
         try {
             await bridge.addEntity(uuid, escort);
@@ -285,11 +399,10 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
             // The hull is built and is the player's from this moment: it
             // goes back on a roster under its minted uuid, like a carried
             // escort whose insertion rejected (ruling #148).
-            console.warn(`Failed to insert hired escort ${shipId}; it will `
-                + 'be retried:', e);
+            console.warn('Failed to insert a hired escort; it will be '
+                + 'retried:', e);
             failed.push({ player: playerUuid, uuid, entity: escort });
         }
-        slot++;
     }
     for (const ship of missionShips) {
         try {

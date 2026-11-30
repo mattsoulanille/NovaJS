@@ -199,6 +199,73 @@ export function formationRanks(
 }
 
 /**
+ * One follower of a leader as FormationSystem ranks it: its persistent slot
+ * number, whether it is a bay fighter (they rank behind the hired escorts,
+ * formationRanks) and its hull's sprite frame width (the group spacing). A
+ * DISABLED follower holds no station (formationMembers) and is left out by
+ * whoever builds the list.
+ */
+export interface FormationMember {
+    slot: number;
+    fighter: boolean;
+    frameWidth: number;
+}
+
+/**
+ * Where a leader's whole formation stands: its follower count, its step
+ * and each slot's rank, worked out exactly as FormationSystem works them
+ * out every tick (formationRanks over the live members, the count-
+ * dependent layout for their count, the spacing of the largest frame
+ * among the leader and its members).
+ */
+export interface FormationPlan {
+    count: number;
+    spacing: number;
+    /** The rank of `slot`; a slot not among the members keeps its own
+     * number as its rank (FormationSystem's fallback). */
+    rank(slot: number): number;
+}
+
+/**
+ * The formation plan of a leader whose sprite frame is `leaderFrameWidth`
+ * and whose station-holding followers are `members`. What a placement uses
+ * to put ships where FormationSystem will hold them: a fleet put into the
+ * world in one go (a jump arrival, a lift-off) comes out ON its stations,
+ * with the cells its count's layout leaves empty (FORMATION_COUNT_LAYOUTS:
+ * 4 and 6 leave row 2's centre empty, 8 row 3's right outer cell), instead
+ * of on a triangle filled by slot number that it then flies out of. Pure
+ * and order-independent.
+ */
+export function formationPlan(leaderFrameWidth: number,
+    members: Iterable<FormationMember>): FormationPlan {
+    const list = [...members];
+    let frameWidth = leaderFrameWidth;
+    for (const member of list) {
+        frameWidth = Math.max(frameWidth, member.frameWidth);
+    }
+    const ranks = formationRanks(list.map(member =>
+        [member.slot, member.fighter] as const));
+    return {
+        count: ranks.length,
+        spacing: formationSpacing(frameWidth),
+        rank(slot: number) {
+            const rank = ranks.indexOf(slot);
+            return rank < 0 ? slot : rank;
+        },
+    };
+}
+
+/**
+ * The world-space station of the follower holding `slot` in the formation
+ * `plan` describes, on a leader at `leaderPosition` facing `leaderRotation`.
+ */
+export function formationPlanPosition(plan: FormationPlan,
+    leaderPosition: Position, leaderRotation: Angle, slot: number): Position {
+    return formationSlotPosition(leaderPosition, leaderRotation,
+        plan.rank(slot), plan.spacing, plan.count);
+}
+
+/**
  * Every formation present in `entities` — the adapter for sim systems
  * that hold an EntityMap rather than a formation query result, so they
  * can feed `nextFormationSlot`.

@@ -23,6 +23,7 @@
  * Client-local module: everything here goes into the simulation through
  * the bridge's input-record path (client/fleet_insertion.ts).
  */
+import type { ShipData } from 'novadatainterface/ship_data';
 import { isLeft } from 'fp-ts/lib/Either.js';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
@@ -41,7 +42,7 @@ import {
 import {
     buildMissionShipSpawns, liveMissionShips, MissionShipArrival,
 } from '../nova_plugin/missions/index.js';
-import { FormationComponent } from '../nova_plugin/npc/index.js';
+import { FormationComponent, FormationMember } from '../nova_plugin/npc/index.js';
 import { PlanetComponent } from '../nova_plugin/travel/index.js';
 import {
     ControlledByComponent, escortCopyKey, PlayerEscortComponent,
@@ -52,13 +53,14 @@ import {
 } from '../nova_plugin/pilot/index.js';
 import { restockCarriedEscorts } from '../spaceport/escort_restock.js';
 import {
-    carriedBatchSettled, CarriedEscort, escortsAccountedFor, GateEmergence,
-    takeCarriedEscorts,
+    carriedBatchSettled, CarriedEscort, escortsAccountedFor,
+    formationMemberOf, GateEmergence, takeCarriedEscorts,
 } from '../spaceport/landed_escorts.js';
 import { runLiftoffAutoAborts } from '../spaceport/mission_session.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import {
     buildHiredEscort, FleetInsertionResult, insertEscortBatch,
+    placeOnFormationStations, resolveFrameWidths,
 } from './fleet_insertion.js';
 import type { SimulationGameData } from './gamedata/simulation_game_data.js';
 
@@ -622,6 +624,30 @@ export function nextFormationSlot(displayWorld: World, leaderUuid: string):
     return slot;
 }
 
+/**
+ * The followers holding a station in `leaderUuid`'s formation in the
+ * display world (landed_escorts.ts formationMemberOf): what an insertion
+ * beside them shares its formation with (npc_formation.ts formationPlan).
+ * `getShip` looks up a hull whose ShipDataComponent is not there
+ * (fleet_insertion.ts resolveFrameWidths).
+ */
+export async function liveFormationMembers(displayWorld: World,
+    leaderUuid: string, getShip?: (id: string) => Promise<ShipData>):
+    Promise<FormationMember[]> {
+    const followers = [...displayWorld.entities.values()].filter(entity =>
+        entity.components.get(FormationComponent)?.leader === leaderUuid);
+    const frameWidthOf = getShip
+        ? await resolveFrameWidths(followers, getShip) : undefined;
+    const members: FormationMember[] = [];
+    for (const entity of followers) {
+        const member = formationMemberOf(entity, leaderUuid, frameWidthOf);
+        if (member) {
+            members.push(member);
+        }
+    }
+    return members;
+}
+
 /** The dependencies the insertion helpers below need. */
 export interface FleetContext {
     readonly fleet: FleetLedger;
@@ -641,10 +667,13 @@ export async function spawnHiredEscorts(ctx: FleetContext,
     leaderUuid: string, leader: Entity, shipIds: string[]): Promise<void> {
     let slot = ctx.fleet.nextClientSlot(displayWorld, leaderUuid);
     ctx.fleet.noteSlotsUsed(leaderUuid, slot + shipIds.length);
+    const built: Entity[] = [];
+    const hireWidths = new Map<Entity, number>();
     for (const shipId of shipIds) {
         let escort: Entity | undefined;
+        let shipData: ShipData;
         try {
-            const shipData = await ctx.gameData.data.Ship.get(shipId);
+            shipData = await ctx.gameData.data.Ship.get(shipId);
             escort = buildHiredEscort(shipData, leaderUuid, leader, slot,
                 ctx.ownerUuid());
         } catch (e) {
@@ -654,8 +683,24 @@ export async function spawnHiredEscorts(ctx: FleetContext,
         if (!escort) {
             console.warn('Hired escorts skipped: leader has no movement '
                 + 'state');
-            return;
+            break;
         }
+        built.push(escort);
+        hireWidths.set(escort, shipData.spriteFrameWidth);
+        slot++;
+    }
+    // On the stations of the formation they join (formationPlan).
+    const getShip = (id: string) => ctx.gameData.data.Ship.get(id);
+    const frameWidthOf = await resolveFrameWidths([leader], getShip,
+        hireWidths);
+    placeOnFormationStations(built, leader, [
+        ...await liveFormationMembers(displayWorld, leaderUuid, getShip),
+        ...built.flatMap(escort => {
+            const member = formationMemberOf(escort, leaderUuid,
+                frameWidthOf);
+            return member ? [member] : [];
+        })], frameWidthOf(leader));
+    for (const escort of built) {
         const uuid = v4();
         try {
             await bridge.addEntity(uuid, escort);
@@ -663,11 +708,10 @@ export async function spawnHiredEscorts(ctx: FleetContext,
             // Same policy as the lift-off's insertion (fleet_insertion.ts,
             // ruling #148): a built hire that could not go in is the
             // player's already, and the standing flush retries it.
-            console.warn(`Failed to insert hired escort ${shipId}; it will `
-                + 'be retried:', e);
+            console.warn('Failed to insert a hired escort; it will be '
+                + 'retried:', e);
             ctx.fleet.jumping.push({ player: leaderUuid, uuid, entity: escort });
         }
-        slot++;
     }
 }
 
@@ -686,8 +730,12 @@ async function insertCarriedEscorts(ctx: FleetContext,
     Promise<FleetInsertionResult> {
     const base = ctx.fleet.nextClientSlot(displayWorld, leaderUuid);
     ctx.fleet.noteSlotsUsed(leaderUuid, base + escorts.length);
+    const getShip = (id: string) => ctx.gameData.data.Ship.get(id);
     return insertEscortBatch(bridge, leaderUuid, leader, escorts, base, v4,
-        ctx.ownerUuid(), emergence);
+        ctx.ownerUuid(), emergence,
+        await liveFormationMembers(displayWorld, leaderUuid, getShip),
+        await resolveFrameWidths(
+            [leader, ...escorts.map(({ entity }) => entity)], getShip));
 }
 
 /**
