@@ -21,7 +21,7 @@ import {
 
 /**
  * ============================================================================
- * Where a returning bay fighter docks
+ * Where a returning bay fighter docks, and how soon its bay can launch again
  * ============================================================================
  *
  * Reference "Bay fighters out of ammo (bayammo)", backlog follow-up
@@ -29,7 +29,10 @@ import {
  *  - a returning Fed Anaconda vanished at max(|dx|, |dy|) = the carrier's
  *    sprite frame width from its centre (last frames: 24 px frame ~23;
  *    Fed Carrier, 128: ~127; Leviathan art, 144: ~141; Aurora Carrier art,
- *    184: ~148, the cap), not on contact.
+ *    184: ~148, the cap), not on contact;
+ *  - the bay launched it again no sooner than its Reload after the dock
+ *    (70 frames: ~2.17 s; Reload 150: 4.87-4.95 s), however long ago the
+ *    last launch was.
  */
 
 const FED_CARRIER = 'nova:143';
@@ -62,7 +65,8 @@ describe('bayDockReach', () => {
     });
 });
 
-describe('a returning bay fighter docks at reach (real data)', () => {
+describe('a returning bay fighter docks at reach, and the bay reloads from '
+    + 'the dock (real data)', () => {
     let gameData: GameData;
     let world: World;
 
@@ -102,7 +106,8 @@ describe('a returning bay fighter docks at reach (real data)', () => {
     }
 
     it('a player\'s Fed Carrier takes its Anaconda back at max(|dx|, |dy|) '
-        + '= 128, off the hull', async () => {
+        + '= 128, off the hull, and cannot launch it again for the bay\'s '
+        + 'reload', async () => {
             await addShip('victim', FED_CARRIER, 2000, 2000, ship => {
                 ship.components.set(GovtComponent, { id: PIRATES });
             });
@@ -156,5 +161,20 @@ describe('a returning bay fighter docks at reach (real data)', () => {
             expect(lastBox).toBeLessThan(128 + 10);
             expect(bayRounds(carrier)).toBe(rounds + 1);
 
+            // Fire held from the dock on: no launch for the reload (70
+            // frames of the original's 30 fps: 2,333 ms), then one.
+            bay.firing = true;
+            let relaunchedAfter: number | undefined;
+            for (let i = 1; i <= 5 * TICKS_PER_S; i++) {
+                world.step();
+                if (anacondas().length > 0) {
+                    relaunchedAfter = i;
+                    break;
+                }
+            }
+            expect(relaunchedAfter).withContext('relaunched').toBeDefined();
+            const ms = relaunchedAfter! * SIMULATION_STEP_MS;
+            expect(ms).toBeGreaterThanOrEqual(2333 - SIMULATION_STEP_MS);
+            expect(ms).toBeLessThanOrEqual(2333 + 2 * SIMULATION_STEP_MS);
         }, 120_000);
 });

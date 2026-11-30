@@ -435,7 +435,7 @@ const EscortCommandPropagationSystem = new System({
  *    has not chosen a mode yet counts as between victims), the mirror
  *    writes
  *    'returnToBay' and the wings fly home and dock, each refunding its
- *    round to the bay (bay_plugin's CollectableEscortAI), so a carrier
+ *    round to the bay (bay_plugin's BayDockRangeSystem), so a carrier
  *    that fights again later launches them again. A recall is final:
  *    a wing already flying home is left alone even if the carrier turns
  *    back to the fight. (Unmeasured on the original, which the
@@ -886,9 +886,14 @@ export function formationTurretKind(weapon: WeaponData | undefined)
  * is its carrier's hangar: a fighter of such a hull whose ammo-using
  * weapons are all spent (npc_out_of_ammo.ts's outOfAmmo) is given
  * 'returnToBay', and EscortCommandBehaviorSystem flies it home to dock
- * (ReturnAI, CollectableEscortAI), refunding its round to the bay. The
+ * (ReturnAI, BayDockRangeSystem), refunding its round to the bay. The
  * carrier relaunches it as a fresh hull with its stock loadout (bay_plugin:
- * docking replenishes), on the bay's reload, while it still fights.
+ * docking replenishes), no sooner than the bay's reload after the dock
+ * (MEASURED for the player's bay, bayammo backlog follow-up), while it
+ * still fights. GUESS for an NPC carrier: the follow-up never saw one
+ * relaunch a fighter that came home dry (anchored, Speed-2 and traffic
+ * carriers alike, 3-5 minutes each), so NovaJS's NPC carriers relaunching
+ * one a reload after the dock is still open.
  *
  * MEASURED (reference "Bay fighters out of ammo (bayammo)"): the stock Fed
  * Anaconda (2 Light Blasters, 6 IR missiles) turned for its NPC carrier at
@@ -896,7 +901,9 @@ export function formationTurretKind(weapon: WeaponData | undefined)
  * target still alive and no order, and came back out with missiles again
  * though the player carried none (the free refill); with 30 rockets added
  * it went home only when those were spent too; without the flag it never
- * did; a fighting NPC carrier relaunched it, full, again and again.
+ * did. (Its "a fighting NPC carrier relaunched it, full, again and again"
+ * did not hold up: the backlog follow-up's radar reading shows each of
+ * those sorties came from a carrier newly arrived by jump.)
  *
  * Every launched fighter of such a hull, whoever's carrier launched it:
  * an NPC carrier's wings (NpcWingCommandSystem's mirror skips a wing

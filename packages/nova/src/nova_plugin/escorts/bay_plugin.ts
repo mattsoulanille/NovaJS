@@ -31,7 +31,7 @@ import { CollisionEvent, CollisionHitterComponent, CollisionSystem, CollisionVul
 import { EscortCommandComponent, findControlledEntity } from '../player/index.js';
 import { ExitPointData } from '../combat/index.js';
 import { GovtComponent } from '../core/index.js';
-import { WeaponConstructors, WeaponEntry } from '../combat/index.js';
+import { WeaponConstructors, WeaponEntry, WeaponsComponent } from '../combat/index.js';
 import { BeamCollisionSystem, BeamDamageSystem, BeamResetSystem, BeamSystem, BlastCollisionSystem, DropExplodingTargetSystem, ProjectileProximityFuseSystem, TargetIndexProvider } from '../combat/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
 import { DeathAIComponent } from '../npc/index.js';
@@ -654,7 +654,21 @@ const ReturnVulnerabilitySystem = new System({
  * docked comes back out with a full bay anyway (docking replenishes, see
  * fighterHome's section).
  *
- * Deterministic: synced components only; no PRNG.
+ * THE BAY RELOADS FROM THE DOCK. MEASURED (reference "Bay fighters out of
+ * ammo (bayammo)", backlog follow-up, 2026-11-30): the player's dry
+ * Anaconda, docked, could not be launched again until the bay's Reload
+ * later, however long before it had been launched (launch taps every
+ * 0.65 s from the dock: the stock Anaconda Bay, Reload 70 frames = 2.33 s,
+ * refused taps up to 2.18 s after the dock frame and took them from 2.16 s,
+ * 66 docks; the same bay at Reload 150 = 5 s refused up to 4.87 s and took
+ * them from 4.95 s, 25 docks; a tap's launch shows 0.04-0.21 s later). So
+ * the credited bay's reload clock restarts at the dock, here. GUESS for an
+ * NPC carrier (the same weapon rule; whether it relaunches at all is
+ * open, escort_command_plugin's out-of-ammo note).
+ *
+ * Deterministic: synced components and the tick's clock; the reload clock
+ * is the carrier's WeaponsComponent local state, which rollback snapshots
+ * clone and the wire carries (snapshot_policies).
  */
 function dockFighter(entity: Entity, uuid: string, home: string,
     entities: EntityMap, gameData: SimulationGameDataInterface,
@@ -662,8 +676,13 @@ function dockFighter(entity: Entity, uuid: string, home: string,
     const source = entity.components.get(SourceComponent);
     const bayFighter = entity.components.get(BayFighterComponent);
     const carrier = entities.get(home);
-    if (bayFighter && carrier && home === source) {
-        refundFighterToBay(carrier, bayFighter.bayWeaponId, gameData);
+    if (bayFighter && carrier && home === source
+        && refundFighterToBay(carrier, bayFighter.bayWeaponId, gameData)) {
+        const reloadClock = carrier.components.get(WeaponsComponent)
+            ?.get(bayFighter.bayWeaponId);
+        if (reloadClock) {
+            reloadClock.lastFired = now;
+        }
     }
     entities.delete(uuid);
     // Tell the display this deletion was a docking (issue #258): an event
