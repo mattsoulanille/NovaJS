@@ -34168,6 +34168,105 @@ note; `tools/gen.mjs` / `queue.sh` drive the runs, `track.mjs`,
 `nj_lost.mjs` / `njsum.py` the NovaJS harness, `shipspeed.mjs` checks a
 built plug-in's hull numbers).
 
+#### Backlog follow-up (NOVAREF_OWNER=backlog, 2026-11-30)
+
+Three of the leftovers (row "fastlead leftovers"), at low seal priority.
+Rig: the same run-only `scripts/novaref/kits/xl_fastlead.mjs` (new
+`XL_AVG`: sÿst 1474's avgShips), evidence
+`~/.local/share/novaref/evidence/20261130-blfastlead/` (`tools/genbl.mjs`
+builds the cells, `tools/queuebl.sh` runs them, `tools/aim_diag.mjs` turns
+the player to a screen diagonal first, `tools/estv.py` reads the player's
+velocity off resting discs; the other readers are fastlead's). Three runs:
+`bl_ad` (no red disc came at all in 150 s: traffic odds, nothing read),
+`bl_ad2` (the same with avgShips 2) and `bl_cfmid`.
+
+**Defend orders burn (leftover 4).** `bl_ad2`: Kit Blind Range, the
+anchored hostile Kit Tough Red on the port (it fires at the player), five
+armed escorts ALL Flags 0x0040, the green one slow (Speed 400, 175 px/s)
+and FIRST in the roster; `d` 40 s, `c` 8 s, then red targeted and `f` 40 s,
+`c`. On `d` the escorts left formation within a second and fought the red
+for the whole 40 s. World speeds (`speeds.mjs`, the player still):
+
+| escort | defend: p90 / max / share > 300 px/s | attack: p90 / max / share > 300 |
+|---|---|---|
+| green (Speed 400) | 301 / 345 / 10% | 243 / 289 / 0% |
+| blue | 409 / 486 / 31% | 418 / 497 / 38% |
+| yellow | 427 / (886 a mix-up) / 31% | 406 / (872) / 34% |
+| magenta | 487 / 533 / 44% | 461 / 524 / 44% |
+| cyan | 351 / 408 / 34% | 449 / 494 / 43% |
+
+The four Speed-600 hulls (262-270 px/s) ran at up to 1.8x their top speed
+in both, and the slow green over its own 175 px/s (1.6x is 280): a defend
+engagement burns exactly as an attack does. Back in formation after `c`
+(60-79 s) none went over its top speed. **NovaJS was right**
+(`npc_afterburner.ts` burns on an engaged attack or defend order; its
+GUESS is now MEASURED).
+
+**A lead escort (leftover 1).** In the same run (`trail.py`): nobody
+followed the slow, first-hired green: every pair "green leads, X trails"
+was no closer at any lag than at none (155-212 px). Green itself trailed
+blue (106 px behind blue's path at 1.4 s, attack). The fast four lined up
+on BLUE's path, as in `at_a0`: yellow 45 px off it 0.5 s behind (attack),
+magenta 88 px at 1.2 s; in the defend fight the same order, looser (yellow
+86 px at 0.5 s, green 94 px at 0.9 s). So the roster's first escort is not
+a leader, and no escort holds the others to its speed (the fast four ran
+1.6-1.8x faster than green, on their own). Blue was the escort nearest the
+red disc when the order came, and second in the roster, in both runs, so
+whether "first on the pass" is the nearest one or simply first there
+cannot be told apart, and the single file may be five ships making the
+same pass at one fixed target. **NovaJS** (no lead escort: each escort
+flies its own attack) **matches**.
+
+**The cloaked leader's chase at a third speed (leftover 2).** `bl_cfmid`:
+Kit Sub Range, deviceless Flags 0 discs, the cloaked player turned toward a
+screen diagonal so a disc stays on screen to about 384 px behind it, then
+117 px/s for 35 s (a 330 ms pulse), then 129 px/s for 30 s (the second
+phase's discs were mostly off screen: not used). Re-reading cloakfollow's
+`visslow` (44 px/s) and `vis` (129 px/s) with the same tools:
+
+| leader | hop (rest point to rest point) | cycle | rest begins | gap at rest start | closest approach | what the stop point is |
+|---|---|---|---|---|---|---|
+| 44 px/s (visslow) | about 365 px | 8.2-8.5 s | about 5 s after the trigger | about 222 px | (the gap only shrinks to it) | the leader's position at the trigger (2-7 px), no lead |
+| 117 px/s (bl_cfmid, 15 hops) | 1,032-1,124 px (median about 1,075, close to 3 x 358) | 9.2-9.4 s (one 8.7, one 10.1) | 1.4-1.6 s after the leader passed the stop point | 138-192 px | 109-149 px | ahead of the leader when braking began |
+| 129 px/s (vis) | about 1,180 px | 9.1 s | about 0.85 s after the leader passed it | 120-250 px | 51-65 px | ahead of the leader when braking began |
+
+- The trigger is the same at both speeds: a resting disc leaves when the
+  leader is about 365 px from it (green, 117 px/s: its rest ended at
+  46.1 s, the gap reached 365 px at 46.04 s), and it does not move for the
+  first 0.6 s or more (44 px/s: 3 px by 0.65 s after the trigger; it turns
+  first, as an inertial hull that braked by reversing must).
+- At 44 px/s the disc stops where the leader was AT the trigger, although
+  the gap stays over 365 px for a second or more while it turns.
+- At 117 and 129 px/s it does not: green passed the trigger point (1,697 px
+  on its track) at 228 px/s still accelerating, and flew three times as far.
+  It brakes once its stopping distance (about 100-130 px/s², full thrust,
+  no turn allowance seen) equals the distance to its stop point, and that
+  point lies ahead of the leader at that moment (by 80 px at 117 px/s, 200
+  px at 129), so it runs up close behind the leader while braking and
+  stops where the leader is a moment later. This also fits cloakfollow's
+  stops 120-250 px PAST a leader that had stopped after a hop: the point
+  is led along the leader's motion.
+- So the stop point is predicted from the leader's motion when the chase
+  is long, and is the leader's bare position when the disc set off from
+  rest. Tried in NovaJS's harness and rejected: the sight test measured
+  from the escort's held point instead of the escort (the point jumps to
+  the leader whenever the leader is 365 px beyond it, with or without a
+  lead of gap / speed): it gives the slow cadence (8.3 s) but the fast
+  escort never comes to rest.
+
+**NovaJS is off at all three speeds.** Fastlead's harness (`nj_lost.mjs`)
+gave the disc a turn of 2π rad/s; the kit discs' Turn 60 is π rad/s (180
+deg/s) and their Accel 600 is 108 px/s². With those (`TURN`, `EACC`,
+`ESPEED` now settable in the evidence copy), NovaJS (main 99376a35) gives:
+44 px/s a hop every 10.5-10.7 s resting about 145 px behind (the original
+8.3 s, about 222 px); 117 px/s every 8.05 s resting about 305 px behind
+(9.3 s, about 170 px); 130 px/s every 8.15 s about 336 px behind (9.1 s,
+120-250 px, closest 51-65). **Still open**: the rule that makes the long
+chase stop on a led point and the short hop on the bare one is not
+identified; `lost_leader.ts` notes the mismatch. Not touched here: (3)
+the overshoot past a stopped leader (fits the led point, unmeasured
+further) and (5) a carried escort round a turning leader.
+
 ### What a cloaked player can do (cloakland), NOVAREF_OWNER=cloakland: `l` at a planet, a station, a hypergate and a wormhole says "Disengage cloaking device first." (STR# 2002 index 72) at every press and any distance, selects the nearest port but never clears or lands, and the cloak stays up; `b` does nothing at all; `y` opens no channel to anyone; `j` drops the cloak and jumps; an ordinary weapon and a fighter bay refuse silently, a wëap Flags2 0x4000 weapon fires and keeps the cloak; jettison works; the refusals follow the device's fade, so `l` 0.3 s after `u` still lands and the ship takes off cloaked (2026-11-29)
 
 **Question** (Matthew, 2026-11-29): "I don't think Nova lets you board
@@ -35298,7 +35397,7 @@ each Leave; A's re-landing hit all six locations).
 | Jump flash leftovers | A second (and third) hypergate transit at 60 fps (`jf_gate`, one run so far: one white refresh); a jump into a much heavier system (a big stock fleet battle) to see whether the white ever reaches three refreshes; whether a wormhole's frozen last origin frame (50-83 ms) grows with the destination's load | Open (2026-11-28, `20261128-jumpflash/scen/jf_gate.json` and `jf_worm.json` are ready to rerun) |
 | BBS-long | A Mission BBS with more jobs than its twelve list rows (a kit port offering 20+ jobs): does the original's list show a scroll bar or arrows; do the wheel, PageUp / PageDown / Home / End move it; does Down past the last row shown scroll it by one row (and where does the selection sit); does Up from the first job wrap to the last? NovaJS (2026-11-28) puts a scroll bar and the wheel behind the `enhBbsScrollBar` NovaJS Enhancement (`N/spaceport/list_scroll_bar.ts`, `N/spaceport/mission_board.ts`); off, the list only follows the selection the arrow keys move, scrolled into view a row at a time, which is unmeasured. | not run |
 | Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech?) and victory speech, masked by weapons fire. |
-| fastlead leftovers | (1) Is there a lead escort on attack runs (`at_aslow1`: a slow escort first in the roster; and which escort leads: first hired, fastest, nearest)? (2) Why the slow cloaked leader's chases end 0-0.6 s after the gap is back under 365 px but the fast one's 0.9-1.9 s. (3) The overshoot past a cloaked player that stopped after an 800 px hop. (4) Does a defend order's engagement burn like an attack? (5) Is a carried escort kept on its slot round a TURNING fast leader, and are inertialess escorts carried? | open (rig `scripts/novaref/kits/xl_fastlead.mjs` + evidence `tools/gen.mjs`) |
+| fastlead leftovers | (1) Is there a lead escort on attack runs (`at_aslow1`: a slow escort first in the roster; and which escort leads: first hired, fastest, nearest)? (2) Why the slow cloaked leader's chases end 0-0.6 s after the gap is back under 365 px but the fast one's 0.9-1.9 s. (3) The overshoot past a cloaked player that stopped after an 800 px hop. (4) Does a defend order's engagement burn like an attack? (5) Is a carried escort kept on its slot round a TURNING fast leader, and are inertialess escorts carried? | **Backlog follow-up 2026-11-30** (see the fastlead section): (1) no roster leader (a slow first-hired escort led nobody; the fast ones lined up on the escort nearest the target, nearest vs first-there not separable); (4) **answered**: a defend engagement burns exactly as an attack (NovaJS right); (2) a third speed (117 px/s) measured: long chases stop on a point LED along the leader's motion, a short hop from rest on its bare position; NovaJS (with the discs' real 180 deg/s turn) is off at 44, 117 and 130 px/s, the rule is still open; (3), (5) open (rig `scripts/novaref/kits/xl_fastlead.mjs` + evidence `20261130-blfastlead/tools/genbl.mjs`) |
 | Stray shots (strayshot) | How easily does a stray player shot turn a ship hostile? | **answered 2026-11-29** (AI 3 / AI 4, bolts and blasts): see "Stray shots and hostility (strayshot)" above. **Backlog follow-up 2026-11-30** (same section): the clock restarts after a pause of about 1.2 s (1.06 s kept, 1.33-2.63 s never; 1.13-1.28 s soft, late), AI 1 / AI 2 take 4.3-8.5 s (an interceptor's time), armor-only hits and a Federation bystander are the same, a turret beam held on its target from inside it hits it (an untargeted one passes through); applied. Left: an ESCORT's stray (rig `SS_TWIN` built, not run); a beam stray from outside B; a good record; a nosy govt as the bystander's (both built, not run); the soft 1.13-1.28 s band; the calibration outlier (a B targeted several times a minute earlier turned after about 1 s of turret strays); the spread (the fifth 0.93 s stray turned B three times in four). |
 
 ## Catalogue
