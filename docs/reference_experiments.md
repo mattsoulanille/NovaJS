@@ -34659,6 +34659,86 @@ edges and the spread are not pinned, and only AI 3 and AI 4 were timed).
 `build/`, `tools/gen.mjs`, `tools/queue*.sh`, `tools/reads.mjs`,
 `tools/timing.py`; `combo_beam.png` the beam through B).
 
+#### Backlog follow-up (NOVAREF_OWNER=backlog, 2026-11-29/30): the gap that restarts the clock is about 1.2 s; AI 1 and AI 2 take an interceptor's time; armor-only hits and a Federation bystander are the same; a turret beam held on its target from inside it DOES hit it
+
+The strayshot leftovers, run at low seal priority with the same rig
+(`~/.local/share/novaref/evidence/20261130-blstray/tools/gen.mjs`, the
+run-only kit `xs_strayshot.mjs` per cell; no Mission BBS this time: B, the
+landing offer, is the only kit ship, so Tab after a take-off is B, none).
+Every trial: nothing targeted, N hits of the SS Fixed forward gun (10 / 10),
+read B 8 s later (brackets, hail Status), land and take off for a fresh B.
+**This session's presses came out about 130 ms past the nominal spacing**
+(`recording.events.json`): the "0.93 s" volleys ran 1.06 s apart, so the
+times below are from the recorded presses, not the script. B fires back
+about 0.8-0.9 s after the hit that turns it, so "turned at" is the last hit
+before the player's shield bar first dropped, less that.
+
+| cell (B) | volley (hits @ spacing) | B hostile? |
+|---|---|---|
+| gap (AI 3 of 363, NO shield: every hit armor-only) | 3 @ 1.06 | no |
+| gap | 8 @ 1.06 | **yes**, about the 6th hit (5.3 s) |
+| gap | 8 @ 1.33; 8 @ 1.73 (x2); 8 @ 2.13 (x2); 8 @ 2.63 | **no** (all six, 9-18 s under fire) |
+| gap2 (AI 3, shield 1,000) | 8 @ 1.13 (x2) | no |
+| gap2 | 8 @ 1.21 (x2) | yes once (about the 7th hit, 7.3 s), no once |
+| gap2 | 8 @ 1.28 (x2) | yes, both late (7th or 8th hit, 7.7-9.0 s) |
+| ai1 (AI 1 of 363) | 4 / 6 / 9 / 15 / 25 @ 1.06 | no / no / **yes** (9th, 8.5 s) / yes (7.4-8.5 s) / yes (6th, 5.3 s) |
+| ai2 (AI 2 of 363) | 4 / 6 / 9 / 15 / 25 @ 1.06 | no / no / **yes** (7th, 6.4 s) / yes (6.4-7.4 s) / yes (4.3-5.3 s) |
+| fed (AI 3 of the stock Federation, gövt 128) | 3 / 5 / 5 / 8 @ 1.06 | no / no / no / **yes** (6th, 5.3 s) |
+| every cell's control: B targeted, 1 Pea (or 1 forward bolt) | 1 | yes, at once (B fired 0.82-0.89 s after) |
+
+**A beam starting inside its TARGET** (gap / gap2, the kit's turret beam 331
+held on B, which sits on the player): it hits it and turns it. With B's
+shield at 1,000 the panel read **97 %** after a 0.5 s hold and **94 %**
+after 2 s, and B fired back 0.79-0.89 s after the press. The strayshot
+combo cell's FIXED beam, fired with nothing targeted from inside B, passed
+through it (eight pulses, 100 %). So a beam starting inside a ship passes
+through it unless it is aimed at that ship (whether a FIXED beam fired at
+its own target from inside it hits was not run).
+
+**Legal record:** unchanged in every pulled pilot (`legal: {}`), as before.
+
+**Findings.**
+1. **The pause that restarts the clock is about 1.2 s**, not "a few
+   seconds": hits 1.06 s apart kept it running, 1.33 s and longer never
+   added up in eight hits (9-18 s of fire). The edge is soft: 1.13-1.28 s
+   turned B three times in six, every time late (7-9 s in), so the original
+   probably keeps something leakier than a hard window; at 1.06 s the AI 3
+   needed about 5.3 s where 0.93 s needed 3.7.
+2. **AI 1 and AI 2 take longer than an AI 3**: neither turned within 5.3 s,
+   and they turned 4.3-8.5 s in, about an AI 4's 5.6-8.4 s.
+3. **Armor-only hits count like shield hits** (3 no, 8 yes, as with shields).
+4. **A Federation bystander is the same as the kit's neutral govt** (5.3 s).
+5. **A turret beam held on its target from inside it hits it** (above).
+
+**NovaJS before** (main 99376a35, `N/nova_plugin/npc/stray_fire.ts`):
+STRAY_GAP_MS 2,000 (a GUESS: 1.33-2.13 s volleys would have provoked at
+3.7 s); AI 1 / AI 2 at the AI 3 time, 3.7 s (a GUESS); no govt or damage-layer
+dependence (matches 3, 4); `N/nova_plugin/combat/beam_plugin.ts`'s
+beamHullHitFraction hit ANY ship its beam's origin lay inside at once
+(mismatch for the untargeted beam).
+
+**Applied:** STRAY_GAP_MS 1,200 (f78422fc; between 1.06 kept and 1.33
+restarted; the soft 1.13-1.28 s band is not modelled), strayProvokeMs 6,500
+for AI 1 and AI 2 as for AI 4 (f78422fc); a beam whose origin lies inside a
+hull passes through the whole hull unless the beam's own target is that ship
+(84bf97bc, the beam's TargetComponent; a fixed beam fired at its target is
+taken as aimed, GUESS). Specs: `npc/stray_fire_test.ts` (the gap edge, AI 1 /
+AI 2), `combat/beam_plugin_test.ts` (inside: through unless aimed),
+`ship/firing_group_test.ts` (the immunity specs now cross the hull).
+No schema change.
+
+**Not reached** (low seal priority; the queue's 23:30 cut-off): the kit's
+nosy govt as B's (`nosy` cell: cancelled after an hour behind higher
+priorities), the good legal record (`good` cell) and an escort's stray (`twin` cell: the kit's
+`SS_TWIN=1` puts two B on Mark B, so the hired Kit Disc Red ordered onto one
+splashes the other; no A job needed). All three are built (`scen/bs_nosy.json`,
+`scen/bs_good.json`, `scen/bs_twin.json`, `tools/queue2.sh`).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-blstray/`
+(`runs/<cell>/<ts>-bs_<cell>/`: `NN-<trial>-B.png` / `-B2.png`, `-hail.png`,
+`recording.mp4`, `recording.events.json`; `tools/reads.mjs`,
+`tools/timing.py`; `queue.log`).
+
 ### Point defense covering the fleet (pdcover), NOVAREF_OWNER=pdcover: an escort's point defense shoots every missile aimed at its LEADER (the player's hired escorts at the player's, an NPC fleet's escorts at their lead's) and nothing else aimed at someone else: the player's own PD never shoots a missile at its escort, an escort never one at the escort beside it, an NPC fleet's escort or lead never one at a fleetmate (neutral or hostile fleet), and a bystander never one at a stranger, neutral or an enemy of the launcher (2026-11-29)
 
 **Question** (Matthew, REF_PD_COVER_FLOCK): "Escorts should collaboratively
@@ -35219,7 +35299,7 @@ each Leave; A's re-landing hit all six locations).
 | BBS-long | A Mission BBS with more jobs than its twelve list rows (a kit port offering 20+ jobs): does the original's list show a scroll bar or arrows; do the wheel, PageUp / PageDown / Home / End move it; does Down past the last row shown scroll it by one row (and where does the selection sit); does Up from the first job wrap to the last? NovaJS (2026-11-28) puts a scroll bar and the wheel behind the `enhBbsScrollBar` NovaJS Enhancement (`N/spaceport/list_scroll_bar.ts`, `N/spaceport/mission_board.ts`); off, the list only follows the selection the arrow keys move, scrolled into view a row at a time, which is unmeasured. | not run |
 | Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech?) and victory speech, masked by weapons fire. |
 | fastlead leftovers | (1) Is there a lead escort on attack runs (`at_aslow1`: a slow escort first in the roster; and which escort leads: first hired, fastest, nearest)? (2) Why the slow cloaked leader's chases end 0-0.6 s after the gap is back under 365 px but the fast one's 0.9-1.9 s. (3) The overshoot past a cloaked player that stopped after an 800 px hop. (4) Does a defend order's engagement burn like an attack? (5) Is a carried escort kept on its slot round a TURNING fast leader, and are inertialess escorts carried? | open (rig `scripts/novaref/kits/xl_fastlead.mjs` + evidence `tools/gen.mjs`) |
-| Stray shots (strayshot) | How easily does a stray player shot turn a ship hostile? | **answered 2026-11-29** (AI 3 / AI 4, bolts and blasts): see "Stray shots and hostility (strayshot)" above. Left: an ESCORT's stray (A never placed: the kit's BBS job loses to stock ones, a second landing offers nothing); a beam stray (a beam starting inside B passes through it: aim from outside); AI 1 / AI 2; a good record; a stock govt and a nosy govt as the bystander's; armor-only damage; the pause that resets the clock (0.93 s keeps it, 3.3 s does not); the calibration outlier (a B targeted several times a minute earlier turned after about 1 s of turret strays); the spread (the fifth 0.93 s stray turned B three times in four). |
+| Stray shots (strayshot) | How easily does a stray player shot turn a ship hostile? | **answered 2026-11-29** (AI 3 / AI 4, bolts and blasts): see "Stray shots and hostility (strayshot)" above. **Backlog follow-up 2026-11-30** (same section): the clock restarts after a pause of about 1.2 s (1.06 s kept, 1.33-2.63 s never; 1.13-1.28 s soft, late), AI 1 / AI 2 take 4.3-8.5 s (an interceptor's time), armor-only hits and a Federation bystander are the same, a turret beam held on its target from inside it hits it (an untargeted one passes through); applied. Left: an ESCORT's stray (rig `SS_TWIN` built, not run); a beam stray from outside B; a good record; a nosy govt as the bystander's (both built, not run); the soft 1.13-1.28 s band; the calibration outlier (a B targeted several times a minute earlier turned after about 1 s of turret strays); the spread (the fifth 0.93 s stray turned B three times in four). |
 
 ## Catalogue
 
