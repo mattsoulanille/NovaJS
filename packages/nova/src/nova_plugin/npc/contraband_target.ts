@@ -14,6 +14,7 @@ import {
     isDetection, newContraband,
 } from './contraband.js';
 import { chooseNearest } from './npc_targeting.js';
+import { Random } from 'nova_ecs/plugins/random_plugin';
 
 /**
  * The contraband scan's TARGETING half (see contraband_scan.ts for the
@@ -172,19 +173,20 @@ export function needsScan(ship: Entity, findings: ContrabandFindings):
 }
 
 /**
- * Whether an interceptor that is on `ship` for a scan STAYS there: the
- * ship has been scanned on this visit (it carries the marker), so the
- * interceptor keeps station on it for the rest of the visit, until the
- * ship lands or jumps out (it leaves the world: the scan sweep and the
- * steering arm then drop it) or the interceptor has something better to
- * do (the decision system: an enemy or an aggressor first, then a ship
- * still due a scan; chooseScanTarget).
+ * Whether an interceptor may SIT by `ship` (the scanned player ship it
+ * buzzed last, when there is no other ship to buzz; chooseScanTarget): the
+ * ship has been scanned on this visit (it carries the marker). It sits
+ * until the ship lands or jumps out (it leaves the world: the scan sweep
+ * and the steering arm then drop it), flies off, another ship turns up to
+ * buzz, or it has something better to do (an enemy or an aggressor first;
+ * the decision system).
  *
  * MEASURED, reference "Contraband / W1 / C1, wave 18" (pilot
  * `w17_scan_clean`, a clean Kit Lancer among four Kit Customs Big
- * cutters): the cutters sat 23-51 px from the pilot, not moving at all,
- * from 20 s to the end of an 8.5 min watch. Wave 16 had seen one cutter
- * sit 30+ s and NovaJS let it go after 30 s; that guess is gone.
+ * cutters, NOTHING ELSE in the system): the cutters sat 23-51 px from the
+ * pilot, not moving at all, from 20 s to the end of an 8.5 min watch.
+ * With other ships in the system they never sit: reference "Scanner
+ * behaviour after a scan (scanhover)", chooseScanTarget.
  *
  * MEASURED, reference "Contraband / rescue / A14, wave 19" (the same
  * pilot and cutters): a cutter does NOT follow a clean ship that flies
@@ -193,64 +195,137 @@ export function needsScan(ship: Entity, findings: ContrabandFindings):
  * sit holds the SPOT, not the ship: once an interceptor has come up to the
  * ship (NpcState.scanSatOn) it moves after it no faster than
  * CONTRABAND_SIT_SPEED, and lets go when the ship is CONTRABAND_SIT_LEASH
- * away (chooseScanTarget; the steering arm brakes it there meanwhile). The
- * wave-18 GUESS that the cutter follows is gone.
+ * away (chooseScanTarget; the steering arm brakes it there meanwhile).
  *
- * GUESS: a landing ends the sit and the cutters do not come back to the
- * pilot when he takes off (the marker survives the landing, so he is not
- * due a scan; unmeasured).
+ * A landing ends the sit (the ship leaves the world); when he takes off
+ * again the cutter comes back to sit by him if he is still the one ship
+ * there (GUESS for a lone pilot; the marker survives the landing, so he is
+ * not scanned again). With others there the scanhover cutters were on the
+ * pilot at his take-off and then buzzed on.
  */
 export function holdingScan(ship: Entity): boolean {
     return ship.components.has(ContrabandScannedComponent);
 }
 
 /**
- * The player ship an interceptor of a scanning govt goes to scan, among
- * `candidates` ([uuid, distance²] of the player ships it may consider:
- * the decision system has already dropped its own side, a briber, the
- * disabled, the cloaked and every ship it is about to attack).
- *
- *  1. A ship DUE a scan by `govtMask` within CONTRABAND_SCAN_SEEK_RANGE
- *     (needsScan: not scanned this visit, clean or not, or carrying new
- *     contraband since): the one it is already flying to while it still
- *     qualifies (sticky, like the plunder run), else the nearest (uuid
- *     tie-break, chooseNearest). A ship due a scan comes before sitting
- *     on one already scanned, so a second pilot arriving in the system is
- *     still buzzed by the cutters sitting on the first.
- *  2. Else, when `mayHold`, the ship it is SITTING on (holdingScan: the
- *     current target, scanned this visit, still scannable and still a
- *     candidate): it keeps station on that ship for the visit — while it
- *     is still closing on it, at any distance (a second cutter on its way
- *     to a ship the first has scanned), and once it has come up to it
- *     (`satOn` names it: NpcState.scanSatOn) only while the ship stays
- *     within CONTRABAND_SIT_LEASH. A ship that flies off is let go, and
- *     the interceptor stays where it sat (reference wave 19, holdingScan).
- *
- * Reads synced state and staged caches only; no PRNG.
+ * Whether `ship` can be BUZZED: present and flying or adrift (a disabled
+ * derelict is buzzed too), visible, and not blowing up.
  */
+export function buzzable(ship: Entity | undefined): ship is Entity {
+    return ship !== undefined
+        && ship.components.has(MovementStateComponent)
+        && !ship.components.has(ExplodingComponent)
+        && isTargetable(ship.components.get(CloakActiveComponent));
+}
+
+/**
+ * The ship an interceptor of a scanning govt flies at next (mode 'scan'),
+ * or undefined for none. `players` are [uuid, distance²] of the player
+ * ships it may consider (the decision system has already dropped its own
+ * side, a briber, the disabled, the cloaked and every ship it is about to
+ * attack); `others` the same for every OTHER ship it may buzz (NPCs of any
+ * govt but its own and its allies', derelicts included). `last` is the
+ * ship it buzzed last (NpcState.scanLast), `satOn` the one it has come up
+ * to and sits by (NpcState.scanSatOn).
+ *
+ *  1. A player ship DUE a scan by `govtMask` within
+ *     CONTRABAND_SCAN_SEEK_RANGE (needsScan: not scanned this visit, clean
+ *     or not, or carrying new contraband since): the one it is already
+ *     flying to while it still qualifies (sticky, like the plunder run),
+ *     else the nearest (uuid tie-break, chooseNearest).
+ *  2. Else, when `mayHold` (it is not a ship passing through, past its
+ *     departure time), it BUZZES: the ship it is already flying at, while that is still
+ *     there and is not the one it buzzed last; else one of the ships within
+ *     the seek range other than `last`, drawn from `random` (in uuid
+ *     order, so every peer draws the same ship).
+ *  3. Else, when `mayHold`, it SITS by `last`: a player ship scanned this
+ *     visit (holdingScan), still scannable and still a candidate, while it
+ *     has not flown off (`satOn` names it and it is past
+ *     CONTRABAND_SIT_LEASH); once let go, it does not come back to it.
+ *
+ * A pick in 1 or 2 that is the ONLY ship there to buzz is a sit too
+ * (`sit`): the interceptor comes up beside it and stays, rather than
+ * flying through and turning back for it forever.
+ *
+ * MEASURED, reference "Scanner behaviour after a scan (scanhover)" (three
+ * kit cutters, a clean pilot, an immobile neutral AI 1, a 0x0800 derelict
+ * and AI 1 traders): the cutters never sat on the pilot. Each flew ship to
+ * ship at top speed, through each one (closest passes mostly 6-15 px),
+ * overshooting 100-150 px before it turned: on the port with the neutral
+ * 270 px off they shuttled between the two for 6 minutes, past the pilot
+ * every 5 s or so; 330 px off the port they came by the pilot about every
+ * 20 s and as often by the derelict 175 px from him. GUESSES: the pick
+ * among the other ships (random; "nearest" would have kept them on the
+ * pilot and the derelict alone), that its own govt's and its allies' ships
+ * are not buzzed (no cutter was seen buzzing another), and the sit with
+ * one ship (waves 16-19 had nothing else in the system).
+ *
+ * Reads synced state and staged caches; one PRNG draw per fresh buzz
+ * pick, none otherwise.
+ */
+export interface ScanChoice {
+    /** The ship to fly at (NpcState.scanTarget). */
+    target: string;
+    /** Whether to SIT by it rather than buzz it: the caller makes it the
+     * interceptor's `scanLast` too, which is how the scan sweep and the
+     * steering arm tell a sit from a buzz. */
+    sit: boolean;
+}
+
 export function chooseScanTarget(current: string | undefined,
-    candidates: ReadonlyArray<readonly [string, number]>, govtMask: number,
+    last: string | undefined,
+    players: ReadonlyArray<readonly [string, number]>,
+    others: ReadonlyArray<readonly [string, number]>, govtMask: number,
     getEntity: (uuid: string) => Entity | undefined,
-    gameData: SimulationGameDataInterface, mayHold = true,
-    satOn?: string):
-    string | undefined {
-    const qualifying = candidates.filter(([uuid, d2]) => {
+    gameData: SimulationGameDataInterface, random: Random, mayHold = true,
+    satOn?: string): ScanChoice | undefined {
+    const seek2 = CONTRABAND_SCAN_SEEK_RANGE * CONTRABAND_SCAN_SEEK_RANGE;
+    // Every ship it could buzz at all, `last` included.
+    const all = [...players, ...others]
+        .filter(([uuid, d2]) => d2 <= seek2 && buzzable(getEntity(uuid)))
+        .map(([uuid]) => uuid);
+    // The one ship there: sit by it rather than fly through it (a buzz
+    // would only bring it straight back).
+    const alone = (uuid: string) => all.every(u => u === uuid);
+    const qualifying = players.filter(([uuid, d2]) => {
         const ship = getEntity(uuid);
-        return d2 <= CONTRABAND_SCAN_SEEK_RANGE * CONTRABAND_SCAN_SEEK_RANGE
-            && scannable(ship)
+        return d2 <= seek2 && scannable(ship)
             && needsScan(ship, contrabandAboard(ship, govtMask, gameData));
     });
-    if (current !== undefined && qualifying.some(([u]) => u === current)) {
-        return current;
+    const due = current !== undefined
+        && qualifying.some(([u]) => u === current)
+        ? current : qualifying.length > 0 ? chooseNearest(qualifying)
+            : undefined;
+    if (due !== undefined) {
+        return { target: due, sit: alone(due) };
     }
-    if (qualifying.length > 0) {
-        return chooseNearest(qualifying);
+    if (!mayHold) {
+        return undefined;
     }
-    const sittingOn = current !== undefined ? getEntity(current) : undefined;
-    const entry = candidates.find(([u]) => u === current);
-    if (mayHold && entry && scannable(sittingOn) && holdingScan(sittingOn)
-        && !flownOff(current, satOn, entry[1])) {
-        return current;
+    const sittable = (uuid: string) => {
+        const ship = getEntity(uuid);
+        return players.some(([u]) => u === uuid) && scannable(ship)
+            && holdingScan(ship);
+    };
+    const buzz = all.filter(u => u !== last);
+    const next = current !== undefined && current !== last
+        && buzz.includes(current) ? current
+        : buzz.length > 0 ? buzz.sort()[random.below(buzz.length)]
+            : undefined;
+    if (next !== undefined) {
+        return { target: next, sit: alone(next) && sittable(next) };
+    }
+    // Nothing else to buzz: sit by the scanned player ship it buzzed last.
+    // Still sitting (`current` is it) while it has not flown off; or come
+    // back to it after the buzz, but not to one it has let go (`satOn`
+    // still names it: the decision step keeps that mark at the release).
+    if (last === undefined || !sittable(last)) {
+        return undefined;
+    }
+    const entry = players.find(([u]) => u === last)!;
+    if (current === last ? !flownOff(last, satOn, entry[1])
+        : current === undefined && satOn !== last) {
+        return { target: last, sit: true };
     }
     return undefined;
 }

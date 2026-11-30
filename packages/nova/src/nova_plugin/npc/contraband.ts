@@ -45,9 +45,13 @@ import { Cargo, OutfitsState } from '../ship/index.js';
  *    fine sentence, no money taken, SmugPenalty still charged (see
  *    contrabandFine for the Bible's contrary reading of -N).
  *  - a CLEAN ship is approached and scanned too, and nothing is said to
- *    it; the cutters then sit on it for the rest of the visit (waves 16
- *    to 18: one cutter, then four of four, for 8+ minutes without
- *    moving; contraband_target.ts's holdingScan).
+ *    it. With no other ship in the system the cutters then sit beside it
+ *    for the rest of the visit (waves 16 to 18: one cutter, then four of
+ *    four, for 8+ minutes without moving; contraband_target.ts's
+ *    holdingScan); with others there they BUZZ ship after ship, NPCs and
+ *    derelicts included, and come back past the player again and again
+ *    (reference "Scanner behaviour after a scan (scanhover)";
+ *    contraband_target.ts's chooseScanTarget).
  *  - SEVERAL FINDS in one scan (wave 15, `w15_several`: the pod, 10 t of
  *    illegal jünk and a Flags 0x0020 mission's illegal cargo): ONE status
  *    line, which named the JÜNK, not the pod; ONE fine; the 0x0020
@@ -78,14 +82,29 @@ export const CONTRABAND_SCAN_SEEK_RANGE = 3000;
 /** The scan happens when the interceptor is within this distance of the
  * ship ("a cutter beside the player"). */
 export const CONTRABAND_SCAN_RANGE = 150;
-/** While it sits on a scanned ship (for the rest of the visit,
- * contraband_target.ts's holdingScan), the interceptor holds within this
- * many px of it (the reference cutter sat 0-10 px from the pilot)... */
-export const CONTRABAND_SIT_RADIUS = 10;
-/** ...matching its speed to within this many px/s, so it settles on the
- * ship instead of buzzing back and forth through it at top speed. Once it
- * has come up to the ship (NpcState.scanSatOn) this is also the FASTEST it
- * moves after it: it holds the spot, not the ship. */
+/**
+ * A BUZZ counts once the interceptor passes within this many px of the
+ * ship it is flying at (contraband_scan.ts): it then turns for the next
+ * ship. MEASURED scale, reference "Scanner behaviour after a scan
+ * (scanhover)": the cutters flew through the ships they buzzed at top
+ * speed, closest passes 5-50 px (most 6-15), overshooting by 100-150 px
+ * before they turned. The exact trigger is a GUESS.
+ */
+export const CONTRABAND_BUZZ_RADIUS = 40;
+/** While it sits by a scanned ship that is the only one it could buzz
+ * (contraband_target.ts's holdingScan), the interceptor holds within this
+ * many px of it: the reference cutters sat still 23-51 px from a clean
+ * pilot ("Contraband / W1 / C1, wave 18"). It used to be 10 px, which an
+ * inertial hull never settled into: it hovered on top of the player,
+ * turning and burning over him for the whole visit (Matthew's playtest,
+ * scanhover)... */
+export const CONTRABAND_SIT_RADIUS = 40;
+/** ...and comes to rest there, below this many px/s (an inertial hull
+ * left coasting at 20 px/s drifted out of the radius and back in, round
+ * and round the pilot)... */
+export const CONTRABAND_SIT_STOP_SPEED = 3;
+/** ...and once it has come up to the ship (NpcState.scanSatOn) this is
+ * the FASTEST it moves after it: it holds the spot, not the ship. */
 export const CONTRABAND_SIT_SPEED = 20;
 /**
  * A sitting interceptor LETS GO of a scanned ship that gets this far from

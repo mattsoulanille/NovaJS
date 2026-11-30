@@ -643,6 +643,9 @@ export const NpcDecisionSystem = new System({
         // ship's own side and not its briber. Gathered only by an AI 4 of
         // a govt that scans here, so no other NPC pays for it.
         const scanCandidates: Array<readonly [string, number]> = [];
+        // Every OTHER (non-player) ship such an interceptor may buzz after
+        // its scans (contraband_target.ts's chooseScanTarget).
+        const buzzOthers: Array<readonly [string, number]> = [];
         const law = localLawIn(gameData, systemId);
         const scans = npc.aiType === 4 && scansHere(govtData, law);
         // Only a warship of a plundering government looks at hulks at all,
@@ -676,6 +679,13 @@ export const NpcDecisionSystem = new System({
             }
             const distanceSquared = otherMovement.position
                 .subtract(position).lengthSquared;
+            if (scans && otherRecords === undefined
+                && govtDisposition(govtData, lookupGovt(gameData, otherGovt))
+                !== 'ally') {
+                // Any other NPC an interceptor may BUZZ (chooseScanTarget),
+                // a derelict too: not its own govt's nor an ally's (GUESS).
+                buzzOthers.push([otherUuid, distanceSquared] as const);
+            }
             if (otherDisabled) {
                 if (plunders && distanceSquared
                     <= NPC_PLUNDER_SEEK_RANGE * NPC_PLUNDER_SEEK_RANGE
@@ -1218,10 +1228,14 @@ export const NpcDecisionSystem = new System({
                 // nobody to fight, an interceptor of a govt that scans
                 // here flies to a player ship it has not scanned this
                 // visit (clean or not), or one carrying contraband its
-                // last scan did not find, and then sits on it for the rest
-                // of the visit (chooseScanTarget, holdingScan; reference
-                // "Contraband / W1 / C1, wave 18": four cutters on a clean
-                // pilot for 8+ minutes). Ordered after the engagement
+                // last scan did not find; after that it BUZZES ship after
+                // ship, NPCs and derelicts included, past the player again
+                // and again (reference "Scanner behaviour after a scan
+                // (scanhover)"), and only SITS by a scanned player ship when
+                // it is the one ship there to buzz (chooseScanTarget,
+                // holdingScan; reference "Contraband / W1 / C1, wave 18":
+                // four cutters on a lone clean pilot for 8+ minutes).
+                // Ordered after the engagement
                 // decision (a criminal is attacked, not scanned: the
                 // Bible's ScanFine applies only to a pilot "not yet evil
                 // enough to attack"; and an enemy, or an aggressor such as
@@ -1256,16 +1270,23 @@ export const NpcDecisionSystem = new System({
                     const hostileSet = new Set(hostiles.map(([u]) => u));
                     const mayHold = held || !npc.passingThrough
                         || time.time < npc.departAt;
-                    const scanTarget = chooseScanTarget(npc.scanTarget,
+                    const choice = chooseScanTarget(npc.scanTarget,
+                        npc.scanLast,
                         scanCandidates.filter(([u]) => !hostileSet.has(u)),
-                        govtData.scanMask, getEntity, gameData, mayHold,
-                        npc.scanSatOn);
-                    if (scanTarget !== undefined) {
+                        buzzOthers.filter(([u]) => !hostileSet.has(u)),
+                        govtData.scanMask, getEntity, gameData, random,
+                        mayHold, npc.scanSatOn);
+                    if (choice !== undefined) {
                         npc.mode = 'scan';
-                        if (scanTarget !== npc.scanTarget) {
+                        if (choice.target !== npc.scanTarget) {
                             delete npc.scanSatOn;
                         }
-                        npc.scanTarget = scanTarget;
+                        npc.scanTarget = choice.target;
+                        if (choice.sit) {
+                            // A target that is its scanLast is a SIT
+                            // (contraband_scan.ts).
+                            npc.scanLast = choice.target;
+                        }
                         return;
                     }
                 }
@@ -1273,7 +1294,12 @@ export const NpcDecisionSystem = new System({
                     npc.mode = undefined;
                 }
                 delete npc.scanTarget;
-                delete npc.scanSatOn;
+                // A cutter that has let go of the ship it sat by keeps the
+                // mark (scanSatOn names its scanLast), so it does not come
+                // back to sit by it (chooseScanTarget).
+                if (npc.scanSatOn !== npc.scanLast) {
+                    delete npc.scanSatOn;
+                }
                 // An interceptor of ordinary traffic NEVER LEAVES on its
                 // departure roll (reference "Stock Sol, wave 16": the
                 // three AI 4 Fed interceptors stayed 21+ minutes, with the

@@ -83,10 +83,18 @@ export const NpcState = t.intersection([t.type({
      * line). Set only while docked on a board run, dropped with
      * `boardTarget`. */
     boardUntil: t.number,
-    /** Uuid of the player ship this interceptor is flying to scan for
-     * contraband (mode 'scan'; npc/contraband_scan.ts). Cleared the
-     * moment the approach ends, however it ends. */
+    /** Uuid of the ship this interceptor is flying at in mode 'scan'
+     * (npc/contraband_scan.ts): a player ship due a contraband scan, or
+     * any ship it is BUZZING (NPCs and derelicts too). Cleared the moment
+     * the approach ends, however it ends. */
     scanTarget: t.string,
+    /** Uuid of the ship this interceptor buzzed LAST (set when it passes
+     * within CONTRABAND_BUZZ_RADIUS of its `scanTarget`). The next buzz
+     * goes to some other ship; with none, it sits by this one if it is a
+     * scanned player ship (contraband_target.ts's chooseScanTarget). Kept
+     * across fights and patrols; a ship that is gone simply never
+     * matches. */
+    scanLast: t.string,
     /** Uuid of the scanned ship this interceptor has COME UP TO and sits
      * on (set by ContrabandScanSystem once it is within
      * CONTRABAND_SCAN_RANGE of a ship scanned this visit). While it names

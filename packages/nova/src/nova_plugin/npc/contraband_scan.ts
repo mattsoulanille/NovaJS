@@ -13,11 +13,12 @@ import {
 import { CreditsComponent, MissionsComponent } from '../player/index.js';
 import { LegalRecordsComponent, localLawIn } from '../reputation/index.js';
 import {
-    applyContrabandScan, CONTRABAND_SCAN_RANGE, hasContraband,
+    applyContrabandScan, CONTRABAND_BUZZ_RADIUS, CONTRABAND_SCAN_RANGE,
+    hasContraband,
 } from './contraband.js';
 import {
-    ContrabandScannedComponent, contrabandAboard, needsScan, scannable,
-    scannedMarker,
+    buzzable, ContrabandScannedComponent, contrabandAboard, needsScan,
+    scannable, scannedMarker,
 } from './contraband_target.js';
 import { NpcComponent } from './npc_component.js';
 import { NpcFireControlSystem } from './npc_fire_control.js';
@@ -33,14 +34,18 @@ import { NpcSteeringSystem } from './npc_steering.js';
  * scanned-this-visit marker and the choice of whom to scan are
  * contraband_target.ts. This is the simulation half:
  *
- *  - NpcDecisionSystem (case 4) picks a player ship to scan with
- *    chooseScanTarget and puts the interceptor in mode 'scan';
- *  - NpcSteeringSystem flies it there (steerArrive at top speed);
- *  - ContrabandScanSystem performs the scan once it is within
- *    CONTRABAND_SCAN_RANGE, applies the consequences to the scanned
+ *  - NpcDecisionSystem (case 4) picks a ship with chooseScanTarget (a
+ *    player ship due a scan, else the next ship to BUZZ, else the scanned
+ *    player ship to sit by) and puts the interceptor in mode 'scan';
+ *  - NpcSteeringSystem flies it there (a buzz straight through at top
+ *    speed, steerBuzz; a sit with a slow, tight arrival);
+ *  - ContrabandScanSystem performs the scan of a player ship once it is
+ *    within CONTRABAND_SCAN_RANGE, applies the consequences to the scanned
  *    pilot's synced state, marks the ship scanned, and tells that pilot
  *    (ContrabandScanEvent, targeted at the scanned ship: the status line
- *    shows on its owner's client only).
+ *    shows on its owner's client only); and counts a BUZZ once the
+ *    interceptor passes within CONTRABAND_BUZZ_RADIUS, so its next think
+ *    turns it for another ship.
  *
  * MULTIPLAYER. A scan is per player ship: each pilot's outfits, cargo,
  * missions, credits and records are its own, and the marker lives on the
@@ -48,11 +53,16 @@ import { NpcSteeringSystem } from './npc_steering.js';
  *
  * Measured (reference S1 / S2, waves 11-12): the scan comes within about
  * 3 s of an arrival, by jump or not, from a cutter that comes up beside
- * the player; one fine only. A CLEAN ship is approached too, and the
- * cutters sit on it for the rest of the visit, saying nothing ("A14 /
- * contraband wave 16", `w16_clean_several`; "Contraband / W1 / C1, wave
- * 18": four cutters, 8+ minutes; wave 11 had read "a clean ship is never
- * approached"): see needsScan and holdingScan.
+ * the player; one fine only. A CLEAN ship is approached too, saying
+ * nothing ("A14 / contraband wave 16", `w16_clean_several`; wave 11 had
+ * read "a clean ship is never approached"): see needsScan. After the scan
+ * the cutters buzz every other ship there and keep coming back past the
+ * player ("Scanner behaviour after a scan (scanhover)"); alone with the
+ * player they sit beside him ("Contraband / W1 / C1, wave 18": four
+ * cutters, 8+ minutes): see chooseScanTarget and holdingScan. (One
+ * scanhover jump-in scan landed about 80 s after the arrival, with a
+ * cutter about 100 px off: the "within 3 s" holds for a pilot arriving
+ * among idle cutters.)
  */
 
 
@@ -117,17 +127,27 @@ registerSimulationBridgeEvent({ event: ContrabandScanEvent });
  * contraband wave 16" (no status line at all while a cutter sat on a clean
  * pilot; the stock "Have a nice day." line, STR# 2002 #389, was not shown).
  *
- * After the scan the interceptor STAYS on the ship (mode 'scan', steered
- * onto it) for the rest of the visit (contraband_target.ts's
- * holdingScan): the reference cutters sat on a clean pilot for 8+
- * minutes. It lets go when the ship leaves the world (a landing or a
- * jump: the sweep below gives up on a target that is gone), when the ship
- * FLIES OFF (it holds the spot, not the ship: reference wave 19, the
- * sweep marks it `scanSatOn` once in range and chooseScanTarget lets go at
- * CONTRABAND_SIT_LEASH) or when its decision step finds something better
- * to do (an enemy, an aggressor, a ship still due a scan). A detection's
- * hostility takes over at the
- * interceptor's next think (the decision step attacks before it scans).
+ * THE BUZZ. An interceptor flying at a ship it is not sitting by (its
+ * target is not NpcState.scanLast) has BUZZED it once it passes within
+ * CONTRABAND_BUZZ_RADIUS: the ship becomes its `scanLast`, its target is
+ * dropped, and its next think, on the next tick, picks another ship
+ * (chooseScanTarget), so it flies on through and turns (reference
+ * "Scanner behaviour after a scan (scanhover)": the cutters overshot by
+ * 100-150 px). The scan of a player ship due one comes first, at
+ * CONTRABAND_SCAN_RANGE on the way in.
+ *
+ * THE SIT. With no other ship to buzz the interceptor flies back to the
+ * scanned player ship it buzzed last and sits by it (its target IS
+ * `scanLast`; contraband_target.ts's holdingScan): the reference cutters
+ * sat beside a lone clean pilot for 8+ minutes. It lets go when the ship
+ * leaves the world (a landing or a jump: the sweep below gives up on a
+ * target that is gone), when the ship FLIES OFF (it holds the spot, not
+ * the ship: reference wave 19, the sweep marks it `scanSatOn` once in
+ * range and chooseScanTarget lets go at CONTRABAND_SIT_LEASH) or when its
+ * decision step finds something better to do (an enemy, an aggressor, a
+ * ship still due a scan, another ship to buzz). A detection's hostility
+ * takes over at the interceptor's next think (the decision step attacks
+ * before it scans).
  *
  * Why a once-per-tick sweep in UUID order rather than an arm of the
  * steering system: two interceptors can reach the same ship on the same
@@ -164,44 +184,67 @@ export const ContrabandScanSystem = new System({
             const govtId = scanner.components.get(GovtComponent)?.id;
             const govt = govtId
                 ? gameData.data.Govt.getCached(govtId) : undefined;
-            if (!scannable(target) || !govt) {
-                // Gone, disabled or cloaked.
+            if (!buzzable(target) || !govt) {
+                // Gone, cloaked or blowing up.
                 giveUp();
                 continue;
             }
             const from = scanner.components.get(MovementStateComponent);
             const to = target.components.get(MovementStateComponent)!;
-            if (!from || from.position.subtract(to.position).lengthSquared
+            if (!from) {
+                continue;
+            }
+            const distanceSquared =
+                from.position.subtract(to.position).lengthSquared;
+            if (distanceSquared
                 > CONTRABAND_SCAN_RANGE * CONTRABAND_SCAN_RANGE) {
                 continue; // Still on the way; NpcSteeringSystem flies it.
             }
-            const findings = contrabandAboard(target, govt.scanMask, gameData);
-            // Within scan range of the ship it came for: from here on it
-            // has COME UP TO it, and sits holding the spot (NpcState
-            // scanSatOn; the steering arm and chooseScanTarget's leash).
-            npc.scanSatOn = npc.scanTarget;
-            if (target.components.has(ContrabandScannedComponent)
-                && !needsScan(target, findings)) {
-                // Scanned this visit with nothing new aboard: this
-                // interceptor sitting on the ship it scanned, or one beaten
-                // to it by another interceptor (it sits too), or the new
-                // contraband went overboard en route. It stays for the
-                // visit (holdingScan); the decision step moves it on.
+            // THE SCAN of a player ship (one with a legal record), flying,
+            // within scan range.
+            if (target.components.has(LegalRecordsComponent)
+                && scannable(target)) {
+                const findings =
+                    contrabandAboard(target, govt.scanMask, gameData);
+                // Scanned this visit with nothing new aboard (or beaten to
+                // it by another interceptor, or the new contraband went
+                // overboard en route): nothing to do but buzz or sit.
+                if (!target.components.has(ContrabandScannedComponent)
+                    || needsScan(target, findings)) {
+                    target.components.set(ContrabandScannedComponent,
+                        scannedMarker(time.time, govt.id, findings));
+                    if (hasContraband(findings)) {
+                        const result = applyContrabandScan(findings, govt,
+                            law, {
+                                credits: target.components.get(CreditsComponent),
+                                records:
+                                    target.components.get(LegalRecordsComponent),
+                                missions:
+                                    target.components.get(MissionsComponent),
+                            });
+                        const { taken: _taken, ...line } = result;
+                        emit(ContrabandScanEvent, { scanner: uuid, ...line },
+                            [npc.scanTarget!]);
+                    }
+                }
+            }
+            if (npc.scanTarget === npc.scanLast) {
+                // SITTING by the one ship there is to buzz
+                // (chooseScanTarget): from here on it has COME UP TO it and
+                // holds the spot (NpcState scanSatOn; the steering arm and
+                // chooseScanTarget's leash).
+                npc.scanSatOn = npc.scanTarget;
                 continue;
             }
-            target.components.set(ContrabandScannedComponent,
-                scannedMarker(time.time, govt.id, findings));
-            if (hasContraband(findings)) {
-                const result = applyContrabandScan(findings, govt, law, {
-                    credits: target.components.get(CreditsComponent),
-                    records: target.components.get(LegalRecordsComponent),
-                    missions: target.components.get(MissionsComponent),
-                });
-                const { taken: _taken, ...line } = result;
-                emit(ContrabandScanEvent, { scanner: uuid, ...line },
-                    [npc.scanTarget!]);
+            if (distanceSquared
+                <= CONTRABAND_BUZZ_RADIUS * CONTRABAND_BUZZ_RADIUS) {
+                // BUZZED: it flies on through, and its next think (the very
+                // next tick) turns it for another ship.
+                npc.scanLast = npc.scanTarget;
+                delete npc.scanTarget;
+                delete npc.scanSatOn;
+                npc.nextDecision = time.time;
             }
-            // No giveUp: it sits on the ship for the visit (holdingScan).
         }
     },
     // Pinned into the NPC chain right after the plunder claim, the other

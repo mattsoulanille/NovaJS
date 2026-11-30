@@ -29,12 +29,13 @@ import {
 import { LegalRecordsComponent } from '../reputation/index.js';
 import { AggressionSuppressGovtsComponent } from '../ncb/index.js';
 import {
-    CargoComponent, makeShip, OutfitsStateComponent, TargetComponent,
+    CargoComponent, DisabledComponent, makeShip, OutfitsStateComponent,
+    TargetComponent,
 } from '../ship/index.js';
 import { completeEntity } from '../spawn/index.js';
 import { LandEvent } from '../travel/index.js';
 import {
-    applyContrabandScan, CONTRABAND_SCAN_RANGE,
+    applyContrabandScan, CONTRABAND_BUZZ_RADIUS, CONTRABAND_SCAN_RANGE,
     CONTRABAND_SIT_LEASH, CONTRABAND_SIT_RADIUS,
     contrabandFine, ContrabandFindings, findContraband, hasContraband,
     missionIllegal, newContraband, scansHere, smugglingPenalty,
@@ -77,6 +78,7 @@ const CUTTER_2 = 'npc:cutter2';
 const FLEET_LEADER = 'npc:fleet-lead';
 const PILOT = 'pilot:one';
 const PILOT_2 = 'pilot:two';
+const BYSTANDER = 'npc:bystander';
 const START_CREDITS = 1_000_000;
 
 function govt(id: string, overrides: Partial<GovtData>): GovtData {
@@ -115,6 +117,11 @@ interface WorldOptions {
      * an AI 3 leader of its govt (FLEET_LEADER) at (-200, 0), as a stock
      * Heraan Firebird does on its Aurora Cruiser. */
     fleetLeader?: boolean;
+    /** Another ship, NOT a player's, at rest at (600, 400) (about 720 px
+     * from the pilot): a ship of `govt` (default the neutral NEIGHBOUR),
+     * adrift when `disabled` (a derelict). The scanhover rig's immobile
+     * neutral and derelict. */
+    bystander?: { govt?: string, disabled?: boolean };
 }
 
 async function scanWorld(options: WorldOptions = {}) {
@@ -197,6 +204,17 @@ async function scanWorld(options: WorldOptions = {}) {
             })
         : undefined;
     const cutter = await addCutter(CUTTER, 0);
+    const bystander = options.bystander
+        ? await addShip(BYSTANDER, PLAYER_HULL, new Position(600, 400),
+            ship => {
+                ship.components.set(GovtComponent,
+                    { id: options.bystander!.govt ?? NEIGHBOUR });
+                if (options.bystander!.disabled) {
+                    ship.components.set(DisabledComponent,
+                        { repairAt: null, hulk: true });
+                }
+            })
+        : undefined;
     if (leader) {
         cutter.components.set(FormationComponent,
             { leader: FLEET_LEADER, slot: 0 });
@@ -215,7 +233,7 @@ async function scanWorld(options: WorldOptions = {}) {
         },
     }));
     world.step();
-    return { world, gameData, pilot, pilot2, cutter, leader, scans };
+    return { world, gameData, pilot, pilot2, cutter, leader, bystander, scans };
 }
 
 function run(world: World, steps: number, each?: () => void) {
@@ -332,11 +350,17 @@ describe('Contraband scan (AI 4 interceptors)', () => {
             expect(npc().mode).not.toBe('scan');
             expect(npc().scanTarget).toBeUndefined();
             // Back after a landing (the marker survives it): not due a
-            // scan, so not approached again (GUESS: unmeasured).
+            // scan, so not scanned again, but the one ship there: it comes
+            // back to sit by him (GUESS for a lone pilot; with others there
+            // the reference cutters were on the pilot at his take-off,
+            // "Scanner behaviour after a scan (scanhover)").
             world.entities.set(PILOT, pilot);
-            const later = new Set<string | undefined>();
-            run(world, 1200, () => later.add(npc().mode));
-            expect(later.has('scan')).toBeFalse();
+            run(world, 1200);
+            expect(npc().mode).toBe('scan');
+            expect(npc().scanTarget).toBe(PILOT);
+            expect(scans).toEqual([]);
+            expect(pilot.components.get(ContrabandScannedComponent)!.at)
+                .toBe(marker.at);
         });
 
     it('does NOT follow a scanned clean ship that flies off: it holds its '
@@ -378,7 +402,8 @@ describe('Contraband scan (AI 4 interceptors)', () => {
             expect(releasedAt).toBeDefined();
             expect(releasedAt!).toBeGreaterThan(CONTRABAND_SIT_LEASH);
             expect(npc().scanTarget).toBeUndefined();
-            expect(npc().scanSatOn).toBeUndefined();
+            // The release mark: it does not come back to sit by him.
+            expect(npc().scanSatOn).toBe(PILOT);
             pilot.components.set(MovementStateComponent, {
                 ...movement(), velocity: new Vector(0, 0),
             });
@@ -390,6 +415,124 @@ describe('Contraband scan (AI 4 interceptors)', () => {
             // Until it let go it stayed by its spot: no chase (he flew
             // past the leash in about 2.5 s; 20 px/s at most after him).
             expect(drift).toBeLessThan(100);
+        });
+
+    /**
+     * Steps `seconds` and returns, per ship, every BUZZ of it (the cutter's
+     * scanLast turning to it) with the closest the cutter came on that
+     * pass, and whether the cutter ever SAT (its target its scanLast).
+     */
+    function watchBuzzes(world: World, cutter: Entity, seconds: number) {
+        const npc = () => cutter.components.get(NpcComponent)!;
+        const at = (uuid: string) => world.entities.get(uuid)
+            ?.components.get(MovementStateComponent)?.position;
+        const passes = new Map<string, number[]>();
+        let closest = new Map<string, number>();
+        let last = npc().scanLast;
+        let sat = false;
+        let farthest = 0;
+        for (let i = 0; i < seconds * 60; i++) {
+            world.step();
+            const target = npc().scanTarget;
+            if (target !== undefined && target === npc().scanLast) {
+                sat = true;
+            }
+            const me = at(CUTTER)!;
+            for (const uuid of [PILOT, BYSTANDER]) {
+                const there = at(uuid);
+                if (there) {
+                    const d = me.subtract(there).length;
+                    closest.set(uuid, Math.min(closest.get(uuid) ?? Infinity, d));
+                }
+            }
+            const pilotAt = at(PILOT);
+            if (pilotAt) {
+                farthest = Math.max(farthest, me.subtract(pilotAt).length);
+            }
+            if (npc().scanLast !== last) {
+                last = npc().scanLast;
+                if (last !== undefined) {
+                    passes.set(last, [...passes.get(last) ?? [],
+                        closest.get(last) ?? Infinity]);
+                }
+                closest = new Map();
+            }
+        }
+        return { passes, sat, farthest };
+    }
+
+    it('with another ship there it never sits: it BUZZES the pilot and the '
+        + 'other ship in turn, through each, for as long as both are there '
+        + '(Scanner behaviour after a scan, scanhover)', async () => {
+            const { world, pilot, cutter, scans } = await scanWorld({
+                bystander: {},
+            });
+            expect(runUntilScanned(world, pilot)).toBeTrue();
+            const { passes, sat } = watchBuzzes(world, cutter, 180);
+            expect(sat).toBeFalse();
+            // Two ships: it can only alternate (never the same one twice
+            // running), and each pass goes within the buzz radius.
+            const pilotPasses = passes.get(PILOT) ?? [];
+            const otherPasses = passes.get(BYSTANDER) ?? [];
+            expect(pilotPasses.length).toBeGreaterThanOrEqual(5);
+            expect(Math.abs(pilotPasses.length - otherPasses.length))
+                .toBeLessThanOrEqual(1);
+            for (const d of [...pilotPasses, ...otherPasses]) {
+                expect(d).toBeLessThanOrEqual(CONTRABAND_BUZZ_RADIUS);
+            }
+            // The clean pilot was scanned once, silently.
+            expect(scans).toEqual([]);
+            expect(credits(pilot)).toBe(START_CREDITS);
+        });
+
+    it('buzzes a derelict too (scanhover: the 0x0800 derelict 175 px from '
+        + 'the pilot was passed as often as he was)', async () => {
+            const { world, pilot, cutter } = await scanWorld({
+                bystander: { disabled: true },
+            });
+            expect(runUntilScanned(world, pilot)).toBeTrue();
+            const { passes, sat } = watchBuzzes(world, cutter, 120);
+            expect(sat).toBeFalse();
+            expect((passes.get(BYSTANDER) ?? []).length)
+                .toBeGreaterThanOrEqual(3);
+        });
+
+    it('does not buzz a ship of its own govt (GUESS): alone with the pilot '
+        + 'it comes up beside him and sits still', async () => {
+            const { world, pilot, cutter } = await scanWorld({
+                bystander: { govt: CUSTOMS },
+            });
+            expect(runUntilScanned(world, pilot)).toBeTrue();
+            const { passes, sat } = watchBuzzes(world, cutter, 60);
+            expect(passes.has(BYSTANDER)).toBeFalse();
+            expect(sat).toBeTrue();
+            // Settled beside him, not over him (the reference cutters sat
+            // still 23-51 px off a lone pilot, wave 18).
+            const gap = cutter.components.get(MovementStateComponent)!.position
+                .subtract(pilot.components.get(MovementStateComponent)!
+                    .position).length;
+            const speed = cutter.components.get(MovementStateComponent)!
+                .velocity.length;
+            expect(gap).toBeLessThanOrEqual(2 * CONTRABAND_SIT_RADIUS);
+            expect(speed).toBeLessThan(5);
+        });
+
+    it('leaves its sit to buzz a ship that turns up, and comes back past '
+        + 'the pilot after it', async () => {
+            const { world, pilot, cutter, bystander } = await scanWorld({
+                bystander: {},
+            });
+            world.entities.delete(BYSTANDER);
+            expect(runUntilScanned(world, pilot)).toBeTrue();
+            run(world, 600);
+            const npc = () => cutter.components.get(NpcComponent)!;
+            expect(npc().scanTarget).toBe(PILOT);
+            expect(npc().scanLast).toBe(PILOT);
+            world.entities.set(BYSTANDER, bystander!);
+            const { passes } = watchBuzzes(world, cutter, 90);
+            expect((passes.get(BYSTANDER) ?? []).length)
+                .toBeGreaterThanOrEqual(2);
+            expect((passes.get(PILOT) ?? []).length).toBeGreaterThanOrEqual(2);
         });
 
     it('a FLEET ESCORT does not scan: it stays in formation on its lead, '
@@ -894,6 +1037,37 @@ describe('Contraband scan (AI 4 interceptors)', () => {
         const policies = world.resources.get(SnapshotPoliciesResource)!;
         expect([...policies.unhandled]).toEqual([]);
     });
+
+    it('replays a run of BUZZES identically after a rollback (the picks '
+        + 'draw the world PRNG)', async () => {
+            const { world, cutter } = await scanWorld({
+                pilot2: {}, bystander: {},
+            });
+            run(world, 600);
+            const before = snapshotWorld(world);
+            const record_ = () => {
+                const hashes: string[] = [];
+                const lasts: Array<string | undefined> = [];
+                run(world, 1800, () => {
+                    hashes.push(hashWorld(world).hash);
+                    const last = world.entities.get(CUTTER)!.components
+                        .get(NpcComponent)!.scanLast;
+                    if (lasts.at(-1) !== last) {
+                        lasts.push(last);
+                    }
+                });
+                return { hashes, lasts };
+            };
+            const first = record_();
+            // Three ships to pick from: it went round more than one.
+            expect(new Set(first.lasts).size).toBeGreaterThanOrEqual(2);
+            expect(first.lasts.length).toBeGreaterThanOrEqual(4);
+            restoreWorld(world, before, deriveEntityComponents);
+            expect(world.entities.get(CUTTER)).not.toBe(cutter);
+            const second = record_();
+            expect(second.hashes).toEqual(first.hashes);
+            expect(second.lasts).toEqual(first.lasts);
+        });
 });
 
 describe('Contraband rules', () => {

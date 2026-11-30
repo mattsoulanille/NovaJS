@@ -23,9 +23,9 @@ import {
 } from './inertialess_steering.js';
 import { NPC_BOARD_RADIUS, NPC_BOARD_SPEED } from './npc_plunder.js';
 import {
-    CONTRABAND_SCAN_RANGE, CONTRABAND_SIT_RADIUS, CONTRABAND_SIT_SPEED,
+    CONTRABAND_SIT_RADIUS, CONTRABAND_SIT_SPEED, CONTRABAND_SIT_STOP_SPEED,
 } from './contraband.js';
-import { flownOff, holdingScan } from './contraband_target.js';
+import { flownOff } from './contraband_target.js';
 import {
     MINE_HOLD_SPEED, MINE_STANDOFF_FRACTION, miningReach, SCOOP_ARRIVE_RADIUS,
     SCOOP_ARRIVE_SPEED,
@@ -425,6 +425,42 @@ function arriveInertialess(movement: MovementState, physics: ArrivePhysics,
 }
 
 /**
+ * Flies straight at `goal` at TOP SPEED and through it, never braking: an
+ * interceptor BUZZING a ship (mode 'scan'; contraband_scan.ts counts the
+ * buzz as it passes, and the next think turns it for the next ship). The
+ * reference cutters passed the ships they buzzed at full speed, mostly
+ * 6-15 px off, and overshot 100-150 px before turning (reference "Scanner
+ * behaviour after a scan (scanhover)"). An inertial hull steers its
+ * velocity onto the line as steerArrive's cruise does (the velocity error
+ * plus a pull at the goal); an inertialess one points its nose at the
+ * goal. No PRNG.
+ */
+export function steerBuzz(movement: MovementState, physics: ArrivePhysics,
+    goal: Position) {
+    const toGoal = goal.subtract(movement.position);
+    movement.turnBack = false;
+    if (toGoal.length < 1e-6) {
+        // On the goal: hold the heading and keep the burn on, so it passes.
+        movement.turnTo = Angle.fromAngleLike(movement.rotation);
+        movement.accelerating = 1;
+        return;
+    }
+    let heading = toGoal.angle;
+    if (!physics.inertialess) {
+        const pull = ARRIVE_GOAL_PULL_FRACTION * physics.speed;
+        const aim = toGoal.normalize(physics.speed)
+            .subtract(Vector.fromVectorLike(movement.velocity))
+            .add(toGoal.normalize(pull));
+        if (aim.length > pull / 2) {
+            heading = aim.angle;
+        }
+    }
+    movement.turnTo = heading;
+    const misalignment = movement.rotation.distanceTo(heading).angle;
+    movement.accelerating = Math.abs(misalignment) < 0.6 ? 1 : 0;
+}
+
+/**
  * Circles `centre` at `radius` (an interceptor, AI 4, round its home
  * planet), in the direction the old orbit waypoints advanced: the
  * direction of increasing clock angle about the centre.
@@ -802,24 +838,21 @@ export const NpcSteeringSystem = new System({
                 break;
             }
             case 'scan': {
-                // Buzzing a player ship to scan it for contraband (AI 4,
-                // contraband_scan.ts). This arm only STEERS: the scan
-                // itself is ContrabandScanSystem's, in uuid order, once
-                // within CONTRABAND_SCAN_RANGE. Flown at top speed
-                // ("buzzes"), so the ship closes fast and brakes only as
-                // it comes up on a slow target. Once the ship is scanned it
-                // SITS on it for the rest of the visit
+                // An interceptor (AI 4, contraband_scan.ts) flying at a ship
+                // in mode 'scan'. This arm only STEERS: the scan of a player
+                // ship and the count of a buzz are ContrabandScanSystem's,
+                // in uuid order. A BUZZ (its target is not the ship it
+                // buzzed last) goes straight through at top speed
+                // (steerBuzz). A SIT (its target IS that ship: there is no
+                // other ship to buzz) is a slow, tight arrival beside it
                 // (contraband_target.ts's holdingScan; the reference
-                // cutters sat 0-50 px from the pilot): a slow, tight
-                // arrival that settles instead of sweeping through the ship
-                // at top speed. Once it has COME UP TO the ship (scanSatOn)
-                // it holds the spot, not the ship (reference wave 19: a
-                // cutter does not follow a clean ship that flies off): it
-                // moves after it no faster than CONTRABAND_SIT_SPEED, and
-                // brakes where it is once the ship is past
-                // CONTRABAND_SIT_LEASH (the decision step then lets go).
-                // An interceptor still closing on a ship another one has
-                // scanned flies at top speed as before.
+                // cutters sat still 23-51 px from a lone pilot); once it
+                // has COME UP TO the ship (scanSatOn) it holds the spot, not
+                // the ship (reference wave 19: a cutter does not follow a
+                // clean ship that flies off): it moves after it no faster
+                // than CONTRABAND_SIT_SPEED, and brakes where it is once the
+                // ship is past CONTRABAND_SIT_LEASH (the decision step then
+                // lets go).
                 const quarryShip = npc.scanTarget
                     ? entities.get(npc.scanTarget) : undefined;
                 const quarry = quarryShip?.components
@@ -830,14 +863,18 @@ export const NpcSteeringSystem = new System({
                     delete npc.scanSatOn;
                     return;
                 }
-                const sitting = holdingScan(quarryShip);
-                const settled = sitting && npc.scanSatOn === npc.scanTarget;
+                if (npc.scanTarget !== npc.scanLast) {
+                    steerBuzz(movement, steering,
+                        Position.fromVectorLike(quarry.position));
+                    break;
+                }
+                const settled = npc.scanSatOn === npc.scanTarget;
                 if (settled && flownOff(npc.scanTarget, npc.scanSatOn,
                     Position.fromVectorLike(quarry.position)
                         .subtract(movement.position).lengthSquared)) {
                     steerArrive(movement, steering,
                         Position.fromVectorLike(movement.position),
-                        CONTRABAND_SIT_RADIUS, CONTRABAND_SIT_SPEED,
+                        CONTRABAND_SIT_RADIUS, CONTRABAND_SIT_STOP_SPEED,
                         time.delta_s);
                     break;
                 }
@@ -845,8 +882,7 @@ export const NpcSteeringSystem = new System({
                     settled ? { ...steering, speed: Math.min(steering.speed,
                         CONTRABAND_SIT_SPEED) } : steering,
                     Position.fromVectorLike(quarry.position),
-                    sitting ? CONTRABAND_SIT_RADIUS : CONTRABAND_SCAN_RANGE / 2,
-                    sitting ? CONTRABAND_SIT_SPEED : steering.speed,
+                    CONTRABAND_SIT_RADIUS, CONTRABAND_SIT_STOP_SPEED,
                     time.delta_s);
                 break;
             }

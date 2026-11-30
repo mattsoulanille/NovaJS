@@ -1586,6 +1586,21 @@ export const STATE_HASH_INTERVAL = 60;
 //    changes. The derived wire schema fingerprint changes
 //    (7859dc75bdb77dd7 -> 9bb7dc12f9a03072), and the join gate keeps
 //    older and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): scanners buzz ship after ship (Matthew's
+//    playtest: a Fed patrol boat "trying to hold position over my ship";
+//    reference "Scanner behaviour after a scan (scanhover)"). NpcState
+//    gains an OPTIONAL `scanLast` (npc/npc_component.ts: the ship an
+//    interceptor buzzed last, or sits by), and `scanTarget` may now name
+//    an NPC. Sim-rule changes alongside (contraband_target.ts
+//    chooseScanTarget, contraband_scan.ts, npc_steering.ts steerBuzz): an
+//    AI 4 flies through each ship in turn at top speed, NPCs and derelicts
+//    included, and sits (40 px, at rest) only by a scanned player ship that
+//    is the one ship there. No input or message kind changes. The derived
+//    wire schema fingerprint changes (9bb7dc12f9a03072 ->
+//    1dcf1b3515588180), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 8;
 

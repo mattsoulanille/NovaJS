@@ -60,7 +60,8 @@ import {
 
 /** The uuid-bearing NPC-brain fields that name another ship. */
 const NPC_REFERENCE_FIELDS =
-    ['aggressor', 'boardTarget', 'pacifiedFrom', 'scanTarget', 'scanSatOn'] as const;
+    ['aggressor', 'boardTarget', 'pacifiedFrom', 'scanTarget', 'scanSatOn',
+        'scanLast'] as const;
 
 /**
  * Drops every reference on `entity` that names an entity outside `live`
