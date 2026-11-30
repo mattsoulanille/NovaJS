@@ -106,6 +106,12 @@ export function isCloaked(active: CloakActiveState | undefined): boolean {
  * (cloakland)", finding 2). GUESS inside those brackets: one threshold on
  * the fade, about 40 % cloaked, fits both directions (0.65 s in, 1.0 s
  * out). Weapons do not wait for it (weapon_plugin.ts, ruling #152).
+ *
+ * Checked against the fade itself (reference "How a cloak fades
+ * (cloakfade)": 1.32 s either way, starting about 0.12 s after the key):
+ * the brackets allow any single threshold between 15 % and 45 % cloaked,
+ * and these two sit at 40 % (in) and 33 % (out), so they stay. The
+ * display's fade is display/cloak_fade.ts.
  */
 export const CLOAK_ENGAGE_MS = 650;
 export const CLOAK_DISENGAGE_MS = 1000;

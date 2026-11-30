@@ -34278,9 +34278,10 @@ refused, 0x4000 fires, bays are weapons), jettison already matched.
   2992b2f06a17a913 -> 8a3f7be0e3aad666).
 
 **Not modelled:** NovaJS's sprite has no fade (the cloak still appears and
-vanishes at once); the jump's decloak starts with the jump rather than
-0.25 s later. The cloak checks for `b` / `y` and a cloaked pilot whose
-cloak drains out mid-fade are GUESSES.
+vanishes at once; since modelled: see "How a cloak fades (cloakfade)"); the
+jump's decloak starts with the jump rather than 0.25 s later. The cloak
+checks for `b` / `y` and a cloaked pilot whose cloak drains out mid-fade are
+GUESSES.
 
 Confidence: high for the refusals and what is NOT refused (every one paired
 with its uncloaked control); medium for the fade thresholds (one or two
@@ -34938,6 +34939,129 @@ simulation's, so it stops exactly when the simulation does. Specs:
 (`runs/<ts>-gw_days_a`, `-gw_c` (shots 02 / 04 / 07 / 12 the Cargo pages),
 `-gw_b`, `-gw_d` (`recording-d.mp4`, `freeocr.txt`, `crops/`); `kits/`,
 `pilots/`, `scen/`, `tools/`).
+
+### How a cloak fades (cloakfade), NOVAREF_OWNER=cloakfade: every fade takes about 1.32 s (39-40 frames at 30 fps), out and in alike; escorts and NPCs fade linearly to nothing, the player's own ship to a 0.22 ghost on a curve with a step half way; oütf ModVal 0x0001 "Faster fading" changes nothing; most `u` presses during a fade are ignored (2026-11-29)
+
+**Question** (Matthew, 2026-11-29): "Nit: Cloak and decloak happens too
+fast." (NovaJS snapped the cloak on and off in one frame.)
+
+**Rig** (no kit ids: the run-only `scripts/novaref/kits/xz_cloakfade.mjs`,
+sorting after `testkit`). Kit Sub Range (sÿst 2045, no traffic). The player
+flies the cyan Kit Disc (shïp 726, a solid 255 disc, no lights, overridden
+to carry nothing) with three hired disc escorts in formation: red (721) with
+the device under test, blue (723) with the stock Wraith Cloaking Device
+(oütf 266, ModVal 0x0002), yellow (724) with none (control); the escorts
+have Flags2 0. Two runs, identical but for the device: `cf_stock` (the
+player and red: oütf 266) and `cf_fast` (the player and red: run-only oütf
+636 CF Fast Cloak, 266 with ModVal 0x0003 "faster fading" + "visible on
+radar"; blue keeps 266 as the in-run comparison). Each run, in one keys
+step per row, so press times are frame-exact: two full cycles (`u` 4.5 s
+apart), then a press reversed 0.65 s into a cloak, 0.65 s into a decloak,
+1.13 s into a cloak, 1.17 s into a decloak and 0.4 s into a decloak. NPCs:
+`cf_npc` puts the player (no cloak) at Kit Cloak Port (sÿst 1540) whose
+traffic is only the green AI 1 Flags2 0x0800 trader of wave 15 (düde 398,
+the stock Wraith device), avgShips 6, for 3 min; `cf_npcctl` is the same
+with the plain green AI 1 trader (düde 404, shïp 446: the same disc, no
+cloak). Read at 30 fps off the window recordings: the mean brightness of a
+radius-8 circle inside each (stationary) disc, divided by its uncloaked
+value (`tools/discmean.mjs`, `curve.py`), and for the moving NPC discs the
+summed green-disc brightness near the port (`tools/nearport.mjs`,
+`fadecurve.mjs`). Press frames from `recording.events.json`.
+
+**Findings.**
+
+1. **Escorts fade linearly from full to nothing in 39.0-40.5 recorded
+   frames (1.30-1.35 s)**, out and in, in every full escort fade of the
+   two runs (a straight-line fit between 15 % and 85 %): the red and blue
+   escorts begin 22-23 frames after a cloaking `u` and 39 after a decloaking
+   one (the escort delays already measured by escortcloak). Fully faded,
+   an escort reads about 0.03 for 3-4 frames and then its silhouette pops
+   in at 0.085 (21.6 of 253: escortcloak's 24); a decloak drops the
+   silhouette to 0.03 at once and the linear rise starts 3-4 frames later.
+2. **The player's own ship falls to a ghost of 0.22** (the cyan disc, 253
+   -> 56, every cycle), starting 3-4 frames after the key (the game's key
+   latency). Its level falls about 0.018 a frame, but **steps down by 0.155
+   in one frame about half way** (0.67 -> 0.51, 23 frames after the key),
+   and reaches the ghost 37 frames after it began, a few frames before an
+   escort's linear fade would. Decloaking runs the same curve backwards:
+   the level holds for about 5 frames (the rise first has to climb out of
+   the ghost), steps UP 0.51 -> 0.66 about 25 frames after the key and is
+   full at about 45. Fitted as one fade of 1.32 s whose level is
+   max(0.22, 1 - 0.73 p - 0.155 [p >= 0.5]) at progress p, it lands within
+   a frame or two of every transition.
+3. **The cloaked player's ghost is not a plain dimming**: inside the dark
+   disc the original draws a fixed pattern (grey arcs and a magenta
+   lightning-like stroke; the same marks show on the Kit Lancer in
+   escortcloak's recordings), which does not move or flicker while cloaked
+   (the disc's level stays at 0.221 for seconds). No other shimmer or
+   flicker in any fade.
+4. **oütf ModVal 0x0001 "Faster fading" does nothing**: in `cf_fast` the
+   player (0x0003) and the red escort (0x0003) faded frame for frame like
+   the blue escort beside them (stock 0x0002) and like every fade of
+   `cf_stock` (escorts 39.0-40.5 frames, the player's ramp starting at +3
+   to +5 and ending at +40 / +41, the same step).
+5. **Most `u` presses made during a fade are ignored.** 0.65 s (19-20
+   frames) into a cloak (twice per run), 0.4 s and 1.17 s (12 and 35
+   frames) into a decloak: no effect, the fade ran on and the ship stayed in
+   its new state (the next press, 4.6 s later, toggled it back). 1.13 s (34
+   frames) into a cloak, nearly done: accepted, and the fade turned round
+   at once FROM WHERE IT WAS (0.30 -> back up to full in 34 frames; the
+   escorts too). Identical in both runs.
+6. **NPCs share the curve.** In `cf_npc` the 0x0800 traders kept appearing
+   beside the port by fading in from nothing at a standstill over about
+   35-40 frames (about ten of them: e.g. 0.03 at frame 2223 to 1.00 at 2260),
+   then flew off the screen visible (8-12 frames to leave a 70 px circle);
+   none was seen fading OUT on screen. In the control `cf_npcctl` (the same
+   disc with no cloak) no ship ever faded in: every appearance near the port
+   rose in 8-14 frames as a disc flew in.
+7. **The cloakland landing window lines up with the fade.** Taking the fade
+   as starting about 0.12 s after the key (finding 2), cloakland's brackets
+   (`l` landed 0.30 s after cloaking, refused 1.06 s; refused 0.85 s after
+   decloaking, cleared 1.24 s) allow any single threshold between 15 % and
+   45 % cloaked; NovaJS's CLOAK_ENGAGE_MS 650 / CLOAK_DISENGAGE_MS 1000 sit
+   at 40 % and 33 %, so they stay. Finding 4 means a "fast" device cannot
+   shift them.
+
+**NovaJS before** (main 29fa0718): `N/display/ship_animation_plugin.ts` set
+a ship's cloak alpha in one frame: 1 -> 0.25 (the player), 24/255 (its
+escorts), 0 (others), 0.4 (revealed by a scanner) and back; 0x0001 was
+parsed (`fasterFading`) and never read.
+
+**NovaJS now** (`N/display/cloak_fade.ts`, wired in ShipAnimationSystem;
+specs `display/cloak_fade_test.ts`, `display/ship_animation_alpha_test.ts`;
+headless check `N/scripts/cloak_fade_browser.mjs`):
+- Every fade runs CLOAK_FADE_MS 1320 either way (1); 0x0001 is ignored (4).
+- The player's own ship follows `selfCloakAlpha` (2): ghost 0.22
+  (CLOAKED_ALPHA_SELF, was 0.25), slope 0.73, step 0.155 at half way.
+- Escorts and NPCs fade linearly to nothing; the player's own escorts then
+  show their 24/255 silhouette, which drops out as a fade-in starts (1, 6).
+  GUESS: a scanner-revealed ship fades linearly to its 0.4 (not measured).
+- A toggle mid-fade turns the fade round from where it is (5, the accepted
+  press). The pilot's fade is timed from the synced `CloakActiveState.since`
+  (against the mirrored sim clock), so a graphic built mid-fade picks it up
+  in phase; NPC and escort fades start at the frame the display sees the
+  switch; a ship that comes on screen already cloaked does not fade.
+- Display only: the sim, the wire schema and the landing / boarding /
+  hailing window (7) are unchanged.
+
+**Not modelled:** the ghost's pattern (3); the original ignoring most `u`
+presses mid-fade (5) is a sim rule NovaJS does not have (its toggle takes at
+once, and the display turns the fade round instead); the 3-4 frames an
+escort sits at 0.03 before its silhouette appears (1).
+
+Confidence: high for the duration, linearity and the player's curve (every
+full transition of two runs, frame-stamped, repeating to a frame or two)
+and for 0x0001 doing nothing (same run, side by side); medium for NPCs
+(about ten fade-ins of one hull, no fade-out seen) and for the mid-fade press
+rule (one accepted press, five ignored; where the cut-off lies is open).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-cloakfade/`
+(`runs/cf_stock/20261129-193935-cf_stock/`, `runs/cf_fast/20261129-195348-cf_fast/`,
+`runs/cf_npc/20261129-201201-cf_npc/`, `runs/cf_npcctl/20261129-202251-cf_npcctl/`:
+`recording.mp4` + `recording.events.json`, shots, `disc.jsonl` /
+`fade.jsonl` / `nearport.txt`; `tools/gen.mjs` builds the plug-ins, pilots
+and scenarios, `tools/queue.sh` runs them, `tools/discmean.mjs`,
+`curve.py`, `centroids.mjs`, `fadecurve.mjs`, `nearport.mjs` read them).
 
 ## Pending
 
