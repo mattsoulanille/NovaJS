@@ -36381,6 +36381,46 @@ Headless (`N/scripts/starfield_density_browser.mjs`, 1920x1080): before
 16-23 (8.6-12.3 per MP, 0.65-0.99); the same pixel counter as the
 original's shots reads 17-22 crisp 13-px crosses.
 
+**Rulings (Matthew 2026-11-30: windowed density; fixed starfield).**
+Matthew's 1920x1080 shots were taken FULLSCREEN, where the original
+spreads its ~20 stars thin: "Let's use the same density as windowed nova
+has rather than spreading out just 20 stars across the screen. We can also
+have a slider for this in options." And: "I prefer that stars are
+consistent across the whole system and don't change as you fly around."
+**Applied (2026-11-30).**
+- **Density:** the default is the WINDOWED original's, 19.0 stars a frame
+  (`sf_sol_win`, 1,138 frames) on its 637x604 play area = 19.0 / 0.384748
+  MP = **49.4 per megapixel** (`N/display/star_density.ts`
+  `DEFAULT_STAR_DENSITY_PER_MP`; `STAR_DENSITY` 49.4e-6 per square px),
+  about 92 stars on a 1726x1080 play area. Preferences > Display "Star
+  density" (`N/display/star_density_setting.ts`, `N/title/title_dialogs.ts`)
+  runs from 10 (the fullscreen original's 19.6 / 1.864 MP = 10.5) to 150
+  per megapixel, step 1; a per-player display preference saved for the
+  browser like the display scales (`novajs:starDensity`), applied live as
+  the slider moves (Cancel restores), never a room rule; console
+  `novaSettings.starDensity` overrides it for a session.
+- **Fixed starfield** (`enhFixedStarfield`, NovaJS Enhancements, default
+  ON): stars anchored in the world. Each star has a fixed place on its
+  parallax plane and is drawn at place - ship * speed; the planes are cut
+  into 16 depth slices (speeds spread evenly inside each, so no layers)
+  and 1,024 px cells whose stars are dealt by a generator seeded with the
+  system, slice and cell, so a place always shows the same stars and
+  flying away and back finds them again. OFF is the measured original:
+  the wrapping field with random re-entry above. Both keep the measured
+  look (16 sprites, 0.65-1.0, whole pixels, murk alike), follow the
+  density slider, and hand their stars to the jump layer
+  (`takeStarfield`) unchanged.
+
+Headless (`N/scripts/starfield_density_browser.mjs`, 1920x1080, play area
+x < 1726; three runs, four samples each, different patches of Sol):
+slider 49 / 10 / 150 applied at once, Cancel back to 49.4; fixed field
+46.7-53.5 per MP at the default, 7.0-9.9 at 10, 146.7-159.9 at 150 (a
+patch's own count scatters), speeds 0.651-0.999; while flying ~1,380 px
+every star kept its plane place within 1 px, and the field drawn back at
+the start had the same stars and the same pixels (109 and 102 stars, the
+container's pixel hashes equal); wrapping field 48.3-49.9 per MP at the
+default, 9.0-10.3 at 10.
+
 Confidence: high for 1-4 (two sizes, three systems, 21 ground-truth shots,
 ~140 tracks); medium for 5's numbers (one murk level).
 
