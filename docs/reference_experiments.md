@@ -18087,6 +18087,56 @@ marked MEASURED; no code change.
 (`recording.mp4`, `*-tab*.png`, `sl_sel.txt`), `trader_tabs.png`,
 `trader_v*.png` (status lines per visit), `far_tabs.png`, `far_lines.png`.
 
+#### Backlog follow-up (NOVAREF_OWNER=backlog, 2026-11-30): the attackers are summed by GOVT
+
+**Question** (the backlog; GUESS in `reinforcementNpcOddsCall`'s caller,
+`considerNpcCall`): wave 34 summed several attacking preys, but every prey
+there was fighting. Are the ENEMIES of an NPC-caused call every ship of
+the attacker's govt in the system, or only the ships attacking?
+
+**Rig** (`xr_reinfnpc.mjs` `RN_CELL=idle` / `idle2`). Wave 36's Kit Reinf
+Pair 0.5 system (sÿst 1369, owner gövt 297, MaxOdds 100, ReinfFleet 317)
+with three kinds of traffic: the Kit RH Hunter Full (düde 488, Strength
+10, gövt 297); the attacker **Kit RH Prey S2** (shïp 574 overridden to
+Strength 2: an armed AI 3 of gövt 296; one or two of them are 0.2-0.4 of
+one hunter, under the 0.5 edge, so they never call by themselves); and an
+**IDLE** ship of the attacker's govt, **Kit RH Idle S30** (shïp 573 / düde
+496: an unarmed AI 1 of gövt 296, Speed 20, Strength 30, magenta), which
+never attacks anyone. By govt, any visit with a hunter, a prey and an
+idler is 32+ against 10-20. avgShips 3 (40 : 30 : 30, 8 visits) and 4
+(35 : 30 : 35, 10 visits); compositions from the censuses, calls from the
+status line (the method above).
+
+| composition (hunters : S2 preys : idlers) | visits | by attackers | by govt | called |
+|---|---|---|---|---|
+| 1 : 1 : 1 (idle v6; idle2 v6) | 2 | 0.2 | 3.2 | **2 of 2** (about 18 s after the take-off; at the take-off) |
+| 1 : 2 : 1 (idle2 v1, v7) | 2 | 0.4 | 3.4 | **2 of 2** (9 s; 5 s) |
+| 2 : 1 : 1 (idle2 v2) | 1 | 0.1 | 1.6 | **yes**, at the take-off |
+| 1 : 1 : 2 (idle2 v3, the prey arriving late) | 1 | 0.2 | 6.2 | **yes**, about 37 s in |
+| 2 : 1 : 0 (idle v1, v3, v5, v8; hunters hit in v3 / v5, the prey in v8) | 4 | 0.1 | 0.1 | **none** |
+| hunters and idlers, no prey (idle v7, idle2 v4 / v9 before the prey came) | 3 | 0 | (no attack) | none |
+| idlers or preys only (idle v2, v4; idle2 v5, v8 B, v10) | 5 | | | none |
+
+**Findings.**
+1. **The attackers' side is summed by GOVT**: six visits of six with an
+   idle Strength-30 ship of the attacker's govt called, at 0.1-0.4 by the
+   attacking preys alone; four visits with the same fight and no idler
+   never did. The idler was an unarmed AI 1 trader that took no part, so
+   neither attacking nor being a warship is needed to count.
+2. Ships of that govt with nobody attacking call nothing (three visits):
+   the call still needs a fight (wave 33).
+
+**NovaJS (main 99376a35):** `considerNpcCall` sums the attacker and every
+other non-disabled NPC of its govt when that govt is hostile to the
+fleet's (`govtDisposition` 'enemy'), any AI type, the whole system:
+**matches**. The GUESS is marked MEASURED and a spec pins the idle trader;
+no code change. Still a GUESS: an attacker whose govt is NOT hostile to
+the fleet's (NovaJS counts it alone).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-blreinf/`:
+`runs/idle/20261129-205057-rn_idle/`, `runs/idle2/20261129-225953-rn_idle2/`,
+`idle_tabs.png`, `idle_lines.png`, `idle2_tabs.png`, `idle2_lines.png`.
+
 ### Pirates and a disabled player (A9), wave 38: a 0x1000 warship that ATTACKS the player disables him, docks on him for about 5 s and takes "<N> tons of cargo and <M> credits" (all the cargo its hold takes, 5.7-10.5% of the cash: about 8% of 50,000), then turns non-hostile and LEAVES; a 0x1000 | 0x0004 govt never attacked at all (2026-11-26)
 
 **Question** (catalogue A9, wave-37 leftover): do pirates board a disabled

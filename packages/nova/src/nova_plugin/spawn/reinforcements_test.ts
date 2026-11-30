@@ -1302,6 +1302,22 @@ describe('reinforcement fleets in the sim', () => {
                     expect(call().npcCalledAt).toBeDefined();
                 });
 
+            it('the attackers are summed by GOVT: an idle unarmed trader of '
+                + 'the attacker\'s govt, far off and never fighting, turns '
+                + 'exactly half into a call (MEASURED, wave 37 backlog '
+                + 'follow-up)', async () => {
+                    await build();
+                    await hunt(PREY_5_HULL);
+                    hit('hunter', 'prey');
+                    expect(call()).toEqual({});
+                    await addShip('idler', TRADER_HULL, 3_000, 0,
+                        npcShip(1, RAIDER));
+                    world.step();
+                    hit('hunter', 'prey');
+                    expect(call().caller).toBe('prey');
+                    expect(call().victim).toBe('hunter');
+                });
+
             it('a TRADER victim calls with no player anywhere near; its range '
                 + 'is the attacker\'s (MEASURED, wave 37 backlog follow-up)',
                 async () => {

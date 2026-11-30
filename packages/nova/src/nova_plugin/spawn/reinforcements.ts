@@ -205,8 +205,12 @@ import {
  * (any player in the system). Then:
  *  - the odds (reinforcementNpcOddsCall): the ENEMIES are the attacker
  *    and every other NPC of the attacker's govt in the system, when that
- *    govt is hostile to the fleet's govt (govtDisposition 'enemy'; GUESS:
- *    by govt, not by "attacking now"; an independent attacker counts
+ *    govt is hostile to the fleet's govt (govtDisposition 'enemy';
+ *    MEASURED by govt, not by "attacking now", reference "R19 in NPC
+ *    fights, wave 37", backlog follow-up: an unarmed AI 1 Strength-30
+ *    ship of the attacker's govt that never fought turned Strength-2
+ *    attackers' 0.1-0.4 into a call six times of six, none without it;
+ *    GUESS: an attacker of a govt not hostile to the fleet's counts
  *    alone), none disabled or in a flock; the FRIENDS every NPC of the
  *    fleet's side, as for a player-caused call; both at PLAIN Strength;
  *    the call when enemies x 200 > MaxOdds x friends (MEASURED, above);
@@ -809,8 +813,8 @@ function considerNpcCall(side: string, attacker: string,
         return;
     }
     // The attacker's whole govt counts when that govt is hostile to the
-    // fleet's (GUESS: by govt); an independent attacker, or one whose govt
-    // is not, counts alone.
+    // fleet's, fighting or not (MEASURED: the module comment); an
+    // independent attacker, or one whose govt is not, counts alone (GUESS).
     const attackerGovtData = attackerGovt !== undefined
         ? getGovt(attackerGovt) : undefined;
     const sideHostile = attackerGovtData !== undefined

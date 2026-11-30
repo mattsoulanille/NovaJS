@@ -627,6 +627,12 @@ still a GUESS there is marked below:
     s, and are now left to item 16's cancel (GUESS: or an unarmed AI 3
     never calls; both fit). To measure: a point inside 475-700 (e.g.
     600), an escort's hit, an unarmed AI 3 victim that cannot leave.
+    **In an NPC fight** (R: "R19 in NPC fights, wave 37", backlog
+    follow-ups, 2026-11-30): an AI 1 trader victim calls; the range is the
+    attacker's, never a player's (three calls with every ship 2,600+ px
+    from him; medium confidence for the attacker's 700-1,050 px misses);
+    and the attackers are summed by GOVT (an idle unarmed trader of the
+    attacker's govt counted, 6 of 6). Both as NovaJS had them.
 19. **A call with no hit: an NPC of the fleet's side attacking the
     player** (R: "R19 arrival centre, wave 26", finding 2, medium
     confidence: twice the line came ReinfTime 150's delay after the
