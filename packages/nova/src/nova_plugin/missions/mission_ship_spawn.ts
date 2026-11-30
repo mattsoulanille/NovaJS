@@ -53,8 +53,12 @@ import { TargetComponent } from '../ship/index.js';
  *    documented gap (NPCs don't manage cloaks yet). A RESCUE ship
  *    (ShipGoal 5) with it starts live and WAITING rather than adrift
  *    (reference "Contraband / rescue / A14, wave 19"; buildShip).
- *  - -1..-16 (on a nav default): nav defaults aren't modeled;
- *    scattered (documented gap).
+ *  - -1..-16 (on a nav default): ON that sÿst nav default, the
+ *    system's Nth stellar (navDefaultPosition), at rest. MEASURED
+ *    (reference "Ship explosion reach, wave 29": four ShipStart -2 hulks
+ *    sat within 0.4 px of nav default 2's marker, on screen and off).
+ *    A system with fewer stellars than that scatters as ShipStart 0
+ *    (GUESS: never seen).
  *
  * mïsn ShipBehav:
  *  - 0 (always attack the player): spawns aggressed at the owner, and
@@ -157,6 +161,31 @@ export interface MissionShipUniverse {
      * while the player flies into nova:308).
      */
     sameSystem?(a: string, b: string): boolean;
+}
+
+/**
+ * mïsn ShipStart -1..-16 "Appear on top of this nav default": where the
+ * sÿst's `navDefault`th stellar (1-based; its Nav Defaults are its
+ * stellars in order, sÿst NavDef 1-16, which SystemData.planets keeps)
+ * stands. Undefined when the system has no such stellar or its data
+ * fails to load; the caller then scatters the ship as ShipStart 0.
+ */
+export async function navDefaultPosition(
+    gameData: SimulationGameDataInterface, systemId: string,
+    navDefault: number): Promise<Position | undefined> {
+    try {
+        const system = await gameData.data.System.get(systemId);
+        const planetId = system.planets[navDefault - 1];
+        if (planetId === undefined) {
+            return undefined;
+        }
+        const planet = await gameData.data.Planet.get(planetId);
+        return new Position(planet.position[0], planet.position[1]);
+    } catch (e) {
+        console.warn(`Nav default ${navDefault} of ${systemId} failed `
+            + 'to load:', e);
+        return undefined;
+    }
 }
 
 function scatter(random: () => number): Position {
@@ -371,6 +400,9 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         /** Its ShipSyst is -6: it follows the player from system to
          * system (see MissionShipArrival). */
         follows?: boolean,
+        /** Where its ShipStart -1..-16 nav default stands in the system
+         * it spawns in (navDefaultPosition), when it has one. */
+        navDefault?: Position,
     }): Promise<Entity | null> {
     let dude, shipData;
     try {
@@ -420,6 +452,15 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         }
         : options.shipStart === 1
             ? jumpInState(shipData, { next: ctx.random })
+            : options.shipStart < 0 && options.navDefault
+            ? {
+                // On top of the nav default, at rest (wave 29's hulks).
+                // The heading is still a draw: unmeasured, and a
+                // stationary hull's facing is all that is left of it.
+                position: options.navDefault,
+                rotation: new Angle(ctx.random() * 2 * Math.PI),
+                velocity: new Vector(0, 0),
+            }
             : {
                 position: scatter(ctx.random),
                 rotation: new Angle(ctx.random() * 2 * Math.PI),
@@ -779,6 +820,11 @@ async function buildShipsForMission(ctx: SpawnContext, missionId: string,
             && objective.shipId === undefined) {
             objective.shipId = await freezeShipType(ctx, objective.dudeId);
         }
+        // ShipStart -1..-16: the nav default of the system they spawn in.
+        const navDefault = count > 0 && objective.shipStart < 0
+            ? await navDefaultPosition(ctx.gameData, systemId,
+                -objective.shipStart)
+            : undefined;
         for (let i = count; i > 0; i--) {
             const ship = await buildShip(ctx, missionId, objective.dudeId, {
                 aux: false,
@@ -791,6 +837,7 @@ async function buildShipsForMission(ctx: SpawnContext, missionId: string,
                 // ShipSyst -6: it follows the player, so on a jump it
                 // comes in with them (MissionShipArrival).
                 follows: objective.systemId === null,
+                ...(navDefault ? { navDefault } : {}),
                 ...(active.autoAbortOnBoard
                     ? { autoAbortOnBoard: true } : {}),
                 // A përs replacement is by the Bible's own wording a

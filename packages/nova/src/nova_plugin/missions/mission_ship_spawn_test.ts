@@ -3,6 +3,8 @@ import { getDefaultDudeData } from 'novadatainterface/dude_data';
 import { getDefaultGovtData } from 'novadatainterface/govt_data';
 import { getDefaultMissionData, MissionData } from 'novadatainterface/mission_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
+import { getDefaultPlanetData } from 'novadatainterface/planet_data';
+import { getDefaultSystemData } from 'novadatainterface/system_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { Entity } from 'nova_ecs/entity';
 import { DisabledComponent } from '../ship/index.js';
@@ -292,6 +294,57 @@ describe('buildMissionShipSpawns', () => {
                 makePlayer(makeObjective({ total: 1, shipStart: 2 })), OWNER,
                 'nova:128', makeGameData(), makeUniverse());
             expect(waitingForRescue(other)).toBeFalse();
+        });
+
+    describe('ShipStart -1..-16 ("appear on top of this nav default")',
+        () => {
+            /** A system whose nav defaults 1 and 2 stand apart. */
+            function navGameData(): MockGameData {
+                const gameData = makeGameData();
+                gameData.data.System.map.set('nova:128', {
+                    ...getDefaultSystemData(),
+                    id: 'nova:128',
+                    planets: ['nova:700', 'nova:701'],
+                });
+                gameData.data.Planet.map.set('nova:700', {
+                    ...getDefaultPlanetData(), id: 'nova:700',
+                    position: [-292, -222],
+                });
+                gameData.data.Planet.map.set('nova:701', {
+                    ...getDefaultPlanetData(), id: 'nova:701',
+                    position: [750, 781],
+                });
+                return gameData;
+            }
+
+            it('puts the ship ON the nav default, at rest (reference '
+                + '"Ship explosion reach, wave 29": ShipStart -2 hulks sat '
+                + 'on nav default 2)', async () => {
+                    for (const [shipStart, at] of [[-1, [-292, -222]],
+                        [-2, [750, 781]]] as const) {
+                        const [ship] = await buildMissionShipSpawns(
+                            makePlayer(makeObjective({ total: 1, shipStart })),
+                            OWNER, 'nova:128', navGameData(), makeUniverse());
+                        const movement =
+                            ship.components.get(MovementStateComponent)!;
+                        expect([movement.position.x, movement.position.y])
+                            .toEqual([...at]);
+                        expect([movement.velocity.x, movement.velocity.y])
+                            .toEqual([0, 0]);
+                    }
+                });
+
+            it('scatters a ship whose nav default the system lacks, as '
+                + 'ShipStart 0', async () => {
+                    const [ship] = await buildMissionShipSpawns(
+                        makePlayer(makeObjective({ total: 1, shipStart: -3 })),
+                        OWNER, 'nova:128', navGameData(), makeUniverse());
+                    expect(ship).toBeDefined();
+                    const position =
+                        ship.components.get(MovementStateComponent)!.position;
+                    expect([position.x, position.y]).not.toEqual([-292, -222]);
+                    expect([position.x, position.y]).not.toEqual([750, 781]);
+                });
         });
 
     it('spawns in a STACKED DUPLICATE of the frozen objective system '
