@@ -736,8 +736,10 @@ export class Spaceport extends Menu<Entity> {
                 this.releaseReadout();
             }
             // Every location's offers are fixed by the touch-down, after
-            // the landing pass (#324): a venue opened later in the visit
-            // offers nothing an accept made available meanwhile.
+            // the landing pass (#324): a venue opened later in the landing
+            // offers nothing an accept made available meanwhile. A later
+            // touch-down in the visit adds what qualifies then, if a
+            // mission has ended since (yardoffer, noteMissionsEnded).
             try {
                 this.transaction.rollOfferSets();
             } catch (e) {

@@ -7,8 +7,8 @@ import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
 import {
-    acceptOffer, LOCATION_BAR, LOCATION_MAIN_SPACEPORT, LOCATION_MISSION_COMPUTER,
-    LOCATION_TRADING,
+    abortMission, acceptOffer, LOCATION_BAR, LOCATION_MAIN_SPACEPORT,
+    LOCATION_MISSION_COMPUTER, LOCATION_SHIPYARD, LOCATION_TRADING,
     MissionOffer,
 } from '../nova_plugin/missions/index.js';
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
@@ -459,74 +459,189 @@ describe('a landing\'s offers (#324)', () => {
                 env.universe, LOCATION_TRADING))).toEqual([MANIFEST]);
         });
 
-    // ── The main spaceport is asked again at every touch-down ───────────
+    // ── A mission that ENDS brings its offers at the next touch-down ────
+
+    type Mission = Setup['universe']['missions'][number];
 
     /**
-     * Runs `body` with a main-spaceport (AvailLoc 3) twin of the Charter
-     * Toast in the shared universe: offered on landing at Coldharbour once
-     * b107 is set — the shape of ARPIA's X5 (arpia:1022), which an earlier
-     * accept's bit opens "tomorrow".
+     * Runs `body` with `extra` missions added to the shared universe (and
+     * taken out again after).
      */
-    async function withSpaceportFollowUp(env: Setup,
-        body: (id: string) => Promise<void>) {
-        const toast = env.universe.missions.find(m => m.id === TOAST)!;
-        const followUp = {
-            ...toast, id: 'nova:999', name: 'Charter Welcome',
-            availLoc: LOCATION_MAIN_SPACEPORT,
-        };
+    async function withMissions(env: Setup, extra: Mission[],
+        body: () => Promise<void>) {
         const universe = env.universe as unknown as
-            { missions: typeof toast[]; missionsById: Map<string, typeof toast> };
-        universe.missions.push(followUp);
-        universe.missionsById.set(followUp.id, followUp);
+            { missions: Mission[]; missionsById: Map<string, Mission> };
+        for (const mission of extra) {
+            universe.missions.push(mission);
+            universe.missionsById.set(mission.id, mission);
+        }
         try {
-            await body(followUp.id);
+            await body();
         } finally {
-            universe.missions.splice(universe.missions.indexOf(followUp), 1);
-            universe.missionsById.delete(followUp.id);
+            for (const mission of extra) {
+                universe.missions.splice(universe.missions.indexOf(mission), 1);
+                universe.missionsById.delete(mission.id);
+            }
         }
     }
 
-    it('asks a main-spaceport mission an accept opened at the next '
-        + 'touch-down in the same system, with no jump (ARPIA X4 -> X5, '
-        + 'reference "A next-day AvailLoc 3 mission on a re-landing")',
-        async () => {
-            const env = await setup();
-            await withSpaceportFollowUp(env, async followUp => {
-                const spaceport = (landing: LandedTransaction) =>
-                    ids(landingOffers(landing.offerSets, landing.session,
-                        env.universe, LOCATION_MAIN_SPACEPORT,
-                        landing.offerRolls));
-                const first = await land(env);
-                expect(spaceport(first)).not.toContain(followUp);
-                acceptElsewhere(first, CHARTER);
+    const FOLLOW_UP = 'nova:999';
+    const YARD_JOB = 'nova:998';
+    const DECISION = 'nova:997';
+    const STAYS = 'nova:996';
 
+    /**
+     * The Charter Toast's twins at the main spaceport (FOLLOW_UP, the
+     * shape of ARPIA's X5, arpia:1022) and in the shipyard (YARD_JOB, the
+     * shape of ARPIA's "Save Terraform Team", arpia:1071), both waiting on
+     * b107; and DECISION, a main-spaceport twin of the Refuge Run charter
+     * that sets b107 and AUTO-ABORTS (mïsn Flags 0x0001), the shape of
+     * ARPIA's "Adoption" (arpia:1070); STAYS, a BBS twin of the charter
+     * that sets b107 and stays active. Neither clears b107 in OnAbort (the
+     * charter's own `!b107` would take the offers away again).
+     */
+    function chainMissions(env: Setup): Mission[] {
+        const toast = env.universe.missions.find(m => m.id === TOAST)!;
+        const charter = env.universe.missions.find(m => m.id === CHARTER)!;
+        return [
+            { ...toast, id: FOLLOW_UP, name: 'Charter Welcome',
+                availLoc: LOCATION_MAIN_SPACEPORT },
+            { ...toast, id: YARD_JOB, name: 'Charter Refit',
+                availLoc: LOCATION_SHIPYARD },
+            { ...charter, id: DECISION, name: 'Charter Decision',
+                availLoc: LOCATION_MAIN_SPACEPORT, onAbort: '',
+                flags: { ...charter.flags, autoAbort: true } },
+            { ...charter, id: STAYS, name: 'Charter Standing', onAbort: '' },
+        ];
+    }
+
+    /** Which of the b107 offers the venues of `landing` offer now. */
+    function offered(env: Setup, landing: LandedTransaction) {
+        const chained = new Set([FOLLOW_UP, TOAST, MANIFEST, YARD_JOB]);
+        const at = (location: number) => ids(landingOffers(landing.offerSets,
+            landing.session, env.universe, location, landing.offerRolls))
+            .filter(id => chained.has(id));
+        return {
+            spaceport: at(LOCATION_MAIN_SPACEPORT),
+            bar: at(LOCATION_BAR),
+            trade: at(LOCATION_TRADING),
+            shipyard: at(LOCATION_SHIPYARD),
+        };
+    }
+
+    /** Takes `missionId` from `location`'s offers, as a click would. */
+    function acceptAt(transaction: LandedTransaction, location: number,
+        missionId: string) {
+        const offer = landingOffers(transaction.offerSets, transaction.session,
+            transaction.universe, location, transaction.offerRolls)
+            .find(candidate => candidate.data.id === missionId);
+        expect(offer).withContext(`${missionId} on offer`).toBeDefined();
+        expect(acceptOffer(transaction.session.machinery, offer!,
+            transaction.session.outfits).accepted).toBeTrue();
+    }
+
+    const NOTHING = { spaceport: [], bar: [], trade: [], shipyard: [] };
+    const EVERYTHING = {
+        spaceport: [FOLLOW_UP], bar: [TOAST], trade: [MANIFEST],
+        shipyard: [YARD_JOB],
+    };
+
+    it('offers nothing an auto-abort setter opened in the same landing, and '
+        + 'all of it at the next touch-down in the visit (ARPIA "Adoption" -> '
+        + '"Save Terraform Team", reference "yardoffer" run A)', async () => {
+            const env = await setup();
+            await withMissions(env, chainMissions(env), async () => {
+                const shown: string[] = [];
+                const popup = {
+                    show: async (text: string) => {
+                        shown.push(text);
+                        return 'refuse';
+                    },
+                } as unknown as OfferPopup;
+                const first = await land(env);
+                acceptAt(first, LOCATION_MAIN_SPACEPORT, DECISION);
+                // It auto-aborted: never active, but its bit is set.
+                expect(first.state.missions.has(DECISION)).toBeFalse();
+                expect(first.state.bits.has(BITS.charterSigned)).toBeTrue();
+
+                // "Drop by the shipyard": nothing there, nor anywhere else,
+                // for the rest of this landing.
+                await presentVenueOffersIn(first, popup, LOCATION_SHIPYARD);
+                expect(shown).withContext('the same landing').toEqual([]);
+                expect(offered(env, first)).withContext('the same landing')
+                    .toEqual(NOTHING);
+
+                // Take off and land again, no jump: every location has it.
                 const again = await land(env, first.commit());
                 expect(again.offerSets).withContext('the same visit')
                     .toBe(first.offerSets);
-                expect(spaceport(again)).withContext('re-landed')
-                    .toContain(followUp);
-                // The bar stays frozen for the visit (#324 wave 21/22).
-                expect(ids(landingOffers(again.offerSets, again.session,
-                    env.universe, LOCATION_BAR, again.offerRolls)))
-                    .not.toContain(TOAST);
+                expect(offered(env, again)).toEqual(EVERYTHING);
+                await presentVenueOffersIn(again, popup, LOCATION_SHIPYARD);
+                expect(shown.length).toBe(1);
             });
         });
 
-    it('keeps a main-spaceport offer\'s frozen choices on a re-landing that '
-        + 'adds another', async () => {
+    it('adds nothing on a re-landing after an accept whose mission stays '
+        + 'active, the main spaceport included, until it ends (reference '
+        + '"yardoffer" run S, "#324 wave 22")', async () => {
             const env = await setup();
-            await withSpaceportFollowUp(env, async followUp => {
+            await withMissions(env, chainMissions(env), async () => {
                 const first = await land(env);
-                const before = first.offerSets.get(LOCATION_MAIN_SPACEPORT)!;
-                const kept = [...before];
-                acceptElsewhere(first, CHARTER);
+                acceptElsewhere(first, STAYS);
+                expect(first.state.missions.has(STAYS)).toBeTrue();
+
                 const again = await land(env, first.commit());
-                const after = again.offerSets.get(LOCATION_MAIN_SPACEPORT)!;
+                expect(offered(env, again)).toEqual(NOTHING);
+
+                // Its Abort ends it: the NEXT touch-down brings the offers.
+                const visit = again.savepoint('abort');
+                abortMission(again.session.machinery, STAYS, again.outfits);
+                again.release(visit);
+                expect(offered(env, again)).withContext('the abort\'s landing')
+                    .toEqual(NOTHING);
+                const third = await land(env, again.commit());
+                expect(offered(env, third)).toEqual(EVERYTHING);
+
+                // A new system visit rolls everything afresh, as before.
+                enterSystem();
+                const next = await land(env, third.commit());
+                expect(next.offerSets).not.toBe(third.offerSets);
+                expect(offered(env, next)).toEqual(EVERYTHING);
+            });
+        });
+
+    it('counts a mission that ended between two landings of the visit (an '
+        + 'in-flight Abort)', async () => {
+            const env = await setup();
+            await withMissions(env, chainMissions(env), async () => {
+                const first = await land(env);
+                acceptElsewhere(first, STAYS);
+                const hull = first.commit();
+                // Aborted in flight: gone from the hull, no docked event.
+                hull.components.get(MissionsComponent)!.delete(STAYS);
+                // The spaceport's touch-down: the landing pass, then the roll.
+                const again = await LandedTransaction.open(hull, env.gameData,
+                    env.universe, COLDHARBOUR);
+                await again.processLanding();
+                again.rollOfferSets();
+                expect(offered(env, again)).toEqual(EVERYTHING);
+            });
+        });
+
+    it('keeps an offer\'s frozen choices when a re-landing adds others',
+        async () => {
+            const env = await setup();
+            await withMissions(env, chainMissions(env), async () => {
+                const first = await land(env);
+                const before = first.offerSets.get(LOCATION_MISSION_COMPUTER)!;
+                const tally = before.find(offer => offer.data.id === TALLY)!;
+                acceptAt(first, LOCATION_MAIN_SPACEPORT, DECISION);
+                const again = await land(env, first.commit());
+                const after = again.offerSets.get(LOCATION_MISSION_COMPUTER)!;
                 expect(after).toBe(before);
-                for (const offer of kept) {
-                    expect(after).toContain(offer);
-                }
-                expect(after.map(offer => offer.data.id)).toContain(followUp);
+                // The Post Bag (b107) is added; the tally is the same offer.
+                expect(after.map(offer => offer.data.id)).toContain(POST_BAG);
+                expect(after).toContain(tally);
             });
         });
 

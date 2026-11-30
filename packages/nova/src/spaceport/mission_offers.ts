@@ -248,12 +248,83 @@ export const LANDING_OFFER_LOCATIONS: readonly number[] = [
 ];
 
 /**
+ * How many missions have ENDED in each system visit — completed, failed,
+ * aborted (the mission-info Abort, an `Axxx`) or auto-aborted (mïsn Flags
+ * 0x0001, the accept itself) — keyed by the visit's {@link OfferRolls}
+ * like the frozen sets, so a system entry starts again from 0. Each
+ * stellar's sets remember the count they were last brought up to date
+ * against (refreshedAt); a touch-down that finds the count moved adds what
+ * qualifies now at every location (rollLandingOffers). See
+ * {@link noteMissionsEnded} for the measurement.
+ */
+const endingsByVisit = new WeakMap<OfferRolls, number>();
+const refreshedAt = new WeakMap<LandingOffers, number>();
+
+/**
+ * Records that `count` missions ended in the `rolls` visit
+ * (LandedTransaction.flush and the touch-down's drained in-flight
+ * notices call it with the ending events they see).
+ *
+ * MEASURED (reference "Venue offers after a mission ends in the visit
+ * (yardoffer)", 2026-11-29): a mission ENDING is what brings the offers it
+ * made available, at the NEXT touch-down in the same visit, at EVERY
+ * location. ARPIA's "Adoption" shape (an auto-abort AvailLoc 3 setter
+ * whose accept sets the bit a shipyard mission waits on) offered nothing
+ * in the shipyard, outfitter, trade center, bar or BBS for the rest of
+ * that landing; the take-off and re-landing brought all five, and the
+ * spaceport's own AvailLoc 3 follow-up. The same setter WITHOUT the
+ * auto-abort (it stays active) brought nothing on the re-landing either
+ * (as #324 wave 22's BBS setter and the button-width / special-cargo side
+ * findings); its mission-info ABORT then did, at the next re-landing.
+ */
+export function noteMissionsEnded(rolls: OfferRolls | undefined,
+    count = 1): void {
+    if (rolls && count > 0) {
+        endingsByVisit.set(rolls, (endingsByVisit.get(rolls) ?? 0) + count);
+    }
+}
+
+/**
+ * The player's active missions as the `rolls` visit last saw them
+ * (noteActiveMissions).
+ */
+const activeByVisit = new WeakMap<OfferRolls, ReadonlySet<string>>();
+
+/**
+ * Records the player's active missions for the `rolls` visit, counting an
+ * ending (noteMissionsEnded) for every one the visit saw before that is
+ * gone now. The events say most endings; this catches the ones that leave
+ * none on the docked side, like an Abort in the in-flight mission dialog
+ * between two landings of the visit. Counting an ending twice is harmless:
+ * only a change of the count matters.
+ */
+export function noteActiveMissions(rolls: OfferRolls | undefined,
+    active: Iterable<string>): void {
+    if (!rolls) {
+        return;
+    }
+    const now = new Set(active);
+    const before = activeByVisit.get(rolls);
+    if (before) {
+        noteMissionsEnded(rolls, [...before].filter(id => !now.has(id)).length);
+    }
+    activeByVisit.set(rolls, now);
+}
+
+/** Whether a mission event of `type` is an ending (see noteMissionsEnded). */
+export function isMissionEnding(type: string): boolean {
+    return type === 'completed' || type === 'failed'
+        || type === 'aborted' || type === 'autoAborted';
+}
+
+/**
  * Rolls every location's offer set at the TOUCH-DOWN (#324), against the
  * working copy as the landing pass left it (completions, failures and
  * their set strings applied), before the main spaceport's AvailLoc 3
  * popups. A location the visit already rolled at this stellar is kept: a
- * re-landing adds nothing, EXCEPT at the main spaceport (AvailLoc 3),
- * where it adds what qualifies now (addNewlyQualifying, onedaylater).
+ * re-landing adds nothing, UNLESS a mission has ended in the visit since
+ * this stellar's sets were last brought up to date (noteMissionsEnded):
+ * then every location adds what qualifies now (addNewlyQualifying).
  *
  * MEASURED (reference "#324 wave 22", finding 3): the shipyard and the
  * outfitter, opened for the FIRST time after an accept that made their
@@ -261,7 +332,9 @@ export const LANDING_OFFER_LOCATIONS: readonly number[] = [
  * location's first open (main's earlier guess). And finding 4 (one run):
  * a second landing in the same system, on a new day, added nothing either
  * and kept the AvailRandom draw, which points at the Bible's "recalculated
- * each time you warp into a system" for the whole offer set.
+ * each time you warp into a system" for the whole offer set. (That setter
+ * stayed active; one that ENDS does bring its offers on the re-landing:
+ * yardoffer, noteMissionsEnded.)
  *
  * GUESS: the moment within the visit. The original's set may be fixed at
  * the system entry itself; here it is the stellar's first touch-down in
@@ -274,46 +347,41 @@ export const LANDING_OFFER_LOCATIONS: readonly number[] = [
 export function rollLandingOffers(landing: LandingOffers,
     session: MissionSession, universe: MissionUniverse,
     rolls?: OfferRolls): void {
+    const endings = rolls ? endingsByVisit.get(rolls) ?? 0 : 0;
+    const stale = landing.size > 0
+        && (refreshedAt.get(landing) ?? 0) !== endings;
     for (const location of LANDING_OFFER_LOCATIONS) {
         const frozen = landing.get(location);
         if (!frozen) {
             landing.set(location,
                 rollOffers(session, universe, location, rolls));
-        } else if (location === LOCATION_MAIN_SPACEPORT) {
+        } else if (stale) {
             addNewlyQualifying(frozen, session, universe, location, rolls);
         }
     }
+    refreshedAt.set(landing, endings);
 }
 
 /**
- * THE MAIN SPACEPORT IS ASKED AGAIN AT EVERY TOUCH-DOWN (onedaylater,
- * 2026-11-29). MEASURED (reference "A next-day AvailLoc 3 mission on a
- * re-landing (onedaylater)"): ARPIA's "Silent mission - X4" (arpia:1021,
- * a trade-center tip that sets b20065 and says "Be in the spaceport
- * tomorrow") and its follow-up X5 (arpia:1022, AvailLoc 3 on b20065,
- * closed two days later by crön arpia:392's OnEnd), copied onto the test
- * kit with the tip in the bar: the original asked the follow-up on the
- * NEXT DAY'S RE-LANDING in the same system, no jump between. With the
- * whole set frozen for the visit, NovaJS never asked it, and only a game
- * load (a new visit) brought it — a playtester's ARPIA story stalled on
- * exactly that, and the X-chain's "missed" crön then resets the story.
+ * A RE-LANDING AFTER A MISSION ENDED ADDS WHAT QUALIFIES NOW, at every
+ * location (yardoffer, 2026-11-29; see noteMissionsEnded for the
+ * measurement). The offers already in a set keep their frozen choices
+ * (destination, cargo), and a mission's AvailRandom answer is still the
+ * visit's (the rolls map); withdrawals stay live at every read
+ * (landingOffers).
  *
- * So a re-landing ADDS the AvailLoc 3 missions that qualify now and were
- * not in the visit's set: the ones already in it keep their frozen
- * choices (destination, cargo), and a mission's AvailRandom answer is
- * still the visit's (the rolls map). The other locations stay frozen for
- * the visit, as measured (#324 waves 21, 22, 24: a BBS job, a shipyard
- * and an outfitter offer that an accept made available waited for the
- * next system entry). Withdrawals stay live at every read (landingOffers).
- *
- * The control run moved the tip to the main spaceport itself (AvailLoc
- * 3, accepted on the first landing): the follow-up was asked on the
- * next-day re-landing all the same. KNOWN DIFFERENCE: two earlier side
- * findings saw a bit-chained AvailLoc 3 offer go unasked on re-landings
- * ("Offer buttons fit their labels" side finding 1, "Special cargo that
- * weighs nothing" finding 4); those rigs' setters were inert missions
- * that stayed ACTIVE (this one auto-aborts), and that run's "a few
- * offers, then none" was not explained either. Not separated.
+ * History: onedaylater (2026-11-29, reference "A next-day AvailLoc 3
+ * mission on a re-landing") first added the main spaceport's newly
+ * qualifying missions at EVERY re-landing — ARPIA's "Silent mission - X4"
+ * tip (arpia:1021) and its next-day follow-up X5 (arpia:1022). That tip
+ * auto-aborts, which is the ending this rule keys on: the measurement
+ * that followed (a setter that stays active brings nothing on the
+ * re-landing, at the spaceport or anywhere else) replaced "always, at the
+ * spaceport only" with "after an ending, everywhere". It also explains the
+ * earlier side findings ("Offer buttons fit their labels" side finding 1,
+ * "Special cargo that weighs nothing" finding 4) whose bit-chained
+ * AvailLoc 3 offers went unasked on re-landings: their setters stayed
+ * active.
  */
 function addNewlyQualifying(frozen: MissionOffer[], session: MissionSession,
     universe: MissionUniverse, location: number, rolls?: OfferRolls): void {
@@ -332,9 +400,9 @@ function addNewlyQualifying(frozen: MissionOffer[], session: MissionSession,
  *
  * THE SET IS ROLLED ONCE PER SYSTEM VISIT, PER STELLAR AND LOCATION, at the
  * stellar's first touch-down in the visit (rollLandingOffers), and never
- * grows until the next system entry (the main spaceport's set excepted: a
- * re-landing adds to it, see addNewlyQualifying). The original adds nothing in the
- * visit (reference "#324 mission BBS after an accept, wave 21", finding 2;
+ * grows within a landing; a later touch-down in the visit adds to it only
+ * after a mission has ended (noteMissionsEnded, addNewlyQualifying). The
+ * original adds nothing in the landing (reference "#324 mission BBS after an accept, wave 21", finding 2;
  * "#324 wave 22", findings 3 and 4): a BBS job, a bar offer and a venue
  * offer that an accept made available were not offered on reopening the
  * BBS, walking back into the bar or the trade center, opening the shipyard

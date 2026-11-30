@@ -31,8 +31,8 @@ import {
     processLandingOn, replaceMap, replaceSet,
 } from './mission_session.js';
 import {
-    LandingOffers, OfferRolls, offerRollsForSystem, rollLandingOffers,
-    visitOfferSets,
+    isMissionEnding, LandingOffers, noteActiveMissions, noteMissionsEnded,
+    OfferRolls, offerRollsForSystem, rollLandingOffers, visitOfferSets,
 } from './mission_offers.js';
 import { MissionUniverse } from './mission_universe.js';
 import {
@@ -552,8 +552,12 @@ export class LandedTransaction {
     /**
      * The touch-down's offer roll (#324): every location's set this
      * stellar has not had yet in the system visit is rolled now, against
-     * the working copy as it stands (mission_offers.ts rollLandingOffers).
-     * The spaceport calls it right after {@link processLanding}, before
+     * the working copy as it stands (mission_offers.ts rollLandingOffers);
+     * the sets it already has gain what qualifies now if a mission has
+     * ended in the visit since they were last brought up to date
+     * (noteMissionsEnded, counted by {@link flush} and the landing's
+     * drained notices). The spaceport calls it right after
+     * {@link processLanding}, before
      * the AvailLoc 3 popups.
      */
     rollOfferSets(): void {
@@ -573,6 +577,11 @@ export class LandedTransaction {
      */
     async processLanding(): Promise<MissionEvent[]> {
         const classBefore = this.hull.components.get(ShipComponent)?.id;
+        // The missions the ship touched down with: one the visit's last
+        // landing lifted off with that is gone ended in flight
+        // (mission_offers.ts noteActiveMissions).
+        noteActiveMissions(this.offerRolls,
+            (this.hull.components.get(MissionsComponent) ?? new Map()).keys());
         // The day's set strings (a crön's OnEnd, a deadline OnFailure) may
         // Q / M / N / T / P: recorded as any landed string's are, so a Q
         // there leaves after the landing's popups (spaceport.ts).
@@ -605,8 +614,15 @@ export class LandedTransaction {
         await this.refresh();
         // Drained only once the landing has gone through (see
         // processEntityLanding for the lost-notice seam this order closes).
-        this.landingEvents =
-            [...drainPendingMissionNotices(this.hull), ...events];
+        const notices = drainPendingMissionNotices(this.hull);
+        // A mission that ended away from the spaceport (an in-flight
+        // failure, a deferred auto-abort, a crön's Axxx) ended in this
+        // visit too: the touch-down's roll brings what that opened
+        // (mission_offers.ts noteMissionsEnded). The landing pass's own
+        // endings were counted by the flush above.
+        noteMissionsEnded(this.offerRolls,
+            notices.filter(event => isMissionEnding(event.type)).length);
+        this.landingEvents = [...notices, ...events];
         return this.landingEvents;
     }
 
@@ -806,6 +822,13 @@ export class LandedTransaction {
         }
         const fresh = events.slice(this.eventsFlushed);
         this.eventsFlushed = events.length;
+        // A mission that ended here (the landing pass, an auto-abort
+        // accept, the mission-info Abort, an Axxx) brings what it opened
+        // at the visit's NEXT touch-down, at every location — never in
+        // this landing (mission_offers.ts noteMissionsEnded).
+        noteMissionsEnded(this.offerRolls,
+            fresh.filter(event => isMissionEnding(event.type)).length);
+        noteActiveMissions(this.offerRolls, this.session.state.missions.keys());
         return fresh;
     }
 
