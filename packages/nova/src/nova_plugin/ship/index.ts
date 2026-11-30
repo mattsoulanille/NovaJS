@@ -34,6 +34,7 @@ export * from './weapon_components.js';
 export * from './bay_fighter_component.js';
 export * from './stellar_defender.js';
 export * from './ship_cap.js';
+export * from './junk_upkeep.js';
 
 import { Domain, domainPlugin } from '../core/index.js';
 import { ShipPlugin } from './ship_plugin.js';
@@ -43,10 +44,11 @@ import { HealthPlugin } from './health_plugin.js';
 import { CloakPlugin } from './cloak_plugin.js';
 import { IonizedPlugin } from './ionization_plugin.js';
 import { CargoPlugin } from './cargo_plugin.js';
+import { JunkUpkeepPlugin } from './junk_upkeep.js';
 
 export const ShipDomain: Domain = {
     name: 'ship',
     dependsOn: ['core', 'player'],
-    plugins: [ShipPlugin, DeathPlugin, OutfitPlugin, HealthPlugin, CloakPlugin, IonizedPlugin, CargoPlugin],
+    plugins: [ShipPlugin, DeathPlugin, OutfitPlugin, HealthPlugin, CloakPlugin, IonizedPlugin, CargoPlugin, JunkUpkeepPlugin],
 };
 export const ShipDomainPlugin = domainPlugin(ShipDomain);
