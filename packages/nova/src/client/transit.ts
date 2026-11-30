@@ -30,12 +30,11 @@ import { jumpFadeCovering, whiteOutDeparture } from '../display/jump_fade_plugin
 import { showDepartureMessages } from '../display/status_message_plugin.js';
 import { nextFrame } from './frame_slice.js';
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
-import { daysPerJump } from '../nova_plugin/player/index.js';
 import {
     GateArrivalComponent, planGateTransitRecovery,
     planHyperspaceJumpRecovery,
 } from '../nova_plugin/travel/index.js';
-import { ShipComponent, ShipPhysicsComponent } from '../nova_plugin/ship/index.js';
+import { departedShipJumpDays } from './jump_days.js';
 import { advanceEntityDate } from '../spaceport/mission_session.js';
 import { carryFlyingEscorts } from './flying_escorts.js';
 import {
@@ -182,9 +181,10 @@ export function followHyperspaceJump(runtime: ClientRuntime,
  * A jump takes days (by ship mass, adjusted by any "hyperspace speed
  * mod" outfits); advance the player's calendar while the entity is
  * between simulations. The date rides to peers with the re-added entity.
- * The derived ShipPhysicsComponent already sums the outfit mods; fall
- * back to the raw ship data if it isn't populated yet. A multi-jump
- * costs one jump's days, however many hops it takes (Matthew, 2026-11-27).
+ * The days come from physics re-derived off the entity's outfits
+ * (jump_days.ts: the event's entity never carries ShipPhysicsComponent).
+ * A multi-jump costs one jump's days, however many hops it takes
+ * (Matthew, 2026-11-27).
  */
 async function advanceDateForJump(runtime: ClientRuntime, entity: Entity):
     Promise<JumpDaysRequests> {
@@ -207,18 +207,8 @@ async function advanceDateForJump(runtime: ClientRuntime, entity: Entity):
         },
     };
     try {
-        const derived = entity.components.get(ShipPhysicsComponent);
-        let mass = derived?.mass;
-        let speedMod = derived?.hyperspaceSpeedMod ?? 0;
-        if (mass === undefined) {
-            const shipId = entity.components.get(ShipComponent)?.id;
-            const physics = shipId
-                ? (await gameData.data.Ship.get(shipId)).physics
-                : undefined;
-            mass = physics?.mass ?? 100;
-            speedMod = physics?.hyperspaceSpeedMod ?? 0;
-        }
-        await advanceEntityDate(entity, daysPerJump(mass, speedMod),
+        await advanceEntityDate(entity,
+            await departedShipJumpDays(entity, gameData),
             MissionUniverse.shared(gameData), gameData, { operators });
     } catch (e) {
         // THE DATE COST IS FORFEIT, DELIBERATELY, and the jump still
