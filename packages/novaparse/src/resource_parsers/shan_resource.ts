@@ -100,18 +100,10 @@ class ShanResource extends BaseResource {
             unfoldWhenFiring: (flagN & 0x80) > 0,
             adjustForOffset: (flagN & 0x100) > 0,
         };
-        if (flagN & 0x1)
-            this.flags.extraFramePurpose = "banking";
-        if (flagN & 0x2)
-            this.flags.extraFramePurpose = "folding";
-        if (flagN & 0x4)
-            this.flags.extraFramePurpose = "keyCarried";
-        if (flagN & 0x8)
-            this.flags.extraFramePurpose = "animation";
-        if ((flagN & 0x3) == 3) {
-            this.flags.extraFramePurpose = "banking";
-            this.flags.displayEngineGlowWhenTurning = true;
-        }
+        this.flags.extraFramePurpose = extraFramePurpose(flagN);
+        // The Bible's one sanctioned combination: banking frames plus an
+        // engine glow that shows whenever the ship turns.
+        this.flags.displayEngineGlowWhenTurning = (flagN & 0x3) === 0x3;
 
         this.animDelay = r.int16();
         this.weapDecay = r.int16();
@@ -169,6 +161,32 @@ class ShanResource extends BaseResource {
             downCompress,
         };
     }
+}
+
+/**
+ * What a shän's extra base sprite sets are for, from the low four Flags
+ * bits. The Bible calls 0x0001 / 0x0002 / 0x0004 / 0x0008 mutually
+ * exclusive but plug-ins set several at once, and the original then
+ * honours the LOWEST bit set: banking over folding over KeyCarried over
+ * the in-sequence animation (reference "Core thruster (corethruster)",
+ * 2026-11-29). ARPIA's Illyana and Sylvatha (shän arpia:415 / 416, Flags
+ * 0x0046) fold, so their second set, an engine glow without the middle
+ * core plume, is the flight pose and the core burns only for a jump.
+ */
+export function extraFramePurpose(flags: number): string {
+    if (flags & 0x1) {
+        return "banking";
+    }
+    if (flags & 0x2) {
+        return "folding";
+    }
+    if (flags & 0x4) {
+        return "keyCarried";
+    }
+    if (flags & 0x8) {
+        return "animation";
+    }
+    return "unknown";
 }
 
 export { ShanResource };

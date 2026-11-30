@@ -437,6 +437,13 @@ export function continuousRawSet(timeMs: number, setsPerSecond: number): number 
  *   set 0 has the claws swept wide OPEN, set 5 has them wrapped tight
  *   against the body. The miner rests wrapped and unwraps to fire, so
  *   rest = set 5 and the fire gate's "fully unfolded" = set 0.
+ * - ARPIA Illyana / Sylvatha (shän arpia:415 / 416, Flags 0x0046, which
+ *   folds: the lowest extra-frame bit wins, see shan_resource.ts
+ *   extraFramePurpose): 2 sets whose hulls are identical; only the engine
+ *   GLOW differs, set 0 with the middle core plume and set 1 without. The
+ *   original burns the outer thrusters in flight (rest = set 1) and the
+ *   core only for a jump (reference "Core thruster (corethruster)",
+ *   2026-11-29). Every multi-set layer follows the fold, the glow too.
  *
  * See ship_animation_test.ts, which pins both of these.
  */

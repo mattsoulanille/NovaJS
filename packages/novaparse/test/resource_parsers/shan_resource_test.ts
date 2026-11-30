@@ -1,6 +1,6 @@
 import "jasmine";
-import { readResourceFork, ResourceMap } from "resource_fork";
-import { ShanResource } from "../../src/resource_parsers/shan_resource.js";
+import { readResourceFork, Resource, ResourceMap } from "resource_fork";
+import { extraFramePurpose, ShanResource } from "../../src/resource_parsers/shan_resource.js";
 import { defaultIDSpace } from "./default_id_space.js";
 
 import { resolveFixture } from "../../test/fixtures.js";
@@ -164,6 +164,41 @@ describe("ShanResource", () => {
         expect(miner.flags.hideLightsWhenDisabled).toBe(true);
         expect(miner.flags.unfoldWhenFiring).toBe(true);
         expect(miner.flags.adjustForOffset).toBe(false);
+    });
+
+    /** The miner's real shän bytes with the Flags word (offset 46) replaced. */
+    function withFlags(flags: number): ShanResource {
+        const src = rf.shän[379];
+        const bytes = new Uint8Array(src.data.byteLength);
+        bytes.set(new Uint8Array(src.data.buffer, src.data.byteOffset, src.data.byteLength));
+        const data = new DataView(bytes.buffer);
+        data.setUint16(46, flags);
+        return new ShanResource(new Resource(src.type, src.id, src.name, data), idSpace);
+    }
+
+    // Reference "Core thruster (corethruster)", 2026-11-29: with several
+    // of the "mutually exclusive" extra-frame bits set, the original
+    // honours the lowest one.
+    it("lets the lowest extra-frame bit win when several are set", () => {
+        expect(extraFramePurpose(0x0046)).toEqual("folding"); // ARPIA Illyana / Sylvatha
+        expect(extraFramePurpose(0x000A)).toEqual("folding");
+        expect(extraFramePurpose(0x000C)).toEqual("keyCarried");
+        expect(extraFramePurpose(0x0005)).toEqual("banking");
+        expect(extraFramePurpose(0x0040)).toEqual("unknown");
+    });
+
+    it("parses ARPIA's Flags 0x0046 as folding, keeping the 0x0040 bit", () => {
+        const arpia = withFlags(0x0046);
+        expect(arpia.flags.extraFramePurpose).toEqual("folding");
+        expect(arpia.flags.hideLightsWhenDisabled).toBe(true);
+        expect(arpia.flags.displayEngineGlowWhenTurning).toBe(false);
+    });
+
+    it("keeps 0x0001 + 0x0002 as banking with the turning glow", () => {
+        const subarashii = withFlags(0x0003); // ARPIA Subarashii (shän arpia:420)
+        expect(subarashii.flags.extraFramePurpose).toEqual("banking");
+        expect(subarashii.flags.displayEngineGlowWhenTurning).toBe(true);
+        expect(withFlags(0x0001).flags.displayEngineGlowWhenTurning).toBe(false);
     });
 
     it("should parse animDelay", () => {

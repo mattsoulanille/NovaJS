@@ -1,7 +1,10 @@
 import 'jasmine';
+import type { ShipAnimationMode } from 'novadatainterface/animation';
+import type { AnimationGraphic } from './animation_graphic.js';
 import {
-    advanceWeaponFlash, applyIonizationTint, continuousRawSet, foldSetIndex,
-    IONIZATION_TINTED_LAYERS, LEGACY_IONIZATION_COLOR, weapDecayAlphaPerSecond,
+    advanceJumpFold, advanceWeaponFlash, applyIonizationTint, continuousRawSet,
+    foldSetIndex, IONIZATION_TINTED_LAYERS, LEGACY_IONIZATION_COLOR,
+    weapDecayAlphaPerSecond,
 } from './ship_animation_plugin.js';
 
 // The stock folding ship (Argosy nova:138 -> rlëD nova:1020) has SIX
@@ -111,6 +114,36 @@ describe('advanceWeaponFlash (weapon overlay trigger + decay)', () => {
     it('snaps straight off when WeapDecay is 0 (no fade)', () => {
         expect(advanceWeaponFlash(1, false, weapDecayAlphaPerSecond(0), 1 / 60))
             .toBe(0);
+    });
+});
+
+describe('advanceJumpFold on a 2-set ARPIA hull (the core thruster)', () => {
+    // Reference "Core thruster (corethruster)", 2026-11-29: the Sylvatha's
+    // shän (arpia:416, Flags 0x0046 -> folding, BaseSetCount 2, AnimDelay
+    // 0) keeps its glow on set 1 (outer thrusters only) in flight and on
+    // set 0 (with the middle core plume) for a jump.
+    const mode: ShipAnimationMode = {
+        purpose: 'folding', baseSetCount: 2, framesPer: 64,
+        setsPerSecond: 30, unfoldWhenFiring: false, stopWhenDisabled: false,
+        hideAltWhenDisabled: false, hideLightsWhenDisabled: true,
+    };
+    const tick = 1 / 30;
+    const graphic = () => ({ foldProgress: 0 }) as unknown as AnimationGraphic;
+
+    it('flies on set 1, without the core plume', () => {
+        const g = graphic();
+        for (let i = 0; i < 60; i++) {
+            expect(foldSetIndex(advanceJumpFold(g, mode, false, tick), 2)).toBe(1);
+        }
+    });
+
+    it('lights the core within a frame of the jump starting, and drops it after', () => {
+        const g = graphic();
+        expect(foldSetIndex(advanceJumpFold(g, mode, true, tick), 2)).toBe(0);
+        for (let i = 0; i < 30; i++) {
+            expect(foldSetIndex(advanceJumpFold(g, mode, true, tick), 2)).toBe(0);
+        }
+        expect(foldSetIndex(advanceJumpFold(g, mode, false, tick), 2)).toBe(1);
     });
 });
 

@@ -1,5 +1,5 @@
 import "jasmine";
-import { readResourceFork, ResourceMap } from "resource_fork";
+import { readResourceFork, Resource, ResourceMap } from "resource_fork";
 import { ShanResource } from "../../src/resource_parsers/shan_resource.js";
 import { BLEND_MODES } from "novadatainterface/blend_modes";
 import { NovaDataType } from "novadatainterface/nova_data_interface";
@@ -104,6 +104,31 @@ describe("ShanParse animationMode projection", () => {
             framesPer: 36,
             setsPerSecond: 6, // 30 / AnimDelay(5)
             unfoldWhenFiring: true,
+            stopWhenDisabled: false,
+            hideAltWhenDisabled: false,
+            hideLightsWhenDisabled: true,
+        });
+    });
+
+    it("emits a jump fold for ARPIA's 0x0046 hulls, not the KeyCarried seam", () => {
+        // Illyana / Sylvatha (shän arpia:415 / 416): Flags 0x0046, two
+        // base sets, AnimDelay 0. Built from the miner's real bytes with
+        // those three fields replaced.
+        const src = rf.shän[379];
+        const bytes = new Uint8Array(src.data.byteLength);
+        bytes.set(new Uint8Array(src.data.buffer, src.data.byteOffset, src.data.byteLength));
+        const data = new DataView(bytes.buffer);
+        data.setInt16(4, 2);      // BaseSetCount
+        data.setUint16(46, 0x0046);
+        data.setInt16(48, 0);     // AnimDelay
+        const arpia = new ShanResource(
+            new Resource(src.type, src.id, src.name, data), idSpace);
+        expect(shipAnimationMode(arpia)).toEqual({
+            purpose: "folding",
+            baseSetCount: 2,
+            framesPer: 36,
+            setsPerSecond: 30, // AnimDelay 0 -> one set per 30th
+            unfoldWhenFiring: false,
             stopWhenDisabled: false,
             hideAltWhenDisabled: false,
             hideLightsWhenDisabled: true,
