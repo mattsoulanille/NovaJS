@@ -34458,6 +34458,198 @@ departed, and a bay fighter runs on escort commands.
 (`runs/<rig>/<ts>-ba_<rig>/`: shots, `recording.mp4`,
 `recording.events.json`; `tools/`).
 
+### Stray shots and hostility (strayshot), NOVAREF_OWNER=strayshot: a ship the player hits WITHOUT targeting it is not provoked by a hit, nor by a few, nor by their damage, but by being kept under his stray fire: an AI 3 warship turns about 3.7 s into it, an AI 4 interceptor about 6-8 s in; a pause of a few seconds starts it over; a hit while it IS his target turns it at once; no legal-record change (2026-11-29)
+
+**Question** (Matthew, 2026-11-29): "I think ships are a bit too eager to
+become hostile due to stray shots. Is that reasonably testable in nova?"
+
+**Rig** (run-only `scripts/novaref/kits/xs_strayshot.mjs` over the test
+kit; `~/.local/share/novaref/evidence/20261129-strayshot/tools/gen.mjs`
+builds one plug-in per cell from environment switches). Wave 43's A13 rig,
+sÿst 1453 Kit Stray Fire (owner gövt 363, no traffic): the landing offer
+mïsn 1050 puts **B**, the kit's 100 px cyan disc (shïp 727, overridden:
+Speed 0, Turn 30, Shield 1,000 / Armor 1,000 with no recharge, the kit's
+30-damage Escort Gun turret, Strength 10), ON the port (ShipStart -1), so
+the player taking off sits inside it and **every shot he fires starts
+inside B and hits it**, whatever his heading or target (wave 43). B's düde
+538 sets its AI type (1-4) and gövt (default 363 Kit Neutral, no flags). A
+Mission BBS job (mïsn 1049, DispWeight 30000) puts **A**, the 100 px
+magenta disc (shïp 719, targetable, unarmed, AI 3 of 363), on a decoration
+250 px east, as a ship for the player to target instead. Tab order after a
+take-off: B, A, none. The player: the Kit Lancer Lite (1,500 shield, no
+recharge, so B's return fire shows on the bar), clean record, with wëap 358
+SS Pea (a TURRET bolt, 10 / 10, Reload 15: it fires only with a target)
+and wëap 359 SS Fixed (a FORWARD bolt on the second trigger, 10 / 10,
+Reload 15, or 5 with `SS_FREL=5`; it fires with or without a target).
+
+Each **trial**: fire, wait 8 s, Tab to B (the target panel's Shield % says
+how many hits landed; the brackets' colour), wait 4 s, read again, hail it
+(`y`: "Status: Hostile" and Beg For Mercy, or Request Assistance), close,
+land and take off again, which brings a FRESH B (100 %, yellow: checked).
+`tools/reads.mjs` reads the brackets and the hail's Status line,
+`tools/timing.py` the press times and when the player's shield bar first
+dropped (B firing back; B answers an aimed hit 0.2-0.9 s after it).
+
+**Results** (AI 3 B of gövt 363 unless said; "N @ g" = N hits g seconds
+apart; every B lost exactly 1 % a 10-damage hit, so every shot landed):
+
+| cell | trials | B hostile? |
+|---|---|---|
+| bolt3, bolt4 (AI 3 / AI 4) control | 1 Pea hit with B TARGETED | **yes, at once** (both; B fired 0.87 / 0.19 s after) |
+| bolt3, bolt4 | 1 Pea hit with A targeted; 1 forward hit, nothing targeted; 1 forward hit, A targeted | no (all six) |
+| bolt3, thr10, thr5 | 2 @ 0.93 (x2), 3 @ 0.93 (x2), 4 @ 0.93 (x2) | no (all six) |
+| bolt3, thr5 | 5 @ 0.93 (3.72 s) | **yes 3 of 4** (each turned on the fifth hit: B fired 0.82-0.86 s after it) |
+| bolt4 (AI 4) | 5 @ 0.93 | no |
+| ai4many (AI 4) | 10 / 20 / 40 @ 0.93 | **yes**, turned about 5.6, 5.6 and 8.4 s in |
+| thr50 (a 50-damage forward gun) | 1 hit (x2), 2 @ 0.93 | no (5 % and 10 % gone) |
+| speed (`SS_FREL=5`) | 5 @ 0.33 (x3), 4 @ 0.33 | no |
+| speed | 5 PAIRS (a 200 ms press fires twice) 3.3 s apart: ten hits over 13 s (x2) | no |
+| dur (`SS_FREL=5`) | taps every 0.33 s: 11 (3.3 s) | no |
+| dur | 16 (5.0 s, x2), 21 (6.6 s, x2), 26 (8.3 s) | **yes, all five**, turned 4.3-5.3 s in |
+| lapse | 4 @ 0.93, then ONE more hit 45 s / 95 s later | no (both) |
+| pea (A targeted, its TURRET bolts start inside B) | the Pea held on A 1.2 s (3 hits, x2), 2.2 s (5 hits) | no (all three) |
+| pea (first run: a stock BBS job was taken instead of A's, so only these count) | 5 forward hits @ 0.5, nothing targeted (x4 over two runs) | no |
+| pea | B targeted for 0.6 s, then nothing, then 2 forward hits @ 0.93 (x2) | no: having targeted B a moment before does not make later hits aimed |
+| cal (the hand-driven first run) | the Pea HELD on A for 3.5 s (7 hits, 0.5 s apart), after a minute of Tab reads that had targeted B several times | **yes**, B fired 1.7 s after Space went down: the one outlier (see below) |
+
+**Legal record:** unchanged. The calibration pilot, pulled after B had
+turned on it from stray hits, held no record in any system (`legal: {}`),
+as the Bible's "ShootPenalty ... (currently ignored)" says and P1 wave 14
+found for aimed hits.
+
+**Blast and beam** (cell combo, B AI 3 on the port, nothing targeted; the
+player's second-trigger weapons were the kit's fixed beam 332 and the Kit
+Blast Bomb 370, picked in that order by `w`):
+
+| weapon | trials | B |
+|---|---|---|
+| Kit Blast Bomb (50 / 50, 300 px blast; it starts inside B: a hit and the splash) | 1 bomb | 95 %, no |
+| | 8 bombs 1.6 s apart (11 s) | **yes** |
+| Kit Fixed Red Beam (a 30-frame pulse) | 1 pulse; 8 pulses 1.6 s apart | **100 %**: no damage at all |
+
+So blast hits are strays like bolts (one bomb is nothing, a sustained
+bombardment turns the ship). The beam could not be tested here: a beam that
+STARTS inside a ship passes through it (the red beam ran from the player
+out through B's disc, frame grabs `combo_beam.png`, and B's shield never moved
+in eight pulses). Side finding: NovaJS's beam hits a ship its origin lies
+inside at once (`N/nova_plugin/combat/beam_plugin.ts`, the "origin inside"
+cases around :476-:515): a mismatch, not changed here (one rig; beams fired
+from outside a ship hit it, wave 10).
+
+**An escort's stray: not reached.** Cell esc (the pilot's hired Kit Disc
+Red with the Kit Blast Shell, ordered with `f` onto A, B 300 px from A
+inside the shell's 400 px blast) never had an A: as a BBS job it lost to a
+stock "Delivery to Earth" sitting above it (pea's first run, combo), and as
+the SECOND landing's spaceport offer (`SS_ASEQ=1`: B's acceptance sets A's
+bit) it was not offered at all, which agrees with wave 10's "only ONE main
+spaceport mission ... not even on a second landing". A next try: fill the
+player's hold so cargo jobs cannot crowd the board, or place A as an aux
+ship (it lands at a random spot, so the escort's blast would need a closer
+rig).
+
+**The outlier.** In the hand-driven calibration run the Pea held on A for
+3.5 s turned B about 1 s in, where the scripted runs needed 3.7 s (and the
+same Pea held on A for 1.2 s and 2.2 s never did). That B had been Tab-read
+(targeted for 5-10 s, then untargeted) four times in the minute before;
+the scripted "targeted for 0.6 s, then two strays" trials did not turn, so
+a longer or repeated targeting might count for a while. Not pursued (one
+run).
+
+**Not measured** (the reference Mac's queue was 4-5 agents deep; each run
+waited 30-50 minutes for the lock): AI 1 and AI 2 bystanders, a good legal
+record, a stock govt (Federation) and the kit's nosy govt as B's, armor-only
+damage, an escort's stray (above), a beam stray (above) and the exact pause
+that starts the clock over (between 0.93 s, which kept it, and 3.3 s, which
+did not). The cells are built (`ai1`, `ai2`, `good`, `fed`, `nosy`, `sh0`,
+`gap` in `tools/gen.mjs`; their scenarios accept the kit job from the
+Mission BBS twice, which still loses it to a stock job on top: fix that
+first, see the escort note).
+
+**Findings.**
+1. **A hit on the ship the player is TARGETING provokes it at once**, as
+   waves 2-4 found (one 10-damage bolt; AI 3 and AI 4 alike).
+2. **A STRAY hit (nothing targeted, or another ship targeted) does not.**
+   Neither does a handful of them, nor a hard one: 1-4 hits 0.93 s apart,
+   five 0.5 s apart, eleven 0.33 s apart, a turret held on another ship
+   for 2.2 s, one or two 50-damage hits, one blast bomb all left B
+   neutral. Whether the bolt was a turret's aimed at another ship or a
+   forward gun's with nothing targeted made no difference.
+3. **What provokes is being kept under stray fire**, not the number of
+   hits or their damage: an AI 3 turned about 3.7 s into fire that kept
+   coming (on the fifth of hits 0.93 s apart, three times in four; 4.3-5.3
+   s into hits 0.33 s apart, five of five); an AI 4 took about 5.6-8.4 s.
+   Pauses of 3.3 s between hits never added up, and four hits followed by
+   one more 45 s or 95 s later did nothing: the clock starts over. (Wave
+   13's police, AI 4, stayed neutral after a stray beam took 16 % of their
+   shield during the player's 3 s and 4 s beam bursts at a trader: within
+   their 5.6 s.)
+4. **No record change** for any of it, and no other ship of B's govt
+   turned with it (A, an AI 3 of B's govt, read yellow while B was firing
+   at the player: cal `22-fireA-after.png`; one read).
+
+**NovaJS before** (main 819fdccb), `N/nova_plugin/npc/npc_targeting.ts`
+NpcAggressionSystem: **any** hit from a player's side (his ship, a hired
+escort, a bay fighter, a protecting mission ship) on an NPC provoked it at
+once, whatever was targeted and whatever the damage (even a zero-damage
+ion tap): projectiles, a turret bolt aimed at someone else, a forward gun
+with nothing targeted, beams, blast splash, submunitions (the responsible
+ship walks the SourceComponent chain), point-defence shots, mines. The
+provocation also went to the victim's fleet escorts (provokeFleet), to
+every AI 4 piracy-police witness (nosy police, or police of the victim's
+own or an allied govt, anywhere in the system), voided a bribe, and could
+call the system's reinforcement fleet (spawn/reinforcements.ts
+ReinforcementCallSystem, on any player hit). An escort's hit set the
+victim on the ESCORT (wave 12). NPC shooters already had the stray rule
+(wave 10: only aimed hits or an enemy govt's provoke). Hits never changed
+the legal record (only kills, disables and boards): matches. No govt-wide
+hostility from hits: matches. **Mismatch:** one stray bolt, from a turret
+on another target or from a forward gun, turned a neutral ship on the
+player: Matthew's "too eager".
+
+**Applied** (`N/nova_plugin/npc/stray_fire.ts`, NpcAggressionSystem): a hit
+from a player's side provokes at once only when it is AIMED at the victim
+(aimedAt: the shot was fired at it, or its firer or the firer's flock root
+targets it now) or comes from a govt the victim's counts as an enemy. Any
+other player-side hit is a STRAY: `strayProvokes` times each shooter's
+strays on the victim (NpcState `strayFrom` / `strayStart` / `strayLast`,
+new optional fields; schema-only under protocol 8, wire fingerprint
+8a3f7be0e3aad666 -> f63f304a07489e82), a pause longer than `STRAY_GAP_MS`
+(2 s) starts the clock over, and the stray that lands
+`strayProvokeMs(aiType)` (3.7 s; 6.5 s for AI 4) or more after the first
+provokes the victim exactly as an aimed hit does (its fleet, the police
+witnesses and the reinforcement call follow; ReinforcementCallSystem now
+calls on a PLAYER-side hit only when it recorded its shooter as the
+victim's aggressor, while an NPC's hit keeps #382's NPC-caused rule, stray
+or aimed: an NPC's stray on a fleet-side NPC was not measured here). Only
+a hit that does shield or armor
+damage counts (GUESS: every measured stray did damage). Every weapon kind
+is timed alike: bolts, turret bolts at another target, submunitions,
+point-defence shots and mines (measured: bolts of both kinds), blast splash
+(measured: one bomb nothing, eight over 11 s provoked), and beams (each
+frame of a beam on the victim is a hit, so a beam held on a bystander for
+3.7 s provokes it: a GUESS, the original's beam was not reached). AI 1 and
+AI 2 take the AI 3 time (GUESS: not measured). An escort's strays run their
+own clock and provoke against the escort (wave 12's rule). A guided
+missile's lock still provokes its target at launch (it is aimed by
+definition). Specs: `npc/stray_fire_test.ts` (the clock, and the reference
+rig in the sim: a ship on the player, a forward gun, nothing / another ship
+/ the ship targeted), `npc/piracy_police_test.ts` (the police wait for the
+provoking stray). The headless-browser check
+`packages/nova/scripts/stray_shot_browser.mjs` sprays real traffic with
+nothing targeted. Not modelled: the original's spread (the fifth 0.93 s hit
+turned B three times in four, not always; the 0.33 s volleys turned 0.6-1.6
+s later than the clock says).
+
+Confidence: high for 1, 2 and 4 (every trial agreed); medium-high for 3
+(the time scale is clear across about 50 stray trials, but the exact
+edges and the spread are not pinned, and only AI 3 and AI 4 were timed).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-strayshot/`
+(`runs/<cell>/<ts>-ss_<cell>/`: `NN-<trial>-B.png` / `-B2.png` the reads,
+`-hail.png`, `recording.mp4`, `recording.events.json`; `scen/`, `pilots/`,
+`build/`, `tools/gen.mjs`, `tools/queue*.sh`, `tools/reads.mjs`,
+`tools/timing.py`; `combo_beam.png` the beam through B).
+
 ## Pending
 
 | id | question | status |
@@ -34519,6 +34711,7 @@ departed, and a bay fighter runs on escort commands.
 | BBS-long | A Mission BBS with more jobs than its twelve list rows (a kit port offering 20+ jobs): does the original's list show a scroll bar or arrows; do the wheel, PageUp / PageDown / Home / End move it; does Down past the last row shown scroll it by one row (and where does the selection sit); does Up from the first job wrap to the last? NovaJS (2026-11-28) puts a scroll bar and the wheel behind the `enhBbsScrollBar` NovaJS Enhancement (`N/spaceport/list_scroll_bar.ts`, `N/spaceport/mission_board.ts`); off, the list only follows the selection the arrow keys move, scrolled into view a row at a time, which is unmeasured. | not run |
 | Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech?) and victory speech, masked by weapons fire. |
 | fastlead leftovers | (1) Is there a lead escort on attack runs (`at_aslow1`: a slow escort first in the roster; and which escort leads: first hired, fastest, nearest)? (2) Why the slow cloaked leader's chases end 0-0.6 s after the gap is back under 365 px but the fast one's 0.9-1.9 s. (3) The overshoot past a cloaked player that stopped after an 800 px hop. (4) Does a defend order's engagement burn like an attack? (5) Is a carried escort kept on its slot round a TURNING fast leader, and are inertialess escorts carried? | open (rig `scripts/novaref/kits/xl_fastlead.mjs` + evidence `tools/gen.mjs`) |
+| Stray shots (strayshot) | How easily does a stray player shot turn a ship hostile? | **answered 2026-11-29** (AI 3 / AI 4, bolts and blasts): see "Stray shots and hostility (strayshot)" above. Left: an ESCORT's stray (A never placed: the kit's BBS job loses to stock ones, a second landing offers nothing); a beam stray (a beam starting inside B passes through it: aim from outside); AI 1 / AI 2; a good record; a stock govt and a nosy govt as the bystander's; armor-only damage; the pause that resets the clock (0.93 s keeps it, 3.3 s does not); the calibration outlier (a B targeted several times a minute earlier turned after about 1 s of turret strays); the spread (the fifth 0.93 s stray turned B three times in four). |
 
 ## Catalogue
 
