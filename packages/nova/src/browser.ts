@@ -38,6 +38,7 @@ import { DisplayAssetData } from "./client/gamedata/display_asset_data.js";
 import { SimulationGameData } from "./client/gamedata/simulation_game_data.js";
 import { isMuted } from "./client/mute.js";
 import { PlayerPersistence } from "./client/player_save.js";
+import { installBrowserPilotStore } from "./client/pilot_store_browser.js";
 import { ClientRuntime } from "./client/runtime.js";
 import { SessionTransitions } from "./client/session_transitions.js";
 import { installVersionCheck } from "./client/version_reload.js";
@@ -474,36 +475,48 @@ const entryQuery = new URLSearchParams(window.location.search);
 const autoEnter = ['enter', 'ship', 'system', 'char']
     .some(param => entryQuery.has(param));
 
-// Point the save layer at the active pilot BEFORE anything reads a save.
-// On first run this migrates the legacy single slot into the registry as
-// the first pilot, keeping its save exactly where it already is.
-applyActivePilot();
+/**
+ * The rest of page start, after the pilot store is open: every pilot's
+ * save, history and discovery record is read from it, so nothing below
+ * may run before it has loaded (and, on the first load after the move,
+ * copied the pilots out of localStorage) — client/pilot_store.ts.
+ */
+async function startPage(): Promise<void> {
+    await installBrowserPilotStore();
 
-// Fullscreen (Option+Return / Alt+Enter) answers on every screen, the
-// title included, so the bindings are read now rather than at game entry.
-installFullscreenShortcut(document, () => controls);
-// ...and in fullscreen, Escape reaches the game (Chromium's Keyboard Lock;
-// a held Escape still leaves fullscreen there): client/fullscreen.ts.
-installEscapeKeyLock();
-void applyControls();
+    // Point the save layer at the active pilot BEFORE anything reads a save.
+    // On first run this migrates the legacy single slot into the registry as
+    // the first pilot, keeping its save exactly where it already is.
+    applyActivePilot();
 
-if (autoEnter) {
-    enterGame().catch((e) => {
-        console.error('Failed to start game:', e);
-    });
-} else {
-    runTitle(runtime, {
-        titleUiLayer,
-        uiSize: () => ({ width: scaleLayout.uiWidth, height: scaleLayout.uiHeight }),
-        onDisplayScale: listener => {
-            displayScaleListeners.add(listener);
-            return () => { displayScaleListeners.delete(listener); };
-        },
-        startGame: enterGame,
-        applyControls,
-        displayScale: { get: getDisplaySettings, set: setDisplaySettings },
-    }).catch((e) => {
-        console.error('Title screen failed; entering game directly.', e);
-        void enterGame();
-    });
+    // Fullscreen (Option+Return / Alt+Enter) answers on every screen, the
+    // title included, so the bindings are read now rather than at game entry.
+    installFullscreenShortcut(document, () => controls);
+    // ...and in fullscreen, Escape reaches the game (Chromium's Keyboard Lock;
+    // a held Escape still leaves fullscreen there): client/fullscreen.ts.
+    installEscapeKeyLock();
+    void applyControls();
+
+    if (autoEnter) {
+        enterGame().catch((e) => {
+            console.error('Failed to start game:', e);
+        });
+    } else {
+        runTitle(runtime, {
+            titleUiLayer,
+            uiSize: () => ({ width: scaleLayout.uiWidth, height: scaleLayout.uiHeight }),
+            onDisplayScale: listener => {
+                displayScaleListeners.add(listener);
+                return () => { displayScaleListeners.delete(listener); };
+            },
+            startGame: enterGame,
+            applyControls,
+            displayScale: { get: getDisplaySettings, set: setDisplaySettings },
+        }).catch((e) => {
+            console.error('Title screen failed; entering game directly.', e);
+            void enterGame();
+        });
+    }
 }
+
+void startPage();

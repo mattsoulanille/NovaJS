@@ -148,7 +148,7 @@ export class PlayerPersistence {
     }
 
     /**
-     * Serializes the local player's current state to localStorage. No-op
+     * Serializes the local player's current state to the client storage. No-op
      * with nothing to persist. In flight, also notices state changes the
      * SIMULATION made since the last checkpoint — a capture, a mission
      * accepted from a ship — and records a checkpoint for them.

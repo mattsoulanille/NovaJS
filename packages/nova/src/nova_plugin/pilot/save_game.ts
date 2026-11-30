@@ -53,6 +53,7 @@ import {
     FIRST_SAVE_VERSION, RawSaveData, SAVE_MIGRATIONS, SAVE_VERSION,
     saveDefaults,
 } from './save_migrations.js';
+import { clientStorage } from '../../client/client_storage.js';
 
 /**
  * Persistent save game for the local player.
@@ -119,7 +120,10 @@ import {
 export { SAVE_VERSION } from './save_migrations.js';
 export const MIN_READABLE_SAVE_VERSION = FIRST_SAVE_VERSION;
 
-/** Stable localStorage key holding the current save. */
+/**
+ * Stable storage key holding the current save (the browser keeps it, and
+ * every key under it, in IndexedDB: client/pilot_store.ts).
+ */
 export const SAVE_KEY = 'novajs:save';
 
 /**
@@ -1068,7 +1072,7 @@ export function makeEnvelope(data: SaveData): SaveEnvelope {
     return { version: SAVE_VERSION, data };
 }
 
-/** Serializes an envelope to the JSON string stored in localStorage. */
+/** Serializes an envelope to the JSON string the client storage holds. */
 export function encodeSave(data: SaveData): string {
     return JSON.stringify(SaveEnvelope.encode(makeEnvelope(data)));
 }
@@ -1196,15 +1200,9 @@ export function quarantineKeyFor(key: string): string {
 }
 
 function getStorage(storage?: SaveStorage): SaveStorage | undefined {
-    if (storage) {
-        return storage;
-    }
-    try {
-        return typeof localStorage !== 'undefined' ? localStorage : undefined;
-    } catch {
-        // Accessing localStorage can throw (e.g. disabled cookies).
-        return undefined;
-    }
+    // The client's storage: the pilot store (IndexedDB) in the browser,
+    // localStorage where it is not installed (client/client_storage.ts).
+    return storage ?? clientStorage();
 }
 
 /**

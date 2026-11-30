@@ -4,7 +4,10 @@
  *
  * The original game keeps one file per pilot in a `Pilots` folder and
  * opens them through the OS file dialog. A browser build has no such
- * folder, so the registry below plays that role in localStorage:
+ * folder, so the registry below plays that role in browser storage. The
+ * registry itself is in localStorage; every key under `novajs:save` (the
+ * saves and what sits beside them) is pilot data, which the pilot store
+ * keeps in IndexedDB (client/pilot_store.ts):
  *
  *   novajs:pilots                  the registry (this module)
  *   novajs:save                    the legacy single slot — still the
@@ -45,6 +48,8 @@ import {
     convertOriginalPilotBytes, OriginalPilotContext,
 } from './original_pilot_import.js';
 import { invalidateEnhancements } from '../enhancements.js';
+import { clientStorage } from '../client/client_storage.js';
+import { isQuotaError, storageFullReason } from '../client/pilot_store.js';
 
 /** localStorage key: the pilot registry. */
 export const PILOT_REGISTRY_KEY = 'novajs:pilots';
@@ -109,7 +114,7 @@ export const PilotRecord = t.intersection([
         id: t.string,
         /** Display name, unique within the registry. */
         name: t.string,
-        /** localStorage key holding this pilot's SaveEnvelope. */
+        /** Storage key holding this pilot's SaveEnvelope. */
         saveKey: t.string,
     }),
     t.partial({
@@ -181,14 +186,10 @@ export const PilotFile = t.intersection([
 export type PilotFile = t.TypeOf<typeof PilotFile>;
 
 function getStorage(storage?: PrefsStorage): PrefsStorage | undefined {
-    if (storage) {
-        return storage;
-    }
-    try {
-        return typeof localStorage !== 'undefined' ? localStorage : undefined;
-    } catch {
-        return undefined;
-    }
+    // The pilot store in the browser: the registry stays in localStorage,
+    // the pilots' saves and histories go to IndexedDB
+    // (client/pilot_store.ts).
+    return storage ?? clientStorage();
 }
 
 function emptyRegistry(): PilotRegistry {
@@ -834,20 +835,11 @@ export type ImportResult =
     | { ok: true; pilot: PilotRecord; renamed: boolean; notes?: string[] }
     | { ok: false; reason: string };
 
-/** Whether `e` is the storage's out-of-space error (any browser's). */
-function isQuotaError(e: unknown): boolean {
-    const name = (e as { name?: unknown } | null)?.name;
-    const code = (e as { code?: unknown } | null)?.code;
-    return name === 'QuotaExceededError'
-        || name === 'NS_ERROR_DOM_QUOTA_REACHED'
-        || code === 22 || code === 1014;
-}
-
 /**
  * Writes a NEW pilot all or nothing: its save (when it has one), its
  * history (when it has one), then the registry with `record` appended.
  * The registry goes LAST, so until it lands no record points at the new
- * keys; if any write throws (a full localStorage, above all) the keys
+ * keys; if any write throws (a full storage, above all) the keys
  * already written are removed again and the registry is left as it was —
  * never a pilot without the save or history it was made with, never a
  * save no record points at. Returns undefined on success, else the
@@ -880,9 +872,8 @@ function commitNewPilot(registry: PilotRegistry, record: PilotRecord,
             }
         }
         console.warn(`Failed to write the ${what}`, e);
-        return isQuotaError(e)
-            ? `There is not enough browser storage for the ${what}. `
-            + 'Delete or export a pilot to make room, then try again.'
+        // Which storage is full, and how full, when the browser says.
+        return isQuotaError(e) ? storageFullReason(what, e)
             : `Could not write the ${what}.`;
     }
     invalidateEnhancements();

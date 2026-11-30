@@ -2,6 +2,9 @@ import { Resource } from 'nova_ecs/resource';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
 import { latestVersion, migrateRaw, Migration } from '../../common/migrations.js';
 import {
+    clientStorage, lateBoundClientStorage,
+} from '../../client/client_storage.js';
+import {
     DISCOVERY_ENTERED, DISCOVERY_UNKNOWN, DiscoveryAccess, DiscoveryLevel,
     stackedLevel, systemStacks, toDiscoveryLevel,
 } from './discovery.js';
@@ -433,12 +436,10 @@ export class DiscoveryStore {
 export const DiscoveryStoreResource = new Resource<DiscoveryStore>('DiscoveryStore');
 
 function defaultStorage(): DiscoveryStorage | undefined {
-    try {
-        return typeof localStorage !== 'undefined' ? localStorage : undefined;
-    } catch {
-        // Accessing localStorage can throw (e.g. disabled cookies).
-        return undefined;
-    }
+    // Late-bound: the client's store may be built (by the stacks read)
+    // before browser.ts installs the pilot store, and must then follow
+    // it (client/client_storage.ts).
+    return clientStorage() ? lateBoundClientStorage : undefined;
 }
 
 let clientStore: DiscoveryStore | undefined;

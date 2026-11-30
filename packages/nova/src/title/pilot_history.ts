@@ -41,6 +41,7 @@ import { isLeft } from 'fp-ts/lib/Either.js';
 import * as t from 'io-ts';
 import { latestVersion, migrateRaw, Migration } from '../common/migrations.js';
 import { openEnum } from '../common/open_enum.js';
+import { clientStorage } from '../client/client_storage.js';
 import { GameDateType } from '../nova_plugin/player/index.js';
 import {
     applyPatch, cloneJson, diffJson, JsonPatchOp, JsonValue,
@@ -373,14 +374,9 @@ export interface HistoryStorage {
 }
 
 function getStorage(storage?: HistoryStorage): HistoryStorage | undefined {
-    if (storage) {
-        return storage;
-    }
-    try {
-        return typeof localStorage !== 'undefined' ? localStorage : undefined;
-    } catch {
-        return undefined;
-    }
+    // The pilot store (IndexedDB) in the browser, else localStorage
+    // (client/client_storage.ts).
+    return storage ?? clientStorage();
 }
 
 /**
