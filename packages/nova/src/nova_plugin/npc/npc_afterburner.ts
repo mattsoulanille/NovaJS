@@ -5,7 +5,7 @@ import {
     MovementPhysicsComponent, MovementSystem,
 } from 'nova_ecs/plugins/movement_plugin';
 import { System } from 'nova_ecs/system';
-import { EscortCommandComponent } from '../player/index.js';
+import { EscortCommandComponent, PlayerEscortComponent } from '../player/index.js';
 import { CombatRatingComponent } from '../reputation/index.js';
 import {
     DisabledComponent, getShipMovementPhysics, IonizationComponent,
@@ -64,8 +64,17 @@ import { NpcComponent, NpcState } from './npc_component.js';
  * alone); that it costs no fuel (the hull carries no afterburner outfit, so
  * there is no ModType 15 burn rate); that acceleration is boosted by the
  * same factor as top speed, as the player's afterburner's is. A ship in
- * the gövt 0x0010 stand-off (npc_retreat.ts) does not burn. Player-
- * commanded escorts never do: their brain is the escort command.
+ * the gövt 0x0010 stand-off (npc_retreat.ts) does not burn.
+ *
+ * The player's own escorts (their brain is the escort command): reference
+ * "Escorts and a fast leader (fastlead)" gave five hired disc escorts
+ * Flags 0x0040 and an attack order (`f`) on an anchored hostile. They made
+ * their runs at up to about 1.6-1.8x their 262 px/s top speed (90th
+ * percentile 340-454 px/s, against 264-287 for the same hulls with Flags
+ * 0), so an escort engaging on an attack or defend order burns as an
+ * attacking NPC does. In formation behind a fast player and chasing a
+ * cloaked one they never went over their top speed, so it burns only while
+ * engaged (GUESS for defend: only attack orders were run).
  */
 
 /**
@@ -123,21 +132,28 @@ export const AI_AFTERBURNER_FACTOR = 1.6;
 
 /**
  * Whether this NPC burns its AI afterburner this tick: the whole time it is
- * attacking (thrusting or coasting), never while a player's escort command
- * drives it or while it holds a gövt 0x0010 stand-off. A Flags 0x0040 hull
- * always; a Flags 0x0020 hull when `advancedRatingBurn` (its target's
- * rating is advanced, advancedRatingBurns). Pure; synced state
- * only.
+ * attacking (thrusting or coasting), never while it holds a gövt 0x0010
+ * stand-off. A Flags 0x0040 hull always; a Flags 0x0020 hull when
+ * `advancedRatingBurn` (advancedRatingBurns). A ship a player's escort
+ * command drives (`commanded`) burns instead while that command ENGAGES a
+ * ship (`commandEngaged`: an attack or defend order with a victim), and
+ * never in formation, holding or chasing a cloaked leader (reference
+ * "Escorts and a fast leader (fastlead)"). Pure; synced state only.
  */
 export function npcAfterburning(npc: NpcState | undefined,
     aiFlags: Partial<Pick<ShipAIFlags,
         'alwaysHasAfterburner' | 'afterburnerAtAdvancedRating'>> | undefined,
-    commanded: boolean, advancedRatingBurn = false): boolean {
-    return npc !== undefined && !commanded
-        && (aiFlags?.alwaysHasAfterburner === true
-            || aiFlags?.afterburnerAtAdvancedRating === true
-            && advancedRatingBurn)
-        && npc.mode === 'attack' && npc.retreatSince === undefined;
+    commanded: boolean, advancedRatingBurn = false,
+    commandEngaged = false): boolean {
+    if (npc === undefined) {
+        return false;
+    }
+    const burner = aiFlags?.alwaysHasAfterburner === true
+        || aiFlags?.afterburnerAtAdvancedRating === true && advancedRatingBurn;
+    if (commanded) {
+        return burner && commandEngaged;
+    }
+    return burner && npc.mode === 'attack' && npc.retreatSince === undefined;
 }
 
 /**
@@ -159,24 +175,34 @@ export const NpcAfterburnerSystem = new System({
         Optional(EscortCommandComponent), Optional(JumpComponent),
         Optional(DisabledComponent),
         Optional(IonizationComponent), Optional(TargetComponent),
-        Entities] as const,
+        Optional(PlayerEscortComponent), Entities] as const,
     step(npc, shipData, shipPhysics, movementPhysics,
-        escortCommand, jump, disabled, ionization, target, entities) {
+        escortCommand, jump, disabled, ionization, target, playerEscort,
+        entities) {
         if (jump || disabled) {
             return;
         }
-        // Only a Flags 0x0020 hull (without 0x0040) needs the draw.
+        const ratingOf = (uuid: string | undefined) => (uuid === undefined
+            ? undefined : entities.get(uuid)?.components
+                .get(CombatRatingComponent)?.kills) ?? 0;
+        // A player's escort engaging on an attack or defend order (the
+        // behavior system steers it at command.target).
+        const engaged = escortCommand !== undefined
+            && (escortCommand.command === 'attack'
+                || escortCommand.command === 'defend')
+            && escortCommand.target !== undefined;
+        // Only a Flags 0x0020 hull (without 0x0040) needs the rating: an
+        // NPC's is the attacked ship's pilot's (0 for no target or a ship
+        // with none: an NPC, an escort); a player's escort's is its own
+        // player's (reference fastlead).
         const advanced = shipData.aiFlags.afterburnerAtAdvancedRating
             && !shipData.aiFlags.alwaysHasAfterburner
-            && npc.mode === 'attack'
-            && advancedRatingBurns(
-                // The attacked ship's pilot's rating; 0 for no target or
-                // a ship with none (an NPC, an escort).
-                (target?.target === undefined ? undefined
-                    : entities.get(target.target)?.components
-                        .get(CombatRatingComponent)?.kills) ?? 0);
+            && (escortCommand !== undefined
+                ? engaged && advancedRatingBurns(ratingOf(playerEscort?.player))
+                : npc.mode === 'attack'
+                    && advancedRatingBurns(ratingOf(target?.target)));
         if (!npcAfterburning(npc, shipData.aiFlags,
-            escortCommand !== undefined, advanced)) {
+            escortCommand !== undefined, advanced, engaged)) {
             return;
         }
         const base = getShipMovementPhysics(shipPhysics);

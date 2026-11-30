@@ -378,9 +378,23 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 }
                 expect(npcAfterburning({ aiType: 3, mode: 'attack' },
                     { alwaysHasAfterburner: false }, false)).toBeFalse();
-                // A commanded escort, a gövt 0x0010 stand-off: no.
+                // A commanded escort not engaging (formation, holding, a
+                // cloaked leader's chase), a gövt 0x0010 stand-off: no.
                 expect(npcAfterburning({ aiType: 3, mode: 'attack' }, flag,
                     true)).toBeFalse();
+                // A commanded escort engaging on an attack or defend order:
+                // yes, whatever its NPC mode (reference fastlead).
+                expect(npcAfterburning({ aiType: 3, mode: 'travel' }, flag,
+                    true, false, true)).toBeTrue();
+                expect(npcAfterburning({ aiType: 3 },
+                    { alwaysHasAfterburner: false }, true, false, true))
+                    .toBeFalse();
+                expect(npcAfterburning({ aiType: 3 },
+                    { afterburnerAtAdvancedRating: true }, true, true, true))
+                    .toBeTrue();
+                expect(npcAfterburning({ aiType: 3 },
+                    { afterburnerAtAdvancedRating: true }, true, false, true))
+                    .toBeFalse();
                 expect(npcAfterburning({ aiType: 3, mode: 'attack',
                     retreatSince: 0 }, flag, false)).toBeFalse();
             });
