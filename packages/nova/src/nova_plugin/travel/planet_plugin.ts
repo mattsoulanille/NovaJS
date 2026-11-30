@@ -34,7 +34,7 @@ import { DisabledComponent, ExplodingFinishedSystem, ShipComponent, ShipDataComp
 import { Target } from '../ship/index.js';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { OutfitsState, OutfitsStateComponent } from '../ship/index.js';
-import { LegalRecords, statusGovtOf } from '../reputation/index.js';
+import { alliedEitherWay, LegalRecords, statusGovtOf } from '../reputation/index.js';
 import { GovtsResource, LegalRecordsComponent } from '../reputation/index.js';
 import { ActiveRanks, ActiveRanksComponent } from '../ncb/index.js';
 import { ranksAllowLanding } from '../ncb/index.js';
@@ -860,11 +860,16 @@ export function stellarClearanceWith(opts: {
         }
         outfitContributes.push(lookups.outfitContribute(id) ?? '0x0');
     }
-    // ränk 0x0200: a rank affiliated with this stellar's govt that lets the
+    // ränk 0x0200: a rank affiliated with this stellar's govt, or with a govt
+    // allied with it either way (measured, rank_logic.ts), that lets the
     // player land "regardless of their MinStatus field" — the stock hypergate
-    // network's key (rank_logic.ts).
+    // network's key.
     const rankLandingOverride = ranksAllowLanding(opts.ranks,
-        id => lookups.rank(id), govtId ?? null);
+        id => lookups.rank(id), govtId ?? null, rankGovtId => {
+            const rankGovt = lookups.govt(rankGovtId);
+            return rankGovt !== undefined && planetGovt !== undefined
+                && alliedEitherWay(rankGovt, planetGovt);
+        });
     return planetClearance({
         planet: opts.planetData,
         planetGovt,

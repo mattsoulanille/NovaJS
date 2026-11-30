@@ -50,6 +50,9 @@ import { LegalRecords, recordIn } from './reputation.js';
  *    government will let the player land when he has this rank, regardless of
  *    their MinStatus field." A THIRD input, and the one that makes the stock
  *    hypergate network a progression gate rather than a wall — see below.
+ *    Measured wider than worded: the stellars of a govt ALLIED with the
+ *    rank's govt (either way) let the holder in too (reference "A ränk
+ *    0x0200 of an allied govt", rankally; rank_logic's ranksAllowLanding).
  *
  *  - THE MISSION-DESTINATION OVERRIDE. A stellar an ACTIVE mission sends the
  *    player to lets them land no matter what: not the record, not a 32767
@@ -197,8 +200,9 @@ export interface ClearancePlayer {
     dominated?: boolean;
     /**
      * True when the player holds an active ränk affiliated with this
-     * stellar's owning government carrying Flags 0x0200, "All planets of the
-     * affiliated government will let the player land when he has this rank,
+     * stellar's owning government, or with a govt allied with it either
+     * way (measured), carrying Flags 0x0200, "All planets of the affiliated
+     * government will let the player land when he has this rank,
      * regardless of their MinStatus field".
      *
      * It neutralizes BOTH MinStatus outcomes — the 32767 "never" sentinel and

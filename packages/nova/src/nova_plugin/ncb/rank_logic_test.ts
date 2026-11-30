@@ -250,6 +250,25 @@ describe('rank privileges', () => {
         expect(ranksAllowLanding(undefined, get, 'nova:183')).toBeFalse();
     });
 
+    it('0x0200 also answers for a govt the caller says is allied with the '
+        + 'rank\'s govt (reference "rankally")', () => {
+        const get = lookup(gate, rank('nova:148', { govt: 'nova:129' }));
+        const active = new Set(['nova:147', 'nova:148']);
+        const asked: string[] = [];
+        const alliedWith183 = (rankGovt: string) => {
+            asked.push(rankGovt);
+            return rankGovt === 'nova:183';
+        };
+        expect(ranksAllowLanding(active, get, 'nova:200', alliedWith183))
+            .toBeTrue();
+        // Only ranks carrying 0x0200 are asked about (nova:148 has none).
+        expect(asked).toEqual(['nova:183']);
+        expect(ranksAllowLanding(active, get, 'nova:200', () => false))
+            .toBeFalse();
+        // No stellar govt, nothing to be allied with.
+        expect(ranksAllowLanding(active, get, null, () => true)).toBeFalse();
+    });
+
     it('0x0100 / 0x0400 / 0x0800 each answer for their own bit', () => {
         const get = lookup(
             rank('nova:300', { flags: 0x0100 }),

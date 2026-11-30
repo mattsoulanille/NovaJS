@@ -202,11 +202,31 @@ export function ranksForGovt(active: Iterable<string> | undefined,
  * S900`) at the end of the Sigma Shipyards string — or by mïsn nova:608
  * "Steal Hypergate Codes;Rebel Sideline" (OnSuccess `b149 k147`). Before
  * either, every gate is shut, which is the intended game state.
+ *
+ * MEASURED WIDER THAN THE BIBLE'S WORDING (reference "A ränk 0x0200 of an
+ * allied govt", rankally, 2026-11-29): the original also lets the holder
+ * through the MinStatus of a stellar whose govt is ALLIED with the rank's
+ * govt, a one-way alliance in EITHER direction being enough (the stellar's
+ * govt lists one of the rank govt's classes as an ally, or the other way
+ * round: local_law's alliedEitherWay). Sharing a class alone is not enough,
+ * and an unrelated govt's stellar stays shut. That is how ARPIA's ränk
+ * ";ArpiaHyp" (arpia:162, Arpia arpia:196) opens HG-P-153, a gate of
+ * ARPIA (arpia:197), which lists Arpia's classes as allies.
+ * `alliedWithStellarGovt` answers that for a rank's affiliated govt id; it
+ * is optional only so a caller with no govt data still gets the own-govt
+ * rule.
  */
 export function ranksAllowLanding(active: Iterable<string> | undefined,
-    getRank: RankLookup, govtId: string | null | undefined): boolean {
-    return ranksForGovt(active, getRank, govtId)
-        .some(rank => rank.rankFlags.canAlwaysLandOnGovtStellars);
+    getRank: RankLookup, govtId: string | null | undefined,
+    alliedWithStellarGovt?: (rankGovtId: string) => boolean): boolean {
+    if (!govtId) {
+        return false;
+    }
+    return activeRankData(active, getRank).some(rank =>
+        rank.rankFlags.canAlwaysLandOnGovtStellars
+        && rank.affilGovt !== null
+        && (rank.affilGovt === govtId
+            || alliedWithStellarGovt?.(rank.affilGovt) === true));
 }
 
 /**

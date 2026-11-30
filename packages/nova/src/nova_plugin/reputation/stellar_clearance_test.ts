@@ -1,6 +1,7 @@
 import 'jasmine';
 import { getDefaultGovtData, GovtData } from 'novadatainterface/govt_data';
 import { getDefaultPlanetData, PlanetData } from 'novadatainterface/planet_data';
+import { getDefaultRankData, RankData } from 'novadatainterface/rank_data';
 import {
     getIntegrationGameData, getPluginGameData,
 } from '../../communication/simulation_test_fixture.js';
@@ -10,6 +11,7 @@ import {
     applyCompletionReward, LegalGeography, lawSystemOf,
 } from './system_records.js';
 import { ranksAllowLanding } from '../ncb/index.js';
+import { stellarClearanceWith } from '../travel/index.js';
 import {
     clearanceDenial, contributeBits, govtRequirementsMet, isMissionDestination,
     MIN_STATUS_IGNORED, MIN_STATUS_NEVER, planetClearance, stellarClearance,
@@ -536,9 +538,12 @@ describe('gövt Require against real plug-in data (arpia travel permit)', () => 
  * stellar of another govt reads, stellarowner", m1 / m2): a CompReward
  * raises the CompGovt's OWN systems only, and the gate reads the record in
  * its own (independent) system, so the original keeps this gate shut after
- * the mission too. The ränk the mission grants (arpia:162, Flags 0x0200)
- * is affiliated with arpia:196, which owns the network's other gates, not
- * this one.
+ * the mission too, on the RECORD. But the ränk the mission grants
+ * (";ArpiaHyp", arpia:162, Flags 0x0208) is affiliated with Arpia
+ * (arpia:196), and ARPIA (arpia:197) lists Arpia's classes as allies: a
+ * 0x0200 rank of an allied govt opens the gate at any record (reference
+ * "A ränk 0x0200 of an allied govt", rankally, 2026-11-29). That is the
+ * way through for the pilot in BUG_P153_GATE_LAND (Cade Connelly).
  */
 describe('ARPIA HG-P-153 after Pirate Hunt VI (reference "stellarowner")', () => {
     it('stays shut: the CompReward never reaches the independent P-153',
@@ -588,4 +593,109 @@ describe('ARPIA HG-P-153 after Pirate Hunt VI (reference "stellarowner")', () =>
                 systemId: 'arpia:771', systemStatusGovt: independent,
             }).cleared).toBeTrue();
         });
+
+    it('opens to the ränk Pirate Hunt VI grants (Arpia\'s, allied with '
+        + 'ARPIA; reference "rankally"), whatever the record in P-153',
+        async () => {
+            const gameData = await getPluginGameData('arpia');
+            if (!gameData) {
+                pending('SKIPPED, not passed: the arpia plug-in is not '
+                    + 'installed under packages/nova/Nova_Data/Plug-ins. The '
+                    + 'rule itself is pinned by the "rankally" specs below.');
+                return;
+            }
+            const gate = await gameData.data.Planet.get('arpia:522');
+            const pHunt = await gameData.data.Mission.get('arpia:924');
+            const hyp = await gameData.data.Rank.get('arpia:162');
+            expect(pHunt.onSuccess).toContain('k162');
+            expect(hyp.affilGovt).toBe('arpia:196');
+            expect(hyp.rankFlags.canAlwaysLandOnGovtStellars).toBeTrue();
+            const ids = await gameData.ids;
+            const govts = new Map(await Promise.all([...ids.Govt].map(
+                async id => [id, await gameData.data.Govt.get(id)] as const)));
+            const ranks = new Map(await Promise.all([...ids.Rank].map(
+                async id => [id, await gameData.data.Rank.get(id)] as const)));
+            const lookups = {
+                govt: (id: string) => govts.get(id),
+                systemGovt: () => null,
+                outfitContribute: () => undefined,
+                rank: (id: string) => ranks.get(id),
+            };
+            const at = (held: string[], record?: number) =>
+                stellarClearanceWith({
+                    planetData: gate, lookups, planetId: gate.id,
+                    systemId: 'arpia:771', now: 0,
+                    records: new Map(record === undefined ? []
+                        : [['arpia:771', record]]),
+                    ranks: new Set(held),
+                });
+            // Without it, the record in P-153 decides (0 there: shut).
+            expect(at([])).toEqual({ cleared: false, reason: 'hostile' });
+            // With it: open at 0, and even at a hostile -500.
+            expect(at(['arpia:162']).cleared).toBeTrue();
+            expect(at(['arpia:162'], -500).cleared).toBeTrue();
+        });
+});
+
+/**
+ * A ränk 0x0200 of an ALLIED govt (reference "A ränk 0x0200 of an allied
+ * govt", rankally, 2026-11-29): the run-only kit ra_rankally.mjs, a pilot
+ * at record 0 ON a MinStatus-45 hypergate in an independent system, holding
+ * a 0x0200 rank of govt A (or F). Gate of A: cleared. Gate of B (classes
+ * [273], allies [273, 272]: a classmate of A that lists A's classes as
+ * allies, ARPIA's shape): CLEARED; without the rank: "Hypergate usage
+ * denied.". Gate of C (allies A's class, no shared class): cleared. Gate of
+ * D (shares a class with A, no alliance): DENIED. Gate of E with F's rank
+ * (F lists E's class): cleared. Gate of E with A's rank (unrelated): denied.
+ */
+describe('stellarClearanceWith: ränk 0x0200 of an allied govt (reference '
+    + '"rankally")', () => {
+    const govtOf = (id: string, classes: number[], allies: number[] = []):
+        GovtData => govt({ id, classes, allies });
+    const govts = new Map([
+        govtOf('ra:A', [272, 273]),
+        govtOf('ra:B', [273], [273, 272]),
+        govtOf('ra:C', [274], [272]),
+        govtOf('ra:D', [273]),
+        govtOf('ra:E', [276]),
+        govtOf('ra:F', [277], [276]),
+    ].map(g => [g.id, g]));
+    const landRank = (id: string, affilGovt: string): RankData => ({
+        ...getDefaultRankData(), id, affilGovt, flags: 0x0200,
+        rankFlags: {
+            ...getDefaultRankData().rankFlags,
+            canAlwaysLandOnGovtStellars: true,
+        },
+    });
+    const ranks = new Map([
+        ['ra:171', landRank('ra:171', 'ra:A')],
+        ['ra:172', landRank('ra:172', 'ra:F')],
+    ]);
+    const lookups = {
+        govt: (id: string) => govts.get(id),
+        systemGovt: () => null,
+        outfitContribute: () => undefined,
+        rank: (id: string) => ranks.get(id),
+    };
+    const cell = (govtId: string, held: string[]) => stellarClearanceWith({
+        planetData: stellar({
+            id: `gate:${govtId}`, govt: govtId, minStatus: 45,
+            flags: {
+                ...getDefaultPlanetData().flags, canLand: true,
+                isStation: true, uninhabited: false,
+            },
+        }),
+        lookups, planetId: `gate:${govtId}`, systemId: 'ra:X', now: 0,
+        records: new Map(), ranks: new Set(held),
+    }).cleared;
+
+    it('matches every measured cell', () => {
+        expect(cell('ra:A', ['ra:171'])).withContext('a_rank').toBeTrue();
+        expect(cell('ra:B', [])).withContext('b_none').toBeFalse();
+        expect(cell('ra:B', ['ra:171'])).withContext('b_rank').toBeTrue();
+        expect(cell('ra:C', ['ra:171'])).withContext('c_rank').toBeTrue();
+        expect(cell('ra:D', ['ra:171'])).withContext('d_rank').toBeFalse();
+        expect(cell('ra:E', ['ra:172'])).withContext('e_rankf').toBeTrue();
+        expect(cell('ra:E', ['ra:171'])).withContext('e_ranka').toBeFalse();
+    });
 });
