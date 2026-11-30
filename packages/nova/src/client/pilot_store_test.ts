@@ -6,13 +6,14 @@ import { discoveryKeyFor } from '../nova_plugin/player/index.js';
 import { PilotProfile } from '../title/client_prefs.js';
 import { historyKeyFor, loadHistory, recordCheckpoint } from '../title/pilot_history.js';
 import {
-    createPilot, exportPilot, forkPilot, importPilot, listPilots,
+    createPilot, deletePilot, exportPilot, forkPilot, importPilot, listPilots,
     PILOT_REGISTRY_KEY, PILOT_SAVE_KEY_PREFIX,
 } from '../title/pilot_registry.js';
 import {
     BackendContents, formatBytes, isPilotDataKey, JOURNAL_KEY_PREFIX,
     LocalStorageLike, PERSIST_RECORD_KEY, PERSIST_RETRY_MS, PilotStore,
-    PilotStoreBackend, RESIDENT_MARKS_KEY, StorageFullError,
+    isSideKey, MAX_BACKUPS_PER_KEY, PilotStoreBackend, RESIDENT_MARKS_KEY,
+    StorageFullError,
     storageFullReason, StoreWrite,
 } from './pilot_store.js';
 import {
@@ -42,7 +43,12 @@ class MemoryLocalStorage implements LocalStorageLike {
         }
         return total;
     }
+    /** Keys whose writes throw a quota error. */
+    readonly refuse = new Set<string>();
     setItem(key: string, value: string) {
+        if (this.refuse.has(key)) {
+            throw quotaError();
+        }
         const without = this.used() - (this.map.has(key)
             ? key.length + this.map.get(key)!.length : 0);
         if (without + key.length + value.length > this.quotaChars) {
@@ -86,8 +92,22 @@ class MemoryBackend implements PilotStoreBackend {
             unreadable.push({ key, movedTo });
         }
         const records = new Map([...this.rows]
-            .filter(([key]) => !this.undecodable.has(key)));
-        return { records, unreadable };
+            .filter(([key]) => !isSideKey(key)));
+        const side = new Map([...this.rows]
+            .filter(([key]) => isSideKey(key))
+            .map(([key, row]) => [key, row.seq] as [string, number]));
+        this.sideLoads++;
+        return { records, unreadable, side };
+    }
+    /** How many loads listed side records (they are never decoded). */
+    sideLoads = 0;
+    async remove(keys: readonly string[]) {
+        if (this.failAll) {
+            throw quotaError();
+        }
+        for (const key of keys) {
+            this.rows.delete(key);
+        }
     }
     write(writes: readonly StoreWrite[]): Promise<void> {
         this.writeCalls.push([...writes]);
@@ -308,8 +328,11 @@ describe('the pilot store', () => {
                 expect(JSON.parse(reloaded.getItem(kestrel.saveKey)!).data.credits)
                     .toBe(100);
                 expect(local.getItem(kestrel.saveKey)).toBeNull();
-                expect(reloaded.getItem(backupsOf(backend, kestrel.saveKey)[0]))
+                expect(backend.value(backupsOf(backend, kestrel.saveKey)[0]))
                     .toBe(save(123));
+                // A same-day loser is contested: the player may want it.
+                expect(reloaded.contestedBackups(kestrel.saveKey).length)
+                    .toBe(1);
             });
 
         it('is idempotent across reloads', async () => {
@@ -728,7 +751,11 @@ describe('the pilot store, against a stale localStorage writer', () => {
             expect(backend.value(saveBackup)).toBe(staleSave);
             const [historyBackup] = backupsOf(backend, HISTORY);
             expect(backend.value(historyBackup)).toBe(staleHistory);
-            expect(next.getItem(saveBackup)).toBe(staleSave);
+            // Listed, never loaded into memory.
+            expect(next.getItem(saveBackup)).toBeNull();
+            expect(await next.readSide(saveBackup)).toBe(staleSave);
+            // A stale (older-day) save is not offered back.
+            expect(next.contestedBackups(KEY)).toEqual([]);
         });
 
     it('keeps the real pilot over an old tab that started it from the '
@@ -808,8 +835,8 @@ describe('the pilot store, against a stale localStorage writer', () => {
                 backend.failKeys.clear();
                 const next = await openStore(local, backend);
                 expect(next.getItem(KEY)).toBe(save(2, 15));
-                expect(backend.value(backupsOf(backend, KEY)[0]))
-                    .toBe(save(1, 15));
+                // The stamp proves the stored copy older: no backup.
+                expect(backupsOf(backend, KEY)).toEqual([]);
                 expect(local.getItem(RESIDENT_MARKS_KEY)).toBeNull();
             });
 
@@ -1020,4 +1047,183 @@ describe('the pilot store codec, at the edges', () => {
         expect(isWellFormed('\uD800')).toBeFalse();
         expect(isWellFormed('')).toBeTrue();
     });
+});
+
+describe('the pilot store\'s backups', () => {
+    const KEY = `${PILOT_SAVE_KEY_PREFIX}b`;
+    beforeEach(() => {
+        clock += 10_000;
+    });
+
+    /** Has an old-build tab write a same-day save behind the store's back. */
+    async function staleWriteAndLoad(local: MemoryLocalStorage,
+        backend: MemoryBackend, credits: number) {
+        clock += 1000;
+        local.setItem(KEY, save(credits, 15));
+        return openStore(local, backend);
+    }
+
+    it(`keeps at most ${MAX_BACKUPS_PER_KEY} per key, the newest`, async () => {
+        const local = new MemoryLocalStorage();
+        local.setItem(KEY, save(1, 15));
+        const backend = new MemoryBackend();
+        await openStore(local, backend);
+        for (const credits of [2, 3, 4, 5]) {
+            await staleWriteAndLoad(local, backend, credits);
+        }
+        const kept = backupsOf(backend, KEY);
+        expect(kept.length).toBe(MAX_BACKUPS_PER_KEY);
+        expect(kept.map(k => JSON.parse(backend.value(k)!).data.credits).sort())
+            .toEqual([4, 5]);
+    });
+
+    it('are listed at load but never held in memory', async () => {
+        const local = new MemoryLocalStorage();
+        local.setItem(KEY, save(1, 15));
+        const backend = new MemoryBackend();
+        await openStore(local, backend);
+        await staleWriteAndLoad(local, backend, 2);
+        const reloaded = await openStore(local, backend);
+        const [backup] = backupsOf(backend, KEY);
+        expect(reloaded.status().backups).toBe(1);
+        expect(reloaded.sideKeys()).toEqual([backup]);
+        expect(reloaded.getItem(backup)).toBeNull();
+        expect(await reloaded.readSide(backup)).toBe(save(2, 15));
+    });
+
+    it('offer a contested copy back, and restoring it can be undone',
+        async () => {
+            const local = new MemoryLocalStorage();
+            local.setItem(KEY, save(1, 15));
+            const backend = new MemoryBackend();
+            await openStore(local, backend);
+            const store = await staleWriteAndLoad(local, backend, 2);
+            expect(store.getItem(KEY)).toBe(save(1, 15));
+            const [offered] = store.contestedBackups(KEY);
+            expect(offered.key).toMatch(/:backup:\d+:contested$/);
+            expect(await store.restoreBackup(offered.key)).toBeTrue();
+            expect(store.getItem(KEY)).toBe(save(2, 15));
+            expect(backend.value(KEY)).toBe(save(2, 15));
+            // The copy it replaced is offered back in turn.
+            const [swapped] = store.contestedBackups(KEY);
+            expect(await store.readSide(swapped.key)).toBe(save(1, 15));
+            expect(store.contestedBackups(KEY).length).toBe(1);
+            expect(await store.restoreBackup(swapped.key)).toBeTrue();
+            expect(store.getItem(KEY)).toBe(save(1, 15));
+            expect(await store.restoreBackup('nope:backup:1')).toBeFalse();
+        });
+
+    it('go with their pilot when it is deleted, and only theirs',
+        async () => {
+            const local = new MemoryLocalStorage();
+            const backend = new MemoryBackend();
+            let store = await openStore(local, backend);
+            const legacy = createPilot(PROFILE, store);
+            const other = createPilot({ ...PROFILE, name: 'Wren' }, store);
+            for (const pilot of [legacy, other]) {
+                store.setItem(pilot.saveKey, save(1, 15));
+                recordCheckpoint(pilot.saveKey, JSON.parse(save(1, 15)),
+                    { label: 'Departed' }, store);
+            }
+            await store.flush();
+            // A backup and a set-aside record for each.
+            for (const pilot of [legacy, other]) {
+                clock += 1000;
+                local.setItem(pilot.saveKey, save(9, 15));
+            }
+            await backend.write([{ key: `${other.saveKey}:undecodable:5`,
+                seq: 5, value: 'raw' }]);
+            store = await openStore(local, backend);
+            expect(store.status().backups).toBe(3);
+            deletePilot(other.id, store);
+            await store.flush();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const live = [...backend.rows].filter(([, r]) => r.value !== null)
+                .map(([k]) => k);
+            expect(live.filter(k => k.startsWith(other.saveKey))).toEqual([]);
+            expect(live.filter(k => k.startsWith(legacy.saveKey)).length)
+                .toBe(3); // save, history, its backup
+            expect(store.status().backups).toBe(1);
+        });
+
+    it('never touch another pilot when the LEGACY pilot is deleted',
+        async () => {
+            const local = new MemoryLocalStorage();
+            local.setItem(SAVE_KEY, save(1, 15));
+            local.setItem(`${PILOT_SAVE_KEY_PREFIX}x`, save(2, 15));
+            const backend = new MemoryBackend();
+            const store = await openStore(local, backend);
+            await store.removeFamily(SAVE_KEY);
+            expect(store.getItem(SAVE_KEY)).toBeNull();
+            expect(store.getItem(`${PILOT_SAVE_KEY_PREFIX}x`)).toBe(save(2, 15));
+            expect(backend.value(`${PILOT_SAVE_KEY_PREFIX}x`)).toBe(save(2, 15));
+        });
+});
+
+describe('the pilot store, when nothing will take a write', () => {
+    const KEY = `${PILOT_SAVE_KEY_PREFIX}c`;
+
+    it('keeps the unload journal until the write lands', async () => {
+        const local = new MemoryLocalStorage();
+        const backend = new MemoryBackend();
+        const store = await openStore(local, backend);
+        const journalKeys = () => [...local.map.keys()]
+            .filter(k => k.startsWith(JOURNAL_KEY_PREFIX));
+        store.onPageHiding();
+        backend.failKeys.add(KEY);
+        local.refuse.add(KEY);
+        store.setItem(KEY, save(7));
+        await store.flush();
+        expect(store.status().stranded).toBe(1);
+        expect(journalKeys().length).toBe(1);
+        expect(JSON.parse(local.getItem(journalKeys()[0])!).entries[0].value)
+            .toBe(save(7));
+        // The tab dies here: the next load replays it.
+        backend.failKeys.clear();
+        const next = await openStore(local, backend);
+        expect(next.getItem(KEY)).toBe(save(7));
+    });
+
+    it('retries a stranded write after the next write that lands',
+        async () => {
+            const local = new MemoryLocalStorage();
+            const backend = new MemoryBackend();
+            const store = await openStore(local, backend);
+            store.onPageHiding();
+            backend.failKeys.add(KEY);
+            local.refuse.add(KEY);
+            store.setItem(KEY, save(7));
+            await store.flush();
+            backend.failKeys.clear();
+            store.setItem(SAVE_KEY, save(1));
+            await store.flush();
+            expect(backend.value(KEY)).toBe(save(7));
+            expect(store.status().stranded).toBe(0);
+            expect([...local.map.keys()]
+                .filter(k => k.startsWith(JOURNAL_KEY_PREFIX))).toEqual([]);
+        });
+});
+
+describe('the pilot store after a timed-out open', () => {
+    let original: PropertyDescriptor | undefined;
+    afterEach(() => {
+        installClientStorage(undefined);
+        if (original) {
+            Object.defineProperty(globalThis, 'localStorage', original);
+        } else {
+            delete (globalThis as { localStorage?: unknown }).localStorage;
+        }
+    });
+
+    it('refuses pilot writes once migration began, even with no in-use '
+        + 'marker (a full localStorage)', () => {
+            spyOn(console, 'error');
+            const local = new MemoryLocalStorage();
+            original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+            Object.defineProperty(globalThis, 'localStorage',
+                { value: local, configurable: true });
+            fallBackWithoutStore(local as unknown as Storage, 'test', null, true);
+            expect(() => clientStorage()!.setItem(SAVE_KEY, 'x')).toThrow();
+            expect(local.getItem(SAVE_KEY)).toBeNull();
+        });
 });

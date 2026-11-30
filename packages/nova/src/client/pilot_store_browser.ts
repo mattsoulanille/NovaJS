@@ -9,7 +9,8 @@ import {
     installClientStorage, KeyValueStorage, pageLocalStorage,
 } from './client_storage.js';
 import {
-    BackendContents, ChannelLike, isPilotDataKey, PilotStore, PilotStoreBackend,
+    BackendContents, ChannelLike, isPilotDataKey, isSideKey, PilotStore,
+    PilotStoreBackend,
     setCurrentPilotStore, StoreWrite,
 } from './pilot_store.js';
 
@@ -173,10 +174,13 @@ export class IndexedDbPilotBackend implements PilotStoreBackend {
         const rows = await requestPromise(
             tx.objectStore(OBJECT_STORE).getAll()) as StoredRecord[];
         const records = new Map<string, { seq: number, value: string | null }>();
+        const side = new Map<string, number>();
         const bad: StoredRecord[] = [];
         for (const row of rows) {
-            if (row.key.includes(UNDECODABLE_INFIX)) {
-                continue; // Already set aside; raw bytes, never decoded.
+            if (isSideKey(row.key)) {
+                // Backups and set-aside records: listed, never decoded.
+                side.set(row.key, row.seq);
+                continue;
             }
             try {
                 records.set(row.key,
@@ -198,10 +202,11 @@ export class IndexedDbPilotBackend implements PilotStoreBackend {
                 objects.put({ ...row, key: movedTo });
                 objects.delete(row.key);
                 unreadable.push({ key: row.key, movedTo });
+                side.set(movedTo, row.seq);
             }
             await done;
         }
-        return { records, unreadable };
+        return { records, unreadable, side };
     }
 
     async write(writes: readonly StoreWrite[]): Promise<void> {
@@ -242,6 +247,17 @@ export class IndexedDbPilotBackend implements PilotStoreBackend {
         }
         const value = await decodeValue(row);
         return value === null ? undefined : { seq: row.seq, value };
+    }
+
+    async remove(keys: readonly string[]): Promise<void> {
+        const tx = this.db.transaction(OBJECT_STORE, 'readwrite',
+            { durability: 'strict' });
+        const done = transactionDone(tx);
+        const objects = tx.objectStore(OBJECT_STORE);
+        for (const key of keys) {
+            objects.delete(key);
+        }
+        await done;
     }
 
     close(): void {
@@ -349,8 +365,9 @@ function storeInUse(local: Storage): boolean {
  * IndexedDB, it is not: pilot writes are refused for this page load and
  * the player is told.
  */
-function fallBack(local: Storage, why: string, error: unknown): undefined {
-    if (!storeInUse(local)) {
+function fallBack(local: Storage, why: string, error: unknown,
+    migrationBegan = false): undefined {
+    if (!migrationBegan && !storeInUse(local)) {
         console.warn(`Pilot store: ${why}; pilots stay in localStorage `
             + '(about 5 MB).', error);
         return undefined;
@@ -428,6 +445,10 @@ export async function installBrowserPilotStore():
     // migrating (beforeMigrate), so a page that went on without the store
     // never has keys moved out from under it.
     let abandoned = false;
+    // Set the moment migration may begin moving keys. The in-use marker
+    // cannot always say so: a FULL localStorage cannot take it until the
+    // first key has moved.
+    let migrationBegan = false;
     let store: PilotStore;
     try {
         store = await timeout(PilotStore.open({
@@ -444,17 +465,20 @@ export async function installBrowserPilotStore():
                 if (abandoned) {
                     throw new Error('The page stopped waiting for the store.');
                 }
+                migrationBegan = true;
             },
         }), STORE_OPEN_TIMEOUT_MS, 'Opening the pilot store');
     } catch (e) {
         abandoned = true;
-        // The read failed or took too long. If migration had begun,
-        // STORE_IN_USE_KEY is set and fallBack refuses pilot writes; if
-        // not, nothing left localStorage and plain localStorage is right.
-        // (A migration still running finishes on its own: every key it
-        // moves is safe in IndexedDB, and this page writes none.)
+        // The read failed or took too long. If migration had begun (or
+        // ever ran, STORE_IN_USE_KEY), fallBack refuses pilot writes: a
+        // migration still running keeps moving keys into IndexedDB, and
+        // this page must not write pilot keys to localStorage behind it.
+        // If it had not begun, it never will (beforeMigrate throws now),
+        // nothing left localStorage, and plain localStorage is right.
         channel?.close();
-        return fallBack(local, 'IndexedDB could not be read', e);
+        return fallBack(local, 'IndexedDB could not be read', e,
+            migrationBegan);
     }
     setCurrentPilotStore(store);
     installClientStorage(store);

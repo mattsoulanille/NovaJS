@@ -49,7 +49,9 @@ import {
 } from './original_pilot_import.js';
 import { invalidateEnhancements } from '../enhancements.js';
 import { clientStorage } from '../client/client_storage.js';
-import { isQuotaError, storageFullReason } from '../client/pilot_store.js';
+import {
+    isQuotaError, PilotStore, storageFullReason,
+} from '../client/pilot_store.js';
 
 /** localStorage key: the pilot registry. */
 export const PILOT_REGISTRY_KEY = 'novajs:pilots';
@@ -582,6 +584,11 @@ export function deletePilot(id: string, storage?: PrefsStorage): void {
             }
         }
         removeHistory(found.saveKey, store);
+        if (store instanceof PilotStore) {
+            // Everything else under the save key: backups, set-aside
+            // records, whatever a later build adds (pilot_store.ts).
+            void store.removeFamily(found.saveKey);
+        }
     }
     applyActivePilot(storage);
 }

@@ -61,11 +61,21 @@
  *  - when its content proves it is further along (pilot_store_conflict.ts:
  *    a later in-game date, a history that extends the stored one, a merged
  *    discovery record).
- * Otherwise the database copy stays. EITHER WAY THE LOSER IS KEPT, under
- * `<key>:backup:<seq>` in IndexedDB, written in the same transaction, so a
- * wrong call is recoverable and never a loss. A deleted key (a deleted
- * pilot) is not brought back by a stray localStorage copy; that copy too
- * goes to a backup key.
+ * Otherwise the database copy stays. EITHER WAY THE LOSER IS KEPT (except
+ * on the stamp path, where the stamp already proves the stored copy
+ * older), under `<key>:backup:<seq>` in IndexedDB, written in the same
+ * transaction, so a wrong call is recoverable and never a loss. A loser
+ * that only lost a TIE (a same-day save, a history that went its own way)
+ * is "contested": its key ends `:contested`, it is logged by name, and the
+ * Open Pilot dialog offers to restore it (restoreBackup). A deleted key (a
+ * deleted pilot) is not brought back by a stray localStorage copy; that
+ * copy too goes to a backup key.
+ *
+ * BACKUPS ARE BOUNDED AND NOT LOADED. At most {@link MAX_BACKUPS_PER_KEY}
+ * per key are kept (the oldest go). Backups and undecodable records
+ * (`:backup:`, `:undecodable:`) are listed at load, never decoded: they
+ * stay in the database until read on demand (readSide). Deleting a pilot
+ * deletes its whole `<saveKey>` family, these included (removeFamily).
  *
  * REVERTING THIS CHANGE IS NOT SAFE ON ITS OWN. A build without the store
  * reads pilots only from localStorage, and after migration they are not
@@ -86,7 +96,8 @@
  * If one write fails after it opened, the store retries it alone and then
  * falls back to writing that key to localStorage (resident and stamped
  * from then on); if even that fails the error is logged and the value
- * lives on in memory until the next write of the key. A delete that fails
+ * lives on in memory until the next write of the key — and in the unload
+ * journal, which is kept until it lands. A delete that fails
  * is kept in a localStorage journal and replayed at the next load. A
  * record the codec cannot decode is moved aside to
  * `<key>:undecodable:<time>` at load, never overwritten.
@@ -129,8 +140,35 @@ export const RESIDENT_MARKS_KEY = 'novajs:pilotstore:resident';
 const JOURNAL_VERSION = 1;
 
 /** Where the losing copy of a migration conflict is kept. */
-export function backupKeyFor(key: string, seq: number): string {
-    return `${key}:backup:${seq}`;
+export function backupKeyFor(key: string, seq: number,
+    contested = false): string {
+    return `${key}:backup:${seq}${contested ? CONTESTED_SUFFIX : ''}`;
+}
+
+const CONTESTED_SUFFIX = ':contested';
+
+/** How many backups of one key are kept; older ones are deleted. */
+export const MAX_BACKUPS_PER_KEY = 2;
+
+/**
+ * Whether `key` is a side record: a backup or an undecodable record. Those
+ * are listed at load but never decoded or held in memory.
+ */
+export function isSideKey(key: string): boolean {
+    return /:(backup|undecodable):/.test(key);
+}
+
+/** The save key whose family `key` belongs to, or undefined. */
+export function pilotFamilyOf(key: string): string | undefined {
+    return /^(novajs:save(?::pilot-[^:]+)?)(?::|$)/.exec(key)?.[1];
+}
+
+/** A restorable copy (a contested backup) of a pilot's save. */
+export interface ContestedBackup {
+    /** The backup's own key (pass it to restoreBackup). */
+    readonly key: string;
+    /** When it was set aside (ms since the epoch). */
+    readonly at: number;
 }
 
 /** One write as the database sees it: a value, or null for a delete. */
@@ -149,6 +187,11 @@ export interface BackendContents {
      * `movedTo` (raw, untouched) so no write lands over them.
      */
     readonly unreadable: readonly { key: string, movedTo: string }[];
+    /**
+     * Side records ({@link isSideKey}), LISTED ONLY: key -> sequence
+     * number. Their values are not read or decoded at load.
+     */
+    readonly side: ReadonlyMap<string, number>;
 }
 
 /**
@@ -165,6 +208,8 @@ export interface PilotStoreBackend {
     write(writes: readonly StoreWrite[]): Promise<void>;
     /** Reads one record back (undefined: absent or deleted). */
     read(key: string): Promise<{ seq: number, value: string } | undefined>;
+    /** Deletes records outright (side records: no sequence check). */
+    remove(keys: readonly string[]): Promise<void>;
     close(): void;
 }
 
@@ -266,6 +311,10 @@ export interface PilotStoreStatus {
     /** Writes not yet committed. */
     readonly pending: number;
     readonly migrated: readonly string[];
+    /** Side records (backups, undecodable) in the database. */
+    readonly backups: number;
+    /** Writes that could be saved nowhere yet (journaled, retried). */
+    readonly stranded: number;
     readonly estimate?: { usage: number, quota: number };
     /** The last persist() answer, if one was asked for. */
     readonly persisted?: boolean;
@@ -296,6 +345,14 @@ export class PilotStore implements KeyValueStorage {
     private inUseMarked = false;
     /** Deletes IndexedDB refused, journaled for the next load. */
     private readonly deferred = new Map<string, StoreWrite>();
+    /** Side records in the database: key -> sequence number (no values). */
+    private readonly side = new Map<string, number>();
+    /**
+     * Writes neither IndexedDB nor localStorage would take: kept in the
+     * unload journal (which therefore stays) and retried after the next
+     * write that lands.
+     */
+    private readonly stranded = new Map<string, StoreWrite>();
 
     private constructor(private readonly options: PilotStoreOptions) {
         this.local = options.local;
@@ -407,6 +464,8 @@ export class PilotStore implements KeyValueStorage {
             resident: [...this.resident],
             pending: this.pending.size,
             migrated: [...this.migratedKeys],
+            backups: this.side.size,
+            stranded: this.stranded.size,
             ...(this.estimate ? { estimate: { ...this.estimate } } : {}),
             ...(this.persisted !== undefined ? { persisted: this.persisted } : {}),
         };
@@ -458,6 +517,10 @@ export class PilotStore implements KeyValueStorage {
         for (const [key, entry] of contents.records) {
             this.adopt(key, entry);
         }
+        for (const [key, seq] of contents.side) {
+            this.side.set(key, seq);
+            this.lastSeq = Math.max(this.lastSeq, seq);
+        }
         if (report) {
             for (const { key, movedTo } of contents.unreadable) {
                 this.log.error(`Pilot store: the stored '${key}' could not `
@@ -487,6 +550,15 @@ export class PilotStore implements KeyValueStorage {
         if (!write || typeof write.key !== 'string'
             || typeof write.seq !== 'number' || !isPilotDataKey(write.key)
             || !(typeof write.value === 'string' || write.value === null)) {
+            return;
+        }
+        if (isSideKey(write.key)) {
+            // A backup another tab set aside: listed, never held.
+            if (write.value === null) {
+                this.side.delete(write.key);
+            } else {
+                this.side.set(write.key, write.seq);
+            }
             return;
         }
         if (this.resident.has(write.key)
@@ -541,6 +613,7 @@ export class PilotStore implements KeyValueStorage {
         const entry = { seq: this.nextSeq(), value };
         this.known.set(key, entry);
         this.pending.set(key, entry);
+        this.stranded.delete(key);
         if (this.hiding) {
             this.writeJournal();
         }
@@ -559,6 +632,15 @@ export class PilotStore implements KeyValueStorage {
                 try {
                     await this.backend.write(batch);
                     this.committed(batch);
+                    // The database takes writes again: give what was
+                    // stranded one more try.
+                    for (const [key, write] of this.stranded) {
+                        if (!this.pending.has(key)) {
+                            this.pending.set(key,
+                                { seq: write.seq, value: write.value });
+                        }
+                    }
+                    this.stranded.clear();
                 } catch (e) {
                     this.log.warn('Pilot store: a batched write failed; '
                         + 'retrying its keys one at a time.', e);
@@ -567,7 +649,7 @@ export class PilotStore implements KeyValueStorage {
                     }
                 }
             }
-            if (this.journalWritten) {
+            if (this.journalWritten && this.stranded.size === 0) {
                 this.removeJournal();
             }
         } finally {
@@ -626,21 +708,26 @@ export class PilotStore implements KeyValueStorage {
             this.resident.add(write.key);
             this.stampResident(write.key, write.seq);
         } catch (e) {
+            this.stranded.set(write.key, write);
             this.log.error(`Pilot store: '${write.key}' could not be saved `
                 + 'anywhere (localStorage is full too). It is kept in memory '
-                + 'until its next write.', e);
+                + 'and in the unload journal, and retried after the next write '
+                + 'that lands.', e);
         }
     }
 
     private writeJournal(): void {
-        if (this.pending.size === 0) {
+        if (this.pending.size === 0 && this.stranded.size === 0) {
             if (this.journalWritten) {
                 this.removeJournal();
             }
             return;
         }
-        const entries: StoreWrite[] = [...this.pending].map(
-            ([key, entry]) => ({ key, seq: entry.seq, value: entry.value }));
+        const entries: StoreWrite[] = [
+            ...[...this.stranded.values()].filter(w => !this.pending.has(w.key)),
+            ...[...this.pending].map(
+                ([key, entry]) => ({ key, seq: entry.seq, value: entry.value })),
+        ];
         // Histories are the big values; when everything does not fit, the
         // saves and discovery records still should.
         const attempts = [entries,
@@ -747,18 +834,18 @@ export class PilotStore implements KeyValueStorage {
             // What the key ends up holding, and what is kept aside.
             let final: string | null = value;
             const writes: StoreWrite[] = [];
-            const backup = (loser: string) => writes.push(
-                { key: this.freeBackupKey(key, seq), seq, value: loser });
+            let contested = false;
+            const backup = (loser: string) => writes.push({
+                key: this.freeBackupKey(key, seq, contested), seq, value: loser,
+            });
             if (!stored || stored.value === value) {
                 if (!stored) {
                     writes.push({ key, seq, value });
                 }
             } else if ((marks[key] ?? -Infinity) > stored.seq) {
-                // Written here by a new-build tab after the database copy.
+                // Written here by a new-build tab after the database copy:
+                // the stamp proves the stored copy older, so no backup.
                 writes.push({ key, seq, value });
-                if (stored.value !== null) {
-                    backup(stored.value);
-                }
             } else if (stored.value === null) {
                 final = null; // A deleted pilot stays deleted.
                 backup(value);
@@ -769,6 +856,7 @@ export class PilotStore implements KeyValueStorage {
                     backup(stored.value);
                 } else if (resolution.winner === 'stored') {
                     final = stored.value;
+                    contested = resolution.contested;
                     backup(value);
                 } else {
                     final = resolution.value;
@@ -790,7 +878,11 @@ export class PilotStore implements KeyValueStorage {
                 continue;
             }
             for (const write of writes) {
-                this.adopt(write.key, write);
+                if (isSideKey(write.key)) {
+                    this.side.set(write.key, write.seq);
+                } else {
+                    this.adopt(write.key, write);
+                }
             }
             try {
                 this.local.removeItem(key);
@@ -805,7 +897,12 @@ export class PilotStore implements KeyValueStorage {
                 this.stampResident(key, undefined);
             }
             const kept = writes.find(w => w.key !== key)?.key;
-            if (final !== value) {
+            if (final !== value && contested) {
+                this.log.warn(`Pilot store: localStorage's '${key}' might be `
+                    + 'the newer copy, but nothing proves it, so the stored '
+                    + `copy stays. It is kept at '${kept}'; the Open Pilot `
+                    + 'dialog can restore it.');
+            } else if (final !== value) {
                 this.log.warn(`Pilot store: localStorage's '${key}' did not `
                     + 'replace the newer stored copy; it is kept at '
                     + `'${kept ?? '(merged in)'}'.`);
@@ -814,6 +911,7 @@ export class PilotStore implements KeyValueStorage {
                     + `the stored copy, which is kept at '${kept}'.`);
             }
             this.migratedKeys.push(key);
+            await this.trimBackups(key);
             // Every write, and the key's final state: a tab still holding
             // this key in localStorage reads it from memory from now on.
             const current = this.known.get(key);
@@ -850,12 +948,122 @@ export class PilotStore implements KeyValueStorage {
         }
     }
 
-    private freeBackupKey(key: string, seq: number): string {
-        let candidate = backupKeyFor(key, seq);
-        for (let n = 1; this.known.get(candidate)?.value != null; n++) {
-            candidate = `${backupKeyFor(key, seq)}-${n}`;
+    private freeBackupKey(key: string, seq: number, contested: boolean):
+        string {
+        let n = seq;
+        while (this.side.has(backupKeyFor(key, n, false))
+            || this.side.has(backupKeyFor(key, n, true))) {
+            n++;
         }
-        return candidate;
+        return backupKeyFor(key, n, contested);
+    }
+
+    /** The backups of `key` (not of its sub-keys), newest first. */
+    private backupsOf(key: string): string[] {
+        const prefix = `${key}:backup:`;
+        return [...this.side.keys()]
+            .filter(k => k.startsWith(prefix)
+                && /^\d+(:contested)?$/.test(k.slice(prefix.length)))
+            .sort((a, b) => this.side.get(b)! - this.side.get(a)!
+                || (b < a ? -1 : 1));
+    }
+
+    /** Deletes all but the newest {@link MAX_BACKUPS_PER_KEY} of `key`. */
+    private async trimBackups(key: string): Promise<void> {
+        const extra = this.backupsOf(key).slice(MAX_BACKUPS_PER_KEY);
+        if (extra.length === 0) {
+            return;
+        }
+        try {
+            await this.backend.remove(extra);
+            for (const k of extra) {
+                this.side.delete(k);
+            }
+        } catch (e) {
+            this.log.warn(`Pilot store: could not drop old backups of '${key}'.`, e);
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Side records: backups, restore, whole-pilot delete.
+    // -----------------------------------------------------------------
+
+    /** Reads a side record (a backup) from the database, on demand. */
+    async readSide(key: string): Promise<string | undefined> {
+        if (!this.side.has(key)) {
+            return undefined;
+        }
+        return (await this.backend.read(key))?.value;
+    }
+
+    /** Every side record key (backups, undecodable), for diagnostics. */
+    sideKeys(): string[] {
+        return [...this.side.keys()];
+    }
+
+    /**
+     * The contested backups of the save at `saveKey`, newest first: copies
+     * that lost a migration only on a tie and might be the player's real
+     * progress (the header).
+     */
+    contestedBackups(saveKey: string): ContestedBackup[] {
+        return this.backupsOf(saveKey)
+            .filter(k => k.endsWith(CONTESTED_SUFFIX))
+            .map(k => ({ key: k, at: this.side.get(k)! }));
+    }
+
+    /**
+     * Makes the backup at `backupKey` its key's live value again. The
+     * value it replaces is kept as a contested backup in turn, so the
+     * player can swap back. Resolves false when the backup is gone.
+     */
+    async restoreBackup(backupKey: string): Promise<boolean> {
+        const at = backupKey.indexOf(':backup:');
+        const value = at < 0 ? undefined : await this.readSide(backupKey);
+        if (value === undefined) {
+            return false;
+        }
+        const key = backupKey.slice(0, at);
+        const current = this.getItem(key);
+        if (current !== null && current !== value) {
+            const seq = this.nextSeq();
+            const aside = this.freeBackupKey(key, seq, true);
+            await this.backend.write([{ key: aside, seq, value: current }]);
+            this.side.set(aside, seq);
+        }
+        this.setItem(key, value);
+        await this.flush();
+        await this.backend.remove([backupKey]);
+        this.side.delete(backupKey);
+        await this.trimBackups(key);
+        this.log.info(`Pilot store: restored '${key}' from '${backupKey}'.`);
+        return true;
+    }
+
+    /**
+     * Deletes every key of the pilot whose save key is `saveKey`: the save
+     * and everything beside it, backups and undecodable records included.
+     */
+    async removeFamily(saveKey: string): Promise<void> {
+        for (const key of [...this.known.keys(), ...this.resident]) {
+            if (pilotFamilyOf(key) === saveKey) {
+                this.removeItem(key);
+            }
+        }
+        const side = [...this.side.keys()]
+            .filter(k => pilotFamilyOf(k) === saveKey);
+        if (side.length > 0) {
+            try {
+                await this.backend.remove(side);
+                for (const k of side) {
+                    this.side.delete(k);
+                }
+            } catch (e) {
+                this.log.warn(`Pilot store: could not delete the backups of `
+                    + `'${saveKey}'.`, e);
+            }
+        }
+        await this.flush();
     }
 
     private residentMarks(): Record<string, number> {

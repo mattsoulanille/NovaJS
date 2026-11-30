@@ -23,13 +23,19 @@
  *    either way.
  *  - anything else (quarantines, backups): the stored copy stays.
  *
- * The caller keeps the loser under a backup key, so no outcome loses data.
+ * The caller keeps the loser under a backup key, so no outcome loses data;
+ * a loser that only lost a tie is marked `contested` so the player can be
+ * offered it back.
  */
 
 /** The decision for one key. */
 export type ConflictResolution =
     | { readonly winner: 'local' }
-    | { readonly winner: 'stored' }
+    /**
+     * `contested`: the local copy lost only a tie (it is not provably
+     * OLDER either), so it may be the player's real progress.
+     */
+    | { readonly winner: 'stored', readonly contested: boolean }
     /** Both are subsumed by `value` (a discovery merge). */
     | { readonly winner: 'merged', readonly value: string };
 
@@ -102,6 +108,17 @@ function historyExtends(local: string, stored: string): boolean {
     return newest === undefined || l.ids.includes(newest);
 }
 
+/**
+ * A local history that got as far as the stored one (nextId) but went its
+ * own way: not provably older. A history rebuilt from nothing (a small
+ * nextId) is.
+ */
+function historyDiverged(local: string, stored: string): boolean {
+    const l = historyShape(local);
+    const s = historyShape(stored);
+    return Boolean(l && s && l.nextId >= s.nextId);
+}
+
 function mergeDiscovery(local: string, stored: string): string | undefined {
     const l = record(parse(local));
     const s = record(parse(stored));
@@ -132,17 +149,19 @@ export function resolveConflict(key: string, local: string, stored: string):
             const l = saveDay(local);
             const s = saveDay(stored);
             return l !== undefined && (s === undefined || l > s)
-                ? { winner: 'local' } : { winner: 'stored' };
+                ? { winner: 'local' }
+                : { winner: 'stored', contested: l !== undefined && l === s };
         }
         case 'history':
-            return historyExtends(local, stored)
-                ? { winner: 'local' } : { winner: 'stored' };
+            return historyExtends(local, stored) ? { winner: 'local' }
+                : { winner: 'stored', contested: historyDiverged(local, stored) };
         case 'discovery': {
             const merged = mergeDiscovery(local, stored);
-            return merged === undefined ? { winner: 'stored' }
+            return merged === undefined
+                ? { winner: 'stored', contested: false }
                 : { winner: 'merged', value: merged };
         }
         default:
-            return { winner: 'stored' };
+            return { winner: 'stored', contested: false };
     }
 }
