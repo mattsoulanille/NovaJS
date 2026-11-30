@@ -69,13 +69,16 @@ export const PILOT_HISTORY_VERSION =
 /** Newest checkpoints kept before the oldest are squashed into the base. */
 export const MAX_CHECKPOINTS = 300;
 /**
- * Serialized-size cap for one pilot's history. localStorage gives an
- * origin ~5 MB; a save with escorts is ~35 KB and a depart patch is
- * usually well under 2 KB, so 300 checkpoints fit with room to spare —
- * this is the backstop for a run of unusually large patches (a fleet of
- * escorts changing on every departure).
+ * Serialized-size cap for one pilot's history: 10 MB (Matthew,
+ * 2026-11-30, once pilots moved to IndexedDB — client/pilot_store.ts —
+ * where the quota is a share of free disk; the old 1.5 MB was sized for
+ * localStorage's ~5 MB per origin, and a long-played pilot hit it at 140
+ * checkpoints). Histories are stored gzipped, so the disk cost is far
+ * smaller. A history that falls back to localStorage (IndexedDB refusing
+ * a write) may not fit there; the store keeps such a write until it
+ * lands (pilot_store.ts, "stranded").
  */
-export const MAX_HISTORY_BYTES = 1_500_000;
+export const MAX_HISTORY_BYTES = 10_000_000;
 
 /**
  * A checkpoint kind, for the rollback view's markers. OPEN in storage
