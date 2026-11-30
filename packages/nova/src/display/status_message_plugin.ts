@@ -23,7 +23,8 @@ import {
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { Optional } from 'nova_ecs/optional';
-import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage } from "./status_bar_content.js";
+import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterDockedAtJumpMessage } from "./status_bar_content.js";
+import { FightersDockedAtJumpEvent } from '../nova_plugin/escorts/index.js';
 import { LandingBlockedEvent, LandingClearedEvent, LandingRequestEvent } from "../nova_plugin/travel/index.js";
 import { AssistCompleteEvent, BayCaptureEvent, BOARD_SOUND, CaptureAssignedEvent, BoardingBlockedEvent, BoardingRepelledEvent, EscortRepairedEvent, MissionCargoRetrievedEvent, PlunderSelfDestructEvent, RescueBoardedEvent, SentHail, SentHailComponent, ShipDisabledEvent, ShipRepairedEvent } from "../nova_plugin/encounters/index.js";
 import { missionCargoName } from '../nova_plugin/missions/index.js';
@@ -647,6 +648,27 @@ const ShowBayCaptureMessage = new System({
     },
 });
 
+// The player jumped with fighters out that cannot make a jump: they docked
+// at once (escorts/player_escort_plugin.ts FighterJumpDockSystem) and one
+// of them says "<hull>:  Don't leave without us!" (reference "Fighters
+// across a jump (fighterjump)"). Emitted at the player's ship, so it shows
+// on that player's screen only; the hull's name comes from game data (the
+// fighter itself is already gone). Which of the two forms ("Wait for us!"
+// or "Don't leave without us!") is a display-side draw: the line is this
+// player's alone and the simulation never reads it.
+const ShowFightersDockedAtJumpMessage = new System({
+    name: 'ShowFightersDockedAtJumpMessage',
+    events: [FightersDockedAtJumpEvent],
+    args: [FightersDockedAtJumpEvent, StatusLineResource, TimeResource,
+        SimulationGameDataResource, ReinforcementLinesResource,
+        PlayerShipSelector] as const,
+    step({ shipId, count }, statusLine, { time }, gameData, { lines }) {
+        statusLine.setMessage(fighterDockedAtJumpMessage(lines,
+            displayNameOf(gameData.data.Ship.getCached(shipId)?.name)
+                ?? 'Fighter', count, Math.random()), time);
+    },
+});
+
 /**
  * How old (in SIMULATION ms) another player's hail may be when this client
  * first sees it and still print it. A hail from another peer is applied
@@ -791,6 +813,7 @@ export const StatusMessagePlugin: Plugin = {
         world.addSystem(ShowCargoRetrievedMessage);
         world.addSystem(ShowRescueBoardedMessage);
         world.addSystem(ShowAssistCompleteMessage);
+        world.addSystem(ShowFightersDockedAtJumpMessage);
         world.resources.set(SeenPlayerHailsResource, new Map());
         world.addSystem(ShowPlayerHailMessage);
     },
@@ -816,6 +839,7 @@ export const StatusMessagePlugin: Plugin = {
         world.removeSystem(ShowCargoRetrievedMessage);
         world.removeSystem(ShowRescueBoardedMessage);
         world.removeSystem(ShowAssistCompleteMessage);
+        world.removeSystem(ShowFightersDockedAtJumpMessage);
         world.removeSystem(ShowPlayerHailMessage);
         world.resources.delete(SeenPlayerHailsResource);
         // Destroyed, children included: the line's Text owns a canvas

@@ -378,6 +378,38 @@ export function energyTransferMessage(ship: string,
         : `${ship}:  ${ENERGY_TRANSFER_COMPLETE}.`;
 }
 
+/** STR# 2002 indexes 159-162 (0-based), the stock wording as fallback:
+ * two forms each for one fighter and for several. */
+export const FIGHTER_DOCKED_AT_JUMP_LINES = {
+    one: [
+        { index: 159, stock: 'Wait for me!' },
+        { index: 160, stock: 'Don\'t leave without me!' },
+    ],
+    many: [
+        { index: 161, stock: 'Wait for us!' },
+        { index: 162, stock: 'Don\'t leave without us!' },
+    ],
+} as const;
+
+/**
+ * The player jumped while `count` of their bay fighters that cannot make a
+ * jump were out: they dock at once, and the status line says
+ * "Fed Anaconda:  Don't leave without us!" (reference "Fighters across a
+ * jump (fighterjump)": the hull's name, two spaces, then one of STR# 2002
+ * 161 "Wait for us!" / 162 "Don't leave without us!", or 159 "Wait for
+ * me!" / 160 "Don't leave without me!" for a single fighter; both forms
+ * were seen, so `roll` in [0, 1) picks one, half and half, a GUESS).
+ * `misc` is the scenario's STR# 2002 (the stock wording when it has
+ * nothing there).
+ */
+export function fighterDockedAtJumpMessage(misc: readonly string[],
+    ship: string, count: number, roll: number): string {
+    const forms = count > 1 ? FIGHTER_DOCKED_AT_JUMP_LINES.many
+        : FIGHTER_DOCKED_AT_JUMP_LINES.one;
+    const line = forms[roll < 0.5 ? 0 : 1];
+    return `${ship}:  ${misc[line.index]?.trim() || line.stock}`;
+}
+
 /** STR# 2002 index 383, verbatim. */
 export const REPAIRS_COMPLETE = 'Repairs complete';
 

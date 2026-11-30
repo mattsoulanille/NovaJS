@@ -23,8 +23,12 @@ import { SingletonComponent } from 'nova_ecs/world';
 import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
 import { deImmerify } from '../../util/deimmerify.js';
 import {
-    BayFighterComponent, CollectableEscortComponent, ReturnComponent,
+    BayFighterComponent, CollectableEscortComponent, fighterHome,
+    FighterDockedEvent, refundFighterToBay, ReturnComponent,
+    ReturnWhenTargetRemovedComponent,
 } from './bay_plugin.js';
+import { SimulationGameDataResource } from '../core/index.js';
+import { FUEL_PER_JUMP, SourceComponent } from '../ship/index.js';
 import { clearPlunderRecord } from '../ship/index.js';
 import { EscortCommandComponent } from '../player/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
@@ -409,8 +413,67 @@ export function escortFollows(kind: EscortTransition, escort: Entity):
     // momentarily without one — and "we have not looked yet" is not the
     // same thing as "it has no hyperdrive". Convergence wins the tie.
     const fuel = escort.components.get(FuelComponent);
+    if (fuel !== undefined && escort.components.has(BayFighterComponent)
+        && escort.components.has(ReturnWhenTargetRemovedComponent)) {
+        // A BAY FIGHTER follows only with a jump's worth of fuel; one with
+        // less docks at the jump instead (fighterDocksAtJump).
+        return !fighterDocksAtJump(escort);
+    }
     return fuel === undefined || fuel.max > 0;
 }
+
+/**
+ * ============================================================================
+ * Fighters across a jump (reference "Fighters across a jump (fighterjump)")
+ * ============================================================================
+ *
+ * MEASURED on the original: launched bay fighters whose hull holds at
+ * least one jump's fuel (shïp Fuel 300, the stock Fed Viper's; and 100,
+ * exactly one jump) FOLLOW their carrier through the jump in formation and
+ * stay launched: the bay count read the same before the jump, in the new
+ * system and back again (no credit at the jump, and `c` docks nothing).
+ * NovaJS already did that. A fighter whose hull holds LESS than one jump
+ * (Fuel 75, the Star Wars plug-in's TIE fighter; Fuel 0, the Extra Outfits
+ * Stand-Off Rocket Launcher) is NOT left behind: two frames after `j` it
+ * vanishes into the bay, the bay count goes back up by one per fighter,
+ * and the status line says "<hull>:  Don't leave without us!" or
+ * "<hull>:  Wait for us!" (STR# 2002 162 / 161; 160 / 159, "... me!", for a
+ * single fighter; both forms were seen, display/status_bar_content.ts).
+ * Nothing was left in the old system on the way back. NovaJS used to leave
+ * a Fuel-0 fighter behind (still owned, its round gone with it) and carry
+ * a Fuel-75 one along.
+ *
+ * GUESSES: the fuel rule reads the hull's CAPACITY (FuelComponent.max): a
+ * Fuel-100 wing followed both ways of a round trip, so whatever fuel it
+ * burned on the first jump did not stop the second; a DISABLED fighter
+ * stays where it is (as any disabled escort does); a hired carrier's wing
+ * docks into that carrier by the same rule.
+ */
+export function fighterDocksAtJump(fighter: Entity): boolean {
+    if (!fighter.components.has(BayFighterComponent)
+        || !fighter.components.has(ReturnWhenTargetRemovedComponent)) {
+        return false;
+    }
+    const fuel = fighter.components.get(FuelComponent);
+    return fuel !== undefined && fuel.max < FUEL_PER_JUMP;
+}
+
+/**
+ * Emitted, targeted at the PLAYER's ship, when `count` of their fighters
+ * docked because the player jumped (FighterJumpDockSystem). `shipId` is
+ * the hull of the first of them (uuid order), whose name the status line
+ * gives: "<hull>:  Don't leave without us!" ("... me!" for one; or
+ * "Wait for us / me!"). The
+ * simulation never reads it back.
+ */
+export const FightersDockedAtJumpEvent = new EcsEvent<FightersDockedAtJump>(
+    'FightersDockedAtJumpEvent');
+export const FightersDockedAtJumpType = t.type({
+    shipId: t.string,
+    count: t.number,
+});
+export type FightersDockedAtJump = t.TypeOf<typeof FightersDockedAtJumpType>;
+registerSimulationBridgeEvent({ event: FightersDockedAtJumpEvent });
 
 /**
  * The uuids of `player`'s escorts that follow them through a `kind`
@@ -1063,6 +1126,89 @@ export function sweepJumpingEscort(escort: Entity, escortUuid: string,
 }
 
 /**
+ * The player's jump has begun: each of their bay fighters that cannot make
+ * a jump (fighterDocksAtJump: a hull with less than one jump's fuel) docks
+ * on the spot, refunding its round to its carrier's bay exactly as a
+ * fighter flying home does (CollectableEscortAI): deleted, FighterDockedEvent
+ * for the client's ledger, and one FightersDockedAtJumpEvent at the player
+ * for the status line. See the "Fighters across a jump" section above.
+ *
+ * POLLED like EscortFollowJumpBeginSystem, and for the same reason: the
+ * rule is a standing one ("while my player is jumping, no fighter of mine
+ * that cannot follow is out"), so a fighter that turns up mid-spinup docks
+ * too. Idempotent: a docked fighter is gone.
+ *
+ * Which fighters: the player's flock (the durable marker, or the live
+ * chain for one launched this very tick), not a mission ship's wing (its
+ * carrier never leaves with the player), not a DISABLED one (it stays, as
+ * every disabled escort does), and only while its home (fighterHome) is in
+ * the world to take it aboard.
+ *
+ * Deterministic: candidates in uuid order, no PRNG, no clock; the refund is
+ * refundFighterToBay's in-place bump.
+ */
+export const FighterJumpDockSystem = new System({
+    name: 'FighterJumpDock',
+    args: [JumpComponent, ControlledByComponent, UUID, Entities,
+        SimulationGameDataResource, Emit] as const,
+    step(playerJump, _controlledBy, playerUuid, entities, gameData, emit) {
+        if (playerJump.vanish || playerJump.follows !== undefined) {
+            return;
+        }
+        const docking: string[] = [];
+        for (const [uuid, entity] of entities) {
+            if (!fighterDocksAtJump(entity)
+                || entity.components.has(DisabledComponent)
+                || entity.components.has(MissionShipComponent)
+                || entity.components.has(ControlledByComponent)) {
+                continue;
+            }
+            const owner = entity.components.get(PlayerEscortComponent)?.player
+                ?? playerEscortLink(uuid, other => entities.get(other))
+                    ?.player;
+            if (owner === playerUuid) {
+                docking.push(uuid);
+            }
+        }
+        docking.sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+        let first: string | undefined;
+        let count = 0;
+        for (const uuid of docking) {
+            const fighter = entities.get(uuid);
+            if (!fighter) {
+                continue;
+            }
+            const home = fighterHome(fighter, entities);
+            const carrier = home !== undefined ? entities.get(home) : undefined;
+            if (home === undefined || !carrier) {
+                continue; // Nothing to dock with: it stays.
+            }
+            // Only its own carrier's bay takes the round back (a nested
+            // fighter whose carrier is gone docks at the player's ship and
+            // is credited to nothing, as in CollectableEscortAI).
+            const bay = fighter.components.get(BayFighterComponent);
+            if (bay && home === fighter.components.get(SourceComponent)) {
+                refundFighterToBay(carrier, bay.bayWeaponId, gameData);
+            }
+            first ??= fighter.components.get(ShipComponent)?.id;
+            count++;
+            entities.delete(uuid);
+            emit(FighterDockedEvent, { carrier: home }, [uuid]);
+        }
+        if (count > 0 && first !== undefined) {
+            emit(FightersDockedAtJumpEvent, { shipId: first, count },
+                [playerUuid]);
+        }
+    },
+    // Before the sequences start, so a fighter that docks never begins
+    // one (escortFollows already refuses it; this keeps the two from
+    // racing on the jump's first tick).
+    before: [JumpSequenceSystem],
+    // #237 pins (shared: *): PlayerEscortPlugin's registration order.
+    after: [EscortPayrollSystem, EscortIdentitySystem],
+});
+
+/**
  * The player's jump has begun: every escort that will follow starts its
  * OWN jump sequence, so the flock is seen to stop, swing onto the jump
  * heading, spin up, and warp out — instead of blinking out of existence
@@ -1124,8 +1270,9 @@ export const EscortFollowJumpBeginSystem = new System({
     before: [JumpSequenceSystem, EscortReattachSystem],
     // #237 pins (shared: *): PlayerEscortPlugin's registration order.
     // After the identity pass, so a dropped duplicate never starts a
-    // follow sequence.
-    after: [EscortPayrollSystem, EscortIdentitySystem],
+    // follow sequence; after the fighters that cannot follow have docked
+    // (FighterJumpDockSystem), so none of them is handed a sequence.
+    after: [EscortPayrollSystem, EscortIdentitySystem, FighterJumpDockSystem],
 });
 
 /**
@@ -1370,11 +1517,16 @@ export const PlayerEscortPlugin: Plugin = {
                 'EscortJumpEventType', EscortJumpRest, serializer));
             serializer.addEvent(EscortLandedEvent, escortCarryEventType(
                 'EscortLandedEventType', EscortLandedRest, serializer));
+            // The status line's notice (FighterJumpDockSystem); it crosses
+            // the bridge to the display and never rides the room wire.
+            serializer.addEvent(FightersDockedAtJumpEvent,
+                FightersDockedAtJumpType);
         }
         world.addSystem(MarkPlayerEscortsSystem);
         world.addSystem(EscortPayrollSystem);
         world.addSystem(EscortLandOrderSystem);
         world.addSystem(EscortLandingSystem);
+        world.addSystem(FighterJumpDockSystem);
         world.addSystem(EscortFollowJumpBeginSystem);
         world.addSystem(EscortDepartJumpSystem);
         world.addSystem(EscortFollowJumpSystem);

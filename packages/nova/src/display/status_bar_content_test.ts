@@ -4,7 +4,41 @@ import {
     standardCargoIndex, ordinal, formatLongDate, jumpArrivalMessage,
     landingBlockedMessage, bayCaptureMessage, targetGovtLabel,
     clearanceDeniedMessage, ESCORT_GOVT_LABEL, FIGHTER_GOVT_LABEL, UNEXPLORED_SYSTEM,
+    fighterDockedAtJumpMessage,
 } from './status_bar_content.js';
+
+describe('fighterDockedAtJumpMessage', () => {
+    // Reference "Fighters across a jump (fighterjump)": the hull's name,
+    // two spaces, STR# 2002 161 / 162 (more than one) or 159 / 160 (one).
+    const misc: string[] = [];
+    misc[159] = 'Wait for me!';
+    misc[160] = 'Don\'t leave without me!';
+    misc[161] = 'Wait for us!';
+    misc[162] = 'Don\'t leave without us!';
+
+    it('speaks for several fighters, in either form', () => {
+        expect(fighterDockedAtJumpMessage(misc, 'Fed Anaconda', 2, 0.9))
+            .toBe('Fed Anaconda:  Don\'t leave without us!');
+        expect(fighterDockedAtJumpMessage(misc, 'Fed Anaconda', 2, 0.1))
+            .toBe('Fed Anaconda:  Wait for us!');
+    });
+    it('speaks for one, in either form', () => {
+        expect(fighterDockedAtJumpMessage(misc, 'Thunderhead', 1, 0.9))
+            .toBe('Thunderhead:  Don\'t leave without me!');
+        expect(fighterDockedAtJumpMessage(misc, 'Thunderhead', 1, 0.1))
+            .toBe('Thunderhead:  Wait for me!');
+    });
+    it('reads the scenario\'s strings, the stock wording when absent', () => {
+        const plugin: string[] = [];
+        plugin[162] = 'Wait up!';
+        expect(fighterDockedAtJumpMessage(plugin, 'TIE Fighter', 3, 0.7))
+            .toBe('TIE Fighter:  Wait up!');
+        expect(fighterDockedAtJumpMessage([], 'TIE Fighter', 1, 0.7))
+            .toBe('TIE Fighter:  Don\'t leave without me!');
+        expect(fighterDockedAtJumpMessage([], 'TIE Fighter', 2, 0.2))
+            .toBe('TIE Fighter:  Wait for us!');
+    });
+});
 
 describe('formatCredits', () => {
     it('comma-groups values under a million', () => {
