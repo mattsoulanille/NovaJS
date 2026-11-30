@@ -33516,6 +33516,10 @@ leader (70-150 px behind it, every 9.1 s) and past one that had stopped
 was when it passed 365 px, led along its motion, but no single lead fits
 them and the slow runs, whose points had none. NovaJS's flock chases a fast
 leader about 365 px behind instead, and reaches a stopped one on its spot.
+**Answered** by "Escorts and a fast leader (fastlead)" below: the
+escort keeps chasing the leader it sees and loses it 0.9-1.9 s after it
+is back within 365 px (no lead escort, no afterburner); NovaJS now
+models the chase.
 
 Confidence: high for the halt delay, the 365 px trigger (five slow hops
 and the 14 s with no move), the stop on the leader's track and the radar
@@ -33970,6 +33974,166 @@ is a station) and whether an ENEMY listing changes anything.
 (`runs/<cell>/<ts>-ra_<cell>/0N-*.png`, `runs/sheet.png`, `tools/gen.mjs`,
 `tools/queue.sh`, `tools/sheet.sh`, `pilotspecs/`).
 
+### Escorts and a fast leader (fastlead), NOVAREF_OWNER=fastlead: escorts settled in formation are CARRIED at their leader's speed (Speed-300 escorts held their slots to the pixel behind a 255 px/s player, through its climb and its stop); out of formation they fly at their own top speed; a deviceless escort of a cloaked player CHASES it while it is over 365 px away and loses it 0.9-1.9 s after it is back within range, which is what brought cloakfollow's flock up close to a fast leader; Flags 0x0040 escorts burn on an attack order (and Flags 0x0020 ones at rating 1,400), never in formation or in the chase; no lead escort was found (2026-11-29)
+
+**Question** (Matthew, on cloakfollow's open fast-leader case): "This is a
+general mismatch I think. Two possibilities, and they may or may not be
+related: 1. Nova always has one escort as the 'leader' for attack runs and
+apparently for this as well. They usually go faster. 2. If the player has
+sufficient combat rating, some escorts automatically get the ability to
+use an afterburner even if they don't have one."
+
+**What the cloakfollow runs used.** The disc escorts (kit shïp 721-726) had
+shïp Flags 0 and the pilot's combat rating was 0 (pilot_summary of
+`xf_vis.rsrc`), so neither the 0x0020 rule nor an 0x0040 burn could have
+acted there.
+
+**Rig** (run-only `scripts/novaref/kits/xl_fastlead.mjs`, sorting after
+`testkit`, built per cell from env vars; no new kit ids; the evidence
+`tools/gen.mjs` builds plug-ins, pilots and scenarios). Five hired disc
+escorts, green, blue, yellow, magenta, cyan (shïp 722-726, AI 3, Accel 600,
+Speed 600 = 262 px/s unless a cell says otherwise; red is left out), the
+player in the Kit Lancer (shïp 703, inertialess, Speed overridden). Cells:
+- **Cloaked fast leader** (Kit Sub Range, sÿst 2045; cloakfollow's
+  straight run: one Up pulse to 132 px/s, 6 s in formation, `u`, 30 s
+  cloaked, `u`, 10 s): `cf_slow1` (green Speed 400, 175 px/s, FIRST in the
+  roster), `cf_f40` (all Flags 0x0040); `cf_slow5`, `cf_f20_r1400` and
+  the other cells `gen.mjs` builds but this list leaves out were not run
+  (lock time).
+- **Formation behind a fast player** (Kit Sub Range): player Speed 600
+  (about 255 px/s by the track of the system's one stellar), escorts Speed
+  300 (131 px/s); one Up pulse, 12 s coast, Down, 18 s: `fm_f0` (Flags 0),
+  `fm_f40` (Flags 0x0040). `hm_move`: `v` (hold), the player flies off at
+  255 px/s, `c` 3 s later while it still coasts, Down 9 s after that.
+  `hm_stop`: `v`, about 790 px off and stop, then `c`.
+- **Attack orders** (Kit Blind Range, sÿst 1474: its hostile Kit Tough Red,
+  shïp 891, overridden to Armor / Shield 30000; the escorts carry the Kit
+  Tickler, wëap 361, 1 damage, overridden to a FIXED gun, Guidance -1):
+  Tab to the red disc, `f`, 45 s, `c`. `at_f0` (the red disc mobile), then
+  with it ANCHORED (Accel / Speed 0, where it launched): `at_a0` (Flags 0),
+  `at_a40` (Flags 0x0040), `at_a20_r1400` / `at_a20_r0` (Flags 0x0020,
+  rating 1,400 / 0).
+Read off the 30 fps window recordings by colour (cloakfollow's
+`tools/track.mjs`), world speeds with the player's velocity
+(`tools/speeds.mjs`), off-screen motion from the radar blips (about 40 px
+a radar pixel, from the stellar's recession at the player's known speed).
+
+**Findings.**
+
+1. **Formation carries the escorts.** In `fm_f0` and `fm_f40` the five
+   Speed-300 discs (131 px/s) held their offsets from the player to within
+   1 px for the whole 12 s coast at about 255 px/s (the stellar's track: 8
+   to 8.5 px a frame), through the half-second climb to that speed and the
+   Down stop; nothing moved relative to the player at any point. The
+   0x0040 hulls did exactly the same (no burn is needed: the slot carries
+   them). F1's escorts, faster than their leader, had led their slots by
+   about 15 px while it accelerated; these, slower, did not lag at all.
+2. **Out of formation, their own top speed.** `hm_move`: recalled with `c`
+   while the player coasted on at 255 px/s, they did not catch it: on the
+   radar they gained on their held point at about 131-140 px/s and only
+   reached the player after it stopped (`c` 15.6 s, Down 25.4 s, on screen
+   again 37.2 s, in their slots about 42 s). `hm_stop`: about 140 px/s
+   back across 800 px. Their last 300 px on screen were slow (30-50 px/s),
+   a gentle arrival.
+3. **The cloaked fast leader's catch-up is a chase.** Re-reading
+   cloakfollow's `vis` run (and `cf_f40`, `cf_slow1`) on the player's
+   track (`tools/proj.py`, `tools/hops.py`): the escort sets off when the
+   player is about 365 px away and does not stop where it saw the player:
+   it keeps flying at full speed (262-290 px/s) at the player, comes back
+   within 365 px, and only brakes (to a halt where it is, from full speed,
+   about 370 px on) 0.93-1.87 s after that (fifteen chases in `vis`,
+   median about 1.2 s). That is why the flock came up to 55-65 px behind
+   the player and rested 120-250 px behind it, every 9.1 s. In the slow
+   (44 px/s) runs the same chase ended 0-0.6 s after the gap was back
+   under 365 px (twelve of fifteen chases in `visslow`), peak speed 155-169
+   px/s, so it stopped about where the player had been: cloakfollow's "the
+   point was the player's position as the disc set off".
+4. **No burn in the chase.** `cf_f40` (0x0040): the chases peaked at 260-306
+   px/s, the same as `vis`'s Flags 0 discs (272-295).
+5. **Attack orders burn.** `at_a40`: the 0x0040 escorts' world speeds over
+   the 45 s attack had a 90th percentile of 340-454 px/s (28-40% of samples
+   over 300), against 264-287 for the Flags 0 hulls of `at_a0` (0-6% over
+   300, the top speed 262). `at_a20_r1400` (the red disc launched far off
+   the screen; radar only): three of the five blips flew out to it at about
+   12.6 radar px a second (about 500 px/s), the other two at 7.3 (about 290
+   px/s, their top speed): 0x0020 escorts burn at the player's rating
+   1,400. `at_a20_r0` (on screen): the five stayed at their top speed (90th
+   percentile 255-280 px/s, 0-6% of samples over 300), as `at_a0`'s Flags 0
+   hulls did: the 0x0020 burn keys on the player's rating.
+6. **A lead escort?** In `at_a0` the five made their passes through the
+   anchored red disc (out to 300-500 px past it and back) in single file
+   on one line: blue first, cyan 0.8 s behind it on its path (median 36 px
+   off it), yellow 0.8 s behind cyan, magenta 0.3 s behind yellow; later in
+   the fight they flew 150-200 px apart on blue's line (across-track offsets
+   within 0-20 px of it). Blue was second in the roster. Whether that is a
+   leader or five ships making the same pass at one fixed point cannot be
+   told apart from this run (`at_aslow1`, a slow green first in the roster
+   on the same rig, waited out the lock and was not run). In the cloak chase,
+   `cf_slow1`'s slow green, FIRST in the roster, held nobody back: the
+   other four came up to 140-180 px behind the player and green lagged
+   about 300 px behind, on its own.
+
+So Matthew's two candidates are both real but neither explains the fast
+cloaked leader: the AI afterburner (0x0040 always, 0x0020 at the player's
+advanced rating) runs only while the escort attacks, and no escort led the
+chase. The "general mismatch" is the formation itself: the original
+carries a settled escort at its leader's speed, which NovaJS never did
+(an escort slower than its leader fell behind for good), and the lost
+escort's chase.
+
+**NovaJS before** (main 819fdccb): a formation follower was held only by
+its own hull (top speed, acceleration, RCS budget), so a Speed-300 escort
+dropped behind a faster player; a deviceless escort of a cloaked leader
+flew to where it last saw the leader and stopped there, chasing a fast
+leader about 365 px behind; player-commanded escorts never burned the AI
+afterburner.
+
+**NovaJS now:**
+- `npc_formation.ts` / `npc_formation_system.ts`: an inertial follower on
+  RCS inside the slot dead band whose velocity is within 5 px/s of its
+  leader's (`FORMATION_CARRY_SETTLE_SPEED`, GUESS) is CARRIED: its velocity
+  is the leader's, set outright, and `FormationCarrySystem` lifts its top
+  speed to it, until it leaves the band or the RCS regime (a re-flow, a
+  turning leader). New optional `Formation.carried` (schema, Also under 8:
+  9b7a8cd9ad9f708e -> 5273ebffe63e9141). Not inertialess followers (not
+  measured). Headless: `N/scripts/formation_carry_browser.mjs` (a Shuttle
+  escort, top 180 px/s, held its slot at 324 px/s behind the player's
+  afterburner).
+- `lost_leader.ts`: the loss delay (1.85 s) counts from the last time the
+  follower saw the leader (the cloak, or the leader beyond 365 px); while it
+  sees it and for the delay after, it chases the leader's position with
+  the leader's velocity fed forward; at the loss it halts where it is. No
+  schema change (`leaderCloakedAt` now means "last saw"). A disc-like hull
+  in the headless harness (`tools/nj_lost.mjs`): a 132 px/s leader every
+  8.5-9.0 s to about 100 px (the original 9.1 s, 55-65 px); a 44 px/s one
+  every 11.5 s to about 95 px (the original 8.4 s, resting about 220 px
+  behind: its chases ended sooner, finding 3; one delay serves both here,
+  GUESS). The overshoot past a player that stopped after an 800 px hop is
+  still not modelled. Browser: `N/scripts/cloak_follow_browser.mjs`.
+- `npc_afterburner.ts`: a player's escort ENGAGING on an attack or defend
+  order (command target set) burns as an attacking NPC does: Flags 0x0040
+  always, Flags 0x0020 when ITS player's combat rating is at least 1,332
+  (an NPC's 0x0020 still keys on the attacked pilot's); never in
+  formation, holding or the cloaked leader's chase. GUESS: defend orders
+  (only attack orders were run). Browser:
+  `N/scripts/escort_burn_browser.mjs` (three Shuttle escorts on `f`: 1.6x
+  their top speed at rating 2,000, 1.0x at 0, never over it in formation).
+
+Confidence: high for the carry (two runs, every frame) and the attack
+burn of 0x0040 (one run, 45 s, five hulls); medium for the 0x0020 rating
+burn (one radar-only run and its on-screen rating-0 control) and the chase timing (one fast run's
+fifteen chases, one slow run's fifteen); the lead escort is open.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261129-fastlead/`
+(`runs/<cell>/<ts>-xl_<cell>/recording.mp4`, `track.jsonl`; `runs/failed/`
+holds three launch failures from a stale ssh ControlMaster, see the README
+note; `tools/gen.mjs` / `queue.sh` drive the runs, `track.mjs`,
+`table.mjs`, `speeds.mjs`, `proj.py`, `hops.py`, `trail.py`,
+`relframe.py`, `paths.py`, `starshift.py`, `patchtrack.py` read them,
+`fit1d.py` / `sim_seen.py` / `grid_seen.py` are the rejected 1-D models,
+`nj_lost.mjs` / `njsum.py` the NovaJS harness, `shipspeed.mjs` checks a
+built plug-in's hull numbers).
+
 ## Pending
 
 | id | question | status |
@@ -34030,6 +34194,7 @@ is a station) and whether an ENEMY listing changes anything.
 | Jump flash leftovers | A second (and third) hypergate transit at 60 fps (`jf_gate`, one run so far: one white refresh); a jump into a much heavier system (a big stock fleet battle) to see whether the white ever reaches three refreshes; whether a wormhole's frozen last origin frame (50-83 ms) grows with the destination's load | Open (2026-11-28, `20261128-jumpflash/scen/jf_gate.json` and `jf_worm.json` are ready to rerun) |
 | BBS-long | A Mission BBS with more jobs than its twelve list rows (a kit port offering 20+ jobs): does the original's list show a scroll bar or arrows; do the wheel, PageUp / PageDown / Home / End move it; does Down past the last row shown scroll it by one row (and where does the selection sit); does Up from the first job wrap to the last? NovaJS (2026-11-28) puts a scroll bar and the wheel behind the `enhBbsScrollBar` NovaJS Enhancement (`N/spaceport/list_scroll_bar.ts`, `N/spaceport/mission_board.ts`); off, the list only follows the selection the arrow keys move, scrolled into view a row at a time, which is unmeasured. | not run |
 | Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech?) and victory speech, masked by weapons fire. |
+| fastlead leftovers | (1) Is there a lead escort on attack runs (`at_aslow1`: a slow escort first in the roster; and which escort leads: first hired, fastest, nearest)? (2) Why the slow cloaked leader's chases end 0-0.6 s after the gap is back under 365 px but the fast one's 0.9-1.9 s. (3) The overshoot past a cloaked player that stopped after an 800 px hop. (4) Does a defend order's engagement burn like an attack? (5) Is a carried escort kept on its slot round a TURNING fast leader, and are inertialess escorts carried? | open (rig `scripts/novaref/kits/xl_fastlead.mjs` + evidence `tools/gen.mjs`) |
 
 ## Catalogue
 

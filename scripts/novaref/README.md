@@ -36,6 +36,14 @@ once the socket is up. The remote helper (`remote/novaref_helper.py`, which
 runs on the system Python 2.7 with PyObjC Quartz) is uploaded to `~/novaref`
 on first use and again whenever its sha1 changes.
 
+**A stale master** (fastlead, 2026-11-29): a master opened while the old
+Mac's screen was locked kept answering after the unlock with
+`console_user: null, on_console: false` in `status`, and every `run`
+failed at launch with "no EV Nova window within 30 s" although the window
+was up (the window list is empty outside the console session). `ssh -O
+exit -o ControlPath=~/.config/novaref/cm/<socket> x` (no other agent
+mid-run) and a fresh `status` showing `console_user: "matthew"` fixed it.
+
 ## Subcommands
 
 | command | what it does |
