@@ -197,8 +197,12 @@ import {
  * attack against the odds: it is the one attacked that calls). The
  * victim tests are the player-caused call's (not disabled, not anchored,
  * not in a flock, on the fleet's side; the trader range measured from the
- * attacker: a GUESS, every measured NPC-fight victim was AI 3) and so is
- * the inhibitor (any player in the system). Then:
+ * attacker: MEASURED, reference "R19 in NPC fights, wave 37", backlog
+ * follow-up: an AI 1 trader called in NPC fights with every ship 2,600+
+ * px from the player, so the player's distance plays no part, and hits
+ * from about 700-1,050 px called nothing until the two ships closed,
+ * medium confidence for the attacker's distance) and so is the inhibitor
+ * (any player in the system). Then:
  *  - the odds (reinforcementNpcOddsCall): the ENEMIES are the attacker
  *    and every other NPC of the attacker's govt in the system, when that
  *    govt is hostile to the fleet's govt (govtDisposition 'enemy'; GUESS:
@@ -701,7 +705,9 @@ function considerCall(side: string, opponent: string, trigger: CallTrigger,
     }
     // A trader calls only when its opponent is near (reference "R19 ...,
     // wave 22", finding 1), measured from the opponent's ship (for a hit,
-    // the responsible ship); warships and interceptors from anywhere.
+    // the responsible ship; in an NPC fight the attacker, never a player:
+    // "R19 in NPC fights, wave 37", backlog follow-up); warships and
+    // interceptors from anywhere.
     const at = sideEntity.components.get(MovementStateComponent)?.position;
     const from = opponentEntity.components
         .get(MovementStateComponent)?.position;

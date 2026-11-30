@@ -1302,6 +1302,34 @@ describe('reinforcement fleets in the sim', () => {
                     expect(call().npcCalledAt).toBeDefined();
                 });
 
+            it('a TRADER victim calls with no player anywhere near; its range '
+                + 'is the attacker\'s (MEASURED, wave 37 backlog follow-up)',
+                async () => {
+                    // The player 6,000 px from the fight (the far run: every
+                    // call with no ship on his radar).
+                    await build();
+                    await addShip('player', PLAYER_HULL, 6_000, 0, pilot());
+                    await addShip('trader', HUNTER_HULL, 0, 0,
+                        npcShip(1, OWNER));
+                    await addShip('prey', PREY_6_HULL, 100, 0,
+                        npcShip(3, RAIDER));
+                    world.step();
+                    hit('trader', 'prey');
+                    expect(call().caller).toBe('prey');
+                    expect(call().victim).toBe('trader');
+                    // A hit from 800 px calls nothing, the player beside
+                    // the trader or not (trader run: 700-1,050 px, none).
+                    await build();
+                    await addShip('player', PLAYER_HULL, 50, 0, pilot());
+                    await addShip('trader', HUNTER_HULL, 0, 0,
+                        npcShip(1, OWNER));
+                    await addShip('prey', PREY_6_HULL, 800, 0,
+                        npcShip(3, RAIDER));
+                    world.step();
+                    hit('trader', 'prey');
+                    expect(call()).toEqual({});
+                });
+
             it('a hit by a ship of the fleet\'s own side calls nothing',
                 async () => {
                     await build();

@@ -18021,6 +18021,72 @@ Confidence: high for 1.1 (a clean call within 4 s of the census) and for
 **Evidence:** `~/.local/share/novaref/evidence/20261126-w37/hunt_m200_*`
 (`recording.mp4`, `*-tab*.png`), `hunt_*_tabs.png`, `hunt_*_lines.png`.
 
+#### Backlog follow-up (NOVAREF_OWNER=backlog, 2026-11-30): a trader's NPC-caused call and the player's distance
+
+**Question** (the low-priority backlog, Matthew 2026-11-29; GUESS in
+`N/nova_plugin/spawn/reinforcements.ts` since #382, bacb3881): every NPC
+fight above had an AI 3 victim. For a TRADER victim (AI 1 / AI 2) of the
+fleet's side attacked by an NPC, does wave 22's 475 / 700 px range apply,
+and from whom: the attacker (NovaJS's guess, as for a player's hit) or the
+player (no NPC fight so far was far from him)?
+
+**Rig** (run-only `scripts/novaref/kits/xr_reinfnpc.mjs`, `RN_CELL=trader`
+/ `far`; `evidence/20261130-blreinf/tools/gen.mjs`, `queue*.sh`). Wave
+35's Kit Reinf Pair 0.6 system (sÿst 1364, owner gövt 297 Kit Reinf
+Hunter, MaxOdds 100, ReinfFleet 317, ReinfTime 150 = a 3.85 s delay) with
+its traffic replaced: the victim **Kit RH Trader S10** (shïp 572 / düde 495
+overridden: AI 1 of gövt 297, unarmed, Speed / Accel 100, 3,000 shield with
+no recharge, Strength 10) and the attacker **Kit RH Prey S30** (shïp 571 /
+düde 494: an armed AI 3 of gövt 296, 100 % shield, Strength 30), avgShips 3
+at 60 : 40, and a second landable port (run-only spöb 1294). Any trader and
+prey is 30 against 10 or more, far past the 0.5 edge. The Kit Ring Lancer
+only watches; each visit (land, take off: a new day and new traffic) gets
+two six-Tab censuses and window shots every 6 s; the "Sensors detect ..."
+lines are read off the 10 fps recording (`tools/lines.sh`), the radar with
+`tools/blips.mjs` (29 px a radar px, waves 20-22).
+- **trader**: the player at the port at the centre (where the traffic
+  gathers), the second port 4,000 px east; 8 visits.
+- **far**: the player at, and re-landing on, the second port moved
+  **6,000 px east**, beyond the radar's reach (about 2,600 px) from the
+  port at the centre; 6 visits.
+
+| run | visits with a trader hit (distress lines) | calls | where the fight was at the call |
+|---|---|---|---|
+| trader | 7 of 8 (v6: the traders came late and were never hit) | **7**: v1 4.6 s, v2 129.6, v3 260.4, v4 338.4, v5 415.0, v7 616.0, v8 711 s (line time less 3.85 s) | ships within about 500 px of the player at six; v3's pair of blips about 1,250 px out (below) |
+| far | 4 of 6 (v1 one line only; v3, v6 none) | **3**: v2 at the take-off (107.3 s), v4 381.3 s, v5 445.1 s | **no ship on the radar at all** at any of the three (one blip at about 2,100 px for a second, 12 s before v5's call): every fight at least 2,600 px from the player |
+
+Two trader-run visits show a range all the same: in v3 and v4 the first
+distress line (211.8 s, 309.4 s) brought no call; the nearest other blip
+(the attacker, if the hit trader was one of the blips near the player)
+was about 700-1,050 px from it. The call came only with a second burst
+(v3: 251-260 s, a slow blip flying out to the static one about 1,100 px
+away, the call as they met about 1,250 px from the player; v4: 337.8 s,
+both by the port). Which blip was the trader cannot be read off the
+radar (all grey), so this part is medium confidence.
+
+**Findings.**
+1. **A trader victim calls in an NPC fight**: seven trader-run visits of
+   eight and three far visits of six, ReinfTime's delay after a hit as for
+   an AI 3 victim (the traders send their distress lines at every burst,
+   npc/distress.ts's rate; the lines are not the call).
+2. **The player's distance plays no part**: the far run's three calls came
+   with every ship 2,600+ px from him (6,000 px from the traffic's port).
+   So the 475 / 700 px trader range of wave 22 is not "near a player".
+3. **The range is the attacker's** (medium confidence): hits from about
+   700-1,050 px called nothing, the same fights called once the two
+   ships had closed (trader run v3, v4), in line with wave 22's 475 / 700
+   px measured from the shooter when the shooter was the player.
+
+**NovaJS (main 99376a35):** `considerCall` measures an NPC-caused trader
+call from the attacker (`REINFORCEMENT_TRADER_CALL_RANGE`, 600 px) and
+reads no player position for it: **matches** 1-3. The GUESS comment is
+marked MEASURED; no code change.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-blreinf/`:
+`runs/trader/20261129-213300-rn_trader/`, `runs/far/20261129-223100-rn_far/`
+(`recording.mp4`, `*-tab*.png`, `sl_sel.txt`), `trader_tabs.png`,
+`trader_v*.png` (status lines per visit), `far_tabs.png`, `far_lines.png`.
+
 ### Pirates and a disabled player (A9), wave 38: a 0x1000 warship that ATTACKS the player disables him, docks on him for about 5 s and takes "<N> tons of cargo and <M> credits" (all the cargo its hold takes, 5.7-10.5% of the cash: about 8% of 50,000), then turns non-hostile and LEAVES; a 0x1000 | 0x0004 govt never attacked at all (2026-11-26)
 
 **Question** (catalogue A9, wave-37 leftover): do pirates board a disabled
