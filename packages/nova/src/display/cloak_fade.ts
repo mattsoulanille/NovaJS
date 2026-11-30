@@ -19,9 +19,10 @@
  *    Decloaking runs the same curve backwards, which is why its rise starts
  *    a few frames after the key and its step comes at about 0.8 s.
  *  - A cloak turned the other way mid-fade turns round from where it is;
- *    early `u` presses are ignored by the sim until 660 ms into cloaking
- *    (the 50% step) and 1320 ms into decloaking (fade completion;
- *    ship/cloak_plugin.ts `cloakToggleLocked`, reference 2026-11-30).
+ *    early `u` presses are ignored by the sim until 730 ms after the press
+ *    that started a cloak (just past the half-way step) and 1460 ms after
+ *    one that started a decloak (just past its end; ship/cloak_plugin.ts
+ *    `cloakToggleLocked`, reference 2026-11-30).
  *  - oütf ModVal 0x0001 "Faster fading" (EVN Bible) changed NOTHING: a
  *    0x0003 device faded the player and an escort frame for frame like the
  *    stock Wraith device (0x0002) beside it, so NovaJS ignores the bit.

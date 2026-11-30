@@ -146,8 +146,14 @@ describe('cloakToggleLocked (reference cloakfade cutoff, 2026-11-30)', () => {
             .toBe(false);
     });
 
-    it('ignores u while cloaking until 660 ms (50% engagement step)', () => {
+    it('ignores u while cloaking until 730 ms (just past the half-way step)', () => {
         const active = { active: true, since: 1000 };
+        // The measured presses, as delays from the press that cloaked:
+        // 0.65 s and 0.712 s ignored, 0.750 s and 1.13 s accepted.
+        expect(cloakToggleLocked(active, 1000 + 650)).toBe(true);
+        expect(cloakToggleLocked(active, 1000 + 712)).toBe(true);
+        expect(cloakToggleLocked(active, 1000 + 750)).toBe(false);
+        expect(cloakToggleLocked(active, 1000 + 1130)).toBe(false);
         expect(cloakToggleLocked(active, 1000)).toBe(true);
         expect(cloakToggleLocked(active,
             1000 + CLOAK_TOGGLE_CLOAKING_LOCK_MS - 1)).toBe(true);
@@ -155,8 +161,13 @@ describe('cloakToggleLocked (reference cloakfade cutoff, 2026-11-30)', () => {
             1000 + CLOAK_TOGGLE_CLOAKING_LOCK_MS)).toBe(false);
     });
 
-    it('ignores u while decloaking until 1320 ms (fade complete)', () => {
+    it('ignores u while decloaking until 1460 ms (just past the fade end)', () => {
         const active = { active: false, since: 2000 };
+        // Measured: 0.4 s, 1.17 s and 1.425 s ignored, 1.490 s accepted.
+        expect(cloakToggleLocked(active, 2000 + 400)).toBe(true);
+        expect(cloakToggleLocked(active, 2000 + 1170)).toBe(true);
+        expect(cloakToggleLocked(active, 2000 + 1425)).toBe(true);
+        expect(cloakToggleLocked(active, 2000 + 1490)).toBe(false);
         expect(cloakToggleLocked(active, 2000)).toBe(true);
         expect(cloakToggleLocked(active,
             2000 + CLOAK_TOGGLE_CLOAKING_LOCK_MS)).toBe(true);

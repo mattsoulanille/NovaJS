@@ -150,7 +150,7 @@ describe("cloak integration", () => {
             expect(sounds).toEqual(
                 [{ id: CLOAK_ON_SOUND, targets: [uuid] }]);
 
-            // Steady cloaked ticks and an early u press (< 660 ms) emit nothing.
+            // Steady cloaked ticks and an early u press (< 730 ms) emit nothing.
             world.step();
             world.step();
             expect(sounds.length).toBe(1);
@@ -159,7 +159,7 @@ describe("cloak integration", () => {
             world.step();
             expect(sounds.length).toBe(1);
 
-            // Once past the 660 ms engagement cutoff (45 ticks at 60 Hz = 750 ms),
+            // Once past the 730 ms engagement cutoff (49 ticks at 60 Hz, ~817 ms),
             // u toggles off and emits cloak-off.
             for (let i = 0; i < 45; i++) {
                 world.step();

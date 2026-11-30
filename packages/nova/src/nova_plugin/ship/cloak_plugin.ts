@@ -117,15 +117,21 @@ export const CLOAK_ENGAGE_MS = 650;
 export const CLOAK_DISENGAGE_MS = 1000;
 
 /**
- * How long after a cloak or decloak begins before another `u` press is
- * accepted (ms). MEASURED (reference "Cloak fade `u` cutoff...", 2026-11-30):
- * in a 1.32 s fade (subtracting ~0.12 s input latency), `u` is ignored until
- * the 50% engagement step when cloaking (0.712 s ignored vs 0.750 s accepted
- * -> 660 ms) and until the full fade finishes when decloaking (1.425 s
- * ignored vs 1.490 s accepted -> 1320 ms).
+ * How long after an accepted `u` press another one is accepted (ms), timed
+ * from the press that started the fade (`CloakActiveState.since`).
+ * MEASURED (reference "Cloak fade `u` cutoff...", 2026-11-30), as delays
+ * from the previous press: into a cloak 0.712 s was ignored and 0.750 s
+ * accepted (the press just after the fade's visible half-way step), into a
+ * decloak 1.425 s ignored and 1.490 s accepted (just after the fade
+ * visibly finished); the cloakfade section's 0.65 s / 0.4 s / 1.17 s
+ * ignored and 1.13 s accepted agree. Both presses pass through the same
+ * key latency, so it cancels and the press-to-press brackets ARE the
+ * cutoffs; these are their midpoints. (The write-up's 660 / 1320 ms, half
+ * and all of CLOAK_FADE_MS, came from subtracting the ~0.12 s latency
+ * once; 660 lies outside either reading of the cloak bracket.)
  */
-export const CLOAK_TOGGLE_CLOAKING_LOCK_MS = 660;
-export const CLOAK_TOGGLE_DECLOAKING_LOCK_MS = 1320;
+export const CLOAK_TOGGLE_CLOAKING_LOCK_MS = 730;
+export const CLOAK_TOGGLE_DECLOAKING_LOCK_MS = 1460;
 
 /**
  * Whether a pilot's `u` press at sim time `now` is ignored because the
