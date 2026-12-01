@@ -1,0 +1,20 @@
+{
+  "name": "novaref-mappan-n1",
+  "edits": {
+    "ship": 703,
+    "stellar": 1610,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "exploreAll": true,
+    "explored": {
+      "152": 0,
+      "1206": 0
+    },
+    "missionBits": {},
+    "nickname": "Probe",
+    "shipName": "mappan-n1"
+  }
+}

@@ -1,0 +1,25 @@
+{
+ "name": "mappan_interactive",
+ "_comment": "mappan (2026-11-30): the star map's pan memory (across openings, a landing and take-off, a jump), Space's and Find's sounds (snd 153 / 154). Stock data, no plug-in: the stock Shuttle landed on Earth (spöb 128, sÿst 130 Sol), every system explored but Kon (152) and Wittor (324). Audio through the BlackHole loopback. Enter Ship, record at 10 fps, then hand-driven steps (loops/interactive.mjs, inbox ~/.local/share/novaref/inbox/mappan.jsonl) until {\"done\":true}; the pilot is pulled at the end.",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "audio": true,
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "record": "start", "window": true, "fps": 10, "audio": true },
+  { "wait": 1500 },
+  { "shot": "start", "window": true },
+  {
+   "script": "../loops/interactive.mjs",
+   "args": {
+    "inbox": "~/.local/share/novaref/inbox/mappan.jsonl",
+    "maxMs": 2400000
+   }
+  },
+  { "record": "stop" },
+  { "shot": "end", "window": true }
+ ],
+ "pull": true
+}

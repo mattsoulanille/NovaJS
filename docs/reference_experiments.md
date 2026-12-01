@@ -37540,11 +37540,10 @@ System:", the pick's lane un-whitened); a Find that only an unexplored
 system answers to, and Space, focus the current system; `selectedSystem`
 (what Done transits to) is untouched by all three. Specs:
 `gate_map_buttons_test.ts` (this rig); browser check
-`scripts/gate_map_buttons_browser.mjs` (HG-Alphara). Not done: the
+`scripts/gate_map_buttons_browser.mjs` (HG-Alphara). Not done here: the
 original's map keeps its PAN across openings and between the two maps;
-NovaJS still centres the current system on every opening (unchanged). GUESS:
-Find's prefix matching and the unexplored rule beyond an offered
-destination (only exact names of N3 and nonsense were run). Side finding:
+NovaJS centred the current system on every opening (applied later by
+mappan, with Find's matching rule, below). Side finding:
 the star map's column reads "Selected System:" for a plotted multi-jump
 target and a non-neighbour click (runs 1-2, `03-regmap_multi.png`); NovaJS
 says "Destination System:" for every non-current system. Measured and
@@ -37647,14 +37646,14 @@ then shift-clicks, as rows 31-32. gatemapui run 2's "Selected System: Kit
 Gate Lane" was a shift-click from a fresh map (row 13). wave 2's M4
 ("Destination System" at a route's end) is the same.
 
-Side findings (not applied; NovaJS keeps its own behaviour, see below):
+Side findings (the first three applied by mappan, Matthew 2026-11-30;
+see "Star map pan, Space and Find sounds (mappan)" below):
 - A plain click on a non-neighbour DROPS the single jump (rows 4, 9, 16,
-  22, 28); NovaJS keeps it.
+  22, 28); NovaJS kept it until mappan.
 - A second plain click on the picked neighbour keeps it picked (row 3);
-  NovaJS un-picks it (`system_graph.ts` `onClickSystem`).
+  NovaJS un-picked it until mappan.
 - Clear Route is GREY with only a single jump plotted (rows 2, 20; wave
-  2's M4 said so too); NovaJS lights it for a single jump
-  (`Starmap.refreshClearButton`, `hasRoute`).
+  2's M4 said so too); NovaJS lit it for a single jump until mappan.
 - A multi-jump route made while the map is open leaves the nav panel at
   "No Destination" until the map closes (row 13). Row 18 reopened with
   the route drawn and no single jump: either a reopen drops a single jump
@@ -37678,7 +37677,9 @@ map opens on the effective route's first hop as "Destination System:"
 (`SystemGraph.showOpeningInfo`); Space shows the current system in the
 column too (`focusCurrent`, the caption kept); a shift-click the route
 cannot take changes nothing (the column included). The three side
-findings above are left as NovaJS has them. Specs:
+findings above were left as NovaJS had them, then applied by mappan
+(below): a click on a non-neighbour drops the jump, a second click keeps
+it, Clear Route lights for a multi-jump route only. Specs:
 `starmap_caption_test.ts`, `starmap_route_test.ts`; browser check
 `scripts/map_caption_nebula_browser.mjs` (at Tichel, the same steps).
 
@@ -37720,6 +37721,110 @@ the stock gate's refusal; `recording.mp4`, `log.jsonl`) and
 `04-gm_borders.png`, `05-starmap.png`, `recording.mp4`). Both runs: prefs
 unchanged, `Last Pilot` restored, the plug-ins uninstalled; `novaref
 recover` at the end.
+
+### Star map pan, Space and Find sounds (mappan), NOVAREF_OWNER=mappan: the star map and the hypergate map keep where the view was left across openings, a landing and take-off, and between the two maps, until Space re-centres it or the player arrives in another system (a jump or a gate transit opens the map centred on the new one); Space plays snd 154, already centred or not, on both maps; Find plays 154 when it finds a system and 153 when not; Find takes an explored name the text BEGINS, case and punctuation ignored, the SHORTEST of several (2026-11-30)
+
+**Question** (Matthew 2026-11-30): "The map saves its position that you've
+panned to until you hit space or jump somewhere. Pressing space plays
+nova:154." and "Map 'find' plays nova:153 if it can't find the system and
+nova:154 if it does." Does a landing and take-off in the same system keep
+the pan; does Space play 154 when the view is already centred; does the
+gate map's Space; what counts as found (a prefix, a partial name, an
+unexplored system, the gate map's not-offered system)?
+
+**Rig.** Two hand-driven runs with sound (`--audio`, BlackHole), beeps
+identified per window with `analysis/snd_match.mjs` (`--ids 150-154`, NCC
+0.39-0.53, each window's best and only match listed). Run 1: stock data,
+pilot `scripts/novaref/pilots/mappan_sol.json` (the Shuttle at Earth, every
+system explored but Kon 152 and Wittor 324), scenario
+`scenarios/mappan_interactive.json`. Run 2: wave 27's Kit Gate N1 rig
+(testkit), pilot `scripts/novaref/pilots/mappan_n1.json` (everything
+explored but Kon and Kit Gate N3), scenario `scenarios/mappan_gate.json`.
+An arrow press pans 10 map units (17.7 px at the opening 177.7 %).
+
+| step | the original |
+|---|---|
+| run 1: `m` in Sol, Space | the view already on Sol: **snd 154** |
+| Right x6 (Sol 105 px left of centre), Space | re-centred on Sol, **154** |
+| Right x6, `m`, `m` | **reopens exactly as left** (Sol at the same pixel) |
+| Space (re-centres, 154), Find "Tichel" | centred on Tichel, "Selected System:", **154** |
+| Find "Zzzq" | nothing changes, **153** |
+| Find "Uro" | **Uroa** (a prefix), 154 |
+| Find "ania" (the middle of Kania) | nothing changes, **153** |
+| Find "Kon" (Kon unexplored; K'onl and Kontik explored) | **K'onl**, 154 |
+| Find "kania" | Kania (case ignored), 154 |
+| Find "Sa" (Sale, Sanddown) | **Sale**, 154 |
+| Find "Wittor" (unexplored) | nothing changes (still on Sale), **153** |
+| `m`, land on Earth, `m` in the spaceport | the map still on Sale, "Current System: Sol" |
+| Done, Leave, `m` in space | **still on Sale** (a landing and take-off keep the pan) |
+| Tab | Wolf 359 picked; the view does not move |
+| jump to Wolf 359, `m` | **centred on Wolf 359** |
+| run 2: `m` at N1, Find "Al" | **Allia**, 154 (not Aldebaran, Alphara, Altair, Allarei) |
+| Find "Konl" | K'onl, 154 (the apostrophe ignored) |
+| Find "He" | **Hepen**, 154 (not Heraan, Heraan Cov, ..., Hel'A'Forius) |
+| Space (154), Right x4, `m`, then the gate (`l`, `l`) | the gate map opens **at the star map's pan** |
+| gate map Space; Space again | re-centred, **154** both times |
+| gate map Find "Kit Gate N2" (offered) / "Kit Gate Lane" (shown) | 154 / 154 |
+| gate map Find "Kit Gate N3" (the unexplored offered gate) | back on N1 (as gatemapui), **154** |
+| gate map Find "Zzzq" / "Al" | 153 / Allia shown, 154 |
+| Space, Right x3, Done | lifted off at N1 (no transit: see below); `m` there: **the gate map's pan** |
+| `l`, `l` (opens at that pan), click N2, Done, `m` in N2 | **centred on Kit Gate N2** |
+
+**The rules.** The pan is one view for both maps, kept until Space
+re-centres it or the player arrives in another system. Space plays 154
+always. Find looks at explored systems only and takes the names that
+START with the text (case and punctuation ignored); of several, the
+SHORTEST (Sale 4 over Sanddown 8; K'onl over Kontik; Allia 5 over Altair
+6, Alphara 7, Aldebaran 9; Hepen 5 over Heraan 6 and Hel'A'Forius): not
+the alphabetically first (Aldebaran, Hel'A'Forius), not the lowest or
+highest id, not the nearest to the view (Kontik is nearer Uroa than
+K'onl). It plays 154 when it finds one and 153 when not; the gate map's
+Find of the unexplored destination it offers also plays 154.
+
+Side findings (not applied):
+- Run 2: after Find N2 (picked), Find Lane, Find N3, Zzzq, "Al" and Space,
+  Done lifted off with no transit: one of those dropped the pick (gatemapui
+  run 1 kept a pick through Space and a Find of Lane); not separated, Find
+  N3 the likeliest. NovaJS keeps the pick through all of them.
+- Run 1: the `h` minimap, pressed in Sol right after arriving from Wolf
+  359, was centred on Wolf 359, not Sol (`27-m26_minimap.png`); not
+  followed up.
+- A tie between two shortest names was not run.
+
+**NovaJS (main 094491d1).** Both maps centred the current system on every
+opening (`Starmap.show`, `GateMap.show`); Space and Find played nothing;
+Find took an exact name or the ONLY name the text began (`SystemGraph.
+matchName`): **mismatch**. The route rules of maplabel's side findings
+(a click on a non-neighbour kept the jump, a second click un-picked it,
+Clear Route lit for a single jump): **mismatch** (Matthew approved them
+2026-11-30).
+
+**Applied.** The pan is `MapViewState.centre` (`starmap_button_row.ts`:
+the laid-out point at the view's centre and the system it was left in),
+shared through `display/starmap_plugin.ts` `persistentMapView`;
+`StarmapButtonRow.place` puts it back for a showing in that system (else
+centres the current one) and follows the graph's moves
+(`SystemGraph.viewMoved`); a display world built for another system drops
+it (a jump, a gate, a wormhole; a landing keeps the world). Space plays
+`MAP_SPACE_SOUND` (154), Find `MAP_FOUND_SOUND` (154) or
+`MAP_NOT_FOUND_SOUND` (153) on `StarmapButtonRow.sound`, played by the
+plugins as local UI sounds. Find's match is `system_graph_data.ts`
+`findSystemByName` (ties alphabetical: GUESS); the gate map's Find of an
+unexplored offered system counts as found (an unexplored system it does
+not offer: 153, GUESS). Route clicks: `SystemGraph.onClickSystem` (a
+non-neighbour click drops the jump, a second click keeps it), Clear Route
+by `hasMultiJumpRoute`. Specs: `starmap_pan_test.ts`,
+`map_find_name_test.ts`, `starmap_caption_test.ts`; browser check
+`scripts/map_pan_sound_browser.mjs` (Tichel, HG-Tichel).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-mappan/`
+`20261130-215426-mappan_interactive/` (run 1: `02-m01_open.png` ..
+`28-m27_minimap_pick.png`, `recording.mp4` with sound, `snd_match.txt`)
+and `20261130-222553-mappan_gate/` (run 2: `02-g01_starmap.png` ..
+`20-g19_starmap_after_transit.png`, `recording.mp4` with sound; an earlier
+attempt, `20261130-221645-mappan_gate/`, failed at the title screen).
+Both runs: prefs unchanged, `Last Pilot` restored, audio output restored,
+testkit uninstalled; `novaref recover` clean (Matt matches its backup).
 
 ### Fighters joining an afterburning carrier (fighterjoin), NOVAREF_OWNER=fighterjoin: bay fighters launched while the carrier burns are in their slots about 0.6 s after the launch and are CARRIED there at the burner's speed (Fed Vipers, 236 px/s, behind a Starbridge at about 315 px/s; at plain thrust about 1.6 s); hired escorts held back and recalled behind the same burner are NOT lifted (they fall behind at their own top speed); carried followers' engines glow with their LEADER's drive: lit while it thrusts (from rest and at a steady top speed), at the burner level while it burns, dark while it coasts or turns about (2026-11-30)
 
