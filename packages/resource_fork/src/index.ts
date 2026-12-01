@@ -1,5 +1,3 @@
-import * as path from "path";
-import * as fs from "fs";
 import { parseResourceFork, ResourceMap } from "./parse.js";
 
 // see https://developer.apple.com/legacy/library/documentation/mac/pdf/MoreMacintoshToolbox.pdf#page=151
@@ -11,7 +9,11 @@ export {
 } from "./parse.js";
 export { buildResourceFork, ResourceSpec } from "./write.js";
 
+// node only. fs and path are imported lazily, so a browser bundle that
+// imports this package for parseResourceFork never pulls them in (the
+// bring-your-own-data parse worker, docs/byo_data.md).
 async function readResourceFork(p: string, readResourceFork = true): Promise<ResourceMap> {
+    const path = await import("path");
     let filePath: string;
     if (readResourceFork) {
         filePath = path.normalize(p + "/..namedfork/rsrc");
@@ -24,7 +26,8 @@ async function readResourceFork(p: string, readResourceFork = true): Promise<Res
     return parseResourceFork(buffer);
 }
 
-function readFile(filePath: string): Promise<ArrayBuffer> {
+async function readFile(filePath: string): Promise<ArrayBuffer> {
+    const fs = await import("fs");
     return new Promise((fulfill, reject) => {
         fs.readFile(filePath, function(err, data) {
             if (err) {
