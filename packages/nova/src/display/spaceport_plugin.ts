@@ -12,7 +12,8 @@ import { System } from 'nova_ecs/system';
 import { EcsEvent } from 'nova_ecs/events';
 import { SingletonComponent } from 'nova_ecs/world';
 import {
-    ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource,
+    ControlsSubject, DisplayAssetDataResource, roomRulesOf,
+    SimulationGameDataResource,
 } from '../nova_plugin/core/index.js';
 import { PlanetComponent, PlanetDataComponent } from '../nova_plugin/travel/index.js';
 import {
@@ -153,6 +154,11 @@ const OpenSpaceportSystem = new System({
         // live display world (the escorts still flying down), the bar's
         // escort cap.
         spaceport.setLandedEscorts(landedEscorts, uuid, entities);
+
+        // The room's rules (core/room_rules.ts) reach the display world
+        // like any synced entity; the outfitter reads `massTrick` off them
+        // (a world no record reached runs the defaults).
+        spaceport.setRoomRules(roomRulesOf(entities));
 
         // Publish the held ship so the status bar (out-of-world while docked)
         // keeps drawing its credits/fuel/cargo, and let the spaceport push

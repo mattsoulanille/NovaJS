@@ -4,6 +4,7 @@
   "roomRules": {
     "limits": "novajs",
     "wormholes": "novajs",
-    "pointDefense": "novajs"
+    "pointDefense": "novajs",
+    "massTrick": "original"
   }
 }

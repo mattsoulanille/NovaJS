@@ -15,7 +15,7 @@ import { OutfitData } from 'novadatainterface/outfit_data';
 import { PlanetData } from 'novadatainterface/planet_data';
 import { ShipData } from 'novadatainterface/ship_data';
 import { WeaponData } from 'novadatainterface/weapon_data';
-import { displayName } from '../nova_plugin/core/index.js';
+import { displayName, MassTrickRule } from '../nova_plugin/core/index.js';
 import { DiscoveryAccess } from '../nova_plugin/player/index.js';
 import {
     PlayerContributeSources, playerContribute as sharedPlayerContribute,
@@ -129,15 +129,26 @@ export interface OutfitterContext {
      * Tons of cargo actually in the hold right now (cargo_plugin's
      * cargoUsed over the docked ship's own CargoComponent, or the mission
      * session's working copy). Read by the CARGO gate: an outfit that
-     * takes hold space away (a Mass Expansion) cannot be bought, and one
-     * that grants it (a Cargo Expansion) cannot be sold, when the freight
-     * aboard would no longer fit. Absent means an empty hold, the
+     * takes hold space away (a Mass Expansion) cannot be bought when the
+     * freight aboard would no longer fit, and under the room rule
+     * `massTrick: 'prevent'` one that grants it (a Cargo Expansion) cannot
+     * be sold then either. Absent means an empty hold, the
      * pre-existing behaviour for every headless caller.
      *
      * The docked SHIP's hold only, like freeCargo: escort holds never enter
      * into what fits on this hull.
      */
     cargoUsed?: number;
+    /**
+     * The room's `massTrick` rule (core/room_rules.ts), which decides the
+     * SELL half of the cargo gate: under 'original' (the original's rule,
+     * and what an absent value means) a hold-granting outfit always sells,
+     * the hold may go negative and the freight that no longer fits is
+     * destroyed (Outfitter.applySell); under 'prevent' the sale is
+     * refused while the hold left would not take the freight aboard, or
+     * would go below zero.
+     */
+    massTrick?: MassTrickRule;
     /**
      * Whether the gövt with global id `stellarGovt` counts as `govt` or
      * one of its allies, for the oütf RequireGovt scoping (see
@@ -412,7 +423,8 @@ export type SellDenialReason =
     | 'fightersDeployed'
     | 'ammoAboard'
     | 'negativeFreeMass'
-    /** Freight aboard would no longer fit the hold left (see below). */
+    /** Freight aboard would no longer fit the hold left, or the hold
+     * would go below zero: room rule `massTrick: 'prevent'` only. */
     | 'cargoAboard'
     /** Weapons mounted would exceed the hardpoints left (see below). */
     | 'hardpoints'
@@ -1247,21 +1259,31 @@ export function canSellOutfit(outfit: OutfitData,
     if (mass < 0 && freeMass(context) + mass < 0) {
         return denied('negativeFreeMass', NEGATIVE_FREE_MASS_REFUSAL);
     }
-    // The twin of that rule for the other two things an outfit can GRANT
-    // the hull: cargo space (a Cargo Expansion, stock 189, +10 tons) and
-    // hardpoints (stock 335 "Sigma Mount Reinforcement", +4 guns / +2
-    // turrets). Selling the grant with the grant spent — freight filling
-    // the extra hold, guns mounted on the extra points — would leave the
-    // ship over a limit the sim never re-checks. The Bible is silent on
-    // both; the negative-free-mass refusal it does word (STR# 2002 index
-    // 206) is the same shape, so the same answer is given. Neither is
-    // reachable in stock play without the plot's Sigma items.
+    // THE MASS TRICK. An outfit that GRANTS hold (a Cargo Expansion, stock
+    // 189, +10 tons; a Cargo Retool) sells whatever is in the hold under
+    // the room's 'original' rule, MEASURED (reference "Selling cargo
+    // expansions below zero (masstrick)"): with 20 t of food in a 25 t
+    // hold a Cargo Expansion sold, and another, leaving 5 t of food in a
+    // 5 t hold (the rest destroyed, unpaid: Outfitter.applySell); with
+    // the hold empty the last four sold down to a hold of -15 t, the free
+    // mass of the Mass Expansions bought on them kept. So the wiki's "Mass
+    // Trick" works by default. 'prevent' (Matthew 2026-11-30) refuses the
+    // sale when the hold left would not take the freight aboard — which,
+    // the freight never being negative, includes a hold below zero —
+    // with NovaJS's own caption (the original has no such refusal).
     const cargoGrant = outfit.physics.freeCargo ?? 0;
-    if (cargoGrant > 0
+    if (cargoGrant > 0 && context.massTrick === 'prevent'
         && freeCargo(context) - cargoGrant < (context.cargoUsed ?? 0)) {
-        return denied('cargoAboard', 'Can\'t sell that item, because your'
-            + ' cargo would no longer fit afterwards.');
+        return denied('cargoAboard', CARGO_ABOARD_SELL_REFUSAL);
     }
+    // The twin of that rule for hardpoints (stock 335 "Sigma Mount
+    // Reinforcement", +4 guns / +2 turrets): selling the grant with guns
+    // mounted on the extra points would leave the ship over a limit the
+    // sim never re-checks. The Bible is silent; the negative-free-mass
+    // refusal it does word (STR# 2002 index 206) is the same shape, so
+    // the same answer is given. Not reachable in stock play without the
+    // plot's Sigma items.
+
     for (const kind of ['gun', 'turret'] as const) {
         const granted = outfit.physics[
             kind === 'gun' ? 'maxGuns' : 'maxTurrets'] ?? 0;
@@ -1279,6 +1301,16 @@ export function canSellOutfit(outfit: OutfitData,
     }
     return { allowed: true };
 }
+
+/**
+ * The room rule `massTrick: 'prevent'`'s refusal of a hold-granting outfit
+ * whose hold the freight still needs, or whose sale would take the hold
+ * below zero (canSellOutfit). NovaJS's own wording: the original refuses
+ * no such sale (reference "Selling cargo expansions below zero
+ * (masstrick)").
+ */
+export const CARGO_ABOARD_SELL_REFUSAL = 'Can\'t sell that item, because'
+    + ' your cargo would no longer fit afterwards.';
 
 /*
  * THE LAUNCHER SELL RULE.

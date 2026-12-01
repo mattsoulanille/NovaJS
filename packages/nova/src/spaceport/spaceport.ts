@@ -12,7 +12,7 @@ import {
 } from '../nova_plugin/ncb/index.js';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
-import { ControlEvent, displayName } from '../nova_plugin/core/index.js';
+import { ControlEvent, displayName, RoomRules } from '../nova_plugin/core/index.js';
 import {
     stellarHasTradeCenter, stellarNeedsJunksForTrade,
 } from '../nova_plugin/economy/index.js';
@@ -174,11 +174,12 @@ export class Spaceport extends Menu<Entity> {
     private readonly venueControlEvents: Observable<ControlEvent>;
     /**
      * The per-landing settings the plugin pushes (setDeployedOutfitCounts,
-     * setLandedEscorts), kept so a venue built after they arrive — the
+     * setRoomRules, setLandedEscorts), kept so a venue built after they arrive — the
      * first landing here, while the stellar's data is still loading —
      * starts with them.
      */
     private deployedOutfitCounts?: DeployedOutfitCounts;
+    private roomRules?: Readonly<RoomRules>;
     private landedEscortSettings?: [roster?: () => EscortDealEntry[],
         playerUuid?: string, world?: Iterable<[string, Entity]>];
     private universe: MissionUniverse;
@@ -1394,6 +1395,18 @@ export class Spaceport extends Menu<Entity> {
     }
 
     /**
+     * The room's rules (core/room_rules.ts), for the venues that read one:
+     * the outfitter's `massTrick`. Set per landing, like
+     * setDeployedOutfitCounts; unset, the venues run the defaults.
+     */
+    setRoomRules(rules?: Readonly<RoomRules>) {
+        this.roomRules = rules;
+        if (rules) {
+            this.outfitter?.setMassTrickRule(rules.massTrick);
+        }
+    }
+
+    /**
      * Points the trade center at the client's landed-escort roster, so
      * cargo-carrying escorts (shïp InherentAI 1/2) contribute their holds
      * to the exchange's fleet cargo space (spaceport/fleet_cargo.ts). Set
@@ -1688,6 +1701,9 @@ export class Spaceport extends Menu<Entity> {
         // data (the first landing here): hand them on.
         if (this.deployedOutfitCounts) {
             this.setDeployedOutfitCounts(this.deployedOutfitCounts);
+        }
+        if (this.roomRules) {
+            this.setRoomRules(this.roomRules);
         }
         if (this.landedEscortSettings) {
             this.setLandedEscorts(...this.landedEscortSettings);

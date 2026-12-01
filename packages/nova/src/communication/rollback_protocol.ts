@@ -1615,6 +1615,22 @@ export const STATE_HASH_INTERVAL = 60;
 //    derived wire schema fingerprint changes (1dcf1b3515588180 ->
 //    c0523c809db84fa0), and the join gate keeps older and newer builds
 //    apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): the Mass Trick (Matthew 2026-11-30: "Let's
+//    allow this by default, with a setting to prevent it"; reference
+//    "Selling cargo expansions below zero (masstrick)"). The room rules
+//    gain a fourth rule, `massTrick: 'original' | 'prevent'`
+//    (core/room_rules.ts), so the `roomRules` input's `rules` and the
+//    RoomRules component name it too (required: the relay always writes
+//    the server's full rules). Rule change alongside, in the outfitter
+//    (spaceport/outfitter_rules.ts canSellOutfit, outfitter.ts
+//    dropFreightOverHold): under 'original', the default, a hold-granting
+//    outfit sells whatever is aboard, the hold may go negative and freight
+//    that no longer fits is destroyed; 'prevent' keeps the old refusal. No
+//    component, input or message kind is added. The derived wire schema
+//    fingerprint changes (c0523c809db84fa0 -> 6002ccd4b2ef0c84), and the
+//    join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

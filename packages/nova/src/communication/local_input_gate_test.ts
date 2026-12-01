@@ -167,8 +167,8 @@ describe('the local input gate', () => {
         { name: 'removePeer, no peer', valid: false, input: { kind: 'removePeer' } },
         { name: 'roomSeed', valid: true, input: { kind: 'roomSeed', seed: 4294967295 } },
         { name: 'roomSeed, negative seed', valid: false, input: { kind: 'roomSeed', seed: -1 } },
-        { name: 'roomRules', valid: true, input: { kind: 'roomRules', rules: { limits: 'original', wormholes: 'original', pointDefense: 'original' } } },
-        { name: 'roomRules, unknown limits', valid: false, input: { kind: 'roomRules', rules: { limits: 'huge', wormholes: 'novajs', pointDefense: 'novajs' } } },        { name: 'an unknown kind', valid: false, input: { kind: 'teleport' } },
+        { name: 'roomRules', valid: true, input: { kind: 'roomRules', rules: { limits: 'original', wormholes: 'original', pointDefense: 'original', massTrick: 'prevent' } } },
+        { name: 'roomRules, unknown limits', valid: false, input: { kind: 'roomRules', rules: { limits: 'huge', wormholes: 'novajs', pointDefense: 'novajs', massTrick: 'original' } } },        { name: 'an unknown kind', valid: false, input: { kind: 'teleport' } },
         // Admitted in a normalised form: the wire sends an absent
         // required nullable as null, and the room applies null.
         { name: 'analogControl, throttle absent', valid: true, input: { kind: 'analogControl', heading: 1 } },

@@ -60,6 +60,22 @@ import { World } from 'nova_ecs/world';
  *    For example, if one of them, or the main ship, is targeted by a
  *    missile that's in range of another's point defense, that one should
  *    try to shoot it down.").
+ *  - `massTrick`: whether the outfitter sells back an item that GRANTS
+ *    hold space (a Cargo Expansion, stock oütf 189, +10 t) when the hold
+ *    left would not take what is aboard (spaceport/outfitter_rules.ts
+ *    canSellOutfit). 'original', the default, is the original's rule,
+ *    measured on the reference Mac (docs/reference_experiments.md,
+ *    "Selling cargo expansions below zero (masstrick)"): the sale always
+ *    goes through, the hold may go NEGATIVE (Mass Expansions bought on the
+ *    Cargo Expansions' hold keep their free mass: the "Mass Trick",
+ *    https://evnova.miraheze.org/wiki/Nova:Mass_Trick), and freight that
+ *    no longer fits is destroyed. 'prevent' refuses such a sale (Matthew
+ *    2026-11-30: "Let's allow this by default, with a setting to prevent
+ *    it (by refusing the sale of the cargo expansion if it would reduce
+ *    cargo below 0, I think)"), and with freight aboard refuses it while
+ *    the freight would not fit. It is a room rule rather than a player
+ *    toggle because what one player's outfitter allows decides the ship
+ *    every peer simulates.
  */
 
 export const LimitsRuleType = t.union([
@@ -80,10 +96,17 @@ export const PointDefenseRuleType = t.union([
 ]);
 export type PointDefenseRule = t.TypeOf<typeof PointDefenseRuleType>;
 
+export const MassTrickRuleType = t.union([
+    t.literal('original'),
+    t.literal('prevent'),
+]);
+export type MassTrickRule = t.TypeOf<typeof MassTrickRuleType>;
+
 export const RoomRulesType = t.strict({
     limits: LimitsRuleType,
     wormholes: WormholesRuleType,
     pointDefense: PointDefenseRuleType,
+    massTrick: MassTrickRuleType,
 });
 export type RoomRules = t.TypeOf<typeof RoomRulesType>;
 
@@ -92,6 +115,7 @@ export const DEFAULT_ROOM_RULES: Readonly<RoomRules> = Object.freeze({
     limits: 'novajs',
     wormholes: 'novajs',
     pointDefense: 'novajs',
+    massTrick: 'original',
 });
 
 export const RoomRulesComponent = new Component<RoomRules>('RoomRules');
@@ -114,7 +138,7 @@ export function roomRulesOf(
 export function applyRoomRules(world: World, rules: RoomRules) {
     const copy: RoomRules = {
         limits: rules.limits, wormholes: rules.wormholes,
-        pointDefense: rules.pointDefense,
+        pointDefense: rules.pointDefense, massTrick: rules.massTrick,
     };
     const existing = world.entities.get(ROOM_RULES_UUID);
     if (existing) {
@@ -134,6 +158,8 @@ export interface RoomRulesOverrides {
     wormholes?: string;
     /** NOVA_ROOM_POINT_DEFENSE */
     pointDefense?: string;
+    /** NOVA_ROOM_MASS_TRICK */
+    massTrick?: string;
 }
 
 /** One environment override: unset or empty means none; anything else
@@ -145,8 +171,7 @@ function parseOverride<A>(type: t.Type<A, A, unknown>, name: string,
     }
     const decoded = type.decode(value);
     if (isLeft(decoded)) {
-        throw new Error(`${name} must be 'original' or 'novajs', `
-            + `not '${value}'`);
+        throw new Error(`${name} must be ${type.name}, not '${value}'`);
     }
     return decoded.right;
 }
@@ -156,7 +181,8 @@ function parseOverride<A>(type: t.Type<A, A, unknown>, name: string,
  * the defaults). A missing or malformed value falls back to the default
  * for that rule (each rule read on its own, so one bad rule does not
  * reset another); an environment override (NOVA_ROOM_LIMITS,
- * NOVA_ROOM_WORMHOLES, NOVA_ROOM_POINT_DEFENSE) wins when set. Throws on
+ * NOVA_ROOM_WORMHOLES, NOVA_ROOM_POINT_DEFENSE, NOVA_ROOM_MASS_TRICK) wins
+ * when set. Throws on
  * an override that names no value of its rule, so a typo in a
  * deployment's environment fails loudly instead of silently running the
  * default.
@@ -179,6 +205,11 @@ export function parseRoomRules(settings: unknown,
         && pointDefense.right.pointDefense !== undefined) {
         rules.pointDefense = pointDefense.right.pointDefense;
     }
+    const massTrick = t.partial({ massTrick: MassTrickRuleType })
+        .decode(settings);
+    if (!isLeft(massTrick) && massTrick.right.massTrick !== undefined) {
+        rules.massTrick = massTrick.right.massTrick;
+    }
     rules.limits = parseOverride(LimitsRuleType, 'NOVA_ROOM_LIMITS',
         overrides.limits) ?? rules.limits;
     rules.wormholes = parseOverride(WormholesRuleType, 'NOVA_ROOM_WORMHOLES',
@@ -186,6 +217,8 @@ export function parseRoomRules(settings: unknown,
     rules.pointDefense = parseOverride(PointDefenseRuleType,
         'NOVA_ROOM_POINT_DEFENSE', overrides.pointDefense)
         ?? rules.pointDefense;
+    rules.massTrick = parseOverride(MassTrickRuleType, 'NOVA_ROOM_MASS_TRICK',
+        overrides.massTrick) ?? rules.massTrick;
     return rules;
 }
 

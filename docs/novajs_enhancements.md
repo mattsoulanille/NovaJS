@@ -87,6 +87,7 @@ per server today: every room of a server runs the same ones.
 | `limits`: the engine's population limits (`core/engine_limits.ts` ENGINE_LIMITS, `ship/ship_cap.ts`) | `novajs` (default), `original` | `NOVA_ROOM_LIMITS` |
 | `wormholes`: whether a wormhole holds its exit for a moment after a ship goes through (`travel/gate_transit_plugin.ts` WORMHOLE_WINDOW_MS) | `novajs` (default), `original` | `NOVA_ROOM_WORMHOLES` |
 | `pointDefense`: which missiles aimed at someone else a point defense weapon shoots (`combat/flock.ts` pointDefenseCovers) | `novajs` (default), `original` | `NOVA_ROOM_POINT_DEFENSE` |
+| `massTrick`: whether the outfitter sells back a hold-granting outfit (a Cargo Expansion) the hold still needs (`spaceport/outfitter_rules.ts` canSellOutfit) | `original` (default), `prevent` | `NOVA_ROOM_MASS_TRICK` |
 
 ### `pointDefense`
 
@@ -114,6 +115,28 @@ covered under either rule (the original's bystanders, neutral or hostile to
 the launcher, never shot one). Which of several missiles a turret takes is
 unchanged: the closest, whoever it flies at (a GUESS: the original's choice
 between a missile at itself and one at a flock-mate was not measured).
+
+### `massTrick`
+
+Matthew 2026-11-30, on the wiki's "Mass Trick"
+(https://evnova.miraheze.org/wiki/Nova:Mass_Trick): "Let's allow this by
+default, with a setting to prevent it (by refusing the sale of the cargo
+expansion if it would reduce cargo below 0, I think)."
+
+This is the one room rule whose DEFAULT is the original's. Under
+`original` an outfit that grants hold space (a Cargo Expansion, a Cargo
+Retool) always sells back, as measured on the original
+(docs/reference_experiments.md, "Selling cargo expansions below zero
+(masstrick)"): freight the hold left cannot take is destroyed, unpaid (cut
+like a trade-in's hold, every commodity by one fraction; mission cargo is
+never dropped), and with the hold empty it may go below zero, so the free
+mass of the mass expansions bought on the expanded hold stays. Every
+readout shows a negative hold as 0, and nothing (the trade center, the
+fleet pool, plunder, scooping, mission cargo) puts anything in it. Under
+`prevent` the outfitter refuses the sale when the hold left would not take
+the freight aboard or would go below zero, with NovaJS's own modal alert
+"Can't sell that item, because your cargo would no longer fit afterwards."
+(the original has no such refusal).
 
 ### `wormholes`
 

@@ -8,7 +8,7 @@ import * as PIXI from 'pixi.js';
 import { Observable } from "rxjs";
 import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data.js";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
-import { ControlEvent, displayName } from "../nova_plugin/core/index.js";
+import { ControlEvent, DEFAULT_ROOM_RULES, displayName, MassTrickRule } from "../nova_plugin/core/index.js";
 import {
     NCBParseError, ControlBits, makeDescTextContext, playerGender,
     resolveConditionalBlocks,
@@ -41,7 +41,7 @@ import { ScrollTextPane, shopDescriptionPane } from "./scroll_text_pane.js";
 import { ShopSearchField } from "./shop_search.js";
 import { captionFits, PaneCaption } from "./pane_caption.js";
 import { enhancementEnabled } from "../enhancements.js";
-import { changeShipTargets } from "./shipyard_rules.js";
+import { cargoForNewShip, changeShipTargets } from "./shipyard_rules.js";
 import { loadEachOrSkip } from "./skip_failed_loads.js";
 
 
@@ -310,6 +310,8 @@ export class Outfitter extends Menu<Entity> {
      * test and for a landing with no fighters out.
      */
     private deployedOutfitCounts?: DeployedOutfitCounts;
+    /** See setMassTrickRule. */
+    private massTrick: MassTrickRule = DEFAULT_ROOM_RULES.massTrick;
     /**
      * The five STR# 2002 fragments the launcher sell refusal is composed
      * from, read from the loaded data in build(). The stock wording is the
@@ -713,6 +715,19 @@ export class Outfitter extends Menu<Entity> {
     }
 
     /**
+     * The room's `massTrick` rule (core/room_rules.ts), pushed per landing
+     * by the Spaceport off the display world's room-rules entity. Until
+     * one arrives (every headless spec) the outfitter runs the default,
+     * the original's rule.
+     */
+    setMassTrickRule(rule: MassTrickRule) {
+        this.massTrick = rule;
+        if (this.container.visible && this.visit) {
+            this.refreshTradeState();
+        }
+    }
+
+    /**
      * NO ränk PriceMod is resolved here, deliberately. A rank discount bends
      * the SHIPYARD's hull price and the bar's hire fee taken off it, but the
      * outfitter quotes every oütf Cost as written (price_mod.ts). Extra
@@ -770,6 +785,7 @@ export class Outfitter extends Menu<Entity> {
             // loaded mission cargo this visit), else the entity's own.
             cargoUsed: cargoUsed(this.missionSession?.state.cargo
                 ?? this.input?.components.get(CargoComponent) ?? new Map()),
+            massTrick: this.massTrick,
             // gövt allies for the oütf RequireGovt scoping, off the govt
             // list build() loaded for ModType 21.
             govtAllied: (govt, stellarGovt) => {
@@ -1025,7 +1041,39 @@ export class Outfitter extends Menu<Entity> {
         if (this.owned(outfit.id) === 0) {
             this.outfits.delete(outfit.id);
         }
+        if ((outfit.physics.freeCargo ?? 0) > 0) {
+            this.dropFreightOverHold();
+        }
         this.runSetString(outfit.onSell, setStringPrefix(outfit));
+    }
+
+    /**
+     * THE MASS TRICK's other half: a hold-granting outfit sold from under
+     * the freight (the room's default `massTrick: 'original'` lets it go;
+     * canSellOutfit) DESTROYS the freight the hold left cannot take.
+     * MEASURED (reference "Selling cargo expansions below zero
+     * (masstrick)"): 20 t of food in a 25 t hold, two Cargo Expansions
+     * sold, 5 t of food left in the 5 t hold; no credits for the 15 t
+     * lost. A hold below zero takes nothing. Cut as the shipyard cuts a
+     * trade-in's hold (shipyard_rules cargoForNewShip, measured R11):
+     * every commodity by the same fraction, floored, mission cargo never
+     * (GUESS for a mixed hold: the run carried one commodity).
+     */
+    private dropFreightOverHold() {
+        const cargo = this.missionSession?.state.cargo;
+        const context = this.makeContext();
+        if (!cargo || !context) {
+            return;
+        }
+        const capacity = Math.max(0, freeCargo(context));
+        if (cargoUsed(cargo) <= capacity) {
+            return;
+        }
+        const kept = cargoForNewShip(cargo, capacity);
+        cargo.clear();
+        for (const [key, tons] of kept) {
+            cargo.set(key, tons);
+        }
     }
 
     /** The modal "Okay" alert shown on sell refusals, for headless tests. */

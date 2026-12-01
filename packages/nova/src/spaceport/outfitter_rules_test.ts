@@ -11,6 +11,7 @@ import {
     BULK_BUY_LIMIT,
     canBuyOutfit,
     canSellOutfit,
+    CARGO_ABOARD_SELL_REFUSAL,
     effectiveMax,
     freeCargo,
     freeMass,
@@ -1546,13 +1547,18 @@ describe('canSellOutfit', () => {
         () => {
             /** A Cargo Expansion: stock 189, +10 tons of hold. */
             const cargoPod = makeOutfit('nova:189', {}, { freeCargo: 10 });
+            /** A Mass Expansion: stock 190, -15 tons of hold. */
+            const massExpansion = makeOutfit('nova:190', {},
+                { freeCargo: -15 });
             /** Sigma Mount Reinforcement: stock 335, +4 guns, +2 turrets. */
             const mounts = makeOutfit('nova:335', {},
                 { maxGuns: 4, maxTurrets: 2 });
             const gun = makeOutfit('nova:129', { fixedGun: true });
             const turret = makeOutfit('nova:131', { turret: true });
 
-            it('refuses to sell a Cargo Expansion the freight is using', () => {
+            it("sells a Cargo Expansion the freight is using, or the hold "
+                + "needs to stay above zero, under the room's default "
+                + "(the original's rule: the Mass Trick)", () => {
                 // 20-ton hull + 10 = 30 tons, 25 aboard.
                 const context = {
                     ...makeContext({
@@ -1561,15 +1567,44 @@ describe('canSellOutfit', () => {
                     }),
                     cargoUsed: 25,
                 };
-                expect(canSellOutfit(cargoPod, context)).toEqual(
+                expect(canSellOutfit(cargoPod, context))
+                    .toEqual({ allowed: true });
+                expect(canSellOutfit(cargoPod,
+                    { ...context, massTrick: 'original' }))
+                    .toEqual({ allowed: true });
+                // 10 + 10 - 15 = 5 tons: the sale leaves -5 tons.
+                expect(canSellOutfit(cargoPod, makeContext({
+                    ship: makeShip({ freeCargo: 10 }),
+                    outfits: [cargoPod, massExpansion],
+                    owned: [['nova:189', 1], ['nova:190', 1]],
+                }))).toEqual({ allowed: true });
+            });
+
+            it("refuses it under massTrick: 'prevent'", () => {
+                /** `freeCargo` of hull plus a Cargo Expansion and a Mass
+                 * Expansion: hold = freeCargo - 5. */
+                const prevent = (freeCargo: number, cargoUsed?: number) => ({
+                    ...makeContext({
+                        ship: makeShip({ freeCargo }),
+                        outfits: [cargoPod, massExpansion],
+                        owned: [['nova:189', 1], ['nova:190', 1]],
+                    }),
+                    cargoUsed, massTrick: 'prevent' as const,
+                });
+                // 25 t of hold, 20 aboard: 15 t left would not take it.
+                expect(canSellOutfit(cargoPod, prevent(30, 20))).toEqual({
+                    allowed: false, reason: 'cargoAboard',
+                    message: CARGO_ABOARD_SELL_REFUSAL,
+                });
+                expect(canSellOutfit(cargoPod, prevent(30, 15)))
+                    .toEqual({ allowed: true });
+                // Empty, the hold may reach zero but not go below it.
+                expect(canSellOutfit(cargoPod, prevent(15)))
+                    .toEqual({ allowed: true });
+                expect(canSellOutfit(cargoPod, prevent(10))).toEqual(
                     jasmine.objectContaining(
                         { allowed: false, reason: 'cargoAboard' }));
-                expect(canSellOutfit(cargoPod, { ...context, cargoUsed: 20 }))
-                    .toEqual({ allowed: true });
-                expect(canSellOutfit(cargoPod, makeContext({
-                    ship: makeShip({ freeCargo: 20 }),
-                    outfits: [cargoPod], owned: [['nova:189', 1]],
-                }))).toEqual({ allowed: true });
+                expect(maxSellCount(cargoPod, prevent(10))).toBe(0);
             });
 
             it('refuses to sell the mounts the guns are hanging on', () => {
