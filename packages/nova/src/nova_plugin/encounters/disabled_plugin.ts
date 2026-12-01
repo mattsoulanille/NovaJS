@@ -386,7 +386,9 @@ export const DisabledMovementSystem = new System({
         // A hulk in a gravity well is pulled, then coasts (GUESS: not
         // measured on a disabled ship).
         GravitySystem,
-        // A fighter disabled mid-launch sheds its kick, then coasts.
+        // The launch brake leaves a disabled fighter alone (it would pull
+        // the hulk toward its carrier's velocity, disfighter); the edge
+        // only keeps the order fixed.
         BayLaunchBrakeSystem],
     before: [MovementSystem],
 });

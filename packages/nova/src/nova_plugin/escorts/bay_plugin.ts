@@ -43,7 +43,7 @@ import { SoundEvent } from '../core/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { WeaponsStateComponent } from '../ship/index.js';
 import { BayFighter, BayFighterComponent } from '../ship/index.js';
-import { ExplodingComponent } from '../ship/index.js';
+import { DisabledComponent, ExplodingComponent } from '../ship/index.js';
 
 /** Exported so a landing order can cancel an in-progress return
  * (player_escort_plugin): a fighter whose carrier is leaving the system
@@ -584,13 +584,29 @@ const BayFormationQuery = new Query([FormationComponent] as const);
  * Runs whatever the fighter's AI is doing, after the formation keeper's
  * own velocity nudge and before the ship moves. Deterministic: synced
  * state and the tick's delta, the velocity replaced, never mutated.
+ *
+ * NOT ON A DISABLED FIGHTER (disfighter; Matthew 2026-11-30 on a disabled
+ * escort whose velocity "changed as I accelerated and moved in different
+ * directions": "This doesn't happen in original nova"). The brake pulls
+ * the fighter toward its CARRIER's velocity, so it was the one system
+ * still steering a hulk by its carrier: DisabledMovementSystem runs after
+ * it, but only bleeds a direct velocity write by the coast's drag, so for
+ * as long as the kick lasted (about a second; longer while the carrier
+ * kept pulling away) a fighter disabled fresh out of the bay followed its
+ * carrier's turns and burns. Now a disabled fighter drops the brake on
+ * the spot and drifts from the velocity it had, like any disabled ship.
  */
 export const BayLaunchBrakeSystem = new System({
     name: 'BayLaunchBrakeSystem',
     args: [BayFighterComponent, MovementStateComponent, SourceComponent,
-        Entities, TimeResource] as const,
-    step(fighter, movement, source, entities, time) {
+        Entities, TimeResource, Optional(DisabledComponent)] as const,
+    step(fighter, movement, source, entities, time, disabled) {
         if (!fighter.launchBrake) {
+            return;
+        }
+        if (disabled) {
+            delete fighter.launchBrake;
+            delete fighter.launchCoast;
             return;
         }
         const carrier = entities.get(source)?.components
