@@ -33604,6 +33604,74 @@ row label only); NovaJS's draws "Formation" there (not changed).
 `recording.events.json`; `tools/gen.mjs` builds the pilots and scenarios,
 `tools/queue.sh` runs them).
 
+#### Repeated targeted f (refsound), NOVAREF_OWNER=refsound: `f` again on the target the attack was given changes nothing (no line, no voice), also once that target is DISABLED, whether the escorts are still finishing it or have already gone for another hostile, and they stay where they are; a new target, and `f` after a fighter launch, print the line with a voice (2026-11-30)
+
+**Question** (Matthew 2026-11-30): the original plays no audio for a
+repeat order "unless one of your ships is newly affected by it"; in
+NovaJS a repeated `f` "when I told them to fight a specific target" still
+made an escort speak.
+
+**Rig.** fnotarget's scaffold (run-only `kits/xn_fnotarget.mjs`, Kit
+Fight Range; the immobile red Far and yellow Near discs; pilot `fn_two`:
+Kit Lancer, two hired Kit Disc Blue Fixed, a Kit Disc Bay with two bay
+discs NOT launched), recorded WITH SOUND (BlackHole). `FN_MODE=two`: both
+discs armed, firing at the player; `FN_MODE=neutral`: both neutral and
+unarmed (quiet until the escorts open fire). `rf_dis2` / `rf_alone` poll
+window shots and press `f` the moment the target panel reads "Disabled"
+(`tools/f_on_disable.mjs`). Lines: `region_lit` on the status-line rect
+plus crops; sounds: `snd_match --head 0.6` over voice 0 (1000-1029), the
+beeps, and the 0.1 s RMS envelope around each key.
+
+| run | press | status line | sound |
+|---|---|---|---|
+| rf_quiet (neutral) | `d` (control) | "...  All ships defending." | ack 1006, +41 ms (NCC 0.73) |
+| rf_quiet | Tab red, `f` | "...  All ships attacking target." | speech onset at the key; best match TARGETING 1013 (0.43) |
+| rf_quiet | `f` again, 5.2 s later | **none** | none (no onset) |
+| rf_quiet | Tab yellow (new target), `f` | "...  attacking target." | not identified: the escorts' Medium Blasters (snd 209) opened up 50 ms after the key |
+| rf_quiet | `f` again, 5.2 s later | **none** | none |
+| rf_quiet | bay disc launched, `f` (the yellow dead: no target) | "...  All ships will attack." | ack 1000, +56 ms (0.76) |
+| rf_new (two) | `f` red; Tab yellow, `f` (new target) | the line both times | masked by fire |
+| rf_new | `f` again on the yellow, 5.2 s later | **none** (the line went dark 0.17 s after the key, its own hold ending) | none found |
+| rf_new | bay disc launched, `f` (no target by then) / `f` again | "...  will attack." + ack 1000 (0.55) / **none** | |
+| rf_dis (two) | `f` red, `f` again 6.2 s later | the line / **none** | |
+| rf_dis | (the red Disabled at ~21 s, destroyed ~24 s, before the press meant for it) `f` with no target while attacking | **none** | |
+| rf_dis | bay disc launched, `f` / `f` again | "...  will attack." + ack 1005 (0.52) / **none** | |
+| rf_alone (neutral) | `f` red; at its "Disabled" (grey corners; the escorts still shooting it, nobody else hostile) `f` at once, and 5.2 s later | the line / **none** / **none** | the first: a speech onset (best 1010, 0.30); the repeats: none found under the escorts' fire |
+| rf_dis2 (two) | `f` red; at its "Disabled", both escorts ALREADY at the armed yellow, `f` on the still-targeted red | the line / **none** | none found; the escorts **stayed on the yellow**; the red blew up ~2 s later |
+
+**Findings.**
+1. `f` on the target the attack was given is the same order: no line and
+   no voice, before the disable and after it, whether the escorts are
+   still finishing the disabled ship or have moved on to another hostile;
+   the escorts carry on as they were (rf_dis2: they did not go back).
+2. A new target is a new order: line (and, where it could be heard, a
+   voice). A fighter launched after the order is "newly affected": `f`
+   then prints the line and one escort speaks (Matthew's example).
+3. Voice and line went together in every press where the sound could be
+   read; the repeats were silent. Side observation (weak): the two
+   quiet-enough first targeted `f`s matched the TARGETING set best (1013
+   at 0.43, 1010 at 0.30), while untargeted orders matched the
+   acknowledgement set (0.52-0.76); not enough to change NovaJS's set.
+4. The first line of a fight run stayed lit 5.9-6.6 s (rf_dis, rf_new,
+   rf_dis2), not the 4.5 s of a quiet one; not looked into.
+
+**NovaJS (main dfdab6b3): mismatch.** fnotarget's handover turns a
+targeted attack into an untargeted one at its victim's disable, and the
+change rule counted `f` on any untargeted attack's engagement as a new
+order, so `f` again on a disabled victim printed the line and an escort
+spoke (headless: a Manticore escort, the victim disabled, `f` played
+1505 and reprinted "attacking target."). **Applied (refsound):**
+`EscortCommandState.named` keeps the handed-over order's victim
+(`attackNamedVictim`); the status line and the voice count `f` on that
+ship as no change, and EscortCommandInputSystem leaves the escort as it
+is. Schema: Also under 8 (58958fbab3b28baf -> e095917b802d5651).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-refsound/`
+(`runs/<run>/<ts>-<run>/`: `recording.mp4` with sound, `recording.audio.mka`,
+`recording.events.json`, `status_lit.json`, `snd_match_head.json`;
+`tools/gen.py` builds the scenarios from fnotarget's keepctl one,
+`tools/queue.sh` runs them, `tools/analyse.sh` reads them).
+
 ### Escort command sounds, NOVAREF_OWNER=escortsounds: an order that CHANGES some escort's order makes ONE of them say an acknowledgement from its voice (snd 1000 + 100 x VoiceType + 0..9) within a frame of the key; an order that changes nothing is silent and prints nothing; `e` beeps snd 150 opening and closing the panel and snd 153 with no escorts; a row with escorts snd 152, a grey row nothing (2026-11-29)
 
 **Capability: recording the original's sound (BlackHole on seal).** Matthew
@@ -37606,7 +37674,7 @@ tracks / radar). `novaref recover` ended clean (Matt matches its backup).
 | Wave 53 leftovers | NB: whether the nebula rect's left / right / bottom edges are strict like the top (y > YPos measured twice); when exactly OnExplore runs (it ran by a landing with the map never opened); a nëbu with 4-7 or unsorted PICTs | open |
 | Jump flash leftovers | A second (and third) hypergate transit at 60 fps (`jf_gate`, one run so far: one white refresh); a jump into a much heavier system (a big stock fleet battle) to see whether the white ever reaches three refreshes; whether a wormhole's frozen last origin frame (50-83 ms) grows with the destination's load | Open (2026-11-28, `20261128-jumpflash/scen/jf_gate.json` and `jf_worm.json` are ready to rerun) |
 | BBS-long | A Mission BBS with more jobs than its twelve list rows (a kit port offering 20+ jobs): does the original's list show a scroll bar or arrows; do the wheel, PageUp / PageDown / Home / End move it; does Down past the last row shown scroll it by one row (and where does the selection sit); does Up from the first job wrap to the last? NovaJS (2026-11-28) puts a scroll bar and the wheel behind the `enhBbsScrollBar` NovaJS Enhancement (`N/spaceport/list_scroll_bar.ts`, `N/spaceport/mission_board.ts`); off, the list only follows the selection the arrow keys move, scrolled into view a row at a time, which is unmeasured. | not run |
-| Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech?) and victory speech, masked by weapons fire. |
+| Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech? refsound 2026-11-30 matched the targeting set twice, weakly: 1013 at 0.43, 1010 at 0.30) and victory speech, masked by weapons fire. |
 | fastlead leftovers | (1) Is there a lead escort on attack runs (`at_aslow1`: a slow escort first in the roster; and which escort leads: first hired, fastest, nearest)? (2) Why the slow cloaked leader's chases end 0-0.6 s after the gap is back under 365 px but the fast one's 0.9-1.9 s. (3) The overshoot past a cloaked player that stopped after an 800 px hop. (4) Does a defend order's engagement burn like an attack? (5) Is a carried escort kept on its slot round a TURNING fast leader, and are inertialess escorts carried? | **Backlog follow-up 2026-11-30** (see the fastlead section): (1) no roster leader (a slow first-hired escort led nobody; the fast ones lined up on the escort nearest the target, nearest vs first-there not separable); (4) **answered**: a defend engagement burns exactly as an attack (NovaJS right); (2) a third speed (117 px/s) measured: long chases stop on a point LED along the leader's motion, a short hop from rest on its bare position; NovaJS (with the discs' real 180 deg/s turn) is off at 44, 117 and 130 px/s, the rule is still open; (3), (5) open (rig `scripts/novaref/kits/xl_fastlead.mjs` + evidence `20261130-blfastlead/tools/genbl.mjs`) |
 | Stray shots (strayshot) | How easily does a stray player shot turn a ship hostile? | **answered 2026-11-29** (AI 3 / AI 4, bolts and blasts): see "Stray shots and hostility (strayshot)" above. **Backlog follow-up 2026-11-30** (same section): the clock restarts after a pause of about 1.2 s (1.06 s kept, 1.33-2.63 s never; 1.13-1.28 s soft, late), AI 1 / AI 2 take 4.3-8.5 s (an interceptor's time), armor-only hits and a Federation bystander are the same, a turret beam held on its target from inside it hits it (an untargeted one passes through); applied. Left: an ESCORT's stray (rig `SS_TWIN` built, not run); a beam stray from outside B; a good record; a nosy govt as the bystander's (both built, not run); the soft 1.13-1.28 s band; the calibration outlier (a B targeted several times a minute earlier turned after about 1 s of turret strays); the spread (the fifth 0.93 s stray turned B three times in four). |
 | fighterjoin leftovers | (1) Why the launch kick is shed so much sooner under way (fj_up: about 10 px ahead at 180 px/s) than at rest (fj_rest: about 136 px out): a rule on the carrier's speed, or the fighter's own top speed capping carrier + kick? (2) The closing law near the slot: the Vipers closed at a steady ~50 px/s relative and stopped dead on it. (3) Does the join lift also apply to a hired escort that lost its slot NEAR its leader (a turn, a re-flow), or only to a launch? | **open** (rig: `~/.local/share/novaref/evidence/20261130-fighterjoin/tools/gen.mjs`; a Speed-1000 bay under way would separate the two readings of (1)) |
