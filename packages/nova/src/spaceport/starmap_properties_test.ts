@@ -139,3 +139,42 @@ describe('the map\'s properties column: gate-only and xenophobic systems', () =>
             ?.values).toEqual(['N/A']);
     });
 });
+
+/**
+ * The Navigation Hazards readout comes from the system's Asteroids,
+ * Interference and Murk and its stellars' Gravity (reference "Navigation
+ * hazards line (navhaz)": a stellar with spöb Gravity 10, -10 or 1 put
+ * "Gravity shear" at the head of the line).
+ */
+describe('the map\'s Navigation Hazards readout', () => {
+    const still: PlanetData = { ...getDefaultPlanetData(), id: 'test:still' };
+    const pulling: PlanetData = {
+        ...getDefaultPlanetData(), id: 'test:pulling', gravity: -10,
+    };
+    const universe = {
+        getGovt: () => undefined,
+        getPlanet: (id: string) => [still, pulling].find(p => p.id === id),
+    } as Parameters<typeof systemProperties>[3];
+    const hazards = (system: Partial<SystemData>) => systemProperties(
+        { ...getDefaultSystemData(), id: 'test:system', name: 'Shear', ...system },
+        false, DISCOVERY_ENTERED, universe, new Map()).hazards;
+
+    it('reads the system\'s fields and its stellars\' gravity', () => {
+        expect(hazards({ planets: [still.id] })).toBe('None');
+        expect(hazards({ planets: [still.id, pulling.id] }))
+            .toBe('Gravity shear');
+        expect(hazards({
+            planets: [pulling.id], asteroids: 8, interference: 50, murk: 50,
+        })).toBe('Gravity shear, dense asteroid field, moderate '
+            + 'interference, severely reduced visibility');
+        expect(hazards({ planets: [], asteroids: 4 }))
+            .toBe('Moderate asteroid field');
+    });
+
+    it('stays <Unknown> for an undiscovered system', () => {
+        expect(systemProperties(
+            { ...getDefaultSystemData(), planets: [pulling.id], asteroids: 8 },
+            false, DISCOVERY_UNKNOWN, universe, new Map()).hazards)
+            .toBe('<Unknown>');
+    });
+});

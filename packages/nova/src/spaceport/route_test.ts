@@ -9,6 +9,7 @@ import {
     expandRoute,
     formatMapDate,
     hazardDescription,
+    NavigationHazards,
     reconcileRouteState,
     shortestPath,
     togglePin,
@@ -337,20 +338,91 @@ describe('formatMapDate', () => {
     });
 });
 
+/**
+ * The star map's Navigation Hazards line, as the original reads it
+ * (reference "Navigation hazards line (navhaz)": stock systems renamed
+ * NHnnn by a run-only plug-in with their Asteroids / AstTypes /
+ * Interference / Murk and a stellar's Gravity set, each read off the map
+ * after a Find; Vega, Alphara, Kania, Uroa, Unin, Aria, Tichel and South
+ * Manchester as the stock data has them).
+ */
 describe('hazardDescription', () => {
+    const clear: NavigationHazards = {
+        asteroids: 0, interference: 0, murk: 0, stellarGravity: false,
+    };
+    const line = (h: Partial<NavigationHazards>) =>
+        hazardDescription({ ...clear, ...h });
+
     it('is None for a clear system', () => {
-        expect(hazardDescription(0)).toEqual('None');
+        expect(line({})).toEqual('None');
+        // A negative Murk (no starfield) and a negative count are no hazard.
+        expect(line({ murk: -1 })).toEqual('None');
+        expect(line({ murk: -50 })).toEqual('None');
+        expect(line({ asteroids: -1 })).toEqual('None');
     });
-    it('tiers asteroid density', () => {
-        expect(hazardDescription(2)).toEqual('Light asteroid field');
-        expect(hazardDescription(8)).toEqual('Moderate asteroid field');
-        expect(hazardDescription(16)).toEqual('Dense asteroid field');
+
+    it('reads the asteroid count: 1-3 sparse, 4-5 moderate, 6 and up dense',
+        () => {
+            const read = Array.from({ length: 17 },
+                (_, asteroids) => line({ asteroids }));
+            expect(read).toEqual([
+                'None',
+                ...Array(3).fill('Sparse asteroid field'),
+                ...Array(2).fill('Moderate asteroid field'),
+                ...Array(11).fill('Dense asteroid field'),
+            ]);
+            expect(line({ asteroids: 20 })).toEqual('Dense asteroid field');
+            // South Manchester (stock Asteroids 4) and Uroa alike.
+            expect(line({ asteroids: 4 })).toEqual('Moderate asteroid field');
+        });
+
+    it('reads interference: light, moderate from 34, heavy from 67', () => {
+        expect(line({ interference: 1 })).toEqual('Light interference');
+        expect(line({ interference: 33 })).toEqual('Light interference');
+        expect(line({ interference: 34 })).toEqual('Moderate interference');
+        expect(line({ interference: 66 })).toEqual('Moderate interference');
+        expect(line({ interference: 67 })).toEqual('Heavy interference');
+        expect(line({ interference: 150 })).toEqual('Heavy interference');
     });
-    it('mentions interference', () => {
-        expect(hazardDescription(0, 50)).toEqual('Sensor interference');
-        expect(hazardDescription(16, 50))
-            .toEqual('Dense asteroid field, Sensor interference');
+
+    it('reads murk as visibility: reduced from 8, severely from 31, '
+        + 'greatly from 61', () => {
+            expect(line({ murk: 7 })).toEqual('None');
+            expect(line({ murk: 8 })).toEqual('Reduced visibility');
+            expect(line({ murk: 30 })).toEqual('Reduced visibility');
+            expect(line({ murk: 31 })).toEqual('Severely reduced visibility');
+            expect(line({ murk: 60 })).toEqual('Severely reduced visibility');
+            expect(line({ murk: 61 })).toEqual('Greatly reduced visibility');
+            expect(line({ murk: 150 })).toEqual('Greatly reduced visibility');
+            expect(line({ asteroids: 2, murk: 20 }))
+                .toEqual('Sparse asteroid field, reduced visibility');
+        });
+
+    it('reads any stellar gravity as gravity shear', () => {
+        expect(line({ stellarGravity: true })).toEqual('Gravity shear');
     });
+
+    it('lists gravity, asteroids, interference, visibility, joined by '
+        + '", ", the first letter alone capitalised', () => {
+            expect(line({
+                stellarGravity: true, asteroids: 8, interference: 50,
+                murk: 50,
+            })).toEqual('Gravity shear, dense asteroid field, moderate '
+                + 'interference, severely reduced visibility');
+            expect(line({ asteroids: 8, interference: 50, murk: 50 }))
+                .toEqual('Dense asteroid field, moderate interference, '
+                    + 'severely reduced visibility');
+            expect(line({ interference: 50, murk: 50 }))
+                .toEqual('Moderate interference, severely reduced visibility');
+            expect(line({ stellarGravity: true, interference: 50 }))
+                .toEqual('Gravity shear, moderate interference');
+            // Stock Vega (3, 10, murk 7) and Alphara (5, 20, 20).
+            expect(line({ asteroids: 3, interference: 10, murk: 7 }))
+                .toEqual('Sparse asteroid field, light interference');
+            expect(line({ asteroids: 5, interference: 20, murk: 20 }))
+                .toEqual('Moderate asteroid field, light interference, '
+                    + 'reduced visibility');
+        });
 });
 
 // ---------------------------------------------------------------------------

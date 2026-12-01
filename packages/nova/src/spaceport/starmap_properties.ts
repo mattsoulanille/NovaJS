@@ -176,6 +176,15 @@ export function systemProperties(system: SystemData | undefined,
     const ports = planets.filter(p => isPort(p.flags));
     const portsLine = ports.length > 0
         ? ports.map(p => displayName(p.name)).join(', ') : 'None';
+    // Navigation Hazards: the system's asteroids, interference and murk,
+    // and "gravity shear" when any of its stellars pulls or pushes
+    // (route.ts hazardDescription; reference "Navigation hazards line
+    // (navhaz)").
+    const hazards = hazardDescription({
+        asteroids: system.asteroids, interference: system.interference,
+        murk: system.murk,
+        stellarGravity: planets.some(p => (p.gravity ?? 0) !== 0),
+    });
 
     // An UNINHABITED system — the grey dot's rule, systemIsInhabited: no
     // port but gates — is "Uninhabited System", and nothing else in the
@@ -195,7 +204,7 @@ export function systemProperties(system: SystemData | undefined,
         });
         return {
             lines, ports: portsLine,
-            hazards: hazardDescription(system.asteroids, system.interference),
+            hazards,
         };
     }
 
@@ -262,7 +271,7 @@ export function systemProperties(system: SystemData | undefined,
     return {
         lines,
         ports: portsLine,
-        hazards: hazardDescription(system.asteroids, system.interference),
+        hazards,
     };
 }
 

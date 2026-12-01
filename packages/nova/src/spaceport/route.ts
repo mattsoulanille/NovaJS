@@ -483,23 +483,90 @@ export function formatMapDate(date: GameDate): string {
 }
 
 /**
- * The "Navigation Hazards:" line for a system, from its asteroid density
- * (sÿst asteroids, 0-16) and sensor interference. Tiers approximate the
- * original's strings ("Moderate asteroid field" for Sol's 8,
- * "Dense asteroid field" for 16-asteroid systems).
+ * What the star map's "Navigation Hazards:" line reads off a system: its
+ * sÿst Asteroids, Interference and Murk, and whether any of its stellars
+ * has a spöb Gravity. AstTypes plays no part (a count with no types still
+ * reads as a field).
  */
-export function hazardDescription(asteroids: number,
-    interference = 0): string {
+export interface NavigationHazards {
+    asteroids: number;
+    interference: number;
+    murk: number;
+    /** Some stellar of the system has a non-zero spöb Gravity (pull or
+     * push). */
+    stellarGravity: boolean;
+}
+
+/**
+ * The line's words, the stock STR# 2002 "misc strings" (0-based 311-323,
+ * after "Navigation Hazards:" at 310; "None" is 334), verbatim.
+ */
+export const HAZARD_STRINGS = {
+    none: 'None',
+    gravityShear: 'gravity shear',
+    asteroidLevels: ['sparse', 'moderate', 'dense'],
+    asteroidField: 'asteroid field',
+    interferenceLevels: ['light', 'moderate', 'heavy'],
+    interference: 'interference',
+    visibilityLevels: ['reduced', 'severely reduced', 'greatly reduced'],
+    visibility: 'visibility',
+} as const;
+
+/**
+ * Each hazard's three levels: the least value that reads as each.
+ * Measured on the original (reference "Navigation hazards line (navhaz)",
+ * every value from 0 to 16 and beyond for Asteroids, the steps of
+ * Interference and Murk bracketed to one unit).
+ */
+export const HAZARD_LEVELS = {
+    asteroids: [1, 4, 6],
+    interference: [1, 34, 67],
+    murk: [8, 31, 61],
+} as const;
+
+/** Which level `value` reaches (0-2), or -1 below the first. */
+function hazardLevel(value: number, levels: readonly number[]): number {
+    let level = -1;
+    levels.forEach((least, i) => {
+        if (value >= least) {
+            level = i;
+        }
+    });
+    return level;
+}
+
+/**
+ * The "Navigation Hazards:" line for a system, as the original builds it:
+ * "gravity shear", "<sparse|moderate|dense> asteroid field",
+ * "<light|moderate|heavy> interference" and "<reduced|severely
+ * reduced|greatly reduced> visibility", in that order, joined by ", ",
+ * with only the line's first letter capitalised ("Gravity shear, dense
+ * asteroid field, moderate interference, severely reduced visibility");
+ * "None" when nothing applies (a negative Murk, which hides the
+ * starfield, is no hazard). Reference "Navigation hazards line (navhaz)".
+ */
+export function hazardDescription(hazards: NavigationHazards): string {
+    const s = HAZARD_STRINGS;
     const parts: string[] = [];
-    if (asteroids > 10) {
-        parts.push('Dense asteroid field');
-    } else if (asteroids > 4) {
-        parts.push('Moderate asteroid field');
-    } else if (asteroids > 0) {
-        parts.push('Light asteroid field');
+    if (hazards.stellarGravity) {
+        parts.push(s.gravityShear);
     }
-    if (interference > 0) {
-        parts.push('Sensor interference');
+    const levelled: [number, readonly number[], readonly string[], string][] = [
+        [hazards.asteroids, HAZARD_LEVELS.asteroids, s.asteroidLevels,
+            s.asteroidField],
+        [hazards.interference, HAZARD_LEVELS.interference,
+            s.interferenceLevels, s.interference],
+        [hazards.murk, HAZARD_LEVELS.murk, s.visibilityLevels, s.visibility],
+    ];
+    for (const [value, levels, words, noun] of levelled) {
+        const level = hazardLevel(value, levels);
+        if (level >= 0) {
+            parts.push(`${words[level]} ${noun}`);
+        }
     }
-    return parts.length > 0 ? parts.join(', ') : 'None';
+    if (parts.length === 0) {
+        return s.none;
+    }
+    const line = parts.join(', ');
+    return line[0].toUpperCase() + line.slice(1);
 }
