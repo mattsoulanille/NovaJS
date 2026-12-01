@@ -6,7 +6,8 @@
  *
  *   - Enter Ship clicked, then Escape;
  *   - New Pilot (n, Return), then Escape;
- *   - Open Pilot (o, the Open button clicked), then Escape;
+ *   - Open Pilot (o, the Open button clicked), which returns to the menu
+ *     (checked there too), then Enter Ship clicked, then Escape;
  *   - Open Pilot, a landing and take-off, then Escape;
  *   - Open Pilot, a self-destruct (death and respawn), then Escape.
  *
@@ -194,12 +195,20 @@ function nearestLandable() {
     return planets[0]?.uuid;
 }
 
-/** Opens the current pilot through the Open Pilot dialog (o, Open). */
-async function openPilot() {
+/**
+ * Opens the current pilot through the Open Pilot dialog (o, Open), which
+ * returns to the main menu (Matthew 2026-11-30): checks the buttons
+ * answer a real click there too, then enters the game with a real click
+ * on Enter Ship.
+ */
+async function openPilot(label) {
     await page.keyboard.press('o');
     await page.waitForSelector('[data-testid="open-pilot-open"]', { timeout: 10000 });
     await wait(500);
     await page.click('[data-testid="open-pilot-open"]');
+    await checkTitleClicks(`${label}_menu`);
+    const probe = await probeButton('enterShip');
+    await page.mouse.click(probe.x, probe.y);
 }
 
 /** The player ship's MovementState.teleportCount in the display world. */
@@ -246,15 +255,16 @@ try {
         await checkTitleClicks('after_enter_ship_click');
     }
 
-    // 3. Open Pilot (o, Open clicked) -> game -> Escape.
-    await openPilot();
+    // 3. Open Pilot (o, Open clicked) -> menu -> Enter Ship -> game ->
+    // Escape.
+    await openPilot('open_pilot');
     await settleInSpace();
     await escapeToTitle();
     await checkTitleClicks('after_open_pilot');
 
     // 4. Open Pilot -> land -> take off -> Escape. (Through a dialog, the
     // way in that left the buttons dead.)
-    await openPilot();
+    await openPilot('open_pilot_landing');
     await settleInSpace();
     {
         const planet = await page.evaluate(nearestLandable);
@@ -277,7 +287,7 @@ try {
     }
 
     // 5. Open Pilot -> self-destruct -> (respawn) -> Escape.
-    await openPilot();
+    await openPilot('open_pilot_death');
     await settleInSpace();
     const teleportsBefore = await page.evaluate(playerTeleports);
     await page.keyboard.down('Alt');
