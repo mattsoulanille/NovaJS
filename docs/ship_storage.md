@@ -155,12 +155,52 @@ player gave it at the shipyard's "Please name your new <ship>:" prompt.
   End. Each ship's sheet starts at its top; while a message shows under the
   sheet, the sheet stops above it.
 
-**No `OnPurchase` / `OnRetire`.** The Bible ties those to buying, selling and
-capturing. Storing or swapping a hull is none of these: the pilot still owns
-both ships. (Seam: a bit that means "is flying an X" stays set while the X is
-stored. Running OnRetire on store and OnPurchase on take-out would be a small
-change in `ship_storage.ts` if that turns out to be wanted.) **Selling** a
-stored ship is a sale, so its class's `OnRetire` runs then (operation 6).
+**`OnRetire` and `OnPurchase` run on a swap, minus anything that adds or
+removes items** (Matthew, 2026-11-30: "just run anything that doesn't add /
+remove items when swapping the ship out"). Plug-ins use the two strings for
+bits that mean "is flying an X": ARPIA's Subarashii sets b20219-21 on
+purchase and clears it on retire, and its Subarashii Blaster is sold only
+while one is set. Without the strings, a pilot who stored the Subarashii and
+flew an Illyana still saw the Blaster. But the same OnPurchase strings mint
+and consume items (the Illyana's `g520 g520` Bay Tokens, the Subarashii's
+`d517 d517 g517 g517`, Extra Outfits' hull kits `D563`...), and a swap
+would run them again on every round trip.
+
+So every swap (operations 1 and 2) runs the outgoing hull's `OnRetire`,
+then the incoming hull's `OnPurchase`, on the new hull, with these
+operators skipped (`SWAP_SKIPPED_SET_HOOKS` in `shipyard_rules.ts`):
+
+| Skipped | Runs |
+|---|---|
+| `Gxxx` grant outfit, `Dxxx` remove outfit | bits (set, clear, toggle), and `R(...)`: a pick that lands on a skipped operator does nothing |
+| `Cxxx` / `Exxx` / `Hxxx` change ship (a swap has just changed it) | `Kxxx` / `Lxxx` ranks, `Xxxx` explore, `Pxxx` sound |
+| | everything else a shipyard trade runs (`Axxx` / `Fxxx` / `Sxxx` missions, `Mxxx` / `Nxxx` moves, `Qxxx` leave, `Txxx` rename, `Yxxx` / `Uxxx` stellars), as far as the trade wires them |
+
+The set-string language has no credits, cargo or ammunition operator. A
+**buy-and-keep** (operation 5) runs the kept hull's `OnRetire` the same way
+(it was put away, not sold), then the bought hull's `OnPurchase` in full.
+Moving a ship between storage and the escort roster (operations 3 and 4)
+runs nothing: the hull flown does not change. A real **purchase** or
+**sale** runs everything, as before; selling a stored ship runs its class's
+`OnRetire` (operation 6).
+
+Census of every hull loaded with Matthew's plug-ins (411 shïps, 2026-11-30):
+`OnPurchase` uses bit sets (233 hulls; stock alone, 171 set `b8888`),
+`Gxxx` (16 hulls, all ARPIA: Bay Tokens and the Subarashii Blaster) and
+`Dxxx` (19 hulls: three ARPIA Subarashiis, sixteen Extra Outfits hull kits);
+`OnRetire` only ever clears bits (44 hulls; stock alone, just nova:377
+Pegasus;rogue's `!b4322`). No other operator appears in either string.
+
+Edges the strings leave:
+
+- **A bit shared by two hulls the pilot owns.** Ten Hayai variants share
+  b20206, and three Subarashiis share b20219-21 with their `;sp` twins.
+  Retiring before purchasing keeps a swap between two of them right. Selling
+  a stored ship runs its full `OnRetire`, so selling a stored Hayai while
+  flying another clears the flown one's bit until the next swap or purchase.
+- **Pilots stored before this change** keep the stored hull's bit set until
+  the first swap: the swap clears the flown hull's bit and sets the stored
+  one's, and swapping back clears it.
 
 ## The operations
 
@@ -192,10 +232,11 @@ shipyard's Buy Ship calls the fifth.
    list under its own name, with every outfit the mass rule leaves on it
    (a heavy persistent one included; the new hull gets its stock loadout plus
    what follows the pilot). The shipyard's hint line says how to do it
-   whenever a buyable ship is selected. The bought class's `OnPurchase` runs
-   as in any purchase; the kept class's `OnRetire` does not, because it was
-   not sold. The keyboard's buy is always the ordinary trade-in. Matthew
-   (2026-11-24): buy-and-keep stays for now.
+   whenever a buyable ship is selected. The kept class's `OnRetire` runs
+   without its item operators (it was put away, as in a swap), then the
+   bought class's `OnPurchase` runs as in any purchase. The keyboard's buy is
+   always the ordinary trade-in. Matthew (2026-11-24): buy-and-keep stays for
+   now.
 
 6. **Sell** (the hangar's Sell pill, Matthew 2026-11-28: "a button to the
    owned ships menu that sells the ship. No keyboard shortcut for it yet, and

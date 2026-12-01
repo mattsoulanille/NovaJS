@@ -22,7 +22,7 @@ import {
     cargoForNewShip,
     outfitsAfterShipChange,
     outfitsForNewShip,
-    runShipTradeSetStrings,
+    runShipSwapSetStrings, runShipTradeSetStrings,
     partitionOutfits,
     purchaseContextFrom,
     ShipPurchaseContext,
@@ -757,6 +757,105 @@ describe('shipyard purchase rules', () => {
             expect([...entity.components.get(ControlBitsComponent)!])
                 .toEqual([1]);
         });
+    });
+
+    /**
+     * A hangar swap (and a buy-and-keep's stored hull) runs the same
+     * strings without the operators that add or remove items (Matthew
+     * 2026-11-30; SWAP_SKIPPED_SET_HOOKS).
+     */
+    describe('the shïp set strings a swap fires', () => {
+        /** arpia's shape: a "flying a Subarashii" bit and its Blaster. */
+        const subarashii = ship('arpia:459', {
+            onPurchase: 'b8888 b20220 d517 d517 g517 g517',
+            onRetire: '!b20220 G520',
+        });
+        /** An Illyana: its own bit and two Bay Tokens. */
+        const illyana = ship('arpia:458', {
+            onPurchase: 'b8888 b20224 g520 g520', onRetire: '!b20224',
+        });
+        const loaded = new Set(['arpia:517', 'arpia:520']);
+
+        function swapped(bits: number[], outgoing: ShipData | undefined,
+            incoming: ShipData | undefined) {
+            const entity = makeShip(incoming ?? illyana);
+            entity.components.set(ControlBitsComponent, new Set(bits));
+            entity.components.set(OutfitsStateComponent,
+                new Map([['arpia:517', { count: 1 }]]));
+            runShipSwapSetStrings(entity, outgoing, incoming,
+                { outfitExists: id => loaded.has(id) });
+            return entity;
+        }
+        const bitsOf = (entity: ReturnType<typeof makeShip>) =>
+            [...entity.components.get(ControlBitsComponent)!].sort();
+
+        it('clears the outgoing hull\'s bit and sets the incoming one\'s',
+            () => {
+                expect(bitsOf(swapped([8888, 20220], subarashii, illyana)))
+                    .toEqual([20224, 8888].sort());
+                expect(bitsOf(swapped([8888, 20224], illyana, subarashii)))
+                    .toEqual([20220, 8888].sort());
+            });
+
+        it('grants and removes no outfit, either way round', () => {
+            for (const [outgoing, incoming] of [[subarashii, illyana],
+                [illyana, subarashii]]) {
+                const entity = swapped([], outgoing, incoming);
+                expect(entity.components.get(OutfitsStateComponent))
+                    .toEqual(new Map([['arpia:517', { count: 1 }]]));
+            }
+        });
+
+        it('keeps an R(...) pick, which does nothing when it lands on a '
+            + 'skipped operator', () => {
+                const odd = ship('arpia:600', { onPurchase: 'R(G520 b5)' });
+                const results = new Set<string>();
+                const random = spyOn(Math, 'random');
+                for (const pick of [0.1, 0.9]) {
+                    random.and.returnValue(pick);
+                    const entity = swapped([], undefined, odd);
+                    results.add(JSON.stringify([bitsOf(entity),
+                        [...entity.components.get(OutfitsStateComponent)!]]));
+                }
+                expect([...results].sort()).toEqual([
+                    JSON.stringify([[], [['arpia:517', { count: 1 }]]]),
+                    JSON.stringify([[5], [['arpia:517', { count: 1 }]]]),
+                ].sort());
+            });
+
+        it('warns about no skipped operator', () => {
+            const warn = spyOn(console, 'warn');
+            swapped([], subarashii, ship('arpia:601',
+                { onPurchase: 'b1 C128 E128 H128 G520 D517' }));
+            expect(warn).not.toHaveBeenCalled();
+        });
+
+        it('a trade still runs them: the same hulls grant and remove', () => {
+            const entity = makeShip(subarashii);
+            entity.components.set(ControlBitsComponent, new Set([20224]));
+            entity.components.set(OutfitsStateComponent,
+                new Map([['arpia:517', { count: 1 }]]));
+            runShipTradeSetStrings(entity, illyana, subarashii,
+                { outfitExists: id => loaded.has(id) });
+            expect(bitsOf(entity)).toEqual([20220, 8888].sort());
+            // d517 d517 takes the one aboard; g517 g517 grants two.
+            expect(entity.components.get(OutfitsStateComponent))
+                .toEqual(new Map([['arpia:517', { count: 2 }]]));
+        });
+
+        it('a buy-and-keep: the kept hull retires without items, the '
+            + 'bought one is purchased in full', () => {
+                const entity = makeShip(illyana);
+                entity.components.set(ControlBitsComponent, new Set([20220]));
+                entity.components.set(OutfitsStateComponent, new Map());
+                runShipTradeSetStrings(entity, subarashii, illyana,
+                    { outfitExists: id => loaded.has(id) },
+                    { retired: true });
+                expect(bitsOf(entity)).toEqual([20224, 8888].sort());
+                // The Illyana's g520 g520, not the Subarashii's G520.
+                expect(entity.components.get(OutfitsStateComponent))
+                    .toEqual(new Map([['arpia:520', { count: 2 }]]));
+            });
     });
 
     /**

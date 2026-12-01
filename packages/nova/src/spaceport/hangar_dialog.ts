@@ -44,7 +44,9 @@ import {
     swapWithEscort, swapWithStored,
 } from './ship_storage.js';
 import { shipyardRailLayout } from './shipyard_content.js';
-import { runShipTradeSetStrings } from './shipyard_rules.js';
+import {
+    runShipSwapSetStrings, runShipTradeSetStrings, TradeSetStringLookups,
+} from './shipyard_rules.js';
 
 /**
  * ============================================================================
@@ -813,15 +815,35 @@ export class HangarDialog {
 
     /** A sold class's OnRetire on the new hull, as a trade-in runs it. */
     private runRetire(hull: Entity, retired: ShipData) {
+        runShipTradeSetStrings(hull, retired, undefined,
+            this.setStringLookups());
+    }
+
+    /**
+     * A swap's set strings on the new hull: the outgoing class's OnRetire,
+     * then the incoming class's OnPurchase, without the operators that add
+     * or remove items (shipyard_rules SWAP_SKIPPED_SET_HOOKS; Matthew
+     * 2026-11-30). The pilot still owns both ships, but only flies one, so
+     * a bit meaning "is flying an X" follows the hull flown.
+     */
+    private runSwapStrings(hull: Entity, outgoing: string | undefined,
+        incoming: string) {
+        runShipSwapSetStrings(hull,
+            outgoing === undefined ? undefined : this.lookups.getShip(outgoing),
+            this.lookups.getShip(incoming), this.setStringLookups());
+    }
+
+    /** What a hull's set strings resolve their numbers through. */
+    private setStringLookups(): TradeSetStringLookups {
         const universe = MissionUniverse.shared(this.simulationData);
-        runShipTradeSetStrings(hull, retired, undefined, {
+        return {
             outfitExists: id => universe.hasOutfit(id),
             getRank: id => universe.getRank(id),
             systemExists: universe.systemsLoaded
                 ? (id: string) => universe.hasSystem(id) : undefined,
             discovery: playerDiscovery,
             operators: this.context?.setStringOperators?.(),
-        });
+        };
     }
 
     /**
@@ -904,9 +926,11 @@ export class HangarDialog {
             return;
         }
         await this.act(async () => {
+            const outgoing = context.hull().components.get(ShipComponent)?.id;
             if (entry.kind === 'stored' && entry.index !== undefined) {
                 const hull = swapWithStored(context.hull(), entry.index,
                     context.stellarId, this.lookups);
+                this.runSwapStrings(hull, outgoing, entry.shipId);
                 context.adoptHull(hull, 'Switched to');
                 this.say(`You are now flying the ${entry.name}; your old `
                     + 'ship is in storage.');
@@ -926,6 +950,7 @@ export class HangarDialog {
                     player: roster[at].player, uuid: roster[at].uuid,
                     entity: swapped.escort,
                 };
+                this.runSwapStrings(swapped.hull, outgoing, entry.shipId);
                 context.adoptHull(swapped.hull, 'Switched to');
                 this.say(`You are now flying the ${entry.name}; your old `
                     + 'ship is flying escort.');

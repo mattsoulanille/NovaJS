@@ -349,6 +349,8 @@ export function buildHullFromRecord(oldHull: Entity, record: StoredShip,
  * ship out and the hull they are flying goes into storage IN ITS SLOT. The
  * new hull is returned; `hull` is not changed. Throws on an index out of
  * range or a class whose data is not loaded (the hangar checks both first).
+ * The two classes' set strings are the caller's (the hangar runs them:
+ * shipyard_rules runShipSwapSetStrings).
  */
 export function swapWithStored(hull: Entity, index: number, storedAt: string,
     lookups: StorageLookups): Entity {
@@ -480,7 +482,8 @@ export function buildEscortFromRecord(record: StoredShip, player: string,
  * the pilot and as much of the pilot's hold as fits), and the hull they were
  * flying becomes the escort in its place (with the hold's overflow). Returns
  * both; neither input is changed, and the caller puts `escort` into the
- * roster entry the old escort had, so the escort count does not move.
+ * roster entry the old escort had, so the escort count does not move. The
+ * caller runs the set strings, as for swapWithStored.
  */
 export function swapWithEscort(hull: Entity, escort: Entity, storedAt: string,
     player: string, lookups: StorageLookups):
@@ -725,8 +728,9 @@ export function sellEscort(hull: Entity, escort: Entity, storedAt: string,
  * the mass rule), not every persistent outfit as a trade-in's
  * outfitsForNewShip brings: a heavy persistent outfit stays installed on
  * the kept hull. The caller has checked {@link canBuyAndKeep} and runs the
- * shïp OnPurchase as the shipyard does; the old class's OnRetire is NOT
- * run, since it was not sold. `oldHull` is not changed.
+ * shïp OnPurchase as the shipyard does, after the old class's OnRetire
+ * without the operators that add or remove items (it was put away, not
+ * sold: shipyard_rules KeptHulls). `oldHull` is not changed.
  */
 export function buyAndKeep(oldHull: Entity, newShip: ShipData,
     context: ShipPurchaseContext, storedAt: string, lookups: StorageLookups):

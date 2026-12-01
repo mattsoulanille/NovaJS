@@ -8,6 +8,7 @@ import { Subject } from 'rxjs';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
+import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 import {
     CreditsComponent, PlayerNamesComponent, PlayerShipSelector, StoredShip,
     StoredShipsComponent,
@@ -55,9 +56,21 @@ describe('the hangar dialog', () => {
             physics: { ...base.physics, freeCargo: 20, energy: 300 },
         };
     }
+    /** arpia's "flying an X" hulls: a bit each, and items on purchase. */
+    const ILLYANA = 'arpia:458';
+    const SUBARASHII = 'arpia:459';
     const SHIPS = new Map<string, ShipData>([
         [FLOWN, ship(FLOWN, 'Runabout')],
         [STORED, { ...ship(STORED, 'Hauler'), price: 40_000 }],
+        [ILLYANA, {
+            ...ship(ILLYANA, 'Illyana'),
+            onPurchase: 'b8888 b20224 g520 g520', onRetire: '!b20224',
+        }],
+        [SUBARASHII, {
+            ...ship(SUBARASHII, 'Subarashii'),
+            onPurchase: 'b8888 b20220 d300 d300 g300 g300',
+            onRetire: '!b20220',
+        }],
     ]);
     /** A plug-in loadout: forty "Build ..." outfits (Matthew's
      * 2026-11-27 screenshot). */
@@ -604,6 +617,113 @@ describe('the hangar dialog', () => {
             expect(hangar.sellConfirm.shown).toBeFalse();
             expect(state.hull).toBe(hull);
             expect(MenuControls.focused).toBeUndefined();
+        });
+    });
+
+    /**
+     * Matthew 2026-11-30: a swap runs the outgoing hull's OnRetire and the
+     * incoming hull's OnPurchase, without the operators that add or remove
+     * items, so a "flying an X" bit follows the hull flown.
+     */
+    describe('set strings on a swap', () => {
+        const bitsOf = (hull: Entity) =>
+            [...hull.components.get(ControlBitsComponent) ?? []].sort();
+        const outfitsOf = (hull: Entity) =>
+            [...hull.components.get(OutfitsStateComponent) ?? []];
+
+        /** Flying the Illyana, the Subarashii stored (Cade's pilot). */
+        function cade(): Entity {
+            const hull = pilot([stored({
+                ship: SUBARASHII, name: 'Subarashii', outfits: [[BLASTER, 2]],
+            })]);
+            hull.components.set(ShipComponent, { id: ILLYANA });
+            hull.components.set(ControlBitsComponent, new Set([8888, 20224]));
+            return hull;
+        }
+
+        it('clears the stored hull\'s bit, sets it again when it is taken '
+            + 'out, and grants or removes nothing', async () => {
+                const { hangar, state, shown } = open(cade());
+                await settle();
+                internals(hangar).itemGrid.right();
+                await settle();
+                click(hangar.buttons.swap);
+                await settle();
+                expect(state.hull.components.get(ShipComponent)?.id)
+                    .toBe(SUBARASHII);
+                expect(bitsOf(state.hull)).toEqual([20220, 8888].sort());
+                // Its two Blasters as stored, plus the Licence that follows
+                // the pilot: no d300 d300 g300 g300, no Bay Tokens.
+                expect(outfitsOf(state.hull)).toEqual([
+                    [BLASTER, { count: 2 }], [LICENCE, { count: 1 }]]);
+                internals(hangar).itemGrid.right();
+                await settle();
+                click(hangar.buttons.swap);
+                await settle();
+                expect(state.hull.components.get(ShipComponent)?.id)
+                    .toBe(ILLYANA);
+                expect(bitsOf(state.hull)).toEqual([20224, 8888].sort());
+                expect(outfitsOf(state.hull)).toEqual([
+                    [BLASTER, { count: 1 }], [LICENCE, { count: 1 }]]);
+                expect(state.hull.components.get(StoredShipsComponent)!
+                    .map(record => [record.ship, record.outfits]))
+                    .toEqual([[SUBARASHII, [[BLASTER, 2]]]]);
+                click(hangar.buttons.done);
+                await shown;
+            });
+
+        it('runs them on a swap with a captured escort too', async () => {
+            const roster = [{
+                player: 'peer-1', uuid: 'escort-1',
+                entity: buildEscortFromRecord(stored({ ship: SUBARASHII }),
+                    'peer-1', {
+                        getShip: id => SHIPS.get(id),
+                        getOutfit: id => OUTFITS.get(id),
+                    }),
+            }];
+            const hull = cade();
+            hull.components.set(StoredShipsComponent, []);
+            const { hangar, state, shown } = open(hull, simulationData(),
+                undefined, {
+                    roster: () => roster as never, playerUuid: 'peer-1',
+                });
+            await settle();
+            internals(hangar).itemGrid.right();
+            await settle();
+            expect(internals(hangar).itemGrid.selection?.kind).toBe('escort');
+            click(hangar.buttons.swap);
+            await settle();
+            expect(state.hull.components.get(ShipComponent)?.id)
+                .toBe(SUBARASHII);
+            expect(bitsOf(state.hull)).toEqual([20220, 8888].sort());
+            expect(outfitsOf(state.hull)).toEqual([
+                [BLASTER, { count: 2 }], [LICENCE, { count: 1 }]]);
+            expect(roster[0].entity.components.get(ShipComponent)?.id)
+                .toBe(ILLYANA);
+            click(hangar.buttons.done);
+            await shown;
+        });
+
+        it('Escort and Store change no bit: the hull flown stays', async () => {
+            const roster: { player: string, uuid: string,
+                entity: Entity }[] = [];
+            const { hangar, state, shown } = open(cade(), simulationData(),
+                undefined, {
+                    roster: () => roster as never, playerUuid: 'peer-1',
+                    mintUuid: () => 'escort-1',
+                });
+            await settle();
+            internals(hangar).itemGrid.right();
+            await settle();
+            click(hangar.buttons.move);
+            await settle();
+            expect(roster.length).toBe(1);
+            click(hangar.buttons.move);
+            await settle();
+            expect(roster.length).toBe(0);
+            expect(bitsOf(state.hull)).toEqual([20224, 8888].sort());
+            click(hangar.buttons.done);
+            await shown;
         });
     });
 

@@ -851,18 +851,19 @@ export class Shipyard extends Menu<Entity> {
         // The traded-in class's OnRetire, then the bought class's
         // OnPurchase (EVN Bible ~:2598, ~:2639), on the new entity — the
         // `b8888` every stock hull sets, the bits arpia's upgrade outfits
-        // are gated on. See runShipTradeSetStrings. A kept hull was not
-        // sold, so its OnRetire does not run.
+        // are gated on. See runShipTradeSetStrings. A KEPT hull was not
+        // sold but put away, so its OnRetire runs as a hangar swap's does,
+        // without the operators that add or remove items (it clears the
+        // "is flying an X" bit; SWAP_SKIPPED_SET_HOOKS).
         const universe = MissionUniverse.shared(this.simulationData);
-        runShipTradeSetStrings(this.input,
-            keep ? undefined : this.currentShipData, newShip, {
+        runShipTradeSetStrings(this.input, this.currentShipData, newShip, {
             outfitExists: id => universe.hasOutfit(id),
             getRank: id => universe.getRank(id),
             systemExists: universe.systemsLoaded
                 ? (id: string) => universe.hasSystem(id) : undefined,
             discovery: playerDiscovery,
             operators: this.transaction?.setStringOperators(),
-        });
+        }, { retired: keep });
         // The hull just bought is what a SECOND purchase in this same
         // visit trades in, so the valuation must follow it immediately
         // rather than keep pricing against the ship we no longer own.

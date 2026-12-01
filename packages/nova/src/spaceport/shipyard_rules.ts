@@ -30,7 +30,8 @@ import {
 } from '../nova_plugin/ship/index.js';
 import {
     ActiveRanksComponent, ControlBitsComponent,
-    makeControlBitHooks, NCBParseError, runNCBSet, ShipChangeMode, commitActiveRanks,
+    makeControlBitHooks, NCBParseError, NCBSetHooks, runNCBSet, ShipChangeMode,
+    commitActiveRanks,
 } from '../nova_plugin/ncb/index.js';
 import {
     PlayerShipSelector, CreditsComponent, DiscoveryAccess,
@@ -556,10 +557,64 @@ export interface TradeSetStringLookups {
 }
 
 /**
+ * The set-string operators a hull that is KEPT skips (KeptHulls): every
+ * one that adds or removes items or changes the ship itself. Matthew
+ * (2026-11-30): "just run anything that doesn't add / remove items when
+ * swapping the ship out." From the Bible's operator list (~:212):
+ *
+ *   SKIPPED  Gxxx grant outfit, Dxxx remove outfit: a hull's OnPurchase
+ *            mints or consumes items (arpia's Illyana `g520 g520` Bay
+ *            Tokens, its Subarashii `d517 d517 g517 g517`, Extra Outfits'
+ *            hull kits `D563`...), and a swap would mint them again on
+ *            every round trip. Cxxx / Exxx / Hxxx change the player's
+ *            ship, which a swap has just done.
+ *   RUN      bits (set / clear / toggle) and R(...) (an R whose pick is a
+ *            skipped operator does nothing); Kxxx / Lxxx ranks; Xxxx
+ *            explore; Pxxx sound; and, as far as a trade runs them (see
+ *            runShipTradeSetStrings), Axxx / Fxxx / Sxxx missions, Mxxx /
+ *            Nxxx moves, Qxxx leave, Txxx rename, Yxxx / Uxxx stellars.
+ *
+ * The set-string language has no credits, cargo or ammunition operator.
+ * Census of every loaded hull (stock and the plug-ins seen, 2026-11-30):
+ * OnPurchase uses bit sets, Gxxx and Dxxx; OnRetire only clears bits.
+ */
+export const SWAP_SKIPPED_SET_HOOKS = [
+    'grantOutfit', 'removeOutfit', 'changeShip',
+] as const satisfies readonly (keyof NCBSetHooks)[];
+
+/**
+ * Which of a trade's two hulls the pilot still OWNS afterwards: its string
+ * then runs without SWAP_SKIPPED_SET_HOOKS. A hangar swap keeps both (the
+ * outgoing hull is stored or flies escort; the incoming one was owned
+ * already), and a buy-and-keep keeps the retired one. A real purchase or
+ * sale keeps neither and runs everything.
+ */
+export interface KeptHulls {
+    retired?: boolean;
+    bought?: boolean;
+}
+
+/**
+ * A hangar swap (ship_storage.ts): the outgoing hull's OnRetire, then the
+ * incoming hull's OnPurchase, both without the operators that add or
+ * remove items (SWAP_SKIPPED_SET_HOOKS). So a bit that means "is flying
+ * an X" (arpia's Subarashii b20219-21, Illyana b20222-24) is cleared when
+ * the X is put away and set again when it is taken out.
+ */
+export function runShipSwapSetStrings(entity: Entity,
+    outgoing: ShipData | undefined, incoming: ShipData | undefined,
+    lookups: TradeSetStringLookups = {}): void {
+    runShipTradeSetStrings(entity, outgoing, incoming, lookups,
+        { retired: true, bought: true });
+}
+
+/**
  * Runs the two shïp set strings a shipyard trade fires, ON THE NEW ENTITY
  * (`bought` is the class it is; `retired` the class traded in). Either may
- * be absent: a buy-and-keep retires nothing, and the hangar's sale of a
- * stored ship (hangar_dialog.ts) buys nothing:
+ * be absent: the hangar's sale of a stored ship (hangar_dialog.ts) buys
+ * nothing. A hull named in `kept` runs its string without the operators
+ * that add or remove items (SWAP_SKIPPED_SET_HOOKS): a buy-and-keep's
+ * stored hull, and both hulls of a hangar swap (runShipSwapSetStrings).
  *
  *   OnRetire    "Control bit set expression, evaluated when you sell a
  *               ship of this type and/or replace it with a captured ship"
@@ -588,14 +643,15 @@ export interface TradeSetStringLookups {
  */
 export function runShipTradeSetStrings(entity: Entity,
     retired: ShipData | undefined, bought: ShipData | undefined,
-    lookups: TradeSetStringLookups = {}): void {
+    lookups: TradeSetStringLookups = {},
+    kept: KeptHulls = {}): void {
     const bits = new Set(entity.components.get(ControlBitsComponent) ?? []);
     const outfits = new Map([...entity.components.get(OutfitsStateComponent)
         ?? []].map(([id, { count }]) => [id, count]));
     const ranks = new Set(entity.components.get(ActiveRanksComponent) ?? []);
     const rankExists = lookups.getRank
         && ((id: string) => lookups.getRank!(id) !== undefined);
-    const run = (expression: string, ship: ShipData) => {
+    const run = (expression: string, ship: ShipData, keptHull?: boolean) => {
         if (!expression) {
             return;
         }
@@ -629,6 +685,13 @@ export function runShipTradeSetStrings(entity: Entity,
             if (ops?.playSound) {
                 hooks.playSound = id => ops.playSound!(id, prefix);
             }
+            if (keptHull) {
+                // Silenced, not left unwired: an unwired hook warns
+                // "not implemented", and an R(...) still makes its pick.
+                for (const name of SWAP_SKIPPED_SET_HOOKS) {
+                    hooks[name] = () => { };
+                }
+            }
             runNCBSet(expression, hooks, Math.random);
         } catch (error) {
             if (error instanceof NCBParseError) {
@@ -639,10 +702,10 @@ export function runShipTradeSetStrings(entity: Entity,
         }
     };
     if (retired) {
-        run(retired.onRetire, retired);
+        run(retired.onRetire, retired, kept.retired);
     }
     if (bought) {
-        run(bought.onPurchase, bought);
+        run(bought.onPurchase, bought, kept.bought);
     }
 
     entity.components.set(ControlBitsComponent, bits);

@@ -48,10 +48,17 @@ describe('the shipyard\'s ship name prompt', () => {
         };
     }
 
-    function simulationData(): SimulationGameDataInterface {
+    /** `strings`: each hull has a "flying one" bit and an item grant. */
+    function simulationData(strings = false): SimulationGameDataInterface {
         const ships = new Map([
-            [OLD, ship(OLD, 'Shuttle', 10_000)],
-            [NEW, ship(NEW, 'Kit Mass Roomy 300', 100_000)],
+            [OLD, {
+                ...ship(OLD, 'Shuttle', 10_000),
+                ...(strings ? { onRetire: '!b7 G300' } : {}),
+            }],
+            [NEW, {
+                ...ship(NEW, 'Kit Mass Roomy 300', 100_000),
+                ...(strings ? { onPurchase: 'b8 G301' } : {}),
+            }],
         ]);
         return {
             ids: Promise.resolve({
@@ -94,8 +101,8 @@ describe('the shipyard\'s ship name prompt', () => {
     }
 
     /** A shipyard showing `entity`, with the second hull selected. */
-    async function openOnNewHull(entity: Entity) {
-        const shipyard = new Shipyard(displayAssets(), simulationData(),
+    async function openOnNewHull(entity: Entity, strings = false) {
+        const shipyard = new Shipyard(displayAssets(), simulationData(strings),
             new Subject<ControlEvent>());
         await shipyard.buildPromise;
         const shown = shipyard.show(entity);
@@ -213,6 +220,46 @@ describe('the shipyard\'s ship name prompt', () => {
                 const stored = bought.components.get(StoredShipsComponent);
                 expect(stored?.map(record => [record.ship, record.name,
                     record.shipName])).toEqual([[OLD, 'Shuttle', 'Shuttle 552']]);
+                shipyard.dismiss();
+                await shown;
+            });
+
+        it('runs the kept hull\'s OnRetire without its item operators, '
+            + 'and the bought hull\'s OnPurchase in full (Matthew '
+            + '2026-11-30)', async () => {
+                const entity = player();
+                entity.components.set(ControlBitsComponent, new Set([7]));
+                const { shipyard, shown, purchased } =
+                    await openOnNewHull(entity, true);
+                const buying = shipyard.buyShip(OPTION);
+                await settle();
+                shipyard.namePrompt.alert.confirm();
+                await buying;
+                const bought = purchased[0];
+                expect([...bought.components.get(ControlBitsComponent)!])
+                    .toEqual([8]);
+                // G301 from the purchase; no G300 from the kept retire.
+                expect([...bought.components.get(OutfitsStateComponent)!])
+                    .toEqual([['nova:301', { count: 1 }]]);
+                shipyard.dismiss();
+                await shown;
+            });
+
+        it('a trade-in still runs the old hull\'s OnRetire in full',
+            async () => {
+                const entity = player();
+                entity.components.set(ControlBitsComponent, new Set([7]));
+                const { shipyard, shown, purchased } =
+                    await openOnNewHull(entity, true);
+                const buying = shipyard.buyShip({ option: false, shift: false });
+                await settle();
+                shipyard.namePrompt.alert.confirm();
+                await buying;
+                const bought = purchased[0];
+                expect([...bought.components.get(ControlBitsComponent)!])
+                    .toEqual([8]);
+                expect([...bought.components.get(OutfitsStateComponent)!]
+                    .map(([id]) => id).sort()).toEqual(['nova:300', 'nova:301']);
                 shipyard.dismiss();
                 await shown;
             });
