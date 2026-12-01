@@ -2,6 +2,8 @@ import "jasmine";
 import {
     clampScroll,
     heldScrollDistance,
+    offerButtonBoxes,
+    offerButtonWidth,
     pictPopupVisibleLines,
     POPUP_LINE_HEIGHT,
     POPUP_MIDDLE_MAX,
@@ -11,6 +13,7 @@ import {
     POPUP_SCROLL_HOLD_SPEED,
     POPUP_SCROLL_KEY_STEP,
     POPUP_SCROLL_PAGE,
+    POPUP_SCROLL_X,
     releasedScrollDistance,
     tiledPopupLayout,
     wrapMissionText,
@@ -86,6 +89,44 @@ describe('pictPopupVisibleLines', () => {
         // The well is 203px tall; 5_sigma_1_mission_text_with_pict.png's
         // twelve lines sit in it with room to spare.
         expect(pictPopupVisibleLines()).toBe(16);
+    });
+});
+
+/**
+ * Where a scrolling offer's grown accept button meets the scroll arrows
+ * (reference "Offer scroll arrows and the grown dialog, 2026-11-28"; its
+ * 2026-11-30 note on arpia:974). The arrows sit at DITL 1016 items 9 / 10,
+ * x 340..363 and 373..396, whatever the buttons' width, and draw over
+ * the accept button; nothing moves either clear.
+ */
+describe('offer buttons and the scroll arrows', () => {
+    /** The up arrow's left edge: DITL 1016 item 9 (centre 351). */
+    const UP_ARROW_LEFT = 340;
+    const acceptRight = (labelWidths: number[]) => {
+        const { accept } = offerButtonBoxes(offerButtonWidth(labelWidths),
+            true);
+        return accept.x + accept.width;
+    };
+
+    it('keeps the arrows at the DITL columns', () => {
+        expect(POPUP_SCROLL_X).toEqual({ up: 351, down: 384 });
+    });
+
+    it('clears the up arrow with the stock 100 px No / Yes', () => {
+        expect(acceptRight([20, 14])).toBe(325);
+        expect(acceptRight([20, 14])).toBeLessThan(UP_ARROW_LEFT);
+    });
+
+    it('runs the accept under the up arrow once the wider label passes '
+        + '75 px (115 px buttons)', () => {
+        expect(acceptRight([75])).toBe(UP_ARROW_LEFT);
+        expect(acceptRight([76])).toBeGreaterThan(UP_ARROW_LEFT);
+        // arpia:974 "See you soon!" / "I'm out, sorry.", about 80 px: a
+        // 120 px pair, the accept at 225..344 under the arrow's 340..363
+        // (Matthew's 2026-11-30 screenshot; the original's A5 capture has
+        // the same overlap with "Yep. I'm on them.").
+        expect(offerButtonBoxes(offerButtonWidth([80, 78]), true).accept)
+            .toEqual({ x: 225, width: 120 });
     });
 });
 

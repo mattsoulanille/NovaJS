@@ -182,7 +182,11 @@ export const PICT_BUTTON_BOTTOM_GAP = 30;
 /**
  * Centres of the two round scroll buttons, from the frame's left edge
  * (kiniké_kont_probe_mission_offer_in_spaceport.png: 1091 and 1124 with the
- * frame at 740). They share the button row's vertical centre.
+ * frame at 740). They share the button row's vertical centre. They stay
+ * here whatever the buttons' width: an accept wider than 115 px (a label
+ * past 75 px) runs under the up arrow, which draws over it, as the
+ * original's does (reference "Offer scroll arrows and the grown dialog,
+ * 2026-11-28").
  */
 export const POPUP_SCROLL_X = { up: 351, down: 384 };
 /**

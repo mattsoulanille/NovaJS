@@ -28000,6 +28000,24 @@ hidden line; NovaJS scrolls whole lines), and the desc + pict frame
 `runs/20261128-133055-oa_rest` A1 = c00; `runs/20261128-133350-oa_grow`
 A5 = c00, `01-c00-a.png` / `02-c00-b.png`; `plugins/`, `scen/`).
 
+**2026-11-30, arpia:974 "Dogfight" (Matthew: "Possible button overlap
+rendering bug").** Its bar offer (ARPIA2 dësc 4846, 41 lines, "See you
+soon!" / "I'm out, sorry.") came up in NovaJS with the accept's right
+cap under the greyed up arrow. That is this rule, not a bug: no new
+measurement was needed, A5 above is the same layout (a scrolling offer,
+a grown accept, the arrows over it). The arithmetic: the up arrow starts
+at x 340 (DITL item 9) and the accept at 225, so any pair wider than
+115 px (a wider label over 75 px) runs under it; the stock 100 px Yes
+ends at 324. NovaJS (headless, 1:1, `scripts/offer_arrows_browser.mjs`):
+both buttons 122 px (NovaJS's face measures the labels 82 px, the
+original's StringWidth about 2-3 % less, so about 120 there), accept
+225..346, up arrow 339..363, drawn above it. The slivers of red buttons
+at the dialog's sides in Matthew's screenshot are the spaceport's own
+Bar / Mission BBS and Shipyard / Outfitter buttons behind the 441 px
+dialog, as on A5's capture. Nothing in `ui_screenshots/
+original_macos_screenshots` shows a long label (the kont-probe offer is
+No / Yes).
+
 ### y / n in a mission offer (K11): NOT MEASURED, the rig is ready (2026-11-28)
 
 **Question (FEATURE_YN_KEYS).** Matthew: "`y` and `n` should apply to
