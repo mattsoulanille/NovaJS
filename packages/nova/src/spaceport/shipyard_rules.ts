@@ -30,8 +30,8 @@ import {
 } from '../nova_plugin/ship/index.js';
 import {
     ActiveRanksComponent, ControlBitsComponent,
-    makeControlBitHooks, NCBParseError, NCBSetHooks, runNCBSet, ShipChangeMode,
-    commitActiveRanks,
+    makeControlBitHooks, NCBParseError, NCBSetHooks, NCBSetOperation,
+    parseNCBSet, runNCBSet, ShipChangeMode, commitActiveRanks,
 } from '../nova_plugin/ncb/index.js';
 import {
     PlayerShipSelector, CreditsComponent, DiscoveryAccess,
@@ -609,11 +609,92 @@ export function runShipSwapSetStrings(entity: Entity,
 }
 
 /**
+ * The bits a hull's OnPurchase sets with PLAIN TOP-LEVEL `bxxx` terms, in
+ * the order written, for re-asserting them after a stored ship's sale
+ * (runStoredShipSaleSetStrings). Everything else in the string is left
+ * out:
+ *
+ *   - `!bxxx` / `^bxxx`, and a set that a later plain `!bxxx` / `^bxxx` of
+ *     the same bit in the same string undoes (`b5 !b5` leaves b5 clear on
+ *     purchase, so there is nothing to re-assert);
+ *   - `R(...)`, even `R(b1 b2)`: re-rolling it could set the bit the
+ *     purchase did not pick; and a set that a LATER `R(...)` might have
+ *     cleared or toggled (`b5 R(!b5 b6)`) is not re-asserted either;
+ *   - every other operator (Gxxx, Dxxx, ranks, missions, moves...).
+ *
+ * Census (SWAP_SKIPPED_SET_HOOKS's, 2026-11-30): OnPurchase strings use
+ * only bit sets, Gxxx and Dxxx, so no loaded hull has an `R(`, a `!b` or a
+ * `^b` there and the first two exclusions are only for safety. A string
+ * that does not parse gives no bits (the purchase itself would have warned
+ * and run nothing).
+ */
+export function purchaseBitSets(ship: ShipData): number[] {
+    if (!ship.onPurchase) {
+        return [];
+    }
+    let operations;
+    try {
+        operations = parseNCBSet(ship.onPurchase);
+    } catch (error) {
+        if (error instanceof NCBParseError) {
+            return [];
+        }
+        throw error;
+    }
+    const bits = new Set<number>();
+    const undo = (operation: NCBSetOperation) => {
+        if (operation.type === 'clear' || operation.type === 'toggle') {
+            bits.delete(operation.bit);
+        } else if (operation.type === 'random') {
+            operation.choices.forEach(undo);
+        }
+    };
+    for (const operation of operations) {
+        if (operation.type === 'set') {
+            bits.add(operation.bit);
+        } else {
+            undo(operation);
+        }
+    }
+    return [...bits];
+}
+
+/**
+ * The SALE OF A STORED SHIP (the hangar's Sell, ship_storage sellStored):
+ * the sold class's OnRetire in full, as a trade-in runs it, then the bits
+ * the FLOWN class's OnPurchase sets (purchaseBitSets) set again, and
+ * nothing else of that string. Matthew (2026-11-30). Plug-in hulls share
+ * "flying an X" bits (arpia's ten Hayai variants all set b20206 and clear
+ * it on retire; Subarashii 420 and its ;sp twin 500 share b20219), so
+ * selling a stored Hayai while flying another cleared the flown one's bit
+ * and hid the Hayai Blaster until the next swap or purchase.
+ *
+ * Nothing runs when the sold class has no OnRetire: no bit was cleared,
+ * so there is nothing to put back. The bits are written as a NEW set (the
+ * new hull may share ControlBitsComponent with the old one).
+ */
+export function runStoredShipSaleSetStrings(entity: Entity,
+    sold: ShipData, flown: ShipData | undefined,
+    lookups: TradeSetStringLookups = {}): void {
+    if (!sold.onRetire) {
+        return;
+    }
+    runShipTradeSetStrings(entity, sold, undefined, lookups);
+    const reassert = flown ? purchaseBitSets(flown) : [];
+    if (reassert.length) {
+        const bits = new Set(entity.components.get(ControlBitsComponent) ?? []);
+        reassert.forEach(bit => bits.add(bit));
+        entity.components.set(ControlBitsComponent, bits);
+    }
+}
+
+/**
  * Runs the two shïp set strings a shipyard trade fires, ON THE NEW ENTITY
  * (`bought` is the class it is; `retired` the class traded in). Either may
- * be absent: the hangar's sale of a stored ship (hangar_dialog.ts) buys
- * nothing. A hull named in `kept` runs its string without the operators
- * that add or remove items (SWAP_SKIPPED_SET_HOOKS): a buy-and-keep's
+ * be absent: the hangar's sale of a stored ship buys nothing (it runs
+ * through runStoredShipSaleSetStrings). A hull named in `kept` runs its
+ * string without the operators that add or remove items
+ * (SWAP_SKIPPED_SET_HOOKS): a buy-and-keep's
  * stored hull, and both hulls of a hangar swap (runShipSwapSetStrings).
  *
  *   OnRetire    "Control bit set expression, evaluated when you sell a

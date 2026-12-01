@@ -45,7 +45,7 @@ import {
 } from './ship_storage.js';
 import { shipyardRailLayout } from './shipyard_content.js';
 import {
-    runShipSwapSetStrings, runShipTradeSetStrings, TradeSetStringLookups,
+    runShipSwapSetStrings, runStoredShipSaleSetStrings, TradeSetStringLookups,
 } from './shipyard_rules.js';
 
 /**
@@ -746,9 +746,10 @@ export class HangarDialog {
      * roster) is adopted like a swap's, so the landing's transaction and
      * the docked readers follow it and a checkpoint is taken. A stored
      * ship's class runs its OnRetire, the Bible's "evaluated when you sell
-     * a ship of this type"; an escort's does not, as when it is sold over
-     * the comm channel (escort_deals.ts), since it was never the pilot's
-     * ship.
+     * a ship of this type", and then the flown class's OnPurchase bit sets
+     * run again (runSaleStrings); an escort's does not, as when it is sold
+     * over the comm channel (escort_deals.ts), since it was never the
+     * pilot's ship.
      */
     private async sell() {
         const entry = this.itemGrid?.selection;
@@ -789,8 +790,8 @@ export class HangarDialog {
                 const sold = sellStored(hull, entry.index, this.lookups,
                     context.prices?.());
                 const retired = this.lookups.getShip(record.ship);
-                if (retired?.onRetire) {
-                    this.runRetire(sold.hull, retired);
+                if (retired) {
+                    this.runSaleStrings(sold.hull, retired);
                 }
                 context.adoptHull(sold.hull, `Sold ${entry.name}, flying`);
                 this.say(`You sold the ${entry.name} for `
@@ -813,9 +814,16 @@ export class HangarDialog {
         });
     }
 
-    /** A sold class's OnRetire on the new hull, as a trade-in runs it. */
-    private runRetire(hull: Entity, retired: ShipData) {
-        runShipTradeSetStrings(hull, retired, undefined,
+    /**
+     * A sold stored class's OnRetire on the new hull, as a trade-in runs
+     * it, then the flown class's OnPurchase bit sets again, so a "flying
+     * an X" bit the two classes share stays set (shipyard_rules
+     * runStoredShipSaleSetStrings; Matthew 2026-11-30).
+     */
+    private runSaleStrings(hull: Entity, retired: ShipData) {
+        const flown = hull.components.get(ShipComponent)?.id;
+        runStoredShipSaleSetStrings(hull, retired,
+            flown === undefined ? undefined : this.lookups.getShip(flown),
             this.setStringLookups());
     }
 

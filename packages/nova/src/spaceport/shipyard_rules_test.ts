@@ -22,7 +22,8 @@ import {
     cargoForNewShip,
     outfitsAfterShipChange,
     outfitsForNewShip,
-    runShipSwapSetStrings, runShipTradeSetStrings,
+    purchaseBitSets, runShipSwapSetStrings, runShipTradeSetStrings,
+    runStoredShipSaleSetStrings,
     partitionOutfits,
     purchaseContextFrom,
     ShipPurchaseContext,
@@ -856,6 +857,110 @@ describe('shipyard purchase rules', () => {
                 expect(entity.components.get(OutfitsStateComponent))
                     .toEqual(new Map([['arpia:520', { count: 2 }]]));
             });
+    });
+
+    /**
+     * Selling a STORED ship runs its full OnRetire, then the flown hull's
+     * OnPurchase bit sets again (Matthew 2026-11-30;
+     * runStoredShipSaleSetStrings), so a "flying an X" bit two hulls share
+     * stays set.
+     */
+    describe('the shïp set strings a stored ship\'s sale fires', () => {
+        /** arpia's Hayai shape: every variant sets and clears b20206. */
+        const hayaiA = ship('arpia:446', {
+            onPurchase: 'b20206', onRetire: '!b20206',
+        });
+        const hayaiB = ship('arpia:448', {
+            onPurchase: 'b20206', onRetire: '!b20206',
+        });
+        /** A hull with a bit of its own, and an item on retire. */
+        const akarui = ship('arpia:447', {
+            onPurchase: 'b20207', onRetire: '!b20207 G520',
+        });
+        /** The flown hull's OnPurchase grants, removes and sets. */
+        const subarashii = ship('arpia:459', {
+            onPurchase: 'b8888 b20220 d517 d517 g517 g517',
+            onRetire: '!b20220',
+        });
+        const loaded = new Set(['arpia:517', 'arpia:520']);
+        const aboard = () => new Map([['arpia:517', { count: 1 }]]);
+
+        function sold(flown: ShipData, bits: number[], soldShip: ShipData) {
+            const entity = makeShip(flown);
+            entity.components.set(ControlBitsComponent, new Set(bits));
+            entity.components.set(OutfitsStateComponent, aboard());
+            runStoredShipSaleSetStrings(entity, soldShip, flown,
+                { outfitExists: id => loaded.has(id) });
+            return entity;
+        }
+        const bitsOf = (entity: ReturnType<typeof makeShip>) =>
+            [...entity.components.get(ControlBitsComponent)!].sort();
+
+        it('keeps a bit the sold hull shares with the flown one set', () => {
+            expect(bitsOf(sold(hayaiA, [20206], hayaiB))).toEqual([20206]);
+        });
+
+        it('clears the sold hull\'s own unshared bit', () => {
+            expect(bitsOf(sold(hayaiA, [20206, 20207], akarui)))
+                .toEqual([20206]);
+        });
+
+        it('changes no outfit on the flown hull: its G and D do not run',
+            () => {
+                const entity = sold(subarashii, [8888, 20220, 20207],
+                    akarui);
+                expect(bitsOf(entity)).toEqual([20220, 8888].sort());
+                // The sold class's own OnRetire runs in full, as before:
+                // its G520. The flown class's d517 d517 g517 g517 do not.
+                expect(entity.components.get(OutfitsStateComponent))
+                    .toEqual(new Map([['arpia:517', { count: 1 }],
+                        ['arpia:520', { count: 1 }]]));
+            });
+
+        it('a flown hull whose OnPurchase has a G and a bit gets only the '
+            + 'bit', () => {
+                const flown = ship('arpia:415', {
+                    onPurchase: 'g520 b20222', onRetire: '!b20222',
+                });
+                const twin = ship('arpia:416', {
+                    onPurchase: 'b20222', onRetire: '!b20222',
+                });
+                const entity = sold(flown, [20222], twin);
+                expect(bitsOf(entity)).toEqual([20222]);
+                expect(entity.components.get(OutfitsStateComponent))
+                    .toEqual(aboard());
+            });
+
+        it('re-sets nothing the purchase left clear, and writes a new set',
+            () => {
+                const entity = makeShip(hayaiA);
+                const shared = new Set([20206, 9]);
+                entity.components.set(ControlBitsComponent, shared);
+                runStoredShipSaleSetStrings(entity,
+                    { ...hayaiB, onRetire: '!b20206 !b9' }, ship('x:1', {
+                        onPurchase: 'b20206 b5 !b5 b6 ^b6 R(b7 b8) G520',
+                    }));
+                expect(bitsOf(entity)).toEqual([20206]);
+                expect(shared).toEqual(new Set([20206, 9]));
+            });
+
+        it('runs nothing when the sold class has no OnRetire', () => {
+            const plain = ship('nova:128', { onPurchase: 'b8888' });
+            expect(bitsOf(sold(hayaiA, [], plain))).toEqual([]);
+        });
+
+        it('purchaseBitSets reads only plain top-level bit sets', () => {
+            expect(purchaseBitSets(ship('x:1', {
+                onPurchase: 'b1 & !b2 ^b3 b4 !b4 R(b5 b6) G7 D8 K9 b10',
+            }))).toEqual([1, 10]);
+            expect(purchaseBitSets(ship('x:4', {
+                onPurchase: 'b11 b12 R(!b11 b13) R(b14 ^b12) b14',
+            }))).toEqual([14]);
+            expect(purchaseBitSets(ship('x:2', { onPurchase: '' })))
+                .toEqual([]);
+            expect(purchaseBitSets(ship('x:3', { onPurchase: 'b1 (' })))
+                .toEqual([]);
+        });
     });
 
     /**

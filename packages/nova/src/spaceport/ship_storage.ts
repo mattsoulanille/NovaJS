@@ -683,7 +683,8 @@ export function hullAfterSale(hull: Entity, sale: ShipSale,
  * SELLS STORED SHIP `index`: the new hull (hullAfterSale) with the record
  * gone from the list, and the sale. `hull` is not changed. The class's
  * OnRetire is the caller's (the hangar runs it: the Bible's "sell a ship
- * of this type").
+ * of this type"), and so is re-setting the flown class's OnPurchase bits
+ * afterwards (shipyard_rules runStoredShipSaleSetStrings).
  */
 export function sellStored(hull: Entity, index: number,
     lookups: StorageLookups, prices: SalePrices = {}):

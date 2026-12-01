@@ -59,6 +59,8 @@ describe('the hangar dialog', () => {
     /** arpia's "flying an X" hulls: a bit each, and items on purchase. */
     const ILLYANA = 'arpia:458';
     const SUBARASHII = 'arpia:459';
+    const HAYAI = 'arpia:446';
+    const HAYAI_TWIN = 'arpia:448';
     const SHIPS = new Map<string, ShipData>([
         [FLOWN, ship(FLOWN, 'Runabout')],
         [STORED, { ...ship(STORED, 'Hauler'), price: 40_000 }],
@@ -70,6 +72,15 @@ describe('the hangar dialog', () => {
             ...ship(SUBARASHII, 'Subarashii'),
             onPurchase: 'b8888 b20220 d300 d300 g300 g300',
             onRetire: '!b20220',
+        }],
+        // Two of arpia's ten Hayai variants: one "flying a Hayai" bit.
+        [HAYAI, {
+            ...ship(HAYAI, 'Hayai'), onPurchase: 'b20206 g300',
+            onRetire: '!b20206',
+        }],
+        [HAYAI_TWIN, {
+            ...ship(HAYAI_TWIN, 'Hayai'), onPurchase: 'b20206',
+            onRetire: '!b20206',
         }],
     ]);
     /** A plug-in loadout: forty "Build ..." outfits (Matthew's
@@ -724,6 +735,61 @@ describe('the hangar dialog', () => {
             expect(bitsOf(state.hull)).toEqual([20224, 8888].sort());
             click(hangar.buttons.done);
             await shown;
+        });
+    });
+
+    /**
+     * Matthew 2026-11-30: selling a stored ship runs its full OnRetire,
+     * then the flown hull's OnPurchase bit sets again, so a "flying an X"
+     * bit the two share stays set.
+     */
+    describe('set strings on a stored ship\'s sale', () => {
+        const bitsOf = (hull: Entity) =>
+            [...hull.components.get(ControlBitsComponent) ?? []].sort();
+        const outfitsOf = (hull: Entity) =>
+            [...hull.components.get(OutfitsStateComponent) ?? []];
+
+        async function sellFirstStored(hull: Entity) {
+            const { hangar, state, shown } = open(hull);
+            await settle();
+            internals(hangar).itemGrid.right();
+            await settle();
+            click(hangar.buttons.sell);
+            await settle();
+            hangar.sellConfirm.confirm();
+            await settle();
+            click(hangar.buttons.done);
+            await shown;
+            return state.hull;
+        }
+
+        it('keeps the flown Hayai\'s bit when a stored Hayai is sold, and '
+            + 'runs nothing else of its OnPurchase', async () => {
+                const hull = pilot([stored({ ship: HAYAI_TWIN, name: 'Hayai',
+                    outfits: [] })]);
+                hull.components.set(ShipComponent, { id: HAYAI });
+                hull.components.set(ControlBitsComponent,
+                    new Set([20206, 8888]));
+                const after = await sellFirstStored(hull);
+                expect(after).not.toBe(hull);
+                expect(after.components.get(StoredShipsComponent) ?? [])
+                    .toEqual([]);
+                expect(bitsOf(after)).toEqual([20206, 8888].sort());
+                // The flown Hayai's g300 did not run.
+                expect(outfitsOf(after)).toEqual([
+                    [BLASTER, { count: 1 }], [LICENCE, { count: 1 }]]);
+            });
+
+        it('clears the sold class\'s own bit', async () => {
+            const hull = pilot([stored({ ship: SUBARASHII,
+                name: 'Subarashii', outfits: [] })]);
+            hull.components.set(ShipComponent, { id: HAYAI });
+            hull.components.set(ControlBitsComponent,
+                new Set([20206, 20220]));
+            const after = await sellFirstStored(hull);
+            expect(bitsOf(after)).toEqual([20206]);
+            expect(outfitsOf(after)).toEqual([
+                [BLASTER, { count: 1 }], [LICENCE, { count: 1 }]]);
         });
     });
 

@@ -182,7 +182,7 @@ The set-string language has no credits, cargo or ammunition operator. A
 Moving a ship between storage and the escort roster (operations 3 and 4)
 runs nothing: the hull flown does not change. A real **purchase** or
 **sale** runs everything, as before; selling a stored ship runs its class's
-`OnRetire` (operation 6).
+`OnRetire` (operation 6), then re-sets the flown hull's purchase bits.
 
 Census of every hull loaded with Matthew's plug-ins (411 shïps, 2026-11-30):
 `OnPurchase` uses bit sets (233 hulls; stock alone, 171 set `b8888`),
@@ -195,9 +195,29 @@ Edges the strings leave:
 
 - **A bit shared by two hulls the pilot owns.** Ten Hayai variants share
   b20206, and three Subarashiis share b20219-21 with their `;sp` twins.
-  Retiring before purchasing keeps a swap between two of them right. Selling
-  a stored ship runs its full `OnRetire`, so selling a stored Hayai while
-  flying another clears the flown one's bit until the next swap or purchase.
+  Retiring before purchasing keeps a swap between two of them right.
+  **Selling a stored ship** runs its full `OnRetire`, which would clear the
+  flown hull's bit too (sell a stored Hayai while flying another, and the
+  Hayai Blaster, Availability `b20206`, disappears). So after that
+  `OnRetire` the flown hull's `OnPurchase` bit sets run again, and nothing
+  else of it (Matthew, 2026-11-30; `runStoredShipSaleSetStrings` in
+  `shipyard_rules.ts`):
+
+  | From the flown hull's `OnPurchase` | On a stored ship's sale |
+  |---|---|
+  | plain `bxxx` | set again |
+  | `bxxx` undone later in the same string (`b5 !b5`, `b5 ^b5`) | not set (the purchase left it clear) |
+  | `!bxxx`, `^bxxx` | skipped |
+  | `R(...)`, even `R(b1 b2)` | skipped: a new roll could set the bit the purchase did not pick |
+  | `bxxx` that a later `R(...)` may clear or toggle (`b5 R(!b5 b6)`) | not set (the roll may have cleared it) |
+  | `Gxxx`, `Dxxx` and every other operator | skipped |
+
+  The census above finds no `R(`, `!b` or `^b` in any `OnPurchase`, so in
+  the data loaded this is "set each `bxxx` again". Nothing runs when the
+  sold class has no `OnRetire` (nothing was cleared). Selling the hull
+  flown (a shipyard trade-in), capturing a ship to fly, and selling an
+  escort are unchanged: the first two retire the hull flown, the last runs
+  no `OnRetire`.
 - **Pilots stored before this change** keep the stored hull's bit set until
   the first swap: the swap clears the flown hull's bit and sets the stored
   one's, and swapping back clears it.
@@ -264,7 +284,9 @@ shipyard's Buy Ship calls the fifth.
      is room, in key order, without touching the hull's own cargo; the rest is
      sold with the ship for nothing, and the confirmation says how many tons.
    - A stored class's **`OnRetire`** runs ("evaluated when you sell a ship of
-     this type"); an escort's does not, as with the comm channel's sale.
+     this type"), then the flown class's `OnPurchase` bit sets run again (see
+     "A bit shared by two hulls" above); an escort's does not, as with the
+     comm channel's sale.
    - Refused (grey) when the class or an outfit aboard is not loaded (it
      could not be valued, and an unknown outfit would be lost) and for an
      escort whose own wing is out.
