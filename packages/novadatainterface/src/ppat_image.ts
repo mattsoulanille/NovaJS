@@ -8,5 +8,5 @@ import defaultPict from './default_pict.js';
 export type PpatImageData = ArrayBuffer;
 
 export function getDefaultPpatImageData(): PpatImageData {
-    return Buffer.from(defaultPict.buffer).buffer;
+    return defaultPict.buffer;
 }

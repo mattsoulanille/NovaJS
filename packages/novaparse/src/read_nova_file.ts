@@ -1,4 +1,4 @@
-import { readResourceFork } from "resource_fork";
+import { parseResourceFork } from "resource_fork/parse";
 import { NovaResources, NovaResourceType } from "./resource_parsers/resource_holder_base.js";
 import { BoomResource } from "./resource_parsers/boom_resource.js";
 import { CharResource } from "./resource_parsers/char_resource.js";
@@ -33,7 +33,8 @@ import { VersResource } from "./resource_parsers/vers_resource.js";
 import { WeapResource } from "./resource_parsers/weap_resource.js";
 import { SndResource } from "./resource_parsers/snd_resource.js";
 import { $enum } from "ts-enum-util";
-import * as path from "path";
+import { Fork, NodeDataSource, NovaDataSource } from "./data_source.js";
+import { extnamePath } from "./posix_path.js";
 
 
 // Reads a single plugin or nova file
@@ -66,8 +67,13 @@ import * as path from "path";
 // only ever changes what a corrupt install does: a loud drop that names the
 // resource, instead of a hard stop that named the whole file. Pinned by
 // bad_plugin_test.ts ("drops only the malformed resource of a CORE file").
-async function readNovaFile(filePath: string, localIDSpace: NovaResources): Promise<number> {
-    const rf = await read(filePath);
+//
+// `source` is where the bytes come from (data_source.ts): the filesystem
+// by default, or a browser's picked folder, which has data forks only.
+async function readNovaFile(filePath: string, localIDSpace: NovaResources,
+    source: NovaDataSource = defaultNodeSource): Promise<number> {
+    const rf = parseResourceFork(
+        await source.readFile(filePath, forkFor(filePath)));
 
     let resourceCount = 0;
     for (const resourceType of $enum(NovaResourceType).values()) {
@@ -96,10 +102,13 @@ async function readNovaFile(filePath: string, localIDSpace: NovaResources): Prom
 const DATA_FORK_EXTENSIONS: ReadonlySet<string> =
     new Set([".ndat", ".npif", ".rez"]);
 
-function read(filePath: string) {
-    const useRF = !DATA_FORK_EXTENSIONS.has(path.extname(filePath).toLowerCase());
-    return readResourceFork(filePath, useRF);
+/** Which fork of `filePath` holds its resources (by extension, as above). */
+function forkFor(filePath: string): Fork {
+    return DATA_FORK_EXTENSIONS.has(extnamePath(filePath).toLowerCase())
+        ? "data" : "resource";
 }
+
+const defaultNodeSource = new NodeDataSource();
 
 
 // Since we're storing subclasses, not instances of subclasses.
@@ -152,4 +161,4 @@ function getParser(resourceType: NovaResourceType): typeof BaseResource {
     }
 }
 
-export { readNovaFile };
+export { readNovaFile, forkFor, DATA_FORK_EXTENSIONS };

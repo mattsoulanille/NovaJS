@@ -1,6 +1,10 @@
-import * as fs from "fs";
-import * as path from "path";
 import { readNovaFile } from "./read_nova_file.js";
+import {
+    isResourceForkUnavailableError, NodeDataSource, NovaDataSource,
+} from "./data_source.js";
+import {
+    basenamePath, extnamePath, joinPath, relativePath,
+} from "./posix_path.js";
 import { NovaResources, NovaResourceType, getEmptyNovaResources } from "./resource_parsers/resource_holder_base.js";
 import { buildFlagNamespaceMap, FlagNamespaceMap, scanBaseFlagSet } from "./flag_namespace.js";
 import {
@@ -92,7 +96,7 @@ export function pluginBaseName(entryName: string,
     if (isDirectory) {
         return entryName;
     }
-    const extension = path.extname(entryName);
+    const extension = extnamePath(entryName);
     return PLUGIN_FILE_EXTENSIONS.has(extension.toLowerCase())
         ? entryName.slice(0, -extension.length)
         : entryName;
@@ -181,14 +185,14 @@ export function isPluginPrefixConflictError(e: unknown):
  * entries share one. Reads only the directory listing and each entry's
  * stat, so it runs before any resource is parsed.
  */
-export async function resolvePluginEntries(pluginsPath: string):
-    Promise<PluginEntry[]> {
-    if (!(await isDirectory(pluginsPath))) {
+export async function resolvePluginEntries(pluginsPath: string,
+    source: NovaDataSource = defaultNodeSource): Promise<PluginEntry[]> {
+    if (!(await source.isDirectory(pluginsPath))) {
         throw new BadDirectoryStructureError("Plug-ins must be a directory. Got " + pluginsPath + " instead");
     }
 
-    if (!(path.basename(pluginsPath) == "Plug-ins")) {
-        console.warn("Plug-ins parser given a directory called " + path.basename(pluginsPath) + " instead of Plug-ins");
+    if (!(basenamePath(pluginsPath) == "Plug-ins")) {
+        console.warn("Plug-ins parser given a directory called " + basenamePath(pluginsPath) + " instead of Plug-ins");
     }
 
     // Plug-ins load in NAME ORDER, so a later-named plug-in's override
@@ -227,16 +231,16 @@ export async function resolvePluginEntries(pluginsPath: string):
     // tie-break so the result is still a total, locale-independent
     // order. It sorts the raw entry NAMES, so how a name is turned into
     // a prefix never changes the order.
-    const fileNames = (await readdir(pluginsPath)).sort(comparePluginNames);
+    const fileNames = (await readdir(source, pluginsPath)).sort(comparePluginNames);
 
     // The stat is per entry and isolated: isDirectory rejects on anything
     // but ENOENT (EACCES, ELOOP, EIO), and an unreadable entry must be
     // skipped like an unparseable one, not take the whole id space
     // ("core data load failed") with it.
     const stated = await Promise.all(fileNames.map(async name => {
-        const entryPath = path.join(pluginsPath, name);
+        const entryPath = joinPath(pluginsPath, name);
         try {
-            return { name, path: entryPath, isDirectory: await isDirectory(entryPath) };
+            return { name, path: entryPath, isDirectory: await source.isDirectory(entryPath) };
         } catch (statError) {
             return { name, path: entryPath, isDirectory: false, statError };
         }
@@ -429,19 +433,35 @@ class IDSpaceHandler {
     private stockOverrides = new Set<string>();
     private clashes = new Map<string, PluginOverrideClash>();
     private pluginFileOrder: string[] = [];
+    // Every data file the load opened or tried to open (Nova Files first,
+    // then the plug-ins), in order, and every file it skipped, with why
+    // (a skipped file is in both lists): the load
+    // report (getLoadReport). The data fingerprint (data_fingerprint.ts)
+    // plans the same order without parsing anything; a spec pins the two
+    // together.
+    private readFiles: string[] = [];
+    private skippedFiles: SkippedDataFile[] = [];
+    private readonly source: NovaDataSource;
 
+    /**
+     * `source` (data_source.ts) is where the bytes come from: the
+     * filesystem by default, a browser's picked folder for bring-your-own
+     * data. Paths are joined in the source's own namespace ('/'-separated).
+     */
     constructor(novaPath: string,
-        { novaFiles, novaPlugins }: NovaSubPaths = DEFAULT_SUB_PATHS) {
+        { novaFiles, novaPlugins }: NovaSubPaths = DEFAULT_SUB_PATHS,
+        source: NovaDataSource = defaultNodeSource) {
 
-        this.novaFilesPath = path.join(novaPath, novaFiles);
+        this.source = source;
+        this.novaFilesPath = joinPath(novaPath, novaFiles);
         this.novaPluginsPath = novaPlugins === null
-            ? null : path.join(novaPath, novaPlugins);
+            ? null : joinPath(novaPath, novaPlugins);
         this.tmpBuildingResources = getEmptyNovaResources();
         // A null plug-ins path is an explicit opt-out, not an error: the
         // caller wants base "Nova Files" data only.
         this.pluginEntries = this.novaPluginsPath === null
             ? Promise.resolve([])
-            : resolvePluginEntries(this.novaPluginsPath);
+            : resolvePluginEntries(this.novaPluginsPath, source);
         // Observed through build() and getPluginEntries(); merely
         // constructing over a broken Plug-ins directory must not itself
         // produce an unhandled rejection.
@@ -523,6 +543,21 @@ class IDSpaceHandler {
             stockOverrides: this.stockOverrides.size,
             clashes: [...this.clashes.values()],
             fileOrder: [...this.pluginFileOrder],
+        };
+    }
+
+    /**
+     * Every file the load read, in order, and every file it skipped and
+     * why. Rejects like getIDSpace when the core data failed to load.
+     */
+    public async getLoadReport(): Promise<DataLoadReport> {
+        const result = await this.globalResources;
+        if (result instanceof Error) {
+            throw result;
+        }
+        return {
+            readFiles: [...this.readFiles],
+            skippedFiles: [...this.skippedFiles],
         };
     }
 
@@ -700,7 +735,7 @@ class IDSpaceHandler {
             // An entry that could not be stat'ed is skipped like an
             // unparseable one (see PluginEntry.statError).
             if (entry.statError !== undefined) {
-                reportSkippedPlugin(entry.path, entry.statError);
+                this.reportSkipped(entry.path, entry.statError);
                 continue;
             }
 
@@ -723,7 +758,7 @@ class IDSpaceHandler {
     // plug-in (dropped and named, the rest of the file loads) — a deliberate
     // choice, reasoned in the comment there.
     async addNovaFilesDirectory(filePath: string) {
-        if (!(await isDirectory(filePath))) {
+        if (!(await this.source.isDirectory(filePath))) {
             throw new BadDirectoryStructureError("Nova Files must be a directory. Got " + filePath + " instead");
         }
 
@@ -734,7 +769,7 @@ class IDSpaceHandler {
     // When fatalOnError is false (plug-in directories), a failure to read/parse
     // an individual file is logged and skipped rather than aborting everything.
     async addDirectory(dirPath: string, prefix: string, fatalOnError: boolean) {
-        if (!(await isDirectory(dirPath))) {
+        if (!(await this.source.isDirectory(dirPath))) {
             throw new BadDirectoryStructureError("Must be a directory. Got " + dirPath + " instead");
         }
 
@@ -743,14 +778,14 @@ class IDSpaceHandler {
         // Sorted the same way, and for the same reason, as in
         // addNovaPluginsDirectory: which file's copy of a shared id wins
         // must not depend on the filesystem, and the last name wins.
-        const fileNames = (await readdir(dirPath)).sort(comparePluginNames);
+        const fileNames = (await readdir(this.source, dirPath)).sort(comparePluginNames);
         for (const name of fileNames) {
-            const currentPath = path.join(dirPath, name);
+            const currentPath = joinPath(dirPath, name);
             // A folder inside a plug-in folder is not loaded (one level
             // only; the original loads no folders at all, wave 58). Said
             // plainly, rather than as a failed read with resource-fork
             // advice that doesn't apply.
-            if (!fatalOnError && await isDirectory(currentPath).catch(() => false)) {
+            if (!fatalOnError && await this.source.isDirectory(currentPath).catch(() => false)) {
                 console.warn(`NovaParse: skipped the folder ${currentPath}:`
                     + " only files directly inside a plug-in folder load.");
                 continue;
@@ -770,9 +805,19 @@ class IDSpaceHandler {
         try {
             return await this.addPlugin(filePath, prefix);
         } catch (e) {
-            reportSkippedPlugin(filePath, e);
+            this.reportSkipped(filePath, e);
             return false;
         }
+    }
+
+    // reportSkippedPlugin, plus the load report's record of the skip.
+    private reportSkipped(filePath: string, e: unknown) {
+        this.skippedFiles.push({
+            path: filePath,
+            reason: e instanceof Error ? e.message : String(e),
+            resourceForkOnly: isResourceForkUnavailableError(e),
+        });
+        reportSkippedPlugin(filePath, e);
     }
 
     // Adds a Nova Plug-in
@@ -780,8 +825,7 @@ class IDSpaceHandler {
         // Can't await this.getIDSpace because that causes an infinite loop
         // (getIDSpace awaits this.globalResources which depends on this function)
 
-        const disallowedExtensions = new Set([".mp3", ".mov"]);
-        if (disallowedExtensions.has(lowerExtname(filePath))) {
+        if (NOT_DATA_EXTENSIONS.has(lowerExtname(filePath))) {
             return false;
         }
 
@@ -795,13 +839,13 @@ class IDSpaceHandler {
         // data is not tracked.
         const writerFile = prefix === "nova" || this.novaPluginsPath === null
             ? undefined
-            : path.relative(this.novaPluginsPath, filePath)
-                .split(path.sep).join("/");
+            : relativePath(this.novaPluginsPath, filePath);
         if (writerFile !== undefined) {
             this.pluginFileOrder.push(writerFile);
         }
+        this.readFiles.push(filePath);
         const resourceCount = await readNovaFile(filePath,
-            this.getIDSpaceUnsafe(prefix, writerFile));
+            this.getIDSpaceUnsafe(prefix, writerFile), this.source);
 
         // A .plug / .ndat / .rez that parsed to zero resources almost always
         // means its resource fork is present-but-empty. On macOS the resource
@@ -840,13 +884,26 @@ function likelyHasResources(filePath: string): boolean {
 // plug-in folder from a case-insensitive volume ("Music.MP3", "Intro.MOV")
 // is classified the same way as its lowercase twin.
 function lowerExtname(filePath: string): string {
-    return path.extname(filePath).toLowerCase();
+    return extnamePath(filePath).toLowerCase();
 }
+
+/**
+ * Files in the data folders that are not game data and are never read as
+ * such: the title music and the race movies (served to the client as
+ * they are, see nova/src/server).
+ */
+export const NOT_DATA_EXTENSIONS: ReadonlySet<string> = new Set([".mp3", ".mov"]);
 
 // The loud "this plug-in was skipped" report: names the exact file and the
 // underlying error, so a missing resource fork, a permission problem or a
 // corrupt resource is diagnosable from the log alone.
 function reportSkippedPlugin(filePath: string, e: unknown): void {
+    if (isResourceForkUnavailableError(e)) {
+        // A browser's picked folder (no resource forks at all): the error
+        // says what to do; the xattr advice below does not apply.
+        console.warn("NovaParse: skipped " + filePath + ": " + e.message);
+        return;
+    }
     console.error(
         "\n" +
         "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n" +
@@ -872,24 +929,28 @@ function errorDetail(e: unknown): string {
     return String(e);
 }
 
-// Whether `entryPath` is a directory. A missing entry is simply "not a
-// directory"; any other stat failure (EACCES, ELOOP, EIO) propagates, which
-// addNovaPluginsDirectory relies on to skip an unreadable plug-in.
-async function isDirectory(entryPath: string): Promise<boolean> {
-    try {
-        return (await fs.promises.stat(entryPath)).isDirectory();
-    } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-            return false;
-        }
-        throw e;
-    }
+// The entries of a directory, minus dotfiles (.DS_Store and friends), in
+// whatever order the source returns them: callers sort.
+export async function readdir(source: NovaDataSource, dirPath: string):
+    Promise<Array<string>> {
+    return (await source.readdir(dirPath)).filter(p => p[0] !== '.');
 }
 
-// The entries of a directory, minus dotfiles (.DS_Store and friends), in
-// whatever order the filesystem returns them: callers sort.
-async function readdir(dirPath: string): Promise<Array<string>> {
-    return (await fs.promises.readdir(dirPath)).filter(p => p[0] !== '.');
+const defaultNodeSource = new NodeDataSource();
+
+/** A file the load skipped (see IDSpaceHandler.getLoadReport). */
+export interface SkippedDataFile {
+    /** The path in the data source's namespace. */
+    readonly path: string;
+    readonly reason: string;
+    /** It is a Mac resource-fork file and the source has no resource forks. */
+    readonly resourceForkOnly: boolean;
+}
+
+export interface DataLoadReport {
+    /** Every data file opened or tried, in load order (skipped ones too). */
+    readonly readFiles: readonly string[];
+    readonly skippedFiles: readonly SkippedDataFile[];
 }
 
 
