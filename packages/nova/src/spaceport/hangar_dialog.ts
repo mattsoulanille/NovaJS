@@ -261,7 +261,7 @@ export function hangarDescription(entry: {
                 / ShipAccelerationConversionFactor)}    `
             + `Turn: ${n(physics.turnRate * 180 / Math.PI)}`,
             `Cargo: ${n(cargoUsed(new Map(entry.cargo)))} / `
-            + `${n(physics.freeCargo)} tons`,
+            + `${n(Math.max(0, physics.freeCargo))} tons`,
             `Fuel: ${n(entry.fuel)} / ${n(physics.energy)} `
             + `(${(entry.fuel / FUEL_PER_JUMP).toFixed(1)} jumps)`,
         );

@@ -213,10 +213,13 @@ export function holdFreeSpace(hold: FleetHold): number {
     return Math.max(0, hold.capacity - cargoUsed(hold.cargo));
 }
 
-/** Total tons the whole fleet can hold. */
+/**
+ * Total tons the whole fleet can hold. A hold below zero (the Mass Trick:
+ * room rule `massTrick`) counts as none, never against the escorts' room.
+ */
 export function fleetCapacity(state: FleetCargoState): number {
-    return state.holds.reduce((total, hold) => total + hold.capacity,
-        state.ship.cargoCapacity);
+    return state.holds.reduce((total, hold) => total
+        + Math.max(0, hold.capacity), Math.max(0, state.ship.cargoCapacity));
 }
 
 /** Free tons across the whole fleet (the player's ship included). */
@@ -440,7 +443,9 @@ export function sumFleetCargo(members: readonly FleetMemberCargo[]):
     const cargo: Cargo = new Map();
     let capacity = 0;
     for (const member of members) {
-        capacity += member.capacity;
+        // A hold below zero (the Mass Trick, room rule `massTrick`) holds
+        // nothing, and must not eat into the escorts' room in the sum.
+        capacity += Math.max(0, member.capacity);
         for (const [key, tons] of member.cargo ?? []) {
             if (tons > 0) {
                 cargo.set(key, (cargo.get(key) ?? 0) + tons);
