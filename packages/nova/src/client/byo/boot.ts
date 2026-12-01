@@ -309,21 +309,26 @@ function injectGameBundle() {
     mark('gameBundleInjected');
 }
 
-/** The title's "Use your own EV Nova files" link (server-data mode). */
-function installTitleLink() {
-    if (!pickerSupported) {
-        return;
-    }
-    const link = document.createElement('button');
-    link.textContent = 'Use your own EV Nova files…';
-    link.style.cssText = [
-        'position:fixed', 'right:12px', 'bottom:12px', 'z-index:2147483600',
-        'padding:6px 12px', 'background:rgba(20,22,28,0.85)', 'color:#c8ccd6',
-        'border:1px solid #3a404d', 'border-radius:5px',
-        'font:13px "Helvetica Neue", Arial, sans-serif', 'cursor:pointer',
-        'display:none',
-    ].join(';');
-    link.addEventListener('click', () => {
+/**
+ * The title's corner buttons, shown only on the title screen: on the
+ * server's data, "Use your own EV Nova files…"; on the player's own folder,
+ * "Change EV Nova folder…" and (when the server has data) "Use the
+ * server's data". Each remembers the choice and reloads.
+ */
+function installTitleLinks(local: NovaBootState['local'], serverHasData: boolean) {
+    const buttons: HTMLButtonElement[] = [];
+    const add = (label: string, onClick: () => void) => {
+        const button = document.createElement('button');
+        button.textContent = label;
+        button.style.cssText = [
+            'padding:6px 12px', 'background:rgba(20,22,28,0.85)', 'color:#c8ccd6',
+            'border:1px solid #3a404d', 'border-radius:5px',
+            'font:13px "Helvetica Neue", Arial, sans-serif', 'cursor:pointer',
+        ].join(';');
+        button.addEventListener('click', onClick);
+        buttons.push(button);
+    };
+    const pick = () => {
         window.showDirectoryPicker!({ id: 'nova-folder', mode: 'read' }).then(async handle => {
             await saveFolder(handle);
             location.reload();
@@ -332,12 +337,30 @@ function installTitleLink() {
                 console.warn('Folder picker failed:', e);
             }
         });
-    });
-    document.body.appendChild(link);
+    };
+    if (pickerSupported) {
+        add(local ? `Change EV Nova folder ("${local.name}")…` : 'Use your own EV Nova files…', pick);
+    }
+    if (local && serverHasData) {
+        add('Use the server\'s data', () => {
+            void forgetFolder().then(() => location.reload());
+        });
+    }
+    if (buttons.length === 0) {
+        return;
+    }
+    const bar = document.createElement('div');
+    bar.id = 'nova-byo-title-links';
+    bar.style.cssText = [
+        'position:fixed', 'right:12px', 'bottom:12px', 'z-index:2147483600',
+        'display:none', 'gap:8px',
+    ].join(';');
+    bar.append(...buttons);
+    document.body.appendChild(bar);
     const state = () => (window as unknown as { novaClientState?: () => { kind: string } })
         .novaClientState?.()?.kind;
     setInterval(() => {
-        link.style.display = state() === 'title' ? 'block' : 'none';
+        bar.style.display = state() === 'title' ? 'flex' : 'none';
     }, 500);
 }
 
@@ -473,9 +496,7 @@ async function boot() {
         return;
     }
     closeOverlay();
-    if (!local) {
-        installTitleLink();
-    }
+    installTitleLinks(local, server.reachable && server.hasData);
     injectGameBundle();
 }
 

@@ -20,7 +20,10 @@ interface.
 * **A remembered folder.** The next visit reads it again. Chrome keeps the
   folder handle in IndexedDB, but a page's permission to read it lapses when
   the last tab of the site closes, so the page asks once: "Continue with
-  "EV Nova"". No click is needed while another tab of the site has it.
+  "EV Nova"". No click is needed while another tab of the site has it. The
+  title then offers "Change EV Nova folder…" and, on a server with data,
+  "Use the server's data" (forgets the folder). `?serverData` ignores the
+  folder for one load.
 * **A server without data** (`NOVA_BYO_ONLY=1`) or **no server at all** (the
   installed app, offline): the page asks for the folder before the title.
 * **Firefox / Safari**: "Choosing your own EV Nova folder needs Chrome or
