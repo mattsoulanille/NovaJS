@@ -34,6 +34,7 @@ import { persistentMapView } from './starmap_plugin.js';
 import { Stage } from './stage_resource.js';
 import { HYPERGATE_JUMP_CANCELLED_MESSAGE } from './status_bar_content.js';
 import { StatusLineResource } from './status_message_plugin.js';
+import { playUiSound } from './ui_sound.js';
 
 /**
  * The hypergate map UI (display-side, player-local — like the spaceport).
@@ -185,6 +186,8 @@ export const GateMapPlugin: Plugin = {
         }
         const gateMap = new GateMap(displayAssets, simulationData, controls,
             id => discovery.level(id), persistentMapView);
+        // Space's and Find's beeps, as on the star map (mappan).
+        gateMap.sound.subscribe(id => playUiSound(world, { id }));
         stage.addChild(gateMap.container);
         world.resources.set(GateMapResource, gateMap);
         // Debug/headless-driving handle, like window.novaStarmap.

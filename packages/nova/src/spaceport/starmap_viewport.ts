@@ -150,6 +150,16 @@ export class MapViewport {
         this.clampPosition();
     }
 
+    /** The laid-out world point at the viewport's centre: what {@link
+     * centerOn} would put back. */
+    get centre(): [number, number] {
+        const pos = this.mapContainer.position;
+        return [
+            (this.size.x / 2 - pos.x) / this.zoomLevel,
+            (this.size.y / 2 - pos.y) / this.zoomLevel,
+        ];
+    }
+
     /** Pans the map by a screen-space delta (used by the arrow keys). */
     pan(dx: number, dy: number) {
         this.mapContainer.position.x += dx;

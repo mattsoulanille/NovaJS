@@ -281,6 +281,15 @@ export const StarmapPlugin: Plugin = {
         // what raises it to 2 (browser.ts, discovery.ts).
         discovery.mark(systemId, DISCOVERY_ENTERED);
 
+        // Arriving in another system (a jump, a gate, a wormhole) drops
+        // the pan the maps kept: the original's map opens on the new
+        // system after a jump, but keeps its pan across a landing and
+        // take-off in the same one (mappan). A display world exists per
+        // system, so its build is the arrival.
+        if (persistentMapView.centre?.system !== systemId) {
+            persistentMapView.centre = undefined;
+        }
+
         // The jump that brought the player here (recorded at its departure
         // below) drops the route pins it reached at the map's next
         // reconcile. Not if this world is somewhere else: a jump that
@@ -343,6 +352,8 @@ export const StarmapPlugin: Plugin = {
                 now: world.resources.get(SimulationTimeResource)?.time ?? 0,
             }),
             persistentMapView);
+        // Space's and Find's beeps (mappan): local UI sounds.
+        starmap.sound.subscribe(id => playUiSound(world, { id }));
         /**
          * Tests the nebulae for visibility and runs the OnExplore of every
          * visible one (missions/nebula_explored_record.ts), sending the

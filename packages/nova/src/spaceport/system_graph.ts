@@ -210,6 +210,10 @@ export class SystemGraph {
     /** Emits whenever the view's zoom changes (the star map's - / +
      * buttons grey out at the original's last levels). */
     readonly zoomChanged = new Subject<void>();
+    /** Emits whenever the view moves — a pan, a centring, a zoom — so the
+     * owner can keep where it was left (starmap_button_row.ts
+     * MapViewState.centre). */
+    readonly viewMoved = new Subject<void>();
     /** A pinch's progress towards the next original zoom level. */
     private readonly pinchSteps = new PinchLevelStepper();
 
@@ -479,6 +483,8 @@ export class SystemGraph {
     destroy() {
         this.infoSelection.complete();
         this.routeChanged.complete();
+        this.zoomChanged.complete();
+        this.viewMoved.complete();
         this.container.parent?.removeChild(this.container);
         this.container.destroy({ children: true });
     }
@@ -540,8 +546,27 @@ export class SystemGraph {
         const system = this.systems.get(systemId);
         if (system) {
             const [x, y] = scalePos(system.position);
-            this.viewport.centerOn(x, y);
+            this.centreOnPoint(x, y);
         }
+    }
+
+    /** The system the map is drawn from (the dashed ring, the route's
+     * origin). */
+    get currentSystemId(): string {
+        return this.currentSystem;
+    }
+
+    /** The laid-out (BASE_SCALE) map point at the view's centre. */
+    get viewCentre(): [number, number] {
+        return this.viewport.centre;
+    }
+
+    /** Centres the view on a laid-out (BASE_SCALE) map point at the
+     * current zoom: how a map takes up a pan it left
+     * ({@link viewCentre}). */
+    centreOnPoint(x: number, y: number) {
+        this.viewport.centerOn(x, y);
+        this.viewMoved.next();
     }
 
     // --- Route mode (the regular starmap) ---
@@ -811,6 +836,7 @@ export class SystemGraph {
     /** Pans the map by a screen-space delta (a drag, a trackpad scroll). */
     pan(dx: number, dy: number) {
         this.viewport.pan(dx, dy);
+        this.viewMoved.next();
     }
 
     /**
@@ -823,7 +849,7 @@ export class SystemGraph {
     panStep(dx: number, dy: number) {
         const step = smoothMapControls() ? KEY_PAN_STEP
             : ORIGINAL_KEY_PAN_UNITS * BASE_SCALE * this.viewport.zoom;
-        this.viewport.pan(dx * step, dy * step);
+        this.pan(dx * step, dy * step);
     }
 
     /**
@@ -900,6 +926,7 @@ export class SystemGraph {
         // A nebula's picture is chosen per map scale.
         this.nebulae?.update(BASE_SCALE * this.viewport.zoom);
         this.zoomChanged.next();
+        this.viewMoved.next();
     }
 
     /** The view's zoom over the laid-out map (BASE_SCALE px per unit). */

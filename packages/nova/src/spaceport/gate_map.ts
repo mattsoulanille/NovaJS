@@ -30,7 +30,8 @@ import {
     refusingSystems,
 } from "./starmap.js";
 import {
-    defaultMapViewState, MapViewState, StarmapButtonRow, StarmapButtons,
+    defaultMapViewState, MAP_FOUND_SOUND, MAP_NOT_FOUND_SOUND,
+    MAP_SPACE_SOUND, MapViewState, StarmapButtonRow, StarmapButtons,
 } from "./starmap_button_row.js";
 import { GATE_MAP_LANE_COLOR, LANE_COLOR, MapRefusal } from "./starmap_draw.js";
 import { MISSION_MARK_ACTIVE_CICN } from "./starmap_marks.js";
@@ -571,8 +572,11 @@ export class GateMap extends Menu<GateMapResult> {
             // map, wave 56").
             nextTarget: () => this.systemGraph?.cycleSingleRoute(1),
             // Space centres and focuses the current system, the pick kept
-            // (gatemapui).
-            firePrimary: () => this.systemGraph?.focusCurrent(),
+            // (gatemapui), with the star map's snd 154 (mappan).
+            firePrimary: () => {
+                this.systemGraph?.focusCurrent();
+                this.row.sound.next(MAP_SPACE_SOUND);
+            },
             // The star map's keys, measured on the gate map too
             // (gatemapui): the arrows pan, `=` / `-` zoom a step, `f`
             // opens Find (see Starmap for the actions they ride).
@@ -594,9 +598,18 @@ export class GateMap extends Menu<GateMapResult> {
             return;
         }
         const name = await this.findDialog.show();
-        if (name) {
-            this.systemGraph?.findByName(name);
+        if (name && this.systemGraph) {
+            // As the star map's: 154 for a system found (picked or only
+            // shown), 153 for none (mappan).
+            this.row.sound.next(this.systemGraph.findByName(name) === undefined
+                ? MAP_NOT_FOUND_SOUND : MAP_FOUND_SOUND);
         }
+    }
+
+    /** The snd ids this map plays (Space, Find), for the plugin to play
+     * as local UI sounds (starmap_button_row.ts MAP_SPACE_SOUND). */
+    get sound(): Observable<string> {
+        return this.row.sound;
     }
 
     override async build() {
@@ -809,8 +822,9 @@ export class GateMap extends Menu<GateMapResult> {
         // the star map's (Kit Gate A1 -> A2, 120 map units, 212 px apart:
         // "Gate map, wave 24"), and a zoom or Show Borders on either map
         // is how the other opens (gatemapui).
+        // And the pan either map left, in this system (mappan).
         this.row.adopt(this.systemGraph);
-        this.systemGraph.center();
+        this.row.place(this.systemGraph);
         const legalRecords = input.legalRecords ?? new Map();
         this.showProperties(input.systemId, input.systemId, legalRecords);
         this.systemGraph.infoSelection.subscribe(

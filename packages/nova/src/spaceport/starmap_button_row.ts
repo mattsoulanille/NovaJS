@@ -4,6 +4,7 @@
 // (starmap.ts) and the hypergate map (gate_map.ts). The original draws the
 // gate map in the same dialog with the same row (reference "Gate map
 // buttons (gatemapui)"), and the two share one zoom and one borders switch.
+import { Subject } from "rxjs";
 import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data.js";
 import { Button } from "./button.js";
 import { ButtonLabel, ButtonLabelIndex } from "./button_labels.js";
@@ -61,7 +62,38 @@ export interface MapViewState {
     zoom: number;
     /** Whether the government borders are drawn. */
     bordersShown: boolean;
+    /**
+     * Where the view was left: the laid-out map point at its centre
+     * (SystemGraph.viewCentre), and the system the player was in. The
+     * original keeps its pan across openings and between the two maps
+     * (gatemapui) until Space re-centres it or the player arrives in
+     * another system (see {@link StarmapButtonRow.place}); undefined, a
+     * map opens centred on the current system.
+     */
+    centre?: MapCentre;
 }
+
+/** {@link MapViewState.centre}. */
+export interface MapCentre {
+    /** The current system when the view was left there. */
+    system: string;
+    x: number;
+    y: number;
+}
+
+/**
+ * The maps' own sounds (reference "Star map pan, Space and Find sounds
+ * (mappan)"), the same on the star map and the hypergate map: Space plays
+ * snd 154 "Beep5" whether or not the view was already on the current
+ * system; a Find that finds a system plays 154, one that finds none
+ * (nothing by that name, or a name only an unexplored system has) 153
+ * "Beep4".
+ */
+export const MAP_SPACE_SOUND = 'nova:154';
+/** {@link MAP_SPACE_SOUND}: a Find that found a system. */
+export const MAP_FOUND_SOUND = 'nova:154';
+/** {@link MAP_SPACE_SOUND}: a Find that found nothing. */
+export const MAP_NOT_FOUND_SOUND = 'nova:153';
 
 /** The view a new pilot opens the map at: the original's opening scale,
  * no borders. */
@@ -78,6 +110,9 @@ export function defaultMapViewState(): MapViewState {
  */
 export class StarmapButtonRow {
     readonly buttons: StarmapButtons;
+    /** The snd ids the map plays ({@link MAP_SPACE_SOUND} and its
+     * siblings); the owning plugin plays them as local UI sounds. */
+    readonly sound = new Subject<string>();
 
     constructor(displayAssets: DisplayAssetDataInterface,
         private readonly view: MapViewState,
@@ -134,7 +169,44 @@ export class StarmapButtonRow {
             this.view.zoom = graph.zoom;
             this.refreshZoomButtons();
         });
+        // Where the view is left is the shared view's — but only once the
+        // graph has been placed for this showing (place), so taking up the
+        // zoom does not overwrite a pan the other map left.
+        graph.viewMoved.subscribe(() => {
+            if (this.placed === graph) {
+                this.rememberCentre(graph);
+            }
+        });
         this.applyView(graph);
+    }
+
+    /** The graph whose moves are the shared view's (see {@link place}). */
+    private placed?: SystemGraph;
+
+    private rememberCentre(graph: SystemGraph) {
+        const [x, y] = graph.viewCentre;
+        this.view.centre = { system: graph.currentSystemId, x, y };
+    }
+
+    /**
+     * Puts the shared view on `graph` for a showing: the zoom and borders
+     * ({@link applyView}) and the pan the last showing of either map left,
+     * when the player is still in the system it was left in; otherwise
+     * the view centres on the current system (the original's map after a
+     * jump). From here on the graph's pans, centrings and zooms are what
+     * the next showing opens at.
+     */
+    place(graph: SystemGraph) {
+        this.placed = undefined;
+        this.applyView(graph);
+        const centre = this.view.centre;
+        if (centre && centre.system === graph.currentSystemId) {
+            graph.centreOnPoint(centre.x, centre.y);
+        } else {
+            graph.center();
+        }
+        this.placed = graph;
+        this.rememberCentre(graph);
     }
 
     /**

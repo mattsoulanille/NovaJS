@@ -42,7 +42,8 @@ import {
     renderPropertyLines, starmapCaption, systemProperties,
 } from "./starmap_properties.js";
 import {
-    defaultMapViewState, MapViewState, StarmapButtonRow, StarmapButtons,
+    defaultMapViewState, MAP_FOUND_SOUND, MAP_NOT_FOUND_SOUND,
+    MAP_SPACE_SOUND, MapViewState, StarmapButtonRow, StarmapButtons,
 } from "./starmap_button_row.js";
 import { MapRefusal } from "./starmap_draw.js";
 import { SystemGraph, SystemGraphOptions } from "./system_graph.js";
@@ -347,8 +348,12 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
             // Tab cycles through possible single-jump routes.
             nextTarget: () => this.systemGraph?.cycleSingleRoute(1),
             // Space re-centers the view on the current system and shows
-            // it in the column, the caption kept (SystemGraph.focusCurrent).
-            firePrimary: () => this.systemGraph?.focusCurrent(),
+            // it in the column, the caption kept (SystemGraph.focusCurrent),
+            // with snd 154 even when it was already there (mappan).
+            firePrimary: () => {
+                this.systemGraph?.focusCurrent();
+                this.row.sound.next(MAP_SPACE_SOUND);
+            },
             // Arrow keys pan the map (system_graph.ts panStep: 40 px, or
             // the original's 10 map units with smooth zoom off).
             up: () => this.systemGraph?.panStep(0, 1),
@@ -599,8 +604,16 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         }
         const name = await this.findDialog.show();
         if (name) {
-            this.systemGraph.findByName(name);
+            // 154 when it finds a system, 153 when not (mappan).
+            this.row.sound.next(this.systemGraph.findByName(name) === undefined
+                ? MAP_NOT_FOUND_SOUND : MAP_FOUND_SOUND);
         }
+    }
+
+    /** The snd ids this map plays (Space, Find), for the plugin to play
+     * as local UI sounds (starmap_button_row.ts MAP_SPACE_SOUND). */
+    get sound(): Observable<string> {
+        return this.row.sound;
     }
 
     /**
@@ -665,10 +678,10 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
             throw new Error('Expected system graph to be built')
         }
         this.reconcileRoute(this.systemGraph, route);
-        // The zoom and borders the gate map may have changed since the
-        // last showing (and the enhancement may have been switched).
-        this.row.applyView(this.systemGraph);
-        this.systemGraph.center();
+        // The zoom, borders and pan either map left (the enhancement may
+        // have been switched too); centred on the current system after
+        // an arrival elsewhere (StarmapButtonRow.place).
+        this.row.place(this.systemGraph);
         this.refreshClearButton();
         // The column opens on the next jump ("Destination System:"), or
         // on the current system with nothing plotted (maplabel).
