@@ -37648,6 +37648,116 @@ original prints when the board picks a fighter up.
 step 0b (own bay fighter docks). Specs: `escorts/bay_disabled_fighter_test.ts`,
 `encounters/boarding_plugin_test.ts` ("your own disabled bay fighter").
 
+### Planet fire and bystanders (stellarff), NOVAREF_OWNER=stellarff: an armed stellar's shots at its enemy fly THROUGH every other ship on the line of fire, the player (not its enemy), a ship of its own government and an independent one alike, untouched and never knocked aside, with no proximity detonation either (railgun, blaster turret with a 25 px blast, Rebel II's ion turret); with two enemies on the line it fired at the nearer one and never missed it, so whether a non-target ENEMY is passed through is not known (2026-11-30)
+
+**Why.** Matthew (2026-11-30): "Rebel II's spöb-based ion cannon, when
+firing at pirates, can accidentally hit me. I don't think this is possible
+in original nova." Armed stellars (#353 section 2) fire through the shared
+WeaponsSystem; their shots are owned by the stellar entity and carry no
+government, so no friendly-fire pass-through applied and a stellar's shot
+hit any ship it touched.
+
+**Stock data.** 95 stock stellars are armed, every one with a projectile
+turret or a guided torpedo (no beam or point defense; the Bible's spöb
+Weapon: "don't put the ID of a beam or PD weapon here"): wëap 196 Enormous
+Blaster Turret (BlastRadius 25, ProxRadius 5), 197 Turreted Railgun (400mm)
+(no blast, no prox), 159 Turreted Railgun (100mm), 131 Medium Blaster
+Turret, 198 Enormous Ion Turret (ionization 120 only, BlastRadius 6,
+ProxRadius 5) and 199 Polaron Massive Torp. (guided). Rebel II is spöb 421
+(gövt 141 Rebellion, sÿst 483 Koria;Rebs !assim) with wëap 198; spöb 419
+Rebel I and 422 Harbor (Pirate) carry it too.
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/xt_stellarff.mjs` on
+unarmed's scaffold: kit sÿst 2153 Kit Fight Range (no traffic, owner
+363) with an ARMED stellar spöb 1294 SF Gun (landable, gövt 363, Flags2 0,
+the stock wëap 197 / 196 / 198 per run) at x -160 on a line, the enemy
+End 160 px on the other side of the line's middle, and the middle 160 px
+from the gun. End: shïp 721 Kit Disc Red (24 px disc), AI 4 of the
+xenophobic kit gövt 344, immobile, unarmed, 5000 / 5000 (arena A2: an
+armed stellar fires on such a ship on sight). The middle, per run: the
+PLAYER on the port the line runs through (Kit Lancer Lite, 1500 shield,
+no recharge, inertialess; the bystander disc parked 220 px off the line),
+or shïp 724 Kit Disc Yellow (600 / 900, unarmed, immobile) of gövt 363
+(the gun's own, `same`), of no government (`neutral`), or a second gövt
+344 enemy twin of End (`enemy`; `enemyfar` swaps the two discs' places so
+the first-placed enemy is the far one), with the player parked 200 px off
+the line. One landing places both discs (mïsn 997 / kit mïsn 1049); then
+a recorded 80 s: Tab censuses (target panel shield) at about 0, 40 and 80
+s, a window shot every 2.5 s. Readouts: the target panels, the player's
+HUD shield bar (`tools/bars.mjs`), and `tools/pastmid.mjs`, which counts
+the recording frames with shot-coloured pixels on the line BEYOND the
+middle ship (a shot that flew past or through it).
+
+| run | middle of the line | middle ship's shield (0 / 40 / 80 s) | End's shield | frames with a shot beyond the middle |
+|---|---|---|---|---|
+| rail-player | the player | HUD shield bar 153 px in all 42 shots, never moved | 92 / 80 / 68 % | 413 of 3,627 |
+| blast-player | the player | bar 153 px in all 42 shots | 64 % / Shields Down / Shields Down | 322 of 3,712 |
+| ion-player | the player | not ionized, never moved (knockback 200 a hit) | End visibly ionized (tint) | 309 of 3,675 |
+| rail-same | gövt 363 (the gun's) | 100 / 100 / 100 % | 92 / 79 / 66 % | 375 of 3,797 |
+| blast-same | gövt 363 | 100 / 100 / 100 % | 66 % / 1 % / Shields Down | 351 of 3,640 |
+| rail-neutral | no government | 100 / 100 / 100 % | 92 / 79 / 67 % | 449 of 3,772 |
+| blast-neutral | no government | 100 / 100 / 100 % | 66 % / Shields Down / Shields Down | 265 of 3,671 |
+| rail-enemy | a second enemy (near) | **93 / 80 / 68 %** (it was the target) | 100 / 100 / 100 % | **0** of 3,649 |
+| blast-enemy | a second enemy (near) | **68 % / 1 % / Shields Down** | 100 / 100 / 100 % | **0** of 3,761 |
+| rail-enemyfar | a second enemy (near; placed second) | **92 / 79 / 65 %** (the target) | 100 / 100 / 100 % | **0** of 3,754 |
+
+**Findings.**
+1. **A stellar's shot passes through every ship on its line of fire that
+   it is not hostile to**: the player, a ship of its own government and an
+   independent ship, with the railgun, the blaster turret and Rebel II's
+   ion turret; the shots visibly cross the middle ship (frame tiles) and
+   land on End, at End's usual rate. The player's shield bar never moved
+   and his inertialess hull was never pushed. Matthew is right.
+2. **No proximity detonation and no blast on the bystander**: the blaster
+   turret's ProxRadius 5 / BlastRadius 25 bolt and the ion turret's
+   ProxRadius 5 one flew through the middle ship and burst on End.
+3. **With two enemies on the line the stellar fires at the NEARER one**,
+   whichever was placed first (`enemy`, `enemyfar`), and **never missed
+   it**: no shot ever got beyond it (0 frames in three runs), so whether a
+   shot that misses its target would pass a second enemy is untested.
+4. Side finding: the stellar's turrets did not miss a still 24 px disc at
+   160 or 320 px despite Accuracy 7 / 8 (End lost shield at the same rate
+   at 320 px as the near enemy at 160 px, every shot a hit); NovaJS draws
+   the weapon's inaccuracy for a stellar's shot. Not applied (one shape of
+   target, a still one; worth a rig with a moving or bigger target).
+
+**NovaJS (main a56239dd).** 1-2 **mismatch**: a stellar's shot carries the
+firing group of the stellar's uuid and no government
+(`fire_weapon_plugin.ts` stampFiringGroup), so `projectileMayStrike`
+(`projectile_plugin.ts`) let an unguided stellar shot strike, or fuse on,
+any ship but the stellar; the headless check below took Rebel II's ion
+bolts into a player parked on it (Ionization up to 1,290, pushed 199 px).
+3: matches (StellarFireControlSystem picks the nearest enemy).
+
+**Applied.** `combat/stellar_shot.ts` (firedByStellar: the shot's Owner is
+a stellar entity) and `projectileMayStrike`: a stellar's non-PD shot obeys
+the guided weapons' rule, so its body and its proximity fuse connect only
+with the ship it was fired at (asteroids stay fair game unless Seeker
+0x0001; a stellar's point defense keeps the PD rule). GUESSES: a non-target
+enemy is passed through too (finding 3 left it open; the simplest rule that
+matches 1-2), and the blast a shot sets off on its target still splashes
+every ship in its radius (unmeasured). No schema change (Owner and Target
+are already synced; PlanetComponent is genesis state). Beams: n/a (no stock
+or Bible-allowed stellar beam). Specs: `stellar_weapon_integration_test.ts`
+("its shots and the ships in their way": a clean player, a ship of its own
+government and an independent ship on the line take no hit while the
+raider behind them does; a disabled raider in front of a live one is
+passed through). Headless: `packages/nova/scripts/stellar_bystander_browser.mjs`
+(a plug-in puts armed pirates in Koria and lets a fresh pilot land on
+Rebel II; parked on it, the player takes none of its ion bolts).
+
+Confidence: high for findings 1-2 (seven runs, three weapons, 80 s each,
+shots seen crossing the middle ship in every run) and 3's targeting (two
+placements); finding 4 is one target shape.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-stellarff/`
+(`runs/<mode>/<ts>-sf_<mode>/` recording.mp4 + window shots for rail-player,
+rail-same, rail-neutral, blast-player, blast-enemy, blast-neutral,
+ion-player (`-retry1`), blast-same, rail-enemy, rail-enemyfar;
+`summary/<mode>.png` (the three Tab censuses' target panels);
+`pilotspecs/`, `scen/`, `tools/` gen / queue / bars / panels / pastmid).
+`novaref recover` ended clean after each queue (Matt matches its backup).
+
 ## Pending
 
 | id | question | status |
@@ -37711,6 +37821,7 @@ step 0b (own bay fighter docks). Specs: `escorts/bay_disabled_fighter_test.ts`,
 | fastlead leftovers | (1) Is there a lead escort on attack runs (`at_aslow1`: a slow escort first in the roster; and which escort leads: first hired, fastest, nearest)? (2) Why the slow cloaked leader's chases end 0-0.6 s after the gap is back under 365 px but the fast one's 0.9-1.9 s. (3) The overshoot past a cloaked player that stopped after an 800 px hop. (4) Does a defend order's engagement burn like an attack? (5) Is a carried escort kept on its slot round a TURNING fast leader, and are inertialess escorts carried? | **Backlog follow-up 2026-11-30** (see the fastlead section): (1) no roster leader (a slow first-hired escort led nobody; the fast ones lined up on the escort nearest the target, nearest vs first-there not separable); (4) **answered**: a defend engagement burns exactly as an attack (NovaJS right); (2) a third speed (117 px/s) measured: long chases stop on a point LED along the leader's motion, a short hop from rest on its bare position; NovaJS (with the discs' real 180 deg/s turn) is off at 44, 117 and 130 px/s, the rule is still open; (3), (5) open (rig `scripts/novaref/kits/xl_fastlead.mjs` + evidence `20261130-blfastlead/tools/genbl.mjs`) |
 | Stray shots (strayshot) | How easily does a stray player shot turn a ship hostile? | **answered 2026-11-29** (AI 3 / AI 4, bolts and blasts): see "Stray shots and hostility (strayshot)" above. **Backlog follow-up 2026-11-30** (same section): the clock restarts after a pause of about 1.2 s (1.06 s kept, 1.33-2.63 s never; 1.13-1.28 s soft, late), AI 1 / AI 2 take 4.3-8.5 s (an interceptor's time), armor-only hits and a Federation bystander are the same, a turret beam held on its target from inside it hits it (an untargeted one passes through); applied. Left: an ESCORT's stray (rig `SS_TWIN` built, not run); a beam stray from outside B; a good record; a nosy govt as the bystander's (both built, not run); the soft 1.13-1.28 s band; the calibration outlier (a B targeted several times a minute earlier turned after about 1 s of turret strays); the spread (the fifth 0.93 s stray turned B three times in four). |
 | fighterjoin leftovers | (1) Why the launch kick is shed so much sooner under way (fj_up: about 10 px ahead at 180 px/s) than at rest (fj_rest: about 136 px out): a rule on the carrier's speed, or the fighter's own top speed capping carrier + kick? (2) The closing law near the slot: the Vipers closed at a steady ~50 px/s relative and stopped dead on it. (3) Does the join lift also apply to a hired escort that lost its slot NEAR its leader (a turn, a re-flow), or only to a launch? | **open** (rig: `~/.local/share/novaref/evidence/20261130-fighterjoin/tools/gen.mjs`; a Speed-1000 bay under way would separate the two readings of (1)) |
+| stellarff leftovers | (1) Does a stellar's shot that misses its target pass a second ENEMY on the line (needs a miss: a moving or far target; NovaJS guesses yes)? (2) Does the blast a stellar's shot sets off on its target splash a non-enemy within its radius (a bystander parked within 25 px of the target under the Enormous Blaster Turret)? (3) Do a stellar's shots hit asteroids? (4) Does a stellar turret apply its weapon's Accuracy at all (every shot hit a still 24 px disc at 160 and 320 px)? | Open (2026-11-30, `20261130-stellarff`, kit `xt_stellarff.mjs`) |
 
 ## Catalogue
 
