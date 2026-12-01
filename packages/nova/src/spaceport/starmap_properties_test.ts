@@ -41,7 +41,7 @@ describe('the map\'s properties column: an uninhabited system', () => {
                     universe, new Map([['test:system', -600]]));
                 expect(props.lines).toEqual([
                     {
-                        slot: PropSlot.System, label: 'Destination System:',
+                        slot: PropSlot.System, label: 'Selected System:',
                         values: ['Kit Disab One'],
                     },
                     {
@@ -114,7 +114,7 @@ describe('the map\'s properties column: gate-only and xenophobic systems', () =>
                 const props = systemProperties(system(vnpGovt.id, [gate.id]),
                     isCurrent, DISCOVERY_LANDED, universe, new Map());
                 expect(props.lines.map(l => l.label)).toEqual([
-                    isCurrent ? 'Current System:' : 'Destination System:',
+                    isCurrent ? 'Current System:' : 'Selected System:',
                     UNINHABITED_SYSTEM_TEXT,
                 ]);
                 expect(props.lines[1].bright).toBeTrue();
