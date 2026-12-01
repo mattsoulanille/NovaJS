@@ -26319,6 +26319,10 @@ intro job's.
   not black: Holpa's sÿst BackgroundColor 0x19090F, a separate field.)
 - Unexplored systems inside a nebula draw as everywhere else (the dim
   ring, opaque black inside, over the nebula); explored ones too.
+- (Later, maplabel 2026-11-30.) **The hypergate map DOES draw them**, as
+  the star map does: Obatta Nebula moved over Kit Gate N1 by a run-only
+  plug-in showed under the gate map's lanes, dots and arrows, and with its
+  borders (see "Star map caption and gate-map nebulae (maplabel)").
 
 **NovaJS (main 11a2b42f).** Nebulae are not drawn at all:
 `NebuResource` parses the fields (`P/resource_parsers/nebu_resource.ts:30-37`,
@@ -37597,10 +37601,44 @@ findings above are left as NovaJS has them. Specs:
 `starmap_caption_test.ts`, `starmap_route_test.ts`; browser check
 `scripts/map_caption_nebula_browser.mjs` (at Tichel, the same steps).
 
+**Gate-map nebulae** (Matthew's Wine shot `img/gatemap_original_wine_1130.png`,
+an ARPIA gate map with a nebula under Residio). The stock gates refuse a
+fresh pilot ("Hypergate usage denied." at HG-Tichel: gövt 183, MinStatus
+32767), so the rig is wave 27's Kit Gate N1 (pilot
+`scripts/novaref/pilots/gatemapui_n1.json`, the Kit Lancer on N1's gate)
+with the run-only plug-in `scripts/novaref/kits/maplabel_nebu_n1.mjs`
+moving stock nëbu 129 Obatta Nebula (its own 65 x 90 and PICTs) to XPos
+-790, YPos -1890, so N1 (-760, -1860) lies inside; scenario
+`scenarios/maplabel_gate.json` (`l`, `l`, `-`, Show Borders, Done, `m`).
+
+| step | the original |
+|---|---|
+| the gate map (`l`, `l`) | **Obatta Nebula drawn**, its labelled 65x98 picture round N1, UNDER the lanes, the dots, the names and the cyan gate arrows, as on the star map (`02-gm_open.png`) |
+| `-` (a step out) | the nebula drawn at the new scale, labelled picture kept (`03-gm_zoomout.png`) |
+| Show Borders | the territory (Kit Map Permit's blue) and the nebula both shown, as the star map combines them (`04-gm_borders.png`) |
+| Done, `m` | the star map draws the same nebula at the same place (`05-starmap.png`) |
+
+**NovaJS (main a56239dd).** `GateMap` built its `SystemGraph` without
+`nebulae` (`N/spaceport/gate_map.ts` `gateMapGraphOptions`; the
+`SystemGraphOptions.nebulae` comment: "the hypergate map is not measured
+and passes none"): **mismatch**. **Applied:** the nebulae load through
+one helper (`N/spaceport/starmap_nebulae.ts` `loadMapNebulae`, the star
+map's old `Starmap.loadNebulae`), and `gateMapGraphOptions` passes them
+and the PICT loader to the graph, so the gate map draws them by the star
+map's own rules (visibility, ActiveOn, picture choice, layering, the MAX
+blend with the borders: `NebulaLayer`). Spec: `starmap_nebulae_test.ts`
+("draws the explored nebulae on the hypergate map too"); browser check
+`scripts/map_caption_nebula_browser.mjs` (HG-Tichel beside the stock
+Obatta Nebula, ränk 147 for gate access).
+
 **Evidence:** `~/.local/share/novaref/evidence/20261130-maplabel/`
 `20261130-210619-maplabel_interactive/` (`02-m01_open.png` ..
-`39-m35_tab_from_selected.png`, one shot a row, `recording.mp4`,
-`log.jsonl`). Prefs unchanged, `Last Pilot` restored.
+`39-m35_tab_from_selected.png`, one shot a row; `34-g01_gatemap.png` is
+the stock gate's refusal; `recording.mp4`, `log.jsonl`) and
+`20261130-212755-maplabel_gate/` (`02-gm_open.png`, `03-gm_zoomout.png`,
+`04-gm_borders.png`, `05-starmap.png`, `recording.mp4`). Both runs: prefs
+unchanged, `Last Pilot` restored, the plug-ins uninstalled; `novaref
+recover` at the end.
 
 ### Fighters joining an afterburning carrier (fighterjoin), NOVAREF_OWNER=fighterjoin: bay fighters launched while the carrier burns are in their slots about 0.6 s after the launch and are CARRIED there at the burner's speed (Fed Vipers, 236 px/s, behind a Starbridge at about 315 px/s; at plain thrust about 1.6 s); hired escorts held back and recalled behind the same burner are NOT lifted (they fall behind at their own top speed); carried followers' engines glow with their LEADER's drive: lit while it thrusts (from rest and at a steady top speed), at the burner level while it burns, dark while it coasts or turns about (2026-11-30)
 

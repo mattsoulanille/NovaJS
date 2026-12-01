@@ -1,3 +1,4 @@
+import { NebulaData } from "novadatainterface/nebula_data";
 import { PlanetData } from "novadatainterface/planet_data";
 import { GameDate } from "novadatainterface/player_start_data";
 import { SystemData } from "novadatainterface/system_data";
@@ -33,6 +34,7 @@ import {
 } from "./starmap_button_row.js";
 import { GATE_MAP_LANE_COLOR, LANE_COLOR, MapRefusal } from "./starmap_draw.js";
 import { MISSION_MARK_ACTIVE_CICN } from "./starmap_marks.js";
+import { loadMapNebulae } from "./starmap_nebulae.js";
 import {
     DATE_FONT, DATE_RIGHT_X, HAZARDS_VALUE_X, HAZARDS_Y, PORTS_LABEL_X,
     PORTS_VALUE_X, PORTS_Y, PROP_LABEL_FONT, PROP_VALUE_FONT,
@@ -420,13 +422,19 @@ export function gateMapGraphOptions(gateLinks: [string, string][],
      * (starmap.ts mapTerritoryOf; the original's gate map draws the same
      * borders, reference "Gate map buttons (gatemapui)"). Omitted, the
      * borders layer is empty. */
-    borders?: Pick<SystemGraphOptions, 'territoryOf' | 'hasInhabitedStellar'>)
+    borders?: Pick<SystemGraphOptions, 'territoryOf' | 'hasInhabitedStellar'>,
+    /** The nebulae under the map and their picture loader: the star map's
+     * own (starmap_nebulae.ts; the original's gate map draws them as its
+     * star map does, reference "Star map caption and gate-map nebulae
+     * (maplabel)"). Omitted, none are drawn. */
+    nebulae?: Required<Pick<SystemGraphOptions, 'nebulae' | 'nebulaTexture'>>)
     : SystemGraphOptions {
     return {
         gateLinks,
         selectable,
         laneColor,
         ...(borders ?? {}),
+        ...(nebulae ?? {}),
         ...(cycle ? { selectableOrder: cycle } : {}),
         ...(gateRoutes ? { gateRoutes } : {}),
         missionMarks,
@@ -509,6 +517,9 @@ export class GateMap extends Menu<GateMapResult> {
      * in build() like the starmap's. Undefined in headless tests, where the
      * graph then draws no marks. */
     private missionMarkTexture?: PIXI.Texture;
+    /** Every nëbu, drawn under the map as on the star map (loaded once in
+     * build(), starmap_nebulae.ts loadMapNebulae). */
+    private nebulae: NebulaData[] = [];
     /** Planets and governments for the properties column (shared with the
      * star map; loaded in build()). */
     private universe?: MissionUniverse;
@@ -608,6 +619,14 @@ export class GateMap extends Menu<GateMapResult> {
             this.universe = universe;
         } catch (e) {
             console.warn('Gate map: mission universe failed to load', e);
+        }
+        // The nebulae: a failed load draws none (the map's job is picking
+        // a destination).
+        try {
+            this.nebulae = await loadMapNebulae('Gate map',
+                this.displayAssets, this.simulationData);
+        } catch (e) {
+            console.warn('Gate map: nebulae failed to load', e);
         }
         const ids = await this.simulationData.ids;
         this.systems = await Promise.all(
@@ -778,7 +797,10 @@ export class GateMap extends Menu<GateMapResult> {
                     this.refusingSystems(input.clearancePlayer,
                         input.legalRecords)),
                 id => this.discoveryOf(id), playerBits, view.routes,
-                gateMapLaneColor(), view.cycle, this.bordersOptions()));
+                gateMapLaneColor(), view.cycle, this.bordersOptions(), {
+                    nebulae: this.nebulae,
+                    nebulaTexture: id => this.displayAssets.textureFromPict(id),
+                }));
         this.systemGraph.container.position.set(MAP_POS.x, MAP_POS.y);
         // Under the column and readouts, as on the star map.
         this.container.addChildAt(this.systemGraph.container,

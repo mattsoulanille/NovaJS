@@ -4,8 +4,9 @@ import { getDefaultNebulaData, NebulaData } from 'novadatainterface/nebula_data'
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultSystemData, SystemData } from 'novadatainterface/system_data';
 import { Subject } from 'rxjs';
+import { getDefaultPlanetData } from 'novadatainterface/planet_data';
 import {
-    BITS, NEBULAE, nebulaPict, sid, SYNTHETIC, SYSTS,
+    BITS, NEBU, NEBULAE, nebulaPict, sid, SYNTHETIC, SYSTS,
 } from 'novaparse/synthetic/universe';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
@@ -14,6 +15,7 @@ import {
     DISCOVERY_ENTERED, DISCOVERY_LANDED, DISCOVERY_UNKNOWN, DiscoveryLevel,
 } from '../nova_plugin/player/index.js';
 import { MAX_BLEND_MODE } from '../display/max_blend.js';
+import { GateMap } from './gate_map.js';
 import { installHeadlessPixi } from './headless_pixi_fixture.js';
 import {
     boundsWithNebulae, NEBULA_MAP_SCALES, nebulaImageFor, nebulaRect,
@@ -293,8 +295,8 @@ describe('the star map\'s nebula layer', () => {
         expect(g.nebulae?.pictures.get(haze)).toBe(slot(2));
     });
 
-    it('is not drawn by a graph that is not handed nebulae (the minimap, '
-        + 'the gate map)', () => {
+    it('is not drawn by a graph that is not handed nebulae (the minimap)',
+        () => {
             const g = new SystemGraph(syntheticSystems,
                 SYNTHETIC.systems.kestrel, { miniMap: true });
             expect(g.nebulae).toBeUndefined();
@@ -434,6 +436,74 @@ describe('the star map dialog\'s nebulae', () => {
             expect(mini?.nebulae).toBeUndefined();
             starmap.dismiss();
             await shown;
+        });
+
+    /**
+     * The original's gate map draws the nebulae as its star map does
+     * (reference "Star map caption and gate-map nebulae (maplabel)"): the
+     * synthetic Kestrel Gate sits inside Kestrel Haze, as HG-Tichel sits
+     * by Obatta Nebula.
+     */
+    it('draws the explored nebulae on the hypergate map too, by the star '
+        + 'map\'s rule', async () => {
+            const data = gameData();
+            const gate = (id: string, destinations: string[]) => {
+                const base = getDefaultPlanetData();
+                data.data.Planet.map.set(id, {
+                    ...base, id,
+                    flags: { ...base.flags, canLand: true },
+                    gate: {
+                        kind: 'hypergate', destinations,
+                        emergenceAngle: null,
+                    },
+                });
+            };
+            const kestrelGate = SYNTHETIC.planets.kestrelGate;
+            const vaelGate = SYNTHETIC.planets.vaelGate;
+            gate(kestrelGate, [vaelGate]);
+            gate(vaelGate, [kestrelGate]);
+            const withGate = (id: string, planet: string) => {
+                const system = data.data.System.map.get(id)!;
+                data.data.System.map.set(id,
+                    { ...system, planets: [planet] });
+            };
+            withGate(SYNTHETIC.systems.kestrel, kestrelGate);
+            withGate(SYNTHETIC.systems.vael, vaelGate);
+            const pictures: string[] = [];
+            const assets = {
+                ...displayAssets(data),
+                textureFromPict: (id: string) => {
+                    pictures.push(id);
+                    return PIXI.Texture.WHITE;
+                },
+            } as unknown as DisplayAssetDataInterface;
+            const open = async (discoveryOf: (id: string) => DiscoveryLevel,
+                bits: ReadonlySet<number> = new Set()) => {
+                const map = new GateMap(assets,
+                    data as unknown as SimulationGameDataInterface,
+                    new Subject<ControlEvent>(), discoveryOf);
+                await map.buildPromise;
+                const shown = map.show({
+                    gateSpob: kestrelGate,
+                    systemId: SYNTHETIC.systems.kestrel,
+                    destinationSpob: null, playerBits: bits,
+                });
+                await new Promise(resolve => setTimeout(resolve, 0));
+                const shownIds = map.graph?.nebulae?.shown;
+                map.dismiss();
+                await shown;
+                return shownIds;
+            };
+            // Kestrel Haze over the explored gate system; Vael Veil's
+            // ActiveOn bit is not held.
+            expect(await open(entered(SYNTHETIC.systems.kestrel,
+                SYNTHETIC.systems.vael)))
+                .toEqual([SYNTHETIC.nebulae.haze]);
+            expect(pictures).toContain(sid(nebulaPict(NEBU.haze, 2)));
+            // The bit shows Vael Veil too, as on the star map.
+            expect(await open(entered(SYNTHETIC.systems.kestrel,
+                SYNTHETIC.systems.vael), new Set([BITS.veilCharted])))
+                .toEqual([SYNTHETIC.nebulae.haze, SYNTHETIC.nebulae.veil]);
         });
 
     it('opens without nebulae when the assets have none', async () => {

@@ -9,7 +9,30 @@ import * as PIXI from 'pixi.js';
 import { MAX_BLEND_MODE } from "../display/max_blend.js";
 import { evaluateNCBTest } from "../nova_plugin/ncb/index.js";
 import { DISCOVERY_ENTERED, DiscoveryLevel } from "../nova_plugin/player/index.js";
+import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data.js";
+import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
+import { loadEachOrSkip } from "./skip_failed_loads.js";
 import { BASE_SCALE, WorldBounds } from "./starmap_viewport.js";
+
+/**
+ * Every nëbu the data defines, for a full map's background: the star
+ * map's and the hypergate map's (both draw them; reference "Star-map
+ * nebulae (nëbu), wave 53" and "Star map caption and gate-map nebulae
+ * (maplabel)"). A nebula that fails to load is left off (and logged, as
+ * `venue`'s) like a system; a data source with no nebulae at all (an older
+ * server, a spec's stand-in assets) just draws none.
+ */
+export async function loadMapNebulae(venue: string,
+    displayAssets: Pick<DisplayAssetDataInterface, 'data'>,
+    simulationData: Pick<SimulationGameDataInterface, 'ids'>)
+    : Promise<NebulaData[]> {
+    const nebulae = displayAssets.data?.Nebula;
+    const ids = (await simulationData.ids).Nebula ?? [];
+    if (!nebulae || ids.length === 0) {
+        return [];
+    }
+    return loadEachOrSkip(venue, 'nebula', ids, id => nebulae.get(id));
+}
 
 /**
  * "The map scales used in Nova are 42.1%, 56.2%, 75.0%, 100.0%, 133.3%,

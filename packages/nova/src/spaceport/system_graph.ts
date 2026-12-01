@@ -188,10 +188,11 @@ export interface SystemGraphOptions {
     laneColor?: number;
     /**
      * The nebulae (nëbu) to draw under the map, with the picture loader
-     * they are drawn through. Only the full star map passes them: the `h`
-     * minimap draws none (measured, reference wave 53, at Holpa Station
-     * inside Holpa Nebula); the hypergate map is not measured and passes
-     * none either. The graph shows the ones the player sees
+     * they are drawn through. The full star map and the hypergate map pass
+     * them (the original's gate map draws them as its star map does,
+     * reference "Star map caption and gate-map nebulae (maplabel)"); the
+     * `h` minimap draws none (measured, reference wave 53, at Holpa
+     * Station inside Holpa Nebula). The graph shows the ones the player sees
      * (starmap_nebulae.ts nebulaVisible) against {@link playerBits} and
      * {@link discoveryOf}.
      */

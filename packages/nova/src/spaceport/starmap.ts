@@ -46,7 +46,7 @@ import {
 } from "./starmap_button_row.js";
 import { MapRefusal } from "./starmap_draw.js";
 import { SystemGraph, SystemGraphOptions } from "./system_graph.js";
-import { visibleNebulae } from "./starmap_nebulae.js";
+import { loadMapNebulae, visibleNebulae } from "./starmap_nebulae.js";
 import { TerritoryOwner } from "./starmap_borders.js";
 import { loadEachOrSkip } from "./skip_failed_loads.js";
 
@@ -396,7 +396,8 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
             this.displayAssets.textureFromCicn(MISSION_MARK_VIEWED_CICN),
         ]);
         this.missionMarkTextures = { active, viewed };
-        this.nebulae = await this.loadNebulae();
+        this.nebulae = await loadMapNebulae('Starmap', this.displayAssets,
+            this.simulationData);
         // The map is built in the background with its display world, and
         // that world can be torn down while the loads above are in
         // flight — an exit to the title, or a jump, within a second of
@@ -419,22 +420,6 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         this.container.addChild(this.portsLabel, this.portsValue,
             this.hazardsLabel, this.hazardsValue, this.dateText);
         this.container.addChild(this.findDialog.container);
-    }
-
-    /**
-     * Every nëbu the data defines, for the full map's background. A
-     * nebula that fails to load is left off (and logged) like a system;
-     * a data source with no nebulae at all (an older server, a spec's
-     * stand-in assets) just draws none.
-     */
-    private async loadNebulae(): Promise<NebulaData[]> {
-        const nebulae = this.displayAssets.data?.Nebula;
-        const ids = (await this.simulationData.ids).Nebula ?? [];
-        if (!nebulae || ids.length === 0) {
-            return [];
-        }
-        return loadEachOrSkip('Starmap', 'nebula', ids,
-            id => nebulae.get(id));
     }
 
     /**
