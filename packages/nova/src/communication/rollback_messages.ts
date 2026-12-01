@@ -1,7 +1,7 @@
 import { Communicator } from "nova_ecs/plugins/multiplayer_plugin";
 import { Subscription } from "rxjs";
 import { warnThrottled } from "../common/log_throttle.js";
-import { InputRecord, PROTOCOL_VERSION, RollbackProtocolMessage, SpeedVote, unwrapRollbackMessage, wrapRollbackMessage } from "./rollback_protocol.js";
+import { InputRecord, PROTOCOL_VERSION, RollbackProtocolMessage, SpeedVote, unwrapRollbackMessage, wrapRollbackMessage, DataDeclaration } from "./rollback_protocol.js";
 import { liveWireFingerprint } from "./wire_schemas.js";
 
 /**
@@ -109,8 +109,14 @@ export type CatchUpMessage = Extract<RollbackProtocolMessage, { kind: 'catchUp' 
  */
 export function requestCatchUp(
     communicator: Communicator,
-    { timeoutMs, fresh, systems, speedVote }:
-        { timeoutMs: number, fresh: boolean, systems?: string, speedVote?: SpeedVote },
+    { timeoutMs, fresh, systems, speedVote, data, onRefused }:
+        {
+            timeoutMs: number, fresh: boolean, systems?: string, speedVote?: SpeedVote,
+            /** This peer's game data (bring-your-own data), declared on every request. */
+            data?: DataDeclaration,
+            /** Told the relay's reason when it refuses the join. */
+            onRefused?: (reason: string) => void,
+        },
     onCatchUp: (catchUp: CatchUpMessage) => void,
 ): Promise<CatchUpMessage | undefined> {
     return new Promise<CatchUpMessage | undefined>(resolve => {
@@ -132,6 +138,7 @@ export function requestCatchUp(
                 clearTimeout(timeout);
                 subscription.unsubscribe();
                 console.error(`The relay refused the join: ${rollbackMessage.reason}`);
+                onRefused?.(rollbackMessage.reason);
                 resolve(undefined);
             } else if (rollbackMessage?.kind === 'joinWarning') {
                 console.warn(`The relay warned about this join: ${rollbackMessage.reason}`);
@@ -152,6 +159,7 @@ export function requestCatchUp(
                     ...(schema !== undefined ? { schema } : {}),
                     ...(systems !== undefined ? { systems } : {}),
                     ...(speedVote !== undefined ? { speedVote } : {}),
+                    ...(data !== undefined ? { data } : {}),
                 }), server);
             }
         };

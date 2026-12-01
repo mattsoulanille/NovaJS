@@ -62,6 +62,14 @@ class RoomCommunicator implements Communicator {
 
 export class MultiRoom {
     private roomMap: DefaultMap<string, [Communicator, () => void]>;
+    /**
+     * SERVER side: the name of every room a peer enters (each `inRoom`),
+     * after its peer set has been updated. The relay opens a room nobody
+     * declared in advance from this (nova_plugin/server_plugin.ts): a
+     * bring-your-own-data player's systems the server's own data may not
+     * have, docs/byo_data.md.
+     */
+    readonly roomEntered = new Subject<string>();
     private roomPeers = new DefaultMap<string, Peers>(() =>
         new Peers(new BehaviorSubject(new Set())));
 
@@ -107,6 +115,9 @@ export class MultiRoom {
                     room: message.room,
                     peers: currentPeers,
                 }), currentPeers);
+                if (message.inRoom) {
+                    this.roomEntered.next(message.room);
+                }
             });
         }
 

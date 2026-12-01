@@ -8,3 +8,10 @@ export const controlBitNamespacesPath = prefix + "controlBitNamespaces";
 // `<systemResourcesPath>/<encoded system id>.json`.
 export const systemResourcesPath = prefix + "systemResources";
 export const settingsPrefix = "/settings/";
+// The served game data's fingerprint and per-file manifest (bring-your-own
+// data, docs/byo_data.md; common/game_data_routes.ts DataFingerprintJson),
+// as `<dataFingerprintPath>.json`.
+export const dataFingerprintPath = prefix + "dataFingerprint";
+// The game data a multiplayer room is pinned to, as
+// `<roomDataPath><encoded room name>.json` (404: not pinned yet).
+export const roomDataPath = "/roomData/";

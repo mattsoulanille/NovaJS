@@ -49,6 +49,9 @@ export class WorkerRoomCommunicator implements Communicator {
     }
 
     updateRoomState(state: WorkerRoomState) {
+        if (this.detached) {
+            return;
+        }
         if ('uuid' in state && state.uuid !== undefined) {
             this.uuid = state.uuid;
         }
@@ -64,11 +67,30 @@ export class WorkerRoomCommunicator implements Communicator {
     }
 
     receiveMessage(source: string, message: unknown) {
+        if (this.detached) {
+            return;
+        }
         this.messages.next({ source, message });
     }
 
     sendMessage(message: unknown, destination?: string | Set<string>) {
+        if (this.detached) {
+            return;
+        }
         void this.sendToRoom(message, destination);
+    }
+
+    private detached = false;
+
+    /**
+     * Cuts this world off from the room for good: nothing more is
+     * received or sent, and the room shows no server, so the world plays
+     * on alone (a join the relay refused, e.g. for different game data).
+     */
+    detach() {
+        this.detached = true;
+        this.servers.next(new Set());
+        this.peers.current.next(new Set(this.uuid !== undefined ? [this.uuid] : []));
     }
 }
 
