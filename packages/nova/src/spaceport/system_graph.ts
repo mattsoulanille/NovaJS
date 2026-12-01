@@ -37,8 +37,8 @@ import {
     originalZoomStep, scalePos, worldBoundsOf, ZOOM_STEP,
 } from "./starmap_viewport.js";
 import {
-    knownLinks, placeKey, reachablePaths, representativeSystems,
-    resolveGateLinks, systemVisible,
+    findSystemByName, knownLinks, placeKey, reachablePaths,
+    representativeSystems, resolveGateLinks, systemVisible,
 } from "./system_graph_data.js";
 
 /**
@@ -721,9 +721,12 @@ export class SystemGraph {
     }
 
     /**
-     * Selects (and centers on) a system by name for the Find button.
-     * Exact match first, then a unique prefix match. Returns the id, or
-     * undefined if no match.
+     * Selects (and centers on) a system by name for the Find button: the
+     * shortest explored name the text begins, case and punctuation
+     * ignored (system_graph_data.ts findSystemByName; mappan: "Sa" found
+     * Sale, "Kon" K'onl, "Al" Allia, "ania" nothing). Returns the system
+     * found, or undefined if none (the map then plays snd 153, a find
+     * 154).
      *
      * Searches only systems the player has ENTERED. The map draws a dim
      * ring of neighbours and any active mission's destination without
@@ -738,18 +741,25 @@ export class SystemGraph {
      * back to cyan) while the pick stays what Done transits to; a name
      * that only an UNEXPLORED system answers to focuses the current
      * system, as Space does (the original's Find of the unexplored Kit
-     * Gate N3); a name nothing answers to changes nothing.
+     * Gate N3), and counts as found when the map offers that system (its
+     * snd 154, mappan) — the current system is returned; a name nothing
+     * answers to changes nothing.
      */
     findByName(name: string): string | undefined {
         const explored = (id: string) =>
             this.discoveryOf(id) >= DISCOVERY_ENTERED;
         const found = this.matchName(name, explored);
         if (found === undefined) {
-            if (this.selectable
-                && this.matchName(name, id => !explored(id)) !== undefined) {
-                this.focusCurrent();
+            const unexplored = this.selectable
+                ? this.matchName(name, id => !explored(id)) : undefined;
+            if (unexplored === undefined) {
+                return undefined;
             }
-            return undefined;
+            this.focusCurrent();
+            // GUESS: an unexplored system the gate does not offer is not
+            // "found" (the star map's 153); only an offered one was run.
+            return this.selectable?.has(unexplored)
+                ? this.currentSystem : undefined;
         }
         if (this.selectable) {
             this.centerOn(found);
@@ -767,31 +777,16 @@ export class SystemGraph {
         return found;
     }
 
-    /** The system `name` names among those `accept` lets through: an exact
-     * match, else the only prefix match. */
+    /** The system `name` names among those `accept` lets through
+     * (system_graph_data.ts findSystemByName: the alphabetically first
+     * name it begins, punctuation and case ignored). */
     private matchName(name: string, accept: (id: string) => boolean)
         : string | undefined {
-        const wanted = name.trim().toLowerCase();
-        if (!wanted) {
-            return undefined;
-        }
-        let prefixMatch: SystemData | undefined;
-        let prefixMatches = 0;
-        for (const { system } of this.clickTargets) {
-            if (!accept(system.id)) {
-                continue;
-            }
-            const candidate = displayName(system.name).toLowerCase();
-            if (candidate === wanted) {
-                return system.id;
-            }
-            if (candidate.startsWith(wanted)) {
-                prefixMatch = system;
-                prefixMatches++;
-            }
-        }
-        return prefixMatch && prefixMatches === 1 ? prefixMatch.id
-            : undefined;
+        return findSystemByName(name, this.clickTargets
+            .filter(({ system }) => accept(system.id))
+            .map(({ system }) => ({
+                id: system.id, name: displayName(system.name),
+            })));
     }
 
     /** The system the brackets and the column show in destination-picker

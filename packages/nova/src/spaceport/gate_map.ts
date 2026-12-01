@@ -599,8 +599,9 @@ export class GateMap extends Menu<GateMapResult> {
         }
         const name = await this.findDialog.show();
         if (name && this.systemGraph) {
-            // As the star map's: 154 for a system found (picked or only
-            // shown), 153 for none (mappan).
+            // As the star map's: 154 for a system found (picked, only
+            // shown, or the unexplored offered destination that puts the
+            // view back on the current system), 153 for none (mappan).
             this.row.sound.next(this.systemGraph.findByName(name) === undefined
                 ? MAP_NOT_FOUND_SOUND : MAP_FOUND_SOUND);
         }

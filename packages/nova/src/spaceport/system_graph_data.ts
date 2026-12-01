@@ -189,3 +189,44 @@ export function reachablePaths(systems: ReadonlyMap<string, SystemData>,
     }
     return paths;
 }
+
+/**
+ * A name as the map's Find compares it: lower case, with everything but
+ * letters, digits and spaces dropped — the original's Find of "Kon" found
+ * K'onl (reference "Star map pan, Space and Find sounds (mappan)").
+ */
+export function findKey(name: string): string {
+    return name.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
+}
+
+/**
+ * The system the map's Find takes for what the player typed, among
+ * `candidates` (the explored systems, each with its shown name), or
+ * undefined: the names that START with it, compared by {@link findKey}
+ * ("Uro" found Uroa, "ania" found nothing, "kania" found Kania), and of
+ * several the SHORTEST ("Sa" found Sale over Sanddown, "Kon" K'onl over
+ * Kontik, "Al" Allia over Aldebaran, Alphara and Altair, "He" Hepen over
+ * Heraan and Hel'A'Forius: not the alphabetically first, nor the nearest
+ * to the view). Measured in reference "Star map pan, Space and Find
+ * sounds (mappan)". Between names of one length the alphabetically first
+ * (GUESS: no such tie was run).
+ */
+export function findSystemByName(typed: string,
+    candidates: Iterable<{ id: string, name: string }>): string | undefined {
+    const wanted = findKey(typed);
+    if (!wanted) {
+        return undefined;
+    }
+    let best: { id: string, key: string } | undefined;
+    for (const { id, name } of candidates) {
+        const key = findKey(name);
+        if (!key.startsWith(wanted)) {
+            continue;
+        }
+        if (best === undefined || key.length < best.key.length
+            || (key.length === best.key.length && key < best.key)) {
+            best = { id, key };
+        }
+    }
+    return best?.id;
+}

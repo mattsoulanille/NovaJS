@@ -242,14 +242,16 @@ describe('the maps\' pan memory and sounds (mappan)', () => {
     it('plays the same sounds on the gate map', async () => {
         const gate = await openGateMap(defaultMapViewState());
         gate.press('firePrimary');
-        // Offered (picked), explored but not offered (shown), unexplored
-        // (back to the current system), nothing.
+        // Offered (picked), explored but not offered (shown), the
+        // unexplored offered N3 (back to the current system, but found:
+        // 154 on the original), nothing.
         await gate.find('Kit Gate N2');
         await gate.find('Kit Gate Lane');
         await gate.find('Kit Gate N3');
+        expect(gate.map.graph?.focusedSystem).toBe(N1);
         await gate.find('Zzzq');
         expect(gate.sounds).toEqual([MAP_SPACE_SOUND, MAP_FOUND_SOUND,
-            MAP_FOUND_SOUND, MAP_NOT_FOUND_SOUND, MAP_NOT_FOUND_SOUND]);
+            MAP_FOUND_SOUND, MAP_FOUND_SOUND, MAP_NOT_FOUND_SOUND]);
         await gate.close();
     });
 });
