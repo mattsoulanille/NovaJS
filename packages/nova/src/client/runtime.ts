@@ -30,6 +30,7 @@ import type { FleetLedger } from './fleet_ledger.js';
 import type { NextHopPrefetch } from './next_hop_prefetch.js';
 import type { PlayerPersistence } from './player_save.js';
 import type { SessionTransitions } from './session_transitions.js';
+import type { RoomKeys } from './room_keys.js';
 
 export interface ClientRuntime {
     readonly app: PIXI.Application;
@@ -71,6 +72,8 @@ export interface ClientRuntime {
      * entry asks it for the sim worker's seed.
      */
     nextHopPrefetch?: NextHopPrefetch;
+    /** Which room a system entry joins (bring-your-own data, room_keys.ts). */
+    roomKeys?: RoomKeys;
 }
 
 /**
