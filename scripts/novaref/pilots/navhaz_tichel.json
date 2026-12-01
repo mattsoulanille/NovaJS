@@ -1,0 +1,15 @@
+{
+  "name": "novaref-navhaz-tichel",
+  "edits": {
+    "stellar": 1405,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "exploreAll": true,
+    "missionBits": {},
+    "nickname": "Probe",
+    "shipName": "navhaz-tichel"
+  }
+}
