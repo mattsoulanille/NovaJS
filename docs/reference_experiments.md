@@ -32484,6 +32484,87 @@ without a record stop).
 its recorder going; jrand `recording.mp4` with frame stamps: `j` at
 frames 776 and 2269; jfar shots `17-b-a00` to `46-back-late`).
 
+### Mission escorts through gates and wormholes, NOVAREF_OWNER=mescgate: a following (ShipSyst -6) escort comes out of the SAME hypergate or wormhole as the player, at its centre, 0.1-0.75 s after the player, fading in nearly at rest, and flies to formation; ShipStart 1 and ShipStart 0 alike (no random place, unlike a jump's ShipStart 0) (2026-11-30)
+
+**Question** (Matthew 2026-11-30): "This pilot has a mission that grants
+an escort for its duration. That escort should, I believe, appear with me
+when traveling through wormholes or hypergates (a similar one does in the
+original game), but instead, they fly in from the edge of the system each
+time." His pilot (`pilots_debug/Cade_Connelly_mission_granted_escort_should_appear_through_hypergates_and_wormholes.plt`)
+holds ARPIA's invisible mïsn 950 "Silent Mission - 949" (Pirate Raid IV's
+wingman Jullin): ShipCount 1, **ShipSyst -6**, düde 291, ShipGoal 3,
+ShipBehav 1, **ShipStart 0** (Pirate Raid I's mïsn 930 is the same with
+ShipStart 1).
+
+**Rig** (run-only plug-in `scripts/novaref/kits/xg_escortgate.mjs`, pilots
+and scenarios from `evidence/20261130-mescgate/tools/gen.mjs`, driven by
+hand through `loops/interactive.mjs` and `tools/send.sh`). sÿst 1691 XG
+Gate A: spöb 1390 XG Port (Kit Sub Port's station) at (0, 0), a usable
+hypergate 1391 (stock gate art, CustSndID 120) at (200, 0) linked to 1393
+in sÿst 1692 XG Gate B, a wormhole 1392 (stock spöb 465's art) at
+(-170, 0) linked to 1394 in sÿst 1693 XG Worm C. The missionescort mission
+moved to XG Port: mïsn 1120 (ShipStart 1) and 1122 (ShipStart 0), ShipSyst
+-6, ShipGoal 3, ShipBehav 1, the Kit Escort (Speed 900); the inertialess
+Kit Lancer (Speed 800). Each run: land, accept, leave, wait 12-14 s (the
+escort beside the player), click the gate / wormhole (it selects it for
+`l`), `l` (`l`, Tab, Return for the gate map), `Down` to brake after the
+arrival; for the gates the same back from B. Read off the 30 fps
+recordings frame by frame (`runs/<run>/<ts>/an/sheet_*.png`).
+
+| run | transit | player's first frame | escort's first frame | where |
+|---|---|---|---|---|
+| gin (ShipStart 1) | A -> B, gate | 1572 | **1575** (+0.1 s) | a grey fade-in AT the gate's centre, still for about 0.4 s, then flew out to formation (overshot the braking player, came back) |
+| gin | B -> A, gate | 3028 | **3050** (+0.73 s) | the same |
+| g0 (ShipStart 0) | A -> B, gate | 1422-1424 | **1428** (+0.13-0.2 s) | the same |
+| g0 | B -> A, gate | 2950 | **2958** (+0.27 s) | the same |
+| w0 (ShipStart 0) | A -> C, wormhole | 3575 | **3580** (+0.17 s) | a grey fade-in AT the wormhole's centre, then flew to the player |
+| win (ShipStart 1) | A -> C, wormhole | 884 | **892** (+0.27 s) | the same |
+
+**Findings.**
+1. A following mission escort comes through a hypergate or a wormhole
+   WITH the player: it appears at the arrival gate's (wormhole's) centre a
+   moment after the player (0.1-0.75 s here), fading in from grey, nearly
+   at rest, and flies from there to its formation station: the same
+   emergence as the hired escorts (wave 59).
+2. ShipStart does not matter here: the ShipStart 0 escort (Matthew's
+   mïsn 950 value), which gets a random place after a hyperspace jump
+   ("Mission escorts across a jump"), came out of the gate and the
+   wormhole like the ShipStart 1 one, all six times.
+3. Side note: a wormhole arrival puts the player at the wormhole's centre
+   too, coasting out (both runs west, with CustSndID -1; two samples only).
+
+**NovaJS (main 87f8c4d9): mismatch.** A gate transit holds the hired
+escorts until GateArrivalSystem has placed the player (`carriedBatchMustHold`)
+and gave the mission ships no arrival at all
+(`N/client/system_entry.ts`), so every following escort took its
+ShipStart roll: scatter for ShipStart 0, a random hyperspace jump-in at
+the edge for 1. Headless with Matthew's pilot
+(`N/scripts/mission_escort_gate_browser.mjs`): Jullin first seen 1,469 px
+from the arrival hypergate and 11,482 px from the arrival wormhole.
+
+**Applied** (this branch): `gateEmergenceArrival`
+(`N/client/system_entry.ts`) turns a gate / wormhole entry into a
+`MissionShipArrival` with `gate`: the arrival gate's spöb position and
+the emergence direction GateArrivalSystem gives the player
+(`gateEmergenceAngle`, now shared, `N/nova_plugin/travel/gate_transit_plugin.ts`);
+`buildShip` (`N/nova_plugin/missions/mission_ship_spawn.ts`) puts a
+following formation escort ON that centre, at rest, facing that way, for
+every ShipStart (`arrivesWithOwner`); FormationSystem flies it to its
+station. The hyperspace rule is unchanged (ShipStart 0 / 2 keep their
+roll). Not modelled: the fade-in and the 0.1-0.75 s delay (it comes out
+with the player's own insertion, as the hired escorts come out a tick
+after). GUESS: ShipStart 2 and the nav defaults (not run) come out the
+same. No synced component changed. The headless run after the fix:
+Jullin first seen 0 px from the hypergate's and the wormhole's centre, 85
+px from the player 8 s later.
+
+Confidence: high (six transits, both ShipStarts, both directions through
+the gate, frame-read).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-mescgate/runs/{gin,g0,w0,win}/<ts>-mg_<run>/`
+(`recording.mp4`, `an/sheet_b*.png` / `sheet_a.png` / `sheet_c*.png`,
+shots `07-b-a00.png`, `14-a-a00.png`, `05-c-a00.png`).
+
 ### Mission escort orders, missionescort: a mission's protect-the-player escort takes every escort order: the panel row of its hull's category follows the order (Attack / Defend / Hold Position / Formation), `v` holds it while the player flies away and `c` brings it back; an attack on a real target was not reached (2026-11-29)
 
 **Question** (Matthew, round 2, 2026-11-28): the mission escort shows in
