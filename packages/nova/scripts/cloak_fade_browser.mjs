@@ -145,8 +145,10 @@ if (EXPECT === 'fade') {
     check('cloaking: a 0.22 ghost by 1.8 s', Math.abs(near(on, 1800) - 0.22) < 0.02, near(on, 1800));
     check('decloaking: still faint at 0.3 s', near(off, 300) < 0.5, near(off, 300));
     check('decloaking: fully visible by 1.8 s', near(off, 1800) === 1, near(off, 1800));
+    // Reversed at 0.9 s the fade is already past its half-way step (about
+    // 0.36): it must turn round there, short of the 0.22 ghost.
     const minRev = Math.min(...rev.map(s => s.alpha));
-    check('reversed mid-fade without vanishing', minRev > 0.4 && near(rev, 2400) === 1,
+    check('reversed mid-fade without vanishing', minRev > 0.25 && near(rev, 2400) === 1,
         `min ${minRev.toFixed(2)}`);
     check('a press 0.4 s into a cloak is ignored (still a ghost at 1.8 s)',
         Math.abs(near(early, 1800) - 0.22) < 0.02, near(early, 1800));

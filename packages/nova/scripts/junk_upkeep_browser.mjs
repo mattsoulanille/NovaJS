@@ -7,10 +7,12 @@
  * second for SECONDS while the ship idles. Tribbles grow a ton per step
  * (4.66 s, an extra after every fourth: ~3.73 s a ton), so Free must fall
  * by about SECONDS / 3.73. Then `p` > Cargo is read and screenshotted.
+ * TONS must leave room for that growth: SHIP nova:128 holds 10 tons, so
+ * the old defaults (20 tons, 40 s of growth) never fitted.
  *
  *   PORT=<own server port> node scripts/junk_upkeep_browser.mjs
- *       [SYSTEM=nova:128] [SHIP=nova:128] [JUNK=arpia:151] [TONS=20]
- *       [SECONDS=40] [OUT=<dir>]
+ *       [SYSTEM=nova:128] [SHIP=nova:128] [JUNK=arpia:151] [TONS=1]
+ *       [SECONDS=25] [OUT=<dir>]
  *   (from packages/nova, with `PORT=<port> node dist/server.js` running)
  *
  * Exit 0 when Free fell by the expected tons (±1) and the page logged no
@@ -28,8 +30,8 @@ if (!PORT) {
 const SYSTEM = process.env.SYSTEM ?? 'nova:128';
 const SHIP = process.env.SHIP ?? 'nova:128';
 const JUNK = process.env.JUNK ?? 'arpia:151';
-const TONS = Number(process.env.TONS ?? '20');
-const SECONDS = Number(process.env.SECONDS ?? '40');
+const TONS = Number(process.env.TONS ?? '1');
+const SECONDS = Number(process.env.SECONDS ?? '25');
 const OUT = process.env.OUT ?? os.tmpdir();
 const CHROME = process.env.CHROME_PATH
     ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';

@@ -5,8 +5,9 @@
  * stopped; `l` selects the gate from there (the REQUEST line, snd 151, the
  * gate stays closed); the autopilot then flies on with no press until the
  * ship enters the 249 px clearance square, where it is cleared with no
- * press ("Cleared for hypergate entry, <ship>.", snd 151 again, the gate
- * opens and runs its working loop) and stopped beside the gate. The gate
+ * press (a "...cleared for hypergate entry" form, STR# 2002 #91-93, snd
+ * 151 again, the gate opens and runs its working loop) and stopped beside
+ * the gate. The gate
  * then gives up (the clearance lapses, STELLAR_CLEARANCE_MS) and closes,
  * silently; a later `l` there clears the ship again (snd 151) and the gate
  * reopens.
@@ -315,7 +316,9 @@ await wait(1500);
 r = await recorded();
 const clearLines = r.lines.filter(l => l.t >= beforeApproach && l.line);
 const clearSounds = r.sounds.filter(s => s.t >= beforeApproach);
-check('automatic clearance line', /^Cleared for hypergate entry, .*\.$/
+// Any of STR# 2002 #91-93: the automatic clearance draws its form too
+// (status_message_plugin.ts, since 68d88628).
+check('automatic clearance line', /cleared for hypergate entry/i
     .test(clearLines[0]?.line ?? ''), clearLines[0]?.line);
 check('clearance sound is snd 151 alone', clearSounds.length === 1
     && clearSounds[0].id === 'nova:151', JSON.stringify(clearSounds));
