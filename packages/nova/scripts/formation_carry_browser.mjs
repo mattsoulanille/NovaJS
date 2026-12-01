@@ -24,6 +24,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -103,17 +104,11 @@ const sample = () => page.evaluate(() => {
 
 // A fresh pilot with the Afterburner and a full tank.
 await boot(`http://localhost:${PORT}/?reset=1&mute=1&system=${SYSTEM}&enter=1`);
-const edited = await page.evaluate(() => {
-    window.novaSaveNow();
-    const save = JSON.parse(localStorage.getItem('novajs:save'));
+await editPilotSave(page, `http://localhost:${PORT}`, save => {
     save.data.outfits = [...save.data.outfits.filter(([id]) => id !== 'nova:197'),
         ['nova:197', 1]];
-    return JSON.stringify(save);
 });
-await page.evaluateOnNewDocument(
-    s => localStorage.setItem('novajs:save', s), edited);
 await boot(`http://localhost:${PORT}/?mute=1&enter=1`);
-await page.evaluate(() => localStorage.removeItem('novajs:save-pending'));
 const hull = await page.evaluate(() => {
     const peerId = window.communicator?.uuid;
     for (const [, entity] of window.displayWorld.entities) {

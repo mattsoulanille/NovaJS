@@ -19,6 +19,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -94,16 +95,10 @@ async function free() {
 
 await boot(`http://localhost:${PORT}/?reset=1&mute=1&ship=${SHIP}`
     + `&system=${SYSTEM}&enter=1`);
-const edited = await page.evaluate((junk, tons) => {
-    window.novaSaveNow();
-    const save = JSON.parse(localStorage.getItem('novajs:save'));
-    save.data.cargo = [[`junk:${junk}`, tons]];
-    return JSON.stringify(save);
-}, JUNK, TONS);
-await page.evaluateOnNewDocument(
-    s => localStorage.setItem('novajs:save', s), edited);
+await editPilotSave(page, `http://localhost:${PORT}`, save => {
+    save.data.cargo = [[`junk:${JUNK}`, TONS]];
+});
 await boot(`http://localhost:${PORT}/?mute=1&enter=1`);
-await page.evaluate(() => localStorage.removeItem('novajs:save-pending'));
 
 const readings = [];
 const start = Date.now();

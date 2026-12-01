@@ -23,6 +23,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -200,16 +201,10 @@ async function flyUntil(gateUuid, done, label) {
 
 // A pilot with ränk nova:147 (hypergate access), Raven, in Alphara.
 await boot(`http://localhost:${PORT}/?reset=1&mute=1&system=${SYSTEM}&ship=${SHIP}&enter=1`);
-const edited = await page.evaluate(() => {
-    window.novaSaveNow();
-    const save = JSON.parse(localStorage.getItem('novajs:save'));
+await editPilotSave(page, `http://localhost:${PORT}`, save => {
     save.data.ranks = [...new Set([...(save.data.ranks ?? []), 'nova:147'])];
-    return JSON.stringify(save);
 });
-await page.evaluateOnNewDocument(
-    s => localStorage.setItem('novajs:save', s), edited);
 await boot(`http://localhost:${PORT}/?mute=1&enter=1`);
-await page.evaluate(() => localStorage.removeItem('novajs:save-pending'));
 
 const gate = await page.evaluate(() => {
     for (const [uuid, entity] of window.displayWorld.entities) {

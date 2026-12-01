@@ -28,6 +28,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -70,18 +71,12 @@ async function run(label, record) {
     };
     await boot(`http://localhost:${PORT}/?reset=1&mute=1&system=${SYSTEM}&enter=1`);
     if (record !== undefined) {
-        const edited = await page.evaluate((system, value) => {
-            window.novaSaveNow();
-            const save = JSON.parse(localStorage.getItem('novajs:save'));
+        await editPilotSave(page, `http://localhost:${PORT}`, save => {
             save.data.legalRecords = [
-                ...save.data.legalRecords.filter(([s]) => s !== system),
-                [system, value]];
-            return JSON.stringify(save);
-        }, SYSTEM, record);
-        await page.evaluateOnNewDocument(
-            s => localStorage.setItem('novajs:save', s), edited);
+                ...save.data.legalRecords.filter(([s]) => s !== SYSTEM),
+                [SYSTEM, record]];
+        });
         await boot(`http://localhost:${PORT}/?mute=1&enter=1`);
-        await page.evaluate(() => localStorage.removeItem('novajs:save-pending'));
     }
 
     /** The player (its target) and each escort's order, engagement and

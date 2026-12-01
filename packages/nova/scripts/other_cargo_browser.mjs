@@ -21,6 +21,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -135,20 +136,14 @@ async function refuseOffers() {
 
 // A fresh pilot in Sol, its save edited to the reference's hold.
 await boot(`http://localhost:${PORT}/?reset=1&mute=1&system=nova:130&enter=1`);
-const edited = await page.evaluate(mission => {
-    window.novaSaveNow();
-    const save = JSON.parse(localStorage.getItem('novajs:save'));
+await editPilotSave(page, `http://localhost:${PORT}`, save => {
     save.data.ship = 'nova:138';
     save.data.cargo = [
         ['cargo:5', 3], ['junk:nova:132', 1], ['junk:nova:138', 5],
-        ...(mission ? [['mission:nova:250', 4]] : []),
+        ...(MISSION ? [['mission:nova:250', 4]] : []),
     ];
-    return JSON.stringify(save);
-}, MISSION);
-await page.evaluateOnNewDocument(
-    s => localStorage.setItem('novajs:save', s), edited);
+});
 await boot(`http://localhost:${PORT}/?mute=1&enter=1`);
-await page.evaluate(() => localStorage.removeItem('novajs:save-pending'));
 await page.evaluate(() => window.novaAutopilot.navigateTo('planet nova:128'));
 await page.waitForFunction(
     () => document.body.classList.contains('nova-docked'),

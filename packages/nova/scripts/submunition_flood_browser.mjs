@@ -34,6 +34,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 import { ENGINE_LIMITS } from '../dist/src/nova_plugin/core/engine_limits.js';
 
 const PORT = process.env.PORT;
@@ -84,18 +85,13 @@ async function tap(code) {
 }
 
 // A fresh pilot, then the save rewritten to carry only the launchers. It
-// is written before the reloaded page's scripts run: the unloading page
-// saves on its way out and would clobber an edit made now.
+// is written from the title page (lib/pilot_save.mjs): the game page
+// saves on its way out and would clobber an edit made while it runs.
 await boot(`http://localhost:${PORT}/?reset=1&mute=1&ship=${SHIP}`
     + `&system=${SYSTEM}&enter=1`);
-const edited = await page.evaluate(outfits => {
-    window.novaSaveNow();
-    const save = JSON.parse(localStorage.getItem('novajs:save'));
-    save.data.outfits = outfits;
-    return JSON.stringify(save);
-}, OUTFITS);
-await page.evaluateOnNewDocument(
-    s => localStorage.setItem('novajs:save', s), edited);
+await editPilotSave(page, `http://localhost:${PORT}`, save => {
+    save.data.outfits = OUTFITS;
+});
 await boot(`http://localhost:${PORT}/?mute=1&enter=1`);
 
 await page.evaluate(() => {

@@ -22,6 +22,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -93,9 +94,7 @@ const capacity = Number(empty[empty.indexOf('Free:') + 1]);
 if (!(capacity > 0)) {
     throw new Error(`no cargo capacity read: ${JSON.stringify(empty)}`);
 }
-const edited = await page.evaluate(capacity => {
-    window.novaSaveNow();
-    const save = JSON.parse(localStorage.getItem('novajs:save'));
+await editPilotSave(page, `http://localhost:${PORT}`, save => {
     save.data.cargo = [['cargo:2', capacity]];
     save.data.missions = [['nova:634', {
         id: 'nova:634', acceptedDay: 0, acceptedAt: 'nova:128',
@@ -103,10 +102,7 @@ const edited = await page.evaluate(capacity => {
         cargoType: 53, cargoQty: 0, cargoLoaded: true, travelDone: false,
         deadlineDay: null,
     }]];
-    return JSON.stringify(save);
-}, capacity);
-await page.evaluateOnNewDocument(
-    s => localStorage.setItem('novajs:save', s), edited);
+});
 await boot(`http://localhost:${PORT}/?mute=1&enter=1`);
 const flying = await cargoPane();
 console.log('in flight', JSON.stringify(flying));

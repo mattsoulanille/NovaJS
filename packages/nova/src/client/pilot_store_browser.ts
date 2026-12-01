@@ -342,10 +342,17 @@ function pilotDataUnavailable(local: Storage): KeyValueStorage {
 
 declare global {
     interface Window {
-        /** Console handle on the pilot store: status() and flush(). */
+        /**
+         * Console handle on the pilot store: status() and flush(), and
+         * getItem/setItem through the store itself (what the headless
+         * scripts read and seed a pilot's save with:
+         * scripts/lib/pilot_save.mjs).
+         */
         novaPilotStore?: {
             status: () => ReturnType<PilotStore['status']>,
             flush: () => Promise<void>,
+            getItem: (key: string) => string | null,
+            setItem: (key: string, value: string) => void,
         };
     }
 }
@@ -486,6 +493,8 @@ export async function installBrowserPilotStore():
     window.novaPilotStore = {
         status: () => store.status(),
         flush: () => store.flush(),
+        getItem: key => store.getItem(key),
+        setItem: (key, value) => store.setItem(key, value),
     };
     return store;
 }

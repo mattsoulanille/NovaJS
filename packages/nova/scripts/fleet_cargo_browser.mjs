@@ -24,6 +24,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -179,17 +180,11 @@ async function landAt(planet) {
 
 // A fresh pilot with money for hires and goods.
 await boot(`http://localhost:${PORT}/?reset=1&mute=1&system=${SYSTEM}&enter=1`);
-const edited = await page.evaluate(() => {
-    window.novaSaveNow();
-    const save = JSON.parse(localStorage.getItem('novajs:save'));
+await editPilotSave(page, `http://localhost:${PORT}`, save => {
     save.data.credits = 5_000_000;
     save.data.cargo = [];
-    return JSON.stringify(save);
 });
-await page.evaluateOnNewDocument(
-    s => localStorage.setItem('novajs:save', s), edited);
 await boot(`http://localhost:${PORT}/?mute=1&enter=1`);
-await page.evaluate(() => localStorage.removeItem('novajs:save-pending'));
 await landAt(PLANET);
 await shot('port');
 

@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { CHROME_PATH, CHROME_ARGS, VIEWPORT, BASE_URL } from './config.mjs';
+import { writePilotSave } from '../scripts/lib/pilot_save.mjs';
 
 export async function launchBrowser() {
     return puppeteer.launch({
@@ -54,12 +55,13 @@ export async function openGame(browser, params = {}, { settleMs = 6000, entry = 
 }
 
 /**
- * Open the game restoring a crafted localStorage save (novajs:save v1),
- * so scenarios can start with credits, cargo, active missions and outfits
- * the default fresh pilot lacks. The save is injected before any page
- * script runs (evaluateOnNewDocument) and the URL omits ?reset (which
- * would wipe it). `save` is the SaveData payload (ship/outfits/system
- * required; credits/cargo/missions/... optional — see save_game.ts).
+ * Open the game restoring a crafted save (novajs:save v1), so scenarios
+ * can start with credits, cargo, active missions and outfits the default
+ * fresh pilot lacks. The save is written through the page's pilot store
+ * (IndexedDB) from the title page first (scripts/lib/pilot_save.mjs) and
+ * the URL omits ?reset (which would wipe it). `save` is the SaveData
+ * payload (ship/outfits/system required; credits/cargo/missions/...
+ * optional — see save_game.ts).
  */
 export async function openGameWithSave(browser, save, { settleMs = 6000 } = {}) {
     const page = await browser.newPage();
@@ -67,10 +69,7 @@ export async function openGameWithSave(browser, save, { settleMs = 6000 } = {}) 
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     page.on('pageerror', e => errors.push(String(e)));
 
-    const envelope = JSON.stringify({ version: 1, data: save });
-    await page.evaluateOnNewDocument((key, val) => {
-        try { window.localStorage.setItem(key, val); } catch { /* ignore */ }
-    }, 'novajs:save', envelope);
+    await writePilotSave(page, BASE_URL, { version: 1, data: save });
 
     // No ?reset — that wipes the save before it is read. ?enter skips the
     // title screen and boots straight into the game using the save's

@@ -31,6 +31,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -112,24 +113,18 @@ await page.goto(`http://localhost:${PORT}/?reset=1&mute=1&system=${SYSTEM}`
     + '&enter=1', { waitUntil: 'networkidle2', timeout: 120000 });
 await inSpace(SYSTEM);
 await wait(3000);
-const edited = await page.evaluate((outfits, bits) => {
-    window.novaSaveNow();
-    const save = JSON.parse(localStorage.getItem('novajs:save'));
+await editPilotSave(page, `http://localhost:${PORT}`, save => {
     const counts = new Map(save.data.outfits);
-    for (const [id, n] of outfits) {
+    for (const [id, n] of OUTFITS) {
         counts.set(id, (counts.get(id) ?? 0) + n);
     }
     save.data.outfits = [...counts];
-    save.data.controlBits = [...(save.data.controlBits ?? []), ...bits];
+    save.data.controlBits = [...(save.data.controlBits ?? []), ...BITS];
     save.data.discovery = [];
-    return JSON.stringify(save);
-}, OUTFITS, BITS);
-await page.evaluateOnNewDocument(
-    s => localStorage.setItem('novajs:save', s), edited);
+});
 await page.goto(`http://localhost:${PORT}/?mute=1&enter=1`,
     { waitUntil: 'networkidle2', timeout: 120000 });
 await inSpace(SYSTEM);
-await page.evaluate(() => localStorage.removeItem('novajs:save-pending'));
 await wait(4000);
 
 /** Every system's level, the link graph and the player's outfits. */

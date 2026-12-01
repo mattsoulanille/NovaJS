@@ -53,6 +53,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -294,14 +295,9 @@ let to;
 if (MODE === 'gate') {
     // The stock network is locked (stellar_clearance.ts): hand the pilot
     // ränk nova:147 "Have Access to Hypergate System" and reload.
-    const edited = await page.evaluate(() => {
-        window.novaSaveNow();
-        const save = JSON.parse(localStorage.getItem('novajs:save'));
+    await editPilotSave(page, `http://localhost:${PORT}`, save => {
         save.data.ranks = [...new Set([...(save.data.ranks ?? []), 'nova:147'])];
-        return JSON.stringify(save);
     });
-    await page.evaluateOnNewDocument(
-        s => localStorage.setItem('novajs:save', s), edited);
     await boot(url);
     await shot('launch');
     const gate = await findStellar('hypergate');

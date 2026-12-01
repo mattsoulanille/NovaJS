@@ -23,6 +23,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { editPilotSave } from './lib/pilot_save.mjs';
 
 const PORT = process.env.PORT;
 if (!PORT) {
@@ -63,18 +64,12 @@ async function run(rating) {
         await wait(4000);
     };
     await boot(`http://localhost:${PORT}/?reset=1&mute=1&system=${SYSTEM}&enter=1`);
-    const edited = await page.evaluate(kills => {
-        window.novaSaveNow();
-        const save = JSON.parse(localStorage.getItem('novajs:save'));
+    await editPilotSave(page, `http://localhost:${PORT}`, save => {
         save.data.combatRatings = [
             ...save.data.combatRatings.filter(([c]) => c !== 'kills'),
-            ['kills', kills]];
-        return JSON.stringify(save);
-    }, rating);
-    await page.evaluateOnNewDocument(
-        s => localStorage.setItem('novajs:save', s), edited);
+            ['kills', rating]];
+    });
     await boot(`http://localhost:${PORT}/?mute=1&enter=1`);
-    await page.evaluate(() => localStorage.removeItem('novajs:save-pending'));
 
     /** The player's ship (its hull, target) and its escorts' speeds,
      * top speeds and commands. */
