@@ -37615,6 +37615,39 @@ contrast between rest and under way (one run each).
 `track.jsonl`; `pilotspecs/`, `scen/`, `tools/` gen / queue / track /
 tracks / radar). `novaref recover` ended clean (Matt matches its backup).
 
+### Disabled bay fighters (disfighter): Matthew's rulings, not measured here: boarding your own disabled bay fighter picks it up into the bay; a disabled fighter does not move with its carrier (2026-11-30)
+
+**Not run on the reference Mac.** Matthew answered both questions from
+the original himself, so the seal session was skipped:
+
+| question | the original (Matthew, 2026-11-30) | NovaJS before | NovaJS after |
+|---|---|---|---|
+| board your own DISABLED bay fighter | "Original nova picks up the escort into the bay." | picked up (bay-capture shortcut, round refunded, capture status line) when the bay had room counting the hulk itself as deployed; with the bay's whole complement out, **repaired in place** instead; a disabled fighter that had been flying home docked by reach (BayDockRangeSystem) as the boarder closed in | always docked by the board (`dockFighter`: round refunded, bay reload restarts at the dock, no crime, no status line: GUESS); BayDockRangeSystem unchanged |
+| does a disabled fighter move with its carrier | "This doesn't happen in original nova." It drifts like any disabled ship | one path did: a fighter disabled while still shedding its launch kick (BayLaunchBrakeSystem, about a second after launch) was pulled toward its CARRIER's velocity every tick, so it followed the carrier's turns and burns until the kick was gone (longer while the carrier kept pulling away) | the brake is dropped on the spot for a disabled fighter; it coasts (DISABLED_COAST_TIME_CONSTANT_S) from its own velocity |
+
+What was checked in NovaJS (headless specs on stock and ARPIA data, and
+the real game on Matthew's report pilot, ARPIA Illyana + Hayai):
+a fighter disabled on its formation station (carried or not), on its way
+home to dock (ReturnComponent; "return to ship" before or after the
+disable), mid-launch, or in a fight against five hostiles under a
+manoeuvring, burning carrier. Every path but the launch brake already
+left the hulk alone (FormationSystem's disabled bail, which also ends a
+carry and a join; EscortCommandBehaviorSystem's; ReturnAI's intent is
+erased by DisabledMovementSystem); in the fights the only other changes
+to a hulk's velocity were weapon impacts. A sustained case beyond the
+launch window was NOT reproduced; if Matthew sees it again, a pilot
+saved at that moment would settle it.
+
+**Open (unmeasured):** whether a disabled fighter that was flying home
+docks by mere proximity on the original (NovaJS: yes, BayDockRangeSystem
+does not look at DisabledComponent), and what status line, if any, the
+original prints when the board picks a fighter up.
+
+**NovaJS:** `escorts/bay_plugin.ts` BayLaunchBrakeSystem (disabled bail),
+`dockFighter` exported; `encounters/boarding_plugin.ts` BoardingGateSystem
+step 0b (own bay fighter docks). Specs: `escorts/bay_disabled_fighter_test.ts`,
+`encounters/boarding_plugin_test.ts` ("your own disabled bay fighter").
+
 ## Pending
 
 | id | question | status |
