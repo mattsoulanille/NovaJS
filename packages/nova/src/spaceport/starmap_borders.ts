@@ -61,7 +61,9 @@
 //
 // THE RENDERING. The fade is quantized anyway (5-bit levels), so instead of
 // rasterizing a field the territory is painted as concentric opaque discs,
-// one per colour level, and the "strongest wins" rule falls out of the
+// one per colour change (where ANY channel steps a level — green and blue
+// of a teal step at slightly different radii), and the "strongest wins"
+// rule falls out of the
 // painter's algorithm: every disc of every system is painted in order of
 // increasing strength, so each point ends up the colour of the strongest
 // level covering it. Minor governments' discs are all painted first, so the
@@ -139,25 +141,45 @@ export function territoryStrength(distance: number): number {
 }
 
 /**
+ * The strengths (0..1, ascending) at which some channel of `color`'s shade
+ * steps up a 5-bit level: where the painted colour changes. Every channel
+ * counts, not just the brightest: ARPIA's #33cdcf has green (0xcd) a hair
+ * dimmer than blue (0xcf), so green's levels arrive a hair AFTER blue's.
+ * Sampling the shade only at blue's steps caught green one level short in
+ * every band, which rimmed the blob in navy (#000008, #000810, ...) where
+ * the original's fade stays teal (#000808, #001010, ...: reference
+ * borders_original_residio_1130.png).
+ */
+function shadeSteps(color: number): number[] {
+    const steps: number[] = [];
+    for (const shift of [16, 8, 0]) {
+        // How many 5-bit steps this channel climbs at full strength, as a
+        // fraction (the last step may be partial).
+        const climb = ((color >> shift) & 0xff) * TERRITORY_STRENGTH * 31 / 255;
+        for (let level = 1; level <= Math.floor(climb); level++) {
+            steps.push(level / climb);
+        }
+    }
+    steps.sort((a, b) => a - b);
+    // Channels whose levels coincide (a grey, or equal channels like the
+    // Federation's red and green) need one disc, not two.
+    return steps.filter((s, i) => i === 0 || s - steps[i - 1] > 1e-9);
+}
+
+/**
  * The discs that paint `sites`' territory, IN PAINT ORDER: all minor
  * governments' discs, then all major ones, each class from the weakest
- * level to the strongest. One disc per visible colour level of a site:
- * level j of the gövt's brightest channel starts where the faded strength
- * first reaches it, and the disc's colour is the shade at that strength.
+ * level to the strongest. One disc per colour change of a site's fade:
+ * it starts where the faded strength first reaches a channel's next 5-bit
+ * level ({@link shadeSteps}), and its colour is the shade at that strength.
  */
 export function territoryDiscs(sites: readonly TerritorySite[])
     : TerritoryDisc[] {
     const discs: TerritoryDisc[] = [];
     for (const site of sites) {
         const color = site.color & 0xffffff;
-        const brightest = Math.max((color >> 16) & 0xff,
-            (color >> 8) & 0xff, color & 0xff);
-        // How many 5-bit steps the brightest channel climbs at full
-        // strength, as a fraction (the last step may be partial).
-        const steps = brightest * TERRITORY_STRENGTH * 31 / 255;
         const scale = (site.minor ? MINOR_TERRITORY_SCALE : 1) * BASE_SCALE;
-        for (let level = 1; level <= Math.floor(steps); level++) {
-            const strength = level / steps;
+        for (const strength of shadeSteps(color)) {
             const fade = (1 - strength)
                 * (TERRITORY_OUTER_RADIUS - TERRITORY_FLAT_RADIUS);
             discs.push({

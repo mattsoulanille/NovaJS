@@ -69,6 +69,39 @@ describe('government territory (Show Borders)', () => {
             [0x52, 0x4a, 0x42, 0x39, 0x31, 0x29, 0x21, 0x18, 0x10, 0x08, 0]);
     });
 
+    it('fades every channel together: a teal blob stays teal to its edge',
+        () => {
+            // ARPIA's gövt 196, #33cdcf: green 0xcd is a hair dimmer than
+            // blue 0xcf. The original fades it #196363 ... #105a5a ...
+            // #000808 (borders_original_residio_1130.png); green used to
+            // run one level behind blue in every band (#000008, #000810,
+            // ...), a navy rim.
+            const teal = [site(0, 0, 0x33cdcf)];
+            expect(colorAt(teal, 0, 0)).toBe(0x186363);
+            let samples = 0, apart = 0;
+            for (let d = TERRITORY_FLAT_RADIUS; d <= TERRITORY_OUTER_RADIUS;
+                d += 0.05) {
+                const color = colorAt(teal, d, 0);
+                // 5-bit levels.
+                const green = (color >> 11) & 0x1f, blue = (color >> 3) & 0x1f;
+                expect(blue - green).withContext(`${d}`).toBeGreaterThanOrEqual(0);
+                expect(blue - green).withContext(`${d}`).toBeLessThanOrEqual(1);
+                samples++;
+                if (green !== blue) {
+                    apart++;
+                }
+            }
+            expect(samples).toBeGreaterThan(600);
+            // Blue reaches each level a little before green does (0.02
+            // units out at the rim, 0.3 near full strength), so a thin
+            // sliver of each band leads in blue — as the original's
+            // #104a53 / #105a63 pixels do — and nothing more.
+            expect(apart / samples).toBeLessThan(0.1);
+            // The faintest band is the original's dark teal.
+            expect(colorAt(teal, TERRITORY_OUTER_RADIUS - 3.5, 0))
+                .toBe(0x000808);
+        });
+
     it('takes the strongest claim where territory overlaps, not the sum',
         () => {
             // Two systems 90 units apart: midway, each is 45 units off and
