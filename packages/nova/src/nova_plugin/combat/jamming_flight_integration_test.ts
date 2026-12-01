@@ -26,7 +26,7 @@ import {
 } from './jamming_plugin.js';
 import { AsteroidComponent, loadAsteroidGameData, makeAsteroid }
     from './asteroid_plugin.js';
-import { makeShip, TargetComponent } from '../ship/index.js';
+import { DisabledComponent, makeShip, TargetComponent } from '../ship/index.js';
 import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 
 /**
@@ -192,6 +192,37 @@ describe('missile jamming in flight', () => {
             { turnsAwayIfJammed: true }), 'target');
         const track = flight(uuid);
         // Ends up heading away from the target (negative x).
+        expect(track[track.length - 1].x).toBeLessThan(-200);
+    });
+
+    // Rule 6 (reference "Disabled targets: jammers, finishing, boarding
+    // (distarget)"): a disabled ship's jammers are off.
+    it('never jams a missile fired at a DISABLED target, whatever its jammer', async () => {
+        addTarget('target', 400, 0, [100, 100, 100, 100]);
+        world.entities.get('target')!.components.set(DisabledComponent,
+            { repairAt: null });
+        step(5);
+        const entry = await launcher([100, 100, 100, 100],
+            { turnsAwayIfJammed: true });
+        const steers: Array<string | undefined> = [];
+        for (let i = 0; i < 20; i++) {
+            const uuid = fire(entry, 'target');
+            step(1);
+            steers.push(world.entities.get(uuid)
+                ?.components.get(JamDecisionComponent)?.steer);
+        }
+        expect(steers.every(s => s === 'track')).toBeTrue();
+    });
+
+    it('keeps a missile jammed off a live target jammed after the target is disabled', async () => {
+        addTarget('target', 400, 0, [100, 0, 0, 0]);
+        step(5);
+        const uuid = fire(await launcher([100, 0, 0, 0],
+            { turnsAwayIfJammed: true }), 'target');
+        step(1);
+        world.entities.get('target')!.components.set(DisabledComponent,
+            { repairAt: null });
+        const track = flight(uuid);
         expect(track[track.length - 1].x).toBeLessThan(-200);
     });
 

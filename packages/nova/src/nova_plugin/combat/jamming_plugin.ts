@@ -23,7 +23,7 @@ import { SimulationGameDataInterface } from '../../client/gamedata/simulation_ga
 import { SimulationGameDataResource } from '../core/index.js';
 import { registerEntityDeriver } from '../core/index.js';
 import { Govt, GovtComponent } from '../core/index.js';
-import { OutfitsState, OutfitsStateComponent, ShipComponent }
+import { DisabledComponent, OutfitsState, OutfitsStateComponent, ShipComponent }
     from '../ship/index.js';
 import { ProjectileDataComponent } from '../core/index.js';
 import { ProvideFromCache } from '../core/index.js';
@@ -97,6 +97,15 @@ import { certainlyBeyond } from '../core/index.js';
  *     68% of JamVuln-0 0x0008 missiles at Interference 100, none at 0, and
  *     the confused ones looped until they expired. Rule 4 still applies: a
  *     circling 0x0002 missile that sweeps a rock into its cone is captured.
+ *  6. A DISABLED target jams nothing: its jammers are off ("Disabled
+ *     targets: jammers, finishing, boarding (distarget)"). Against a target
+ *     carrying one +100 type-1 jammer, the JamVuln1-100 turn-away missiles
+ *     the original jams 98% of the time while it flies tracked it and hit
+ *     every time once it was disabled. The decision is still made at launch
+ *     (rule 1), so it is the target's state THEN that counts: a missile
+ *     jammed off a live ship stays jammed if the ship is disabled under it.
+ *     The hull's InhJam goes off with its outfits (GUESS: only outfit
+ *     jammers were measured).
  *
  * The decision lives in JamDecisionComponent, which is serializer-registered:
  * it rides in snapshots, the wire and the desync hash, so a rollback replays it
@@ -733,7 +742,9 @@ function decideJam(movement: { position: Position, rotation: Angle },
     const seeker = projectileData.seeker;
 
     const targetEntity = entities.get(target);
-    const targetJamming = targetEntity?.components.get(JammingComponent);
+    // Rule 6: a disabled target's jammers are off.
+    const targetJamming = targetEntity?.components.has(DisabledComponent)
+        ? undefined : targetEntity?.components.get(JammingComponent);
     const effJam = effectiveJamming(targetJamming);
 
     // Always six draws, in a fixed order (see the system doc).
