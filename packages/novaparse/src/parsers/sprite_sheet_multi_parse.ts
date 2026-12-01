@@ -3,7 +3,7 @@ import { BaseParse } from "./base_parse.js";
 import { SpriteSheetData, SpriteSheetFramesData, SpriteSheetImageData, Hull, FrameInfo, ConvexHull, DefaultImageLocation, getDefaultConvexHull } from "novadatainterface/sprite_sheet_data";
 import { RledResource } from "../resource_parsers/rled_resource.js";
 import { PNG } from "pngjs";
-import * as path from "path";
+import { joinPath } from "../posix_path.js";
 import { bufferToArrayBuffer } from "./buffer_to_array_buffer.js";
 import { convexHull, decomposePolygon, Point } from "../hull/convex_decomposition.js";
 import { Mask, simplifyPolygon, traceOutline } from "../hull/trace_outline.js";
@@ -276,7 +276,7 @@ export function buildSpriteSheetFrames(rled: Pick<RledResource, 'globalID'>,
     frames: Array<PNG>): SpriteSheetFramesData {
     const { fullPixelHeight, fullPixelWidth, singleFrameHeight, singleFrameWidth } = getWH(frames);
 
-    const imagePath = path.join(DefaultImageLocation, rled.globalID + ".png");
+    const imagePath = joinPath(DefaultImageLocation, rled.globalID + ".png");
 
     const meta = {
         format: "RGBA8888",

@@ -1,4 +1,5 @@
-import * as path from "path";
+import { joinPath } from "./posix_path.js";
+import { NovaDataSource } from "./data_source.js";
 import { AsteroidData } from "novadatainterface/asteroid_data";
 import { ExplosionData } from "novadatainterface/explosion_data";
 import { DudeData } from "novadatainterface/dude_data";
@@ -32,7 +33,7 @@ import { SystemData } from "novadatainterface/system_data";
 import { TargetCornersData } from "novadatainterface/target_corners_data";
 import { WeaponData } from "novadatainterface/weapon_data";
 import {
-    DEFAULT_SUB_PATHS, describePluginOverrideReport, IDSpaceHandler,
+    DataLoadReport, DEFAULT_SUB_PATHS, describePluginOverrideReport, IDSpaceHandler,
     isPluginPrefixConflictError, NovaSubPaths, PluginOverrideReport,
 } from "./id_space_handler.js";
 import { describeFlagNamespaceReport, FlagNamespaceMap } from "./flag_namespace.js";
@@ -125,6 +126,15 @@ export type {
 } from "./flag_namespace.js";
 export { describeFlagNamespaceReport, flagBits } from "./flag_namespace.js";
 
+// Where the loader reads its bytes (bring-your-own data in a browser,
+// docs/byo_data.md); see data_source.ts.
+export type { NovaDataSource, BlobDataEntry, Fork } from "./data_source.js";
+export {
+    BlobDataSource, NodeDataSource, ResourceForkUnavailableError,
+    isResourceForkUnavailableError,
+} from "./data_source.js";
+export type { DataLoadReport, SkippedDataFile } from "./id_space_handler.js";
+
 // The plug-in override load log; see IDSpaceHandler.getOverrideReport.
 export type { PluginOverrideReport, PluginOverrideClash } from "./id_space_handler.js";
 export { describePluginOverrideReport } from "./id_space_handler.js";
@@ -196,12 +206,18 @@ export class NovaParse implements GameDataInterface {
     // replaced resource instead.
     public readonly overrideReport: Promise<PluginOverrideReport>;
     public pluginOverrideLog: (message: string) => void = console.log;
+    // Every file read, in order, and every file skipped with why
+    // (IDSpaceHandler.getLoadReport): the browser's mount UI lists the
+    // skipped plug-ins (a Mac resource-fork plug-in it cannot read).
+    public readonly loadReport: Promise<DataLoadReport>;
 
     // subPaths.novaPlugins may be set to null to parse the base "Nova Files"
     // data only, ignoring the Plug-ins directory entirely. The default keeps
     // plug-ins loading, so the game/dev server behaviour is unchanged.
     constructor(dataPath: string, strict: boolean = true,
-        subPaths: NovaSubPaths = DEFAULT_SUB_PATHS) {
+        subPaths: NovaSubPaths = DEFAULT_SUB_PATHS,
+        /** Where the bytes come from (data_source.ts); the filesystem by default. */
+        source?: NovaDataSource) {
 
         // Strict will throw an error if any resource is not found.
         // Otherwise, it will try to substitute default resources whenever possible (success may vary).
@@ -212,8 +228,10 @@ export class NovaParse implements GameDataInterface {
             this.resourceNotFoundFunction = resourceIDNotFoundWarn;
         }
 
-        this.path = path.join(dataPath);
-        this.idSpaceHandler = new IDSpaceHandler(dataPath, subPaths);
+        this.path = joinPath(dataPath);
+        this.idSpaceHandler = new IDSpaceHandler(dataPath, subPaths, source);
+        this.loadReport = this.idSpaceHandler.getLoadReport();
+        this.loadReport.catch((_e: Error) => { });
         this.idSpace = this.idSpaceHandler.getIDSpace().catch((e: Error) => {
             // Suppress all promise rejections. These are instead thrown when specific resources are requested
             //console.log("Got an error");
@@ -261,7 +279,9 @@ export class NovaParse implements GameDataInterface {
         this.overrideReport = this.idSpaceHandler.getOverrideReport()
             .then(report => {
                 const lines = describePluginOverrideReport(report, {
-                    full: process.env.NOVA_PLUGIN_OVERRIDE_LOG === "full",
+                    // No `process` in a browser (bring-your-own data).
+                    full: typeof process !== "undefined"
+                        && process.env?.NOVA_PLUGIN_OVERRIDE_LOG === "full",
                 });
                 if (lines.length > 0) {
                     this.pluginOverrideLog(
