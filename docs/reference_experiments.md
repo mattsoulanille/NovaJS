@@ -38647,6 +38647,123 @@ Confidence: high for 1 (four disc sightings each, one control) and 3 (one
 run, a clean control, two stock runs agree); medium for 2 (two stock runs)
 and 4 (one run, one control).
 
+### The Vell-os Javelin's standoff (shïp 175), NOVAREF_OWNER=llyrel: a provoked Javelin (Flags2 0x0002, longest weapon a 340 px turret beam) backs off to 236-244 px, not its 3.7 s of top speed, and from 950 px out flies straight back in at speed to about 210 px; a HOSTILE-on-sight Javelin hovers 150-330 px out (beams only) or within 117 px (stock, with its dart bay), and a hostile 0x0002 disc with a 1,200 px gun makes ordinary attack passes inside about 280 px; a disc whose only weapon is the Javelin's 260 px FIXED beam makes passes (2026-12-01)
+
+**Question** (Matthew, 2026-11-30, pilot `pilots_debug/Cade_Connelly_fight_llyrel_vell_os.plt`):
+"Is the vell-os javelin at sol supposed to be named something? Also, the
+AI for it has it standing position too far from me to hit with the beam
+it's firing." He later said it was a random Javelin that happened to be
+at Sol (the pilot's ARPIA mission arpia:979 "Fetch Llyrell" only sends him
+to Earth; it places no ship).
+
+**The data** (stock, no plug-in touches it): shïp 175 Vell-os Javelin,
+Speed 375 (169 px/s; Flags 0x0040, so 270 px/s with the AI afterburner in
+a fight), inertialess, Flags2 0x0072 (standoff, no fighter voices, jump
+without slowing, inertialess; NOT swarm), fuel 2,000, FuelRegen 2. Weapons
+wëap 173 Autumn Petal (turret beam, BeamLength 340, 5 fuel a frame), 172
+Summer Bloom (turret beam, 300, 2 fuel), 171 Flower of Spring (FIXED beam,
+260, 2 fuel), 175 Create Dart (bay, 3 Vell-os Darts, shïp 173, each with
+wëap 171). So the Javelin fires its fuel dry in about 7 s and then sputters
+on the 15 fuel/s it regains. Traffic: düde 145 "Vell-os" (gövt 136, AI 4,
+Javelin 10%) in South Manchester and VNP-001, and düde 196 "Llyrell"
+(gövt 165 Vell-os, AI 4, all Javelins: a düde name, never shown).
+
+**The name.** No traffic Javelin has a name: the target panel reads the
+hull, "Vell-os Javelin", and its government, in the original (this rig's
+hostile runs: "Vell-os Javelin" ... "Pirate") as in NovaJS ("Vell-os
+Javelin" ... "Vell-os"). Nothing to change.
+
+**Rig** (no kit ids: run-only plug-ins over kit resources, evidence
+`plugins/`). The standoff rounds' `ai_retal` (mïsn 979 puts düde 632 at
+Kit Port beside the player; pilot `novaref-standoff`, the Kit Lancer
+Heavy, 30,000 shield, a Kit Tickler shot every 8 s; 200 s watch), with
+düde 632's ship the STOCK Javelin (`jav_*`), the stock Javelin armed with
+only some of its beams (`jw*`, `hj340*`: shïp 175's weapon list
+overridden, no bay), or the kit disc (24 px, 135 px/s) with clones of the
+Javelin's beams on unlimited ammo (`b*`); `hj_*` / `hj340*` / `hd_long`
+give düde 632 the xenophobic pirate gövt 137 instead of the neutral 363,
+so it attacks on sight. Distances from the target brackets (or the
+yellow disc) per 0.2 s, radar off screen (`tools/track.mjs`,
+`tools/summary.py`).
+
+| run | subject | distance from the player |
+|---|---|---|
+| `jav_a` | stock Javelin, neutral, tickled | backed straight off 0 -> 241 px in 3 s and stopped, **236-244 px** for 4 s (firing its beams at the player; the brackets went yellow); out to about 950 px (radar); **flew straight back in, 957 -> 221 px in 6.6 s**, held **199-226 px** 5 s (beams), then left |
+| `jav_b` | the same | backed off to **237-243 px**, then flew away and left |
+| `jw340_260` | Javelin with only the 340 turret + 260 fixed beams, neutral | backed off to 236 px, then flew on out and left (brackets yellow: no longer hostile) |
+| `jw340` | Javelin, 340 turret beam only, neutral | backed off and flew on out without stopping (221, 264, 330 ... px), left |
+| `hj_a`, `hj_b` | stock Javelin, HOSTILE | p10 / p50 / p90 **11 / 58 / 113** and **11 / 60 / 116** px, never past 136 / 148, for 200 s |
+| `hj340` | Javelin, 340 turret beam only, hostile | **149 / 192 / 262**, max 351; 10 s medians 181-246, drifting back and forth nose about |
+| `hj340_260` | Javelin, 340 turret + 260 fixed beams, hostile | **153 / 180 / 233**, max 284 |
+| `hd_long` | kit disc, Flags2 0x0002, one 1,200 px fixed gun, hostile | after a first trip to Kit Market, from 20 s **attack passes**: 10 s bins p10 25-60, p50 140-240, p90 269-286 px (the flagless `ctl_long` of round 1: 38 / 170 / 246) |
+| `b260f` | kit disc, Flags2 0x0002, only the 260 px FIXED beam (clone, unlimited) | attack passes, out to about 430 px and through the player |
+| `b340t_260f`, `b340t` | kit disc with the beam clones | never provoked (sat on the player, or flew to Kit Market before a tickle reached it): no reading |
+
+**Findings.**
+1. **A provoked Javelin backs off to about 0.7 of its longest weapon's
+   reach**: 236-244 px in three runs (0.69-0.72 of 340), where round 2's
+   rule ("about 3.7 s of top speed") gives 624 px, out of its own reach.
+   The long-gun hulls of rounds 1-2 all stopped short of 0.7 of their
+   reach anyway (500 px of 1,200), so the two readings agree on them.
+2. **From beyond its reach a (non-swarming) standoff hull comes back at
+   speed**: 957 -> 221 px in 6.6 s, about 110 px/s on the recording, not
+   the Krypt Pod's 4-5 px/s crawl. Only the swarming Krypt Pod has ever
+   been seen crawling.
+3. **Hostile on sight, a standoff hull did not stand off**: the long-gun
+   disc made passes like a flagless hull, and the Javelin fought inside
+   its beams' reach (all three beams reach at 150-230 px; the stock one,
+   whose dart bay launches its darts, within 117 px). One rig each, and
+   the hostile subjects were tickled too, so what turns the standoff on
+   (being provoked from neutral? the government?) is not settled.
+4. A disc whose only weapon is the 260 px fixed beam made passes, as round
+   1's 250 px fixed gun did (`STANDOFF_MIN_REACH` 300 stands).
+5. Side finding: a neutral Javelin provoked by a 1-damage tickle stayed
+   hostile only seconds (brackets red, then yellow) and then left the
+   system; the round-1/2 discs stayed provoked by the same tickles.
+
+**NovaJS before (main 370d8b2a).** `standoffBand` gave the Javelin a band
+of `near` 306 (0.9 x 340: its retreat, 3.7 s x 169-270 px/s, capped at
+`far`) to `far` 306 + 30: held at 276-336 px, past its 260 px fixed beam,
+at the edge of the others. And EVERY standoff hull beyond `far` crawled in
+at 4.5 px/s from as far as `far` + 1,000 px. Headless (port 8473, a
+run-only plug-in making Kania's traffic one Javelin of the pirate gövt
+137): the Javelin arrived about 1,050 px out and crawled, 1,052 -> 787 px
+in 60 s, all its beams firing at nothing until its fuel was gone in 7 s;
+the player's damage came from its darts. That is Matthew's report.
+
+**NovaJS after.**
+- `standoffBand` (`N/nova_plugin/npc/npc_steering.ts`): a non-swarming
+  hull's `near` is also capped at `STANDOFF_APPROACH_FRACTION` 0.7 of the
+  longest reach (MEASURED, finding 1); long guns are unaffected (their
+  retreat is nearer). A swarming hull is unchanged (`near` = `far`).
+- `NpcSteeringSystem`: a non-swarming standoff hull beyond its band flies
+  in to `near` at top speed (finding 2), and keeps on to `near` while it is
+  still closing faster than `STANDOFF_CLOSING_SPEED` 20 px/s (or half its
+  top speed) so it does not stop at the band's outer edge (a stateless
+  hysteresis, tuning value; a hull shot while sitting in its band is not
+  closing and stays put, as the round-2 disc at 900 px did). The creep
+  (`STANDOFF_CREEP_SPEED`, `STANDOFF_CREEP_RANGE`) is now swarm-only.
+- Not modelled: finding 3 (hostile-on-sight standoff hulls attacking like
+  any other; one rig each, cause unknown), the stock Javelin's closer
+  fight with its darts out, and finding 5.
+Headless after (same rig): the hostile Javelin flies in at 270 px/s and
+holds 264-298 px, all three beams on the player (a passive Raven destroyed
+in about 5 s); a neutral one (gövt 165) shot by the player holds 264-265
+px, beams hitting. Specs `npc_hull_ai_test.ts` "standoff" (the Javelin's
+band; flies in from beyond at speed and holds at 0.7; backs off to 0.7
+when shot from close by; an inertial long-gun hull flies in, not crawls;
+the crawl and its nose-on hold now on a SWARMING hull).
+
+Confidence: high for 1 (three runs, tight) and the name; medium for 2 (one
+return, plus the hostile runs never crawling) and 4; low for 3 (one rig
+each, confounded): reported, not modelled.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-llyrel/`
+(`runs/<v>/<ts>-llyrel_<v>/recording.mp4` and shots, `runs/<v>/track.json`
+or `<v>_track.json`, contact sheets in `runs/<v>/frames/`; `plugins/`
+`standoff.mjs` (round 2's, repointed), `javw.mjs`, `beams.mjs`,
+`zz_<v>.mjs`; `scen/<v>.json`; `queue*.log`).
+
 ## Pending
 
 | id | question | status |
