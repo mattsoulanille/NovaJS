@@ -44,7 +44,8 @@ import { OutfitsState, OutfitsStateComponent, refreshShipPhysics } from '../ship
 import { WeaponsState, WeaponsStateComponent } from '../ship/index.js';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
 import {
-    BayFighterComponent, CollectableEscortComponent, refundFighterToBay,
+    BayFighterComponent, CollectableEscortComponent, dockFighter,
+    refundFighterToBay,
     ReturnComponent, ReturnWhenTargetRemovedComponent,
 } from '../escorts/index.js';
 import { DisabledComponent, ExplodingComponent, isBelowDisableThreshold, repairedArmor } from '../ship/index.js';
@@ -500,6 +501,9 @@ function stowCaptureIntoBay(targetUuid: string, bayWeaponId: string,
  * board only ever retrieves its mission cargo, is the deferred rescue, is
  * a silent board that spends it, or is refused (rescue_board.ts):
  *
+ *  0. YOUR OWN BAY FIGHTER (launched from the boarder's own bay) docks:
+ *     back into its bay, round refunded, as if it had flown home
+ *     (disfighter: "Original nova picks up the escort into the bay").
  *  1. BAY CAPTURE (Matthew's item 6). The hulk is a ship class one of the
  *     boarder's bays launches, and that bay has room: it is captured
  *     instantly into the bay as a deployed fighter — no session, no
@@ -682,6 +686,26 @@ const BoardingGateSystem = new System({
         // session below is still open to a pirate.
         const capturableTarget = capturable(targetEntity!,
             boardingGovtLookup(govts, gameData));
+
+        // 0b. YOUR OWN BAY FIGHTER (launched from the boarder's bay: its
+        // SourceComponent is the boarder) is DOCKED, the same as one flying
+        // home: its round goes back to its bay and the bay's reload restarts
+        // (dockFighter). Matthew, 2026-11-30: "Original nova picks up the
+        // escort into the bay." This used to depend on the capture
+        // shortcut's room check below, which counted the hulk itself among
+        // the bay's deployed fighters: a bay with its full complement out
+        // ("no room") had the fighter repaired in place instead. No crime
+        // (it is your own), no status line (GUESS: the original's line, if
+        // any, is unmeasured), no PRNG draw.
+        const ownBayFighter = targetEntity!.components.get(BayFighterComponent);
+        if (ownBayFighter
+            && targetEntity!.components.get(SourceComponent) === uuid) {
+            matchVelocity();
+            dockFighter(targetEntity!, targetUuid!, uuid, entities, gameData,
+                emit, time?.time ?? 0);
+            target.target = undefined;
+            return;
+        }
 
         // 1. BAY CAPTURE. A hulk of a ship class one of the boarder's bays
         // launches, with room for it, is STOWED straight into that bay: no

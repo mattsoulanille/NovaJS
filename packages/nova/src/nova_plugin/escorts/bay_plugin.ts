@@ -718,8 +718,11 @@ const ReturnVulnerabilitySystem = new System({
  * Deterministic: synced components and the tick's clock; the reload clock
  * is the carrier's WeaponsComponent local state, which rollback snapshots
  * clone and the wire carries (snapshot_policies).
+ *
+ * Also the board of the player's OWN disabled fighter (boarding_plugin's
+ * BoardingGateSystem, disfighter): the original picks it up into the bay.
  */
-function dockFighter(entity: Entity, uuid: string, home: string,
+export function dockFighter(entity: Entity, uuid: string, home: string,
     entities: EntityMap, gameData: SimulationGameDataInterface,
     emit: EmitFunction, now: number) {
     const source = entity.components.get(SourceComponent);

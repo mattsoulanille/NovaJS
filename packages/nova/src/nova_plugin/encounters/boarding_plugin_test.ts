@@ -3571,6 +3571,67 @@ describe('bay-capture shortcut', () => {
         expect(random.getState()).toEqual(before);
     });
 
+    /**
+     * disfighter (Matthew, 2026-11-30): "Original nova picks up the escort
+     * into the bay." Boarding a disabled fighter the boarder's own bay
+     * launched docks it, whatever the room check: the hulk used to count
+     * itself among the bay's deployed fighters, so with the bay's full
+     * complement out it was repaired in place instead.
+     */
+    describe('your own disabled bay fighter', () => {
+        function launchedByBoarder(world: World, target: Entity) {
+            target.components.set(BayFighterComponent,
+                { bayWeaponId: BAY_A });
+            target.components.set(SourceComponent, BOARDER);
+            world.step();
+        }
+
+        it('docks into its bay with the bay\'s whole complement out',
+            async () => {
+                // Capacity 1, magazine empty: the hulk is the one fighter out.
+                const { world, boarder, target } = await bayWorld({
+                    maxAmmo: 1,
+                });
+                launchedByBoarder(world, target);
+                target.components.set(PlayerEscortComponent,
+                    { player: BOARDER, deal: NO_DEAL });
+                const repairs = recordRepairs(world);
+                const captures = recordCaptures(world);
+
+                press(world, BOARDER, 'board');
+
+                expect(world.entities.has(TARGET)).toBeFalse();
+                expect(rounds(boarder, ROUNDS_A)).toEqual(1);
+                expect(repairs).withContext('not repaired in place')
+                    .toEqual([]);
+                expect(captures).withContext('a dock, not a capture')
+                    .toEqual([]);
+                expect(boarder.components.get(TargetComponent)?.target)
+                    .toBeUndefined();
+                expect(boarder.components.has(BoardingComponent)).toBeFalse();
+            });
+
+        it('docks into its bay with room to spare, no capture line',
+            async () => {
+                const { world, boarder, target } = await bayWorld({
+                    maxAmmo: 3, roundsA: 1,
+                });
+                launchedByBoarder(world, target);
+                const captures = recordCaptures(world);
+
+                press(world, BOARDER, 'board');
+
+                expect(world.entities.has(TARGET)).toBeFalse();
+                expect(rounds(boarder, ROUNDS_A)).toEqual(2);
+                expect(captures).toEqual([]);
+                // The capture route would charge the hulk's govt's
+                // BoardPenalty here (the system's govt).
+                expect([...boarder.components.get(LegalRecordsComponent)!])
+                    .withContext('no boarding crime on your own fighter')
+                    .toEqual([]);
+            });
+    });
+
     describe('precedence over the former-escort repair', () => {
         /** The hulk is durably marked as the boarder's (former) escort. */
         function markFormerEscort(world: World, target: Entity) {
