@@ -5,7 +5,8 @@ import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
 import {
-    MovementState, MovementStateComponent,
+    MovementPhysicsComponent, MovementState, MovementStateComponent,
+    MovementType,
 } from 'nova_ecs/plugins/movement_plugin';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
@@ -15,10 +16,14 @@ import {
 } from './animation_graphic_plugin.js';
 import { WorldScreenSize } from './screen_size_plugin.js';
 import {
-    BANK_DELAY_MS, BANK_GAP_HOLD_MS, BankState, FrameSetName, GLOW_FADE_MS,
+    AFTERBURNER_DETECT_RATIO, AFTERBURNER_GLOW_LEVEL, afterburnerEngaged,
+    BANK_DELAY_MS, BANK_GAP_HOLD_MS, BankState, ENGINE_GLOW_ALPHA,
+    ENGINE_GLOW_FLICKER, engineGlowAlpha, FrameSetName, GLOW_FADE_MS,
     GlowState, ShipMotionDisplayState, stepBank, stepGlow,
     stepShipMotionDisplay,
 } from './ship_motion_display.js';
+import { ShipPhysics } from 'novadatainterface/ship_data';
+import { ShipPhysicsComponent } from '../nova_plugin/ship/index.js';
 import { CameraFocus } from './space_resource.js';
 
 /** One display frame at 60 Hz. */
@@ -201,6 +206,88 @@ describe('stepGlow (#357 engine glow fade)', () => {
         expect(stepGlow(undefined, -1, 0).level).toEqual(0);
         expect(stepGlow(undefined, 2, 0).level).toEqual(1);
     });
+
+    // Reference "Engine glow under the afterburner (abglow)".
+    it('drives toward AFTERBURNER_GLOW_LEVEL while the burner is engaged', () => {
+        expect(stepGlow(undefined, 1, 0, true).level)
+            .toEqual(AFTERBURNER_GLOW_LEVEL);
+        // Braking never lights it, burner or not.
+        expect(stepGlow(undefined, -1, 0, true).level).toEqual(0);
+    });
+
+    it('ramps at one thrust level per GLOW_FADE_MS, burner included', () => {
+        // Dark to the burner: AFTERBURNER_GLOW_LEVEL fade times.
+        let s = stepGlow(undefined, 0, 0);
+        s = stepGlow(s, 1, GLOW_FADE_MS, true);
+        expect(s.level).toBeCloseTo(1, 6);
+        s = stepGlow(s, 1, AFTERBURNER_GLOW_LEVEL * GLOW_FADE_MS, true);
+        expect(s.level).toBeCloseTo(AFTERBURNER_GLOW_LEVEL, 6);
+        // Burner to thrust: only the difference (measured 0.07-0.18 s).
+        const step = (AFTERBURNER_GLOW_LEVEL - 1) * GLOW_FADE_MS;
+        const half = stepGlow(s, 1, s.at + step / 2, false);
+        expect(half.level).toBeCloseTo((AFTERBURNER_GLOW_LEVEL + 1) / 2, 6);
+        expect(stepGlow(half, 1, s.at + step, false).level).toBeCloseTo(1, 6);
+    });
+
+    it('fades fully in within the measured 0.37-0.44 s', () => {
+        expect(GLOW_FADE_MS).toBeGreaterThanOrEqual(370);
+        expect(GLOW_FADE_MS).toBeLessThanOrEqual(440);
+    });
+});
+
+describe('engineGlowAlpha (abglow)', () => {
+    it('is dark at level 0 whatever the flicker', () => {
+        expect(engineGlowAlpha(0, 0)).toEqual(0);
+        expect(engineGlowAlpha(0, 0.99)).toEqual(0);
+    });
+
+    it('spans the measured thrust range at full thrust', () => {
+        // Original, four hulls: 0.52-0.59 dimmest, 0.66-0.76 brightest.
+        expect(engineGlowAlpha(1, 0)).toBeCloseTo(ENGINE_GLOW_ALPHA, 6);
+        expect(engineGlowAlpha(1, 1))
+            .toBeCloseTo(ENGINE_GLOW_ALPHA + ENGINE_GLOW_FLICKER, 6);
+        expect(engineGlowAlpha(1, 0)).toBeGreaterThanOrEqual(0.52);
+        expect(engineGlowAlpha(1, 1)).toBeLessThanOrEqual(0.76);
+    });
+
+    it('is brighter and relatively steadier on the afterburner', () => {
+        const lo = engineGlowAlpha(AFTERBURNER_GLOW_LEVEL, 0);
+        const hi = engineGlowAlpha(AFTERBURNER_GLOW_LEVEL, 1);
+        // Original: 0.75-0.86 dimmest, 0.88-1.01 brightest.
+        expect(lo).toBeGreaterThanOrEqual(0.75);
+        expect(lo).toBeLessThanOrEqual(0.86);
+        expect(hi).toBeGreaterThanOrEqual(0.88);
+        expect(hi).toBeLessThanOrEqual(1);
+        // Same absolute flicker depth, so a smaller min/max swing than
+        // thrust's (measured 0.84-0.86 vs 0.77-0.80).
+        expect(hi - lo).toBeCloseTo(ENGINE_GLOW_FLICKER, 6);
+        expect(lo / hi).toBeGreaterThan(
+            engineGlowAlpha(1, 0) / engineGlowAlpha(1, 1));
+    });
+
+    it('scales the flicker with a fading glow and caps at 1', () => {
+        expect(engineGlowAlpha(0.5, 1)).toBeCloseTo(
+            0.5 * (ENGINE_GLOW_ALPHA + ENGINE_GLOW_FLICKER), 6);
+        expect(engineGlowAlpha(5, 1)).toEqual(1);
+    });
+});
+
+describe('afterburnerEngaged (abglow)', () => {
+    it('reads a raised effective acceleration as the burner', () => {
+        // The player's burner (x 5.4) and an AI burner (x 1.6).
+        expect(afterburnerEngaged(540, 100, false)).toBeTrue();
+        expect(afterburnerEngaged(160, 100, false)).toBeTrue();
+        // Plain thrust, and an ion-cut hull at its own (cut) rate.
+        expect(afterburnerEngaged(100, 100, false)).toBeFalse();
+        expect(afterburnerEngaged(40, 40, false)).toBeFalse();
+        expect(afterburnerEngaged(100 * AFTERBURNER_DETECT_RATIO, 100, false))
+            .toBeFalse();
+    });
+
+    it('never during a jump (its burn replaces the acceleration) or with no hull acceleration', () => {
+        expect(afterburnerEngaged(5000, 100, true)).toBeFalse();
+        expect(afterburnerEngaged(10, 0, false)).toBeFalse();
+    });
 });
 
 describe('stepShipMotionDisplay (pooled graphics)', () => {
@@ -277,7 +364,7 @@ describe('ObjectDrawSystem bank and glow (#357)', () => {
             time.frame++;
             world.step();
         };
-        return { step, hull, glow };
+        return { step, hull, glow, world };
     }
 
     it('does not flip the sprite set while the steering wiggles', () => {
@@ -306,12 +393,43 @@ describe('ObjectDrawSystem bank and glow (#357)', () => {
             step(0, 1);
         }
         step(1, 0); // The NPC's one-tick retrograde blip: turn, no thrust.
-        // Smoothed level (1 - 1/30) times the ±20% shimmer.
-        expect(glow.pixiSprite.alpha).toBeGreaterThan(0.75);
+        // Smoothed level (1 - one frame's fade), flicker on top.
+        expect(glow.pixiSprite.alpha).toBeGreaterThan(
+            (1 - FRAME / GLOW_FADE_MS) * ENGINE_GLOW_ALPHA - 1e-9);
         for (let i = 0; i < 60; i++) {
             step(0, 0);
         }
         expect(glow.pixiSprite.alpha).toEqual(0);
+    });
+
+    it('glows brighter while the synced acceleration shows a burner (abglow)', () => {
+        const { step, glow, world } = drawWorld();
+        const entity = world.entities.get('npc')!;
+        const physics = { acceleration: 100, maxVelocity: 300,
+            movementType: MovementType.INERTIAL, turnRate: 1 };
+        entity.components.set(MovementPhysicsComponent, physics);
+        entity.components.set(ShipPhysicsComponent,
+            { acceleration: 100, turnRate: 30 } as ShipPhysics);
+        const range = (frames: number) => {
+            const alphas: number[] = [];
+            for (let i = 0; i < frames; i++) {
+                step(0, 1);
+                alphas.push(glow.pixiSprite.alpha);
+            }
+            return alphas.slice(-30);
+        };
+        const thrust = range(60);
+        expect(Math.min(...thrust)).toBeGreaterThanOrEqual(ENGINE_GLOW_ALPHA - 1e-9);
+        expect(Math.max(...thrust)).toBeLessThanOrEqual(
+            ENGINE_GLOW_ALPHA + ENGINE_GLOW_FLICKER + 1e-9);
+        physics.acceleration = 540; // The player's burner: x 5.4.
+        const burn = range(60);
+        expect(Math.min(...burn)).toBeGreaterThanOrEqual(
+            AFTERBURNER_GLOW_LEVEL * ENGINE_GLOW_ALPHA - 1e-9);
+        physics.acceleration = 100;
+        const after = range(60);
+        expect(Math.max(...after)).toBeLessThanOrEqual(
+            ENGINE_GLOW_ALPHA + ENGINE_GLOW_FLICKER + 1e-9);
     });
 
     it('hides off-screen graphics when WorldScreenSize is set and unhides them when they enter view', () => {

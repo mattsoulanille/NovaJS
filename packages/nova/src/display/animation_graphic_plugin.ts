@@ -2,7 +2,9 @@ import { Entities, GetEntity, UUID } from "nova_ecs/arg_types";
 import { Component } from "nova_ecs/component";
 import { AddEvent, DeleteEvent } from "nova_ecs/events";
 import { Plugin } from "nova_ecs/plugin";
-import { MovementStateComponent, MovementSystem } from "nova_ecs/plugins/movement_plugin";
+import {
+    MovementPhysicsComponent, MovementStateComponent, MovementSystem,
+} from "nova_ecs/plugins/movement_plugin";
 import { Provide } from "nova_ecs/provide";
 import { AsyncProviderResource, originalIfDraft, ProvideAsync } from "nova_ecs/provide_async";
 import { Optional } from "nova_ecs/optional";
@@ -16,16 +18,20 @@ import {
 import { currentIfDraft } from "../util/deimmerify.js";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { AsteroidComponent, DebrisComponent } from "../nova_plugin/combat/index.js";
-import { PlanetComponent } from "../nova_plugin/travel/index.js";
+import { JumpComponent, PlanetComponent } from "../nova_plugin/travel/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
-import { ShipComponent } from "../nova_plugin/ship/index.js";
+import {
+    IonizationComponent, ionSlowdown, ShipComponent, ShipPhysicsComponent,
+} from "../nova_plugin/ship/index.js";
 import { wrapNearestDelta } from "nova_ecs/datatypes/position";
 import { AnimationGraphic } from "./animation_graphic.js";
 import { AnimationGraphicPool, AnimationGraphicPoolResource } from "./animation_graphic_pool.js";
 import { WorldScreenSize } from "./screen_size_plugin.js";
 import { CameraFocus, Space } from "./space_resource.js";
 import { ZIndex } from "./z_index.js";
-import { stepShipMotionDisplay } from "./ship_motion_display.js";
+import {
+    afterburnerEngaged, engineGlowAlpha, stepShipMotionDisplay,
+} from "./ship_motion_display.js";
 
 export const AnimationGraphicComponent = new Component<AnimationGraphic>('AnimationGraphic');
 const AnimationGraphicLoadedComponent = new Component<AnimationGraphic>('AnimationGraphicLoaded');
@@ -176,8 +182,11 @@ export const VIEWPORT_CULL_PADDING_PX = 256;
 export const ObjectDrawSystem = new System({
     name: "ObjectDrawSystem",
     args: [MovementStateComponent, AnimationGraphicComponent, CameraFocus,
-        TimeResource, UUID, Optional(WorldScreenSize)] as const,
-    step: (movementState, graphic, cameraFocus, time, uuid, worldScreenSize) => {
+        TimeResource, UUID, Optional(WorldScreenSize),
+        Optional(MovementPhysicsComponent), Optional(ShipPhysicsComponent),
+        Optional(IonizationComponent), Optional(JumpComponent)] as const,
+    step: (movementState, graphic, cameraFocus, time, uuid, worldScreenSize,
+        movementPhysics, shipPhysics, ionization, jump) => {
         // Draw at the toroidal copy of the position nearest the camera, so an
         // object just across the loop boundary (e.g. the Sol wormhole) is
         // drawn on the near side of the seam rather than a world away. The
@@ -213,14 +222,24 @@ export const ObjectDrawSystem = new System({
             // tick steering flickers no longer flip its sprite set or blink
             // its glow. Every layer of the graphic (hull, glow, lights, weapon
             // overlay) takes the same set, and the target-pane thumbnail
-            // renders this same graphic, so they all agree.
+            // renders this same graphic, so they all agree. An engaged
+            // afterburner drives the glow brighter (reference abglow): read
+            // off the effective acceleration the simulation synced.
+            const burning = movementPhysics !== undefined
+                && shipPhysics !== undefined
+                && afterburnerEngaged(movementPhysics.acceleration,
+                    shipPhysics.acceleration * ionSlowdown(ionization,
+                        shipPhysics.turnRate).acceleration,
+                    jump !== undefined);
             const motion = stepShipMotionDisplay(graphic.motionDisplay, uuid,
-                movementState.turning, movementState.accelerating, time.time);
+                movementState.turning, movementState.accelerating, time.time,
+                burning);
             graphic.motionDisplay = motion.state;
             graphic.setFramesToUse(motion.frames);
 
-            // The shimmer rides on top of the smoothed level.
-            graphic.glowAlpha = motion.glow * (1 - (Math.random() * 0.2));
+            // A fresh flicker every drawn frame on top of the smoothed
+            // level (display-only randomness).
+            graphic.glowAlpha = engineGlowAlpha(motion.glow, Math.random());
         }
 
         graphic.rotation = movementState.rotation.angle;

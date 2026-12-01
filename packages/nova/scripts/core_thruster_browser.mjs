@@ -152,7 +152,7 @@ try {
     while (Date.now() < deadline) {
         const last = await page.evaluate(() => window.__ct.frames.at(-1));
         sawJump ||= !!last?.stage;
-        if (last?.stage && last.lit && last.alpha > 0.7 && !shotStages.has(last.stage)) {
+        if (last?.stage && last.lit && last.alpha > 0.5 && !shotStages.has(last.stage)) {
             shotStages.add(last.stage);
             await shot(page, `jump_${last.stage}`);
         }
