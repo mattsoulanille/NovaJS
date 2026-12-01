@@ -9,7 +9,10 @@ import { SingletonComponent } from 'nova_ecs/world';
 import {
     ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource,
 } from '../nova_plugin/core/index.js';
-import { DiscoveryStoreResource, DominatedComponent, MissionsComponent } from '../nova_plugin/player/index.js';
+import {
+    DiscoveryStoreResource, DominatedComponent, GameDateComponent,
+    MissionsComponent,
+} from '../nova_plugin/player/index.js';
 import { MissionMapMark, missionMapMarks } from '../nova_plugin/missions/index.js';
 import {
     ActiveRanksComponent, ControlBitsComponent,
@@ -27,6 +30,7 @@ import {
 } from './screen_size_plugin.js';
 import { closeFlightOverlays } from './flight_overlays.js';
 import { SimulationTimeResource } from './simulation_time.js';
+import { persistentMapView } from './starmap_plugin.js';
 import { Stage } from './stage_resource.js';
 import { HYPERGATE_JUMP_CANCELLED_MESSAGE } from './status_bar_content.js';
 import { StatusLineResource } from './status_message_plugin.js';
@@ -130,6 +134,8 @@ const OpenGateMapSystem = new System({
             // And what the dots' landing-clearance colours read: the gate
             // map's dots are the star map's (orange / red included).
             clearancePlayer: gateMapClearancePlayer(ship, now),
+            // And its date, for the grey readout (as on the star map).
+            date: ship.components.get(GameDateComponent),
         }).then(({ destinationSpob }) =>
             emit(LeaveGateMapEvent, { ship, destinationSpob }));
     }
@@ -178,7 +184,7 @@ export const GateMapPlugin: Plugin = {
                 + 'stage, and discovery store resources for the gate map');
         }
         const gateMap = new GateMap(displayAssets, simulationData, controls,
-            id => discovery.level(id));
+            id => discovery.level(id), persistentMapView);
         stage.addChild(gateMap.container);
         world.resources.set(GateMapResource, gateMap);
         // Debug/headless-driving handle, like window.novaStarmap.

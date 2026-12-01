@@ -1,18 +1,20 @@
 import { PlanetData } from "novadatainterface/planet_data";
+import { GameDate } from "novadatainterface/player_start_data";
 import { SystemData } from "novadatainterface/system_data";
 import * as PIXI from "pixi.js";
 import { Observable } from "rxjs";
 import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data.js";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
 import { enhancementEnabled } from "../enhancements.js";
-import { ControlEvent, landable } from '../nova_plugin/core/index.js';
+import {
+    ControlEvent, landable, systemHasInhabitedStellar,
+} from '../nova_plugin/core/index.js';
 import {
     DISCOVERY_ENTERED, DISCOVERY_LANDED, DiscoveryLevel,
 } from "../nova_plugin/player/index.js";
 import { MissionMapMark } from "../nova_plugin/missions/index.js";
 import { LegalRecordsState } from "../nova_plugin/reputation/index.js";
-import { Button } from "./button.js";
-import { ButtonLabel } from "./button_labels.js";
+import { FindDialog } from "./find_dialog.js";
 import {
     DEFAULT_HYPERGATE_TRANSITIVITY, gateCycleOrder, gateMapDestinations,
     HypergateNetwork,
@@ -21,16 +23,21 @@ import {
 import { Menu } from "./menu.js";
 import { MenuControls } from "./menu_controls.js";
 import { MissionUniverse } from "./mission_universe.js";
+import { formatMapDate } from "./route.js";
 import {
-    MapClearancePlayer, MapDotRule, mapDotRule, refusingSystems,
+    MAP_POS, MapClearancePlayer, MapDotRule, mapDotRule, mapTerritoryOf,
+    refusingSystems,
 } from "./starmap.js";
+import {
+    defaultMapViewState, MapViewState, StarmapButtonRow, StarmapButtons,
+} from "./starmap_button_row.js";
 import { GATE_MAP_LANE_COLOR, LANE_COLOR, MapRefusal } from "./starmap_draw.js";
 import { MISSION_MARK_ACTIVE_CICN } from "./starmap_marks.js";
 import {
-    HAZARDS_VALUE_X, HAZARDS_Y, PORTS_LABEL_X, PORTS_VALUE_X, PORTS_Y,
-    PROP_LABEL_FONT, PROP_VALUE_FONT, renderPropertyLines, systemProperties,
+    DATE_FONT, DATE_RIGHT_X, HAZARDS_VALUE_X, HAZARDS_Y, PORTS_LABEL_X,
+    PORTS_VALUE_X, PORTS_Y, PROP_LABEL_FONT, PROP_VALUE_FONT,
+    renderPropertyLines, systemProperties,
 } from "./starmap_properties.js";
-import { DEFAULT_ZOOM } from "./starmap_viewport.js";
 import { SystemGraph, SystemGraphOptions } from "./system_graph.js";
 import {
     computeHypergateSystemLinks, systemVisible,
@@ -74,6 +81,11 @@ export interface GateMapResult {
      * as `missionMarks`. Omitted, no system is drawn orange or red.
      */
     clearancePlayer?: MapClearancePlayer;
+    /** The docked ship's calendar date, for the grey readout at the
+     * strip's right (as on the star map; gatemapui's `06-gatemap_open.png`
+     * "June 23rd, 1177 NC"). Passed in for the same reason as
+     * `missionMarks`. Omitted, no date is drawn. */
+    date?: GameDate;
 }
 
 /**
@@ -94,6 +106,10 @@ export function gateMapLaneColor(
  * "Gate map, wave 24": "Hypergate Destination: Kit Gate A2"; "wave 27":
  * "Hypergate Destination: <Unknown>" for an unexplored one). */
 export const HYPERGATE_DESTINATION_TITLE = 'Hypergate Destination:';
+/** The column's first caption for a system a Find focused that the gate
+ * does not offer (reference "Gate map buttons (gatemapui)": "Selected
+ * System: Kit Gate Lane"). */
+export const GATE_MAP_SELECTED_TITLE = 'Selected System:';
 /** The bottom line while nothing is picked, in the caption grey, centred
  * where the Ports / Navigation Hazards readouts go once something is
  * (reference "Gate map, wave 24"; ink 330..511 x 499..507 in wave 27's
@@ -399,11 +415,18 @@ export function gateMapGraphOptions(gateLinks: [string, string][],
     laneColor = GATE_MAP_LANE_COLOR,
     /** {@link GateMapView.cycle}: the order Tab picks the offered
      * systems in. Omitted, Tab picks nothing. */
-    cycle?: readonly string[]): SystemGraphOptions {
+    cycle?: readonly string[],
+    /** What Show Borders paints: the star map's own territory rule
+     * (starmap.ts mapTerritoryOf; the original's gate map draws the same
+     * borders, reference "Gate map buttons (gatemapui)"). Omitted, the
+     * borders layer is empty. */
+    borders?: Pick<SystemGraphOptions, 'territoryOf' | 'hasInhabitedStellar'>)
+    : SystemGraphOptions {
     return {
         gateLinks,
         selectable,
         laneColor,
+        ...(borders ?? {}),
         ...(cycle ? { selectableOrder: cycle } : {}),
         ...(gateRoutes ? { gateRoutes } : {}),
         missionMarks,
@@ -442,7 +465,18 @@ export function gateMapGraphOptions(gateLinks: [string, string][],
  * drawn so each one is visibly connected.
  *
  * Reuses the starmap's SystemGraph (bitmap-font labels, baked circle
- * batching, pan/zoom) in its destination-picker mode.
+ * batching, pan/zoom) in its destination-picker mode, and the star map's
+ * dialog: the same map pane, column, date and button row
+ * (starmap_button_row.ts), measured in reference "Gate map buttons
+ * (gatemapui)". Show / Hide Borders, the - / + discs and the `=` / `-`
+ * keys act as on the star map and share its zoom and borders switch (the
+ * original's gate map opens at the star map's zoom and borders, and the
+ * star map opens at the gate map's). Clear Route stays greyed whatever is
+ * plotted or picked. Find (and `f`) picks an offered system it finds, as
+ * a click; another system it finds is centred and shown as "Selected
+ * System:" while the pick stays what Done transits to; Space focuses the
+ * current system the same way (see SystemGraph.findByName / focusCurrent).
+ * The arrows pan.
  *
  * Player-local landed UI, like the spaceport: nothing here touches the
  * simulation. The browser applies the result through the same machinery a
@@ -486,6 +520,11 @@ export class GateMap extends Menu<GateMapResult> {
         PROP_LABEL_FONT);
     private hazardsValue = new PIXI.Text('', PROP_VALUE_FONT);
     private prompt = new PIXI.Text(GATE_MAP_PROMPT, PROP_LABEL_FONT);
+    private dateText = new PIXI.Text('', DATE_FONT);
+    /** The star map's button row (starmap_button_row.ts). */
+    private row: StarmapButtonRow;
+    private buttons: StarmapButtons;
+    private findDialog: FindDialog;
 
     constructor(displayAssets: DisplayAssetDataInterface,
         simulationData: SimulationGameDataInterface,
@@ -494,15 +533,24 @@ export class GateMap extends Menu<GateMapResult> {
          * Defaults to "landed", i.e. the fully-drawn galaxy this map
          * showed before discovery existed. */
         private discoveryOf: (systemId: string) => DiscoveryLevel =
-            () => DISCOVERY_LANDED) {
+            () => DISCOVERY_LANDED,
+        /** The zoom and borders switch, shared with the star map
+         * (starmap_button_row.ts). Omitted, this map keeps its own. */
+        view: MapViewState = defaultMapViewState()) {
         super(displayAssets, simulationData, "nova:8509", controlEvents);
         this.container.name = "GateMap";
-        const buttons = {
-            done: new Button(displayAssets, ButtonLabel.Done,
-                120, { x: 150, y: 220 }),
-        };
-        this.addButtons(buttons);
-        buttons.done.click.subscribe(this.done.bind(this));
+        this.row = new StarmapButtonRow(displayAssets, view,
+            () => this.systemGraph);
+        this.buttons = this.row.buttons;
+        this.addButtons(this.buttons);
+        this.buttons.done.click.subscribe(this.done.bind(this));
+        this.buttons.find.click.subscribe(() => void this.openFind());
+        // Clear Route is greyed on the gate map whatever is plotted or
+        // picked: with no route, a single jump or a multi-jump route
+        // plotted on the star map, and after a pick (gatemapui). It is
+        // never subscribed to.
+        this.buttons.clear.state = 'grey';
+        this.findDialog = new FindDialog(controlEvents);
 
         this.controls = new MenuControls(controlEvents, {
             depart: this.done.bind(this),
@@ -511,10 +559,33 @@ export class GateMap extends Menu<GateMapResult> {
             // picks the next neighbour (reference "Tab on the hypergate
             // map, wave 56").
             nextTarget: () => this.systemGraph?.cycleSingleRoute(1),
+            // Space centres and focuses the current system, the pick kept
+            // (gatemapui).
+            firePrimary: () => this.systemGraph?.focusCurrent(),
+            // The star map's keys, measured on the gate map too
+            // (gatemapui): the arrows pan, `=` / `-` zoom a step, `f`
+            // opens Find (see Starmap for the actions they ride).
+            up: () => this.systemGraph?.panStep(0, 1),
+            down: () => this.systemGraph?.panStep(0, -1),
+            left: () => this.systemGraph?.panStep(1, 0),
+            right: () => this.systemGraph?.panStep(-1, 0),
+            globalScaleUp: () => this.row.zoomStep(1),
+            globalScaleDown: () => this.row.zoomStep(-1),
+            attack: () => void this.openFind(),
         });
         // Return presses Done: on the original it transited to the Tab's
         // pick (reference "Tab on the hypergate map, wave 56").
         this.controls.defaultButton = this.done.bind(this);
+    }
+
+    private async openFind() {
+        if (!this.systemGraph) {
+            return;
+        }
+        const name = await this.findDialog.show();
+        if (name) {
+            this.systemGraph?.findByName(name);
+        }
     }
 
     override async build() {
@@ -586,39 +657,46 @@ export class GateMap extends Menu<GateMapResult> {
         this.hazardsValue.position.set(HAZARDS_VALUE_X, HAZARDS_Y);
         this.prompt.anchor.x = 0.5;
         this.prompt.position.set(GATE_MAP_PROMPT_X, GATE_MAP_PROMPT_Y);
+        this.dateText.anchor.x = 1;
+        this.dateText.position.set(DATE_RIGHT_X, HAZARDS_Y);
         this.container.addChild(this.propContainer, this.portsLabel,
             this.portsValue, this.hazardsLabel, this.hazardsValue,
-            this.prompt);
+            this.prompt, this.dateText, this.findDialog.container);
     }
 
     /**
-     * Fills the column (reference "Gate map, wave 24" / "wave 27"): with
-     * nothing picked, "Current System: <name>" and the rest of the star
-     * map's column for it, and the prompt line at the bottom; once a
-     * destination is picked, "Hypergate Destination: <name>" (or
-     * "<Unknown>", unexplored) with its Ports / Navigation Hazards
+     * Fills the column for the focused system (reference "Gate map, wave
+     * 24" / "wave 27" / "Gate map buttons (gatemapui)"): the CURRENT
+     * system reads "Current System: <name>" and the rest of the star map's
+     * column for it, with the prompt line at the bottom; a picked
+     * destination "Hypergate Destination: <name>" (or "<Unknown>",
+     * unexplored) and a system a Find focused that the gate does not offer
+     * "Selected System: <name>", each with its Ports / Navigation Hazards
      * readouts in the prompt's place.
      */
-    private showProperties(systemId: string, picked: boolean,
+    private showProperties(systemId: string, currentSystemId: string,
         legalRecords: LegalRecordsState) {
         this.propContainer.removeChildren();
         const universe = this.universe;
+        const current = systemId === currentSystemId;
         const { lines, ports, hazards } = systemProperties(
-            this.systemById.get(systemId), !picked,
+            this.systemById.get(systemId), current,
             this.discoveryOf(systemId),
             universe ?? {
                 getGovt: () => undefined, getPlanet: () => undefined,
             },
             legalRecords,
-            picked ? HYPERGATE_DESTINATION_TITLE : undefined);
+            current ? undefined
+                : this.selectableSpobs.has(systemId)
+                    ? HYPERGATE_DESTINATION_TITLE : GATE_MAP_SELECTED_TITLE);
         renderPropertyLines(this.propContainer, lines);
         this.portsValue.text = ports;
         this.hazardsValue.text = hazards;
         for (const readout of [this.portsLabel, this.portsValue,
             this.hazardsLabel, this.hazardsValue]) {
-            readout.visible = picked;
+            readout.visible = !current;
         }
-        this.prompt.visible = !picked;
+        this.prompt.visible = current;
     }
 
     /** What the column shows right now, for specs and headless driving. */
@@ -700,21 +778,52 @@ export class GateMap extends Menu<GateMapResult> {
                     this.refusingSystems(input.clearancePlayer,
                         input.legalRecords)),
                 id => this.discoveryOf(id), playerBits, view.routes,
-                gateMapLaneColor(), view.cycle));
-        // The original's opening scale, the star map's (Kit Gate A1 -> A2,
-        // 120 map units, 212 px apart: "Gate map, wave 24").
-        this.systemGraph.zoomBy(DEFAULT_ZOOM);
-        this.systemGraph.container.position.set(-290, -248);
+                gateMapLaneColor(), view.cycle, this.bordersOptions()));
+        this.systemGraph.container.position.set(MAP_POS.x, MAP_POS.y);
         // Under the column and readouts, as on the star map.
         this.container.addChildAt(this.systemGraph.container,
             Math.min(1, this.container.children.length));
+        // The star map's zoom and borders: a new pilot's opening scale is
+        // the star map's (Kit Gate A1 -> A2, 120 map units, 212 px apart:
+        // "Gate map, wave 24"), and a zoom or Show Borders on either map
+        // is how the other opens (gatemapui).
+        this.row.adopt(this.systemGraph);
         this.systemGraph.center();
         const legalRecords = input.legalRecords ?? new Map();
-        this.showProperties(input.systemId, false, legalRecords);
+        this.showProperties(input.systemId, input.systemId, legalRecords);
         this.systemGraph.infoSelection.subscribe(
-            id => this.showProperties(id, true, legalRecords));
+            id => this.showProperties(id, input.systemId, legalRecords));
+        this.dateText.text = input.date ? formatMapDate(input.date) : '';
 
         return super.show(input);
+    }
+
+    /** Show Borders' territory rule, the star map's ({@link
+     * mapTerritoryOf}); none until the universe has loaded. */
+    private bordersOptions()
+        : Pick<SystemGraphOptions, 'territoryOf' | 'hasInhabitedStellar'>
+        | undefined {
+        const universe = this.universe;
+        if (!universe) {
+            return undefined;
+        }
+        return {
+            territoryOf: system => mapTerritoryOf(universe, system),
+            hasInhabitedStellar: system => systemHasInhabitedStellar(
+                system.planets, id => universe.getPlanet(id)),
+        };
+    }
+
+    /**
+     * Closes the map from outside (a teardown) — and the Find dialog over
+     * it first, as the star map does: left up, it would keep its keys
+     * bound and its text entry claimed.
+     */
+    override dismiss() {
+        if (this.findDialog.shown) {
+            this.findDialog.cancel();
+        }
+        super.dismiss();
     }
 
     override done() {

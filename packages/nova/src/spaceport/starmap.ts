@@ -25,8 +25,6 @@ import { OutfitsState } from "../nova_plugin/ship/index.js";
 import {
     StellarBribes, stellarClearanceWith,
 } from "../nova_plugin/travel/index.js";
-import { Button } from "./button.js";
-import { ButtonLabel, ButtonLabelIndex } from "./button_labels.js";
 import { FindDialog } from "./find_dialog.js";
 import { Menu } from "./menu.js";
 import { MenuControls } from "./menu_controls.js";
@@ -44,11 +42,10 @@ import {
     renderPropertyLines, systemProperties,
 } from "./starmap_properties.js";
 import {
-    DEFAULT_ZOOM,
-} from "./starmap_viewport.js";
+    defaultMapViewState, MapViewState, StarmapButtonRow, StarmapButtons,
+} from "./starmap_button_row.js";
 import { MapRefusal } from "./starmap_draw.js";
 import { SystemGraph, SystemGraphOptions } from "./system_graph.js";
-import { ZoomButton } from "./starmap_zoom_button.js";
 import { visibleNebulae } from "./starmap_nebulae.js";
 import { TerritoryOwner } from "./starmap_borders.js";
 import { loadEachOrSkip } from "./skip_failed_loads.js";
@@ -230,32 +227,36 @@ export interface OpenStarmapOptions {
 
 // Layout (container-centered like every menu): the nova:8509 dialog frame
 // holds the 456x419 map pane at (-290,-248); the properties column sits to
-// its right (starmap_properties.ts) and the button row below it, matching
-// map_open_over_spaceport.png.
-const MAP_POS = { x: -290, y: -248 };
-// Measured against map_single_jump_route.png at 1920x1080: the reference
-// row's red button core spans y=773..783 (center 778); at BUTTON_Y=220 ours
-// sat at center 771 with the dialog frame edges exactly aligned, so the row
-// moves 7px down.
-const BUTTON_Y = 227;
+// its right (starmap_properties.ts) and the button row below it
+// (starmap_button_row.ts), matching map_open_over_spaceport.png. The gate
+// map uses the same dialog and layout.
+export const MAP_POS = { x: -290, y: -248 } as const;
+
+export { STARMAP_BUTTONS } from "./starmap_button_row.js";
 
 /**
- * The button row: each button's left edge (Button position) and middle
- * width, dialog-centred. Fitted to map_single_jump_route.png by aligning
- * the rendered caps' left and right edges with the capture's (red cores
- * x 677..792, 828..929 for the greyed Clear Route, 954..1038, 1149..1233);
- * the previous row had every button 4-9 px too narrow and Find/Done 2-6 px
- * off. The zoom buttons are round (starmap_zoom_button.ts): discs centred
- * at x 1080 and 1110.
+ * Who a system's Show Borders territory belongs to (starmap_borders.ts):
+ * its gövt's Color, and whether that gövt is minor (Flags2 0x0002). A gövt
+ * with Flags2 0x0004 ("this govt's systems don't affect the political
+ * boundaries") claims none, and neither does an independent system. A gövt
+ * whose Color is black paints black: in the stock data every such gövt but
+ * one carries 0x0004 anyway, and the exception (gövt 183 "Hypergate") owns
+ * no system. The star map's and the gate map's borders alike.
  */
-export const STARMAP_BUTTONS = {
-    borders: { x: -289, width: 104 },
-    clear: { x: -145, width: 94 },
-    find: { x: -12, width: 73 },
-    zoomOut: { x: 107, width: 0 },
-    zoomIn: { x: 137, width: 0 },
-    done: { x: 183, width: 73 },
-} as const;
+export function mapTerritoryOf(universe: Pick<MissionUniverse, 'getGovt'>,
+    system: SystemData): TerritoryOwner | null {
+    if (!system.govt) {
+        return null;
+    }
+    const govt = universe.getGovt(system.govt);
+    if (!govt || govt.flags2.noMapBoundaries) {
+        return null;
+    }
+    return {
+        color: govt.color & 0xffffff,
+        minor: govt.flags2.minorMapBoundaries,
+    };
+}
 
 export class Starmap extends Menu<string[] /* route list of systems */> {
     private systemGraph?: SystemGraph;
@@ -269,11 +270,9 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
     private missionMarkTextures?: MissionMarkTextures;
     private universe: MissionUniverse;
     private findDialog: FindDialog;
-    private buttons: {
-        borders: Button, clear: Button, find: Button,
-        zoomOut: Button, zoomIn: Button, done: Button,
-    };
-    private bordersShown = false;
+    /** The button row (starmap_button_row.ts), as the gate map's. */
+    private row: StarmapButtonRow;
+    private buttons: StarmapButtons;
     /** Set by the plugin for the current open (BBS-viewed mission marks,
      * a landed caller's date). */
     openOptions: OpenStarmapOptions = {};
@@ -322,34 +321,23 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         /** The player's landing-clearance inputs, for the red dot.
          * Omitted (undefined), no system is drawn red. */
         private getClearancePlayer: () => MapClearancePlayer | undefined =
-            () => undefined) {
+            () => undefined,
+        /** The zoom and borders switch, shared with the gate map
+         * (starmap_button_row.ts). Omitted, this map keeps its own. */
+        view: MapViewState = defaultMapViewState()) {
         super(displayAssets, simulationData, "nova:8509", controlEvents);
         this.container.name = "StarMap";
         this.universe = MissionUniverse.shared(simulationData);
-        const layout = STARMAP_BUTTONS;
-        const labelled = (label: ButtonLabelIndex, { x, width }: { x: number,
-            width: number }) =>
-            new Button(displayAssets, label, width, { x, y: BUTTON_Y });
-        this.buttons = {
-            borders: labelled(ButtonLabel.ShowBorders, layout.borders),
-            clear: labelled(ButtonLabel.ClearRoute, layout.clear),
-            find: labelled(ButtonLabel.Find, layout.find),
-            zoomOut: new ZoomButton(displayAssets, 'minus',
-                { x: layout.zoomOut.x, y: BUTTON_Y }),
-            zoomIn: new ZoomButton(displayAssets, 'plus',
-                { x: layout.zoomIn.x, y: BUTTON_Y }),
-            done: labelled(ButtonLabel.Done, layout.done),
-        };
+        this.row = new StarmapButtonRow(displayAssets, view,
+            () => this.systemGraph);
+        this.buttons = this.row.buttons;
         this.addButtons(this.buttons);
 
         this.buttons.done.click.subscribe(this.done.bind(this));
-        this.buttons.borders.click.subscribe(() => this.toggleBorders());
         this.buttons.clear.click.subscribe(() => {
             this.systemGraph?.clearRoute();
         });
         this.buttons.find.click.subscribe(() => void this.openFind());
-        this.buttons.zoomOut.click.subscribe(() => this.zoomOut());
-        this.buttons.zoomIn.click.subscribe(() => this.zoomIn());
 
         this.findDialog = new FindDialog(controlEvents);
 
@@ -374,32 +362,10 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
             // scale never sees a press while the map is up), and the
             // escorts' attack order. `+` is shift+`=` and so zooms in too
             // (the original's shift+= was not separable from a clamp).
-            globalScaleUp: () => this.zoomIn(),
-            globalScaleDown: () => this.zoomOut(),
+            globalScaleUp: () => this.row.zoomStep(1),
+            globalScaleDown: () => this.row.zoomStep(-1),
             attack: () => void this.openFind(),
         });
-    }
-
-    /** One zoom step in: the + button and `=` (system_graph.ts zoomStep:
-     * smooth, or the original's next level). */
-    private zoomIn() {
-        this.systemGraph?.zoomStep(1);
-    }
-
-    /** One zoom step out: the - button and `-`. */
-    private zoomOut() {
-        this.systemGraph?.zoomStep(-1);
-    }
-
-    /** Greys the - / + button at the original's last level that way, as
-     * the original does (wave 53: "the - button greys out"); smooth zoom
-     * keeps both live. */
-    private refreshZoomButtons() {
-        const graph = this.systemGraph;
-        this.buttons.zoomIn.state =
-            !graph || graph.canZoomStep(1) ? 'normal' : 'grey';
-        this.buttons.zoomOut.state =
-            !graph || graph.canZoomStep(-1) ? 'normal' : 'grey';
     }
 
     override async build() {
@@ -615,51 +581,23 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
             nebulae: this.nebulae,
             nebulaTexture: id => this.displayAssets.textureFromPict(id),
         });
-        // The original's opening scale (starmap_viewport.ts).
-        this.systemGraph.zoomBy(DEFAULT_ZOOM);
         this.systemGraph.container.position.set(MAP_POS.x, MAP_POS.y);
         // Keep the graph under the buttons/readouts (they were added to the
         // container first), matching the dialog frame's layering.
         this.container.addChildAt(this.systemGraph.container, 1);
-        this.systemGraph.setBordersShown(this.bordersShown);
         this.systemGraph.infoSelection.subscribe(
             id => this.showProperties(id));
         this.systemGraph.routeChanged.subscribe(
             () => this.refreshClearButton());
-        this.systemGraph.zoomChanged.subscribe(
-            () => this.refreshZoomButtons());
+        // The shared view's zoom (a new pilot's is the original's opening
+        // scale, starmap_viewport.ts) and borders, followed from here on.
+        this.row.adopt(this.systemGraph);
     }
 
-    /**
-     * Who a system's Show Borders territory belongs to
-     * (starmap_borders.ts): its gövt's Color, and whether that gövt is
-     * minor (Flags2 0x0002). A gövt with Flags2 0x0004 ("this govt's
-     * systems don't affect the political boundaries") claims none, and
-     * neither does an independent system. A gövt whose Color is black
-     * paints black: in the stock data every such gövt but one carries
-     * 0x0004 anyway, and the exception (gövt 183 "Hypergate") owns no
-     * system.
-     */
+    /** Who a system's Show Borders territory belongs to
+     * ({@link mapTerritoryOf}). */
     private territoryOf(system: SystemData): TerritoryOwner | null {
-        if (!system.govt) {
-            return null;
-        }
-        const govt = this.universe.getGovt(system.govt);
-        if (!govt || govt.flags2.noMapBoundaries) {
-            return null;
-        }
-        return {
-            color: govt.color & 0xffffff,
-            minor: govt.flags2.minorMapBoundaries,
-        };
-    }
-
-    private toggleBorders() {
-        this.bordersShown = !this.bordersShown;
-        this.systemGraph?.setBordersShown(this.bordersShown);
-        this.buttons.borders.setLabel(
-            this.bordersShown ? ButtonLabel.HideBorders
-                : ButtonLabel.ShowBorders);
+        return mapTerritoryOf(this.universe, system);
     }
 
     private refreshClearButton() {
@@ -736,10 +674,11 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
             throw new Error('Expected system graph to be built')
         }
         this.reconcileRoute(this.systemGraph, route);
+        // The zoom and borders the gate map may have changed since the
+        // last showing (and the enhancement may have been switched).
+        this.row.applyView(this.systemGraph);
         this.systemGraph.center();
         this.refreshClearButton();
-        // The enhancement may have been switched since the last showing.
-        this.refreshZoomButtons();
         this.showProperties(this.systemId);
         const date = this.openOptions.date ?? this.getDate();
         this.dateText.text = date ? formatMapDate(date) : '';

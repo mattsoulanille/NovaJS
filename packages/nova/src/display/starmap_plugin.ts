@@ -32,6 +32,9 @@ import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { emptyRouteState } from '../spaceport/route.js';
 import { OpenStarmapOptions, RouteStateStore, Starmap } from '../spaceport/starmap.js';
 import {
+    defaultMapViewState, MapViewState,
+} from '../spaceport/starmap_button_row.js';
+import {
     MINI_MAP_PANE, MINI_MAP_ZOOM, MiniMap, MiniMapPeek, miniMapPosition,
 } from '../spaceport/mini_map.js';
 import type { SystemGraph } from '../spaceport/system_graph.js';
@@ -143,6 +146,16 @@ export const OpenStarmapResource =
  * the SetJumpRouteEvent -> setPlayerJumpRoute input-record path.
  */
 const persistentRouteStore: RouteStateStore = { state: emptyRouteState() };
+
+/**
+ * The map dialog's zoom and borders switch (spaceport/starmap_button_row.ts
+ * MapViewState), shared by the star map and the hypergate map
+ * (gate_map_plugin.ts) and kept across world rebuilds, as the original
+ * keeps them in its preferences: a zoom or Show Borders on one map is how
+ * the other opens, across a transit too (reference "Gate map buttons
+ * (gatemapui)"). Module-level, per page, like {@link persistentRouteStore}.
+ */
+export const persistentMapView: MapViewState = defaultMapViewState();
 
 /**
  * When the `h` minimap's current peek ends (spaceport/mini_map.ts), on the
@@ -328,7 +341,8 @@ export const StarmapPlugin: Plugin = {
                 missions: playerComponent(world, MissionsComponent),
                 dominated: playerComponent(world, DominatedComponent),
                 now: world.resources.get(SimulationTimeResource)?.time ?? 0,
-            }));
+            }),
+            persistentMapView);
         /**
          * Tests the nebulae for visibility and runs the OnExplore of every
          * visible one (missions/nebula_explored_record.ts), sending the

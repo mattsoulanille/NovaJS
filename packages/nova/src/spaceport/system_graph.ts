@@ -259,8 +259,15 @@ export class SystemGraph {
     // Active-mission destination / ship-syst markers (decorative overlay).
     private readonly missionMarks: MissionMapMark[];
     private readonly viewedMarks: MissionMapMark[];
-    /** The picked system in destination-picker mode, if any. */
+    /** The picked system in destination-picker mode, if any: what Done
+     * transits to, even while {@link focusedSystem} shows another. */
     selectedSystem?: string;
+    /** Destination-picker mode: the system the brackets and the column
+     * show, when not the current one. A click or Tab focuses its pick; a
+     * Find of a system the map does not offer focuses that system WITHOUT
+     * changing the pick, and Space focuses the current system (measured,
+     * reference "Gate map buttons (gatemapui)"). */
+    private pickerFocus?: string;
     // The two questions drawSystem asks about each dot. Injected; see
     // SystemGraphOptions.
     private readonly isSystemInhabited: (system: SystemData) => boolean;
@@ -646,8 +653,47 @@ export class SystemGraph {
      * naming them (they have no label), so a name is not something the
      * pilot could have to type — Find would otherwise answer questions the
      * map is deliberately not answering.
+     *
+     * In destination-picker mode (the gate map; measured, reference "Gate
+     * map buttons (gatemapui)"): a found system the map offers is picked,
+     * exactly as a click on it; any other found system is centred and
+     * FOCUSED (the brackets and the column show it, the pick's lane goes
+     * back to cyan) while the pick stays what Done transits to; a name
+     * that only an UNEXPLORED system answers to focuses the current
+     * system, as Space does (the original's Find of the unexplored Kit
+     * Gate N3); a name nothing answers to changes nothing.
      */
     findByName(name: string): string | undefined {
+        const explored = (id: string) =>
+            this.discoveryOf(id) >= DISCOVERY_ENTERED;
+        const found = this.matchName(name, explored);
+        if (found === undefined) {
+            if (this.selectable
+                && this.matchName(name, id => !explored(id)) !== undefined) {
+                this.focusCurrent();
+            }
+            return undefined;
+        }
+        if (this.selectable) {
+            this.centerOn(found);
+            if (this.selectable.has(found)) {
+                this.onClickSystem(found, false);
+            } else {
+                this.pickerFocus = found;
+                this.drawSelection();
+                this.infoSelection.next(found);
+            }
+            return found;
+        }
+        this.selectForInfo(found);
+        this.centerOn(found);
+        return found;
+    }
+
+    /** The system `name` names among those `accept` lets through: an exact
+     * match, else the only prefix match. */
+    private matchName(name: string, accept: (id: string) => boolean)
+        : string | undefined {
         const wanted = name.trim().toLowerCase();
         if (!wanted) {
             return undefined;
@@ -655,13 +701,11 @@ export class SystemGraph {
         let prefixMatch: SystemData | undefined;
         let prefixMatches = 0;
         for (const { system } of this.clickTargets) {
-            if (this.discoveryOf(system.id) < DISCOVERY_ENTERED) {
+            if (!accept(system.id)) {
                 continue;
             }
             const candidate = displayName(system.name).toLowerCase();
             if (candidate === wanted) {
-                this.selectForInfo(system.id);
-                this.centerOn(system.id);
                 return system.id;
             }
             if (candidate.startsWith(wanted)) {
@@ -669,17 +713,41 @@ export class SystemGraph {
                 prefixMatches++;
             }
         }
-        if (prefixMatch && prefixMatches === 1) {
-            this.selectForInfo(prefixMatch.id);
-            this.centerOn(prefixMatch.id);
-            return prefixMatch.id;
+        return prefixMatch && prefixMatches === 1 ? prefixMatch.id
+            : undefined;
+    }
+
+    /** The system the brackets and the column show in destination-picker
+     * mode: the focused one, else the current system. */
+    get focusedSystem(): string {
+        return this.pickerFocus ?? this.currentSystem;
+    }
+
+    /**
+     * Space: centres the current system. In destination-picker mode it
+     * also focuses it — the column goes back to the current system and
+     * the prompt, the brackets to its dot — while the pick stays what Done
+     * transits to (measured, reference "Gate map buttons (gatemapui)": a
+     * pick, Space, Done still transited to it).
+     */
+    focusCurrent() {
+        this.center();
+        if (!this.selectable) {
+            return;
         }
-        return undefined;
+        this.pickerFocus = undefined;
+        this.drawSelection();
+        this.infoSelection.next(this.currentSystem);
     }
 
     /** Shows or hides the government border overlay. */
     setBordersShown(shown: boolean) {
         this.borderGraphics.visible = shown;
+    }
+
+    /** Whether the government border overlay is shown. */
+    get bordersShown(): boolean {
+        return this.borderGraphics.visible;
     }
 
     /** Pans the map by a screen-space delta (a drag, a trackpad scroll). */
@@ -709,6 +777,19 @@ export class SystemGraph {
     zoomBy(factor: number, centerX?: number, centerY?: number) {
         this.viewport.zoomBy(factor, centerX, centerY);
         this.zoomed();
+    }
+
+    /**
+     * Sets the zoom to exactly `zoom` about the view's centre, outside the
+     * smooth range too: how a map takes up the view another map left
+     * (starmap_button_row.ts MapViewState), which may be one of the
+     * original's levels below it.
+     */
+    zoomTo(zoom: number) {
+        if (zoom !== this.viewport.zoom) {
+            this.viewport.zoomTo(zoom);
+            this.zoomed();
+        }
     }
 
     /**
@@ -849,6 +930,7 @@ export class SystemGraph {
                 return;
             }
             this.selectedSystem = system;
+            this.pickerFocus = system;
             this.drawSelection();
             this.infoSelection.next(system);
             return;
@@ -886,8 +968,9 @@ export class SystemGraph {
     }
 
     /** Draws the destination-picker overlay (starmap_draw.ts
-     * drawGatePickOverlay): the gate's arrows, the pick's lanes in white,
-     * the current system's centre and the selection brackets. */
+     * drawGatePickOverlay): the gate's arrows, the pick's lanes in white
+     * while the pick is the focused system, the current system's centre
+     * and the selection brackets on the focused system. */
     private drawSelection() {
         this.routeGraphics.clear();
         if (!this.selectable) {
@@ -896,6 +979,7 @@ export class SystemGraph {
         }
         const picked = this.selectedSystem !== undefined
             && this.selectable.has(this.selectedSystem)
+            && this.pickerFocus === this.selectedSystem
             ? this.selectedSystem : undefined;
         const route = picked === undefined ? []
             : resolveGateLinks(this.systems, this.gateRoutes.get(picked)
@@ -903,8 +987,8 @@ export class SystemGraph {
         drawGatePickOverlay(this.gateGraphics, {
             arrows: this.gateLinks, route,
             current: this.systems.get(this.currentSystem),
-            picked: picked === undefined ? undefined
-                : this.systems.get(picked),
+            picked: this.pickerFocus === undefined ? undefined
+                : this.systems.get(this.pickerFocus),
         });
     }
 

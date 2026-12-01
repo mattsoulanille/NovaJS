@@ -485,7 +485,9 @@ export interface GatePickOverlay {
     route: readonly [SystemData, SystemData][];
     /** The system the gate is in. */
     current?: SystemData;
-    /** The picked destination, if any. */
+    /** The system the brackets mark, when not the current one: the
+     * picked destination, or a system a Find focused
+     * (SystemGraph.focusedSystem). */
     picked?: SystemData;
 }
 
@@ -493,8 +495,9 @@ export interface GatePickOverlay {
  * Draws the hypergate map's overlay, ABOVE the dots as the original does
  * (its arrow crosses the destination's ring; reference "Gate map, wave
  * 24"): the cyan arrows, the picked route in white over them, the current
- * system's #00adef centre, and the green selection brackets — on the pick,
- * or on the current system while nothing is picked (both measured).
+ * system's #00adef centre, and the green selection brackets — on the pick
+ * (or a system a Find focused), or on the current system while nothing is
+ * (all measured).
  */
 export function drawGatePickOverlay(g: PIXI.Graphics,
     overlay: GatePickOverlay) {
