@@ -37153,6 +37153,85 @@ steady Up and Up + `z` frames, a coast, a `z`-alone frame; `tools/`
 gen / glow / repeat / ramp / levels / artmatch / regress / strip;
 `rled/` the five hulls' glow and base sprites, dumped with novaparse).
 
+### A loop-flagged bay's launch sound (bayloop), NOVAREF_OWNER=bayloop: the bay never LOOPS its sound; with the loop flag a launch plays the sound unless that sound is still playing, so at the stock 1.5 s reload every launch is heard once (same as no flag, however long the trigger is held) and at a reload faster than the sound only the first launch after each play ends is heard (every other launch at 0.4 s, 2-3 of 6-8 at 0.2 s); without the flag every launch plays, overlapping; refused presses (reloading, empty) are silent; a held Control keeps launching (2026-11-30)
+
+**Question** (Matthew, after NovaJS played ARPIA's Hayai Bay launch sound 6
+times for 4 launches): "I suspect that it plays the sound in a loop if the
+bay fires faster than the sound can play, and otherwise, it probably plays
+it on each launch. Try the Nil'kemorya Polaris Raven for example."
+
+**Data.** NO stock bay carries wëap Flags 0x0010 ("Weapon's sound is looped
+rather than played repeatedly"): all 23 stock bays are Flags 0x0002 or
+0x0042. The Polaris Raven (shïp 164) carries 2 Manta Bays (wëap 154: Flags
+0x0002, Reload 45 = 1.5 s, snd 229 "Manta Bay" = 0.578 s, 8 Mantas); ARPIA's
+Hayai Bay is that same bay plus the loop flag. So the rigs are run-only
+overrides of stock wëap 154 (`scripts/novaref/kits/bl_bayloop.mjs`) flown in
+the stock Raven (pilot: shïp 164, wëap 154 x2 with 8, oütf 167 x2) in quiet
+Kit Range, recorded with sound (BlackHole, `"audio": true`), keys
+frame-stamped. Launches are read off the HUD's "Manta Bay - N" counter
+frame by frame, sounds by `analysis/snd_match.mjs --ids 229 --head 0.15`
+(NCC 0.45-0.92) and the audio's RMS bursts (`tools/env.mjs`). The Raven's two
+bays ALTERNATE (no 0x0040), so a held trigger launches every Reload / 2.
+
+| rig | wëap 154 | input | launches | sound 229 |
+|---|---|---|---|---|
+| stock45 | stock (0x0002, Reload 45) | tap; tap + tap 0.53 s later; 3 taps 2.8 s apart; 6 s hold; tap on empty | 1; 1 (2nd REFUSED, reloading); 3; 3 in the hold, 0.78 s apart, then empty for 4.5 s; 0 | 8 plays, each at its launch (+20-40 ms after the press), each 0.58 s; nothing for the refused, held-empty or empty presses |
+| loop45 | 0x0012, Reload 45 | the same | the same | **identical to stock45**: 8 plays, one per launch, nothing more through the 6 s hold or after |
+| loop12 | 0x0012, Reload 12 | tap; tap; 5 s hold; tap on empty | 1; 1; 6 in the hold, 0.2 s apart (12.93-14.0) | 1; 1; **2** in the hold: 12.90 (the first launch) and 13.57 (the first launch after that play ended at 13.50: a 70 ms gap, aligned to a launch, not to the 0.578 s period); nothing after the play that ended at 14.15 though the trigger was held to 17.95 |
+| loop12_hold | 0x0012, Reload 12 | 6 s hold from a full bay | 8, 0.2 s apart | **3**: 6.24, 6.89, 7.52 (each the first launch after the last play ended) |
+| loop24_hold | 0x0012, Reload 24 | 6 s hold from a full bay | 8, 0.42 s apart (6.37 ... 9.27) | **4**: 6.31, 7.17, 8.02, 8.85, i.e. launches 1, 3, 5, 7 (each even launch fell inside the play before it); a loop would restart every 0.578 s |
+| plain12 | 0x0002, Reload 12 | tap; tap (217 ms: 2 launches); 5 s hold | 1; 2; 5 | every launch: 1; 2 (9.09, 9.28); 5 in the hold 0.21 s apart, overlapping into one 1.4 s burst |
+| plain12_hold | 0x0002, Reload 12 | 6 s hold from a full bay | 8, 0.21 s apart | **8**, overlapping (one 2.1 s burst, peak 0.22 vs 0.14 for one) |
+
+**Findings.**
+1. A fighter bay never loops its launch sound, flag or not: no run had an
+   iteration after the last launch, through holds of 4.5 s past empty, and
+   no repeat ever fell on the sample's 0.578 s period rather than on a
+   launch.
+2. The loop flag on a bay means **no stacked copies**: a launch plays the
+   sound only if it is not still playing. With the reload longer than the
+   sound (the stock Raven, ARPIA's Hayai) that is one sound per launch;
+   with launches faster than the sound, only the first launch after each
+   play has ended is heard (Matthew's "loops if it fires faster than the
+   sound" is close in effect: a near-continuous run of plays, but each one
+   starts at a launch and the run stops with the launches).
+3. Without the flag every launch plays its own copy, overlapping.
+4. A refused press is silent: a tap 0.53 s after a launch (reloading, the
+   two bays alternating at 0.75 s), a trigger held past an empty bay, a tap
+   on an empty bay.
+5. Side finding: a HELD Control keeps launching a bay, one per Reload /
+   count (the held-Control "fires once at most" lesson of beamcap was a
+   refused press, not a rule for every secondary).
+
+Not measured: whether the "still playing" check is per sound id across
+ships (two loop-flagged carriers launching together) or per ship; NovaJS
+uses one check per sound id (GUESS), the same key as its weapon loops.
+
+**NovaJS before (main 5141fa0c):** one plain one-shot per launch for every
+bay: right for the stock bays and for a loop-flagged bay at a reload longer
+than its sound (ARPIA's Hayai: Reload 1.5 s), wrong for a loop-flagged bay
+launching faster than its sound (every launch played, overlapping).
+
+**Applied (f001ee79):** `bay_plugin.ts` emits a loop-flagged bay's launch
+as `{ id, loop: true }` (plain `{ id }` otherwise); the display
+(`display/sound_plugin.ts` LoopReconcileSystem) plays a `{ loop: true }`
+event that no weapon loop covers as a one-shot only while no copy of that
+sound is playing (`soundPlaying`); `wantedWeaponLoops` still derives no
+loop from a bay. Specs: `sound_plugin_test.ts` (a Manta Bay with the flag
+and a 0.4 s reload, six launches 0.2 s apart: heard at the first and the
+fourth, as on the original; no second copy while one plays),
+`bay_launch_sound_test.ts` (ARPIA Hayai launches marked `loop`; the stock
+Raven's 8 launches are 8 plain events).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-bayloop/`
+(`runs/20261130-164409-bl_stock45`, `-164638-bl_loop45`, `-164907-bl_loop12`,
+`-165013-bl_plain12`, `-165244-bl_loop24_hold-retry1`,
+`-165340-bl_loop12_hold`, `-165436-bl_plain12_hold`: `recording.mp4` with
+sound, `recording.audio.mka`, `recording.events.json`; `tools/gen.mjs`,
+`tools/gen2.mjs`, `tools/env.mjs`, `scen/`, `plugins/`, `pilots/`).
+Seal's output was Built-in Output (default and system) after every run;
+`novaref recover` ended clean (Matt matches its backup).
+
 ## Pending
 
 | id | question | status |
