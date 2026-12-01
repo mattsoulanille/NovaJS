@@ -1,0 +1,17 @@
+{
+  "name": "novaref-br-fade",
+  "edits": {
+    "stellar": 1110,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "explored": {
+      "1710": 2, "1711": 2, "1712": 2, "1713": 2, "1714": 2, "1715": 2, "1716": 2, "1717": 2,
+      "1718": 2, "1719": 2, "1720": 2, "1721": 2, "1722": 2, "1723": 2, "1724": 2
+    },
+    "nickname": "Probe",
+    "shipName": "Fade Probe"
+  }
+}

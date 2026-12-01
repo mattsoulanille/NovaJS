@@ -1,0 +1,924 @@
+{
+ "name": "br_fade2",
+ "_comment": "borderfade (2026-11-30): the Show Borders fade at all 7 map zooms (237 % down to 42.1 %), for 8 scene groups found by name (run-only kits/br_fade.mjs, pilot br_fade): each group: Find, Hide Borders (shot off), Show Borders (shot on: the original redraws the border layer only on a zoom or a Show, never on a Find; run 1, br_fade.json, showed the stale layer).",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "plugins": [
+  "../kits/br_fade.mjs"
+ ],
+ "steps": [
+  {
+   "keys": "e wait 3000"
+  },
+  {
+   "move": true
+  },
+  {
+   "keys": "m wait 1500"
+  },
+  {
+   "move": true
+  },
+  {
+   "shot": "map",
+   "window": true
+  },
+  {
+   "click": [
+    191,
+    541
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 600
+  },
+  {
+   "click": [
+    566,
+    541
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 600
+  },
+  {
+   "keys": "f wait 600 text:\"zqteal\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z237-off-zqteal",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z237-on-zqteal",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqlime\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z237-off-zqlime",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z237-on-zqlime",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqred\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z237-off-zqred",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z237-on-zqred",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqnearl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z237-off-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z237-on-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqfarl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z237-off-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z237-on-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtrl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z237-off-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z237-on-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtgl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z237-off-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z237-on-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtria\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z237-off-zqtria",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z237-on-zqtria",
+   "window": true
+  },
+  {
+   "click": [
+    536,
+    541
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 600
+  },
+  {
+   "keys": "f wait 600 text:\"zqteal\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z178-off-zqteal",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z178-on-zqteal",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqlime\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z178-off-zqlime",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z178-on-zqlime",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqred\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z178-off-zqred",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z178-on-zqred",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqnearl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z178-off-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z178-on-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqfarl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z178-off-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z178-on-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtrl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z178-off-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z178-on-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtgl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z178-off-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z178-on-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtria\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z178-off-zqtria",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z178-on-zqtria",
+   "window": true
+  },
+  {
+   "click": [
+    536,
+    541
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 600
+  },
+  {
+   "keys": "f wait 600 text:\"zqteal\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z133-off-zqteal",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z133-on-zqteal",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqlime\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z133-off-zqlime",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z133-on-zqlime",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqred\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z133-off-zqred",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z133-on-zqred",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqnearl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z133-off-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z133-on-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqfarl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z133-off-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z133-on-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtrl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z133-off-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z133-on-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtgl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z133-off-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z133-on-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtria\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z133-off-zqtria",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z133-on-zqtria",
+   "window": true
+  },
+  {
+   "click": [
+    536,
+    541
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 600
+  },
+  {
+   "keys": "f wait 600 text:\"zqteal\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z100-off-zqteal",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z100-on-zqteal",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqlime\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z100-off-zqlime",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z100-on-zqlime",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqred\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z100-off-zqred",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z100-on-zqred",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqnearl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z100-off-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z100-on-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqfarl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z100-off-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z100-on-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtrl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z100-off-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z100-on-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtgl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z100-off-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z100-on-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtria\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z100-off-zqtria",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z100-on-zqtria",
+   "window": true
+  },
+  {
+   "click": [
+    536,
+    541
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 600
+  },
+  {
+   "keys": "f wait 600 text:\"zqteal\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z075-off-zqteal",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z075-on-zqteal",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqlime\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z075-off-zqlime",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z075-on-zqlime",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqred\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z075-off-zqred",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z075-on-zqred",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqnearl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z075-off-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z075-on-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqfarl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z075-off-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z075-on-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtrl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z075-off-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z075-on-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtgl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z075-off-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z075-on-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtria\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z075-off-zqtria",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z075-on-zqtria",
+   "window": true
+  },
+  {
+   "click": [
+    536,
+    541
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 600
+  },
+  {
+   "keys": "f wait 600 text:\"zqteal\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z056-off-zqteal",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z056-on-zqteal",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqlime\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z056-off-zqlime",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z056-on-zqlime",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqred\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z056-off-zqred",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z056-on-zqred",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqnearl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z056-off-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z056-on-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqfarl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z056-off-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z056-on-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtrl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z056-off-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z056-on-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtgl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z056-off-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z056-on-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtria\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z056-off-zqtria",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z056-on-zqtria",
+   "window": true
+  },
+  {
+   "click": [
+    536,
+    541
+   ],
+   "win": true
+  },
+  {
+   "move": true
+  },
+  {
+   "wait": 600
+  },
+  {
+   "keys": "f wait 600 text:\"zqteal\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z042-off-zqteal",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z042-on-zqteal",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqlime\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z042-off-zqlime",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z042-on-zqlime",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqred\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z042-off-zqred",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z042-on-zqred",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqnearl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z042-off-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z042-on-zqnearl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqfarl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z042-off-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z042-on-zqfarl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtrl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z042-off-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z042-on-zqtrl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtgl\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z042-off-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z042-on-zqtgl",
+   "window": true
+  },
+  {
+   "keys": "f wait 600 text:\"zqtria\" wait 200 Return wait 700 click:191,541 wait 600"
+  },
+  {
+   "shot": "z042-off-zqtria",
+   "window": true
+  },
+  {
+   "keys": "click:191,541 wait 900"
+  },
+  {
+   "shot": "z042-on-zqtria",
+   "window": true
+  },
+  {
+   "keys": "m wait 1200"
+  },
+  {
+   "shot": "closed",
+   "window": true
+  }
+ ],
+ "pull": false
+}

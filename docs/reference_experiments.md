@@ -38177,8 +38177,9 @@ comparison was NovaJS's own: discs were cut only at the brightest channel's
 steps, which left green one level short in every band of #33cdcf; fixed
 (`N/spaceport/starmap_borders.ts` shadeSteps). Finding 2's size matches
 `MINOR_TERRITORY_SCALE` 0.5 closely; its dim peak, finding 3's ~2-unit
-radii and finding 4's zoom dependence are **mismatches, not fixed**
-(the model would need re-fitting in screen pixels).
+radii and finding 4's zoom dependence were **mismatches**, since fixed by
+re-fitting the fade in screen pixels: see "Map borders: the fade by zoom
+(borderfade)" below.
 
 Confidence: high for the radiator table (one clean run, three zooms, every
 cell unambiguous); medium for the radii (2 px quantization).
@@ -38186,6 +38187,109 @@ cell unambiguous); medium for the radii (2 px quantization).
 **Evidence:** `~/.local/share/novaref/evidence/20261130-borders/20261130-221715-br_borders/`
 (`02-borders.png` default zoom, `03-zoom-out-1.png`, `04-zoom-out-2.png`,
 `05-zoom-out-2-off.png`), pilot `novaref-br-borders.rsrc` beside it.
+
+### Map borders: the fade by zoom (borderfade), NOVAREF_OWNER=borderfade: the Show Borders fade lives in SCREEN pixels, strength (R² - d²) / (5000 s) capped at 1, with the reach R = 61.4 map units x s cut to whole 2 px blocks (s = screen px per unit; a minor gövt halves R and the 5000 s); the strongest system takes a pixel whole; the original redraws its border layer on a zoom or a Show, never on a Find (2026-11-30)
+
+**Question.** The borders section above left three mismatches: a minor
+govt's dim peak, NovaJS's radii 2-5 px too far out at the default zoom,
+and the original's fade depending on the zoom (zoomed out it never reaches
+full strength). How does the original's fade depend on distance and zoom,
+for one system, merged systems and two governments?
+
+**Setup.** Run-only plug-in `scripts/novaref/kits/br_fade.mjs`
+(standalone; sÿst 1710-1724, spöb 1110-1124, gövt 262 BF Teal #33cdcf,
+263 BF Lime #00ff00 minor, 264 BF Red #ff0000) lays eight scene groups 350
+units apart: teal, lime and red alone; two teal 50 apart and 90 apart; teal
+and red 70 apart; teal and lime 50 apart; a teal triangle with ~40 unit
+sides. Pilot `pilots/br_fade.json` (all 15 explored). Run 1
+`scenarios/br_fade.json`: at each of the 7 zooms, Find each group, shot,
+then Hide Borders and the same again. Run 2 `scenarios/br_fade2.json`:
+per group Find, Hide Borders (shot "off"), Show Borders (shot "on"); 112
+shots. Analysis tools (pngjs; fits, crops, error maps) in the evidence
+`tools/`.
+
+**Findings.**
+1. The border layer is drawn only on a zoom step or a Show Borders, at the
+   view of that moment, and **a Find does not redraw it**: run 1's shots
+   after each Find all show the territory of whatever was centred at the
+   last zoom (at 237 % nothing, the map having zoomed in on the empty start
+   system), under the new dots. Not reproduced in NovaJS (an original
+   quirk).
+2. The layer is computed on a **2 x 2 px grid** (every colour change falls
+   between an odd and the next even window x, an even and the next odd
+   y, at every zoom).
+3. **The fade is in screen pixels**: with s the map scale (64/27, 16/9,
+   4/3, 1, 3/4, 9/16, 27/64 px per unit: the seven zooms are powers of
+   4/3, and the fit needs 16/9, not 1.77) a system at d px has the
+   strength (R² - d²) / (K s), capped at 1, with R = 2 floor(61.4 s / 2)
+   px (144, 108, 80, 60, 46, 34, 24) and K = 5000. A minor gövt has R =
+   2 floor(61.4 s / 4) (72, 54, 40, 30, 22, 16, 12) and divides by K s /
+   2. Every channel's level is floor(0.5 x strength x channel x 31 / 255)
+   (the half-Color, 5-bit rule above). So the strength climbs ~0.025 per
+   px near the edge at every zoom (teal steps every ~3.3 px, red every
+   ~2.7) while the peak R² / (K s) ~ 0.75 s falls with the zoom: teal
+   7 px from its system shows #186363 at 237 % and 177.7 %, #105a5a at
+   133 %, #104242, #083131, #082121 and #001818 down to 42.1 %; a minor's
+   peak is half a major's (green level 10 of 15 at 177.7 %, 7 at 133 %, 5
+   at 100 %). At the default zoom teal's full #186363 reaches 55 px and
+   its faintest level 105 px (Matthew's ARPIA shot: 54 and 103; the old
+   NovaJS fit in map units: 59 and 106).
+   Fit over 1.47 M shaded pixels of run 2 (blocks sampled at their top
+   right pixel, the strongest system taking the pixel): 92.4 % exact in
+   every channel's level, 99.5 % within one level; 96 % exact at 237 %,
+   94 % at 177.7 %, 77 % at 42.1 % where the blobs are 24 px. K = 4950 or
+   5050 gives 88.6 / 88.5 %; R unquantized 82.8 %. Per zoom, R and K
+   fitted free land on the same values (R exactly the even integers
+   above).
+4. Where territories overlap, **the strongest system takes the pixel whole**
+   (not the sum, not a per-channel max): two teal systems 90 apart leave
+   each one's own falloff in the channel between them; teal and red 70
+   apart part on a straight line midway at every zoom (x = 437 at 237 %,
+   both at full strength there, so the comparison is of the UNCAPPED
+   strength); per-channel max scores 77.7 % exact on that group against
+   93.6 %. Merged blobs (the 50-apart pair, the triangle) are the union of
+   discs.
+5. **A minor competes on strength**: lime 50 units from teal shows lime
+   around its own system, where it is the stronger (at 237 % its peak 0.88
+   beats teal's 0.57 there), and teal beyond. It is NOT drawn under every
+   major (NovaJS's old rule); inside a major's full-strength territory it
+   still never shows (govt_borders.png, the test kit's map hub).
+6. The original's blobs sit 1 px below their system's dot (matched by
+   NovaJS crops shifted 1 px: 8-11 points more pixels exact; 2 px or
+   sideways no better).
+
+**NovaJS:** **applied** (`N/spaceport/starmap_borders.ts`: the fade in
+screen px, `territoryReachPx` / `territoryStrength`, discs per zoom with
+extra boundary discs where owners meet so their split is a smooth curve,
+strongest-wins paint order, a tie to the major, the 1 px drop;
+`N/spaceport/system_graph.ts` repaints the border layer for each zoom, at
+most every 150 ms while a smooth zoom streams). Headless crops of the same
+rig (`packages/nova/scripts/map_border_fade_browser.mjs`, the plug-in in
+a data folder of its own) beside the seal pane crops, pixels clear of
+dots and labels in both: before 31.3 % exact / 50.2 % within one level
+(0-1 % exact below the default zoom), after 86.2 % / 99.7 % (237 %:
+89.2 / 99.9, 177.7 %: 86.7 / 99.9, 42.1 %: 77.8 / 97.4); the rest is the
+original's 2 x 2 blocks against NovaJS's smooth discs. Specs:
+`starmap_borders_test.ts` (reach and every level's radius at all seven
+zooms against the seal table, peaks, bisector, minor),
+`starmap_border_zoom_test.ts` (the layer repainted per zoom). Over the
+whole map pane of govt_borders.png the model matches 86.5 % of the shaded
+pixels exactly, 97.2 % within a level (the old map-unit fit: 84 %).
+
+**Left open:** whether the original's 2 x 2 grid is anchored to the
+window or to the map (moot for NovaJS's smooth discs); the
+Find-does-not-redraw quirk (finding 1) is deliberately not copied.
+
+Confidence: high (two runs, all seven zooms, three colours, a minor, five
+multi-system groups; one constant set fits every zoom to the pixel).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-borderfade/`:
+`20261130-224831-br_fade/` (run 1, the stale-after-Find layer),
+`20261130-230748-br_fade2/` (run 2, `NN-z<zoom>-<on|off>-<group>.png`),
+`novajs/crops-{before,after}/` (headless crops, same names),
+`novajs/side-{before,after}/zoom-<zoom>.png` (seal | NovaJS, all eight
+groups), `tools/` (fit and comparison scripts, `fit_k5000.txt`), pilot
+`novaref-br-fade.rsrc`.
 
 ### Navigation hazards line (navhaz), NOVAREF_OWNER=navhaz: the star map's "Navigation Hazards:" line is built from STR# 2002 pieces in a fixed order, "gravity shear" (any stellar with a spöb Gravity), "<sparse|moderate|dense> asteroid field" (Asteroids 1-3 / 4-5 / 6+, AstTypes ignored), "<light|moderate|heavy> interference" (1-33 / 34-66 / 67+), "<reduced|severely reduced|greatly reduced> visibility" (Murk 8-30 / 31-60 / 61+), joined by ", " with only the line's first letter capitalised, else "None"; stock South Manchester (Asteroids 4) reads "Moderate asteroid field" (2026-11-30)
 
