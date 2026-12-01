@@ -34,6 +34,11 @@
  * as a "Before rewind" checkpoint and the rewound state as a "Rewound to
  * ..." checkpoint, so both ends of the jump remain reachable.
  *
+ * OPEN AT DEPARTURE (rewindToLastDeparture): with the per-browser
+ * "Open pilots at their last departure" preference on (the default),
+ * Open Pilot takes the same rewind back to the pilot's last departure,
+ * since the original only ever saved a pilot there.
+ *
  * Client-only bookkeeping; the sim is never involved.
  */
 
@@ -44,7 +49,7 @@ import { openEnum } from '../common/open_enum.js';
 import { clientStorage } from '../client/client_storage.js';
 import { GameDateType } from '../nova_plugin/player/index.js';
 import {
-    applyPatch, cloneJson, diffJson, JsonPatchOp, JsonValue,
+    applyPatch, cloneJson, diffJson, JsonPatchOp, jsonEqual, JsonValue,
 } from './json_patch.js';
 
 /**
@@ -328,6 +333,9 @@ export function metaFromEnvelope(envelope: JsonValue | undefined):
     };
 }
 
+/** How rewindHistory labels the checkpoint it lands on ("Rewound to: X"). */
+export const REWOUND_LABEL_PREFIX = 'Rewound to: ';
+
 /**
  * Rewinds to checkpoint `index`: the checkpoints after it are dropped, a
  * "Before rewind" checkpoint holding `currentEnvelope` (the pilot's save
@@ -355,7 +363,7 @@ export function rewindHistory(history: PilotHistory, index: number,
         });
     }
     next = appendCheckpoint(next, envelope, {
-        label: `Rewound to: ${target.label}`,
+        label: `${REWOUND_LABEL_PREFIX}${target.label}`,
         kind: 'rewind',
         ...(target.date ? { date: { ...target.date } } : {}),
         ...(target.system ? { system: target.system } : {}),
@@ -587,4 +595,126 @@ export function rewindPilotSave(saveKey: string, index: number,
     }
     saveHistory(saveKey, result.history, storage);
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Opening a pilot at its last departure.
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether opening a pilot may rewind it to `checkpoint`: a DEPARTURE (the
+ * only moment the original ever saved a pilot, so the only state its Open
+ * Pilot could ever give back), or the checkpoint a rewind landed on
+ * ("Rewound to: ..."). The latter counts because it is a state the player
+ * put the pilot in on purpose -- the departure an earlier open went back
+ * to, or a checkpoint chosen in the history view -- and flying on from it
+ * is flying on from a restore point, as from a departure. Without it, a
+ * pilot rewound in the history view to (say) a purchase and then flown
+ * would be thrown back past that purchase to the departure before it.
+ */
+export function isDepartureAnchor(checkpoint: Checkpoint): boolean {
+    return checkpoint.kind === 'depart'
+        || (checkpoint.kind === 'rewind'
+            && checkpoint.label.startsWith(REWOUND_LABEL_PREFIX));
+}
+
+/** What opening a pilot with "Open pilots at their last departure" does. */
+export type OpenAtDepartureDecision =
+    /** Open the save as it stands, and why. */
+    | {
+        readonly rewind: false;
+        readonly reason: 'noHistory' | 'noDeparture' | 'noSave'
+            | 'atDeparture';
+    }
+    /** Rewind to checkpoint `index` (the last departure) first. */
+    | { readonly rewind: true; readonly index: number; readonly label: string };
+
+/**
+ * The open-time rewind decision (Matthew 2026-11-30: "a setting that makes
+ * opening a pilot automatically revert back to the last planet they
+ * departed. If that's the most recent checkpoint in their action log, just
+ * open as-is"). Pure.
+ *
+ * - No history, or no departure in it (isDepartureAnchor): as-is.
+ * - No readable save (`currentEnvelope` undefined): as-is. A rewind would
+ *   overwrite whatever unreadable bytes are there before the save layer
+ *   could park them; opening leaves that to loadSave's quarantine.
+ * - The save still equals the state at the last departure (that is the
+ *   newest checkpoint and nothing moved on since, or an earlier open
+ *   already went back there): as-is, so no history entry is written.
+ * - Otherwise the save has moved on (the in-flight saves every 10 s, a
+ *   capture, a mission accepted in flight): rewind to that departure.
+ *
+ * The comparison is over the whole stored envelope. It carries no ship
+ * position, so a pilot that only flew about after departing, changing
+ * nothing the save records, is still "at the departure".
+ */
+export function openAtDepartureDecision(history: PilotHistory | undefined,
+    currentEnvelope: JsonValue | undefined): OpenAtDepartureDecision {
+    if (!history || history.checkpoints.length === 0) {
+        return { rewind: false, reason: 'noHistory' };
+    }
+    let index = -1;
+    for (let i = history.checkpoints.length - 1; i >= 0; i--) {
+        if (isDepartureAnchor(history.checkpoints[i])) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0) {
+        return { rewind: false, reason: 'noDeparture' };
+    }
+    if (currentEnvelope === undefined) {
+        return { rewind: false, reason: 'noSave' };
+    }
+    if (jsonEqual(checkpointState(history, index), currentEnvelope)) {
+        return { rewind: false, reason: 'atDeparture' };
+    }
+    return { rewind: true, index, label: history.checkpoints[index].label };
+}
+
+/** What rewindToLastDeparture did. */
+export type OpenAtDepartureResult = OpenAtDepartureDecision & {
+    /** Whether a rewind was written: false for every as-is, and for a
+     * rewind whose write failed (the pilot then opens as it stands). */
+    readonly rewound: boolean;
+};
+
+/**
+ * Puts the pilot at `saveKey` back at its last departure, when
+ * openAtDepartureDecision says so, through rewindPilotSave: the history
+ * view's own path, so the action log records it the same way ("Before
+ * rewind" holding the save as it stood, then "Rewound to: Departed ...")
+ * and nothing is lost. Never throws.
+ */
+export function rewindToLastDeparture(saveKey: string,
+    storage?: HistoryStorage, at: number = Date.now()): OpenAtDepartureResult {
+    const store = getStorage(storage);
+    if (!store) {
+        return { rewind: false, reason: 'noHistory', rewound: false };
+    }
+    let currentEnvelope: JsonValue | undefined;
+    try {
+        const raw = store.getItem(saveKey);
+        currentEnvelope = raw == null ? undefined : JSON.parse(raw) as JsonValue;
+    } catch {
+        currentEnvelope = undefined;
+    }
+    let decision: OpenAtDepartureDecision;
+    try {
+        decision = openAtDepartureDecision(loadHistory(saveKey, storage),
+            currentEnvelope);
+    } catch (e) {
+        // A history whose patches no longer fold (checkpointState): open
+        // the pilot as it stands rather than refuse it.
+        console.warn('Could not read the last departure:', e);
+        return { rewind: false, reason: 'noHistory', rewound: false };
+    }
+    if (!decision.rewind) {
+        return { ...decision, rewound: false };
+    }
+    return {
+        ...decision,
+        rewound: rewindPilotSave(saveKey, decision.index, storage, at),
+    };
 }

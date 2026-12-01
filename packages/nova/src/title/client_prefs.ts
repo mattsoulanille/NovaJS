@@ -48,6 +48,16 @@ export const DEBUG_BUTTONS_KEY = 'novajs:debugButtons';
  * Machine-local like the display scales.
  */
 export const STAR_DENSITY_KEY = 'novajs:starDensity';
+/**
+ * localStorage key: whether Open Pilot puts the pilot back at its last
+ * departure (Preferences > Display "Open pilots at their last departure";
+ * title/pilot_history.ts rewindToLastDeparture). Machine-local, not
+ * per-pilot: it is read BEFORE a pilot is chosen, about how this player
+ * likes to resume whichever pilot they pick, and a per-pilot copy would
+ * be edited in Preferences on the active pilot while governing the
+ * opening of some other one.
+ */
+export const OPEN_AT_DEPARTURE_KEY = 'novajs:openAtDeparture';
 
 /** A minimal storage surface so this is testable without a browser. */
 export interface PrefsStorage {
@@ -217,6 +227,23 @@ export function loadStarDensity(storage?: PrefsStorage): number {
 /** Persists "Star density" (clamped on the way out). */
 export function saveStarDensity(perMp: number, storage?: PrefsStorage): void {
     writeJson(STAR_DENSITY_KEY, { perMp: clampStarDensity(perMp) }, storage);
+}
+
+/**
+ * Whether "Open pilots at their last departure" is on. ON unless this
+ * browser switched it off (the original only ever saved a pilot on
+ * departure, so opening one always put it there); anything unreadable is
+ * ON too.
+ */
+export function loadOpenAtDeparture(storage?: PrefsStorage): boolean {
+    const raw = readJson<{ enabled?: unknown }>(OPEN_AT_DEPARTURE_KEY, storage);
+    return raw?.enabled !== false;
+}
+
+/** Persists "Open pilots at their last departure". */
+export function saveOpenAtDeparture(enabled: boolean,
+    storage?: PrefsStorage): void {
+    writeJson(OPEN_AT_DEPARTURE_KEY, { enabled }, storage);
 }
 
 /**

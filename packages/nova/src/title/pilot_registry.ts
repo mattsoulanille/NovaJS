@@ -37,12 +37,12 @@ import {
     ControlsOverride, GameSettingsOverride, loadControlsOverride,
     loadGameSettings, loadPilotProfile, migrateControlsOverride,
     PilotProfile, PrefsStorage,
-    saveControlsOverride, saveGameSettings,
+    saveControlsOverride, saveGameSettings, savePilotProfile,
 } from './client_prefs.js';
 import {
     appendCheckpoint, checkpointState, decodeHistoryValue, historyKeyFor,
-    loadHistory, PilotHistory, PilotHistoryCodec, removeHistory,
-    truncateAfter, writeHistory,
+    loadHistory, OpenAtDepartureResult, PilotHistory, PilotHistoryCodec,
+    removeHistory, rewindToLastDeparture, truncateAfter, writeHistory,
 } from './pilot_history.js';
 import {
     convertOriginalPilotBytes, OriginalPilotContext,
@@ -508,6 +508,43 @@ export function selectPilot(id: string, storage?: PrefsStorage):
     saveRegistry(registry, storage);
     setActiveSaveKey(found.saveKey);
     return found;
+}
+
+/** What openPilot did. */
+export interface OpenedPilot {
+    /** The pilot, now the active one. */
+    readonly pilot: PilotRecord;
+    /** The last-departure decision and whether it rewound; undefined when
+     * "Open pilots at their last departure" is off. */
+    readonly departure?: OpenAtDepartureResult;
+}
+
+/**
+ * Open Pilot's choice (title/title_flow.ts): makes pilot `id` active
+ * (selectPilot), mirrors its profile into the legacy profile slot the
+ * title readout falls back on, and, when `atLastDeparture` (the browser's
+ * "Open pilots at their last departure", on by default), puts it back at
+ * its last departure through pilot_history.ts rewindToLastDeparture.
+ * Starts nothing: the title stays on its menu showing the pilot. Undefined
+ * (nothing changed) for an unknown id.
+ */
+export function openPilot(id: string,
+    options: { readonly atLastDeparture: boolean },
+    storage?: PrefsStorage, at?: number): OpenedPilot | undefined {
+    const pilot = selectPilot(id, storage);
+    if (!pilot) {
+        return undefined;
+    }
+    if (pilot.profile) {
+        savePilotProfile(pilot.profile, storage);
+    }
+    if (!options.atLastDeparture) {
+        return { pilot };
+    }
+    return {
+        pilot,
+        departure: rewindToLastDeparture(pilot.saveKey, storage, at),
+    };
 }
 
 /**

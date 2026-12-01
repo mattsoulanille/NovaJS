@@ -6,10 +6,12 @@ import { cloneJson, jsonEqual, JsonValue } from './json_patch.js';
 import {
     appendCheckpoint, CheckpointKindCodec, checkpointState, decodeHistory,
     decodeHistoryDetailed, enforceCaps, FIRST_PILOT_HISTORY_VERSION,
-    historyKeyFor, historyQuarantineKeyFor, latestState, loadHistory,
-    MAX_CHECKPOINTS, PILOT_HISTORY_MIGRATIONS, PILOT_HISTORY_VERSION,
+    historyKeyFor, historyQuarantineKeyFor, isDepartureAnchor, latestState,
+    loadHistory, MAX_CHECKPOINTS, openAtDepartureDecision,
+    PILOT_HISTORY_MIGRATIONS, PILOT_HISTORY_VERSION,
     PilotHistory, PilotHistoryCodec, recordCheckpoint, removeHistory,
-    rewindHistory, rewindPilotSave, saveHistory, squashOldest, truncateAfter,
+    rewindHistory, rewindPilotSave, rewindToLastDeparture, saveHistory,
+    squashOldest, truncateAfter,
 } from './pilot_history.js';
 
 class MemoryStorage {
@@ -279,6 +281,122 @@ describe('pilot history', () => {
             const store = new MemoryStorage();
             expect(rewindPilotSave('novajs:save:pilot-none', 0, store)).toBeFalse();
             expect(store.keys()).toEqual([]);
+        });
+    });
+
+    describe('opening at the last departure', () => {
+        /** depart(1), mission(2), depart(3), purchase(4): credits = n. */
+        function flown(): PilotHistory {
+            let history: PilotHistory | undefined;
+            for (const [n, label, kind] of [
+                [1, 'Departed Earth', 'depart'],
+                [2, 'Accepted Cargo Run', 'mission'],
+                [3, 'Departed Mars', 'depart'],
+                [4, 'Captured Shuttle', 'capture'],
+            ] as const) {
+                history = appendCheckpoint(history, envelopeWithCredits(n),
+                    { label, kind });
+            }
+            return history!;
+        }
+
+        it('rewinds a save that moved on to the LAST departure', () => {
+            expect(openAtDepartureDecision(flown(), envelopeWithCredits(9)))
+                .toEqual({ rewind: true, index: 2, label: 'Departed Mars' });
+        });
+
+        it('rewinds when the newest checkpoint is the departure but the save '
+            + 'has moved on since (the in-flight 10 s saves)', () => {
+                const history = truncateAfter(flown(), 2);
+                expect(openAtDepartureDecision(history,
+                    envelopeWithCredits(5)))
+                    .toEqual({ rewind: true, index: 2, label: 'Departed Mars' });
+            });
+
+        it('opens as-is when the newest checkpoint is the departure and the '
+            + 'save has not moved on', () => {
+                const history = truncateAfter(flown(), 2);
+                expect(openAtDepartureDecision(history,
+                    envelopeWithCredits(3)))
+                    .toEqual({ rewind: false, reason: 'atDeparture' });
+            });
+
+        it('opens as-is with no departure, no history, or no readable save',
+            () => {
+                let noDepart: PilotHistory | undefined;
+                for (const kind of ['import', 'mission'] as const) {
+                    noDepart = appendCheckpoint(noDepart,
+                        envelopeWithCredits(1), { label: kind, kind });
+                }
+                expect(openAtDepartureDecision(noDepart,
+                    envelopeWithCredits(7)))
+                    .toEqual({ rewind: false, reason: 'noDeparture' });
+                expect(openAtDepartureDecision(undefined,
+                    envelopeWithCredits(7)))
+                    .toEqual({ rewind: false, reason: 'noHistory' });
+                expect(openAtDepartureDecision(flown(), undefined))
+                    .toEqual({ rewind: false, reason: 'noSave' });
+            });
+
+        it('takes a checkpoint the player rewound to as the restore point, '
+            + 'and never the "Before rewind" snapshot', () => {
+                // Rewound in the history view to the mission (index 1).
+                const { history } = rewindHistory(flown(), 1,
+                    envelopeWithCredits(9));
+                expect(history.checkpoints.map(c => c.label)).toEqual([
+                    'Departed Earth', 'Accepted Cargo Run', 'Before rewind',
+                    'Rewound to: Accepted Cargo Run']);
+                expect(isDepartureAnchor(history.checkpoints[2])).toBeFalse();
+                expect(isDepartureAnchor(history.checkpoints[3])).toBeTrue();
+                // Opened straight after: as-is (the rewind stands).
+                expect(openAtDepartureDecision(history, envelopeWithCredits(2)))
+                    .toEqual({ rewind: false, reason: 'atDeparture' });
+                // Flown on from there: back to it, not past it.
+                expect(openAtDepartureDecision(history, envelopeWithCredits(8)))
+                    .toEqual({
+                        rewind: true, index: 3,
+                        label: 'Rewound to: Accepted Cargo Run',
+                    });
+            });
+
+        it('rewinds in storage the way the history view does, keeps the '
+            + 'save it replaced, and a second open adds nothing', () => {
+                const store = new MemoryStorage();
+                const key = 'novajs:save:pilot-open';
+                saveHistory(key, flown(), store);
+                store.setItem(key, JSON.stringify(envelopeWithCredits(9)));
+
+                const first = rewindToLastDeparture(key, store, 50);
+                expect(first).toEqual({
+                    rewind: true, index: 2, label: 'Departed Mars',
+                    rewound: true,
+                });
+                expect(jsonEqual(JSON.parse(store.getItem(key)!),
+                    envelopeWithCredits(3))).toBeTrue();
+                const after = loadHistory(key, store)!;
+                expect(after.checkpoints.map(c => c.label)).toEqual([
+                    'Departed Earth', 'Accepted Cargo Run', 'Departed Mars',
+                    'Before rewind', 'Rewound to: Departed Mars']);
+                // The flown-on save is still reachable.
+                expect((checkpointState(after, 3) as
+                    { data: { credits: number } }).data.credits).toBe(9);
+
+                const historyText = store.getItem(historyKeyFor(key));
+                const saveText = store.getItem(key);
+                expect(rewindToLastDeparture(key, store, 60)).toEqual({
+                    rewind: false, reason: 'atDeparture', rewound: false,
+                });
+                expect(store.getItem(historyKeyFor(key))).toBe(historyText);
+                expect(store.getItem(key)).toBe(saveText);
+            });
+
+        it('leaves an unreadable save alone for the save layer to park', () => {
+            const store = new MemoryStorage();
+            const key = 'novajs:save:pilot-broken';
+            saveHistory(key, flown(), store);
+            store.setItem(key, '{not json');
+            expect(rewindToLastDeparture(key, store).rewound).toBeFalse();
+            expect(store.getItem(key)).toBe('{not json');
         });
     });
 });

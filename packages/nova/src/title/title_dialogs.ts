@@ -11,8 +11,9 @@
 
 import {
     bindControl, ControlsOverride, DisplaySettings, GameSettingsOverride,
-    loadDebugButtonsShown, loadPerfStatsEnabled, PilotProfile,
-    primaryControlBinding, savePerfStatsEnabled,
+    loadDebugButtonsShown, loadOpenAtDeparture, loadPerfStatsEnabled,
+    PilotProfile, primaryControlBinding, saveOpenAtDeparture,
+    savePerfStatsEnabled,
 } from './client_prefs.js';
 import {
     debugButtonsShown, saveDebugButtonsSetting,
@@ -1036,6 +1037,7 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
         const perfStatsOnOpen = loadPerfStatsEnabled();
         const debugButtonsOnOpen = loadDebugButtonsShown();
         const starDensityOnOpen = starDensityPerMp();
+        const openAtDepartureOnOpen = loadOpenAtDeparture();
 
         const tabNames = ['Game Settings', ...CONTROL_TABS.map(t => t.name),
             'Display'];
@@ -1138,6 +1140,9 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
             }
             if (starDensityPerMp() !== starDensityOnOpen) {
                 saveStarDensitySetting(starDensityOnOpen);
+            }
+            if (loadOpenAtDeparture() !== openAtDepartureOnOpen) {
+                saveOpenAtDeparture(openAtDepartureOnOpen);
             }
             cleanup();
             resolve();
@@ -1578,10 +1583,26 @@ function buildStarDensityRow(): HTMLElement {
     return wrap;
 }
 
+/**
+ * The Display tab's "Open pilots at their last departure" box (title/
+ * pilot_history.ts rewindToLastDeparture). Not a display setting, but
+ * this tab is where the browser's own settings live (client_prefs.ts
+ * OPEN_AT_DEPARTURE_KEY says why this one is per-browser); the Game
+ * Settings tab is the pilot's and the original's.
+ */
+function buildOpenAtDepartureRow(): HTMLElement {
+    return buildDisplayCheckboxRow('Open pilots at their last departure',
+        'prefs-open-at-departure',
+        'As in the original, which saved only on departure. The later '
+        + 'game stays in the pilot\'s History.',
+        loadOpenAtDeparture(), checked => saveOpenAtDeparture(checked));
+}
+
 /** The Display tab's checkboxes, "Send performance stats" only when
  * this page collects them. */
 function appendDisplayCheckboxRows(wrap: HTMLElement,
     perfStats: boolean): void {
+    wrap.appendChild(buildOpenAtDepartureRow());
     if (perfStats) {
         wrap.appendChild(buildPerfStatsRow());
     }
@@ -1590,9 +1611,9 @@ function appendDisplayCheckboxRows(wrap: HTMLElement,
 
 /**
  * The Display tab: the Fullscreen button, the two scale sliders, "Star
- * density", "Send performance stats" (only when `perfStats`: never under
- * a production server), "Show debug buttons", then the hotkeys that move
- * the scales.
+ * density", "Open pilots at their last departure", "Send performance
+ * stats" (only when `perfStats`: never under a production server), "Show
+ * debug buttons", then the hotkeys that move the scales.
  *
  * The sliders apply LIVE (the point of a display setting is seeing what
  * it does), and the client persists each move; Cancel restores whatever

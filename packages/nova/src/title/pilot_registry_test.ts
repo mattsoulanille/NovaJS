@@ -14,7 +14,7 @@ import {
 import {
     applyActivePilot, createPilot, deletePilot, exportCheckpointFile,
     exportFileName, exportPilot, forkDefaultName, forkPilot, getActivePilot,
-    importPilot, listPilots, loadPilotControls, loadRegistry,
+    importPilot, listPilots, loadPilotControls, loadRegistry, openPilot,
     PILOT_REGISTRY_KEY, PILOT_REGISTRY_QUARANTINE_KEY, PILOT_SAVE_KEY_PREFIX,
     pilotRecency, savePilotControls, selectPilot, sortByRecency,
     touchPilotBySaveKey, uniquePilotName, updatePilot,
@@ -149,6 +149,72 @@ describe('pilot registry', () => {
         it('returns undefined when selecting an unknown pilot', () => {
             const store = new MemoryStorage();
             expect(selectPilot('nope', store)).toBeUndefined();
+        });
+
+        describe('openPilot (Open Pilot\'s choice)', () => {
+            /** Pilot `name` departed with SAMPLE_SAVE, then flew on to
+             * LATEST_SAVE; another pilot is active. */
+            function flownPilot(store: MemoryStorage, name: string) {
+                const pilot = createPilot(profile(name), store);
+                store.setItem(pilot.saveKey, encodeSave(SAMPLE_SAVE));
+                recordCheckpoint(pilot.saveKey,
+                    JSON.parse(encodeSave(SAMPLE_SAVE)),
+                    { label: 'Departed Earth', kind: 'depart' }, store);
+                store.setItem(pilot.saveKey, encodeSave(LATEST_SAVE));
+                createPilot(profile('Someone Else'), store);
+                return pilot;
+            }
+
+            it('makes the pilot active and mirrors its profile, starting '
+                + 'nothing', () => {
+                    const store = new MemoryStorage();
+                    const a = flownPilot(store, 'Alpha');
+                    const opened = openPilot(a.id,
+                        { atLastDeparture: false }, store);
+                    expect(opened?.pilot.id).toBe(a.id);
+                    expect(opened?.departure).toBeUndefined();
+                    expect(getActivePilot(store)?.id).toBe(a.id);
+                    expect(getActiveSaveKey()).toBe(a.saveKey);
+                    expect(JSON.parse(store.raw(PILOT_PROFILE_KEY)!).name)
+                        .toBe('Alpha');
+                    // Off: the save is opened exactly as it stands.
+                    expect(store.raw(a.saveKey)).toBe(encodeSave(LATEST_SAVE));
+                    expect(loadHistory(a.saveKey, store)!.checkpoints.length)
+                        .toBe(1);
+                });
+
+            it('with the setting on, puts a pilot that flew on back at its '
+                + 'last departure', () => {
+                    const store = new MemoryStorage();
+                    const a = flownPilot(store, 'Alpha');
+                    const opened = openPilot(a.id,
+                        { atLastDeparture: true }, store, 7);
+                    expect(opened?.departure).toEqual({
+                        rewind: true, index: 0, label: 'Departed Earth',
+                        rewound: true,
+                    });
+                    expect(store.raw(a.saveKey))
+                        .toBe(JSON.stringify(JSON.parse(encodeSave(SAMPLE_SAVE))));
+                    expect(loadHistory(a.saveKey, store)!.checkpoints
+                        .map(c => c.label)).toEqual(['Departed Earth',
+                        'Before rewind', 'Rewound to: Departed Earth']);
+                    // Opening it again changes nothing.
+                    const again = openPilot(a.id,
+                        { atLastDeparture: true }, store, 8);
+                    expect(again?.departure?.rewound).toBeFalse();
+                    expect(loadHistory(a.saveKey, store)!.checkpoints.length)
+                        .toBe(3);
+                });
+
+            it('changes nothing for an unknown pilot', () => {
+                const store = new MemoryStorage();
+                const a = flownPilot(store, 'Alpha');
+                const active = getActivePilot(store)?.id;
+                expect(openPilot('nope', { atLastDeparture: true }, store))
+                    .toBeUndefined();
+                expect(getActivePilot(store)?.id).toBe(active);
+                expect(store.raw(a.saveKey)).toBe(encodeSave(LATEST_SAVE));
+            });
         });
 
         it('deletes a pilot and its save data', () => {

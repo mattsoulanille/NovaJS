@@ -8,6 +8,7 @@ import {
     loadPerfStatsEnabled, PERF_STATS_KEY, savePerfStatsEnabled,
     DEBUG_BUTTONS_KEY, loadDebugButtonsShown, saveDebugButtonsShown,
     STAR_DENSITY_KEY, loadStarDensity, saveStarDensity,
+    OPEN_AT_DEPARTURE_KEY, loadOpenAtDeparture, saveOpenAtDeparture,
 } from './client_prefs.js';
 
 /** An in-memory PrefsStorage for testing without a browser. */
@@ -180,6 +181,28 @@ describe('client_prefs', () => {
             expect(loadPerfStatsEnabled(store)).toBeFalse();
             savePerfStatsEnabled(true, store);
             expect(loadPerfStatsEnabled(store)).toBeTrue();
+        });
+    });
+
+    describe('"Open pilots at their last departure"', () => {
+        it('is on until switched off, and on for anything unreadable', () => {
+            expect(loadOpenAtDeparture(new MemoryStorage())).toBeTrue();
+            const store = new MemoryStorage();
+            store.setItem(OPEN_AT_DEPARTURE_KEY, '{not json');
+            expect(loadOpenAtDeparture(store)).toBeTrue();
+            store.setItem(OPEN_AT_DEPARTURE_KEY,
+                JSON.stringify({ enabled: 0 }));
+            expect(loadOpenAtDeparture(store)).toBeTrue();
+        });
+
+        it('round-trips off and on, in its own browser-local key', () => {
+            const store = new MemoryStorage();
+            saveOpenAtDeparture(false, store);
+            expect(loadOpenAtDeparture(store)).toBeFalse();
+            expect(store.getItem(OPEN_AT_DEPARTURE_KEY))
+                .toBe('{"enabled":false}');
+            saveOpenAtDeparture(true, store);
+            expect(loadOpenAtDeparture(store)).toBeTrue();
         });
     });
 
