@@ -19,11 +19,12 @@ import {
     AFTERBURNER_DETECT_RATIO, AFTERBURNER_GLOW_LEVEL, afterburnerEngaged,
     BANK_DELAY_MS, BANK_GAP_HOLD_MS, BankState, ENGINE_GLOW_ALPHA,
     ENGINE_GLOW_FLICKER, engineGlowAlpha, FrameSetName, GLOW_FADE_MS,
-    GlowState, ShipMotionDisplayState, stepBank, stepGlow,
+    glowDrive, GlowState, ShipMotionDisplayState, stepBank, stepGlow,
     stepShipMotionDisplay,
 } from './ship_motion_display.js';
 import { ShipPhysics } from 'novadatainterface/ship_data';
 import { ShipPhysicsComponent } from '../nova_plugin/ship/index.js';
+import { FormationComponent } from '../nova_plugin/npc/index.js';
 import { CameraFocus } from './space_resource.js';
 
 /** One display frame at 60 Hz. */
@@ -272,6 +273,17 @@ describe('engineGlowAlpha (abglow)', () => {
     });
 });
 
+describe('glowDrive (fighterjoin)', () => {
+    const own = { accelerating: 0, afterburning: false };
+    const leader = { accelerating: 1, afterburning: true };
+    it('is the leader\'s while carried, the ship\'s own otherwise', () => {
+        expect(glowDrive(own, true, leader)).toEqual(leader);
+        expect(glowDrive(own, false, leader)).toEqual(own);
+        // A carried follower whose leader is not in the display world.
+        expect(glowDrive(own, true, undefined)).toEqual(own);
+    });
+});
+
 describe('afterburnerEngaged (abglow)', () => {
     it('reads a raised effective acceleration as the burner', () => {
         // The player's burner (x 5.4) and an AI burner (x 1.6).
@@ -431,6 +443,52 @@ describe('ObjectDrawSystem bank and glow (#357)', () => {
         expect(Math.max(...after)).toBeLessThanOrEqual(
             ENGINE_GLOW_ALPHA + ENGINE_GLOW_FLICKER + 1e-9);
     });
+
+    it('lights a CARRIED follower\'s glow with its leader\'s drive '
+        + '(fighterjoin)', () => {
+            const { step, glow, world } = drawWorld();
+            const follower = world.entities.get('npc')!;
+            // The leader: thrusting, then burning, then coasting.
+            const leaderMovement: MovementState = {
+                accelerating: 1, position: new Position(0, -40),
+                rotation: new Angle(0), turnBack: false, turning: 0,
+                velocity: new Vector(0, 300),
+            };
+            const leaderPhysics = { acceleration: 100, maxVelocity: 300,
+                movementType: MovementType.INERTIAL, turnRate: 1 };
+            world.entities.set('leader', new Entity('leader')
+                .addComponent(MovementStateComponent, leaderMovement)
+                .addComponent(MovementPhysicsComponent, leaderPhysics)
+                .addComponent(ShipPhysicsComponent,
+                    { acceleration: 100, turnRate: 30 } as ShipPhysics));
+            follower.components.set(FormationComponent,
+                { leader: 'leader', slot: 0, carried: true });
+            const settle = () => {
+                const alphas: number[] = [];
+                // 1.5 s: past the slowest fade (burner to dark, 0.58 s).
+                for (let i = 0; i < 90; i++) {
+                    // The carry moves the follower with NO thrust of its own.
+                    step(0, 0);
+                    alphas.push(glow.pixiSprite.alpha);
+                }
+                return alphas.slice(-30);
+            };
+            const thrust = settle();
+            expect(Math.min(...thrust))
+                .toBeGreaterThanOrEqual(ENGINE_GLOW_ALPHA - 1e-9);
+            leaderPhysics.acceleration = 540; // the leader's burner, x 5.4
+            const burn = settle();
+            expect(Math.min(...burn)).toBeGreaterThanOrEqual(
+                AFTERBURNER_GLOW_LEVEL * ENGINE_GLOW_ALPHA - 1e-9);
+            leaderPhysics.acceleration = 100;
+            leaderMovement.accelerating = 0; // the leader coasts
+            expect(Math.max(...settle())).toEqual(0);
+            // Not carried (joining, or out of formation): its own drive.
+            leaderMovement.accelerating = 1;
+            follower.components.set(FormationComponent,
+                { leader: 'leader', slot: 0, joining: true });
+            expect(Math.max(...settle())).toEqual(0);
+        });
 
     it('hides off-screen graphics when WorldScreenSize is set and unhides them when they enter view', () => {
         const world = new World('object-draw-cull-test');

@@ -123,6 +123,38 @@ export function afterburnerEngaged(effectiveAcceleration: number,
         && effectiveAcceleration > ownAcceleration * AFTERBURNER_DETECT_RATIO;
 }
 
+/** What drives a ship's engine glow: its thrust input and whether its
+ * afterburner reads as engaged (afterburnerEngaged). */
+export interface GlowDrive {
+    readonly accelerating: number;
+    readonly afterburning: boolean;
+}
+
+/**
+ * The glow drive of a ship, given its own and, while it is CARRIED on its
+ * formation station (Formation.carried: the simulation moves it at its
+ * leader's velocity with no thrust of its own), its leader's: a carried
+ * follower shows its leader's drive, so its engines glow while the
+ * leader thrusts, brighter while the leader burns, and go dark when the
+ * leader coasts. Pure; display-only.
+ *
+ * MEASURED (reference "Fighters joining an afterburning carrier
+ * (fighterjoin)", Matthew 2026-11-30: escorts "keeping pace with the
+ * parent ship ... are not showing their engine glow, while in original
+ * Nova, they do"): three Fed Vipers and two hired Lightnings held in their
+ * slots behind a Starbridge glowed while it thrust, from rest AND at its
+ * steady top speed; at the burner level while it burned (Up + z, and z
+ * alone from a coast: the Vipers' lit pixels about twice the thrust
+ * count, as the Starbridge's own); dark while it coasted, and dark while
+ * it turned about on Down. They faded with the leader, in the same
+ * frames (Up released: the Starbridge's glow and the Vipers' faded out
+ * together, both gone 0.2-0.3 s after the release).
+ */
+export function glowDrive(own: GlowDrive, carried: boolean,
+    leader: GlowDrive | undefined): GlowDrive {
+    return carried && leader ? leader : own;
+}
+
 export type BankDirection = -1 | 0 | 1;
 export type FrameSetName = 'normal' | 'left' | 'right';
 

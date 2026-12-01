@@ -3,7 +3,8 @@ import { Component } from "nova_ecs/component";
 import { AddEvent, DeleteEvent } from "nova_ecs/events";
 import { Plugin } from "nova_ecs/plugin";
 import {
-    MovementPhysicsComponent, MovementStateComponent, MovementSystem,
+    MovementPhysics, MovementPhysicsComponent, MovementStateComponent,
+    MovementSystem,
 } from "nova_ecs/plugins/movement_plugin";
 import { Provide } from "nova_ecs/provide";
 import { AsyncProviderResource, originalIfDraft, ProvideAsync } from "nova_ecs/provide_async";
@@ -30,8 +31,10 @@ import { WorldScreenSize } from "./screen_size_plugin.js";
 import { CameraFocus, Space } from "./space_resource.js";
 import { ZIndex } from "./z_index.js";
 import {
-    afterburnerEngaged, engineGlowAlpha, stepShipMotionDisplay,
+    afterburnerEngaged, engineGlowAlpha, GlowDrive, glowDrive,
+    stepShipMotionDisplay,
 } from "./ship_motion_display.js";
+import { FormationComponent } from "../nova_plugin/npc/index.js";
 
 export const AnimationGraphicComponent = new Component<AnimationGraphic>('AnimationGraphic');
 const AnimationGraphicLoadedComponent = new Component<AnimationGraphic>('AnimationGraphicLoaded');
@@ -179,14 +182,44 @@ export const AnimationGraphicProvider = Provide({
  */
 export const VIEWPORT_CULL_PADDING_PX = 256;
 
+/** Whether a ship's afterburner reads as engaged on the display: its
+ * synced effective acceleration against its hull's own (ship_motion_display
+ * afterburnerEngaged). */
+function burningOf(movementPhysics: MovementPhysics | undefined,
+    shipPhysics: { acceleration: number, turnRate: number } | undefined,
+    ionization: { current: number, max: number } | undefined,
+    jump: unknown): boolean {
+    return movementPhysics !== undefined && shipPhysics !== undefined
+        && afterburnerEngaged(movementPhysics.acceleration,
+            shipPhysics.acceleration * ionSlowdown(ionization,
+                shipPhysics.turnRate).acceleration,
+            jump !== undefined);
+}
+
+/** A formation leader's glow drive, read off its display entity. */
+function leaderDrive(leader: Entity['components']): GlowDrive | undefined {
+    const movement = leader.get(MovementStateComponent);
+    if (!movement) {
+        return undefined;
+    }
+    return {
+        accelerating: movement.accelerating,
+        afterburning: burningOf(leader.get(MovementPhysicsComponent),
+            leader.get(ShipPhysicsComponent), leader.get(IonizationComponent),
+            leader.get(JumpComponent)),
+    };
+}
+
 export const ObjectDrawSystem = new System({
     name: "ObjectDrawSystem",
     args: [MovementStateComponent, AnimationGraphicComponent, CameraFocus,
         TimeResource, UUID, Optional(WorldScreenSize),
         Optional(MovementPhysicsComponent), Optional(ShipPhysicsComponent),
-        Optional(IonizationComponent), Optional(JumpComponent)] as const,
+        Optional(IonizationComponent), Optional(JumpComponent),
+        Optional(FormationComponent), Entities] as const,
     step: (movementState, graphic, cameraFocus, time, uuid, worldScreenSize,
-        movementPhysics, shipPhysics, ionization, jump) => {
+        movementPhysics, shipPhysics, ionization, jump, formation,
+        entities) => {
         // Draw at the toroidal copy of the position nearest the camera, so an
         // object just across the loop boundary (e.g. the Sol wormhole) is
         // drawn on the near side of the seam rather than a world away. The
@@ -225,15 +258,20 @@ export const ObjectDrawSystem = new System({
             // renders this same graphic, so they all agree. An engaged
             // afterburner drives the glow brighter (reference abglow): read
             // off the effective acceleration the simulation synced.
-            const burning = movementPhysics !== undefined
-                && shipPhysics !== undefined
-                && afterburnerEngaged(movementPhysics.acceleration,
-                    shipPhysics.acceleration * ionSlowdown(ionization,
-                        shipPhysics.turnRate).acceleration,
-                    jump !== undefined);
+            // A follower CARRIED on its formation station has no thrust of
+            // its own (the simulation sets its velocity to its leader's):
+            // it shows its leader's glow drive (glowDrive, reference
+            // fighterjoin).
+            const leader = formation?.carried
+                ? entities.get(formation.leader)?.components : undefined;
+            const drive = glowDrive({
+                accelerating: movementState.accelerating,
+                afterburning: burningOf(movementPhysics, shipPhysics,
+                    ionization, jump),
+            }, formation?.carried === true, leader && leaderDrive(leader));
             const motion = stepShipMotionDisplay(graphic.motionDisplay, uuid,
-                movementState.turning, movementState.accelerating, time.time,
-                burning);
+                movementState.turning, drive.accelerating, time.time,
+                drive.afterburning);
             graphic.motionDisplay = motion.state;
             graphic.setFramesToUse(motion.frames);
 
