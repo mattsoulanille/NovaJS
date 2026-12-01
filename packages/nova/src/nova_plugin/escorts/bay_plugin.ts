@@ -523,16 +523,30 @@ class BayWeaponEntry extends WeaponEntry {
         // emitted, unlike ProjectileWeaponEntry/BeamWeaponEntry.fire.
         //
         // The projectile pattern, including `silent` (used by submunition
-        // bursts so one volley is heard once), with one difference: a
-        // launch is always a ONE-SHOT, never `loop`, even from a bay whose
-        // wëap carries the loop flag (Flags 0x0010: ARPIA's Hayai and
-        // Akarui Bays). One launch, one sound; the display derives no loop
-        // from a bay either (display/looping_sounds.ts wantedWeaponLoops),
-        // where the held trigger and the 1.5 s reload kept the launch sound
-        // looping past the launch ("plays 6 times" for four Hayai,
-        // 2026-11-30). A press the bay refuses (reloading, empty, ship cap,
-        // cloaked) spawns nothing and returns before this, so it is silent
-        // (measured for the cloaked refusal; GUESS for the others).
+        // bursts so one volley is heard once). A launch never starts a
+        // LOOP, even from a bay whose wëap carries the loop flag (Flags
+        // 0x0010: ARPIA's Hayai and Akarui Bays); the display derives no
+        // loop from a bay (display/looping_sounds.ts wantedWeaponLoops),
+        // where the held trigger and the 1.5 s reload had kept the launch
+        // sound looping past the launch ("plays 6 times" for four Hayai,
+        // 2026-11-30).
+        //
+        // What the flag DOES do, measured on the original (bayloop,
+        // 2026-11-30, the Polaris Raven's Manta Bay with the flag added):
+        // a launch is heard unless the same sound is STILL PLAYING. With
+        // the stock 1.5 s reload every launch is heard once, exactly like
+        // the unflagged bay, however long the trigger is held; with a
+        // 0.4 s reload (launches 0.2 s apart, the 0.578 s sound) six
+        // launches played it twice — the launch after the first play
+        // ended started the second — and nothing rang on past the last
+        // launch. Without the flag every launch played (overlapping). So
+        // a loop-flagged launch goes out as `{ loop: true }`, which the
+        // display plays as a one-shot only while that sound is silent
+        // (display/sound_plugin.ts LoopReconcileSystem).
+        //
+        // A press the bay refuses (reloading, empty, ship cap, cloaked)
+        // spawns nothing and returns before this, so it is silent
+        // (measured: reloading and empty, bayloop; cloaked, cloakland).
         //
         // Emitting an event touches no simulation state and draws no PRNG,
         // so this cannot move the sim. The "how many copies of one sound
@@ -542,7 +556,9 @@ class BayWeaponEntry extends WeaponEntry {
         // tick's events once (SimulationBridgeHost eventsForwardedThrough),
         // so a re-simulated launch is not heard again.
         if (this.data.sound && !silent) {
-            this.emit(SoundEvent, { id: this.data.sound });
+            this.emit(SoundEvent, this.data.loopSound
+                ? { id: this.data.sound, loop: true }
+                : { id: this.data.sound });
         }
 
         return ship;

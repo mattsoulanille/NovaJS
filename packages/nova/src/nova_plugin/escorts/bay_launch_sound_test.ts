@@ -12,7 +12,7 @@ import { World } from 'nova_ecs/world';
 import { GameDataAggregator } from '../../server/parsing/game_data_aggregator.js';
 import { wrapRollbackMessage } from '../../communication/rollback_protocol.js';
 import {
-    getPluginGameData, makeSimulationBridgeHarness,
+    getIntegrationGameData, getPluginGameData, makeSimulationBridgeHarness,
 } from '../../communication/simulation_test_fixture.js';
 import { ActiveSecondaryWeapon } from '../combat/index.js';
 import { SoundEvent, SoundEventData } from '../core/index.js';
@@ -38,10 +38,12 @@ import { BayFighterComponent } from './bay_plugin.js';
  * and the launch went out as a `{ loop: true }` SoundEvent; the display
  * derived a weapon loop from the held trigger and the bay's 1.5 s reload
  * window, so a press held past the sample played the launch sound again.
- * The sim side of the rule: every launch emits exactly one plain
- * (one-shot) SoundEvent, a refused press (reloading, bay empty) emits
- * none, and a rollback that re-simulates the launch tick forwards nothing
- * more to the display. (The display side: looping_sounds_test.ts and
+ * The sim side of the rule: every launch emits exactly one SoundEvent,
+ * marked `loop` for a loop-flagged bay (the display then plays it only
+ * while no copy of it is playing, as the original does: bayloop,
+ * 2026-11-30), a refused press (reloading, bay empty) emits none, and a
+ * rollback that re-simulates the launch tick forwards nothing more to the
+ * display. (The display side: looping_sounds_test.ts and
  * sound_plugin_test.ts.)
  */
 
@@ -80,7 +82,7 @@ function fightersOf(world: World, carrier: string) {
 }
 
 describe('a Hayai Bay launch is heard exactly once (ARPIA)', () => {
-    it('emits one plain SoundEvent per launch and none for a refused '
+    it('emits one SoundEvent per launch and none for a refused '
         + 'press, the trigger held throughout', async () => {
             const gameData = await getPluginGameData(ARPIA);
             if (!gameData) {
@@ -123,7 +125,10 @@ describe('a Hayai Bay launch is heard exactly once (ARPIA)', () => {
                     .toEqual(launches);
             }
             expect(launches).withContext('the bay emptied').toBeGreaterThan(1);
-            expect(heard.every(data => data.loop === undefined)).toBeTrue();
+            // Marked as the loop-flagged sound it is: the display plays it
+            // only while no copy is playing (bayloop), never as a loop.
+            expect(heard.every(data => data.loop === true && !data.stop))
+                .toBeTrue();
         });
 
     it('forwards the launch sound to the display once across a rollback '
@@ -184,7 +189,7 @@ describe('a Hayai Bay launch is heard exactly once (ARPIA)', () => {
             const first = client.snapshot();
             expect(launchSounds(first).length).toBe(1);
             expect(launchSounds(first)[0].data)
-                .toEqual({ id: bay.sound });
+                .toEqual({ id: bay.sound, loop: true });
 
             // Another peer's record, stamped before the launch, arrives
             // late: the host rolls back and re-simulates the launch tick.
@@ -211,5 +216,47 @@ describe('a Hayai Bay launch is heard exactly once (ARPIA)', () => {
             expect(launchSounds(after).length)
                 .withContext('the re-simulated launch is not heard again')
                 .toBe(0);
+        });
+});
+
+/**
+ * The stock Polaris Raven's Manta Bays (wëap 154, Flags 0x0002: no loop
+ * flag; no stock bay has it) — the bayloop reference's control: every
+ * launch played the sound, so every launch is a plain one-shot event.
+ */
+describe('a stock fighter bay launch', () => {
+    it('emits one plain SoundEvent per launch (the Raven\'s Manta Bay)',
+        async () => {
+            const gameData = await getIntegrationGameData();
+            const world = await makeSystem('nova:226', gameData, undefined,
+                { npcs: false });
+            const raven = makeShip(await gameData.data.Ship.get('nova:164'));
+            raven.components.set(MultiplayerData, { owner: 'server' });
+            raven.components.set(ControlledByComponent, { peerId: 'p' });
+            await completeEntity(world, raven);
+            park(raven);
+            world.entities.set('player', raven);
+            const bay = await gameData.data.Weapon.get('nova:154');
+            expect(bay.loopSound).withContext('the data under test')
+                .toBeFalse();
+            const heard: SoundEventData[] = [];
+            world.events.get(SoundEvent).subscribe(({ data }) => {
+                if (data.id === bay.sound) {
+                    heard.push(data);
+                }
+            });
+            raven.components.get(WeaponsStateComponent)!.get('nova:154')!
+                .firing = true;
+            let launches = 0;
+            let fighters = 0;
+            for (let i = 0; i < 10 * TICKS_PER_S; i++) {
+                world.step();
+                const now = fightersOf(world, 'player');
+                launches += Math.max(0, now - fighters);
+                fighters = now;
+            }
+            expect(launches).withContext('the bay emptied').toBe(8);
+            expect(heard).toEqual(Array.from({ length: 8 },
+                () => ({ id: bay.sound! })));
         });
 });

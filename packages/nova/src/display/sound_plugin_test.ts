@@ -584,6 +584,25 @@ describe('display weapon-fire loops', () => {
             expect(env.instances.get('nova:777')![0].loop).toBeFalse();
         });
 
+    it('starts no second copy of an uncovered loop sound while one plays',
+        async () => {
+            // "Looped rather than played repeatedly": the original drops a
+            // loop-flagged launch while its sound is still playing
+            // (bayloop, 2026-11-30), and starts it again once it ended.
+            const env = await makeSoundWorld();
+            useFixedTimestep(env.world, 20);
+            env.world.emit(SoundEvent, { id: 'nova:777', loop: true });
+            env.world.step();
+            env.world.emit(SoundEvent, { id: 'nova:777', loop: true });
+            env.world.step();
+            expect(env.played).toEqual(['nova:777']);
+            fakeContext.endIteration('nova:777');
+            env.world.emit(SoundEvent, { id: 'nova:777', loop: true });
+            env.world.step();
+            expect(env.played).toEqual(['nova:777', 'nova:777']);
+            expect(env.live('nova:777')).toEqual(1);
+        });
+
     /**
      * Matthew, 2026-11-30: "The 'launch fighter from bay' weapon sound is
      * currently playing more times than it should when I launch four
@@ -615,7 +634,7 @@ describe('display weapon-fire loops', () => {
                 env.setSimTime(at);
                 env.arm(env.player, true, at, HAYAI_BAY);
                 // What the sim emits for a launch (bay_plugin.ts).
-                env.world.emit(SoundEvent, { id: LAUNCH_SOUND });
+                env.world.emit(SoundEvent, { id: LAUNCH_SOUND, loop: true });
                 env.world.step();
                 for (let t = at + 20; t <= at + 1200; t += 20) {
                     env.setSimTime(t);
@@ -634,6 +653,62 @@ describe('display weapon-fire loops', () => {
                 ({ id: LAUNCH_SOUND, arg: undefined })));
             expect(env.looping(LAUNCH_SOUND)).toEqual(0);
             expect(env.live(LAUNCH_SOUND)).toEqual(0);
+        });
+
+    /**
+     * The original, measured (bayloop, 2026-11-30): the Polaris Raven's
+     * Manta Bay (snd 229, 0.578 s) with the loop flag and a 0.4 s reload,
+     * its two bays alternating, launched six Mantas 0.2 s apart on one
+     * held trigger and played the sound TWICE: at the first launch and at
+     * the first launch after that play ended; nothing after the last. The
+     * same bay without the flag played all six (overlapping).
+     */
+    it('drops a loop-flagged bay launch while its sound still plays',
+        async () => {
+            const MANTA_BAY = 'nova:154';
+            const LAUNCH_SOUND = 'nova:229';
+            const env = await makeSoundWorld({
+                [MANTA_BAY]: {
+                    type: 'BayWeaponData', reload: 400, burstCount: 0,
+                    burstReload: 0, fireSimultaneously: false,
+                    loopSound: true, sound: LAUNCH_SOUND,
+                },
+            });
+            useFixedTimestep(env.world, 20);
+            const heardAt: number[] = [];
+            let ends = -1;
+            let lastLaunch: number | undefined;
+            for (let t = 1000; t <= 3000; t += 20) {
+                env.setSimTime(t);
+                const launch = t <= 2000 && (t - 1000) % 200 === 0;
+                if (launch) {
+                    lastLaunch = t;
+                }
+                // The trigger stays held past the empty bay.
+                env.arm(env.player, t <= 2400, lastLaunch, MANTA_BAY);
+                if (launch) {
+                    env.world.emit(SoundEvent,
+                        { id: LAUNCH_SOUND, loop: true });
+                }
+                const before = env.played.length;
+                env.world.step();
+                if (env.played.length > before) {
+                    heardAt.push(t);
+                    ends = t + 580;
+                }
+                // The sample ends 0.58 s after it started.
+                if (t === ends) {
+                    fakeContext.endIteration(LAUNCH_SOUND);
+                }
+            }
+            // Launches at 1000, 1200, ... 2000: heard at 1000, then at
+            // 1600 (the first launch after the play ended at 1580), then
+            // nothing: the next free moment, 2180, is past the last launch.
+            expect(heardAt).toEqual([1000, 1600]);
+            expect(env.looping(LAUNCH_SOUND)).toEqual(0);
+            expect(env.live(LAUNCH_SOUND)).toEqual(0);
+            expect(env.plays.every(play => play.arg === undefined))
+                .toBeTrue();
         });
 
     /**

@@ -42,10 +42,11 @@ const SoundLimiterResource =
 /**
  * Sound ids that arrived this frame as a bridged `{ loop: true }` event.
  * Weapon loops are derived from state, so the event itself starts
- * nothing — but a loop-flagged sound the state does not cover (a
- * submunition's: it is fired by a projectile, which has no WeaponsState)
- * is still heard, as a one-shot per shot ("played repeatedly"), never as
- * a loop nothing could stop. Settled by LoopReconcileSystem.
+ * nothing — but a loop-flagged sound the state does not cover (a fighter
+ * bay's launch, which never loops; a submunition's: it is fired by a
+ * projectile, which has no WeaponsState) is still heard, as a one-shot
+ * that starts only while no copy of that sound is playing, never as a
+ * loop nothing could stop. Settled by LoopReconcileSystem.
  */
 const LoopEventsResource = new Resource<Set<string>>('LoopEvents');
 /** Detaches the page visibility/focus listeners at teardown. */
@@ -207,6 +208,22 @@ function playOneShot(id: string, displayAssets: DisplayAssetDataInterface,
         maybeSound.volume = volume;
         maybeSound.play();
     }
+}
+
+/**
+ * Whether any copy of `sound` is playing now (a one-shot, or a loop's
+ * voice). A loop-flagged sound that no loop covers — a fighter bay's
+ * launch — starts only while this is false: the original plays a
+ * loop-flagged bay's launch sound unless it is still playing ("looped
+ * rather than played repeatedly"), so launches faster than the sample
+ * do not stack copies (bayloop, 2026-11-30: a Manta Bay with the flag and
+ * a 0.4 s reload played it twice for six launches 0.2 s apart; without
+ * the flag every launch played). One check per sound ID, whatever ship
+ * launched — the same per-id key as the weapon loops (looping_sounds.ts);
+ * GUESS: only one ship was measured.
+ */
+function soundPlaying(id: string, displayAssets: DisplayAssetDataInterface) {
+    return (displayAssets.data.Sound.getCached(id)?.instances.length ?? 0) > 0;
 }
 
 /**
@@ -393,7 +410,7 @@ export const LoopReconcileSystem = new System({
         playback.reconcile(wanted, finish);
 
         for (const id of loopEvents) {
-            if (!wanted.has(id)) {
+            if (!wanted.has(id) && !soundPlaying(id, displayAssets)) {
                 playOneShot(id, displayAssets, volume, limiter, time.time);
             }
         }

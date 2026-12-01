@@ -85,15 +85,18 @@ export type LoopingBeam = Pick<WeaponData, 'sound' | 'loopSound'>;
  * a weapon that stops shooting for any other reason lets it go within one
  * reload — "lets go": it finishes the iteration it is in (LoopPlayback).
  *
- * A FIGHTER BAY never loops, loop flag or not: each launch is heard once,
- * as a one-shot (the launch's own SoundEvent, bay_plugin.ts). A bay's
- * "shot" is a whole ship, one per Reload (the ARPIA Hayai / Akarui Bays,
- * the only loop-flagged bays: Reload 1.5 s, snd 229 is 0.58 s), so a loop
- * derived from the held trigger and that reload window played a second
- * (third...) iteration of the launch sound for any press held past the
- * sample — Matthew's "plays 6 times" for four Hayai launches (2026-11-30).
- * GUESS: the original was not measured with a loop-flagged bay; one sound
- * per launch is the maintainer's expectation.
+ * A FIGHTER BAY never loops, loop flag or not: each launch is heard as a
+ * one-shot (the launch's own SoundEvent, bay_plugin.ts). A bay's "shot"
+ * is a whole ship, one per Reload (the ARPIA Hayai / Akarui Bays: Reload
+ * 1.5 s, snd 229 is 0.58 s; no stock bay has the flag), so a loop derived
+ * from the held trigger and that reload window played a second (third...)
+ * iteration of the launch sound for any press held past the sample —
+ * Matthew's "plays 6 times" for four Hayai launches (2026-11-30).
+ * Measured on the original (bayloop, 2026-11-30, the Polaris Raven's
+ * Manta Bay with the flag added): a 6 s hold through the bay at the
+ * stock 1.5 s reload played the sound once per launch and nothing after
+ * the last; at a 0.4 s reload a loop-flagged launch is dropped while the
+ * sound still plays (sound_plugin.ts LoopReconcileSystem), never looped.
  *
  * Pure: the display system feeds it the mirrored state.
  */
