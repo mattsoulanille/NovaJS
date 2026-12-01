@@ -68,6 +68,14 @@ export class PlayerPersistence {
      */
     private lastCheckpointData: SaveData | undefined;
     private checkpointRecorderInstalled = false;
+    /**
+     * The pilot's game has ended in flight (a death with "Respawn after
+     * death" off, client/player_death.ts): nothing is saved or
+     * checkpointed from the hit on, so the pilot stays exactly as its last
+     * save left it, as the original's file does (reference "The player's
+     * death (death)"). Cleared when the next session starts.
+     */
+    private gameOver = false;
     private saveTriggersInstalled = false;
 
     constructor(private readonly state: ClientStateSlot,
@@ -161,6 +169,9 @@ export class PlayerPersistence {
      * periodic and pagehide saves cannot replace it either.
      */
     saveNow(): boolean {
+        if (this.gameOver) {
+            return false;
+        }
         const data = this.buildSaveData();
         if (!data) {
             return false;
@@ -171,6 +182,25 @@ export class PlayerPersistence {
         touchPilotBySaveKey(getActiveSaveKey());
         this.noticeFlightChanges(data);
         return true;
+    }
+
+    /**
+     * Stops every save and checkpoint for the rest of this session: the
+     * pilot died for good (see {@link gameOver}). The exit to the title
+     * then writes nothing either.
+     */
+    endGame(): void {
+        this.gameOver = true;
+    }
+
+    /** Whether {@link endGame} has stopped this session's saves. */
+    get gameEnded(): boolean {
+        return this.gameOver;
+    }
+
+    /** A new session: saves run again (see {@link gameOver}). */
+    resumeSaving(): void {
+        this.gameOver = false;
     }
 
     /** Seeds the in-flight change baseline from the stored history. */
@@ -200,6 +230,9 @@ export class PlayerPersistence {
      * when there is nothing to snapshot (mid-jump, no player yet).
      */
     recordCheckpointNow(request: CheckpointRequest): void {
+        if (this.gameOver) {
+            return;
+        }
         // Mid-jump the player is in no world and its escorts are on the
         // jump roster under no known player uuid; a snapshot then would
         // silently drop them, so wait for the next depart / periodic

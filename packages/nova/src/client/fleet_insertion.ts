@@ -7,7 +7,7 @@ import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { ShipData } from 'novadatainterface/ship_data';
 import {
     EscortCommandComponent, PlayerEscortComponent, ControlledByComponent,
-    NO_DEAL, TurretAimComponent,
+    NO_DEAL, NoRespawnComponent, TurretAimComponent,
 } from '../nova_plugin/player/index.js';
 import { enhancementEnabled } from '../enhancements.js';
 import {
@@ -331,6 +331,14 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
     // setTurretAim input (game_session.ts).
     player.components.set(TurretAimComponent,
         { accurate: enhancementEnabled('enhAccurateTurretAim') });
+    // "Respawn after death" (nova_plugin/player/respawn.ts), the same
+    // way: read at every entry and re-entry, so the insertion record
+    // carries it. It changes only on the title, so nothing else sends it.
+    if (enhancementEnabled('enhRespawn')) {
+        player.components.delete(NoRespawnComponent);
+    } else {
+        player.components.set(NoRespawnComponent, {});
+    }
     // The player first. A rejection here means NOTHING went in: rethrow
     // with the caller's rosters untouched.
     await bridge.addEntity(playerUuid, player);

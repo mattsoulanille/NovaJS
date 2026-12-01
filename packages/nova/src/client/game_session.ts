@@ -74,6 +74,7 @@ import {
 import { ControlRouter } from './control_routing.js';
 import { KeyActions } from './key_actions.js';
 import { onLand, onLeaveSpaceport, takePendingDeparture } from './docking.js';
+import { cancelPlayerKill, watchPlayerDeath } from './player_death.js';
 import {
     localPlayerShipUuid, spawnHiredEscorts,
 } from './fleet_ledger.js';
@@ -304,6 +305,10 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
         world.events.get(EscortLandedEvent).subscribe(({ data }) => {
             pushCarried(fleet.landed, data);
         });
+        // The local player's own death, when "Respawn after death" is off:
+        // saves stop at the hit, and the title takes over a few seconds
+        // after the explosion (client/player_death.ts).
+        watchPlayerDeath(world, runtime.saves);
         // A death, noted BEFORE the frame's removals reach the ledger
         // (apply_simulation_frame.ts emits events first): the removal
         // that follows is a destruction, not a loss, and the ship stays
@@ -413,6 +418,10 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     // Bible says is not kept between game sessions: it must not carry one
     // pilot's rank into another pilot's briefing.
     resetMostRecentlyActivatedRank();
+    // A death that ended the LAST session's game stopped its saves
+    // (client/player_death.ts); this one saves again.
+    cancelPlayerKill();
+    saves.resumeSaving();
     // A fresh session generation: every transition from here on (the
     // startup entry included) runs under it, and teardownGame ends it.
     runtime.transitions.begin();
@@ -833,6 +842,9 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         // have been snapshotted and cleared, and no world is ever
         // published over the title screen.
         const transitionsSettled = runtime.transitions.end();
+        // A game-ending death's hold (client/player_death.ts) ends with
+        // the session, whoever ended it.
+        cancelPlayerKill();
         // Stop the pump, heartbeat and input listeners BEFORE closing the
         // bridge, so no frame pumps against a dying worker and no stray
         // keypress reaches a torn-down world.
@@ -850,7 +862,8 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         // out.
         await pump.frameInFlight;
         await transitionsSettled;
-        // Persist: a pure read of the display world, still intact.
+        // Persist: a pure read of the display world, still intact. (A
+        // no-op after a game-ending death: PlayerPersistence.endGame.)
         try {
             saves.saveNow();
         } catch (e) {

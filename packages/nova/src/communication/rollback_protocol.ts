@@ -1675,6 +1675,24 @@ export const STATE_HASH_INTERVAL = 60;
 //    bay. No input or message kind changes. The derived wire schema
 //    fingerprint changes (e095917b802d5651 -> afeb5b1a771ca132), and the
 //    join gate keeps older and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): player auto-respawn becomes the Enhancements
+//    toggle "Respawn after death" (Matthew 2026-11-30: "Otherwise, it
+//    kicks the player back to the main menu with no pilot loaded";
+//    reference "The player's death (death)"). One new serializer- and
+//    delta-registered player component, NoRespawn (`{}`, a marker:
+//    nova_plugin/player/respawn.ts), stamped on the player's ship by
+//    every insertion record when the toggle is off and carried across a
+//    change of hull (PLAYER_STATE_COMPONENTS). Sim-rule change alongside
+//    (ship/death_plugin.ts PlayerDeathSystem): a dying player ship with the
+//    marker leaves the world at its DeathEvent instead of respawning, on
+//    every peer at the same tick; its client then leaves the room (the
+//    ordinary removePeer takes its escorts). No input or message kind
+//    changes: the toggle only changes on the title, so the insertion
+//    record is the only carrier. The derived wire schema fingerprint
+//    changes (afeb5b1a771ca132 -> b0a92eee3ec74ddd), and the join gate
+//    keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

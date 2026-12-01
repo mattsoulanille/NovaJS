@@ -8,7 +8,10 @@ import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { OwnerComponent } from '../nova_plugin/combat/index.js';
 import { FormationComponent } from '../nova_plugin/npc/index.js';
-import { PlayerEscortComponent, ControlledByComponent, NO_DEAL } from '../nova_plugin/player/index.js';
+import {
+    PlayerEscortComponent, ControlledByComponent, NO_DEAL, NoRespawnComponent,
+} from '../nova_plugin/player/index.js';
+import { overrideEnhancements } from '../enhancements.js';
 import { CargoComponent } from '../nova_plugin/ship/index.js';
 import { CarriedEscort } from '../spaceport/landed_escorts.js';
 import { PendingHire } from '../spaceport/pending_escorts.js';
@@ -121,6 +124,32 @@ describe('fleet insertion', () => {
                     .toEqual({ peerId: PEER });
                 expect(player.components.get(MultiplayerData))
                     .toEqual({ owner: PEER });
+            });
+
+        it('stamps "Respawn after death" on the player at every insertion '
+            + '(the NoRespawn marker only when it is off)', async () => {
+                const { bridge } = stubBridge();
+                const player = ship('player');
+                const insert = () => insertPlayerAndFleet({
+                    bridge, playerUuid: PLAYER, player, escorts: [],
+                    ownerUuid: PEER, baseSlot: 0, mintUuid: minter(),
+                    getShip: async () => getDefaultShipData(),
+                });
+                try {
+                    await insert();
+                    expect(player.components.has(NoRespawnComponent))
+                        .toBeFalse();
+                    overrideEnhancements({ enhRespawn: false });
+                    await insert();
+                    expect(player.components.has(NoRespawnComponent))
+                        .toBeTrue();
+                    overrideEnhancements({});
+                    await insert();
+                    expect(player.components.has(NoRespawnComponent))
+                        .toBeFalse();
+                } finally {
+                    overrideEnhancements({});
+                }
             });
 
         it('marks every follower as owned by this peer, so removePeer '

@@ -9,6 +9,7 @@ import { PlayerNamesComponent, PlayerNamesType } from './player_names.js';
 import {
     ReinforcementCallsComponent, ReinforcementCallsType,
 } from './reinforcement_calls.js';
+import { NoRespawnComponent, NoRespawnType } from './respawn.js';
 import { StoredShipsComponent, StoredShipsType } from './stored_ships.js';
 import { TurretAimComponent, TurretAimType } from './turret_aim.js';
 
@@ -395,6 +396,11 @@ export const PlayerStatePlugin: Plugin = {
         // by the insertion record and the setTurretAim input.
         deltaMaker.addComponent(TurretAimComponent, {
             componentType: TurretAimType,
+        });
+        // Whether the player's ship respawns (respawn.ts): sim state, set
+        // by the insertion record.
+        deltaMaker.addComponent(NoRespawnComponent, {
+            componentType: NoRespawnType,
         });
     }
 };

@@ -18,7 +18,7 @@ import { ProjectileComponent } from '../core/index.js';
 import { ShipComponent, ShipDataComponent, ShipPhysicsComponent } from './ship_plugin.js';
 import { SourceComponent } from './weapon_components.js';
 import { nonLethalArmor, nonLethalArmorFloor } from './ship_explosion.js';
-import { ControlledByComponent } from '../player/index.js';
+import { ControlledByComponent, NoRespawnComponent } from '../player/index.js';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Component } from 'nova_ecs/component';
 import { GetEntity } from 'nova_ecs/arg_types';
@@ -669,9 +669,22 @@ export const PlayerDeathSystem = new System({
     // in place — a guaranteed desync on every player death.
     args: [Optional(ShieldComponent), Optional(ArmorComponent),
            Optional(IonizationComponent), MovementStateComponent,
-           ControlledByComponent] as const,
+           ControlledByComponent, Optional(NoRespawnComponent), Entities,
+           UUID] as const,
     events: [DeathEvent],
-    step(shield, armor, ionization, movement) {
+    step(shield, armor, ionization, movement, _controlledBy, noRespawn,
+        entities, uuid) {
+        // "Respawn after death" off (player/respawn.ts, synced on the
+        // ship): the death ends this pilot's game, as the original's
+        // does. The ship leaves the world here, on every peer at the
+        // same tick, exactly as DeathAISystem removes an NPC; its client
+        // holds the view a few seconds and then leaves the room for the
+        // title (client/player_death.ts), and that departure takes its
+        // escorts (communication/peer_departure.ts).
+        if (noRespawn) {
+            entities.delete(uuid);
+            return;
+        }
         if (shield) {
             shield.current = shield.max;
         }

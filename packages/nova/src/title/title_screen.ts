@@ -100,6 +100,14 @@ const BG_CY = BG_H / 2;
 /** Top of the pilot block's text boxes, background-local: the first
  * label's ink starts at y 626 (screen 783 on title_screen.png). */
 const STATUS_TOP = 623;
+/**
+ * The "<pilot> has been killed" line that stands in for the pilot block
+ * after a death (no pilot loaded): one dim line centred on the frame,
+ * its ink from background y 686 (reference "The player's death (death)":
+ * window y 545 on the 832x604 windowed title, which shows the art 1:1
+ * from (96, 141); ink x 350-480, centred on 416 = background 512).
+ */
+const KILLED_TOP = 683;
 
 /** One pilot-block line: a dim label, or (label '') a bright value. */
 type StatusLine = [label: string, value?: string];
@@ -187,6 +195,8 @@ export class TitleScreen {
     private leftValues = new PIXI.Text('');
     private rightStatus = new PIXI.Text('');
     private rightValues = new PIXI.Text('');
+    /** The no-pilot line ("<pilot> has been killed"), see KILLED_TOP. */
+    private killedLine = new PIXI.Text('');
     private downSound?: Sound;
     private upSound?: Sound;
     private rollInStartSound?: Sound;
@@ -394,6 +404,14 @@ export class TitleScreen {
                 this.frame.addChild(text);
             }
         }
+
+        this.killedLine.style = new PIXI.TextStyle({
+            ...this.statusStyle(false), align: 'center',
+        });
+        this.killedLine.name = 'TitleKilledLine';
+        this.killedLine.anchor.set(0.5, 0);
+        this.killedLine.position.set(0, KILLED_TOP - BG_CY);
+        this.frame.addChild(this.killedLine);
 
         this.applyRollIn();
         this.layout();
@@ -626,6 +644,26 @@ export class TitleScreen {
         ]);
         this.rightStatus.text = rightLabels;
         this.rightValues.text = rightValues;
+        this.killedLine.text = '';
+    }
+
+    /**
+     * No pilot is loaded (after a death with "Respawn after death" off):
+     * the pilot block is empty, labels and all, and `line` ("<pilot> has
+     * been killed", or '' after a reload) takes its place, as the
+     * original's title shows (reference "The player's death (death)").
+     */
+    setNoPilot(line: string) {
+        this.leftStatus.text = '';
+        this.leftValues.text = '';
+        this.rightStatus.text = '';
+        this.rightValues.text = '';
+        this.killedLine.text = line;
+    }
+
+    /** The no-pilot line on show ('' when none), for headless checks. */
+    get noPilotLine(): string {
+        return this.killedLine.text;
     }
 
     /**

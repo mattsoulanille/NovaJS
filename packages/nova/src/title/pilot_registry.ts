@@ -548,13 +548,49 @@ export function openPilot(id: string,
 }
 
 /**
+ * Where the save layer points while NO pilot is loaded: a key no pilot
+ * ever has, so nothing reads or writes a pilot's save then. (The legacy
+ * slot will not do: the migrated first pilot keeps its save there.)
+ */
+export const NO_PILOT_SAVE_KEY = 'novajs:save:no-pilot';
+
+/**
+ * Whether the registry has pilots but none of them is loaded: the title
+ * after a death with "Respawn after death" off (unloadActivePilot), until
+ * Open Pilot or New Pilot loads one. A fresh install (no pilot at all) is
+ * not this state: it flies the legacy slot as before.
+ */
+export function noPilotLoaded(storage?: PrefsStorage): boolean {
+    const registry = loadRegistry(storage);
+    return registry.pilots.length > 0
+        && !registry.pilots.some(p => p.id === registry.activeId);
+}
+
+/**
+ * Unloads the active pilot (a death with "Respawn after death" off: the
+ * original's title then has no pilot loaded, reference "The player's
+ * death (death)"). The pilot and its save are untouched; Open Pilot
+ * loads it again. Persisted, so a reload keeps the title empty.
+ */
+export function unloadActivePilot(storage?: PrefsStorage): void {
+    const registry = loadRegistry(storage);
+    if (registry.pilots.length === 0) {
+        return;
+    }
+    registry.activeId = null;
+    saveRegistry(registry, storage);
+    setActiveSaveKey(NO_PILOT_SAVE_KEY);
+}
+
+/**
  * Points the save layer at whichever pilot is active. Call once at
  * startup, before anything reads the save.
  */
 export function applyActivePilot(storage?: PrefsStorage):
     PilotRecord | undefined {
     const active = getActivePilot(storage);
-    setActiveSaveKey(active ? active.saveKey : SAVE_KEY);
+    setActiveSaveKey(active ? active.saveKey
+        : noPilotLoaded(storage) ? NO_PILOT_SAVE_KEY : SAVE_KEY);
     return active;
 }
 

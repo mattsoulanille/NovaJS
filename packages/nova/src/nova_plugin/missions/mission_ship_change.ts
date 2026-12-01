@@ -25,7 +25,8 @@ import {
     PendingAutoAbortShipsComponent, PendingMissionNoticesComponent,
     DominatedComponent, PendingStellarSetStringsComponent,
     PlayerNamesComponent, PlayerShipSelector, ReinforcementCallsComponent,
-    StoredShipsComponent, StrictPlayComponent, TurretAimComponent,
+    NoRespawnComponent, StoredShipsComponent, StrictPlayComponent,
+    TurretAimComponent,
 } from '../player/index.js';
 import { CombatRatingComponent, LegalRecordsComponent } from '../reputation/index.js';
 import {
@@ -168,6 +169,9 @@ export const PLAYER_STATE_COMPONENTS: readonly Component<any>[] = [
     // pilot's too: a new hull aims its turrets the way the old one did.
     // Replaced, never mutated, so safe to share.
     TurretAimComponent,
+    // ... and whether the pilot's ship respawns (player/respawn.ts): the
+    // pilot's choice, whatever hull they fly. A marker, safe to share.
+    NoRespawnComponent,
     // The pilot's name and the ship's name (player_names.ts). The pilot's
     // is the pilot's whatever they fly. The ship's name follows a Cxxx /
     // Exxx / Hxxx change of hull unchanged: GUESS — the original keeps one

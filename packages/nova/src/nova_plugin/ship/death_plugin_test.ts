@@ -14,7 +14,7 @@ import { ArmorComponent, ShieldComponent } from './health_plugin.js';
 import { makeShip } from './make_ship.js';
 import { makeSystem } from '../make_system.js';
 import { DamageAttributionComponent } from '../reputation/index.js';
-import { ControlledByComponent } from '../player/index.js';
+import { ControlledByComponent, NoRespawnComponent } from '../player/index.js';
 import { Stat } from '../core/index.js';
 
 const SHIP = 'ship under test';
@@ -269,5 +269,52 @@ describe('player death and respawn', () => {
             // it next.
             expect(ship.components.get(DamageAttributionComponent)
                 ?.killCredited).toBeFalsy();
+        }, 120_000);
+
+    // "Respawn after death" off (player/respawn.ts, Matthew 2026-11-30):
+    // the death ends the pilot's game, so the ship leaves the world when
+    // its explosion ends instead of coming back at the origin.
+    it('removes a NoRespawn player ship when its death sequence ends',
+        async () => {
+            const { world, ship } = await playerWorld();
+            ship.components.set(NoRespawnComponent, {});
+            const log = watchEvents(world);
+            let firing = true;
+            addBeam(world, () => firing);
+
+            stepUntil(world, () => log.includes('death'));
+            firing = false;
+            expect(world.entities.has(SHIP)).toBeFalse();
+            // Still gone, with no second death, well after.
+            for (let i = 0; i < 300; i++) {
+                world.step();
+            }
+            expect(world.entities.has(SHIP)).toBeFalse();
+            expect(log.filter(e => e === 'death').length).toEqual(1);
+        }, 120_000);
+
+    it('keeps a NoRespawn ship in the world through its explosion',
+        async () => {
+            const { world, ship } = await playerWorld();
+            ship.components.set(NoRespawnComponent, {});
+            const log = watchEvents(world);
+            world.emit(DamagedEvent,
+                { damage: LETHAL, damager: 'nobody' }, [SHIP]);
+            world.step();
+            expect(log).toContain('zeroArmor');
+            expect(ship.components.has(ExplodingComponent)).toBeTrue();
+            expect(world.entities.has(SHIP)).toBeTrue();
+        }, 120_000);
+
+    it('still respawns a ship without the marker (the default)',
+        async () => {
+            const { world, ship } = await playerWorld();
+            const log = watchEvents(world);
+            let firing = true;
+            addBeam(world, () => firing);
+            stepUntil(world, () => log.includes('death'));
+            firing = false;
+            expect(world.entities.has(SHIP)).toBeTrue();
+            expect(armorOf(ship).current).toEqual(armorOf(ship).max);
         }, 120_000);
 });

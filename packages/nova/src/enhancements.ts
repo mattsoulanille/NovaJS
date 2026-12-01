@@ -19,7 +19,9 @@
  * synced state on that ship (nova_plugin/player/turret_aim.ts), stamped on
  * the ship at every insertion and sent as a `setTurretAim` input record
  * when it changes (onEnhancementsChanged), so every peer still runs the
- * same simulation.
+ * same simulation. `enhRespawn` (Matthew, 2026-11-30) is the same kind:
+ * whether THIS player's own ship respawns, synced on that ship
+ * (nova_plugin/player/respawn.ts) and stamped at every insertion.
  *
  * The values persist per pilot beside the original's Game Settings
  * (GameSettingsOverride, saved with the pilot on the Preferences dialog's
@@ -48,7 +50,8 @@ export type EnhancementKey =
     | 'enhHailDCloses'
     | 'enhYesNoKeys'
     | 'enhMassExpansionCaption'
-    | 'enhFixedStarfield';
+    | 'enhFixedStarfield'
+    | 'enhRespawn';
 
 /** One row of the NovaJS Enhancements dialog. */
 export interface EnhancementSpec {
@@ -265,6 +268,21 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
         original: 'The same few stars wrap around the screen: one that '
             + 'leaves an edge comes back at a random place on the '
             + 'opposite edge.',
+    },
+    {
+        // Sim state on the player's own ship, stamped by every insertion
+        // (nova_plugin/player/respawn.ts; ship/death_plugin.ts
+        // PlayerDeathSystem); the death sequence and the trip to the
+        // title are client/player_death.ts. Matthew 2026-11-30: "Let's
+        // turn player auto-respawn into an option in the settings.
+        // Otherwise, it kicks the player back to the main menu with no
+        // pilot loaded." Reference "The player's death (death)".
+        key: 'enhRespawn',
+        label: 'Respawn after death',
+        novajs: 'A destroyed ship comes back at the system\'s centre with '
+            + 'full shields and armor, keeping everything else.',
+        original: 'Destruction ends the game: back to the main menu with '
+            + 'no pilot loaded; Open Pilot picks up from the last save.',
     },
 ];
 

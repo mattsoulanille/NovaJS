@@ -26,6 +26,9 @@ import { displayPlayerJumping } from '../client/frame_pump.js';
 import type { PlayerStartOptions } from '../client/player_start.js';
 import type { ClientRuntime } from '../client/runtime.js';
 import { playerLeftByHyperspace } from '../client/transit.js';
+import {
+    cancelPlayerKill, killedLine, playerKilled, playerKillPending,
+} from '../client/player_death.js';
 import { isMuted } from '../client/mute.js';
 import { currentPilotStore } from '../client/pilot_store.js';
 import { isTextEntryActive } from '../input_focus.js';
@@ -53,8 +56,8 @@ import {
 import {
     createPilot, deletePilot, exportCheckpointFile, exportFileName,
     exportPilot, getActivePilot, importOriginalPilot, importPilot,
-    ImportResult, listPilots, openPilot, PilotRecord, pilotRecency,
-    sortByRecency,
+    ImportResult, listPilots, noPilotLoaded, openPilot, PilotRecord,
+    pilotRecency, sortByRecency, unloadActivePilot,
 } from './pilot_registry.js';
 import { runPilotFork } from './pilot_fork.js';
 import {
@@ -294,7 +297,20 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         lastTitleTick = now;
     };
 
+    /**
+     * The no-pilot line after a game-ending death ("<pilot> has been
+     * killed", client/player_death.ts); '' once a pilot is loaded again,
+     * and after a reload (the original's line is the death's alone).
+     */
+    let killedNotice = '';
     const refreshStatus = async () => {
+        // No pilot loaded (a death with "Respawn after death" off): an
+        // empty readout, as the original's title shows then.
+        if (noPilotLoaded()) {
+            title.setNoPilot(killedNotice);
+            return;
+        }
+        killedNotice = '';
         try {
             title.setStatus(await computeTitleStatus(runtime));
         } catch (e) {
@@ -617,6 +633,32 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         showTitle();
     };
 
+    // A death with "Respawn after death" off ends the pilot's game
+    // (client/player_death.ts): once the view has held, leave WITHOUT a
+    // save (the session's saves already stopped at the hit, so the pilot
+    // stays at its last save), which also takes the ship's escorts out of
+    // the room for every peer; then unload the pilot and show the title
+    // with no pilot loaded and "<pilot> has been killed" (reference "The
+    // player's death (death)"). Open Pilot / New Pilot load one again.
+    const exitKilled = async () => {
+        cancelPlayerKill();
+        if (teardownGame === undefined) {
+            return;
+        }
+        const pilotName = getActivePilot()?.name
+            ?? loadPilotProfile()?.name ?? 'Pilot';
+        try {
+            await teardownGame();
+        } catch (e) {
+            console.error('Failed to exit to title after a death:', e);
+        }
+        teardownGame = undefined;
+        unloadActivePilot();
+        killedNotice = killedLine(pilotName);
+        showTitle();
+    };
+    playerKilled.subscribe(() => { void exitKilled(); });
+
     // Escape returns to the title, but ONLY while actually flying: a
     // landed menu / dialog / text field owns (or reserves) Escape, so
     // stand down whenever one is up. During a hyperspace jump the key is
@@ -639,7 +681,9 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             return;
         }
         event.preventDefault();
-        void exitToTitle();
+        // During a game-ending death's hold, Escape cuts the hold short:
+        // the title still comes back with no pilot loaded.
+        void (playerKillPending() ? exitKilled() : exitToTitle());
     });
 
     /** Runs a title dialog as a state of the machine. */
@@ -681,6 +725,12 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         }
         switch (action) {
             case 'enterShip':
+                // With no pilot loaded (after a game-ending death) Enter
+                // Ship does nothing, as the original's does (reference
+                // "The player's death (death)"): Open Pilot or New Pilot.
+                if (noPilotLoaded()) {
+                    break;
+                }
                 await enterGame();
                 break;
             case 'newPilot':

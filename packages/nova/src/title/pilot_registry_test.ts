@@ -14,7 +14,8 @@ import {
 import {
     applyActivePilot, createPilot, deletePilot, exportCheckpointFile,
     exportFileName, exportPilot, forkDefaultName, forkPilot, getActivePilot,
-    importPilot, listPilots, loadPilotControls, loadRegistry, openPilot,
+    importPilot, listPilots, loadPilotControls, loadRegistry,
+    NO_PILOT_SAVE_KEY, noPilotLoaded, openPilot, unloadActivePilot,
     PILOT_REGISTRY_KEY, PILOT_REGISTRY_QUARANTINE_KEY, PILOT_SAVE_KEY_PREFIX,
     pilotRecency, savePilotControls, selectPilot, sortByRecency,
     touchPilotBySaveKey, uniquePilotName, updatePilot,
@@ -214,6 +215,55 @@ describe('pilot registry', () => {
                     .toBeUndefined();
                 expect(getActivePilot(store)?.id).toBe(active);
                 expect(store.raw(a.saveKey)).toBe(encodeSave(LATEST_SAVE));
+            });
+        });
+
+        // A death with "Respawn after death" off leaves the title with no
+        // pilot loaded (reference "The player's death (death)").
+        describe('no pilot loaded (unloadActivePilot)', () => {
+            it('unloads the pilot, keeping it and its save', () => {
+                const store = new MemoryStorage();
+                const a = createPilot(profile('Alpha'), store);
+                store.setItem(a.saveKey, encodeSave(SAMPLE_SAVE));
+                expect(noPilotLoaded(store)).toBeFalse();
+                unloadActivePilot(store);
+                expect(noPilotLoaded(store)).toBeTrue();
+                expect(getActivePilot(store)).toBeUndefined();
+                expect(listPilots(store).map(p => p.id)).toEqual([a.id]);
+                expect(store.raw(a.saveKey)).toBe(encodeSave(SAMPLE_SAVE));
+                // Nothing reads or writes a pilot's save meanwhile, the
+                // migrated legacy slot's included.
+                expect(getActiveSaveKey()).toBe(NO_PILOT_SAVE_KEY);
+                setActiveSaveKey(SAVE_KEY);
+                applyActivePilot(store);
+                expect(getActiveSaveKey()).toBe(NO_PILOT_SAVE_KEY);
+            });
+
+            it('is over once Open Pilot loads one (that one or another)',
+                () => {
+                    const store = new MemoryStorage();
+                    const a = createPilot(profile('Alpha'), store);
+                    unloadActivePilot(store);
+                    openPilot(a.id, { atLastDeparture: false }, store);
+                    expect(noPilotLoaded(store)).toBeFalse();
+                    expect(getActiveSaveKey()).toBe(a.saveKey);
+                });
+
+            it('is over once New Pilot makes one', () => {
+                const store = new MemoryStorage();
+                createPilot(profile('Alpha'), store);
+                unloadActivePilot(store);
+                const b = createPilot(profile('Beta'), store);
+                expect(noPilotLoaded(store)).toBeFalse();
+                expect(getActivePilot(store)?.id).toBe(b.id);
+            });
+
+            it('is not a fresh install (no pilots: the legacy slot)', () => {
+                const store = new MemoryStorage();
+                unloadActivePilot(store);
+                expect(noPilotLoaded(store)).toBeFalse();
+                applyActivePilot(store);
+                expect(getActiveSaveKey()).toBe(SAVE_KEY);
             });
         });
 
