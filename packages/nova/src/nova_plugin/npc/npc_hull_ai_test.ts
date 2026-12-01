@@ -37,7 +37,7 @@ import {
 import { CombatRatingComponent } from '../reputation/index.js';
 import {
     cloakSustainable, NPC_CLOAK_RESUME_FRACTION, NPC_CLOAK_REVEAL_AFTER_STAY_MS,
-    npcCloaksWhileFlying,
+    NPC_CLOAK_SCAN_REVEAL, npcCloaksWhileFlying,
 } from './npc_cloak.js';
 import { NpcComponent, NpcState } from './npc_component.js';
 import { NPC_FIXED_AIM_TOLERANCE } from './npc_fire_control.js';
@@ -106,6 +106,14 @@ const CLOAKER_NO_DEVICE = 'test:cloaker-no-device';
 /** CLOAKER with a gun: an unarmed warship hunts nobody (on_sight.ts). */
 const ARMED_CLOAKER = 'test:armed-cloaker';
 const TARGET_HULL = 'test:target';
+/** A 2-shot burst gun (BurstReload 3 s), and hulls carrying it with the
+ * Wraith cloak: with Flags2 0x0100 and without. */
+const BURST_GUN = 'test:burst-gun';
+const BURST_GUN_OUTFIT = 'test:burst-gun-outfit';
+const BURST_CLOAKER = 'test:burst-cloaker';
+const BURST_CONTROL = 'test:burst-control';
+/** The Wraith cloak with Flags2 0x0200 alone ("cloak when running"). */
+const RUNNER = 'test:runner';
 
 const SPEED = 100;
 
@@ -149,6 +157,10 @@ async function hullWorld() {
         { ammoType: ['energy', 1] }));
     gameData.data.Outfit.map.set(GUN_OUTFIT,
         outfit(GUN_OUTFIT, { weapons: { [GUN]: 1 } }));
+    gameData.data.Weapon.map.set(BURST_GUN, weapon(BURST_GUN,
+        { reload: 300, burstCount: 2, burstReload: 3000 }));
+    gameData.data.Outfit.map.set(BURST_GUN_OUTFIT,
+        outfit(BURST_GUN_OUTFIT, { weapons: { [BURST_GUN]: 1 } }));
     // The reference rig's 150 px fixed gun, and the stock Krypt Pod's
     // Nanites turret (wëap 163: 375 px/s for 0.5 s, 187.5 px).
     gameData.data.Weapon.map.set(SHORT_GUN, weapon(SHORT_GUN,
@@ -203,6 +215,13 @@ async function hullWorld() {
         hull(CLOAKER, flyingAround, { [CLOAK]: 1 }),
         hull(ARMED_CLOAKER, flyingAround, { [CLOAK]: 1, [GUN_OUTFIT]: 1 }),
         hull(CLOAKER_NO_DEVICE, flyingAround, {}),
+        hull(BURST_CLOAKER, {
+            cloak: { ...getDefaultShipAICloakFlags(), onBurstReload: true },
+        }, { [CLOAK]: 1, [BURST_GUN_OUTFIT]: 1 }),
+        hull(BURST_CONTROL, {}, { [CLOAK]: 1, [BURST_GUN_OUTFIT]: 1 }),
+        hull(RUNNER, {
+            cloak: { ...getDefaultShipAICloakFlags(), whenRunningAway: true },
+        }, { [CLOAK]: 1 }),
         hull(TARGET_HULL, {}, {}, {
             physics: {
                 ...getDefaultShipData().physics, speed: 0, acceleration: 0,
@@ -831,7 +850,7 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                     .toBeTrue();
             });
 
-        it('never fighting, fleeing or under attack; never a warship', () => {
+        it('never fighting, fleeing or under attack', () => {
             for (const mode of ['flee', 'attack', 'mine'] as const) {
                 expect(npcCloaksWhileFlying(trader({ mode }), 0))
                     .withContext(mode).toBeFalse();
@@ -840,10 +859,41 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 trader({ mode: 'travel', aggressor: 'x' }), 0)).toBeFalse();
             expect(npcCloaksWhileFlying(
                 trader({ mode: undefined }), 0)).toBeFalse();
-            expect(npcCloaksWhileFlying({ aiType: 3, mode: 'patrol' }, 0))
+            for (const aiType of [3, 4]) {
+                for (const mode of ['attack', 'flee', 'board'] as const) {
+                    expect(npcCloaksWhileFlying({ aiType, mode }, 0))
+                        .withContext(`AI ${aiType} ${mode}`).toBeFalse();
+                }
+                expect(npcCloaksWhileFlying(
+                    { aiType, mode: 'patrol', aggressor: 'x' }, 0))
+                    .toBeFalse();
+            }
+        });
+
+        it('a warship or interceptor is cloaked patrolling and leaving '
+            + '(wraithcloak)', () => {
+            for (const aiType of [3, 4]) {
+                for (const mode of ['patrol', 'depart', 'gate'] as const) {
+                    expect(npcCloaksWhileFlying({ aiType, mode }, 0))
+                        .withContext(`AI ${aiType} ${mode}`).toBeTrue();
+                }
+            }
+        });
+
+        it('an interceptor buzzing a ship shows on it and while it sits '
+            + 'by it (wraithcloak)', () => {
+            const scan = (over: Partial<NpcState>): NpcState =>
+                ({ aiType: 4, mode: 'scan', scanTarget: 'p', ...over });
+            expect(npcCloaksWhileFlying(scan({}), 0, 500)).toBeTrue();
+            expect(npcCloaksWhileFlying(scan({}), 0, undefined)).toBeTrue();
+            expect(npcCloaksWhileFlying(scan({}), 0,
+                NPC_CLOAK_SCAN_REVEAL + 1)).toBeTrue();
+            expect(npcCloaksWhileFlying(scan({}), 0, NPC_CLOAK_SCAN_REVEAL))
                 .toBeFalse();
-            expect(npcCloaksWhileFlying({ aiType: 4, mode: 'patrol' }, 0))
+            expect(npcCloaksWhileFlying(scan({ scanSatOn: 'p' }), 0, 120))
                 .toBeFalse();
+            expect(npcCloaksWhileFlying(scan({ scanSatOn: 'q' }), 0, 120))
+                .toBeTrue();
         });
 
         it('engages a draining cloak only with the resource well up', () => {
@@ -912,6 +962,75 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 expect(ship.components.get(NpcComponent)!.mode).toBe('flee');
                 expect(ship.components.get(CloakActiveComponent)?.active)
                     .toBeFalse();
+            });
+
+        it('a 0x0800 warship and interceptor with nobody to fight patrol '
+            + 'cloaked (wraithcloak)', async () => {
+                const { world, addShip } = await hullWorld();
+                const warship = await addShip('warship', ARMED_CLOAKER, 0, 0,
+                    US, { aiType: 3 });
+                const interceptor = await addShip('interceptor',
+                    ARMED_CLOAKER, 0, 300, US, { aiType: 4 });
+                let samples = 0;
+                let cloaked = 0;
+                runFor(world, 3);
+                runFor(world, 20, () => {
+                    for (const ship of [warship, interceptor]) {
+                        samples++;
+                        cloaked += ship.components.get(CloakActiveComponent)
+                            ?.active === true ? 1 : 0;
+                    }
+                });
+                expect(npcOf(world, 'warship')?.mode).toBe('patrol');
+                expect(npcOf(world, 'interceptor')?.mode).toBe('patrol');
+                expect(cloaked).toBe(samples);
+            });
+
+        it('a 0x0100 warship hides through its burst reloads; its control '
+            + 'stays drawn (wraithcloak)', async () => {
+                const { world, addShip } = await hullWorld();
+                await addShip('enemy', TARGET_HULL, 300, 0, THEM);
+                const ship = await addShip('burster', BURST_CLOAKER, 0, 0, US,
+                    { aiType: 3 });
+                const control = await addShip('control', BURST_CONTROL,
+                    0, 60, US, { aiType: 3 });
+                let attacking = 0;
+                let hidden = 0;
+                let controlHidden = 0;
+                runFor(world, 20, () => {
+                    if (npcOf(world, 'burster')?.mode !== 'attack') {
+                        return;
+                    }
+                    attacking++;
+                    hidden += ship.components.get(CloakActiveComponent)
+                        ?.active === true ? 1 : 0;
+                    controlHidden += control.components
+                        .get(CloakActiveComponent)?.active === true ? 1 : 0;
+                });
+                expect(attacking).toBeGreaterThan(0);
+                // (Hidden at all means it fired: only a burst reload hides
+                // it.) Two 0.3 s shots, then 3 s hidden: hidden most of the
+                // attack, but not all of it (it shows to fire).
+                expect(hidden / attacking).toBeGreaterThan(0.5);
+                expect(hidden).toBeLessThan(attacking);
+                expect(controlHidden).toBe(0);
+            });
+
+        it('a 0x0200 trader flies drawn, and cloaks to run when attacked '
+            + '(wraithcloak)', async () => {
+                const { world, addShip } = await hullWorld();
+                const ship = await addShip('runner', RUNNER, -1200, 0, US,
+                    { aiType: 1 });
+                runFor(world, 3);
+                expect(npcOf(world, 'runner')!.mode).not.toBe('flee');
+                expect(ship.components.get(CloakActiveComponent)?.active)
+                    .not.toBeTrue();
+                await addShip('raider', CONTROL, -1000, 0, THEM);
+                ship.components.get(NpcComponent)!.aggressor = 'raider';
+                runFor(world, 2);
+                expect(npcOf(world, 'runner')!.mode).toBe('flee');
+                expect(ship.components.get(CloakActiveComponent)?.active)
+                    .toBeTrue();
             });
 
         it('a hostile 0x0800 warship attacks uncloaked (C1)', async () => {

@@ -41,7 +41,7 @@ import {
     RETREAT_STANDOFF_HOLD_SPEED, RETREAT_STANDOFF_MAX, RETREAT_STANDOFF_MIN,
 } from './npc_retreat.js';
 import { TargetComponent, WeaponsStateComponent } from '../ship/index.js';
-import { updateNpcCloak } from './npc_cloak.js';
+import { BurstReloadingResource, updateNpcCloak } from './npc_cloak.js';
 import { GATE_ENTER_RADIUS, GATE_ENTER_SPEED } from './npc_hypergate.js';
 
 /**
@@ -657,14 +657,15 @@ export const NpcSteeringSystem = new System({
         Optional(EscortCommandComponent), Optional(EscortLandingComponent),
         Optional(DisabledComponent), Optional(JumpComponent),
         Optional(WeaponsStateComponent), Optional(MovementPhysicsComponent),
-        TimeResource, Entities, GetEntity, UUID] as const,
+        TimeResource, Entities, GetEntity, UUID, BurstReloadingResource] as const,
     step(npc, movement, physics, target, formation, escortCommand, landing,
         disabled, jump, weapons, movementPhysics, time, entities, entity,
-        uuid) {
-        // A 0x0800 trader's cloak, or a follower cloaking with its leader
-        // (npc_cloak.ts), every tick, whatever the arm below does or skips.
+        uuid, burstReloading) {
+        // An NPC's own cloak (shïp Flags2 0x0800 / 0x0100 / 0x0200), or a
+        // follower cloaking with its leader (npc_cloak.ts), every tick,
+        // whatever the arm below does or skips.
         updateNpcCloak(entity, npc, time.time, formation, escortCommand,
-            (id) => entities.get(id));
+            (id) => entities.get(id), burstReloading);
         if (jump) {
             // Committed to the hyperspace jump: JumpSequenceSystem owns
             // this ship's controls until it leaves (it overrides them

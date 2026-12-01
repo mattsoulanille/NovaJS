@@ -1,4 +1,5 @@
 import { Entity } from 'nova_ecs/entity';
+import { Resource } from 'nova_ecs/resource';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import {
     ControlledByComponent, EscortCommandComponent, EscortCommandState,
@@ -11,12 +12,14 @@ import {
     escortCloakSwitchDelay, escortFollowsLeaderCloak, holdsFormation,
     stepEscortCloakSwitch,
 } from './escort_cloak.js';
+import { CONTRABAND_BUZZ_RADIUS } from './contraband.js';
 import { NpcState } from './npc_component.js';
 import { Formation, offFormationBusiness } from './npc_formation.js';
 
 /**
  * ============================================================================
- * NPC cloaking: "cloak when just flying around" (shïp Flags2 0x0800)
+ * NPC cloaking: shïp Flags2 0x0800 (flying around), 0x0100 (burst reload),
+ * 0x0200 (running away)
  * ============================================================================
  *
  * EVN Bible, shïp Flags2 0x0100-0x4000: the occasions an AI ship cloaks
@@ -25,39 +28,47 @@ import { Formation, offFormationBusiness } from './npc_formation.js';
  * preemptively attacked). Each needs a cloaking device (oütf ModType 17)
  * aboard; the bits only say when the AI uses it.
  *
- * Reference "W1 / C1 / H1 wave 15" (docs/reference_experiments.md), disc
- * hulls carrying the stock Wraith Cloaking Device, one bit each:
- *  - the AI 1 trader with 0x0800 was on screen only twice in about four
- *    minutes, each time APPEARING beside the port the player sat at (no
- *    entry from the screen edge) and flying off it to the edge, visible
- *    for 4-5 s; every other trader parked beside that port, visibly, for
- *    13-15 s;
- *  - the hostile AI 3 ships with 0x0800 + 0x1000 were VISIBLE the whole
- *    time they attacked, from the moment they came in from the screen
- *    edge: they do not fight cloaked;
- *  - 0x0400, 0x2000 and 0x4000 ships were never seen cloaked.
- * And "J wave 6" (same doc, "Cloaked targets"): an immobile AI 3 hull with
- * the stock Wraith flags (0x5F00, 0x0800 among them) was targetable until
- * the player fired on it, and cloaked within 5 s of that.
+ * Reference "Wraith and NPC cloaking (wraithcloak)" (docs/
+ * reference_experiments.md), stock Wraith and disc hulls with the stock
+ * Wraith Cloaking Device, one bit each, beside "W1 / C1 / H1 wave 15":
+ *  - 0x0800, any AI type: a ship with nothing to fight flies cloaked. The
+ *    AI 1/2 traders and the AI 3 warship only APPEARED beside the port
+ *    the player sat at (no entry from the screen edge) and flew off drawn
+ *    for 4-7 s; the AI 4 interceptor appeared ON the player it came to
+ *    buzz, stayed drawn while there and faded out leaving; the stock nasty
+ *    Wraith (AI 4) came cloaked and SAT drawn around the player for
+ *    minutes. Hostile 0x0800 (and 0x0800 + 0x1000) warships came in from
+ *    the screen edge drawn and fought drawn.
+ *  - 0x0100: the AI 3 disc with a 3-shot burst gun faded out and back in
+ *    through its attack; its no-bit control stayed drawn. The stock
+ *    Wraith beams (BurstCount 1, BurstReload 45 frames) make a Wraith
+ *    fight flicker: the player's Tab found "No Target" all through it.
+ *  - 0x0200: the AI 1 disc began to fade 0.4 s after the player's beam hit
+ *    it, running off; the no-bit trader ran off drawn. (The AI 3 0x0200
+ *    disc fought back and never ran, so a warship's run is a GUESS.)
+ *  - 0x0400, 0x2000, 0x4000 and 0x1000's reveal distance were not seen
+ *    to do anything (waves 15-18 and here): not read.
  *
- * Here, the one case measured: an AI 1 or AI 2 TRADER of a 0x0800 hull
- * that can cloak flies its planet-to-planet loop cloaked — travelling,
- * parked at a stellar ('dwell', NovaJS's stand-in for a landing) and
- * flying out to jump ('depart') — and is VISIBLE for
- * NPC_CLOAK_REVEAL_AFTER_STAY_MS after each stay ends, as it pulls away
- * from the stellar. In every other mode (fleeing, fighting, mining) and
- * while it has an aggressor it is uncloaked, and so it is while disabled.
+ * Here:
+ *  - 0x0800 (npcCloaksWhileFlying): a TRADER is cloaked travelling, parked
+ *    ('dwell', NovaJS's stand-in for a landing), leaving by a gate and
+ *    departing, VISIBLE for NPC_CLOAK_REVEAL_AFTER_STAY_MS after each stay;
+ *    a WARSHIP or INTERCEPTOR is cloaked patrolling, leaving and on its way
+ *    to a ship it buzzes ('scan'), visible within NPC_CLOAK_SCAN_REVEAL of
+ *    that ship and while it sits by it. Uncloaked fighting, fleeing,
+ *    boarding, mining and while it has an aggressor.
+ *  - 0x0100: cloaked while one of its weapons is in its burst reload
+ *    (BurstReloadingResource, the weapons' own clocks).
+ *  - 0x0200: cloaked in mode 'flee'.
+ *  Never while disabled, nor for a player's escort under orders.
  *
- * Warships and interceptors with 0x0800 are left alone (never cloaked by
- * this rule): the hostile ones were visible while attacking, which an
- * uncloaked NovaJS warship already is, and J wave 6's idle one was not
- * cloaked either. The other bits are not implemented. All of it is listed
- * as guesses in docs/npc_behavior_gaps.md (C1).
- *
- * Stock: the only 0x0800 hulls are the Wraith (Adult) and (Youth), shïp
- * 168 and 169, with the Wraith Cloaking Device. They fly as AI 2 in the
- * "Wraith (nice)" düdes 143 and 187, which this cloaks as they travel, and
- * as AI 4 in "Wraith (nasty)" 144, which it leaves alone.
+ * Stock: 0x0800 hulls are the Wraith (Adult) and (Youth), shïp 168 and
+ * 169, with the Wraith Cloaking Device (both also 0x0100 and 0x0200; the
+ * Wraith (Child) 170 has neither a bit nor a device). As AI 2 in the
+ * "Wraith (nice)" düdes 143 / 187 they travel cloaked; as AI 4 in
+ * "Wraith (nasty)" 144 they now come cloaked and show on the ship they
+ * buzz. 45 stock hulls carry cloak bits (Polaris and others, with their
+ * Cloaking Organs).
  *
  * A device that drains fuel or shield (oütf ModVal 0x0010-0x0800) is
  * engaged only with that resource above NPC_CLOAK_RESUME_FRACTION of its
@@ -80,18 +91,46 @@ export const NPC_CLOAK_RESUME_FRACTION = 0.5;
 
 /** The trader modes "just flying around" covers. */
 const FLYING_AROUND_MODES: ReadonlySet<string> =
-    new Set(['travel', 'dwell', 'depart']);
+    new Set(['travel', 'dwell', 'depart', 'gate']);
+/** The warship (AI 3) and interceptor (AI 4) modes it covers: patrolling,
+ * leaving, and an interceptor's way to a ship it buzzes ('scan'). */
+const WARSHIP_FLYING_AROUND_MODES: ReadonlySet<string> =
+    new Set(['patrol', 'depart', 'gate', 'scan']);
+/** How close an interceptor comes to the ship it buzzes before it shows.
+ * Reference "Wraith and NPC cloaking (wraithcloak)": an AI 4 0x0800 disc
+ * began to fade in 15-40 px from the player it came to. GUESS: the buzz
+ * radius. */
+export const NPC_CLOAK_SCAN_REVEAL = CONTRABAND_BUZZ_RADIUS;
 
 /**
- * Whether a 0x0800 NPC trader (see the module comment) wants its cloak on
- * at sim time `now`. Pure; synced state only.
+ * Whether a 0x0800 NPC (see the module comment) wants its cloak on at sim
+ * time `now`. `scanDistance` is how far an interceptor in mode 'scan' is
+ * from the ship it is flying to (undefined: unknown, taken as far). Pure;
+ * synced state only.
  */
-export function npcCloaksWhileFlying(npc: NpcState, now: number): boolean {
+export function npcCloaksWhileFlying(npc: NpcState, now: number,
+    scanDistance?: number): boolean {
+    if (npc.mode === undefined || npc.aggressor !== undefined) {
+        return false;
+    }
+    if (npc.aiType === 3 || npc.aiType === 4) {
+        if (!WARSHIP_FLYING_AROUND_MODES.has(npc.mode)) {
+            return false;
+        }
+        if (npc.mode === 'scan') {
+            // Shows once it is on the ship it came to, and while it sits
+            // by it.
+            const sitting = npc.scanSatOn !== undefined
+                && npc.scanSatOn === npc.scanTarget;
+            return !sitting && !(scanDistance !== undefined
+                && scanDistance <= NPC_CLOAK_SCAN_REVEAL);
+        }
+        return true;
+    }
     if (npc.aiType !== 1 && npc.aiType !== 2) {
         return false;
     }
-    if (npc.mode === undefined || !FLYING_AROUND_MODES.has(npc.mode)
-        || npc.aggressor !== undefined) {
+    if (!FLYING_AROUND_MODES.has(npc.mode)) {
         return false;
     }
     // `until` is when the last stay ended (or will end, while dwelling).
@@ -116,6 +155,30 @@ export function cloakSustainable(cloak: CloakCapability,
 }
 
 /**
+ * Whether one of a ship's weapons is in its BURST reload (wëap BurstCount /
+ * BurstReload) at sim time `now`. The weapons' reload clocks belong to the
+ * combat plugin (combat/weapon_plugin.ts `inBurstReload`), which provides
+ * this; npc/ cannot import combat/ (combat imports npc/), hence the
+ * resource. Absent (a world without weapons): never.
+ */
+export type BurstReloading = (entity: Entity, now: number) => boolean;
+export const BurstReloadingResource =
+    new Resource<BurstReloading>('BurstReloading');
+
+/** How far an interceptor in mode 'scan' is from the ship it is flying
+ * to; undefined in any other mode or with that ship gone. */
+function scanDistance(entity: Entity, npc: NpcState,
+    getEntity?: (uuid: string) => Entity | undefined): number | undefined {
+    if (npc.mode !== 'scan' || npc.scanTarget === undefined) {
+        return undefined;
+    }
+    const here = entity.components.get(MovementStateComponent)?.position;
+    const there = getEntity?.(npc.scanTarget)?.components
+        .get(MovementStateComponent)?.position;
+    return here && there ? here.subtract(there).length : undefined;
+}
+
+/**
  * Engages or drops an NPC's cloak at sim time `now`. Only ever touches NPCs
  * that carry a working cloak (CloakComponent, derived from outfits); the
  * player's own toggle (CloakControlSystem) never reaches an NPC.
@@ -126,8 +189,8 @@ export function cloakSustainable(cloak: CloakCapability,
  *   0x0800 hull is cloaked as a follower whatever its leader does, unless
  *   it is off on business of its own (fighting, leaving). Reference
  *   "Escort cloaking (escortcloak)".
- * - Any other 0x0800 NPC follows npcCloaksWhileFlying (the module
- *   comment).
+ * - Any other NPC of a 0x0800, 0x0100 or 0x0200 hull follows the module
+ *   comment (npcCloaksWhileFlying, `burstReloading`, mode 'flee').
  *
  * Called by NpcSteeringSystem at the top of each tick, before any of its
  * early returns, so it runs for every NPC every tick in the steering
@@ -138,7 +201,8 @@ export function cloakSustainable(cloak: CloakCapability,
  */
 export function updateNpcCloak(entity: Entity, npc: NpcState, now: number,
     formation?: Formation, escortCommand?: EscortCommandState,
-    getEntity?: (uuid: string) => Entity | undefined) {
+    getEntity?: (uuid: string) => Entity | undefined,
+    burstReloading?: BurstReloading) {
     const components = entity.components;
     const cloak = components.get(CloakComponent);
     const disabled = components.has(DisabledComponent);
@@ -216,8 +280,10 @@ export function updateNpcCloak(entity: Entity, npc: NpcState, now: number,
     }
     delete npc.areaCloak;
     delete npc.leaderWasCloaked;
-    const flyingAround = components.get(ShipDataComponent)
-        ?.aiFlags.cloak.whenFlyingAround === true;
+    const aiCloak = components.get(ShipDataComponent)?.aiFlags.cloak;
+    const flyingAround = aiCloak?.whenFlyingAround === true;
+    const onBurstReload = aiCloak?.onBurstReload === true;
+    const whenRunningAway = aiCloak?.whenRunningAway === true;
     const active = components.get(CloakActiveComponent);
     const shield = components.get(ShieldComponent);
     const current = isCloaked(active);
@@ -241,11 +307,21 @@ export function updateNpcCloak(entity: Entity, npc: NpcState, now: number,
         }
     } else {
         delete npc.cloakSwitchAt;
-        if (!flyingAround || components.has(EscortCommandComponent)) {
+        if (!(flyingAround || onBurstReload || whenRunningAway)
+            || components.has(EscortCommandComponent)) {
             return;
         }
-        next = !disabled
-            && npcCloaksWhileFlying(npc, now)
+        const wants = (flyingAround && npcCloaksWhileFlying(npc, now,
+            scanDistance(entity, npc, getEntity)))
+            // 0x0100: hidden while its weapon reloads a burst (reference:
+            // the AI 3 disc with a 3-shot burst gun faded out and in
+            // through its attack; its no-bit control stayed drawn).
+            || (onBurstReload && burstReloading?.(entity, now) === true)
+            // 0x0200: hidden while it runs (reference: the AI 1 disc
+            // began to fade 0.4 s into the player's beam, running off;
+            // the no-bit trader ran off drawn).
+            || (whenRunningAway && npc.mode === 'flee');
+        next = !disabled && wants
             && (current || cloakSustainable(cloak, shield,
                 components.get(FuelComponent)));
     }

@@ -144,8 +144,9 @@ import { DistressCallEvent, DistressCallEventType } from './distress.js';
  *  npc_out_of_ammo.ts       shïp Flags2 0x0080: out of ammo, leave
  *  npc_afterburner.ts       shïp Flags 0x0040: NpcAfterburnerSystem, the AI
  *                           afterburner
- *  npc_cloak.ts             shïp Flags2 0x0800: traders cloaked while
- *                           flying around (updateNpcCloak, run by
+ *  npc_cloak.ts             shïp Flags2 0x0800 / 0x0100 / 0x0200: NPCs
+ *                           cloaked while flying around, in a burst
+ *                           reload, running (updateNpcCloak, run by
  *                           NpcSteeringSystem)
  */
 
@@ -194,9 +195,12 @@ export {
     AI_AFTERBURNER_FACTOR, npcAfterburning, NpcAfterburnerSystem,
 } from './npc_afterburner.js';
 export {
-    NPC_CLOAK_REVEAL_AFTER_STAY_MS, NPC_CLOAK_RESUME_FRACTION,
+    BurstReloadingResource, NPC_CLOAK_REVEAL_AFTER_STAY_MS,
+    NPC_CLOAK_RESUME_FRACTION, NPC_CLOAK_SCAN_REVEAL,
     npcCloaksWhileFlying, cloakSustainable, updateNpcCloak,
 } from './npc_cloak.js';
+export type { BurstReloading } from './npc_cloak.js';
+import { BurstReloadingResource } from './npc_cloak.js';
 
 export const NpcAiPlugin: Plugin = {
     name: 'NpcAiPlugin',
@@ -225,6 +229,12 @@ export const NpcAiPlugin: Plugin = {
         serializer?.addEvent(DistressCallEvent, DistressCallEventType);
         world.addSystem(NpcAggressionSystem);
         world.addSystem(NpcDecisionSystem);
+        // The combat plugin replaces this with the weapons' own reload
+        // clocks (combat/weapon_plugin.ts); a world without it never sees
+        // a burst reload.
+        if (!world.resources.has(BurstReloadingResource)) {
+            world.resources.set(BurstReloadingResource, () => false);
+        }
         world.addSystem(NpcSteeringSystem);
         world.addSystem(NpcPlunderBoardSystem);
         world.addSystem(ContrabandScanSystem);

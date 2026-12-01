@@ -59,9 +59,10 @@ export function getDefaultShipPhysics(): ShipPhysics {
 /**
  * shïp Flags2 0x0100-0x4000 (EVN Bible ~:2578): when an AI-flown ship of
  * this class turns its cloak on. 45 of the 288 stock hulls set at least
- * one bit (the Wraiths, the Zephyrs, the "Cloaking" variants). Only
- * 0x0800 is read, for AI 1/2 traders (nova npc/npc_cloak.ts, reference C1
- * wave 15); the rest are data only (docs/npc_behavior_gaps.md C1).
+ * one bit (the Wraiths, the Zephyrs, the "Cloaking" variants). 0x0800,
+ * 0x0100 and 0x0200 are read (nova npc/npc_cloak.ts, reference "Wraith and
+ * NPC cloaking (wraithcloak)"); the rest are data only
+ * (docs/npc_behavior_gaps.md C1).
  */
 export interface ShipAICloakFlags {
     /** 0x0100: "cloak when their weapon goes into burst reload". */
@@ -97,8 +98,8 @@ export function getDefaultShipAICloakFlags(): ShipAICloakFlags {
  * The shïp hull flags that tell an AI pilot how to fly the class, decoded
  * to named booleans, plumbed for the NPC behaviours in
  * docs/npc_behavior_gaps.md. Read by the sim: 0x0080, 0x0040, the Flags3
- * mining / shuttle bits and the 0x0800 cloak (nova npc/); the others are
- * data only until measured (W1, C1).
+ * mining / shuttle bits and the 0x0800 / 0x0100 / 0x0200 cloak bits (nova
+ * npc/); the others are data only until measured (W1, C1).
  * Stock counts are over the 288 hulls of the base "Nova Files".
  */
 export interface ShipAIFlags {

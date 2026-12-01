@@ -22,7 +22,11 @@ import { ShipDataComponent } from '../ship/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { FoldStateComponent, foldBlocksFiring } from '../ship/index.js';
-import { WeaponEntries, WeaponLocalState, WeaponsComponent } from './fire_weapon_plugin.js';
+import { Gettable } from 'novadatainterface/gettable';
+import { BurstReloadingResource } from '../npc/index.js';
+import {
+    WeaponEntries, WeaponEntry, WeaponLocalState, WeaponsComponent,
+} from './fire_weapon_plugin.js';
 import { SimulationGameDataResource } from '../core/index.js';
 import { ArmorComponent, FuelComponent } from '../ship/index.js';
 import { OutfitsState, OutfitsStateComponent, OutfitWeaponProvider } from '../ship/index.js';
@@ -118,6 +122,41 @@ export function effectiveReload(weapon: WeaponData,
         reloadTime: Math.max(perShot, ORIGINAL_FRAME_MS),
         reloadingBurst: false,
     };
+}
+
+/**
+ * Whether one of `entity`'s weapons is in its BURST reload at sim time
+ * `now`: it has fired its BurstCount shots and its BurstReload has not run
+ * out (the same clock checkReloaded reads). For shïp Flags2 0x0100 ("cloak
+ * when the weapon goes into burst reload", npc/npc_cloak.ts). Reads the
+ * local reload state without creating entries (DefaultMap.get would add
+ * one, which is hashed state); a weapon whose data is not cached yet has
+ * not fired here, so it is skipped.
+ */
+export function inBurstReload(entity: Entity,
+    weaponEntries: Gettable<WeaponEntry | undefined>, now: number): boolean {
+    const states = entity.components.get(WeaponsStateComponent);
+    const locals = entity.components.get(WeaponsComponent);
+    if (!states || !locals) {
+        return false;
+    }
+    for (const [id, state] of states) {
+        if (!locals.has(id)) {
+            continue;
+        }
+        const localState = locals.get(id);
+        const weapon = weaponEntries.getCached(id);
+        if (!weapon || weapon.data.burstCount <= 0
+            || localState.lastFired <= 0) {
+            continue;
+        }
+        const { reloadTime, reloadingBurst } =
+            effectiveReload(weapon.data, localState, state);
+        if (reloadingBurst && now - localState.lastFired < reloadTime) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function checkReloaded(weapon: WeaponData, localState: WeaponLocalState,
@@ -689,6 +728,14 @@ export const WeaponPlugin: Plugin = {
         }
 
         world.addComponent(WeaponsStateComponent);
+        // shïp Flags2 0x0100 cloaking (npc/npc_cloak.ts) reads the burst
+        // reload clocks through this; WeaponEntries is looked up per call
+        // (FireWeaponPlugin may set it after this build).
+        world.resources.set(BurstReloadingResource, (entity, now) => {
+            const entries = world.resources.get(WeaponEntries);
+            return entries !== undefined
+                && inBurstReload(entity, entries, now);
+        });
         world.resources.get(SerializerResource)?.addComponent(ActiveSecondaryWeapon, ActiveSecondaryType);
         world.resources.get(SerializerResource)?.addEvent(ChangeSecondaryEvent, ActiveSecondaryType);
         world.addSystem(WeaponsSystem);
