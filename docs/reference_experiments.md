@@ -38452,6 +38452,97 @@ with V1 disabled from the start; the mission caveat).
 shots, `track.jsonl`; `plugins/xd_<mode>`, `pilotspecs/`, `scen/`, `tools/`
 gen / queue / track / summ / panes). `novaref recover` ended clean.
 
+### Wraith and NPC cloaking (wraithcloak), NOVAREF_OWNER=wraithcloak: a 0x0800 ship of ANY AI type flies cloaked while it has nothing to fight, and shows only near a port (an arrival or take-off), on the ship it buzzes, or when it fights; the stock nasty Wraith (AI 4) come cloaked and sit drawn around the player; 0x0100 hides a ship through its burst reloads (a Wraith fight flickers and Tab finds "No Target"); 0x0200 cloaks a running trader; 0x1000 / 0x4000 showed nothing (2026-11-30)
+
+**Question** (Matthew 2026-11-30): "Wraith (except children) generally are
+supposed to fly around cloaked, but they don't."
+
+**Stock data.** shïp 168 Wraith (Adult) Flags2 0x5F61, 169 Wraith (Youth)
+0x5F41: cloak bits 0x0100 | 0x0200 | 0x0400 | 0x0800 | 0x1000 | 0x4000 (no
+0x2000), with the Wraith Cloaking Device (oütf 266, ModVal 0x0002: visible
+on radar, no drain); 170 Wraith (Child) 0x0041: no cloak bit and no
+device. shïp 185 (the other "Wraith (Adult)", gövt 159) 0x5761 with NO
+device. Weapons: the Graviton Beams (wëap 165 / 167 / 168) have BurstCount
+1, BurstReload 45 frames, so every shot starts a burst reload. düde 144
+"Wraith (nasty)" AI 4, gövt 138 (Adult 40 / Youth 40 / Child 10 / Youth 10),
+in the b1300-hidden systems 496-518 (Hel'A'Forius 510, avgShips 8); düde
+143 / 187 "Wraith (nice)" AI 2, gövt 139, in the b1300 systems 556-608;
+flëts 142 / 143 / 198-205 "Wraith Tribe" lead an Adult.
+
+**Rigs** (evidence `~/.local/share/novaref/evidence/20261130-wraithcloak/`;
+`tools/gen.mjs` writes the pilots and scenarios, `tools/queue.sh` runs
+them; run-only plug-in `scripts/novaref/kits/xw_wraithcloak.mjs`, WC_MODE,
+over wave 15's sÿst 1540 Kit Cloak Range and its five disc hulls with the
+stock Wraith device). The player sat at the port in the Kit Lancer Heavy
+(30,000 / 30,000, no recharge) with wëap 246 Kit Long Beam, recording at 15
+fps, Tab censuses (six presses) between watches, then the beam held 2.5-3 s
+on a Tab-picked ship. Read by the target panel (a cloaked ship is not
+Tab-able), window shots, and per-frame disc / sprite brightness
+(`tools/discblobs.mjs`, `tools/alpha.mjs`: a fading disc keeps its hue
+and loses brightness).
+
+| run | ships | what was seen |
+|---|---|---|
+| `nasty` | stock Hel'A'Forius (sÿst 510), b1300 clear | idle 160 s: Tab found Child / Youth / Adult / Youth in the first census, then Children and Youths only; Wraith flew past the player drawn again and again (one seen mid-fade). After the player beamed a Youth: **24 Tab presses over 170 s all "No Target"**, while Wraith beams hit the player and Wraith hung around it, some drawn, some faded or ghosted |
+| `nice` | stock Hot'A'Tanius (sÿst 593), b1300 set | idle: one Youth among 18 Tab presses (the rest a Hyperioid or "No Target") |
+| `stock144` | düde 144 alone in the empty Kit Cloak Range (6 ships) | first census mostly "No Target", no Wraith on screen; from about 20 s **six Wraith sat still and drawn 40-110 px around the player** (the same spots 70 s apart) and Tab found Adults and Youths at almost every press. After the player beamed an Adult: 24 Tab presses all "No Target" for 3 min; the swarm on the player drawn, fading and ghosting, beams throughout |
+| `stock143` | düde 143 alone, same system | idle: 5 Wraith in 18 presses (2 Children, 2 Youths, 1 Adult), the rest "No Target" |
+| `idle` | discs: green AI 3 0x0800, blue AI 4 0x0800, yellow AI 2 0x0800, orange AI 3 no bit (control), red AI 3 always-hostile 0x0800 | orange: in from the screen edge, parked by the port 14 s drawn, out drawn. **Green: appeared twice mid-screen beside the port/player (fading in) and flew off drawn 4-5 s** to the edge; Tab picked it 2 of 24. **Blue: faded in ON the player (15-40 px) four times, drawn 1-2 s, faded out leaving**; never Tab-picked. Yellow: appeared beside the port twice, off drawn 7 s. **Red: in from the screen edge drawn and attacked drawn**, twice |
+| `approach` | all always-hostile: red AI 3 0x1000, green AI 3 0x1800, blue AI 4 0x1800 (yellow AI 4 0x5F00 and orange never spawned) | every one drawn the whole time it attacked; blue came in at the left edge (x 15) drawn |
+| `provoke` | each colour its own neutral govt, AI 3: blue 0x0100 with a 3-shot burst gun (BurstReload 90), orange control | after the beam the blues attacked with **fades**: peak brightness cycling 255 to about 110 and back, and full fade-outs and fade-ins mid-screen (255 to 50 to gone over 1.2 s; 72 to 247 beside the player); orange fought at 255 in every frame for 20 s. Red (0x4000) and green (0x0200) never came up on Tab |
+| `provoke2` | AI 1 blue 0x0200, AI 1 yellow control, AI 3 green 0x0200 (Shield 150 / Armor 300), AI 3 red 0x4000 | **blue ran, fading from 0.4 s after the beam started (255, 203, 123, 85, 53, gone in 0.8 s, mid-screen)**; yellow ran off the screen edge at 255; green fought back drawn for 20 s and never ran; red never came up on Tab |
+
+**Findings.**
+1. **0x0800 is not for traders only:** an AI 3 warship and an AI 4
+   interceptor of a 0x0800 hull with nothing to fight fly cloaked, like the
+   trader. They show near a port (green and yellow appeared beside it and
+   flew off drawn 4-7 s: a take-off, as wave 15's trader), on a ship an
+   interceptor buzzes (blue faded in on the player and out leaving), and
+   while they fight (red, and every hostile in `approach`, came in drawn
+   from the screen edge, about 300 px out).
+2. **The nasty Wraith are AI 4 interceptors that sit on the player:** in
+   empty space they arrived unseen and then sat drawn around the player for
+   minutes (the "sit" of an interceptor on a clean ship, wave 18). In
+   stock Hel'A'Forius they passed the player drawn again and again. So
+   "Wraith fly around cloaked" holds for their flying; they are drawn where
+   they meet the player, and Children (no device) are always drawn.
+3. **0x0100: a ship cloaks through its burst reloads.** The burst-gun disc
+   faded out and in through its attack; the control never did. The Wraith
+   beams reload a burst after every shot, so a Wraith fight flickers and
+   Tab cannot hold a Wraith (all "No Target" in two runs).
+4. **0x0200: a running trader cloaks** (fade starting 0.4 s into the hit).
+   A warship's run was not seen (the 0x0200 warship fought back).
+5. 0x1000 made no difference on screen (hostiles with and without it came
+   in drawn at the edge, so any reveal distance is beyond 300 px), and
+   0x4000 / 0x0400 / 0x2000 were never seen cloaking here (waves 15-18
+   agree).
+
+**NovaJS before (main 3b91b2c9)** (`packages/nova/scripts/wraith_cloak_browser.mjs`,
+stock sÿst 510): the AI 4 Wraith flew in mode 'scan' and were never cloaked
+(150 samples each of Adult / Youth / Child, 0 cloaked); in sÿst 593 the AI 2
+Wraith left cloaked at once and an AI 3 Adult patrolled drawn.
+`N/nova_plugin/npc/npc_cloak.ts` read 0x0800 for AI 1/2 only and no other bit.
+
+**NovaJS now** (`N/nova_plugin/npc/npc_cloak.ts`, `N/nova_plugin/combat/weapon_plugin.ts`
+`inBurstReload`; specs `N/nova_plugin/npc/npc_hull_ai_test.ts`):
+- 1: a 0x0800 warship / interceptor is cloaked in 'patrol', 'depart',
+  'gate' and on its way to a ship it buzzes ('scan'), drawn within
+  `NPC_CLOAK_SCAN_REVEAL` (the 40 px buzz radius, GUESS) of that ship and
+  while it sits by it; drawn fighting, fleeing, boarding, under attack.
+  Traders as before (plus 'gate').
+- 3: a 0x0100 NPC is cloaked while one of its weapons is in its burst
+  reload (the weapons' own clock, through `BurstReloadingResource`).
+- 4: a 0x0200 NPC is cloaked in mode 'flee' (a warship's run: GUESS).
+- Not read: 0x0400, 0x1000, 0x2000, 0x4000.
+- After (same check, PROVOKE=1): in sÿst 510 every idle Adult / Youth
+  sample away from the player cloaked (320 / 320), the ones sitting on the
+  player drawn; in the fight 65 of 357 Adult and 33 of 150 Youth samples
+  cloaked (burst reloads); Children never cloaked; no page errors.
+
+Confidence: high for 1 (four disc sightings each, one control) and 3 (one
+run, a clean control, two stock runs agree); medium for 2 (two stock runs)
+and 4 (one run, one control).
+
 ## Pending
 
 | id | question | status |
