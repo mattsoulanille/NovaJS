@@ -14,7 +14,7 @@ import {
 import { Entity } from "nova_ecs/entity";
 import { SingletonComponent } from "nova_ecs/world";
 import { DISTRESS_MESSAGES_STRING_TABLE } from "novadatainterface/string_table_data";
-import { ShipDataComponent, TargetComponent } from '../nova_plugin/ship/index.js';
+import { ArmorComponent, armorFullyRestored, ShipDataComponent, TargetComponent, ZeroArmorEvent } from '../nova_plugin/ship/index.js';
 import { SimulationTimeResource } from './simulation_time.js';
 import {
     ActiveMission, GameDateComponent, MissionsComponent, PlayerNamesComponent,
@@ -23,7 +23,7 @@ import {
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { Optional } from 'nova_ecs/optional';
-import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, HYPERSPACE_ARRIVAL_LEADS, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterRecalledAtJumpMessage, fightersAbandonedText } from "./status_bar_content.js";
+import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, HYPERSPACE_ARRIVAL_LEADS, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DESTROYED_MESSAGE, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterRecalledAtJumpMessage, fightersAbandonedText } from "./status_bar_content.js";
 import { FightersRecalledAtJumpEvent } from '../nova_plugin/escorts/index.js';
 import { LandingBlockedEvent, LandingClearedEvent, LandingRequestEvent } from "../nova_plugin/travel/index.js";
 import { AssistCompleteEvent, BayCaptureEvent, BOARD_SOUND, CaptureAssignedEvent, BoardingBlockedEvent, BoardingRepelledEvent, EscortRepairedEvent, MissionCargoRetrievedEvent, PlunderSelfDestructEvent, RescueBoardedEvent, SentHail, SentHailComponent, ShipDisabledEvent, ShipRepairedEvent } from "../nova_plugin/encounters/index.js";
@@ -517,14 +517,48 @@ const ShowEscortRepairedMessage = new System({
 // "Ship disabled - hyperspace field collapsed." when the disable cut a jump
 // short (reference "Jump phases and fuel (U8), wave 38", finding 4).
 // No sound (none checked in the reference).
+/** Armor under which a "disabled" player ship is really a wreck (see
+ * ShowShipDisabledMessage). */
+const DESTROYED_ARMOR_BELOW = 0.5;
+
 export const ShowShipDisabledMessage = new System({
     name: 'ShowShipDisabledMessage',
     events: [ShipDisabledEvent],
     args: [ShipDisabledEvent, StatusLineResource, TimeResource,
-        PlayerShipSelector] as const,
-    step({ jumpCollapsed }, statusLine, { time }) {
+        PlayerShipSelector, Optional(ArmorComponent)] as const,
+    step({ jumpCollapsed }, statusLine, { time }, _player, armor) {
+        // A hit that empties the armor DESTROYS the ship, and the sim's
+        // disable check still sees a hull under its threshold: that is
+        // "Ship destroyed." (ShowShipDestroyedMessage), not a disable.
+        // Every disabling hit leaves at least half a point (the
+        // disable-only floor is min(1, max / 2), the plunder floor a
+        // share of the hull); a wreck holds 0, or one tick of armor
+        // recharge above it (death_plugin.ts armorFullyRestored).
+        if (armor && armor.current < DESTROYED_ARMOR_BELOW) {
+            return;
+        }
         statusLine.setMessage(jumpCollapsed
             ? JUMP_COLLAPSED_MESSAGE : SHIP_DISABLED_MESSAGE, time);
+    },
+});
+
+// The LOCAL player's own ship was destroyed (death_plugin's ZeroArmorEvent,
+// emitted in the sim at the hit that empties the armor; PlayerShipSelector
+// keeps it to that player's client): "Ship destroyed." (reference "The
+// player's death (death)"), whether or not it then respawns. A hit on the
+// wreck emits the event again and only re-shows the same line. A replayed
+// event that reaches a ship already respawned at full armor is stale
+// (armorFullyRestored, death_plugin.ts) and says nothing.
+export const ShowShipDestroyedMessage = new System({
+    name: 'ShowShipDestroyedMessage',
+    events: [ZeroArmorEvent],
+    args: [StatusLineResource, TimeResource, Optional(ArmorComponent),
+        PlayerShipSelector] as const,
+    step(statusLine, { time }, armor) {
+        if (armorFullyRestored(armor)) {
+            return;
+        }
+        statusLine.setMessage(SHIP_DESTROYED_MESSAGE, time);
     },
 });
 
@@ -832,6 +866,7 @@ export const StatusMessagePlugin: Plugin = {
         world.addSystem(ShowReinforcementArrivalMessage);
         world.addSystem(ShowEscortRepairedMessage);
         world.addSystem(ShowShipDisabledMessage);
+        world.addSystem(ShowShipDestroyedMessage);
         world.addSystem(ShowShipRepairedMessage);
         world.addSystem(ShowStellarDominatedMessage);
         world.addSystem(ShowBayCaptureMessage);
@@ -858,6 +893,7 @@ export const StatusMessagePlugin: Plugin = {
         world.removeSystem(ShowReinforcementArrivalMessage);
         world.removeSystem(ShowEscortRepairedMessage);
         world.removeSystem(ShowShipDisabledMessage);
+        world.removeSystem(ShowShipDestroyedMessage);
         world.removeSystem(ShowShipRepairedMessage);
         world.removeSystem(ShowStellarDominatedMessage);
         world.removeSystem(ShowBayCaptureMessage);

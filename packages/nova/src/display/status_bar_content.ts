@@ -560,6 +560,14 @@ export function captureAssignedMessage(kept: 'escort' | 'ship',
 export const SHIP_DISABLED_MESSAGE = 'Ship disabled.';
 
 /**
+ * The line when the player's own ship is destroyed: stock STR# 2002
+ * 0-based 287, verbatim (reference "The player's death (death)": printed
+ * at the killing hit, and still up when the title takes over about 6 s
+ * later).
+ */
+export const SHIP_DESTROYED_MESSAGE = 'Ship destroyed.';
+
+/**
  * The line, in place of {@link SHIP_DISABLED_MESSAGE}, when the disable
  * cuts the player's hyperspace jump short: stock STR# 2002 0-based 34,
  * verbatim (reference "Jump phases and fuel (U8), wave 38", finding 4).
