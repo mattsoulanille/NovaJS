@@ -284,8 +284,8 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
         key: 'enhNovaStyleDialogs',
         label: 'Nova-style game dialogs',
         novajs: 'The hangar\'s sell confirm, the quantity and bet '
-            + 'dialogs, the outfitter\'s refusals and the jettison confirm '
-            + 'use the game\'s own popup frame and red buttons.',
+            + 'dialogs and the jettison confirm use the game\'s own popup '
+            + 'frame and red buttons.',
         original: 'They are white Mac OS alerts with the EV Nova icon and '
             + 'Aqua buttons.',
         defaultOn: false,

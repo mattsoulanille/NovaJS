@@ -53,7 +53,10 @@ export const JETTISON_CONFIRM_LAYOUT: AlertConfirmLayout = {
  *
  * Given `displayAssets`, the alert can also be drawn in the game's own
  * popup frame, with the "Nova-style game dialogs" enhancement on
- * (nova_dialog.ts; read at each show). Same keys, same answers.
+ * (nova_dialog.ts; read at each show), or always with `look: 'nova'`:
+ * the outfitter's sell refusals, which the original draws in its own
+ * popup frame, not as a Mac alert (reference "Outfitter sell refusals
+ * and quantity dialogs (dialogs)"). Same keys, same answers.
  */
 export class AlertConfirmDialog {
     container = new PIXI.Container();
@@ -67,16 +70,23 @@ export class AlertConfirmDialog {
     private nova?: NovaDialogParts;
     private readonly okOnly: boolean;
     private readonly displayAssets?: DisplayAssetDataInterface;
+    private readonly look: 'auto' | 'nova';
     private keyListener = (event: KeyboardEvent) => this.onKey(event);
 
     constructor(controlEvents: Observable<ControlEvent>, name: string,
         layout: AlertConfirmLayout = JETTISON_CONFIRM_LAYOUT,
         okOnly = false,
-        options: { displayAssets?: DisplayAssetDataInterface } = {}) {
+        options: {
+            displayAssets?: DisplayAssetDataInterface,
+            /** 'nova': always the game's popup (needs displayAssets);
+             * 'auto' (the default): the enhancement decides. */
+            look?: 'auto' | 'nova',
+        } = {}) {
         this.container.name = name;
         this.container.visible = false;
         this.okOnly = okOnly;
         this.displayAssets = options.displayAssets;
+        this.look = options.look ?? 'auto';
 
         const shield = new PIXI.Graphics()
             .beginFill(0x000000, 0.001)
@@ -165,7 +175,8 @@ export class AlertConfirmDialog {
         this.promptText.text = prompt;
         this.confirmButton.setLabel(confirm);
         this.dropNova();
-        if (this.displayAssets && enhancementEnabled('enhNovaStyleDialogs')) {
+        if (this.displayAssets && (this.look === 'nova'
+            || enhancementEnabled('enhNovaStyleDialogs'))) {
             this.nova = buildNovaDialog(this.displayAssets, {
                 text: prompt,
                 accept: confirm === 'OK' ? 'Okay' : confirm,

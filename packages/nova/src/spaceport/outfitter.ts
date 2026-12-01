@@ -444,9 +444,12 @@ export class Outfitter extends Menu<Entity> {
 
         this.quantityDialog = new QuantityDialog(controlEvents,
             { displayAssets });
+        // The original's own popup frame and red Okay, not a Mac alert:
+        // reference "Outfitter sell refusals and quantity dialogs
+        // (dialogs)", 2026-12-01.
         this.sellAlert = new AlertConfirmDialog(controlEvents,
             'OutfitterSellAlert', JETTISON_CONFIRM_LAYOUT, /* okOnly */ true,
-            { displayAssets });
+            { displayAssets, look: 'nova' });
 
         // The selected item's picture. x 175 (not 174): sweeping our
         // capture against shipyard/earth_spaceport.png's Shuttle artwork

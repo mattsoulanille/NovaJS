@@ -104,6 +104,17 @@ describe('Nova-style game dialogs', () => {
             expect(await done).toBeTrue();
         });
 
+    it('always draws an alert built with look \'nova\' (the outfitter\'s '
+        + 'refusals, as the original does), the toggle off', async () => {
+            const alert = new AlertConfirmDialog(
+                new Subject<ControlEvent>(), 'OutfitterSellAlert', undefined,
+                true, { displayAssets: DISPLAY_ASSETS, look: 'nova' });
+            const done = alert.show('Can\'t sell that item.', 'Okay');
+            expect(alert.novaStyle).toBeTrue();
+            alert.confirm();
+            expect(await done).toBeTrue();
+        });
+
     it('needs the display assets: without them the alert stays Mac style',
         async () => {
             overrideEnhancements({ enhNovaStyleDialogs: true });

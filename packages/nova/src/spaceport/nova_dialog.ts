@@ -15,11 +15,13 @@ import {
  * default): an in-game alert or quantity dialog drawn on the game's own
  * briefing popup frame (PICTs 8524-8526, the frame of the bar's "There
  * are no ships available for hire." notice) with its red pill buttons,
- * instead of the white Mac OS alert the original shows. A NovaJS look
- * (Matthew 2026-12-01 asked to see it), not a measured one: the text and
- * buttons sit where the mission popups put theirs (popup_layout.ts), the
- * refuse / accept pair at the No / Yes anchors, a lone button where a
- * notice's Okay goes. Built fresh for each show (the frame's height
+ * instead of the white Mac OS alert the original shows for most of them.
+ * The outfitter's sell refusals draw this way always: the original shows
+ * them in exactly this frame, 441 x 115, text 14 px down to the caps, a
+ * lone Okay where a notice's goes (reference "Outfitter sell refusals and
+ * quantity dialogs (dialogs)", 2026-12-01). For the others it is a NovaJS
+ * look (Matthew 2026-12-01 asked to see it): the refuse / accept pair at
+ * the mission offer's No / Yes anchors (popup_layout.ts). Built fresh for each show (the frame's height
  * follows the text), by alert_confirm.ts and quantity_dialog.ts.
  */
 export interface NovaDialogSpec {

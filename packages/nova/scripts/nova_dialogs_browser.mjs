@@ -10,7 +10,8 @@
  *  - the outfitter's option-click Sell quantity dialog (IR Missile);
  *  - the outfitter's negativeFreeMass sell refusal (Sell on the Mass
  *    Expansion that makes room for what is aboard), a one-button "Okay"
- *    alert.
+ *    alert: the game's popup in BOTH looks, as in the original (the
+ *    toggle does not reach it).
  * The outfits are seeded into the save: four IR Missiles (nova:135), and
  * fifteen IR Missile Launchers (nova:134, 5 t each) filling a Starbridge's
  * 66 t plus a Mass Expansion's (nova:190) 10 t.
@@ -203,7 +204,8 @@ const results = [];
  * cropped around the dialog (`dialogName`), and answers it with
  * `answer` (a button name).
  */
-async function capture(id, dialogName, open, answer) {
+async function capture(id, dialogName, open, answer,
+    expectNova = nova => nova) {
     for (const nova of [false, true]) {
         await setNova(nova);
         await wait(200);
@@ -282,6 +284,7 @@ async function capture(id, dialogName, open, answer) {
             await page.screenshot({ path: shotPath(`${id}_${look}`), clip });
         }
         results.push({ id, look, shown: Boolean(state),
+            expectNova: expectNova(nova),
             novaStyle: state?.novaStyle ?? null, texts: dialogTexts,
             box: box && Object.fromEntries(Object.entries(box)
                 .map(([k, v]) => [k, Math.round(v)])) });
@@ -340,7 +343,9 @@ await capture('outfitter_quantity', 'QuantityDialog',
     () => click('Button:Sell', 'Outfitter', 300, 'Alt'), 'Button:Cancel');
 await selectOutfit('Mass Expansion', 'Mass Expansion');
 await capture('outfitter_refusal', 'OutfitterSellAlert',
-    () => click('Button:Sell', 'Outfitter', 300), 'Button:Okay');
+    () => click('Button:Sell', 'Outfitter', 300), 'Button:Okay',
+    // Always the game's popup, as in the original.
+    () => true);
 await click('Button:Done', 'Outfitter');
 
 // Shipyard > Your Ships > the stored Starbridge > Sell.
@@ -391,6 +396,6 @@ console.log(errors.length ? `page errors:\n  ${errors.join('\n  ')}`
     : 'no page errors');
 await browser.close();
 const ok = errors.length === 0 && results.length === 8 && toggleOk
-    && results.every(r => r.shown && r.novaStyle === (r.look === 'nova'));
+    && results.every(r => r.shown && r.novaStyle === r.expectNova);
 console.log(JSON.stringify({ ok, captured: results.length }));
 process.exit(ok ? 0 : 1);

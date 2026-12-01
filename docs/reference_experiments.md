@@ -37108,6 +37108,57 @@ jettison confirm's layout with one Okay button.
 (`20261130-121001-ocap_buy/`, `20261130-121135-ocap_sell/`,
 `20261130-122829-ocap2/` `02-r1c1.png`..`14-sellclick_baysell.png`).
 
+### Outfitter sell refusals and quantity dialogs (dialogs), NOVAREF_OWNER=dialogs: the negativeFreeMass sell refusal is the game's OWN popup (the 441 x 115 mission-text frame, white Geneva text, a red Okay), not a Mac alert; the option-click quantity dialog IS the native Mac "Enter quantity:" dialog, as in the trade center (2026-12-01)
+
+**Question** (Matthew's "Nova-style popups" survey): the 2026-11-30 caption
+runs recorded the sell refusals as a "modal Okay alert" but not its look, and
+NovaJS draws it as a white Aqua alert (the jettison confirm's layout, a
+GUESS). Is it a Mac alert, like the jettison confirm, Find and the Buy Ship
+prompt, or the game's own popup? And does the outfitter's option-click open
+the same native quantity dialog as the trade center's?
+
+**Rig.** Pilot `novaref-dialogs-a` (pilot-make on the base: a Shuttle at
+Earth, spöb 128, with one Mass Expansion oütf 190 and one Cargo Expansion
+oütf 189: free mass 11 + 10 - 15 = 6 t). Enter Ship, land, Outfitter, then
+hand-driven: select Mass Expansion, Sell; Okay; option-click Buy on Battery
+Pack; Cancel.
+
+| action | result |
+|---|---|
+| Sell Mass Expansion (6 t free, it gives 10) | refused: a popup in the game's mission-text frame, **441 x 115** at content x 196..636, y 245..359 (centred on the outfitter), "Can't sell that item, because your ship would have negative free mass afterwards." in white Geneva at x 207 (caps from y 259), one red **Okay** pill centred at the bottom where a notice's Okay goes. No icon, no white panel. |
+| Okay | the popup closes; nothing sold |
+| option-click Buy, Battery Pack | the **native Mac** dialog: white panel, "Enter quantity:", a selected field prefilled **4**, white Cancel and blue default **Buy**, the trade center's (`trade_center/buy_quantity.png`) |
+| Cancel | nothing bought |
+
+(An option-click Sell on the only Cargo Expansion sold it at once, no dialog;
+whether a one-unit holding skips the dialog or the click lost its option was
+not separated.)
+
+**Findings.**
+1. The outfitter's sell refusal is drawn in the game's own popup art, the
+   same frame and Okay as a notice (its geometry matches NovaJS's tiled
+   popup at its four-line floor: 441 x 115, caps 14 px down; the text's ink
+   11 px in, where NovaJS's text box starts at 12, a pixel off at most). So of the original's in-game modal dialogs, the refusal is the
+   Nova one, while the jettison confirm, Find, the Buy Ship and capture
+   rename prompts and the quantity / bet dialogs are native Mac alerts.
+2. The outfitter's option-click quantity dialog is the native one, as the
+   trade center's.
+
+**NovaJS (main 6d94a33b):** the refusal was an Aqua alert (`N/spaceport/
+outfitter.ts` sellAlert on `alert_confirm.ts`): **mismatch**. The quantity
+dialog matches. **Applied** (branch nova-style-dialogs): the refusal always
+draws on the popup frame (`N/spaceport/nova_dialog.ts`, AlertConfirmDialog
+`look: 'nova'`), toggle or not. GUESS beyond the run: the ammoAboard refusal
+and NovaJS's own fightersDeployed / cargoAboard / hardpoints refusals look the
+same (one alert path); which of the two tiled frames (offer 8521-8523 or
+briefing 8524-8526) it uses was not separated (NovaJS uses briefing); its
+keys (Return / Escape) were not tried.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261201-dialogs/`
+(`dialogs_a.json`, `dialogs_refusal.json`,
+`20261201-003941-dialogs_refusal/` `05-me_sell_click.png` the refusal,
+`10-bp_opt_buy.png` the quantity dialog, `11-bp_cancelled.png`).
+
 ### Player-info Cargo page writes one sentence: 1–10 spelled out, 11+ digits, mission cargo merges into standard commodities (2026-11-30)
 
 **Question.** On the `p` Cargo page, where does number spelling stop, how does
