@@ -37023,6 +37023,136 @@ the timestamped run folders the other sections give.
   `20261130-125448-m12_s_and_deadline/`).
 - Item 14: `~/.local/share/novaref/evidence/20261130-shipyard-info/runs/20261130-121735-si_pic_crew0/`.
 
+### Engine glow under the afterburner (abglow), NOVAREF_OWNER=abglow: the burner draws the SAME glow image about 1.4x as bright (0.75-1.0 of the glow sprite's own pixel values against 0.52-0.76 under plain thrust), with a fresh flicker of the same absolute depth (about 0.15) every frame, so it is both brighter and relatively steadier; the glow ramps at about one thrust level per 0.4 s, so the burner takes longer to light from dark and the thrust <-> burner step is quick (2026-11-30)
+
+**Question** (Matthew, 2026-11-30): "Nit: When using afterburner, I think a
+ship's engines get brighter and / or less flickery." The burner's physics
+were measured (U4, waves 39-45); its glow's look was not. NovaJS (main
+c225bea7) drew every engine glow at `level x (1 - 0.2 random)` of the
+sprite (`N/display/animation_graphic_plugin.ts`, ObjectDrawSystem), the
+level a 500 ms linear ramp on `accelerating` (`GLOW_FADE_MS`,
+`N/display/ship_motion_display.ts`, the maintainer's #357 estimate), and
+the burner (which sets `accelerating` 1 like Up) looked exactly like
+thrust.
+
+**Rig.** Five stock hulls with glow art, four of them without running
+lights: shïp 133 Starbridge (glow rlëD 1410, 72 px), 141 Fed Destroyer
+(1426, 120 px), 157 Thunderhead (1458, 96 px), 131 Leviathan (1406, 180
+px, shän "animation" sets), and 128 Shuttle (1400, 48 px; it has blinking
+lights 1600, which add noise), each with the stock Afterburner (oütf 197,
+ModType 15 37 fuel/s), fuel 3,000, regular play, on the empty Kit Chain
+(start decoration spöb 1096, no stellars, no traffic). One keys step
+(`tools/gen.mjs`): rest 1.5 s, Up 5 s, coast 2.5 s, Up 3 s, `z` with Up 3
+s, Up 2.5 s after `z`, coast 2.5 s, `z` alone 3 s, coast 3 s; the heading
+never changes, so the player's glow sits at a fixed spot round window
+(318, 302). 60 fps window recordings (832 x 604; about 30% of frames repeat
+the one before, the game's ~56 fps on the 60 Hz capture). Per frame
+(`tools/glow.mjs`): the luma over a per-pixel MEDIAN reference of the hull
+coasting (the stars median out), summed over the pixels the median Up or
+burner frame lights. The glow sprite frame matching the median Up glow
+was found by correlation (0.95-0.998; `tools/artmatch.mjs`), and every
+frame's screen glow regressed on that sprite frame's own luma over the
+pixels outside the hull (glow over black space, `tools/regress.mjs`): its
+LEVEL, in units of the sprite's brightness. The hull's own pixels came
+through the capture unchanged (art 96-127 -> 97, 224-255 -> 254 on the
+Starbridge), so the capture does not dim anything.
+
+| hull | thrust level: min / mean / max (min/max) | burner level: min / mean / max (min/max) | burner / thrust, per pixel (median, p25-p75) |
+|---|---|---|---|
+| Starbridge | 0.568 / 0.636 / 0.712 (0.80) | 0.809 / 0.898 / 0.964 (0.84) | 1.44 (1.38-1.49) |
+| Fed Destroyer | 0.521 / 0.584 / 0.658 (0.79) | 0.745 / 0.810 / 0.883 (0.84) | 1.44 (1.42-1.47) |
+| Thunderhead | 0.586 / 0.678 / 0.752 (0.78) | 0.857 / 0.942 / 0.994 (0.86) | 1.42 (1.38-1.43) |
+| Leviathan | 0.586 / 0.674 / 0.761 (0.77) | 0.854 / 0.941 / 1.010 (0.85) | 1.43 (1.40-1.45) |
+| Shuttle (lights) | 0.547 / 0.664 / 0.758 | 0.772 / 0.886 / 1.033 | 1.42 (1.38-1.45) |
+
+`z` alone gave the same burner levels as `z` with Up on every hull (Starbridge
+0.809-0.964 both), and Up after `z` the same thrust levels as before it.
+
+Transitions (`tools/ramp.mjs`; the smoothed level's 10% and 90% points in
+ms after the key, which include the game's ~70-80 ms input latency):
+
+| transition | Starbridge | Fed Destroyer | Thunderhead | Leviathan |
+|---|---|---|---|---|
+| Up from a coast (dark -> thrust) | 133 / 433 | 133 / 433 | 100 / 417 | 150 / 483 |
+| Up released (thrust -> dark) | 67 / 367 | 67 / 367 | 100 / 383 | 83 / 433 |
+| `z` with Up held (thrust -> burner) | 100 / 183 | 100 / 217 | 17 / 200 | 67 / 150 |
+| `z` released, Up held (burner -> thrust) | 17 / 200 | 67 / 167 | 83 / 150 | 67 / 167 |
+| `z` from a coast (dark -> burner) | 117 / 633 | 117 / 650 | 150 / 600 | 167 / 667 |
+| `z` released alone (burner -> dark) | 67 / 417 | 50 / 400 | 67 / 467 | 67 / 433 |
+
+**Findings.**
+1. **Brighter: the same image, about 1.4x.** The burner glow is the thrust
+   glow's own image (per-pixel ratio 1.42-1.44 at the median, tight
+   quartiles; the few pixels lit only on the burner are the faint fringe
+   crossing the threshold) at about 1.4x the brightness: the four clean
+   hulls' floors 0.52-0.59 -> 0.75-0.86 (x 1.44), means 0.58-0.68 ->
+   0.81-0.94 (x 1.39-1.41). No other glow frame or set is used, and no
+   other layer changes.
+2. **The original draws the thrust glow DIMMER than its art**: the screen
+   glow is linear in the sprite's pixel values (rms 2-4 grey levels, a
+   small negative intercept of -4 to -9 grey levels), at 0.52-0.76 of
+   them under thrust; only the burner reaches the art's own brightness
+   (0.88-1.01 in its brightest frames; on the Starbridge its brightest
+   pixels clip at 255). NovaJS drew plain thrust at 0.8-1.0, about the
+   original's BURNER level.
+3. **The flicker**: a new level nearly every drawn frame (only 13-25% of
+   steady thrust frames repeat the previous level; 25-39% on the burner,
+   where clipped pixels merge levels), not periodic, a uniform brightness
+   scale of the whole glow (dim third / bright third per pixel 0.81-0.84,
+   tight). Its depth is the same in absolute terms under thrust and on the
+   burner (max - min 0.14-0.18 and 0.14-0.16 of the art), so on the
+   brighter burner it is relatively shallower (min/max 0.84-0.86 against
+   0.77-0.80): Matthew's "less flickery" is real, though the brightness
+   is the larger change.
+4. **The fades**: a ramp at a roughly constant rate of about one thrust
+   level per 0.4 s: dark <-> thrust 0.28-0.35 s between 10% and 90% (about
+   0.37-0.44 s for the whole ramp), dark -> burner 0.45-0.53 s (about 0.43
+   s per thrust level), thrust <-> burner 0.07-0.18 s. The burner back to
+   dark is a little quicker than that rate (0.35-0.40 s for 1.4 levels).
+
+**NovaJS now** (display-only; no sim, wire or schema change):
+- `N/display/ship_motion_display.ts`: `ENGINE_GLOW_ALPHA` 0.57 (the
+  level's share of the sprite's brightness at full thrust) plus
+  `ENGINE_GLOW_FLICKER` 0.15 x a fresh uniform random every drawn frame
+  (`engineGlowAlpha`; the flicker's depth follows the level up to full
+  thrust, so a fading glow flickers less): thrust 0.57-0.72, burner (level
+  `AFTERBURNER_GLOW_LEVEL` 1.44) 0.82-0.97. `stepGlow` ramps at one thrust
+  level per `GLOW_FADE_MS` 400 (was 500) toward 1 or 1.44, so the burner
+  takes 0.58 s from dark and 0.18 s from thrust.
+- The display has no "burning" flag to read, so `afterburnerEngaged`
+  compares the synced effective acceleration (MovementPhysics) with the
+  hull's own times the ionization cut: the player's burner raises it 5.4x
+  (`AFTERBURNER_THRUST_FACTOR`), an AI burner 1.6x, nothing else outside a
+  jump (whose departure burn replaces it, so jumps are left out); over 1.3x
+  reads as burning (ObjectDrawSystem).
+- GUESSES: an NPC on its AI afterburner (shïp Flags 0x0040 / 0x0020)
+  shows the same brighter glow while it thrusts (no NPC was caught on the
+  burner here); the hyperspace departure burn keeps the thrust glow; the
+  burner -> dark fade runs at the same rate as the others (0.47 s here
+  against the measured 0.35-0.40 s).
+- Headless (`N/scripts/afterburner_glow_browser.mjs`, a fresh Starbridge
+  pilot with the Afterburner, heading held): before (main c225bea7) thrust
+  0.80-1.00, Up + `z` 0.80-1.00, `z` alone 0.80-1.00 (no difference); after
+  thrust 0.572-0.719 (min/max 0.80), Up + `z` 0.821-0.970 (min/max 0.85,
+  mean x 1.38), `z` alone 0.821-0.969; 10%-90% ramps dark -> thrust 69-400
+  ms, thrust -> burner 48-194, burner -> thrust 49-182, dark -> burner
+  82-548.
+
+Confidence: high for the brightness ratio and the levels (four clean
+hulls, 100-135 frames a phase each, every one agreeing; a fifth with
+lights the same within its noise); high for the flicker's depth and rate;
+medium for the fade timings (60 fps, smoothed over the flicker, one run a
+hull). Not measured: NPCs on the burner, the burner while turning (banked
+sets), the jump burn's glow level.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-abglow/`
+(`runs/<ts>-ab_<hull>/recording.mp4` + `recording.events.json`,
+`glow.csv` / `glow.json` / `levels.json` per run; `strip_<hull>.png`,
+crops round the ship at 2x in frame order: the dimmest and brightest
+steady Up and Up + `z` frames, a coast, a `z`-alone frame; `tools/`
+gen / glow / repeat / ramp / levels / artmatch / regress / strip;
+`rled/` the five hulls' glow and base sprites, dumped with novaparse).
+
 ## Pending
 
 | id | question | status |
