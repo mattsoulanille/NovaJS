@@ -200,6 +200,10 @@ export interface SystemGraphOptions {
     nebulaTexture?: (pictId: string) => PIXI.Texture;
 }
 
+/** The least time between two zoom-driven repaints of the border layer
+ * (SystemGraph paintBorders). */
+const BORDER_REPAINT_MS = 150;
+
 export class SystemGraph {
     readonly container = new PIXI.Container();
     /** Emits the plainly-clicked system (route mode), or the picked one
@@ -229,6 +233,15 @@ export class SystemGraph {
     private readonly gateGraphics: PIXI.Graphics;
     private readonly gateRoutes: ReadonlyMap<string, [string, string][]>;
     private readonly borderGraphics: PIXI.Graphics;
+    /** The systems that claim territory, kept to repaint the borders at
+     * each zoom (their fade is in screen px: starmap_borders.ts). */
+    private territorySites: TerritorySite[] = [];
+    /** The screen px per map unit the borders were last painted at. */
+    private territoryPxPerUnit?: number;
+    /** When a zoom last repainted the borders (performance.now()), and
+     * the repaint waiting out {@link BORDER_REPAINT_MS} after it. */
+    private lastZoomBorderPaint = -Infinity;
+    private borderRepaint?: ReturnType<typeof setTimeout>;
     private readonly links: [SystemData, SystemData][];
     private readonly systems: Map<string, SystemData>;
     /** Adjacency over the visible systems, for route planning. */
@@ -466,6 +479,7 @@ export class SystemGraph {
         }
         this.viewport.applyZoom();
         this.nebulae?.update(BASE_SCALE * this.viewport.zoom);
+        this.paintBorders();
     }
 
     /**
@@ -481,6 +495,7 @@ export class SystemGraph {
      * are left alone.
      */
     destroy() {
+        clearTimeout(this.borderRepaint);
         this.infoSelection.complete();
         this.routeChanged.complete();
         this.zoomChanged.complete();
@@ -821,6 +836,7 @@ export class SystemGraph {
     /** Shows or hides the government border overlay. */
     setBordersShown(shown: boolean) {
         this.borderGraphics.visible = shown;
+        this.paintBorders();
     }
 
     /** Whether the government border overlay is shown. */
@@ -920,6 +936,7 @@ export class SystemGraph {
     private zoomed() {
         // A nebula's picture is chosen per map scale.
         this.nebulae?.update(BASE_SCALE * this.viewport.zoom);
+        this.paintBorders(true);
         this.zoomChanged.next();
         this.viewMoved.next();
     }
@@ -1101,9 +1118,9 @@ export class SystemGraph {
     /**
      * Draws the government border overlay (Show Borders): the territory
      * of every explored, governed system with an inhabited stellar
-     * (starmap_borders.ts).
-     * Baked once
-     * into its own layer and simply hidden until toggled on.
+     * (starmap_borders.ts). Collects the claiming systems once; the
+     * layer is painted for the current zoom ({@link paintBorders}) and
+     * simply hidden until toggled on.
      */
     private drawBorders(
         territoryOf: (system: SystemData) => TerritoryOwner | null) {
@@ -1130,7 +1147,39 @@ export class SystemGraph {
                 sites.push({ x, y, ...owner });
             }
         }
-        drawTerritory(this.borderGraphics, sites);
+        this.territorySites = sites;
+        this.territoryPxPerUnit = undefined;
+        this.paintBorders();
+    }
+
+    /**
+     * Paints the border layer for the view's current zoom: the fade is in
+     * SCREEN px (starmap_borders.ts), so the discs change with the zoom.
+     * Nothing happens unless the scale changed, or while the layer is
+     * hidden (it is painted when shown). A zoom (`fromZoom`) repaints at
+     * most once per {@link BORDER_REPAINT_MS}: a smooth zoom's stream of
+     * scales scales the last painting meanwhile (repainting a full
+     * galaxy's few thousand discs takes ~0.1 s), then repaints once.
+     */
+    private paintBorders(fromZoom = false) {
+        const pxPerUnit = BASE_SCALE * this.viewport.zoom;
+        if (this.territoryPxPerUnit === pxPerUnit
+            || !this.borderGraphics.visible) {
+            return;
+        }
+        if (fromZoom) {
+            const now = performance.now();
+            if (now - this.lastZoomBorderPaint < BORDER_REPAINT_MS) {
+                this.borderRepaint ??= setTimeout(() => {
+                    this.borderRepaint = undefined;
+                    this.paintBorders(true);
+                }, BORDER_REPAINT_MS);
+                return;
+            }
+            this.lastZoomBorderPaint = now;
+        }
+        this.territoryPxPerUnit = pxPerUnit;
+        drawTerritory(this.borderGraphics, this.territorySites, pxPerUnit);
     }
 
     /** Resolves the systems `ids` names that are on this map, in order. */

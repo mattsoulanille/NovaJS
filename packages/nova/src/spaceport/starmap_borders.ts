@@ -2,37 +2,18 @@
 // systems and the governments that own them become the shaded political
 // regions of ui_screenshots/original_macos_screenshots/map/govt_borders.png.
 //
-// THE MODEL, fitted to that capture (pixels compared against borders_off.png
-// so only the shading is measured; every labeled system matched back to its
-// sÿst position — the reference draws ~1.78 px per map unit):
+// WHO RADIATES:
 //
 //  * Each explored system with a government and an INHABITED stellar
-//    radiates territory:
-//    FULL strength out to TERRITORY_FLAT_RADIUS map units, then fading
-//    linearly to nothing at TERRITORY_OUTER_RADIUS. A least-squares sweep
-//    over the capture's ~186,000 shaded pixels puts the two at 32 and 62.5
-//    units.
-//  * Full strength is HALF the gövt Color: Federation #2c2caf shades to
-//    #101052, and the fade walks down #10104a, #101042, #080839, ... — the
-//    values of a 16-bit (5 bits per channel) screen, FLOORED: 0.5 x 175 =
-//    87.5 is level 10 = #52, 0.5 x 44 = 22 is level 2 = #10.
-//  * Where several systems' territory overlaps, a pixel takes the STRONGEST
-//    contribution, not the sum: the dark channels between neighbouring
-//    blobs (Journey's End / Archenar, Nesre Secundus / Sol) are exactly the
-//    falloff of the nearer system. Within one government that is a union of
-//    soft discs; between two it puts the boundary where their strengths
-//    meet — midway between their nearest systems.
+//    radiates territory.
 //  * Only EXPLORED systems claim territory: the unexplored Federation
-//    system HJG-0637 sits in a dark channel 25 px from its own blob's edge.
+//    system HJG-0637 sits in a dark channel 25 px from its own blob's edge
+//    in govt_borders.png.
 //  * And only INHABITED ones — systems holding at least one stellar with
 //    spöb Flags 0x0020 clear (landable.ts systemHasInhabitedStellar).
 //    HJG-1034 and Procyon are explored Federation systems drawn light grey
 //    (landable but uninhabited stellars only), and the capture is dark
-//    where only they would reach. Counting them, the model misses 10% of
-//    the pixels by more than one 5-bit step; leaving them out, 2.4% (mean
-//    channel error 2.3/255, 84% of pixels exact — the rest is the
-//    capture's own dithering and the ~1.78 px/unit scale being measured,
-//    not known).
+//    where only they would reach.
 //    Habitation, NOT a port: this is where the border rule parts from the
 //    blue-dot rule (starmap_draw.ts systemDotColor, landable.ts isPort).
 //    Measured on the original (docs/reference_experiments.md, "M5
@@ -47,45 +28,79 @@
 //    "Map borders: who radiates (borders)"). So stock Korell (Vell-os,
 //    HG-V0b its only inhabited stellar) draws no border, as the original
 //    shows with ARPIA loaded.
-//  * MINOR governments (gövt Flags2 0x0002, "considered minor for the
-//    purposes of drawing the political boundaries") give way to major ones:
-//    the capture's Nesre Secundus (Roughnecks, gövt 145 — the SAME colour as
-//    the Federation) and Tuatha (Wild Geese, gövt 144, dark green) are both
-//    explored, yet neither adds a pixel: the shading around them is the
-//    Federation's own falloff from its nearest systems, and there is no
-//    green anywhere — not even 85 px west of Nesre Secundus, where the
-//    Federation's falloff has run out and a full-size Roughnecks blob would
-//    still be at half strength. So a minor government's territory is drawn
-//    UNDER every major one, and smaller: at MINOR_TERRITORY_SCALE of the
-//    radii. MEASURED in open space (reference "Map borders: who radiates
-//    (borders)"): an isolated minor gövt's inhabited system does radiate,
-//    out to ~26-27 units where a major's reaches ~57-58 at the same zoom,
-//    i.e. ~0.46 of the radius. (Its peak there is dimmer than full
-//    strength, level 10 of green's 15 at the default zoom, which this
-//    flat-then-linear model does not reproduce; see that section.)
 //  * Flags2 0x0004 ("this govt's systems don't affect the political
 //    boundaries") claims nothing — the caller returns no owner for it.
+//
+// THE FADE, measured on the original at all seven map zooms (reference
+// "Map borders: the fade by zoom (borderfade)": isolated systems of three
+// colours, a major and a minor gövt, pairs, a triangle and two-govt
+// overlaps, every pixel compared with a borders-off shot). It lives in
+// SCREEN pixels: on a map drawn at s screen px per map unit, a system's
+// territory reaches R px and has, d px from the system, the strength
+//
+//     strength(d) = (R² - d²) / (K s),   capped at 1 (full strength),
+//
+// with R = TERRITORY_RADIUS (61.4) map units x s, cut to whole 2 px blocks
+// (the original evaluates the field once per 2 x 2 screen px: 144, 108,
+// 80, 60, 46, 34, 24 px at its seven zooms), and K = TERRITORY_FADE
+// (5000). A minor gövt has both R and K s halved (MINOR_TERRITORY_SCALE):
+// reach 72 ... 12 px. So near the edge the strength climbs 2R / (K s) ~
+// 0.025 per px whatever the zoom (a teal level every ~3.3 px, red's every
+// ~2.6), while the peak R² / (K s) ~ 0.75 s grows with the zoom: a major
+// system reaches full strength at the default zoom and above (1.78 px per
+// unit: teal's full #186363 out to 55 px, its faintest level from 105
+// px, where the old fit in map units gave 59 and 106), but zoomed
+// out it never gets there (1.333: 0.96 of full, teal's #105a63; 1.0: 0.72,
+// #10424a; 0.42: 0.27), and a minor peaks at half a major (green level 10
+// of 15 at the default zoom, 7 at 1.333, 5 at 1.0). Fitted over 1.5 M
+// shaded pixels of seal shots at all seven zooms: 92% exact in every
+// channel's 5-bit level, 99.5% within one level (a band edge a pixel off,
+// mostly the 2 x 2 blocks); K = 4950 or 5050 drops it to 88-89%.
+//  * Full strength is HALF the gövt Color: Federation #2c2caf shades to
+//    #101052, and the fade walks down #10104a, #101042, #080839, ... — the
+//    values of a 16-bit (5 bits per channel) screen, FLOORED: 0.5 x 175 =
+//    87.5 is level 10 = #52, 0.5 x 44 = 22 is level 2 = #10. A strength s
+//    scales every channel: level = floor(0.5 x s x channel x 31 / 255).
+//  * Where several systems' territory overlaps, a pixel takes the colour
+//    of the STRONGEST system there, not the sum, nor each channel's max:
+//    the channel between two teal systems 90 units apart is just each
+//    one's own falloff, and where a teal and a red territory meet the
+//    pixel is all teal or all red (per-channel max would mix them). Within
+//    one government that is a union of soft discs; between two it puts the
+//    boundary where their strengths meet, UNCAPPED: two majors 70 units
+//    apart part on their bisector even where both are at full strength.
+//  * MINOR governments (gövt Flags2 0x0002, "considered minor for the
+//    purposes of drawing the political boundaries") are drawn at
+//    MINOR_TERRITORY_SCALE of the radius, which halves their peak too, and
+//    otherwise compete like anyone: a lime minor 50 units from a teal major
+//    shows lime around its own system, where it is the stronger, and teal
+//    beyond. Inside a major's full-strength territory a minor never wins:
+//    govt_borders.png's Nesre Secundus (Roughnecks, the Federation's
+//    colour) and Tuatha (Wild Geese, dark green) add nothing visible.
 //
 // THE RENDERING. The fade is quantized anyway (5-bit levels), so instead of
 // rasterizing a field the territory is painted as concentric opaque discs,
 // one per colour change (where ANY channel steps a level — green and blue
 // of a teal step at slightly different radii), and the "strongest wins"
-// rule falls out of the
-// painter's algorithm: every disc of every system is painted in order of
-// increasing strength, so each point ends up the colour of the strongest
-// level covering it. Minor governments' discs are all painted first, so the
-// faintest major disc already covers them. It is vector geometry in
-// laid-out coordinates, so it scales with the map's zoom like everything
-// else and is baked once per graph.
+// rule falls out of the painter's algorithm: every disc of every system is
+// painted in order of increasing strength, so each point ends up the colour
+// of the strongest level covering it (a system whose territory meets
+// another owner's gets extra discs, withBoundarySteps, so the two part in
+// a smooth line). Because the fade is in screen pixels,
+// the discs depend on the zoom: SystemGraph repaints them whenever the zoom
+// changes (panning only moves them). (The original repaints its border
+// layer on a zoom step or a Show Borders, but NOT when Find re-centres the
+// map: its old borders then stay where they were drawn. Not reproduced.)
 import * as PIXI from 'pixi.js';
 import { BASE_SCALE } from "./starmap_viewport.js";
 
-/** Full-strength territory radius around a system, in map units. */
-export const TERRITORY_FLAT_RADIUS = 32;
-/** Where a system's territory has faded to nothing, in map units. */
-export const TERRITORY_OUTER_RADIUS = 62.5;
-/** A minor gövt's territory radii, relative to a major's (measured
- * ~0.46; see the header). */
+/** How far a major system's territory reaches, in map units, before the
+ * reach is cut to whole 2 px blocks ({@link territoryReachPx}). */
+export const TERRITORY_RADIUS = 61.4;
+/** The fade's constant K (see the header): strength (R² - d²) / (K s). */
+export const TERRITORY_FADE = 5000;
+/** A minor gövt's territory, relative to a major's: its reach and the K
+ * it divides by (so its peak is half a major's). */
 export const MINOR_TERRITORY_SCALE = 0.5;
 /** Full-strength shading as a fraction of the gövt Color. */
 export const TERRITORY_STRENGTH = 0.5;
@@ -94,7 +109,7 @@ export const TERRITORY_STRENGTH = 0.5;
 export interface TerritoryOwner {
     /** The gövt Color, 0xRRGGBB. */
     color: number;
-    /** gövt Flags2 0x0002: drawn smaller, and under every major gövt. */
+    /** gövt Flags2 0x0002: drawn at {@link MINOR_TERRITORY_SCALE}. */
     minor: boolean;
 }
 
@@ -111,7 +126,8 @@ export interface TerritoryDisc {
     /** Laid-out radius. */
     radius: number;
     color: number;
-    /** The disc's territory strength, 0..1 (paint order within a class). */
+    /** The disc's territory strength (the paint order): 0..1, or more
+     * past full strength where owners meet (withBoundarySteps). */
     strength: number;
     minor: boolean;
 }
@@ -136,15 +152,36 @@ export function territoryShade(color: number, strength: number): number {
 }
 
 /**
- * The territory strength (0..1) a system exerts at `distance` map units —
- * full out to the flat radius, then a linear fade to the outer radius.
+ * How far a system's territory reaches on screen, in screen px, at
+ * `pxPerUnit` screen px per map unit: {@link TERRITORY_RADIUS} map units,
+ * cut to whole 2 px blocks (the original works on a half-resolution grid:
+ * its reach is 144, 108, 80, 60, 46, 34 and 24 px at its seven zooms, 72
+ * ... 12 for a minor).
  */
-export function territoryStrength(distance: number): number {
-    if (distance <= TERRITORY_FLAT_RADIUS) {
-        return 1;
+export function territoryReachPx(pxPerUnit: number, minor: boolean): number {
+    return 2 * Math.floor(TERRITORY_RADIUS * pxPerUnit
+        * (minor ? MINOR_TERRITORY_SCALE : 1) / 2);
+}
+
+/** The divisor of a system's fade, K s (x {@link MINOR_TERRITORY_SCALE}
+ * for a minor), in screen px². */
+function fadeDivisor(pxPerUnit: number, minor: boolean): number {
+    return TERRITORY_FADE * pxPerUnit * (minor ? MINOR_TERRITORY_SCALE : 1);
+}
+
+/**
+ * The territory strength (0..1) a system exerts `distancePx` SCREEN px
+ * from it when the map draws `pxPerUnit` screen px per map unit:
+ * (R² - d²) / (K s), capped at 1 (see the header).
+ */
+export function territoryStrength(distancePx: number, pxPerUnit: number,
+    minor = false): number {
+    const reach = territoryReachPx(pxPerUnit, minor);
+    if (distancePx >= reach) {
+        return 0;
     }
-    return Math.max(0, (TERRITORY_OUTER_RADIUS - distance)
-        / (TERRITORY_OUTER_RADIUS - TERRITORY_FLAT_RADIUS));
+    return Math.min(1, (reach * reach - distancePx * distancePx)
+        / fadeDivisor(pxPerUnit, minor));
 }
 
 /**
@@ -174,34 +211,90 @@ function shadeSteps(color: number): number[] {
 }
 
 /**
- * The discs that paint `sites`' territory, IN PAINT ORDER: all minor
- * governments' discs, then all major ones, each class from the weakest
- * level to the strongest. One disc per colour change of a site's fade:
- * it starts where the faded strength first reaches a channel's next 5-bit
- * level ({@link shadeSteps}), and its colour is the shade at that strength.
+ * The discs that paint `sites`' territory at `pxPerUnit` screen px per map
+ * unit (BASE_SCALE x the view's zoom), IN PAINT ORDER: from the weakest
+ * level to the strongest, whoever's they are. One disc per colour change of
+ * a site's fade: it ends where the strength first reaches a channel's next
+ * 5-bit level ({@link shadeSteps}), and its colour is the shade at that
+ * strength; a level the site's peak (R² / K s) never reaches gets no
+ * disc.
  */
-export function territoryDiscs(sites: readonly TerritorySite[])
-    : TerritoryDisc[] {
+export function territoryDiscs(sites: readonly TerritorySite[],
+    pxPerUnit: number): TerritoryDisc[] {
     const discs: TerritoryDisc[] = [];
-    for (const site of sites) {
+    // Screen px -> laid-out units.
+    const toLaidOut = BASE_SCALE / pxPerUnit;
+    const reaches = sites.map(site => territoryReachPx(pxPerUnit, site.minor));
+    sites.forEach((site, i) => {
         const color = site.color & 0xffffff;
-        const scale = (site.minor ? MINOR_TERRITORY_SCALE : 1) * BASE_SCALE;
-        for (const strength of shadeSteps(color)) {
-            const fade = (1 - strength)
-                * (TERRITORY_OUTER_RADIUS - TERRITORY_FLAT_RADIUS);
+        const reach = reaches[i];
+        const divisor = fadeDivisor(pxPerUnit, site.minor);
+        const steps = meetsAnotherOwner(sites, reaches, i, pxPerUnit)
+            ? withBoundarySteps(shadeSteps(color), reach * reach / divisor)
+            : shadeSteps(color);
+        for (const strength of steps) {
+            // s(d) = strength  <=>  d² = R² - strength K s.
+            const squared = reach * reach - strength * divisor;
+            if (squared < 0) {
+                break;
+            }
             discs.push({
                 x: site.x,
                 y: site.y,
-                radius: (TERRITORY_FLAT_RADIUS + fade) * scale,
-                color: territoryShade(color, strength),
+                radius: Math.sqrt(squared) * toLaidOut,
+                color: territoryShade(color, Math.min(1, strength)),
                 strength,
                 minor: site.minor,
             });
         }
+    });
+    // A disc stands for a band of strengths, so two systems whose discs
+    // start at the same strength tie though one is really the stronger
+    // there (finer between owners: BOUNDARY_STEPS). A tie goes to the
+    // major gövt (its disc is painted last): the original shows no green
+    // at all beside the test kit's map hub, where the green minor is
+    // weaker everywhere. Array.prototype.sort is stable: other ties keep
+    // site order.
+    return discs.sort((a, b) => (a.strength - b.strength)
+        || (Number(b.minor) - Number(a.minor)));
+}
+
+/**
+ * Extra strengths at which a system whose territory meets another owner's
+ * gets a disc (of its band's colour): the painter compares two owners
+ * only where a disc starts, so with discs only at colour changes their
+ * boundary would scallop by up to a band (the two fades step at different
+ * strengths: teal every 1/12.5, red every 1/15.5) where the original's is
+ * a smooth curve. 1/48 keeps it within about a pixel. They go on past
+ * full strength (the uncapped (R² - d²) / (K s), up to the peak): where
+ * two owners are both at full strength the original still splits them
+ * where the uncapped strengths meet — two majors' bisector, straight at
+ * every zoom (seal br_fade2 zqtrl at 237 %: x = 437, the midpoint).
+ */
+const BOUNDARY_STEPS = 48;
+
+/** `steps` (ascending) merged with every 1/{@link BOUNDARY_STEPS} up to
+ * `peak`. */
+function withBoundarySteps(steps: readonly number[], peak: number): number[] {
+    const merged = [...steps];
+    for (let k = 1; k / BOUNDARY_STEPS <= peak; k++) {
+        merged.push(k / BOUNDARY_STEPS);
     }
-    // Array.prototype.sort is stable: equal strengths keep site order.
-    return discs.sort((a, b) => (Number(b.minor) - Number(a.minor))
-        || (a.strength - b.strength));
+    merged.sort((a, b) => a - b);
+    return merged.filter((s, i) => i === 0 || s - merged[i - 1] > 1e-9);
+}
+
+/** Whether site `i`'s territory reaches into that of a system with a
+ * different owner (another colour, or minor against major). */
+function meetsAnotherOwner(sites: readonly TerritorySite[],
+    reaches: readonly number[], i: number, pxPerUnit: number): boolean {
+    const site = sites[i];
+    const toPx = pxPerUnit / BASE_SCALE;
+    return sites.some((other, j) => j !== i
+        && ((other.color & 0xffffff) !== (site.color & 0xffffff)
+            || other.minor !== site.minor)
+        && Math.hypot(other.x - site.x, other.y - site.y) * toPx
+        < reaches[i] + reaches[j]);
 }
 
 /**
@@ -220,14 +313,26 @@ export function territoryColorAt(discs: readonly TerritoryDisc[],
     return color;
 }
 
-/** Paints `sites`' territory into `graphics` (cleared first). */
+/** Paints `sites`' territory into `graphics` (cleared first) for a map
+ * drawn at `pxPerUnit` screen px per map unit. */
 export function drawTerritory(graphics: PIXI.Graphics,
-    sites: readonly TerritorySite[]) {
+    sites: readonly TerritorySite[], pxPerUnit: number) {
     graphics.clear();
     graphics.lineStyle(0);
-    for (const disc of territoryDiscs(sites)) {
+    // TERRITORY_DROP_PX, in laid-out units at this scale.
+    const drop = TERRITORY_DROP_PX * BASE_SCALE / pxPerUnit;
+    for (const disc of territoryDiscs(sites, pxPerUnit)) {
         graphics.beginFill(disc.color);
-        graphics.drawCircle(disc.x, disc.y, disc.radius);
+        graphics.drawCircle(disc.x, disc.y + drop, disc.radius);
         graphics.endFill();
     }
 }
+
+/**
+ * How far below its system's dot the original centres a territory, in
+ * screen px: its blobs sit a pixel low (its half-resolution grid). The
+ * seal shots' red blob reaches 140 px above the system and 141 below at
+ * 237 %, and NovaJS's crops match 8-11 points more of their pixels
+ * exactly shifted down by 1 px (no better by 2, none sideways).
+ */
+export const TERRITORY_DROP_PX = 1;
