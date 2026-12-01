@@ -37232,6 +37232,89 @@ sound, `recording.audio.mka`, `recording.events.json`; `tools/gen.mjs`,
 Seal's output was Built-in Output (default and system) after every run;
 `novaref recover` ended clean (Matt matches its backup).
 
+### Selling cargo expansions below zero (masstrick), NOVAREF_OWNER=masstrick: the original ALWAYS sells a Cargo Expansion back: with freight aboard the freight over the hold left is destroyed (20 t of food -> 5 t in a 5 t hold, unpaid); with the hold empty it goes to -15 t, every readout "0", the Mass Expansions' free mass kept (2026-11-30)
+
+**Why.** Matthew (2026-11-30), on the wiki's "Mass Trick"
+(https://evnova.miraheze.org/wiki/Nova:Mass_Trick: fill the ship with
+Cargo Expansions, buy mass expansions on the hold they add, sell the Cargo
+Expansions back, keep the free mass): "Let's allow this by default, with a
+setting to prevent it (by refusing the sale of the cargo expansion if it
+would reduce cargo below 0, I think)." NovaJS refused selling a
+hold-granting outfit when the hold left would not take the freight
+(`outfitter_rules.ts` 'cargoAboard', its own words; "The Bible is
+silent"), which blocks the trick. Does the original allow it, what do the
+readouts show, and what happens to freight that would no longer fit?
+
+**Rig.** Stock data, no plug-in. Pilot `mt_a` (pilot-make): a stock
+Starbridge (shïp 133) at Earth, no Light Blaster, four Cargo Expansions
+(oütf 189: Mass 15, +10 t of hold; hold 30 + 40 = 70 t, free mass 66 - 60
+= 6 t), 20 t of Food aboard, 3,000,000 cr. One hand-driven landing at
+Earth (`tools/ask.mjs`): the outfitter, scroll once, Mass Expansion (oütf
+190: Mass -10, 15 t of hold) x3, then Cargo Expansion Sell, reading the
+pane, the status bar's "Free:" and the trade center between steps.
+
+| step | hold (t) | status bar | outfitter / trade center |
+|---|---|---|---|
+| landed | 70 (20 food) | Free: 50 | |
+| 3 Mass Expansions bought | 25 | Free: 5 | Cargo Expansion: Available 36 tons |
+| Sell Cargo Expansion (food would not fit) | 15 | Free: 0 | **sold**, no refusal, no alert; Available 51 tons |
+| Sell again | 5 | Free: 0 | sold; Available 66; trade center: **Food 5** in hold, "Free cargo space: 0 tons" |
+| (5 t of food sold at the trade center) | 5 (empty) | Free: 5 | "Free cargo space: 5 tons" |
+| Sell, Sell (the last two) | **-15** | **Free: 0** | sold both; Available **96 tons** (66 + 30) |
+| at -15 | | | Mass Expansion: Buy **grey, no caption** (price lines only); Escape Pod (1 t): Available 96, Buy live; trade center "Free cargo space: 0 tons", Food selected: Buy grey |
+| took off, `i`, landed again | -15 | Free: 0 in flight and docked | Available 96 tons, unchanged |
+
+Credits: 3,000,000 - 3 x 175,000 + 4 x 50,000 (the pre-owned Cargo
+Expansions at half price) + 5 x 75 (the food) = 2,675,375, the pilot
+file's figure: **the 15 t of destroyed food paid nothing**.
+
+**Findings.**
+1. **Selling a hold-granting outfit is never refused for the cargo**: with
+   freight that no longer fits (twice) and with the hold going below zero
+   (twice).
+2. **Freight over the hold left is destroyed**, unpaid: 20 t of food in a
+   25 t hold, two Cargo Expansions sold, 5 t of food left in the 5 t hold.
+   One commodity only (mixed holds and mission cargo not measured).
+3. **The hold may go negative** (-15 t here) and every readout floors it
+   at 0: the status bar "Free: 0" (docked and in flight), the trade
+   center "Free cargo space: 0 tons" with Buy grey. The free mass the
+   Mass Expansions freed stays (Available 96), across a take-off and a
+   landing: the Mass Trick works.
+4. A mass expansion on the negative hold is refused (Buy grey) with no
+   caption, as on a negative-Holds hull (idamass).
+
+**NovaJS (main 8d4dbc99).** 1 **mismatch**: `canSellOutfit` refused
+('cargoAboard', "Can't sell that item, because your cargo would no longer
+fit afterwards."). 2 n/a (refused). 3: the readouts already floored at 0
+(`status_bar_cargo.ts` cargoDisplayOf, `trade_logic.ts` freeCargoSpace),
+but the fleet-wide sums (`fleet_cargo.ts` sumFleetCargo, fleetCapacity)
+added a negative hold into the escorts' room. 4 matches (`canBuyOutfit`
+'cargo', no caption).
+
+**Applied.** A room rule `massTrick: 'original' | 'prevent'`
+(`core/room_rules.ts`; server.json `roomRules.massTrick`,
+`NOVA_ROOM_MASS_TRICK`), default `original`: `canSellOutfit` sells a
+hold-granting outfit whatever is aboard, and `Outfitter.applySell`
+(dropFreightOverHold) cuts the working hold to the hold left (floored at
+0) the way the shipyard cuts a trade-in's (`cargoForNewShip`, R11: every
+commodity by one fraction, floored; mission cargo never dropped: GUESSES
+beyond the one-commodity run). `prevent` (Matthew's setting) refuses the
+sale when the hold left would not take the freight aboard, or would go
+below zero, with the old caption in the modal Okay alert. The fleet sums
+count a negative hold as 0. Specs: `outfitter_mass_trick_test.ts` (this
+run through the real outfitter, both rule values), `negative_hold_test.ts`
+(status bar, trade center, fleet pool, plunder, mission cargo room),
+`outfitter_rules_test.ts`.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-masstrick/`
+(`pilots/mt_a.json`, `scen/mt_a.json`, `tools/ask.mjs`;
+`a/20261130-183408-masstrick_a/` `05-me-buy3.png`, `06-ce-sel.png`,
+`07-ce-sell1.png`, `08-ce-sell2.png`, `10-trade1.png`, `11-trade-sold.png`,
+`13-ce-sell3.png`, `14-ce-sell4.png`, `16-me-buy-neg.png`,
+`17-pod-sel-neg.png`, `19-trade-neg.png`, `20-trade-neg-buy.png`,
+`21-space-neg.png`, `24-relanded-pod.png`, `pilot-after/`). `novaref
+recover` ended clean (Matt matches its backup).
+
 ## Pending
 
 | id | question | status |
