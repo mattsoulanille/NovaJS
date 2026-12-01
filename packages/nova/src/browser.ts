@@ -89,6 +89,9 @@ import { loadButtonLabels } from "./spaceport/button_labels.js";
 import { liveSystem } from "./client/client_state.js";
 import { sharedSmoothRotationScheduler } from "./display/smooth_rotation.js";
 import "./window_hooks.js";
+import { startLocalRelay } from "./client/byo/local_relay.js";
+import { showDataNotice } from "./client/byo/data_notice.js";
+import { RoomKeys } from "./client/room_keys.js";
 
 
 const simulationGameData = new SimulationGameData();
@@ -108,6 +111,12 @@ void simulationGameData.loaded.then(() =>
     console.warn('Failed to read the stacked systems:', e));
 window.displayAssetData = displayAssetData;
 window.PIXI = PIXI;
+// Playing on the player's own folder, every texture must be fetched by THIS
+// page: PIXI's default loads images in blob-URL workers, whose requests the
+// service worker cannot tell apart from another tab's (docs/byo_data.md).
+if (window.novaBoot?.local) {
+    PIXI.Assets.setPreferences({ preferWorkers: false });
+}
 // Debug switches (see debug_flags.ts): e.g. `debugFlags.tradeOverride`.
 window.debugFlags = DEBUG_FLAGS;
 
@@ -389,11 +398,15 @@ console.log(`wire send policy: ${wireSendPolicy} `
 // no route for them, and says so here, so even a development bundle it
 // serves never samples (client/game_session.ts) or offers the preference.
 const perfStats = clientConfig?.perfStats ?? defaultPerfStats();
-const channel = new SocketChannelClient({
-    buildVersion: BUILD_VERSION,
-    onVersionMismatch,
-    sendPolicy: wireSendPolicy,
-});
+// No server (the installed app opened offline, or `?localRelay`): the
+// page runs the relay itself (client/byo/local_relay.ts, docs/byo_data.md).
+const channel = window.novaBoot?.offline
+    ? startLocalRelay()
+    : new SocketChannelClient({
+        buildVersion: BUILD_VERSION,
+        onVersionMismatch,
+        sendPolicy: wireSendPolicy,
+    });
 // `connected` flips true on the first message the server sends, which it
 // only sends to a client it has ADMITTED -- and it only admits matching
 // builds. So this is positive proof the versions agree, and it resets the
@@ -420,8 +433,13 @@ const runtime: ClientRuntime = {
     perfStats,
     applyDisplayScale,
     autopilot: undefined,
+    // Which room each system entry joins: a room running other game
+    // files is not this player's (client/room_keys.ts, docs/byo_data.md).
+    roomKeys: new RoomKeys(simulationGameData.getDataDeclaration(), showDataNotice),
 };
 window.novaSim = simulationControl;
+// Harness handle: which room each system entry joined (room_keys.ts).
+window.novaRoomKeys = runtime.roomKeys;
 
 // The touch controls hide under the spaceport UI: the `nova-docked` body
 // class follows the state machine — on while docked at a spaceport, off
