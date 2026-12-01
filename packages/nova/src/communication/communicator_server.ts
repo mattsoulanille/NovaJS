@@ -1,4 +1,3 @@
-import { randomBytes } from "crypto";
 import { isLeft } from "fp-ts/lib/Either.js";
 import { Communicator, Peers } from "nova_ecs/plugins/multiplayer_plugin";
 import { BehaviorSubject, Subject } from "rxjs";
@@ -34,12 +33,20 @@ function namesOthers(destination: string | Set<string> | undefined,
 const RECONNECT_TOKEN_BYTES = 32;
 
 /**
- * A fresh reconnect token (#354): node's CSPRNG, never Math.random, and
- * never anything the simulation can see — tokens live in this class and
- * in the one client's memory, nowhere else.
+ * A fresh reconnect token (#354): the platform CSPRNG (WebCrypto, in node
+ * and in a browser's offline relay alike, docs/byo_data.md), never
+ * Math.random, and never anything the simulation can see — tokens live in
+ * this class and in the one client's memory, nowhere else.
  */
 function generateReconnectToken(): string {
-    return randomBytes(RECONNECT_TOKEN_BYTES).toString('base64url');
+    const bytes = globalThis.crypto.getRandomValues(
+        new Uint8Array(RECONNECT_TOKEN_BYTES));
+    let binary = '';
+    for (const byte of bytes) {
+        binary += String.fromCharCode(byte);
+    }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_')
+        .replace(/=+$/, '');
 }
 
 export class CommunicatorServer implements Communicator {

@@ -29,7 +29,7 @@ import {
     AbortedMission, AcceptedMission, MissionSetString, NebulaExplored,
     RefusedMission,
 } from "../nova_plugin/missions/index.js";
-import { canonicalDesyncHash, DesyncDump, RollbackLogEntry, SpeedVote, STATE_HASH_INTERVAL, wrapRollbackMessage } from "./rollback_protocol.js";
+import { canonicalDesyncHash, DesyncDump, RollbackLogEntry, SpeedVote, STATE_HASH_INTERVAL, wrapRollbackMessage, DataDeclaration } from "./rollback_protocol.js";
 import { InputRefusedNotice, relayServer, requestCatchUp, subscribeRollbackMessages } from "./rollback_messages.js";
 import { encodedEntityStamps, entityStamps, restampEncodedEntity } from "./peer_identity.js";
 import { classifyPeerDeparture } from "./peer_departure.js";
@@ -487,6 +487,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private readonly stagingRetryMs: number;
     private readonly identityGraceMs: number;
 
+    private readonly dataDeclaration?: DataDeclaration;
+    /**
+     * Why the relay last refused this peer's join (its wire schema, or
+     * bring-your-own data that differs from the room's), until a join
+     * succeeds. The browser worker reports it to the page.
+     */
+    joinRefusal?: string;
+
     constructor(
         private world: World,
         private simulationGameData: SimulationGameDataInterface,
@@ -498,7 +506,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             stagingRetryMs = STAGING_RETRY_MS,
             identityGraceMs = IDENTITY_GRACE_MS,
             initialSpeedVote,
-            packProjectiles = true }: {
+            packProjectiles = true,
+            dataDeclaration }: {
                 resyncCooldownMs?: number,
                 resyncJoinTimeoutMs?: number,
                 resyncRetryMs?: number,
@@ -508,9 +517,17 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 identityGraceMs?: number,
                 initialSpeedVote?: SpeedVote,
                 packProjectiles?: boolean,
+                /**
+                 * This peer's game data (bring-your-own data,
+                 * docs/byo_data.md), declared on every joinRequest so
+                 * the relay can keep a room to one data set. Omitted:
+                 * the server's files.
+                 */
+                dataDeclaration?: DataDeclaration,
             } = {},
     ) {
         this.frameEncoder = new DeltaFrameEncoder({ packProjectiles });
+        this.dataDeclaration = dataDeclaration;
         this.identityGraceMs = identityGraceMs;
         this.resyncCooldownMs = resyncCooldownMs;
         this.resyncJoinTimeoutMs = resyncJoinTimeoutMs;
@@ -939,6 +956,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // #155: lets the relay notice a peer whose world runs its
             // systems in a different order from the room's.
             systems: systemOrderHash(this.world.systemNames),
+            ...(this.dataDeclaration ? { data: this.dataDeclaration } : {}),
+            onRefused: reason => {
+                this.joinRefusal = reason;
+            },
             ...(sentSpeedVote ? { speedVote: sentSpeedVote } : {}),
         },
             reply => {

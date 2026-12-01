@@ -21,7 +21,10 @@ import { SpriteSheetData } from 'novadatainterface/sprite_sheet_data';
 import { SystemData } from 'novadatainterface/system_data';
 import { WeaponData } from 'novadatainterface/weapon_data';
 import urlJoin from 'url-join';
-import { controlBitNamespacesPath, idsPath } from '../../common/game_data_paths.js';
+import {
+    controlBitNamespacesPath, dataFingerprintPath, idsPath,
+} from '../../common/game_data_paths.js';
+import type { DataDeclaration } from '../../communication/rollback_protocol.js';
 import {
     ControlBitNamespaces, getDefaultControlBitNamespaces,
 } from 'novadatainterface/control_bit_namespaces';
@@ -370,6 +373,30 @@ export class SimulationGameData implements SimulationGameDataInterface {
         return new WeaponGettable((id: string): Promise<WeaponData> => {
             return this.batchFetcher.fetch<WeaponData>(NovaDataType.Weapon, id);
         });
+    }
+
+    private dataDeclaration?: Promise<DataDeclaration | undefined>;
+
+    /**
+     * The served game data's fingerprint and file manifest (bring-your-
+     * own data, docs/byo_data.md): what this peer declares on joinRequest.
+     * The server's for its own files, the page's local host for a picked
+     * folder — the same URL either way. Fetched once; undefined when the
+     * server serves none (an older server).
+     */
+    getDataDeclaration(): Promise<DataDeclaration | undefined> {
+        if (!this.dataDeclaration) {
+            this.dataDeclaration = this.getJson(dataFingerprintPath + '.json')
+                .then(json => {
+                    const { fingerprint, files } = json as DataDeclaration;
+                    return typeof fingerprint === 'string' && Array.isArray(files)
+                        ? { fingerprint, files } : undefined;
+                }, e => {
+                    console.warn('No game data fingerprint:', e);
+                    return undefined;
+                });
+        }
+        return this.dataDeclaration;
     }
 
     private async getIds(): Promise<NovaIDs> {
