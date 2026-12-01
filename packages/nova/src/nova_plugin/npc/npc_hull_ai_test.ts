@@ -45,8 +45,9 @@ import { NpcComponent, NpcState } from './npc_component.js';
 import { NPC_FIXED_AIM_TOLERANCE } from './npc_fire_control.js';
 import { outOfAmmo } from './npc_out_of_ammo.js';
 import {
-    STANDOFF_HULL_BAND, STANDOFF_MIN_REACH, STANDOFF_MIN_TURRET_REACH,
-    STANDOFF_REACH_FRACTION, STANDOFF_RETREAT_SECONDS, standoffBand,
+    STANDOFF_APPROACH_FRACTION, STANDOFF_HULL_BAND, STANDOFF_MIN_REACH,
+    STANDOFF_MIN_TURRET_REACH, STANDOFF_REACH_FRACTION,
+    STANDOFF_RETREAT_SECONDS, standoffBand,
 } from './npc_steering.js';
 
 /**
@@ -68,6 +69,10 @@ import {
  * of top speed, then holds anywhere within 0.9 of its LONGEST weapon's
  * reach (submunitions included, unless it swarms) and crawls in from beyond
  * it; a short longest weapon makes passes (npc_steering.ts standoffBand).
+ * And "The Vell-os Javelin's standoff (shïp 175)" (2026-12-01): a hull whose
+ * retreat would carry it out of its own reach backs off only to about 0.7
+ * of it, and one that does not swarm flies back in at speed from beyond its
+ * band; only the swarming Krypt Pod crawls.
  * ============================================================================
  */
 
@@ -95,6 +100,13 @@ const CONTROL = 'test:control';
 const STANDOFF = 'test:standoff';
 const STANDOFF_SHORT = 'test:standoff-short';
 const STANDOFF_POD = 'test:standoff-pod';
+/** The Vell-os Javelin's shape: inertialess, its longest weapon a 340 px
+ * turret (the reference's Autumn Petal beam). */
+const STANDOFF_JAVELIN = 'test:standoff-javelin';
+const JAVELIN_TURRET = 'test:javelin-turret';
+const JAVELIN_TURRET_OUTFIT = 'test:javelin-turret-outfit';
+/** STANDOFF (an inertial hull, the 1,200 px gun) that swarms too. */
+const STANDOFF_SWARM = 'test:standoff-swarm';
 const SHORT_GUN = 'test:short-gun';
 const SHORT_GUN_OUTFIT = 'test:short-gun-outfit';
 const POD_TURRET = 'test:pod-turret';
@@ -174,6 +186,11 @@ async function hullWorld() {
             guidance: 'turret' } as Partial<WeaponData>));
     gameData.data.Outfit.map.set(POD_TURRET_OUTFIT,
         outfit(POD_TURRET_OUTFIT, { weapons: { [POD_TURRET]: 1 } }));
+    gameData.data.Weapon.map.set(JAVELIN_TURRET, weapon(JAVELIN_TURRET,
+        { shotDuration: 1000, physics: { ...getDefaultProjectileWeaponData().physics, speed: 340 },
+            guidance: 'turret' } as Partial<WeaponData>));
+    gameData.data.Outfit.map.set(JAVELIN_TURRET_OUTFIT,
+        outfit(JAVELIN_TURRET_OUTFIT, { weapons: { [JAVELIN_TURRET]: 1 } }));
     // The stock Nanites (wëap 163 -> 229): the pod turret, subbing on expiry
     // into a guided nanite of 300 px/s for 7.5 s.
     gameData.data.Weapon.map.set(NANITE, weapon(NANITE, { shotDuration: 7500, proxRadius: 0,
@@ -210,10 +227,21 @@ async function hullWorld() {
         hull(STANDOFF, { prefersStandoff: true }, { [GUN_OUTFIT]: 1 }),
         hull(STANDOFF_SHORT, { prefersStandoff: true },
             { [SHORT_GUN_OUTFIT]: 1 }),
-        hull(STANDOFF_POD, { prefersStandoff: true },
+        // The Krypt Pod swarms (Flags2 0x0001), which is what makes it
+        // crawl in to its own reach.
+        hull(STANDOFF_POD, { prefersStandoff: true, swarms: true },
             { [POD_TURRET_OUTFIT]: 1 }),
+        hull(STANDOFF_SWARM, { prefersStandoff: true, swarms: true },
+            { [GUN_OUTFIT]: 1 }),
         hull(STANDOFF_NANITES, { prefersStandoff: true },
             { [NANITES_OUTFIT]: 1 }),
+        hull(STANDOFF_JAVELIN, { prefersStandoff: true },
+            { [JAVELIN_TURRET_OUTFIT]: 1 }, {
+                physics: {
+                    ...getDefaultShipData().physics, speed: SPEED,
+                    acceleration: 100, turnRate: 6, inertialess: true,
+                },
+            }),
         hull(CLOAKER, flyingAround, { [CLOAK]: 1 }),
         hull(ARMED_CLOAKER, flyingAround, { [CLOAK]: 1, [GUN_OUTFIT]: 1 }),
         hull(CLOAKER_NO_DEVICE, flyingAround, {}),
@@ -629,6 +657,23 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 const pod = standoffBand(new Map([nanites]), 121.5, true)!;
                 expect(pod.far).toBeCloseTo(STANDOFF_REACH_FRACTION * 187.5, 6);
                 expect(pod.near).toBe(pod.far);
+                // The Vell-os Javelin (169 px/s, its longest weapon a 340 px
+                // turret beam): 3.7 s of top speed (624 px) is far out of its
+                // reach; shot, it backed off to 236-244 px, three runs
+                // (reference "The Vell-os Javelin's standoff").
+                const javelin = at(168.75, turret(340))!;
+                expect(javelin.near)
+                    .toBeCloseTo(STANDOFF_APPROACH_FRACTION * 340, 6);
+                expect(javelin.near).toBeGreaterThan(230);
+                expect(javelin.near).toBeLessThan(250);
+                expect(javelin.far).toBeCloseTo(STANDOFF_REACH_FRACTION * 340, 6);
+                // Its 300 px turret beam and 260 px fixed beam beside: the
+                // longest still decides.
+                expect(at(168.75, turret(340), turret(300), gun(260)))
+                    .toEqual(javelin);
+                // Long guns keep their retreat: 0.7 of 1,200 is past 500.
+                expect(STANDOFF_APPROACH_FRACTION * 1200)
+                    .toBeGreaterThan(STANDOFF_RETREAT_SECONDS * 135);
                 // A short turret beside a long gun: the long gun (held
                 // 460-530 px, not 168).
                 expect(at(135, turret(187.5), gun(1200))!.far)
@@ -754,6 +799,67 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 expect(Math.max(...short)).toBeGreaterThan(200);
             });
 
+        it('one that does not swarm flies in from beyond its band at top '
+            + 'speed, not at a crawl, and holds at 0.7 of its reach (the '
+            + 'Vell-os Javelin came back from 950 px to about 210 px at '
+            + 'speed; NovaJS crawled it in at 4.5 px/s from 1,300 px, its '
+            + 'beams firing at nothing)', async () => {
+                const { world, addShip } = await hullWorld();
+                await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+                await addShip('javelin', STANDOFF_JAVELIN, -1000, 0, US,
+                    { aiType: 3 });
+                const hold = STANDOFF_APPROACH_FRACTION * 340;
+                let fastest = 0;
+                runFor(world, 10, () => {
+                    fastest = Math.max(fastest, speedOf(world, 'javelin'));
+                });
+                expect(npcOf(world, 'javelin')?.mode).toBe('attack');
+                expect(fastest).toBeGreaterThan(0.8 * SPEED);
+                const ranges: number[] = [];
+                runFor(world, 20, () => ranges.push(range(world, 'javelin')));
+                expect(Math.min(...ranges))
+                    .withContext(`${Math.min(...ranges)}-${Math.max(...ranges)}`)
+                    .toBeGreaterThan(hold - 2 * STANDOFF_HULL_BAND);
+                expect(Math.max(...ranges))
+                    .toBeLessThan(hold + 2 * STANDOFF_HULL_BAND);
+                // Inside the turret's 340 px.
+                expect(Math.max(...ranges)).toBeLessThan(340);
+            });
+
+        it('a short-reach hull shot from close by backs off to 0.7 of its '
+            + 'reach, not its 3.7 s of top speed, and holds', async () => {
+                const { world, addShip } = await hullWorld();
+                await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+                await addShip('javelin', STANDOFF_JAVELIN, -60, 0, US,
+                    { aiType: 3 });
+                const hold = STANDOFF_APPROACH_FRACTION * 340;
+                runFor(world, 10);
+                const ranges: number[] = [];
+                runFor(world, 20, () => ranges.push(range(world, 'javelin')));
+                expect(Math.min(...ranges))
+                    .withContext(`${Math.min(...ranges)}-${Math.max(...ranges)}`)
+                    .toBeGreaterThan(hold - 2 * STANDOFF_HULL_BAND);
+                expect(Math.max(...ranges))
+                    .toBeLessThan(hold + 2 * STANDOFF_HULL_BAND);
+            });
+
+        it('an INERTIAL long-gun hull from beyond its band flies in to its '
+            + 'retreat distance, not at a crawl', async () => {
+                const { world, addShip } = await hullWorld();
+                await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+                // 1,500 px out, past its 1,080 px band: in to 370 px.
+                await addShip('standoff', STANDOFF, -1500, 0, US,
+                    { aiType: 3 });
+                runFor(world, 30);
+                const ranges: number[] = [];
+                runFor(world, 20, () => ranges.push(range(world, 'standoff')));
+                expect(Math.max(...ranges))
+                    .withContext(`${Math.min(...ranges)}-${Math.max(...ranges)}`)
+                    .toBeLessThan(band.near + 3 * STANDOFF_HULL_BAND);
+                expect(Math.min(...ranges))
+                    .toBeGreaterThan(band.near - 3 * STANDOFF_HULL_BAND);
+            });
+
         /** Degrees the ship's nose turns through, and the share of samples
          * with its nose within `tolerance` rad of the enemy at the origin. */
         function noseLog(world: World, uuid: string) {
@@ -783,13 +889,14 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
             };
         }
 
-        it('an INERTIAL hull creeps in and holds nose on, without spinning '
-            + '(the Striker spun on the spot, firing; 2026-11-30)',
+        it('an INERTIAL swarming hull creeps in and holds nose on, without '
+            + 'spinning (the Striker spun on the spot, firing; 2026-11-30)',
             async () => {
                 const { world, addShip } = await hullWorld();
                 await addShip('enemy', TARGET_HULL, 0, 0, THEM);
-                // 1,500 px out, 420 px past its 1,080 px hold: the creep.
-                await addShip('standoff', STANDOFF, -1500, 0, US,
+                // 1,500 px out, 420 px past its 1,080 px hold: the creep
+                // (only a swarming hull creeps).
+                await addShip('standoff', STANDOFF_SWARM, -1500, 0, US,
                     { aiType: 3 });
                 runFor(world, 3);
                 const nose = noseLog(world, 'standoff');
