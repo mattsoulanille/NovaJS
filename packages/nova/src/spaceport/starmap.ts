@@ -586,9 +586,11 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         return mapTerritoryOf(this.universe, system);
     }
 
+    /** Clear Route is live only over a multi-jump route: grey with nothing
+     * or only a single jump plotted (SystemGraph.hasMultiJumpRoute). */
     private refreshClearButton() {
         this.buttons.clear.state =
-            this.systemGraph?.hasRoute ? 'normal' : 'grey';
+            this.systemGraph?.hasMultiJumpRoute ? 'normal' : 'grey';
     }
 
     private async openFind() {

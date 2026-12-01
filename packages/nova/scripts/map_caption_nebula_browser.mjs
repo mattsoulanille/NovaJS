@@ -161,8 +161,8 @@ await step('uroa_two_jumps', () => click(UROA), 'Selected System: Uroa');
 await step('kon_unexplored', () => click(KON), 'Selected System: <Unknown>');
 await step('shift_unin', () => click(UNIN, true), 'Selected System: Unin');
 await step('shift_aria', () => click(ARIA, true), 'Selected System: Aria');
-// Fomalhaut, not Kania again: NovaJS keeps the single jump through a click
-// on a non-neighbour, and a second click on it un-picks it.
+// Fomalhaut, a neighbour: the jump beside the route (Kania would do the
+// same since mappan: a second click keeps a pick).
 await step('fomalhaut_over_route', () => click(FOMALHAUT),
     'Destination System: Fomalhaut');
 await step('aria_route_end', () => click(ARIA), 'Selected System: Aria');

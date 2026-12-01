@@ -217,6 +217,66 @@ describe('the star map column\'s caption (maplabel)', () => {
             await close();
         });
 
+    it('keeps the picked neighbour picked on a second click (row 3)',
+        async () => {
+            const { column, click, internals, close } = await open();
+            click(KANIA);
+            click(KANIA);
+            expect(column()).toBe('Destination System: Kania');
+            expect(internals.systemGraph.getRouteState().single)
+                .toBe(KANIA);
+            expect(await close()).toEqual([KANIA]);
+        });
+
+    it('drops the single jump on a plain click on any non-neighbour, the '
+        + 'multi-jump route kept (rows 4, 16, 22)', async () => {
+            const map = await open();
+            map.click(KANIA);
+            map.click(ARIA);
+            expect(map.column()).toBe('Selected System: Aria');
+            expect(map.internals.systemGraph.getRouteState().single)
+                .toBeUndefined();
+            // Back on the neighbour: the jump again, "Destination" (the
+            // sequence NovaJS used to read "Selected" for, un-picking it).
+            map.click(KANIA);
+            expect(map.column()).toBe('Destination System: Kania');
+            expect(map.internals.systemGraph.getRouteState().single)
+                .toBe(KANIA);
+            map.click(HOME);
+            expect(map.column()).toBe('Current System: Tichel');
+            expect(map.internals.systemGraph.getRouteState().single)
+                .toBeUndefined();
+            // A route to Aria and a jump to Kania; a click on the route's
+            // end drops the jump only.
+            map.click(UNIN, true);
+            map.click(ARIA, true);
+            map.click(KANIA);
+            expect(map.internals.systemGraph.getRouteState())
+                .toEqual({ pinned: [UNIN, ARIA], single: KANIA });
+            map.click(ARIA);
+            expect(map.column()).toBe('Selected System: Aria');
+            expect(map.internals.systemGraph.getRouteState())
+                .toEqual({ pinned: [UNIN, ARIA], single: undefined });
+            expect(await map.close()).toEqual([UNIN, ARIA]);
+        });
+
+    it('greys Clear Route with only a single jump plotted (rows 2, 20)',
+        async () => {
+            const { click, internals, show, close } = await open();
+            const clear = () => internals.buttons.clear.state;
+            expect(clear()).toBe('grey');
+            click(KANIA);
+            expect(clear()).toBe('grey');
+            click(UNIN, true);
+            expect(clear()).toBe('normal');
+            internals.buttons.clear.click.next(PRESS);
+            expect(clear()).toBe('grey');
+            click(KANIA);
+            await show(await close());
+            expect(clear()).toBe('grey');
+            await close();
+        });
+
     it('reopens on the next jump as "Destination"', async () => {
         const map = await open();
         map.click(UNIN, true);

@@ -609,6 +609,16 @@ export class SystemGraph {
         return this.pinned.length > 0 || this.single !== undefined;
     }
 
+    /**
+     * Whether a multi-jump route (shift-click pins) is plotted: what lights
+     * the star map's Clear Route. A single jump alone leaves it grey
+     * (maplabel rows 2 and 20, wave 2's M4); a route lights it, with or
+     * without a single jump beside it, and the click clears both.
+     */
+    get hasMultiJumpRoute(): boolean {
+        return this.pinned.length > 0;
+    }
+
     /** The system whose properties the panel shows. */
     get infoSystem(): string | undefined {
         return this.infoSelected;
@@ -1018,16 +1028,25 @@ export class SystemGraph {
             this.selectForInfo(system);
         } else if (adjacentSystems(this.adj, this.currentSystem)
             .includes(system)) {
-            // A plain click on an adjacent system sets (or toggles off) the
-            // single-jump route, and reads "Destination System:" while it
-            // is the jump (maplabel).
-            this.single = this.single === system ? undefined : system;
+            // A plain click on an adjacent system sets the single-jump
+            // route and reads "Destination System:" (maplabel). Clicking
+            // the picked neighbour AGAIN keeps it picked (maplabel row 3:
+            // a second click on Kania left it the jump).
+            this.single = system;
             this.singleFirst = false;
             this.routeChanged.next();
-            this.selectForInfo(system, this.single !== undefined);
+            this.selectForInfo(system, true);
         } else {
-            // Clicking anything else only inspects it: "Selected System:",
-            // or "Current System:" for the current one (maplabel).
+            // Clicking anything else inspects it — "Selected System:", or
+            // "Current System:" for the current one — and DROPS the
+            // single jump, the multi-jump route kept (maplabel rows 4, 9,
+            // 16, 22, 28: nav "No Destination" after a click two jumps
+            // out, the route to Aria still drawn after a click on it).
+            if (this.single !== undefined) {
+                this.single = undefined;
+                this.singleFirst = false;
+                this.routeChanged.next();
+            }
             this.selectForInfo(system, false);
         }
     }
