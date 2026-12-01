@@ -24,7 +24,7 @@ import { NpcComponent } from './npc_component.js';
  * reference "Disabled targets: jammers, finishing, boarding (distarget)".
  * On the original armed AI 3 / AI 4 ships of the stock Pirate govt
  * (xenophobic, 0x1000) and of the Federation went on strafing an unarmed
- * AI 1 trader for 15-18 s after it read "Disabled" and destroyed it while a
+ * AI 1 trader for 11-18 s after it read "Disabled" and destroyed it while a
  * live enemy sat 450-600 px away, and flew to and destroyed a trader that
  * started out disabled, nearer than the live enemy, before turning to the
  * live one. A 0x1000 govt still boards a disabled PLAYER instead (wave 38).

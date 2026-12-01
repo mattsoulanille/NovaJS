@@ -38311,6 +38311,129 @@ diff are unambiguous); the 5 s is one sample.
 `05-after-e.png`, `06-reopened.png`, `07-reentered.png`,
 `pilot-afterdeath/`, `pilot-after/`). `novaref recover` ended clean.
 
+### Disabled targets: jammers, finishing, boarding (distarget), NOVAREF_OWNER=distarget: a DISABLED ship's jammers are off (every JamVuln-100 turn-away missile tracked it, against 12 of 12 turned away by the same ship alive); armed AI 3 and AI 4 warships of the stock Pirate govt and of the Federation shoot a disabled ship until it dies, at the same rate, ignoring a live enemy 450-600 px away for the 11-18 s it takes, and fly to a ship that is ALREADY disabled, if it is the nearer, before the live one; no pirate stopped to board an NPC trader, before or after its disable (2026-11-30)
+
+**Questions** (Matthew, 2026-11-30): "In original nova, I think jammers turn
+off when the ship is disabled. I think I may have seen a missile not track a
+disabled ship in novajs." And: "While NPCs usually prioritize alive threats,
+they often come back after to kill the disabled ones. Depends on govt / ai I
+think. Also, some pirates are stupid and try to board stuff in the middle of
+a fight, if I remember correctly. I could be wrong on this, though."
+
+**Rig** (one run-only plug-in, `scripts/novaref/kits/xd_distarget.mjs`,
+`DT_MODE` per cell; its file name sorts after `testkit`). Kit sÿst 2153 Kit
+Fight Range rebuilt for the run: no traffic, the port at 0,0 and decoration
+markers spöb 1292-1294. Every ship is placed by a mission with mïsn Flags
+0x0001 (auto-abort: the ships stay, ordinary, and `i` reads "You have no
+active missions." at once): mïsn 997 (landing offer) and kit mïsn 1049 /
+1073 overridden as two DispWeight-30000 Mission BBS jobs (Accept, Accept,
+the BBS's Leave: a Return between closes the BBS, and a second one LEAVES the
+port; the first two fight takes lost a job that way).
+- **Jammer cells** (`jam`, `jamlive`, `nojam`): the target is kit shïp 724
+  Kit Disc Yellow overridden (immobile, Shield 0, Armor 300, unarmed, AI 3 of
+  the neutral kit gövt 363) with ONE "DT Jammer 100" (oütf 626 overridden to
+  ModType 33, ModVal 100), 233 px from the port. The player (Kit Lancer)
+  disables it with the Kit Raider Gun turret (`loops/disable.mjs`, to the
+  pane's "Disabled") and then taps twelve JamM TurnAway Long (wëap 383:
+  JamVuln1 100, Seeker 0x0010 "turns away if jammed"; 30, then 5 damage).
+  Wave 3: a +100 type-1 jammer jams a V100 missile 98% of the time.
+  `jamlive`: never disabled, shïp Flags 0x0100 so the pane reads its armor.
+  `nojam`: no jammer.
+- **Fight cells** (`f_<attacker>`): V1, the yellow disc, immobile, unarmed,
+  Shield 0, Armor 1500 (300 in the first take), an AI 1 trader, at
+  (-200, -130); V2, the red disc, immobile, unarmed, Shield 0, Armor 4000,
+  shïp Flags 0x0010 (disabled only at 10%), AI 3, at (220, 150); the
+  attacker, the blue disc (Speed 250, Accel 400, Turn 60, Shield / Armor
+  3000, ONE Kit Raider Gun, Strength 100; victims Strength 1), at
+  (-500, -450): 439 px from V1, 937 px from V2. Attacker govts: stock gövt
+  137 Pirate (xenophobic, 0x1000) against Federation (gövt 128) victims, or
+  the Federation against Pirate-govt victims (a Federation enemy). The
+  player's Kit Lancer sits on the port CLOAKED (stock oütf 266, `u` at
+  take-off: the pirates would otherwise hunt him too), Tabbed to V1.
+  `_pre`: V1's mission has ShipGoal 5, so V1 starts out DISABLED.
+- Readout: 30 fps window recordings; per-frame centroids of the three disc
+  colours (`tools/track.mjs`, summarised by `tools/summ.py`: the attacker's
+  position, speed, distance to each victim, which victims are drawn), and
+  the target pane of every shot (`tools/panes.mjs`: "Disabled", or no
+  target once V1 is gone).
+
+**Findings.**
+
+1. **A disabled ship's jammers are off.** `jam_a` (30-damage missiles): the
+   player faced up, the target down-right; every missile curved round onto
+   it and the second hit destroyed it (its last 60 armor), 3.5 s after the
+   first launch. `jam_b` (5 damage): facing left, all twelve missiles looped
+   back onto the target, a stream of hits, and it was destroyed. `jamlive`
+   (the same target never disabled): all twelve flew out and turned up-left,
+   away from it (turn-away), none reached it, the pane read "Armor: 100%"
+   after. `nojam` (no jammer, disabled): destroyed, like `jam_b`. So the
+   +100 jammer that jams 12 of 12 against the live ship jams none once it
+   is disabled.
+2. **A warship shoots its disabled target until it is destroyed, ahead of
+   a live enemy.** Every attacker strafed V1 in passes straight through it
+   (85 px/s, turning about 120 px out), V1 read "Disabled" at 38-45 s and
+   was destroyed at 55.5-56.8 s, 11-18 s later, the passes unchanged in
+   between and the rate of damage the same (about 30 armor a second before
+   and after the disable): the Pirate AI 3 (`f_pirate3_b`, `f_pirate3_c`),
+   the Federation AI 3 (`f_navy3_b`), the Pirate AI 4 (`f_pirate4_a`) and
+   the Federation AI 4 (`f_navy4_a`), while V2 sat live 450-600 px away. Only after V1's death
+   did each fly to V2 and strafe it to the end of the run. (`f_navy3_a`,
+   with V2 lost to the BBS slip: V1 alone, the Federation AI 3 destroyed it
+   outright, the disable not seen apart.)
+3. **A ship that is already disabled is a target too, nearest first.** With
+   V1 disabled from the start (`_pre`, 439 px from the attacker against
+   V2's 937), the Federation AI 3 and the Pirate AI 3 each flew straight to
+   V1, strafed it and destroyed it (by 21-22 s), then went to V2.
+4. **No pirate boarded an NPC trader.** The Pirate govt's warships (four
+   runs) never stopped by V1 (no pass slower than the turnabouts, no dock), neither the
+   one that disabled it nor the one that found it disabled, and destroyed it
+   each time. (Wave 38: the same 0x1000 behaviour DOES dock on a disabled
+   PLAYER and rob him.) Caveat: V1 is a mission ship made ordinary by the
+   auto-abort (wave 61: an aborted mission's ship plunders like any other),
+   so a lingering "mission" mark cannot be ruled out entirely.
+5. Not reached: "prioritize alive threats" where the live enemy is the
+   NEARER one (only hulks nearer than it were run), AI 2 traders, a pirate
+   with a disabled PLAYER and a live enemy both about.
+
+**NovaJS before** (main 094491d1): a disabled target's jamming still jammed
+(`combat/jamming_plugin.ts` decideJam read the target's JammingComponent
+whatever its state); every NPC dropped a ship the moment it was disabled
+("a disabled ship is no longer a threat", `npc/npc_decision.ts`) and never
+came back to it (a 0x1000 warship flew to an NPC hulk to board it once no
+live enemy was left); a 0x1000 warship's hit floored an AI 1 / 2 NPC
+trader's armor at 1 (`npcPlunderSparesVictim`, a GUESS) so it could never
+kill one.
+
+**NovaJS now:**
+- `combat/jamming_plugin.ts` rule 6: a missile's one launch-time decision
+  takes no jamming from a DISABLED target; a missile jammed off a live ship
+  stays jammed. GUESS: InhJam goes off with the outfits (only outfit
+  jammers were run). Specs: `jamming_flight_integration_test.ts`.
+- `npc/npc_decision.ts` `huntsDisabledShips`: an ARMED AI 3 / AI 4 judges a
+  disabled ship like a live one (on-sight rule, MaxOdds, nearest first), so
+  it finishes what it disabled and hunts hulks; a 0x1000 warship still
+  leaves a disabled PLAYER to its board. A hulk is never an aggressor or a
+  sworn foe to retaliate against. Unarmed ships, AI 1 / 2 and the escort
+  orders are unchanged. GUESS: a nearer live enemy is taken first (the
+  nearest rule). Specs: `npc/npc_finish_disabled_test.ts`.
+- `npc/npc_plunder.ts` `npcPlunderSparesVictim`: the overkill floor is for
+  the PLAYER only (finding 4 refutes the NPC GUESS). Spec updated
+  (`npc_boarding_test.ts`). The NPC plunder run itself is left for UNARMED
+  0x1000 warships (an armed one now shoots the hulk first; GUESS, unmeasured
+  either way).
+- No schema change (synced components only, no PRNG draw added).
+
+Confidence: high for the jammer (four runs, every missile visible, a live
+control); high that warships finish what they disabled (four attackers,
+five runs, two govts, AI 3 and 4, the same timing) and that they go for a nearer
+hulk (two runs); medium for "no NPC plunder" (four pirate runs, AI 3 and AI 4, one
+with V1 disabled from the start; the mission caveat).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-distarget/`
+(`runs/<cell>_<take>/<ts>-<cell>/`: `recording.mp4`, `recording.events.json`,
+shots, `track.jsonl`; `plugins/xd_<mode>`, `pilotspecs/`, `scen/`, `tools/`
+gen / queue / track / summ / panes). `novaref recover` ended clean.
+
 ## Pending
 
 | id | question | status |

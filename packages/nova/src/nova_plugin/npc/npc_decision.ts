@@ -358,7 +358,7 @@ function engage(uuid: string, npc: NpcState, target: Target,
  * reference "Disabled targets: jammers, finishing, boarding (distarget)").
  * On the original an armed AI 3 of the stock Pirate govt (xenophobic,
  * 0x1000), one of the Federation, and AI 4 interceptors of both went on
- * strafing an unarmed, immobile AI 1 trader at the same rate for 15-18 s
+ * strafing an unarmed, immobile AI 1 trader at the same rate for 11-18 s
  * after it read "Disabled" and destroyed it (five runs) while a live enemy
  * sat 450-600 px away, and only then turned to the live one; a trader that
  * started out DISABLED, nearer than the live enemy, was flown to and
