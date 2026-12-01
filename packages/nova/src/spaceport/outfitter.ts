@@ -442,9 +442,11 @@ export class Outfitter extends Menu<Entity> {
         this.buttons.done.click.subscribe(this.done.bind(this));
         this.addButtons(this.buttons);
 
-        this.quantityDialog = new QuantityDialog(controlEvents);
+        this.quantityDialog = new QuantityDialog(controlEvents,
+            { displayAssets });
         this.sellAlert = new AlertConfirmDialog(controlEvents,
-            'OutfitterSellAlert', JETTISON_CONFIRM_LAYOUT, /* okOnly */ true);
+            'OutfitterSellAlert', JETTISON_CONFIRM_LAYOUT, /* okOnly */ true,
+            { displayAssets });
 
         // The selected item's picture. x 175 (not 174): sweeping our
         // capture against shipyard/earth_spaceport.png's Shuttle artwork

@@ -467,7 +467,8 @@ export class HangarDialog {
 
         // Centred on the screen, which is the container's origin.
         this.sellConfirm = new AlertConfirmDialog(controlEvents,
-            'HangarSellConfirm', SELL_CONFIRM_LAYOUT);
+            'HangarSellConfirm', SELL_CONFIRM_LAYOUT, false,
+            { displayAssets });
         this.container.addChild(this.sellConfirm.container);
     }
 

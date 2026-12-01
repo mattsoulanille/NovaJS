@@ -67,8 +67,8 @@ import {
 //
 // All the geometry lives in popup_layout.ts, measured off the original
 // hardware captures; only the art ids and the text style are here.
-type PopupStyle = 'offer' | 'briefing';
-const POPUP_FRAMES: Record<PopupStyle, [string, string, string]> = {
+export type PopupStyle = 'offer' | 'briefing';
+export const POPUP_FRAMES: Record<PopupStyle, [string, string, string]> = {
     offer: ['nova:8521', 'nova:8522', 'nova:8523'],
     briefing: ['nova:8524', 'nova:8525', 'nova:8526'],
 };
@@ -83,7 +83,7 @@ export const OFFER_POPUP_PICTS: readonly string[] = [
 // widths our (outline) Geneva matches most closely a shade above 9px: at
 // 9.4px every line of the sigma mission texts fits the original's line
 // breaks. The 12px leading is the bitmap font's own line pitch.
-const POPUP_FONT: Partial<PIXI.ITextStyle> = {
+export const POPUP_FONT: Partial<PIXI.ITextStyle> = {
     fontFamily: 'Geneva', fontSize: 9.4, fill: 0xffffff,
     align: 'left', wordWrap: false, lineHeight: POPUP_LINE_HEIGHT,
 };

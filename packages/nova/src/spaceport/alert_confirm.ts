@@ -2,11 +2,14 @@ import * as PIXI from 'pixi.js';
 import { firstValueFrom, Observable, Subject } from 'rxjs';
 import { ControlEvent } from '../nova_plugin/core/index.js';
 import { isReturnPress } from '../input_focus.js';
+import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
+import { enhancementEnabled } from '../enhancements.js';
 import {
     ALERT_ICON_X, ALERT_ICON_Y, ALERT_LABEL_FONT, AquaButton,
     drawIconPlaceholder,
 } from './alert_prompt.js';
 import { MenuControls } from './menu_controls.js';
+import { buildNovaDialog, NovaDialogParts } from './nova_dialog.js';
 
 /**
  * The original's native Aqua YES/NO ALERT: a question and Cancel beside
@@ -47,6 +50,10 @@ export const JETTISON_CONFIRM_LAYOUT: AlertConfirmLayout = {
  * Escape). While shown it owns the keyboard (its MenuControls tops the
  * focus stack, and a capture-phase listener answers Return / Escape), and
  * a modal shield swallows pointer events outside the panel.
+ *
+ * Given `displayAssets`, the alert can also be drawn in the game's own
+ * popup frame, with the "Nova-style game dialogs" enhancement on
+ * (nova_dialog.ts; read at each show). Same keys, same answers.
  */
 export class AlertConfirmDialog {
     container = new PIXI.Container();
@@ -54,13 +61,22 @@ export class AlertConfirmDialog {
     private result = new Subject<boolean>();
     private promptText: PIXI.Text;
     private confirmButton: AquaButton;
+    /** The Aqua panel, its text and its buttons. */
+    private readonly aqua = new PIXI.Container();
+    /** The Nova-style variant, while one is showing. */
+    private nova?: NovaDialogParts;
+    private readonly okOnly: boolean;
+    private readonly displayAssets?: DisplayAssetDataInterface;
     private keyListener = (event: KeyboardEvent) => this.onKey(event);
 
     constructor(controlEvents: Observable<ControlEvent>, name: string,
         layout: AlertConfirmLayout = JETTISON_CONFIRM_LAYOUT,
-        okOnly = false) {
+        okOnly = false,
+        options: { displayAssets?: DisplayAssetDataInterface } = {}) {
         this.container.name = name;
         this.container.visible = false;
+        this.okOnly = okOnly;
+        this.displayAssets = options.displayAssets;
 
         const shield = new PIXI.Graphics()
             .beginFill(0x000000, 0.001)
@@ -82,14 +98,15 @@ export class AlertConfirmDialog {
             .endFill();
         drawIconPlaceholder(panel, left + ALERT_ICON_X, top + ALERT_ICON_Y);
         panel.eventMode = 'static';
-        this.container.addChild(panel);
+        this.container.addChild(this.aqua);
+        this.aqua.addChild(panel);
 
         this.promptText = new PIXI.Text('', {
             ...ALERT_LABEL_FONT, wordWrap: true,
             wordWrapWidth: layout.width - layout.textX - 10,
         });
         this.promptText.position.set(left + layout.textX, top + layout.textY);
-        this.container.addChild(this.promptText);
+        this.aqua.addChild(this.promptText);
 
         const cancel = new AquaButton('Cancel', left + layout.cancelX,
             top + layout.buttonY, layout.buttonWidth, layout.buttonHeight,
@@ -99,7 +116,7 @@ export class AlertConfirmDialog {
             left + layout.confirmX, top + layout.buttonY,
             layout.buttonWidth, layout.buttonHeight,
             true, () => this.result.next(true));
-        this.container.addChild(cancel.container,
+        this.aqua.addChild(cancel.container,
             this.confirmButton.container);
 
         this.controls = new MenuControls(controlEvents, {});
@@ -116,6 +133,11 @@ export class AlertConfirmDialog {
     /** Whether the alert is up. */
     get shown(): boolean {
         return this.container.visible;
+    }
+
+    /** Whether the alert now showing is the Nova-style variant. */
+    get novaStyle(): boolean {
+        return this.nova !== undefined;
     }
 
     /** Current alert message text (for headless inspection). */
@@ -142,6 +164,16 @@ export class AlertConfirmDialog {
     async show(prompt: string, confirm = 'OK'): Promise<boolean> {
         this.promptText.text = prompt;
         this.confirmButton.setLabel(confirm);
+        this.dropNova();
+        if (this.displayAssets && enhancementEnabled('enhNovaStyleDialogs')) {
+            this.nova = buildNovaDialog(this.displayAssets, {
+                text: prompt,
+                accept: confirm === 'OK' ? 'Okay' : confirm,
+                refuse: this.okOnly ? undefined : 'Cancel',
+            }, () => this.result.next(true), () => this.result.next(false));
+            this.container.addChild(this.nova.root);
+        }
+        this.aqua.visible = !this.nova;
         this.container.visible = true;
         this.controls.bind();
         // Headless (specs, under node) there is no window: the alert is
@@ -154,6 +186,14 @@ export class AlertConfirmDialog {
             target?.removeEventListener('keydown', this.keyListener, true);
             this.controls.unbind();
             this.container.visible = false;
+            this.dropNova();
+        }
+    }
+
+    private dropNova() {
+        if (this.nova) {
+            this.nova.root.destroy({ children: true });
+            this.nova = undefined;
         }
     }
 

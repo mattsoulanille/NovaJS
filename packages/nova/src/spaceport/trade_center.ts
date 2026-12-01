@@ -207,7 +207,8 @@ export class TradeCenter extends Menu<Entity> {
         this.buttons.done.click.subscribe(this.done.bind(this));
         this.addButtons(this.buttons);
 
-        this.quantityDialog = new QuantityDialog(controlEvents);
+        this.quantityDialog = new QuantityDialog(controlEvents,
+            { displayAssets });
 
         // "Commodity:" / "In Hold:" / "Price:" are all LEFT-aligned in
         // the original; only the quantities and prices under them are

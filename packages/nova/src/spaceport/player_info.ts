@@ -512,7 +512,7 @@ export class PlayerInfoDialog {
         // The confirmation is centred on the screen, which is the
         // container's origin (the frame sits at the layout's offset).
         this.jettisonConfirm = new AlertConfirmDialog(controlEvents,
-            'JettisonConfirm');
+            'JettisonConfirm', undefined, false, { displayAssets });
         this.container.addChild(this.jettisonConfirm.container);
         void displayAssets.data.StringTable.get(JETTISON_STRING_TABLE)
             .then(table => {
