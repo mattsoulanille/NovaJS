@@ -410,6 +410,19 @@ if (PHASES.includes('stock')) {
     console.log(`  offline sim status: ${JSON.stringify(offlineTick)}`);
     await cdp.send('Network.emulateNetworkConditions',
         { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+
+    // Back online: the title's "Use the server's data" forgets the folder.
+    await page.goto(`${BASE}/?mute=1&byoTestHook`, { waitUntil: 'domcontentloaded' });
+    await titleBuilt(page);
+    await page.screenshot({ path: path.join(OUT, 'local_title_buttons.png') });
+    await Promise.all([
+        page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page.evaluate(() => [...document.querySelectorAll('#nova-byo-title-links button')]
+            .find(b => b.textContent === 'Use the server\'s data').click()),
+    ]);
+    await titleBuilt(page);
+    check(await page.evaluate(() => window.novaBoot?.local === undefined),
+        'the title\'s "Use the server\'s data" goes back to the server\'s data');
     await browser.close();
 }
 
