@@ -37414,6 +37414,139 @@ says "Destination System:" for every non-current system.
 `11-done_n3_then_lane.png`). `novaref recover` ended clean (Matt matches
 its backup).
 
+### Fighters joining an afterburning carrier (fighterjoin), NOVAREF_OWNER=fighterjoin: bay fighters launched while the carrier burns are in their slots about 0.6 s after the launch and are CARRIED there at the burner's speed (Fed Vipers, 236 px/s, behind a Starbridge at about 315 px/s; at plain thrust about 1.6 s); hired escorts held back and recalled behind the same burner are NOT lifted (they fall behind at their own top speed); carried followers' engines glow with their LEADER's drive: lit while it thrusts (from rest and at a steady top speed), at the burner level while it burns, dark while it coasts or turns about (2026-11-30)
+
+**Question** (Matthew, 2026-11-30, Cade_Connelly_bay_launch_sound.plt, an
+ARPIA Illyana): "With afterburner on, spawning Hayai results in them lagging
+behind, while in original Nova, they join formation successfully." And:
+"When in formation, original nova grants escorts some degree of speed boost
+so they can keep up with the parent ship." Then (the hub, same session):
+"Escorts keeping pace with the parent ship using RCS to move forwards are
+not showing their engine glow, while in original Nova, they do."
+
+**Rig** (all stock data; evidence `tools/gen.mjs`): the player's Starbridge
+(shïp 133: 180 px/s, inertial, glow art, no running lights) with ONE stock
+Viper Bay (wëap 149, 4 Fed Vipers: shïp 144, 236 px/s, glow art) and the
+stock Afterburner (oütf 197), regular play, on the empty Kit Chain (start
+decoration spöb 1096). The Vipers' top speed sits between the Starbridge's
+thrust and its burner. Four runs, one keys step each, 60 fps window
+recordings:
+- `fj_ab`: Up 3 s, `z` with it, three launches 2.2 s apart while burning,
+  14 s, `z` released (Up 5 s), coast 4 s. The Starbridge's 400 units of fuel
+  ran the burner dry about 11 s in (it sputtered on the recharge for 3 s,
+  then plain thrust).
+- `fj_up`: three launches at plain thrust, 10 s, then `z` 6 s, Up 3 s,
+  coast 4 s.
+- `fj_rest`: three launches at rest, 8 s; Up 5 s; coast 3 s; `z` alone 4 s;
+  coast 3 s; Down 3 s.
+- `fj_hire`: two HIRED stock Lightnings (shïp 135, 225 px/s, glow art): Up
+  4 s, coast 3 s; `v`; Up 2 s, then `z`; `c` 3 s into the burn; burn 15 s;
+  Up 6 s; coast 4 s.
+Read per frame (`tools/track.mjs`): blobs of luma 55+ and 25+ px round the
+player (who sits at window (318, 302), heading fixed), linked into tracks
+(`tools/tracks.mjs`); a blob's GLOW is its count of COLOURED pixels (max
+channel 90+, max - min 60+: hulls are grey, plumes blue / orange / green),
+checked on the abglow Starbridge (0 coasting, 7-9 under thrust, 16-25 on
+the burner). Off-screen escorts from the radar (`tools/radar.mjs`; 31.5 px
+a radar pixel, from the start decoration's recession at the burner).
+
+**Findings.**
+
+1. **Launched on the burner, the fighters join at once.** `fj_ab`: each
+   Viper came out of the Starbridge (merged with its blob for the first
+   0.2 s), moved about 12-15 px relative to it at a steady 0.8 px a frame
+   (about 48 px/s) straight to its slot, stopped there within a frame or
+   two, 0.6 s after the key (the second and third came out of the
+   burner's plume, merged with the Starbridge's blob, already in their
+   slots), and did not move relative to the Starbridge again beyond a
+   3-4 px drift over the next 10 s:
+   carried at about 315 px/s, a third over their own 236. The slots: the
+   two wings about 20 px back and 22 px out, the third 41 px dead astern.
+   No forward excursion at all.
+2. **At plain thrust the same, a little slower.** `fj_up` (180 px/s): the
+   first Viper showed ahead of the Starbridge moving forward at 0.5-1 px a
+   frame for about 0.4 s (about 10 px; 30-60 px/s, braking), then flew back
+   to its slot at about 0.8 px a frame and stopped dead on it, 1.7 s after
+   the key. Once settled, `z` (6 s) moved them 2-4 px for good and nothing
+   else: settled fighters are carried behind the burner, like fastlead's
+   escorts.
+3. **At rest the kick is long.** `fj_rest`: each Viper flew out about 136
+   px (1.6-1.8 px a frame at first) in about 1.1 s, then came back at
+   0.7-1.3 px a frame to its slot (about 2.5 s a launch): E8's at-rest kick.
+   So under way the launch kick is shed far sooner than at rest (open: why).
+4. **Hired escorts out of formation are not lifted.** `fj_hire`: held (`v`)
+   while the Starbridge left, recalled (`c`) 3 s into its burn, the two
+   Lightnings fell behind on the radar at 3.2 radar px a second (about 100
+   px/s: they flew at about 215 px/s against the burner's 315) and never
+   came back on screen in the 25 s left; after the burner ran dry the gap
+   still held (the Starbridge's overspeed bleeding off under Up). fastlead's
+   hm_move again, now under the burner: a far escort gets no boost.
+5. **The glow of a carried follower is its leader's.** `fj_ab`: the three
+   carried Vipers' glow counts were 5-10 while the Starbridge burned (its
+   own 15-26), 3-6 on plain thrust at its steady top speed (its own 6-11,
+   23-35 s) and 0 the moment it coasted: Up released at 35.54 s, the
+   Starbridge's glow faded 35.60-35.72 s and the Vipers' 35.60-35.80 s,
+   together. The burner -> thrust step (the tank running dry at 23.2 s)
+   moved both the same frame. `fj_rest`: Up from rest lit the carried
+   Vipers (1-2 at that heading, the Starbridge's 5-6) through the climb AND
+   at the steady top speed; coast dark; `z` alone from a coast lit them at
+   3-5 (the Starbridge's 12-17); Down (the Starbridge turning about, its own
+   glow dark) left them dark too. `fj_hire`: the two Lightnings in their
+   slots went 28-32 (their coloured hull at rest) to 78-102 the instant
+   the Starbridge thrust from rest, back to 28-32 when it coasted. `fj_up`'s
+   heading (straight down the screen) hid every plume behind its hull (the
+   Starbridge's own read 0 under thrust): not used for the glow.
+
+**NovaJS before** (main 2caf23fa): a fighter left its bay at its carrier's
+velocity plus the kick, and the per-tick cap bled everything over its own
+top speed off at 0.8 x its acceleration before it could settle, so it was
+never carried. Headless, Matthew's pilot (`N/scripts/fighter_join_browser.mjs`,
+the Illyana burning at 314 px/s, its Hayai 236): the three ended the 14 s
+burn 1,134-1,405 px behind, never carried. A carried follower drew no glow
+(its own `accelerating` is 0).
+
+**NovaJS now:**
+- `npc/npc_formation.ts` / `npc_formation_system.ts`: a bay fighter JOINS
+  from its launch (`Formation.joining`, set by `bay_plugin.ts`): until it is
+  first carried, `FormationCarrySystem` lifts its top speed to its carrier's
+  speed plus its own (`formationJoinSpeedCap`), so it flies to its slot in
+  the carrier's frame. Any bail from station-keeping (an order away, a
+  disabled hull, a jump, a landing, a lost leader) ends the join for good,
+  so a recalled fighter flies at its own speed like the hired escorts.
+  Schema: Also under 8 (6002ccd4b2ef0c84 -> 58958fbab3b28baf). GUESSES: the
+  lift's size (only the carrier's part is measured) and that it ends at the
+  first carry rather than at some distance. Specs:
+  `npc_formation_system_test.ts` (joins a leader twice its top speed;
+  without the join it falls behind; an order away ends it),
+  `escorts/bay_fighter_join_test.ts` (stock Fed Carrier Viper Bay, the
+  carrier at 330 px/s: both Vipers carried at its speed).
+- `display/ship_motion_display.ts` `glowDrive`, `animation_graphic_plugin.ts`
+  ObjectDrawSystem (display-only): a follower with `Formation.carried`
+  takes its leader's `accelerating` and burner reading for its own glow
+  ramp, so it lights, brightens and fades with the leader. Spec:
+  `ship_motion_display_test.ts`.
+- Headless after, the same pilot: all three Hayai carried at 314 px/s
+  4.3-5.3 s after their launches and held there through the burn; on Up
+  alone their glow level 1.00 with the Illyana's, 1.44 on its burner, 0
+  coasting. **Still different:** the original's fighters were in their
+  slots about 0.6 s after the launch; NovaJS's fast-engined Hayai still swing
+  out 130-160 px on the at-rest kick law (E8 waves 41/42: a 0.8 s coast,
+  then a brake) and take about 5 s. The original sheds the kick much sooner
+  under way (findings 2, 3) and closes at a steady ~50 px/s, stopping dead
+  on the slot; neither is modelled (open).
+
+Confidence: high that launched fighters join and are carried under the
+burner (three fighters, every frame, two runs), that recalled hired
+escorts are not lifted (radar, one run, with fastlead's hm_move), and that
+a carried follower's glow follows its leader's thrust, burner and coast
+(two hulls, three runs, frame-level timing); medium for the launch-kick
+contrast between rest and under way (one run each).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-fighterjoin/`
+(`runs/<ts>-fj_<cell>/recording.mp4` + `recording.events.json`,
+`track.jsonl`; `pilotspecs/`, `scen/`, `tools/` gen / queue / track /
+tracks / radar). `novaref recover` ended clean (Matt matches its backup).
+
 ## Pending
 
 | id | question | status |
@@ -37476,6 +37609,7 @@ its backup).
 | Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech?) and victory speech, masked by weapons fire. |
 | fastlead leftovers | (1) Is there a lead escort on attack runs (`at_aslow1`: a slow escort first in the roster; and which escort leads: first hired, fastest, nearest)? (2) Why the slow cloaked leader's chases end 0-0.6 s after the gap is back under 365 px but the fast one's 0.9-1.9 s. (3) The overshoot past a cloaked player that stopped after an 800 px hop. (4) Does a defend order's engagement burn like an attack? (5) Is a carried escort kept on its slot round a TURNING fast leader, and are inertialess escorts carried? | **Backlog follow-up 2026-11-30** (see the fastlead section): (1) no roster leader (a slow first-hired escort led nobody; the fast ones lined up on the escort nearest the target, nearest vs first-there not separable); (4) **answered**: a defend engagement burns exactly as an attack (NovaJS right); (2) a third speed (117 px/s) measured: long chases stop on a point LED along the leader's motion, a short hop from rest on its bare position; NovaJS (with the discs' real 180 deg/s turn) is off at 44, 117 and 130 px/s, the rule is still open; (3), (5) open (rig `scripts/novaref/kits/xl_fastlead.mjs` + evidence `20261130-blfastlead/tools/genbl.mjs`) |
 | Stray shots (strayshot) | How easily does a stray player shot turn a ship hostile? | **answered 2026-11-29** (AI 3 / AI 4, bolts and blasts): see "Stray shots and hostility (strayshot)" above. **Backlog follow-up 2026-11-30** (same section): the clock restarts after a pause of about 1.2 s (1.06 s kept, 1.33-2.63 s never; 1.13-1.28 s soft, late), AI 1 / AI 2 take 4.3-8.5 s (an interceptor's time), armor-only hits and a Federation bystander are the same, a turret beam held on its target from inside it hits it (an untargeted one passes through); applied. Left: an ESCORT's stray (rig `SS_TWIN` built, not run); a beam stray from outside B; a good record; a nosy govt as the bystander's (both built, not run); the soft 1.13-1.28 s band; the calibration outlier (a B targeted several times a minute earlier turned after about 1 s of turret strays); the spread (the fifth 0.93 s stray turned B three times in four). |
+| fighterjoin leftovers | (1) Why the launch kick is shed so much sooner under way (fj_up: about 10 px ahead at 180 px/s) than at rest (fj_rest: about 136 px out): a rule on the carrier's speed, or the fighter's own top speed capping carrier + kick? (2) The closing law near the slot: the Vipers closed at a steady ~50 px/s relative and stopped dead on it. (3) Does the join lift also apply to a hired escort that lost its slot NEAR its leader (a turn, a re-flow), or only to a launch? | **open** (rig: `~/.local/share/novaref/evidence/20261130-fighterjoin/tools/gen.mjs`; a Speed-1000 bay under way would separate the two readings of (1)) |
 
 ## Catalogue
 
