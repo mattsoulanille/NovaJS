@@ -1,0 +1,19 @@
+{
+  "name": "novaref-maplabel-tichel",
+  "edits": {
+    "stellar": 1405,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "exploreAll": true,
+    "explored": {
+      "152": 0,
+      "324": 0
+    },
+    "missionBits": {},
+    "nickname": "Probe",
+    "shipName": "maplabel-tichel"
+  }
+}

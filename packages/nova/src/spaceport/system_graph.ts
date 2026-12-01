@@ -238,6 +238,8 @@ export class SystemGraph {
      * overrides the multi-jump route's first hop. */
     private singleFirst = false;
     private infoSelected?: string;
+    /** {@link infoIsDestination}. */
+    private destinationCaption = false;
     private routes: Map<string, string[]>;
     /** Every system's "place" (name + map coordinates), for {@link
      * samePlace}: stacked duplicates of one system share it. */
@@ -611,11 +613,49 @@ export class SystemGraph {
         return this.infoSelected;
     }
 
+    /**
+     * Whether the column's caption reads "Destination System:"
+     * (starmap_properties.ts starmapCaption) — the original's switch,
+     * measured in reference "Star map caption and gate-map nebulae
+     * (maplabel)". A plain click on a neighbour (the single jump), Tab,
+     * and opening the map on the next jump turn it on; a plain click on
+     * any other system (the current one included) and Clear Route turn it
+     * off; a shift-click, a Find and Space leave it as it was, so a
+     * shift-click route reads "Destination" after a plain click on its
+     * first hop and "Selected" otherwise, and Space can show the current
+     * system as "Destination System:". Route mode only.
+     */
+    get infoIsDestination(): boolean {
+        return this.destinationCaption;
+    }
+
+    /**
+     * What the full map's column shows as it opens: the next jump of the
+     * route (route.ts effectiveRoute) as "Destination System:", or the
+     * current system as "Current System:" when nothing is plotted
+     * (measured, maplabel: a map reopened over a multi-jump route showed
+     * its first hop, over a single jump that jump). The view itself
+     * stays centred on the current system.
+     */
+    showOpeningInfo() {
+        const next = this.getEffectiveRoute()[0];
+        this.selectForInfo(next ?? this.currentSystem, next !== undefined);
+    }
+
     clearRoute() {
         this.pinned = [];
         this.single = undefined;
         this.singleFirst = false;
         this.routeChanged.next();
+        if (!this.miniMap && !this.selectable) {
+            // The caption goes back to "Selected" (or "Current") for
+            // whatever the column shows (maplabel: "Destination System:
+            // Unin" read "Selected System: Unin" after Clear Route).
+            this.destinationCaption = false;
+            if (this.infoSelected !== undefined) {
+                this.infoSelection.next(this.infoSelected);
+            }
+        }
         this.drawRoute();
     }
 
@@ -637,7 +677,8 @@ export class SystemGraph {
         this.single = cycleSingle(neighbours, this.single, direction);
         this.singleFirst = false;
         if (this.single !== undefined) {
-            this.selectForInfo(this.single);
+            // "Destination System:" whatever the caption was (maplabel).
+            this.selectForInfo(this.single, true);
         }
         this.routeChanged.next();
         this.drawRoute();
@@ -728,11 +769,17 @@ export class SystemGraph {
      * also focuses it — the column goes back to the current system and
      * the prompt, the brackets to its dot — while the pick stays what Done
      * transits to (measured, reference "Gate map buttons (gatemapui)": a
-     * pick, Space, Done still transited to it).
+     * pick, Space, Done still transited to it). On the full star map the
+     * column shows the current system too, its caption kept (measured,
+     * maplabel: after a Tab and a Find, Space read "Destination System:
+     * Tichel" for the current Tichel), the route untouched.
      */
     focusCurrent() {
         this.center();
         if (!this.selectable) {
+            if (!this.miniMap) {
+                this.selectForInfo(this.currentSystem);
+            }
             return;
         }
         this.pickerFocus = undefined;
@@ -865,7 +912,13 @@ export class SystemGraph {
         return i < 0 ? undefined : this.clickTargets[i].system;
     }
 
-    private selectForInfo(system: string) {
+    /** Shows `system` in the column, setting the caption's switch
+     * ({@link infoIsDestination}) when `destination` is given and leaving
+     * it otherwise. */
+    private selectForInfo(system: string, destination?: boolean) {
+        if (destination !== undefined) {
+            this.destinationCaption = destination;
+        }
         this.infoSelected = system;
         this.infoSelection.next(system);
         this.drawRoute();
@@ -943,9 +996,12 @@ export class SystemGraph {
             // taken when the route can reach it through systems the map
             // draws, explored or not (route.ts canPin) — and, with the
             // "Map auto-routing" enhancement off, only one jump past the
-            // route's end, as in the original; otherwise the click just
-            // inspects the system, like a plain click on a non-neighbour.
-            // Unpinning is always allowed.
+            // route's end, as in the original. A shift-click the route
+            // cannot take changes nothing, the column included (measured:
+            // wave 2's M4, and maplabel's shift-clicks two jumps out).
+            // Unpinning is always allowed. Either way the column's caption
+            // is left as it was (maplabel: "Destination System:" after a
+            // plain click on a neighbour, "Selected System:" otherwise).
             if (this.pinned.includes(system)) {
                 this.pinned = this.pinned.filter(p => p !== system);
                 this.routeChanged.next();
@@ -955,16 +1011,24 @@ export class SystemGraph {
                     enhancementEnabled('enhMapAutoRoute'))) {
                 this.pinned = [...this.pinned, system];
                 this.routeChanged.next();
+            } else {
+                return;
             }
+            this.selectForInfo(system);
         } else if (adjacentSystems(this.adj, this.currentSystem)
             .includes(system)) {
             // A plain click on an adjacent system sets (or toggles off) the
-            // single-jump route. Clicking anything else only inspects it.
+            // single-jump route, and reads "Destination System:" while it
+            // is the jump (maplabel).
             this.single = this.single === system ? undefined : system;
             this.singleFirst = false;
             this.routeChanged.next();
+            this.selectForInfo(system, this.single !== undefined);
+        } else {
+            // Clicking anything else only inspects it: "Selected System:",
+            // or "Current System:" for the current one (maplabel).
+            this.selectForInfo(system, false);
         }
-        this.selectForInfo(system);
     }
 
     /** Draws the destination-picker overlay (starmap_draw.ts

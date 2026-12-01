@@ -1,5 +1,6 @@
 // The starmap's properties panel: the right-hand column (Current /
-// Destination System, Government, Legal Status, Goods Traded, Services)
+// Destination / Selected System, Government, Legal Status, Goods Traded,
+// Services)
 // and the Ports / Navigation Hazards readouts under the map pane. The
 // CONTENT is a pure function of the system, the player's knowledge of it
 // and their legal records (systemProperties); the layout constants and the
@@ -95,6 +96,28 @@ export interface PropertyLine {
 export const UNINHABITED_SYSTEM_INDEX = 333;
 export const UNINHABITED_SYSTEM_TEXT = 'Uninhabited System';
 
+/** The star map column's three first captions (STR# 2002 "misc strings"
+ * holds the last two at 0-based 337 / 338). */
+export const CURRENT_SYSTEM_CAPTION = 'Current System:';
+export const SELECTED_SYSTEM_CAPTION = 'Selected System:';
+export const DESTINATION_SYSTEM_CAPTION = 'Destination System:';
+
+/**
+ * The star map column's first caption for the system it shows. The
+ * original keeps a DESTINATION switch beside the shown system, set and
+ * cleared by what the player does, not worked out from the route
+ * (measured, reference "Star map caption and gate-map nebulae
+ * (maplabel)"; SystemGraph.infoIsDestination keeps it): on, "Destination
+ * System:" whatever is shown — even the current system, after a Space;
+ * off, "Current System:" for the current system and "Selected System:"
+ * for any other.
+ */
+export function starmapCaption(isCurrent: boolean,
+    destination: boolean): string {
+    return destination ? DESTINATION_SYSTEM_CAPTION
+        : isCurrent ? CURRENT_SYSTEM_CAPTION : SELECTED_SYSTEM_CAPTION;
+}
+
 /** Everything the properties panel shows for one system. */
 export interface SystemProperties {
     /** The right-hand column's groups, in draw order. */
@@ -124,16 +147,16 @@ export function systemProperties(system: SystemData | undefined,
     universe: Pick<MissionUniverse, 'getGovt' | 'getPlanet'>,
     legalRecords: ReadonlyMap<string, number>,
     /** The first group's caption in place of "Current System:" /
-     * "Destination System:" — the gate map's pick reads "Hypergate
-     * Destination:" (reference "Gate map, wave 24" / "wave 27"). */
+     * "Selected System:" — the star map's ({@link starmapCaption}), or
+     * the gate map's pick, "Hypergate Destination:" (reference "Gate map,
+     * wave 24" / "wave 27"). */
     titleOverride?: string): SystemProperties {
     const lines: PropertyLine[] = [];
     const addLine = (slot: PropSlot, label: string, values: string[]) => {
         lines.push({ slot, label, values });
     };
 
-    const title = titleOverride
-        ?? (isCurrent ? 'Current System:' : 'Destination System:');
+    const title = titleOverride ?? starmapCaption(isCurrent, false);
     const known = knownSystemProperties(discovery);
     if (!system || !known.identity) {
         addLine(PropSlot.System, title, ['<Unknown>']);
@@ -162,9 +185,9 @@ export function systemProperties(system: SystemData | undefined,
     // stellar-less system (Kit Disab One) and a gate-only one (VNP-001,
     // VNP-002); GUESS for a system whose stellars are all uninhabited or
     // unlandable (e.g. Pollux-like rocks, the Wraith systems), which follows
-    // its grey dot. The title keeps NovaJS's "Destination System:" (the
-    // reference's "Selected System:" for one click is one sample, not
-    // followed up).
+    // its grey dot. The title is the caller's (starmapCaption: the
+    // reference's "Selected System:" there was a click on a
+    // non-neighbour).
     if (!systemIsInhabited(system.planets, id => universe.getPlanet(id))) {
         lines.push({
             slot: PropSlot.Government, label: UNINHABITED_SYSTEM_TEXT,

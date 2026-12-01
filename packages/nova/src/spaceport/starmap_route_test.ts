@@ -144,8 +144,10 @@ describe('the star map plots routes through every drawn system', () => {
         expect(map.getRouteState()).toEqual({ pinned: [], single: undefined });
         expect(map.getEffectiveRoute()).toEqual([]);
         expect(changes).toBe(0);
-        // It is still inspected, like any click on a system.
-        expect(map.infoSystem).toBe(vael);
+        // Nor is it inspected: the original leaves the column as it was
+        // (wave 2's M4; "Star map caption and gate-map nebulae
+        // (maplabel)").
+        expect(map.infoSystem).toBeUndefined();
         // Pinning the dim neighbour first is no way round it.
         map.clickSystem(thessaly, true);
         map.clickSystem(vael, true);
@@ -165,8 +167,9 @@ describe('the star map plots routes through every drawn system', () => {
             expect(map.getRouteState().pinned).toEqual([]);
             expect(map.getEffectiveRoute()).toEqual([]);
             expect(changes).toBe(0);
-            // The click still inspects the system.
-            expect(map.infoSystem).toBe(vael);
+            // The column is left as it was (maplabel: shift-clicks two
+            // jumps out changed nothing on the original).
+            expect(map.infoSystem).toBeUndefined();
         });
 
         it('builds the same route pin by pin', () => {

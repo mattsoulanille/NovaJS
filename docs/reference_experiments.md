@@ -37462,7 +37462,9 @@ Find's prefix matching and the unexplored rule beyond an offered
 destination (only exact names of N3 and nonsense were run). Side finding:
 the star map's column reads "Selected System:" for a plotted multi-jump
 target and a non-neighbour click (runs 1-2, `03-regmap_multi.png`); NovaJS
-says "Destination System:" for every non-current system.
+says "Destination System:" for every non-current system. Measured and
+applied in "Star map caption and gate-map nebulae (maplabel)" below: the
+caption is a switch set by what the player does, not the route's shape.
 
 **Evidence:** `~/.local/share/novaref/evidence/20261130-gatemapui/`
 `20261130-194256-gatemapui_interactive/` (run 1: `02-regmap1.png`,
@@ -37481,6 +37483,124 @@ says "Destination System:" for every non-current system.
 `08-gm_second_open.png`, `09-gm_pick_n3.png`, `10-gm_n3_then_lane.png`,
 `11-done_n3_then_lane.png`). `novaref recover` ended clean (Matt matches
 its backup).
+
+### Star map caption and gate-map nebulae (maplabel), NOVAREF_OWNER=maplabel: the star map column's first caption is a SWITCH the player's actions set, not the route's shape: a plain click on a neighbour, Tab and opening the map on a plotted jump read "Destination System:"; a plain click on any other system (two jumps out, unexplored, the current one) and Clear Route turn it off ("Selected System:", or "Current System:" for the current system); a shift-click, a Find and Space keep it, so Space can read "Destination System: <the current system>" (2026-11-30)
+
+**Question** (gatemapui's side finding, Matthew 2026-11-30 "Sure"): when
+does the star map's column read "Destination System:" and when "Selected
+System:"? A neighbour, a 2+-jump system, an unexplored one, after a
+plotted route, after Clear Route.
+
+**Rig.** Stock data, no plug-in. Pilot `scripts/novaref/pilots/maplabel_tichel.json`
+(the game-made base's Shuttle at stellar 1405 HG-Tichel, sÿst 129 Tichel;
+every system explored but Kon 152 and Wittor 324). Tichel's neighbours:
+Kania 128, SPC-050 325, Unin 327, Sol 130, Fomalhaut 136. One hand-driven
+run of `scenarios/maplabel_interactive.json` (`e`, `m`, then inbox
+steps); the map opened at 177.7 %, Tichel at window (354, 264), so a
+system (x, y) map units from it sits at (354 + 1.777 x, 264 + 1.777 y):
+Kania (441, 157), Unin (413, 319), Aria (477, 342), Uroa (421, 363),
+Fomalhaut (345, 211), Kon (371, 157), Vega (247, 264), Alphara (247, 317).
+Clear Route (329, 541). Each row is one step and its shot, in order (the
+state carries from row to row).
+
+| # | step | the column | route / nav panel |
+|---|---|---|---|
+| 1 | `m` | **Current System: Tichel** | nothing plotted; Clear Route grey |
+| 2 | click Kania (a neighbour) | **Destination System: Kania** | single jump to Kania (thin green); nav "Hyperspace Kania"; Clear Route **grey** |
+| 3 | click Kania again | Destination System: Kania | **still picked** (a second click does not un-pick it) |
+| 4 | click Uroa (two jumps, explored) | **Selected System: Uroa** | the jump to Kania **dropped** (nav "No Destination") |
+| 5 | click Kon (unexplored dim ring, two jumps) | **Selected System: <Unknown>** | none |
+| 6-7 | shift-click Alphara, then Vega (neither adjacent to Tichel) | unchanged (<Unknown>) | nothing taken (no auto-route) |
+| 8 | click Kania | Destination System: Kania | single jump |
+| 9 | click Vega (two jumps) | Selected System: Vega | jump dropped |
+| 10 | click Alphara (two jumps: not Tichel's neighbour) | Selected System: Alphara | none |
+| 11-12 | shift-click Vega, McMurdo | unchanged | nothing taken |
+| 13 | shift-click Unin (from "Selected") | **Selected System: Unin** | multi-jump route Tichel - Unin (strong green); Clear Route live; nav still "No Destination" while the map is open |
+| 14 | shift-click Aria | **Selected System: Aria** | route Tichel - Unin - Aria |
+| 15 | click Kania | Destination System: Kania | the route AND a single jump to Kania (nav "Kania") |
+| 16 | click Aria (the route's end, not a neighbour) | **Selected System: Aria** | the single jump dropped, the route kept |
+| 17 | `m`, `m` | **Destination System: Unin** (brackets on Unin; the view still centred on Tichel) | nav "Unin": the route's first hop |
+| 18 | click Kania, `m`, `m` | Destination System: Unin | the route only |
+| 19 | Clear Route | **Selected System: Unin** | none |
+| 20 | click Kania, shift-click NGC-1743 (Kania's neighbour, not Tichel's) | Destination System: Kania | the shift-click not taken |
+| 21 | `m`, `m` | Destination System: Kania | single jump |
+| 22 | click Tichel (the current system) | **Current System: Tichel** | the jump dropped |
+| 23 | shift-click Fomalhaut, then Kon | **Selected System: <Unknown>** | route Tichel - Fomalhaut - Kon |
+| 24 | `m`, `m` | Destination System: Fomalhaut | nav "Fomalhaut" |
+| 25 | Tab | Destination System: Kania | the route and a single jump to Kania |
+| 26 | Find "Uroa" (two jumps) | **Destination System: Uroa** (centred on it) | unchanged: nav still Kania |
+| 27 | Space | **Destination System: Tichel** | unchanged |
+| 28 | click Vega | Selected System: Vega | the single jump dropped |
+| 29 | Find "Uroa" | **Selected System: Uroa** | unchanged |
+| 30 | Space, Clear Route | **Current System: Tichel** | none |
+| 31 | click Kania, shift-click Unin | **Destination System: Unin** | single jump + route Tichel - Unin |
+| 32 | shift-click Aria | **Destination System: Aria** | route to Aria |
+| 33 | (after the gate's `l`, which made the nav "Stellar Navigation HG-Tichel") `m` | Current System: Tichel | the route drawn, no hyperspace nav |
+| 34 | click Vega, Find "Kania" (a neighbour) | **Selected System: Kania** | no jump picked: Find does not route |
+| 35 | Space, click Vega, Tab | Destination System: Kania | single jump |
+
+**The rule.** The column shows one system and keeps a DESTINATION switch
+beside it:
+- ON: a plain click on a neighbour of the current system (it becomes the
+  single jump), Tab, and the map opening on a hyperspace destination (it
+  then shows the next jump: a single jump, or a multi-jump route's FIRST
+  hop, rows 17, 21, 24).
+- OFF: a plain click on any other system (two or more jumps out,
+  unexplored, the current system), Clear Route, and the map opening with
+  no hyperspace destination.
+- KEPT: a shift-click (taken or not; one that is not taken changes
+  nothing at all, rows 6-7, 11-12, 20), a Find (rows 26, 29, 34) and
+  Space (row 27).
+- Caption: ON reads "Destination System:" whatever is shown (row 27: the
+  current system); OFF reads "Current System:" for the current system and
+  "Selected System:" for any other.
+
+That also explains the hand-taken references `map/map_multi_jump_route.png`
+and `multi_jump_route_and_normal_route_set.png` ("Destination System:
+<Unknown>" at a shift-click route's end): a plain click on the first hop,
+then shift-clicks, as rows 31-32. gatemapui run 2's "Selected System: Kit
+Gate Lane" was a shift-click from a fresh map (row 13). wave 2's M4
+("Destination System" at a route's end) is the same.
+
+Side findings (not applied; NovaJS keeps its own behaviour, see below):
+- A plain click on a non-neighbour DROPS the single jump (rows 4, 9, 16,
+  22, 28); NovaJS keeps it.
+- A second plain click on the picked neighbour keeps it picked (row 3);
+  NovaJS un-picks it (`system_graph.ts` `onClickSystem`).
+- Clear Route is GREY with only a single jump plotted (rows 2, 20; wave
+  2's M4 said so too); NovaJS lights it for a single jump
+  (`Starmap.refreshClearButton`, `hasRoute`).
+- A multi-jump route made while the map is open leaves the nav panel at
+  "No Destination" until the map closes (row 13). Row 18 reopened with
+  the route drawn and no single jump: either a reopen drops a single jump
+  beside a route, or the click on Kania (sent right after the shot) did
+  not land; not separated.
+- The original's shift-click takes only a neighbour of the route's end
+  (rows 6-7, 11-12, 20): NovaJS's "Map auto-routing" enhancement off.
+
+**NovaJS (main a56239dd).** `N/spaceport/starmap_properties.ts`
+`systemProperties`: "Current System:" for the current system,
+"Destination System:" for every other, whatever the route; the map opened
+on the current system every time (`Starmap.show`), Space only centred
+(`Starmap` `firePrimary`), and a shift-click the route could not take
+still showed the system ("still inspects"): **mismatch**.
+
+**Applied.** `SystemGraph` keeps the switch (`infoIsDestination`; set by
+`onClickSystem`'s plain clicks and `cycleSingleRoute`, cleared by
+`clearRoute`, left by shift-clicks, `findByName` and `focusCurrent`);
+`starmap_properties.ts` `starmapCaption` turns it into the caption; the
+map opens on the effective route's first hop as "Destination System:"
+(`SystemGraph.showOpeningInfo`); Space shows the current system in the
+column too (`focusCurrent`, the caption kept); a shift-click the route
+cannot take changes nothing (the column included). The three side
+findings above are left as NovaJS has them. Specs:
+`starmap_caption_test.ts`, `starmap_route_test.ts`; browser check
+`scripts/map_caption_nebula_browser.mjs` (at Tichel, the same steps).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-maplabel/`
+`20261130-210619-maplabel_interactive/` (`02-m01_open.png` ..
+`39-m35_tab_from_selected.png`, one shot a row, `recording.mp4`,
+`log.jsonl`). Prefs unchanged, `Last Pilot` restored.
 
 ### Fighters joining an afterburning carrier (fighterjoin), NOVAREF_OWNER=fighterjoin: bay fighters launched while the carrier burns are in their slots about 0.6 s after the launch and are CARRIED there at the burner's speed (Fed Vipers, 236 px/s, behind a Starbridge at about 315 px/s; at plain thrust about 1.6 s); hired escorts held back and recalled behind the same burner are NOT lifted (they fall behind at their own top speed); carried followers' engines glow with their LEADER's drive: lit while it thrusts (from rest and at a steady top speed), at the burner level while it burns, dark while it coasts or turns about (2026-11-30)
 

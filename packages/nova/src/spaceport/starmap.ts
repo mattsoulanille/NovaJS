@@ -39,7 +39,7 @@ import {
 import {
     DATE_FONT, DATE_RIGHT_X, HAZARDS_VALUE_X, HAZARDS_Y, PORTS_LABEL_X,
     PORTS_VALUE_X, PORTS_Y, PROP_LABEL_FONT, PROP_VALUE_FONT,
-    renderPropertyLines, systemProperties,
+    renderPropertyLines, starmapCaption, systemProperties,
 } from "./starmap_properties.js";
 import {
     defaultMapViewState, MapViewState, StarmapButtonRow, StarmapButtons,
@@ -346,8 +346,9 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
             map: this.done.bind(this),
             // Tab cycles through possible single-jump routes.
             nextTarget: () => this.systemGraph?.cycleSingleRoute(1),
-            // Space re-centers the view on the current system.
-            firePrimary: () => this.systemGraph?.center(),
+            // Space re-centers the view on the current system and shows
+            // it in the column, the caption kept (SystemGraph.focusCurrent).
+            firePrimary: () => this.systemGraph?.focusCurrent(),
             // Arrow keys pan the map (system_graph.ts panStep: 40 px, or
             // the original's 10 map units with smooth zoom off).
             up: () => this.systemGraph?.panStep(0, 1),
@@ -629,12 +630,15 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         // again, harmlessly): a lookup that throws part-way must leave the
         // column blank, not the previous system's lines, as it always has.
         this.propContainer.removeChildren();
+        const isCurrent = systemId === this.systemId;
         const { lines, ports, hazards } = systemProperties(
             this.allSystems?.find(s => s.id === systemId),
-            systemId === this.systemId, this.discoveryOf(systemId),
+            isCurrent, this.discoveryOf(systemId),
             this.universe,
             this.openOptions.legalRecords ?? this.getLegalRecords()
-                ?? new Map());
+                ?? new Map(),
+            starmapCaption(isCurrent,
+                this.systemGraph?.infoIsDestination ?? false));
         renderPropertyLines(this.propContainer, lines);
         this.portsValue.text = ports;
         this.hazardsValue.text = hazards;
@@ -679,7 +683,9 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         this.row.applyView(this.systemGraph);
         this.systemGraph.center();
         this.refreshClearButton();
-        this.showProperties(this.systemId);
+        // The column opens on the next jump ("Destination System:"), or
+        // on the current system with nothing plotted (maplabel).
+        this.systemGraph.showOpeningInfo();
         const date = this.openOptions.date ?? this.getDate();
         this.dateText.text = date ? formatMapDate(date) : '';
         try {

@@ -1,0 +1,24 @@
+{
+ "name": "maplabel_interactive",
+ "_comment": "maplabel (2026-11-30): the star map column's first caption (\"Destination System:\" / \"Selected System:\") and the gate map's nebulae. Stock data, no plug-in: the stock Shuttle on HG-Tichel (spöb 1405, sÿst 129 Tichel, on Obatta Nebula's top edge), every system explored but Kon (152) and Wittor (324). Enter Ship, record at 10 fps, then hand-driven steps (loops/interactive.mjs, inbox ~/.local/share/novaref/inbox/maplabel.jsonl) until {\"done\":true}; the pilot is pulled at the end.",
+ "pilot": {
+  "as": "novaref-scenario"
+ },
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "record": "start", "window": true, "fps": 10 },
+  { "wait": 1500 },
+  { "shot": "space", "window": true },
+  {
+   "script": "../loops/interactive.mjs",
+   "args": {
+    "inbox": "~/.local/share/novaref/inbox/maplabel.jsonl",
+    "maxMs": 2400000
+   }
+  },
+  { "record": "stop" },
+  { "shot": "end", "window": true }
+ ],
+ "pull": true
+}
