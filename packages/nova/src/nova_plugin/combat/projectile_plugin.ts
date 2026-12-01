@@ -47,6 +47,7 @@ import { pointDefenseFlockFacts, provokeGuidedLock } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
 import { isPointDefenseEnemy } from './hostility.js';
+import { firedByStellar } from './stellar_shot.js';
 import { ShipComponent } from '../ship/index.js';
 import { pointDefenseMayDamage } from './point_defense.js';
 import { GovtComponent } from '../core/index.js';
@@ -506,8 +507,16 @@ function projectileMayStrike(shot: ShotContext, otherUuid: string,
     // its new target through the same rule; a missile whose target
     // cloaked keeps flying with the lock suspended and passes
     // through everything else, which is correct per this rule.
-    if (!projectileData.proxHitAll
-        && otherUuid !== target?.target) {
+    //
+    // An armed STELLAR's shot follows the same rule whatever its
+    // guidance: it connects only with the ship it was fired at
+    // (stellar_shot.ts: measured for the ships it is not hostile to, a
+    // GUESS for an enemy it is not firing at). Its point defense keeps
+    // the PD rule below.
+    const targetOnly = !projectileData.proxHitAll
+        || (projectileData.guidance !== 'pointDefense'
+            && firedByStellar(owner?.owner, entities));
+    if (targetOnly && otherUuid !== target?.target) {
         // Asteroids are still fair game for guided weapons unless
         // the Seeker 0x0001 'passes over asteroids' flag is set.
         if (!other.components.has(AsteroidComponent)

@@ -220,6 +220,43 @@ describe('stellar weapons (spöb Weapon)', () => {
             expect(stellarHitsOn('trader', GOAL).length).toBe(0);
         });
 
+    describe('its shots and the ships in their way (reference "Planet fire '
+        + 'and bystanders (stellarff)")', () => {
+        const bystanders: Array<[string, string, (ship: Entity) => void]> = [
+            ['a clean player', SKIFF, player()],
+            ['a ship of its own government', CORSAIR, npc(MERIDIAN, 3)],
+            ['an independent ship', CORSAIR, ship =>
+                ship.components.set(NpcComponent,
+                    { aiType: 1, nextDecision: Number.MAX_SAFE_INTEGER })],
+        ];
+        for (const [label, shipId, setup] of bystanders) {
+            it(`fly through ${label} on the line of fire to its target`,
+                async () => {
+                    await addShip('raider', CORSAIR, [300, 0], npc(RAIDERS, 3));
+                    await addShip('bystander', shipId, [150, 0], setup);
+                    step(180);
+                    expect(stellarHitsOn('raider', BATTERY).length)
+                        .toBeGreaterThan(0);
+                    expect(stellarHitsOn('bystander', BATTERY).length).toBe(0);
+                });
+        }
+
+        // GUESS (stellar_shot.ts): unmeasured, the original always fired
+        // at the nearer of two enemies and never missed it.
+        it('fly through an enemy it is not firing at (a disabled raider '
+            + 'in front of a live one)', async () => {
+                const hulk = await addShip('hulk', CORSAIR, [150, 0],
+                    npc(RAIDERS, 3));
+                makeHulk(hulk, { armor: 100, armorRecharge: 0, shield: 0,
+                    shieldRecharge: 0 });
+                await addShip('raider', CORSAIR, [300, 0], npc(RAIDERS, 3));
+                step(180);
+                expect(stellarHitsOn('raider', BATTERY).length)
+                    .toBeGreaterThan(0);
+                expect(stellarHitsOn('hulk', BATTERY).length).toBe(0);
+            });
+    });
+
     it('never fires on a disabled ship', async () => {
         const raider = await addShip('raider', CORSAIR, [150, 0],
             npc(RAIDERS, 3));

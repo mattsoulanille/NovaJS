@@ -31,6 +31,7 @@ export * from './ship_explosion_plugin.js';
 export * from './target_plugin.js';
 export * from './stellar_enemy.js';
 export * from './stellar_weapon.js';
+export * from './stellar_shot.js';
 
 import { Domain, domainPlugin } from '../core/index.js';
 import { FireWeaponPlugin } from './fire_weapon_plugin.js';

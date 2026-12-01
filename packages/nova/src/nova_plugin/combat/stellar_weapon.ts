@@ -38,7 +38,9 @@ import { FoldAdvanceSystem } from './fold_plugin.js';
  * gives an armed stellar a WeaponsStateComponent holding its one weapon,
  * spawn/entity_data_loader.ts stages the weapon's closure at genesis, and
  * the shared WeaponsSystem fires it (unlimited ammunition: a stellar has
- * no outfits to draw on). Its shots are owned by the stellar entity.
+ * no outfits to draw on). Its shots are owned by the stellar entity and
+ * connect only with the ship they were fired at, flying through every
+ * other (combat/stellar_shot.ts; measured for non-enemies).
  *
  * WHOM IT FIRES AT is {@link isStellarEnemy}, and StellarFireControlSystem
  * below points every non-PD weapon at the nearest such ship within the
