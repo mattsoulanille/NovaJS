@@ -744,13 +744,16 @@ describe('NPC plunder: overkill is clamped (gövt Flags 0x1000)', () => {
             expect(hulk.components.has(ExplodingComponent)).toBeTrue();
         });
 
-    it('spares a trader-type NPC too (the Bible rule; GUESS)', async () => {
+    // Reference "Disabled targets: jammers, finishing, boarding
+    // (distarget)": the stock Pirate govt's AI 3 shot an AI 1 trader
+    // through its disable and destroyed it (the earlier GUESS spared it).
+    it('does NOT spare a trader-type NPC', async () => {
         for (const aiType of [1, 2]) {
             const hulk = await overkillHit({ aiType });
             expect(armorLeft(hulk)).withContext(`AIType ${aiType}`)
-                .toEqual(NPC_PLUNDER_ARMOR_FLOOR);
+                .toEqual(0);
             expect(hulk.components.has(ExplodingComponent))
-                .withContext(`AIType ${aiType}`).toBeFalse();
+                .withContext(`AIType ${aiType}`).toBeTrue();
         }
     });
 

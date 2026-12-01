@@ -352,6 +352,28 @@ function engage(uuid: string, npc: NpcState, target: Target,
     }
 }
 
+/**
+ * Whether a ship still hunts its DISABLED enemies, shooting a hulk like any
+ * other enemy until it dies, nearest first among them all (MEASURED:
+ * reference "Disabled targets: jammers, finishing, boarding (distarget)").
+ * On the original an armed AI 3 of the stock Pirate govt (xenophobic,
+ * 0x1000), one of the Federation, and AI 4 interceptors of both went on
+ * strafing an unarmed, immobile AI 1 trader at the same rate for 15-18 s
+ * after it read "Disabled" and destroyed it (five runs) while a live enemy
+ * sat 450-600 px away, and only then turned to the live one; a trader that
+ * started out DISABLED, nearer than the live enemy, was flown to and
+ * destroyed first by both a Federation and a Pirate warship (two runs). No
+ * plunder stop for those NPC traders (0x1000 boards a disabled PLAYER
+ * instead: NpcDecisionSystem's exception). Not for an unarmed ship (it hunts
+ * nobody), nor traders (AI 1 / 2: their aggressor rule is unmeasured
+ * here). GUESS: a live enemy NEARER than a hulk is taken first (the
+ * nearest-first rule; only hulks nearer than the live enemy were run).
+ * Pure.
+ */
+export function huntsDisabledShips(aiType: number, armed: boolean): boolean {
+    return armed && (aiType === 3 || aiType === 4);
+}
+
 /** The NpcTargetsQuery row fields the defender brain reads. */
 type DefenderTargetRow = readonly [string, MovementState, unknown,
     { readonly untargetable: boolean },
@@ -609,10 +631,10 @@ export const NpcDecisionSystem = new System({
             shipData.strength, shieldFraction(shield));
 
         // Gather enemies: govt-hostile ships plus the recorded
-        // aggressor. Cloaked ships are excluded (invisible to AI), and
-        // so are DISABLED ships: a disabled ship is no longer a threat,
-        // so warships and interceptors drop it and pick a new target.
-        // EXPLODING ships (ExplodingComponent, the shïp DeathDelay
+        // aggressor. Cloaked ships are excluded (invisible to AI).
+        // DISABLED ships are hostiles only to an armed warship or
+        // interceptor, which shoots them until they die
+        // (huntsDisabledShips); every other NPC drops them. EXPLODING ships (ExplodingComponent, the shïp DeathDelay
         // death sequence) are excluded too, matching every other
         // targeting path (ChooseTargetSystem, selectNearestHostile,
         // the escort attack arm): DropExplodingTargetSystem would clear
@@ -624,10 +646,10 @@ export const NpcDecisionSystem = new System({
         // crime tolerance (reference A14, local_law.ts): crime has
         // consequences, in the system where it counts.
         //
-        // Disabled enemies are collected SEPARATELY as plunder candidates
-        // (gövt Flags 0x1000; see npcPlunderEligible). They are still not
-        // hostiles — a warship never shoots at a hulk — but a warship of a
-        // plundering government will fly over and board one. The
+        // Disabled enemies are ALSO collected as plunder candidates (gövt
+        // Flags 0x1000; see npcPlunderEligible): a warship of a plundering
+        // government boards a disabled player (whom it does not hunt), or,
+        // unarmed, an NPC hulk (which an armed one shoots instead). The
         // exploding skip below runs BEFORE the disabled branch on purpose:
         // a hulk that has begun its death sequence is a corpse, not a
         // prize (DeathEvent deletes it moments later), so it is never a
@@ -655,6 +677,9 @@ export const NpcDecisionSystem = new System({
         // every other NPC in the system.
         const plunders = npcPlundersHulks(npc.aiType,
             govtData?.flags.plundersBeforeDestroying);
+        // DISABLED ENEMIES ARE STILL TARGETS for an armed warship or
+        // interceptor (huntsDisabledShips): it shoots one until it dies.
+        const huntsHulks = huntsDisabledShips(npc.aiType, armed);
         let aggressorEntry: readonly [string, number, number] | undefined;
         // A mïsn ShipBehav 0 special ship's owner ("always attack the
         // player"; swornFoeOf), found in the same pass as the aggressor.
@@ -714,17 +739,27 @@ export const NpcDecisionSystem = new System({
                         plunderable.push([otherUuid, distanceSquared] as const);
                     }
                 }
-                continue;
+                // An armed warship or interceptor goes on to judge the
+                // hulk as a hostile below (huntsDisabledShips). A
+                // plunderer still boards a disabled PLAYER instead of
+                // finishing him (reference "Pirates and a disabled player
+                // (A9), wave 38"; the hit that disabled him was floored,
+                // npcPlunderSparesVictim). Everyone else drops hulks.
+                if (!huntsHulks || (plunders && otherRecords !== undefined)) {
+                    continue;
+                }
             }
-            if (scans && otherRecords !== undefined) {
+            if (!otherDisabled && scans && otherRecords !== undefined) {
                 scanCandidates.push([otherUuid, distanceSquared] as const);
             }
             const otherStrength = effectiveStrength(
                 otherData.strength, shieldFraction(otherShield));
-            if (otherUuid === npc.aggressor) {
+            // A hulk is nobody's aggressor or sworn foe to retaliate
+            // against: those are for ships that can still fight.
+            if (!otherDisabled && otherUuid === npc.aggressor) {
                 aggressorEntry = [otherUuid, distanceSquared, otherStrength];
             }
-            if (otherUuid === sworn) {
+            if (!otherDisabled && otherUuid === sworn) {
                 swornEntry = [otherUuid, distanceSquared, otherStrength];
             }
             // THE ON-SIGHT PREDICATE (on_sight.ts's attacksOnSight): the

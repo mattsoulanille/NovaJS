@@ -277,8 +277,11 @@ export function npcBoardArrived(boarder: MovementState,
  * it. The test is npcPlunderEligible, asked as if the victim were already disabled and
  * hostile (the shot is the hostility). Scope, as measured:
  *  - the firer is an AI 3 of a 0x1000 govt (MEASURED).
- *  - the victim is the player (MEASURED), or a non-mission AI 1/2 NPC
- *    (the Bible's "trader-type"; GUESS, since no NPC victim was run).
+ *  - the victim is the player (MEASURED). NOT an NPC: the stock Pirate
+ *    govt's AI 3 shot an unarmed AI 1 trader of the Federation through its
+ *    disable and destroyed it, no plunder stop (reference "Disabled
+ *    targets: jammers, finishing, boarding (distarget)"; the earlier GUESS
+ *    spared a non-mission AI 1/2 NPC too).
  *  - the victim's one plunder is not yet spent (GUESS: once it has been
  *    robbed, nothing holds the next shot back).
  */
@@ -290,7 +293,7 @@ export function npcPlunderSparesVictim(firer: {
     missionShip: boolean,
     controlled: boolean,
 }): boolean {
-    return npcPlunderEligible(firer,
+    return victim.controlled && npcPlunderEligible(firer,
         { ...victim, disabled: true, hostile: true });
 }
 
