@@ -38256,6 +38256,61 @@ probe plus `recording.mp4`; `r1_a.png`, `r1_b.png`, `r1_c.png`, `r2.png`
 `navhaz_tichel(.rsrc)`. Both runs: prefs unchanged, `Last Pilot` restored,
 the plug-in uninstalled; `novaref recover` at the end.
 
+### The player's death (death), NOVAREF_OWNER=death: "Ship destroyed." on the status line at the hit, the explosion, about 5 s of empty space with the view held where the ship died, then the title with NO pilot loaded: no readout, only "<pilot> has been killed" in red; Enter Ship does nothing; the pilot file is not touched, so Open Pilot gives back the last departure (2026-11-30)
+
+**Question** (Matthew 2026-11-30, the respawn setting: "Otherwise, it kicks
+the player back to the main menu with no pilot loaded"): what does the
+original do when the player's ship is destroyed, and what does the pilot
+file hold afterwards?
+
+**Rig.** Stock data, no plug-in. Pilot `scripts/novaref/pilots/death_nil.json`
+(wave 26's `w26_nil` moved onto spöb 232 Nil'ar Kemorya: the game-made
+base's records make gövt 147 hostile, and the stellar's wëap 199 kills the
+Shuttle within seconds of Enter Ship, as wave 26 saw three times).
+`death.json` (in the evidence folder): Enter Ship, watch, pull the pilot
+mid-run, `e` on the title, Open Pilot the same pilot, Enter Ship again.
+
+| when (recording) | what |
+|---|---|
+| 2.22 s | `e` (Enter Ship): in space beside the stellar |
+| 5.33 s | the stellar's beam lands: **"Ship destroyed."** (stock STR# 2002 0-based 287) on the status line, the ship's explosion starts |
+| about 5.3-7.2 s | the explosion plays out where the ship was |
+| 7.2-11.1 s | empty space, the view held still on the spot (the stellar does not move on screen), the status line still reading "Ship destroyed.", the panel unchanged (credits, "No Target") |
+| 11.13 s | the title rolls in: **no readout at all** (no Pilot Name / Ship Name / ... labels), only **"novaref-death has been killed"** (STR# 2002 276 "has been killed" after the pilot's name) in small red text where the readout sits |
+| 21.9 s | `e` on that title: **nothing** (3 s later the same title, the same line) |
+| after Open Pilot | the readout is back with exactly the pushed pilot's values (Shuttle, Offender, June 23rd 1177); Enter Ship put him beside Nil'ar Kemorya again and he was destroyed again ("Ship destroyed.") |
+
+**Findings.**
+1. Title 5.8 s after "Ship destroyed." with the Shuttle's DeathDelay 25
+   (0.83 s), so about **5 s after the death sequence ends**. Wave 37's
+   `heavy_trc` / `weak_trc` (another hull) read 5.3 s from the hit to the
+   title, consistent within a hull's DeathDelay.
+2. **No pilot is loaded** after a death: the readout is gone and Enter
+   Ship is inert; Open Pilot (or New Pilot) is the way on.
+3. **The pilot file is untouched by the death**: the copy pulled on the
+   death title and the one pulled after the run are byte-identical to the
+   pushed file (86,535-byte resource fork). The original writes the pilot
+   at a departure only (wave 5), so a dead pilot reopens at its last
+   departure, as wave 10 found for Escape.
+
+**NovaJS (this branch):** NovaJS respawns the player (a NovaJS departure),
+now behind the enhancement "Respawn after death" (`enhRespawn`, default
+ON). With it OFF the death follows this section: "Ship destroyed." at the
+hit, the ship leaves the world when its explosion ends, the view holds
+5 s (`PLAYER_KILLED_TITLE_DELAY_MS`), then the title with no pilot loaded
+and "<pilot> has been killed"; Enter Ship does nothing until Open Pilot /
+New Pilot; no save is written from the hit on, so "Open pilots at their
+last departure" reopens at the last departure. "Ship destroyed." is shown
+with respawn on too.
+
+Confidence: high (one clean run; the status line, the title and the pilot
+diff are unambiguous); the 5 s is one sample.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-death/20261130-223544-death_title/`
+(`recording.mp4` + events, `02-space.png`, `03`/`04-dead-title*.png`,
+`05-after-e.png`, `06-reopened.png`, `07-reentered.png`,
+`pilot-afterdeath/`, `pilot-after/`). `novaref recover` ended clean.
+
 ## Pending
 
 | id | question | status |
