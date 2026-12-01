@@ -1631,6 +1631,21 @@ export const STATE_HASH_INTERVAL = 60;
 //    component, input or message kind is added. The derived wire schema
 //    fingerprint changes (c0523c809db84fa0 -> 6002ccd4b2ef0c84), and the
 //    join gate keeps older and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): bay fighters JOIN an afterburning carrier
+//    (Matthew 2026-11-30: Hayai launched on the burner "lagging behind,
+//    while in original Nova, they join formation successfully"; reference
+//    "Fighters joining an afterburning carrier (fighterjoin)"). Formation
+//    gains an OPTIONAL `joining` (npc/npc_formation.ts), set on a bay
+//    launch. Sim-rule change alongside (npc_formation_system.ts
+//    FormationSystem / FormationCarrySystem, formationJoinSpeedCap): until
+//    it is first carried, a joining fighter's top speed is its carrier's
+//    speed plus its own, so the speed it inherits is not bled off before
+//    it reaches its slot; any bail from station-keeping ends the join. No
+//    input or message kind changes. The derived wire schema fingerprint
+//    changes (6002ccd4b2ef0c84 -> 58958fbab3b28baf), and the join gate
+//    keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

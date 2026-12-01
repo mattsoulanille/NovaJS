@@ -478,7 +478,14 @@ class BayWeaponEntry extends WeaponEntry {
         const slot = nextFormationSlot(
             this.runQuery(BayFormationQuery).map(([formation]) => formation),
             source);
-        ship.components.set(FormationComponent, { leader: source, slot });
+        // It JOINS the formation in its carrier's frame (Formation.joining,
+        // npc_formation.ts formationJoinSpeedCap): the carrier's velocity
+        // it inherits is not bled off down to its own top speed before it
+        // reaches its slot, so it joins an afterburning carrier faster than
+        // it (reference "Fighters joining an afterburning carrier
+        // (fighterjoin)").
+        ship.components.set(FormationComponent,
+            { leader: source, slot, joining: true });
         ship.components.set(EscortCommandComponent,
             { command: 'formation' });
 

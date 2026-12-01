@@ -105,6 +105,41 @@ export const FORMATION_SLOT_DEADBAND = 12;
  */
 export const FORMATION_CARRY_SETTLE_SPEED = 5;
 
+/**
+ * A bay fighter JOINS its carrier's formation from the launch (Formation.
+ * joining): until it is first carried, it flies in its carrier's frame,
+ * its top speed lifted to the carrier's speed plus its own
+ * (FormationCarrySystem), so a fighter launched behind a carrier faster
+ * than it (the afterburner) still reaches its slot and is carried there.
+ *
+ * MEASURED (reference "Fighters joining an afterburning carrier
+ * (fighterjoin)", stock data): three Fed Vipers (236 px/s) launched from a
+ * Starbridge burning at about 315 px/s came out at its velocity, shed the
+ * launch kick and sat in their slots, 20-40 px off it, about 0.6 s
+ * after the launch, unmoving relative to it for the rest of the burn
+ * (a 3-4 px drift over 10 s); at plain thrust (180 px/s) the same in about 1.6 s. Two HIRED
+ * Lightnings (225 px/s) held back (`v`) and recalled (`c`) behind the
+ * same burning Starbridge were NOT lifted: on the radar they fell behind
+ * it at about their own top speed and never caught it (fastlead's
+ * hm_move, again), so the lift is the launch's, not every follower's.
+ * NovaJS used to bleed the inherited carrier speed off a fresh fighter
+ * down to its own top speed before it could settle: ARPIA's Hayai
+ * (225-236 px/s) behind the Illyana's burner (314 px/s) ended 1,100-1,400
+ * px behind for good (Matthew's playtest). GUESS: the lift's size (the
+ * carrier's speed plus the fighter's own top speed: only the carrier's
+ * part is measured, the fighters never ran faster than that relative to
+ * their carrier), and that it ends at the first carry (or any order that
+ * takes the fighter off station) rather than at some distance.
+ *
+ * Returns the joining follower's top speed this tick: `cap` (its own
+ * effective cap, which may still hold an overspeed bleeding off) raised to
+ * `leaderSpeed` + `ownSpeed`. Pure.
+ */
+export function formationJoinSpeedCap(cap: number, leaderSpeed: number,
+    ownSpeed: number): number {
+    return Math.max(cap, leaderSpeed + ownSpeed);
+}
+
 // --- RCS (reaction control) tuning ---
 //
 // Ships holding formation get a reaction-control ability: small
@@ -156,6 +191,15 @@ export const Formation = t.intersection([t.type({
      * own hull can do (FORMATION_CARRY_SETTLE_SPEED; reference "Escorts
      * and a fast leader (fastlead)"). Sim state, like `rcs`. */
     carried: t.boolean,
+    /** Whether the follower is a bay fighter still JOINING its carrier's
+     * formation after its launch: until it is first carried, its top
+     * speed is lifted by its leader's speed, so it flies to its slot in
+     * the carrier's frame however fast the carrier goes
+     * (formationJoinSpeedCap;
+     * reference "Fighters joining an afterburning carrier
+     * (fighterjoin)"). Set at the launch, dropped for good once carried
+     * or once it leaves station-keeping. Sim state, like `rcs`. */
+    joining: t.boolean,
 })]);
 export type Formation = t.TypeOf<typeof Formation>;
 export const FormationComponent = new Component<Formation>('FormationComponent');

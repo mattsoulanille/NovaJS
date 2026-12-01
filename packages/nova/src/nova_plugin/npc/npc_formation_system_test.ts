@@ -22,6 +22,7 @@ import {
 import {
     FormationCarrySystem, FormationSystem,
 } from './npc_formation_system.js';
+import { EscortCommandComponent } from '../player/index.js';
 
 /**
  * ============================================================================
@@ -726,5 +727,82 @@ describe('FormationSystem carries a settled follower (reference fastlead)',
                 expect(escortOf(world).get(FormationComponent)!.carried)
                     .toBeUndefined();
                 expect(errors[errors.length - 1]).toBeGreaterThan(errors[0]);
+            });
+
+        /**
+         * A bay fighter launched from a carrier faster than itself (the
+         * afterburner; reference "Fighters joining an afterburning carrier
+         * (fighterjoin)"): it leaves the bay at the carrier's velocity plus
+         * a kick, beside the carrier, JOINING (Formation.joining). In the
+         * original three Fed Vipers (236 px/s) behind a Starbridge burning
+         * about 315 px/s were in their slots about 0.6 s after the launch and
+         * carried there; NovaJS left them behind at their own top speed.
+         */
+        async function launchWorld(joining: boolean) {
+            const world = await carryWorld(new Position(0, 0));
+            const heading = new Angle(0).getUnitVector();
+            setLeaderVelocity(world, heading.scale(FAST));
+            const escort = escortOf(world);
+            escort.get(MovementStateComponent)!.velocity =
+                heading.scale(FAST + 60);
+            escort.set(FormationComponent, joining
+                ? { leader: LEADER, slot: 0, joining: true }
+                : { leader: LEADER, slot: 0 });
+            return world;
+        }
+
+        it('lets a launched fighter JOIN a leader twice its top speed: '
+            + 'it reaches its slot and is carried there', async () => {
+                const world = await launchWorld(true);
+                let carriedAt: number | undefined;
+                let fastest = 0;
+                for (let i = 0; i < 8000 / SIMULATION_STEP_MS; i++) {
+                    world.step();
+                    const formation = escortOf(world).get(FormationComponent)!;
+                    fastest = Math.max(fastest, escortOf(world)
+                        .get(MovementStateComponent)!.velocity.length);
+                    if (formation.carried && carriedAt === undefined) {
+                        carriedAt = i * SIMULATION_STEP_MS / 1000;
+                        // The join ends at the first carry.
+                        expect(formation.joining).toBeUndefined();
+                    }
+                }
+                expect(carriedAt).withContext('carried').toBeDefined();
+                // The original took about 0.6 s (1.7 s at plain thrust); NovaJS's controller turns
+                // about and burns back from a kick ahead of the slot
+                // (about 5.3 s here). The join is what this pins.
+                expect(carriedAt!).toBeLessThan(6);
+                expect(fastest).toBeGreaterThan(SLOW);
+                expect(slotError(world))
+                    .toBeLessThanOrEqual(FORMATION_SLOT_DEADBAND);
+                expect(escortOf(world).get(MovementStateComponent)!
+                    .velocity.length).toBeCloseTo(FAST, 6);
+            });
+
+        it('without the join the same fighter falls behind at its own top '
+            + 'speed for good', async () => {
+                const world = await launchWorld(false);
+                stepSeconds(world, 8);
+                expect(escortOf(world).get(FormationComponent)!.carried)
+                    .toBeUndefined();
+                expect(escortOf(world).get(MovementStateComponent)!
+                    .velocity.length).toBeLessThanOrEqual(SLOW + 1e-6);
+                expect(slotError(world)).toBeGreaterThan(500);
+            });
+
+        it('ends the join for good when the fighter leaves station '
+            + '(an order away and back)', async () => {
+                const world = await launchWorld(true);
+                const escort = escortOf(world);
+                escort.set(EscortCommandComponent, { command: 'holdPosition' });
+                world.step();
+                expect(escort.get(FormationComponent)!.joining)
+                    .toBeUndefined();
+                escort.set(EscortCommandComponent, { command: 'formation' });
+                stepSeconds(world, 8);
+                expect(escort.get(FormationComponent)!.carried)
+                    .toBeUndefined();
+                expect(escort.get(MovementStateComponent)!.velocity.length)
+                    .toBeLessThanOrEqual(SLOW + 1e-6);
             });
     });

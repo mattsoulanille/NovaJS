@@ -19,8 +19,8 @@ import { NpcAfterburnerSystem } from './npc_afterburner.js';
 import { NpcComponent } from './npc_component.js';
 import { NpcDecisionSystem } from './npc_decision.js';
 import {
-    Formation, FormationComponent, formationRanks, formationSpacing,
-    offFormationBusiness, steerFormation,
+    Formation, FormationComponent, formationJoinSpeedCap, formationRanks,
+    formationSpacing, offFormationBusiness, steerFormation,
 } from './npc_formation.js';
 import { EscortLandingComponent } from '../player/index.js';
 import { lostLeaderGoal, steerLostLeaderHold } from './lost_leader.js';
@@ -81,6 +81,11 @@ export const FormationSystem = new System({
         // other path (the bails below, the lost leader) leaves it off.
         const wasCarried = formation.carried === true;
         delete formation.carried;
+        // A launched bay fighter's join (formationJoinSpeedCap) lasts only
+        // while it keeps station and is not yet carried: every bail below
+        // (and the lost leader) ends it for good.
+        const wasJoining = formation.joining === true;
+        delete formation.joining;
         if (disabled) {
             // A hulk drifts. DisabledMovementSystem runs after this one and
             // erases steering intent, but the RCS regime writes
@@ -202,12 +207,18 @@ export const FormationSystem = new System({
         if (wasCarried) {
             formation.carried = true;
         }
+        if (wasJoining && !wasCarried) {
+            formation.joining = true;
+        }
         steerFormation(movement, leader, formation,
             physics.acceleration, time.delta_s,
             rank < 0 ? formation.slot : rank,
             unchargedTurnRate(physics.turnRate),
             formationSpacing(frameWidth), siblingSlots.length,
             movementPhysics);
+        if (formation.carried) {
+            delete formation.joining;
+        }
     },
     after: [TimeSystem, NpcDecisionSystem],
     before: [MovementSystem],
@@ -219,7 +230,12 @@ export const FormationSystem = new System({
  * fastlead) to its velocity, the leader's, so MovementSystem's clamp does
  * not pull a slow hull off the slot of a fast leader. Dropped from the
  * carry, it falls back to its own cap (EffectiveMovementPhysicsSystem
- * bleeds the overspeed off). Runs after the per-tick physics writers it
+ * bleeds the overspeed off). A bay fighter still JOINING after its launch
+ * (Formation.joining) gets its own top speed on top of its carrier's speed
+ * instead (formationJoinSpeedCap; reference fighterjoin), so the speed it
+ * inherited at the launch is not bled off before it reaches its slot.
+ * Deterministic: synced components only (the leader's velocity is read,
+ * never written). Runs after the per-tick physics writers it
  * overrides (shared: MovementPhysics); FormationSystem itself cannot,
  * since escort landing (after it) feeds the ionization that the physics
  * writer reads.
@@ -227,11 +243,22 @@ export const FormationSystem = new System({
 export const FormationCarrySystem = new System({
     name: 'FormationCarrySystem',
     args: [FormationComponent, MovementStateComponent,
-        MovementPhysicsComponent] as const,
-    step(formation, movement, movementPhysics) {
+        MovementPhysicsComponent, Optional(ShipPhysicsComponent),
+        Entities] as const,
+    step(formation, movement, movementPhysics, shipPhysics, entities) {
         if (formation.carried) {
             movementPhysics.maxVelocity = Math.max(
                 movementPhysics.maxVelocity, movement.velocity.length);
+        } else if (formation.joining) {
+            // A launched bay fighter still joining flies in its carrier's
+            // frame: its own top speed on top of the carrier's.
+            const leader = entities.get(formation.leader)?.components
+                .get(MovementStateComponent);
+            if (leader) {
+                movementPhysics.maxVelocity = formationJoinSpeedCap(
+                    movementPhysics.maxVelocity, leader.velocity.length,
+                    shipPhysics?.speed ?? movementPhysics.maxVelocity);
+            }
         }
     },
     // (shared: MovementPhysics) GravitySystem also writes the velocity;
