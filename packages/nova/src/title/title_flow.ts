@@ -37,7 +37,9 @@ import { MenuControls } from '../spaceport/menu_controls.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { OfferPopup } from '../spaceport/offer_popup.js';
 import { formatMapDate } from '../spaceport/route.js';
-import { loadPilotProfile, savePilotProfile } from './client_prefs.js';
+import {
+    loadOpenAtDeparture, loadPilotProfile, savePilotProfile,
+} from './client_prefs.js';
 import {
     DEFAULT_NAMES_STRING_TABLE, DefaultPilotNames, pickDefaultPilotNames,
 } from './default_pilot_names.js';
@@ -51,7 +53,7 @@ import {
 import {
     createPilot, deletePilot, exportCheckpointFile, exportFileName,
     exportPilot, getActivePilot, importOriginalPilot, importPilot,
-    ImportResult, listPilots, PilotRecord, pilotRecency, selectPilot,
+    ImportResult, listPilots, openPilot, PilotRecord, pilotRecency,
     sortByRecency,
 } from './pilot_registry.js';
 import { runPilotFork } from './pilot_fork.js';
@@ -486,6 +488,39 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         }
     };
 
+    /**
+     * Makes pilot `id` the active one, chosen in the Open Pilot dialog
+     * (pilot_registry.ts openPilot: with "Open pilots at their last
+     * departure" on, the default, that also puts it back at its last
+     * departure through the history view's own rewind), takes its key
+     * bindings, and redraws the menu's readout.
+     *
+     * Title-only, before any room is joined: the rewind rewrites only
+     * this browser's copy of the pilot, which the next Enter Ship reads
+     * like any other save (the room hears of the pilot only through the
+     * ship that entry inserts; the last session's ship and escorts left
+     * the room with its teardown).
+     */
+    const openChosenPilot = async (id: string) => {
+        const opened = openPilot(id,
+            { atLastDeparture: loadOpenAtDeparture() });
+        const departure = opened?.departure;
+        if (opened && departure?.rewind) {
+            console.info(departure.rewound
+                ? `Opened ${opened.pilot.name} at "${departure.label}".`
+                : `Could not put ${opened.pilot.name} back at `
+                + `"${departure.label}"; opening it as it stands.`);
+        }
+        if (departure?.rewound) {
+            // The in-flight change baseline moves with the save.
+            runtime.saves.loadCheckpointBaseline();
+        }
+        if (opened) {
+            await host.applyControls();
+        }
+        await refreshStatus();
+    };
+
     let teardownGame: (() => Promise<void>) | undefined;
 
     // Put the title back on screen (initial boot, and after leaving the
@@ -508,9 +543,9 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
     };
 
     /**
-     * Enters the game. From the menu, or from a pilot dialog that
-     * resolved with a pilot to fly (the dialog state goes with the
-     * title). A failed entry shows the title again; one refused because
+     * Enters the game. From the menu, or from the New Pilot dialog once
+     * the pilot is made (the dialog state goes with the title; Open Pilot
+     * returns to the menu instead). A failed entry shows the title again; one refused because
      * the pilot's save names an uninstalled plug-in's content also
      * quarantines the pilot and tells the player why (title/
      * pilot_quarantine.ts), leaving the menu free to open or create
@@ -793,17 +828,12 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         void refreshStatus();
                         return false;
                     }
-                    const picked = selectPilot(chosen);
-                    if (picked) {
-                        // Mirror the chosen pilot's profile into the
-                        // legacy slot so the title status readout matches.
-                        if (picked.profile) {
-                            savePilotProfile(picked.profile);
-                        }
-                        await host.applyControls();
-                    }
-                    state.apply(closeTitleDialog);
-                    return true;
+                    await openChosenPilot(chosen);
+                    // Opening a pilot does NOT start the game (Matthew
+                    // 2026-11-30): it makes the pilot active and the menu
+                    // stays up, its readout showing that pilot, as the
+                    // original's does. Enter Ship (`e`) flies it.
+                    return false;
                 });
                 break;
             case 'setPrefs':
