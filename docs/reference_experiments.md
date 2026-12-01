@@ -37315,6 +37315,105 @@ run through the real outfitter, both rule values), `negative_hold_test.ts`
 `21-space-neg.png`, `24-relanded-pod.png`, `pilot-after/`). `novaref
 recover` ended clean (Matt matches its backup).
 
+### Gate map buttons (gatemapui), NOVAREF_OWNER=gatemapui: the hypergate map is the star map's dialog with the star map's whole row (Show Borders, Clear Route, Find, - / +, Done) and date; Show / Hide Borders and the zoom act as on the star map and are ONE setting with it (each map opens as the other left it, across a transit, and the game keeps them in its prefs); Clear Route is always grey; Find (and `f`) picks an offered gate's system like a click, but for any other system only SHOWS it ("Selected System:", the lane back to cyan) while Done still transits to the last pick; Space shows the current system again, the pick kept; Find of an unexplored destination does the same as Space; the arrows pan and `=` / `-` zoom (2026-11-30)
+
+**Question** (Matthew 2026-11-30, a Wine shot of the original's gate map:
+"Original hypergate UI has more buttons and different placement than
+ours"). On the Mac, what does the gate map's button row hold, and what does
+each button (and the map's keys) do IN GATE MODE: Show / Hide Borders,
+Clear Route (greyed? ever enabled?), Find (what can be found, is a found
+system picked as the destination?), - / + (the star map's levels, shared?),
+Done with and without a pick; what do the strip and the column show before
+and after a pick?
+
+**Rig.** Wave 27's Kit Gate N1 (`testkit.mjs`): sÿst 1204 Kit Gate N1,
+gate spöb 1610 with HyperLinks to 1611 (Kit Gate N2, sÿst 1205, also a
+hyperspace neighbour) and 1612 (Kit Gate N3, sÿst 1206, nobody's
+neighbour); Kit Gate Lane (1207) and Kit Map Permit (1208) are plain
+hyperspace neighbours of N1. Pilot `scripts/novaref/pilots/gatemapui_n1.json`
+(the Kit Lancer on N1's gate, 1204 / 1205 / 1207 / 1208 explored, N3 not).
+Two hand-driven runs of `scenarios/gatemapui_interactive.json` (`e`, then
+inbox steps; clicks at the row's window positions: Show Borders (191, 541),
+Clear Route (329, 541), Find (452, 541), - (537, 541), + (566, 541), Done
+(648, 541)). No kit ids used.
+
+| step | the original |
+|---|---|
+| the gate map (`l`, `l`) | the star map's dialog: the map pane, the right column ("Current System: / Kit Gate N1 / Uninhabited System"), the strip with "- Please select a hypergate destination -" and the grey date ("June 23rd, 1177 NC") at its right, and the star map's six buttons at the star map's places: **Show Borders, Clear Route (grey), Find, -, +, Done** |
+| star map zoomed out one step, then the gate map | the gate map opens at that zoom (N1 - Lane 81 px instead of 107) |
+| Show Borders on the gate map | the borders drawn (Kit Map Permit's blue), the button reads **Hide Borders** |
+| + once, - twice (buttons); `=`, `-` (keys) | one star-map step each, the same levels; the arrows pan; the arrowheads keep their pixel size |
+| Clear Route | **grey** with nothing plotted, with a single jump plotted on the star map (to Kit Gate Lane), with a multi-jump route plotted (shift-click; the star map's Clear Route was live), and after a pick; a click on it does nothing (the pick stands). The plotted route is not drawn on the gate map and is still there on the star map after a cancelled gate map |
+| Find (button) | the star map's dialog, "Enter the name of a system to find:" Cancel / Find; `f` opens it too |
+| Find "Kit Gate N2" (an explored destination) | centred on N2 and **picked**: white lane, "Hypergate Destination: Kit Gate N2", Ports / Navigation Hazards |
+| Find "Kit Gate Lane" (explored, not offered) | centred on Lane, green brackets on Lane, the column **"Selected System: Kit Gate Lane" / "Uninhabited System"**, "Ports: None"; the N2 lane back to cyan |
+| Find "Kit Gate N3" (the unexplored destination) | centred on N1 again, brackets on N1, "Current System: Kit Gate N1" and the prompt (as Space) |
+| Find "Zzzq" (nothing) | nothing changes (a pick on N2 stays shown), no alert |
+| a click on N2, then Space | the view and column back to the current system and the prompt |
+| run 1: pick N2 (click), Space, Find Lane ("Selected System: Kit Gate Lane"), Done | **"Exiting hypergate in the Kit Gate N2 system on June 23rd, 1177 NC."** |
+| run 2: no pick, Find Lane, Done | lifted off at the gate (no transit; "Nav System Off") |
+| run 2: click N3 ("Hypergate Destination: <Unknown>"), Find Lane ("Selected System"), Done | **"Exiting hypergate in the Kit Gate N3 system"**: the last pick is what Done takes, whatever the column shows |
+| `m` after the transit to N2 | the star map at the gate map's last zoom, **borders still on** ("Hide Borders") |
+| after a cancelled gate map, `m` | the star map's view is where the gate map's Find left it (centred on Lane), the route kept; the gate map reopened there too (the original does not re-centre either map on opening) |
+
+Also: run 1 changed EV Nova's prefs (novaref restored them,
+"prefs-restored"); run 2, with no zoom or borders change, left them
+unchanged: the map zoom and the borders switch are kept in the prefs.
+Escape not tested (novaref does not send it).
+
+**NovaJS (main 2caf23fa).** `N/spaceport/gate_map.ts` `GateMap`: one Done
+button, 120 wide at (150, 220) (the star map's is 73 wide at (183, 227)),
+no Show Borders / Clear Route / Find / - / +, no date, keys only Done /
+`m` / Tab / Return: **mismatch** (Matthew's NovaJS shot
+`img/gatemap_novajs_1130.png`). Its graph opened at `DEFAULT_ZOOM` every
+time and drew no borders; the star map's zoom and borders lived in each
+`Starmap` (a new one per display world, so a jump reset them): **mismatch**.
+
+**Applied.** The row is the star map's own code
+(`N/spaceport/starmap_button_row.ts` `StarmapButtonRow`: the six buttons at
+`STARMAP_BUTTONS`, the borders toggle and label, the zoom steps and the
+- / + greying), used by `Starmap` and `GateMap` alike; the zoom and borders
+switch are one `MapViewState` (`display/starmap_plugin.ts`
+`persistentMapView`, module-level: kept across jumps and transits, per page,
+not across reloads) that both maps open at and write back.
+`GateMap`: Clear Route permanently grey (never subscribed); Find / `f`
+(the star map's `FindDialog`); `=` / `-`, the arrows and Space bound as on
+the star map; the date (`GateMapResult.date`, the docked ship's
+`GameDateComponent`); Show Borders draws the star map's territory
+(`mapTerritoryOf`). `SystemGraph` in picker mode keeps a FOCUS apart from
+the pick: a click / Tab / a Find of an offered system picks and focuses it;
+a Find of another explored system focuses it only (brackets, "Selected
+System:", the pick's lane un-whitened); a Find that only an unexplored
+system answers to, and Space, focus the current system; `selectedSystem`
+(what Done transits to) is untouched by all three. Specs:
+`gate_map_buttons_test.ts` (this rig); browser check
+`scripts/gate_map_buttons_browser.mjs` (HG-Alphara). Not done: the
+original's map keeps its PAN across openings and between the two maps;
+NovaJS still centres the current system on every opening (unchanged). GUESS:
+Find's prefix matching and the unexplored rule beyond an offered
+destination (only exact names of N3 and nonsense were run). Side finding:
+the star map's column reads "Selected System:" for a plotted multi-jump
+target and a non-neighbour click (runs 1-2, `03-regmap_multi.png`); NovaJS
+says "Destination System:" for every non-current system.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-gatemapui/`
+`20261130-194256-gatemapui_interactive/` (run 1: `02-regmap1.png`,
+`03-regmap_zoomout.png`, `04-regmap_route.png`, `06-gatemap_open.png`,
+`07-gm_borders_on.png`, `08-gm_plus1.png`, `09-gm_minus2.png`,
+`10-gm_clear_grey.png`, `11-gm_find_dialog.png`, `12-gm_find_n2.png`,
+`13-gm_key_f.png`, `14-gm_find_lane.png`, `15-gm_find_n3.png`,
+`16-gm_click_n2.png`, `17-gm_find_nonsense.png`,
+`18-gm_clear_with_pick.png`, `19-gm_space.png`, `20-gm_arrows.png`,
+`21-gm_key_eq.png`, `22-gm_key_minus.png`, `23-gm_pick2.png`,
+`24-gm_space2.png`, `25-gm_lane_again.png`, `26-done_with_lane.png`,
+`28-regmap_after_transit.png`, `recording.mp4`) and
+`20261130-194904-gatemapui_interactive/` (run 2: `03-regmap_multi.png`,
+`04-gm_with_multi.png`, `05-gm_lane_nopick.png`,
+`06-done_lane_nopick.png`, `07-regmap_after_cancel.png`,
+`08-gm_second_open.png`, `09-gm_pick_n3.png`, `10-gm_n3_then_lane.png`,
+`11-done_n3_then_lane.png`). `novaref recover` ended clean (Matt matches
+its backup).
+
 ## Pending
 
 | id | question | status |

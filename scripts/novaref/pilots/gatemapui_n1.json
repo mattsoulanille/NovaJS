@@ -1,0 +1,21 @@
+{
+  "name": "novaref-gatemapui-n1",
+  "edits": {
+    "ship": 703,
+    "stellar": 1610,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "explored": {
+      "1204": 2,
+      "1205": 2,
+      "1207": 2,
+      "1208": 2
+    },
+    "missionBits": {},
+    "nickname": "Probe",
+    "shipName": "gatemapui-n1"
+  }
+}
