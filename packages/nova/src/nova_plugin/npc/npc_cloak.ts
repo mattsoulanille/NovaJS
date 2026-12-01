@@ -58,7 +58,7 @@ import { Formation, offFormationBusiness } from './npc_formation.js';
  *    that ship and while it sits by it. Uncloaked fighting, fleeing,
  *    boarding, mining and while it has an aggressor.
  *  - 0x0100: cloaked while one of its weapons is in its burst reload
- *    (BurstReloadingResource, the weapons' own clocks).
+ *    (BurstReloadingResource: the synced flag WeaponsSystem keeps).
  *  - 0x0200: cloaked in mode 'flee'.
  *  Never while disabled, nor for a player's escort under orders.
  *
@@ -156,10 +156,11 @@ export function cloakSustainable(cloak: CloakCapability,
 
 /**
  * Whether one of a ship's weapons is in its BURST reload (wëap BurstCount /
- * BurstReload) at sim time `now`. The weapons' reload clocks belong to the
- * combat plugin (combat/weapon_plugin.ts `inBurstReload`), which provides
- * this; npc/ cannot import combat/ (combat imports npc/), hence the
- * resource. Absent (a world without weapons): never.
+ * BurstReload) at sim time `now`. The weapons' reload state belongs to the
+ * combat plugin (combat/weapon_plugin.ts `inBurstReload`, which reads only
+ * the synced WeaponLocalState flag, never the weapon data cache), which
+ * provides this; npc/ cannot import combat/ (combat imports npc/), hence
+ * the resource. Absent (a world without weapons): never.
  */
 export type BurstReloading = (entity: Entity, now: number) => boolean;
 export const BurstReloadingResource =

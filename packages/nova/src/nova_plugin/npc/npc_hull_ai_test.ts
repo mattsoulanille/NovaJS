@@ -22,6 +22,7 @@ import {
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { hashWorld } from 'nova_ecs/plugins/world_hash';
 import { World } from 'nova_ecs/world';
+import { WeaponEntries, WeaponsComponent } from '../combat/index.js';
 import { deriveEntityComponents, GovtComponent } from '../core/index.js';
 import { makeSystem } from '../make_system.js';
 import {
@@ -37,7 +38,8 @@ import {
 import { CombatRatingComponent } from '../reputation/index.js';
 import {
     cloakSustainable, NPC_CLOAK_RESUME_FRACTION, NPC_CLOAK_REVEAL_AFTER_STAY_MS,
-    NPC_CLOAK_SCAN_REVEAL, npcCloaksWhileFlying,
+    BurstReloadingResource, NPC_CLOAK_SCAN_REVEAL, npcCloaksWhileFlying,
+    updateNpcCloak,
 } from './npc_cloak.js';
 import { NpcComponent, NpcState } from './npc_component.js';
 import { NPC_FIXED_AIM_TOLERANCE } from './npc_fire_control.js';
@@ -1031,6 +1033,49 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 expect(npcOf(world, 'runner')!.mode).toBe('flee');
                 expect(ship.components.get(CloakActiveComponent)?.active)
                     .toBeTrue();
+            });
+
+        it('a 0x0100 cloak restored mid-burst-reload into a world with a '
+            + 'COLD weapon cache matches the warm world (determinism)',
+            async () => {
+                const { world, addShip } = await hullWorld();
+                await addShip('enemy', TARGET_HULL, 300, 0, THEM);
+                const ship = await addShip('burster', BURST_CLOAKER, 0, 0, US,
+                    { aiType: 3 });
+                const cloaked = (w: World) => w.entities.get('burster')
+                    ?.components.get(CloakActiveComponent)?.active === true;
+                // Into its first burst reload.
+                const end = now(world) + 20000;
+                while (now(world) < end && !cloaked(world)) {
+                    world.step();
+                }
+                expect(cloaked(world)).toBeTrue();
+                expect(ship.components.get(WeaponsComponent)!
+                    .get(BURST_GUN).reloadingBurst).toBeTrue();
+                const snapshot = snapshotWorld(world);
+                // A late joiner / restored peer: a fresh world that never
+                // staged the gun, so its weapon cache is stone cold.
+                const cold = (await hullWorld()).world;
+                expect(cold.resources.get(WeaponEntries)!
+                    .getCached(BURST_GUN)).toBeUndefined();
+                restoreWorld(cold, snapshot, deriveEntityComponents);
+                // The 0x0100 read on both peers, and the cloak decision it
+                // feeds (updateNpcCloak, as NpcSteeringSystem runs it),
+                // taken on the restored entity. (The cold world is not
+                // stepped: its shots in flight are unstaged, which the
+                // sim refuses outright, #345.)
+                const at = now(world);
+                const reading = (w: World) => w.resources
+                    .get(BurstReloadingResource)!(w.entities.get('burster')!,
+                        at);
+                expect(reading(world)).toBeTrue();
+                expect(reading(cold)).toBe(reading(world));
+                const restored = cold.entities.get('burster')!;
+                const coldNpc = restored.components.get(NpcComponent)!;
+                updateNpcCloak(restored, coldNpc, at, undefined, undefined,
+                    id => cold.entities.get(id),
+                    cold.resources.get(BurstReloadingResource));
+                expect(cloaked(cold)).toBeTrue();
             });
 
         it('a hostile 0x0800 warship attacks uncloaked (C1)', async () => {
