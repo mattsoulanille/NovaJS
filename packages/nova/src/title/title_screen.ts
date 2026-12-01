@@ -638,10 +638,17 @@ export class TitleScreen {
      * from the game). Input is live throughout, as in the original. A
      * page already in the background gets no roll-in (GUESS: the
      * original's background case was not measured).
+     *
+     * Input means the mouse too: the buttons' hit-testing is switched
+     * back on here, not only the keyboard. A dialog that enters the game
+     * (New Pilot, Open Pilot, a failed entry's Load Anyway) leaves the
+     * title through `hide()` without the `setEnabled(true)` its closing
+     * would otherwise give, so the title came back with live hotkeys but
+     * buttons that ignored clicks until a hotkey's dialog re-enabled them.
      */
     show() {
         this.container.visible = true;
-        this.enabled = true;
+        this.setEnabled(true);
         this.rollIn = new TitleRollIn(SLIDE_ROWS, document.hidden);
         this.rollInClock.reset();
         this.applyRollIn();
