@@ -90,15 +90,26 @@ export { BayFighter, BayFighterComponent } from '../ship/index.js';
  *    outfitter (outfitter_rules deployedCounts) keeps this from ever
  *    biting.
  *
- * A carrier with no entry at all for any supplying outfit gets no
- * refund: consumeAmmo decrements existing entries and leaves them at
- * zero rather than deleting them, so the entry is there in every path
- * that launched the fighter in the first place. Nothing here can
- * invent an outfit id, since finding one would need an async scan of
- * every outfit in the game data.
+ * A carrier with no entry at all for any supplying outfit gets the
+ * round back in the outfit the fighter was launched from
+ * (`ammoOutfit`, BayFighter.ammoOutfit: weapon_plugin records it at the
+ * launch), as a new entry, provided the carrier still mounts the bay.
+ * consumeAmmo leaves a spent outfit at zero rather than deleting it, but
+ * the entry does not survive everything a carrier goes through while its
+ * fighters are out: the player's ship is rebuilt on every jump, and the
+ * jump's date advance (the crons' outfit commit, spaceport/
+ * mission_session.ts) used to drop zero-count entries — a bay whose
+ * fighters were ALL out came through the jump with no entry, and its
+ * fighters docked for nothing (Matthew 2026-11-30, six Sigma Vipers
+ * launched in Sol, recalled in Alphara). Without `ammoOutfit` (a peer
+ * that predates it) such a carrier still gets nothing: nothing here can
+ * find an outfit id on its own, which would need an async scan of every
+ * outfit in the game data. The recorded outfit is staged with the
+ * fighter (spawn/entity_data_loader.ts), so its ammoFor check reads the
+ * same cache on every peer.
  */
 export function refundFighterToBay(carrier: Entity, bayWeaponId: string,
-    gameData: SimulationGameDataInterface): boolean {
+    gameData: SimulationGameDataInterface, ammoOutfit?: string): boolean {
     const outfits = carrier.components.get(OutfitsStateComponent);
     if (!outfits) {
         return false;
@@ -107,8 +118,19 @@ export function refundFighterToBay(carrier: Entity, bayWeaponId: string,
         .filter(id => gameData.data.Outfit.getCached(id)?.ammoFor
             === bayWeaponId)
         .sort();
+    const bays = carrier.components.get(WeaponsStateComponent)
+        ?.get(bayWeaponId)?.count ?? 0;
     if (supplying.length === 0) {
-        return false;
+        if (ammoOutfit === undefined || bays <= 0
+            || gameData.data.Outfit.getCached(ammoOutfit)?.ammoFor
+            !== bayWeaponId) {
+            return false;
+        }
+        // Back into the outfit it came out of, as a new entry. In place,
+        // like the bump below: reassigning the component would re-derive
+        // the carrier's weapons and reset their reload clocks.
+        outfits.set(ammoOutfit, { count: 0 });
+        supplying.push(ammoOutfit);
     }
 
     // Capacity: MaxAmmo per bay times the bays mounted. MaxAmmo <= 0
@@ -116,8 +138,6 @@ export function refundFighterToBay(carrier: Entity, bayWeaponId: string,
     // outfitter_rules ammoCapacity), which is not simulation state, so
     // treat it as uncapped here.
     const bay = gameData.data.Weapon.getCached(bayWeaponId);
-    const bays = carrier.components.get(WeaponsStateComponent)
-        ?.get(bayWeaponId)?.count ?? 0;
     if (bay && bay.maxAmmo > 0) {
         const capacity = bay.maxAmmo * bays;
         let held = 0;
@@ -729,7 +749,8 @@ export function dockFighter(entity: Entity, uuid: string, home: string,
     const bayFighter = entity.components.get(BayFighterComponent);
     const carrier = entities.get(home);
     if (bayFighter && carrier && home === source
-        && refundFighterToBay(carrier, bayFighter.bayWeaponId, gameData)) {
+        && refundFighterToBay(carrier, bayFighter.bayWeaponId, gameData,
+            bayFighter.ammoOutfit)) {
         const reloadClock = carrier.components.get(WeaponsComponent)
             ?.get(bayFighter.bayWeaponId);
         if (reloadClock) {

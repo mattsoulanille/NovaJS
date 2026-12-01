@@ -1660,6 +1660,21 @@ export const STATE_HASH_INTERVAL = 60;
 //    message kind changes. The derived wire schema fingerprint changes
 //    (58958fbab3b28baf -> e095917b802d5651), and the join gate keeps older
 //    and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): a bay whose fighters were all out takes them
+//    back after a jump (Matthew 2026-11-30: six Sigma Vipers launched in
+//    Sol and recalled in Alphara refilled nothing). BayFighter gains an
+//    OPTIONAL `ammoOutfit` (ship/bay_fighter_component.ts): the ammo
+//    outfit the launch spent, recorded by WeaponsSystem (combat/
+//    weapon_plugin.ts noteFighterAmmo) and staged with the fighter
+//    (spawn/entity_data_loader.ts). Sim-rule change alongside (escorts/
+//    bay_plugin.ts refundFighterToBay): a docking whose carrier holds no
+//    entry for any outfit feeding the bay puts the round back into the
+//    recorded outfit as a new entry, while the carrier still mounts the
+//    bay. No input or message kind changes. The derived wire schema
+//    fingerprint changes (e095917b802d5651 -> afeb5b1a771ca132), and the
+//    join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

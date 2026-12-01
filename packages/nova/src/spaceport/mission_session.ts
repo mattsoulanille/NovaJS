@@ -448,8 +448,7 @@ export class MissionSession {
                 previousOutfits.get(id)?.count !== count);
         if (outfitsChanged) {
             entity.components.set(OutfitsStateComponent, new Map(
-                [...this.outfits]
-                    .filter(([, count]) => count > 0)
+                committedOutfits(this.outfits, previousOutfits)
                     .map(([id, count]) => [id, { count }])));
             // Re-derived from the new outfits (see spaceport.ts).
             entity.components.delete(WeaponsStateComponent);
@@ -968,6 +967,25 @@ export function settleDateAdvance(entity: Entity, days: number,
 }
 
 /**
+ * The outfit counts a working copy commits back to the ship: every outfit
+ * still held, and a ZERO-count entry the ship already had (`previous`) kept
+ * as it was. Such an entry is an ammo outfit whose last round is out of the
+ * ship (consumeAmmo leaves it at zero), and for a bay that matters: its
+ * fighters are still out, and a docking credits the round back to that
+ * entry (bay_plugin's refundFighterToBay). Dropping it here, on every jump's
+ * date advance, sent all six of a bay's launched fighters home for nothing
+ * (Matthew 2026-11-30); it also re-derived the ship's weapons, resetting
+ * their reload clocks, for no change at all. Zero entries the working copy
+ * itself created (a grant and a spend of the same outfit) are not kept.
+ */
+function committedOutfits(working: ReadonlyMap<string, number>,
+    previous: ReadonlyMap<string, { count: number }> | undefined):
+    [string, number][] {
+    return [...working].filter(([id, count]) => count > 0
+        || (count === 0 && previous?.get(id)?.count === 0));
+}
+
+/**
  * Writes back the outfits the crons just granted or consumed (Gxxx/Dxxx in
  * a crön set string), and only then: an untouched map leaves the component
  * — and the caches derived from it — exactly as they were, so an ordinary
@@ -981,7 +999,7 @@ export function settleDateAdvance(entity: Entity, days: number,
 function commitCronOutfits(entity: Entity,
     outfits: ReadonlyMap<string, number>): void {
     const previous = entity.components.get(OutfitsStateComponent);
-    const live = [...outfits].filter(([, count]) => count > 0);
+    const live = committedOutfits(outfits, previous);
     const unchanged = previous
         ? previous.size === live.length
         && live.every(([id, count]) => previous.get(id)?.count === count)

@@ -10,7 +10,7 @@ import { SimulationGameDataResource } from "../core/index.js";
 import { GovtComponent } from "../core/index.js";
 import { stageEncodedComponentsGameData, StagedWeaponIds } from "../core/index.js";
 import { loadWithRetries } from "../core/index.js";
-import { OutfitsStateComponent } from "../ship/index.js";
+import { BayFighterComponent, OutfitsStateComponent } from "../ship/index.js";
 import { PlanetComponent } from "../travel/index.js";
 import { ShipComponent } from "../ship/index.js";
 
@@ -169,6 +169,15 @@ export async function loadEntityGameData(world: World, entity: Entity) {
     const outfits = entity.components.get(OutfitsStateComponent);
     if (outfits) {
         loads.push(loadOutfitWeaponsGameData(gameData, outfits.keys(), weaponIds));
+    }
+    // A bay fighter's launch outfit (BayFighter.ammoOutfit): its docking
+    // reads the outfit's ammoFor from the cache when its carrier no longer
+    // holds an entry for it (bay_plugin's refundFighterToBay), so it is
+    // staged with the fighter like the carrier's own outfits are.
+    const ammoOutfit = entity.components.get(BayFighterComponent)?.ammoOutfit;
+    if (ammoOutfit !== undefined) {
+        loads.push(loadOutfitWeaponsGameData(gameData, [ammoOutfit],
+            weaponIds));
     }
     if (planet) {
         // An armed stellar's weapon closure (combat/stellar_weapon.ts):

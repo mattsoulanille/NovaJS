@@ -27,6 +27,7 @@ import { SimulationGameDataResource } from '../core/index.js';
 import { ArmorComponent, FuelComponent } from '../ship/index.js';
 import { OutfitsState, OutfitsStateComponent, OutfitWeaponProvider } from '../ship/index.js';
 import { refreshShipPhysics } from '../ship/index.js';
+import { BayFighterComponent } from '../ship/index.js';
 import { JumpComponent, SelectStellarSystem } from '../travel/index.js';
 import { PlatformResource } from '../core/index.js';
 import { PlayerShipSelector } from '../player/index.js';
@@ -243,6 +244,23 @@ function refreshAfterSpend(entities: ReadonlyMap<string, Entity>, uuid: string,
     if (ship) {
         refreshShipPhysics(ship, gameData, [spentOutfitId]);
     }
+}
+
+/**
+ * A bay fighter just launched for `spentOutfitId`'s round: the fighter
+ * records which outfit it came out of (BayFighter.ammoOutfit), so docking
+ * can put the round back there even after the carrier's entry for that
+ * outfit is gone (bay_plugin's refundFighterToBay). Every peer spends the
+ * same outfit (consumeAmmo's sorted choice), so every peer records the
+ * same id. The component object is replaced, never edited.
+ */
+function noteFighterAmmo(shot: Entity, spentOutfitId: string | undefined) {
+    const bay = shot.components.get(BayFighterComponent);
+    if (bay === undefined || spentOutfitId === undefined) {
+        return;
+    }
+    shot.components.set(BayFighterComponent,
+        { ...bay, ammoOutfit: spentOutfitId });
 }
 
 /**
@@ -479,8 +497,10 @@ export const WeaponsSystem = new System({
                     const shot = weapon.fireFromEntity(uuid, true,
                         weaponTarget);
                     if (shot && usesAmmo) {
-                        refreshAfterSpend(entities, uuid, gameData,
-                            consumeAmmo(ammoType, outfits, fuel, gameData));
+                        const spent = consumeAmmo(ammoType, outfits, fuel,
+                            gameData);
+                        refreshAfterSpend(entities, uuid, gameData, spent);
+                        noteFighterAmmo(shot, spent);
                     }
                     fired = shot || fired;
                 }
@@ -491,8 +511,10 @@ export const WeaponsSystem = new System({
                 fired = weapon.fireFromEntity(uuid, true,
                     weaponTarget);
                 if (fired && usesAmmo) {
-                    refreshAfterSpend(entities, uuid, gameData,
-                        consumeAmmo(ammoType, outfits, fuel, gameData));
+                    const spent = consumeAmmo(ammoType, outfits, fuel,
+                        gameData);
+                    refreshAfterSpend(entities, uuid, gameData, spent);
+                    noteFighterAmmo(fired, spent);
                 }
             }
 

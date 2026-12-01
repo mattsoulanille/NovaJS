@@ -41,6 +41,14 @@ export const BayFighter = t.intersection([t.type({
      * dropped. Only ever present alongside `launchBrake`.
      */
     launchCoast: t.number,
+    /**
+     * Global id of the ammo OUTFIT the launch spent (weapon_plugin's
+     * consumeAmmo picks it), so a docking can put the round back into that
+     * outfit even when the carrier no longer holds an entry for it at all
+     * (bay_plugin's refundFighterToBay). Absent on a fighter launched by a
+     * bay that spends no outfit, and on state from a peer that predates it.
+     */
+    ammoOutfit: t.string,
 })]);
 export type BayFighter = t.TypeOf<typeof BayFighter>;
 export const BayFighterComponent =
