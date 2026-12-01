@@ -2,7 +2,8 @@
  * Headless-browser check of the cloak FADE (reference "How a cloak fades
  * (cloakfade)"): the player's ship fades to a 0.22 ghost (with a step half
  * way) over about 1.32 s when it cloaks and back up as long when it
- * decloaks, and a decloak mid-fade turns the fade round from where it was.
+ * decloaks, a decloak mid-fade (past the 730 ms cutoff) turns the fade
+ * round from where it was, and one 0.4 s into a cloak is ignored.
  *
  * A fresh pilot (its save given the stock Wraith Cloaking Device, oütf
  * nova:266) enters SYSTEM in flight, then presses `u` and samples the
@@ -133,7 +134,10 @@ check('visible before', (await player())?.alpha === 1);
 
 const on = await sampleFade('on', 2400);
 const off = await sampleFade('off', 2400);
-const rev = await sampleFade('rev', 2600, 700);
+// The reversing press comes past the 730 ms cutoff (cloakToggleLocked);
+// an earlier one is ignored, which the 'early' phase checks.
+const rev = await sampleFade('rev', 2600, 900);
+const early = await sampleFade('early', 2400, 400);
 
 /** The alpha sampled closest to `ms` after the key. */
 const near = (samples, ms) => samples.reduce((a, b) =>
@@ -149,6 +153,8 @@ if (EXPECT === 'fade') {
     const minRev = Math.min(...rev.map(s => s.alpha));
     check('reversed mid-fade without vanishing', minRev > 0.4 && near(rev, 2400) === 1,
         `min ${minRev.toFixed(2)}`);
+    check('a press 0.4 s into a cloak is ignored (still a ghost at 1.8 s)',
+        Math.abs(near(early, 1800) - 0.22) < 0.02, near(early, 1800));
 }
 
 console.log(JSON.stringify({ results, errors }));

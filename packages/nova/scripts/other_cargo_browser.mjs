@@ -178,8 +178,10 @@ await browser.close();
 const ok = trade.includes(EXPECT_OTHER)
     && !trade.some(t => t.includes('junk:'))
     && !cargoPage.some(t => t.includes('junk:'))
-    && cargoPage.some(t => t.includes('1 ton of stuffed knup-knups.')
-        && t.includes('5 tons of ancient Vell-os sculpture.'))
+    // One sentence, small figures spelled out (reference "Player-info
+    // Cargo page writes one sentence", 2026-11-30).
+    && cargoPage.some(t => t.includes('one ton of stuffed knup-knups')
+        && t.includes('five tons of ancient Vell-os sculpture.'))
     && errors.length === 0;
 console.log(JSON.stringify({ ok, expected: EXPECT_OTHER }));
 process.exit(ok ? 0 : 1);
