@@ -2,6 +2,7 @@ import { Sound } from '@pixi/sound';
 import * as PIXI from 'pixi.js';
 import { Subject } from 'rxjs';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
+import { filmstripFrameTextures } from '../display/filmstrip_textures.js';
 import { texturesFromFrames } from '../display/textures_from_frames.js';
 import { isReturnPress, isTextEntryActive } from '../input_focus.js';
 import {
@@ -289,32 +290,27 @@ export class TitleScreen {
             this.slideSprites.push(sprite);
             this.slideTextures.push([]);
             try {
+                // One texture per strip frame: a sub-texture of the strip
+                // drew the NEXT frame's first row as a line along a row's
+                // bottom edge whenever that edge sat on a device pixel's
+                // centre (filmstrip_textures.ts). Nearest, so the frames
+                // stay sharp at a fractional scale.
                 const strip = await assets.textureFromPictAsync(row.pict);
-                // Nearest, like the logo: no bleed between strip frames.
-                strip.baseTexture.scaleMode = PIXI.SCALE_MODES.NEAREST;
-                for (let f = 0; f < row.frames; f++) {
-                    this.slideTextures[i].push(new PIXI.Texture(
-                        strip.baseTexture, new PIXI.Rectangle(
-                            0, f * row.height, row.width, row.height)));
-                }
+                this.slideTextures[i] = await filmstripFrameTextures(strip,
+                    row.frames, row.width, row.height);
             } catch (e) {
                 console.warn(`Title slide strip ${row.pict}:`, e);
             }
         }
 
-        // Animated title (PICT 8010): a vertical 7-frame filmstrip. Slice
-        // it into per-frame sub-textures sharing the one base texture.
+        // Animated title (PICT 8010): a vertical 7-frame filmstrip, cut
+        // into one texture per frame like the slide strips, so no edge
+        // row of the next frame can show as a seam over the starfield
+        // (its anchor-0.5 centring puts the 209-pixel frame's edges on
+        // half pixels). Nearest, so it stays sharp when scaled.
         const titleTexture = await assets.textureFromPictAsync('nova:8010');
-        const base = titleTexture.baseTexture;
-        // The title is a vertical filmstrip drawn at native scale; nearest
-        // sampling stops a frame's edge rows from bleeding in the next
-        // frame (which would show as a seam over the background starfield).
-        base.scaleMode = PIXI.SCALE_MODES.NEAREST;
-        for (let i = 0; i < TITLE_FRAMES; i++) {
-            this.titleTextures.push(new PIXI.Texture(base,
-                new PIXI.Rectangle(0, i * TITLE_FRAME_H,
-                    TITLE_FRAME_W, TITLE_FRAME_H)));
-        }
+        this.titleTextures = await filmstripFrameTextures(titleTexture,
+            TITLE_FRAMES, TITLE_FRAME_W, TITLE_FRAME_H);
         this.titleSprite.texture = this.titleTextures[0];
         this.titleSprite.anchor.set(0.5);
         this.titleSprite.name = 'TitleLogo';
