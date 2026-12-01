@@ -20,7 +20,14 @@ import { SimulationGameDataResource } from './src/nova_plugin/core/index.js';
 import { makeShip } from "./src/nova_plugin/ship/index.js";
 import { SIMULATION_STEP_MS } from "./src/nova_plugin/make_system.js";
 import { MultiRoomResource, NovaPlugin } from './src/nova_plugin/nova_plugin.js';
-import { parseRoomSeedSetting, RoomRulesResource, RoomSeedResource, ServerPlugin } from "./src/nova_plugin/server_plugin.js";
+import {
+    DesyncRecorderResource, parseRoomSeedSetting, RelayRegistry,
+    RelayRegistryResource, RoomRulesResource, RoomSeedResource,
+    ServerDataResource, ServerPlugin,
+} from "./src/nova_plugin/server_plugin.js";
+import { DesyncRecorder, fingerprintGameData } from "./src/server/desync_recorder.js";
+import { prefix as gameDataPrefix, roomDataPath } from "./src/common/game_data_paths.js";
+import type { DataFingerprintJson } from "./src/common/game_data_routes.js";
 import { parseRoomRules } from "./src/nova_plugin/core/index.js";
 import { NovaRepl } from "./src/server/nova_repl.js";
 import { FilesystemData } from "./src/server/parsing/filesystem_data.js";
@@ -60,6 +67,15 @@ const novaDataPath = process.env.NOVA_DATA_PATH
     ? process.env.NOVA_DATA_PATH
     : path.join(__dirname, settings.relativeDataPath ?? "../Nova_Data");
 console.log(novaDataPath);
+// A relay-only server (bring-your-own data, docs/byo_data.md): it reads no
+// game data at all. Every player brings their own Nova files; the server
+// serves the app, relays rooms (opened on demand, unarchived) and pins
+// each room to its first joiner's data.
+const byoOnly = process.env.NOVA_BYO_ONLY === '1'
+    || process.env.NOVA_BYO_ONLY === 'true';
+if (byoOnly) {
+    console.log('NOVA_BYO_ONLY: relay-only server, no game data is read');
+}
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -81,6 +97,32 @@ console.log(`wire send policy: ${clientConfig.wireSendPolicy} `
 // the websocket admission check in SocketChannelServer, which is given the
 // same stamp.
 registerVersionRoute(app, BUILD_VERSION);
+
+// What a page needs to know before it picks its data source (bring-your-
+// own data, docs/byo_data.md): whether this server serves game data at
+// all. Never answered by the page's service worker.
+app.get('/serverInfo.json', (_req, res) => {
+    res.set('Cache-Control', 'no-cache').send({
+        build: BUILD_VERSION, hasData: !byoOnly,
+    });
+});
+
+// The game data a multiplayer room is pinned to (`null` when it is not),
+// so a bring-your-own-data client can tell, before it enters, whether
+// its files match the room's — and which do not (docs/byo_data.md).
+const relayRegistry = new RelayRegistry();
+app.get(roomDataPath + ':room.json', (req, res) => {
+    res.set('Cache-Control', 'no-store')
+        .json(relayRegistry.roomData(req.params.room) ?? null);
+});
+if (byoOnly) {
+    // No game data here: say so, rather than let the catch-all page
+    // route answer a data URL with index.html.
+    app.use([gameDataPrefix, '/preloadData.json', '/title_music.mp3', '/movies/'],
+        (_req, res) => {
+            res.status(404).send('This server has no game data: bring your own.');
+        });
+}
 
 // Performance stats (docs/perf_stats.md), DEVELOPMENT SERVERS ONLY: POST
 // /perf_stats, validated and rate-limited, to perf_stats/<date>.jsonl (or
@@ -143,17 +185,32 @@ async function startGame() {
     // worker's console output (plug-in load diagnostics, see
     // nova_parse_worker.ts) is piped into this process's, i.e. the server
     // log.
-    const novaParseWorker = new Worker(novaParseWorkerPath);
-    const novaParseWorkerApi = Comlink.wrap<NovaParseWorkerApi>(
-        nodeEndpoint(novaParseWorker));
+    let gameData: GameDataAggregator;
+    let dataFingerprint: Promise<DataFingerprintJson> | undefined;
+    if (byoOnly) {
+        gameData = new GameDataAggregator([filesystemData]);
+    } else {
+        const novaParseWorker = new Worker(novaParseWorkerPath);
+        const novaParseWorkerApi = Comlink.wrap<NovaParseWorkerApi>(
+            nodeEndpoint(novaParseWorker));
 
-    await novaParseWorkerApi.init(novaDataPath);
-    const novaFileData = await novaParseWorkerApi.novaParse;
-    //const novaFileData = new NovaParse(novaDataPath, false);
-    if (!novaFileData) {
-        throw new Error("Expected novaparse worker to be defined");
+        await novaParseWorkerApi.init(novaDataPath);
+        const novaFileData = await novaParseWorkerApi.novaParse;
+        //const novaFileData = new NovaParse(novaDataPath, false);
+        if (!novaFileData) {
+            throw new Error("Expected novaparse worker to be defined");
+        }
+        gameData = new GameDataAggregator([filesystemData, novaFileData]);
+        // The fingerprint of the files the server loaded (docs/
+        // byo_data.md): what a client playing on them declares, and what
+        // every archived room is pinned to.
+        const fingerprintStart = performance.now();
+        dataFingerprint = novaParseWorkerApi.dataFingerprint();
+        const fingerprint = await dataFingerprint;
+        console.log(`game data fingerprint ${fingerprint.fingerprint} `
+            + `(${fingerprint.files.length} files, `
+            + `${Math.round(performance.now() - fingerprintStart)} ms)`);
     }
-    const gameData = new GameDataAggregator([filesystemData, novaFileData]);
     repl.repl.context.gameData = gameData;
     repl.repl.context.makeShip = makeShip;
 
@@ -167,6 +224,18 @@ async function startGame() {
         simulationWorkerBundleMapPath,
         clientSettingsDir,
         clientConfig,
+        dataFingerprint,
+        {
+            // Bring-your-own data and the installable app (docs/byo_data.md).
+            '/boot_bundle.js': path.join(__dirname, 'src/boot_bundle.js'),
+            '/boot_bundle.js.map': path.join(__dirname, 'src/boot_bundle.js.map'),
+            '/byo_data_worker_bundle.js': path.join(__dirname, 'src/byo_data_worker_bundle.js'),
+            '/byo_data_worker_bundle.js.map': path.join(__dirname, 'src/byo_data_worker_bundle.js.map'),
+            '/service_worker.js': path.join(__dirname, 'src/service_worker.js'),
+            '/manifest.webmanifest': path.join(__dirname, '../src/pwa/manifest.webmanifest'),
+            '/icons/icon-192.png': path.join(__dirname, 'icons/icon-192.png'),
+            '/icons/icon-512.png': path.join(__dirname, 'icons/icon-512.png'),
+        },
     );
 
     httpServer.listen(port, function () {
@@ -178,7 +247,18 @@ async function startGame() {
     // TODO: Don't just give the server the 'server' uuid
 
     world = new World();
-    world.resources.set(SimulationGameDataResource, gameData);
+    if (!byoOnly) {
+        world.resources.set(SimulationGameDataResource, gameData);
+        world.resources.set(ServerDataResource, await dataFingerprint!);
+    }
+    world.resources.set(RelayRegistryResource, relayRegistry);
+    // The black-box recorder: every desync conviction becomes a
+    // timestamped directory under desyncs/ for offline analysis.
+    const desyncRecorder = new DesyncRecorder();
+    desyncRecorder.gameDataFingerprint = byoOnly
+        ? 'none (relay-only server)'
+        : fingerprintGameData(await gameData.ids);
+    world.resources.set(DesyncRecorderResource, desyncRecorder);
     // No legacy delta-sync multiplayer plugin on this world: rollback
     // rooms (ServerPlugin's per-system RollbackRelay + RoomArchive)
     // replaced it, and it has since been deleted from nova_ecs (#317;

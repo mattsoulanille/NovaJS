@@ -14,9 +14,11 @@ import { hashWorld } from "nova_ecs/plugins/world_hash";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { mintRoomSeed, RollbackRelay } from "../communication/rollback_relay.js";
 import { RoomArchive } from "../communication/room_archive.js";
-import { DesyncRecorder, fingerprintGameData } from "../server/desync_recorder.js";
+import type { DesyncRecorder } from "../server/desync_recorder.js";
 import { PEER_LOCAL_COMPONENTS } from "./player/index.js";
 import { DEFAULT_ROOM_RULES, RoomRules, SimulationGameDataResource } from "./core/index.js";
+import type { DataDeclaration } from "../communication/rollback_protocol.js";
+import { warnThrottled } from "../common/log_throttle.js";
 import { makeSystem } from './make_system.js';
 import { MultiRoomResource, SystemComponent } from "./nova_plugin.js";
 
@@ -109,17 +111,89 @@ const ServerSystemPlugin: Plugin = {
     }
 }
 
+/**
+ * The game data the server's own files are (bring-your-own data,
+ * docs/byo_data.md): every room the server ARCHIVES simulates these
+ * files, so the relay pins those rooms to them (rollback_relay.ts data
+ * gate). Absent: rooms are pinned only by their first joiner.
+ */
+export const ServerDataResource = new Resource<DataDeclaration>('ServerData');
+
+/**
+ * The black-box desync recorder (server/desync_recorder.ts, node only):
+ * server.ts makes one. The browser's offline relay (client/byo/
+ * local_relay.ts) runs this plugin without one.
+ */
+export const DesyncRecorderResource = new Resource<
+    Pick<DesyncRecorder, 'recordDesync' | 'recordClientDump'>>('DesyncRecorder');
+
+/**
+ * What the relay knows about its rooms, for the HTTP side (server.ts's
+ * /roomData route): the game data a room is pinned to, so a client can
+ * check before it enters.
+ */
+export class RelayRegistry {
+    private readonly relays = new Map<string, RollbackRelay>();
+    private readonly pinned = new Map<string, DataDeclaration>();
+    /**
+     * The data `room` runs, if it is pinned: by the server (a room it
+     * archives, pinned to its own files even while empty) or by the
+     * players in it (its first joiner's files).
+     */
+    roomData(room: string): (DataDeclaration & { pinnedBy: 'server' | 'players' }) | undefined {
+        const server = this.pinned.get(room);
+        if (server) {
+            return { ...server, pinnedBy: 'server' };
+        }
+        const players = this.relays.get(room)?.roomDataDeclaration;
+        return players ? { ...players, pinnedBy: 'players' } : undefined;
+    }
+    /** @internal ServerPlugin's bookkeeping. */
+    setRelay(room: string, relay: RollbackRelay | undefined) {
+        if (relay) {
+            this.relays.set(room, relay);
+        } else {
+            this.relays.delete(room);
+        }
+    }
+    /** @internal A room pinned to the server's data even while empty. */
+    pin(room: string, data: DataDeclaration) {
+        this.pinned.set(room, data);
+    }
+    get openRooms(): number {
+        return this.relays.size;
+    }
+}
+export const RelayRegistryResource = new Resource<RelayRegistry>('RelayRegistry');
+
+/**
+ * Rooms the relay opens on demand (any name a peer enters that is not one
+ * of the server's own systems) are capped, and their names bounded, so a
+ * client cannot make the server hold unbounded rooms.
+ */
+export const MAX_ON_DEMAND_ROOMS = 4096;
+export function isOnDemandRoomName(name: string): boolean {
+    return name.length > 0 && name.length <= 200 && !/[\0\n\r]/.test(name);
+}
+
 export const ServerPlugin: Plugin = {
     name: 'Server',
     async build(world) {
+        // Optional since bring-your-own data (docs/byo_data.md): a
+        // relay-only server (NOVA_BYO_ONLY) has no game data, archives
+        // nothing, and opens every room on demand.
         const gameData = world.resources.get(SimulationGameDataResource);
-        if (!gameData) {
-            throw new Error('SimulationGameDataResource must exist');
-        }
         const multiRoom = world.resources.get(MultiRoomResource);
         if (!multiRoom) {
             throw new Error('MultiRoomResource must exist');
         }
+        const serverData = world.resources.get(ServerDataResource);
+        let registry = world.resources.get(RelayRegistryResource);
+        if (!registry) {
+            registry = new RelayRegistry();
+            world.resources.set(RelayRegistryResource, registry);
+        }
+        const relayRegistry = registry;
 
         // Rooms are pure input exchanges: the server is not a
         // simulation *authority* for them. Each active room gets a
@@ -127,7 +201,10 @@ export const ServerPlugin: Plugin = {
         // RoomArchive: a trailing sim of the room's deterministic
         // world, wire-snapshotted periodically so joiners reconstruct
         // from a recent baseline plus the log tail rather than
-        // replaying from genesis.
+        // replaying from genesis. A room opened on demand (not one of
+        // the server's systems, or a server without data) has no
+        // archive: joiners replay its log from genesis, and state
+        // hashes are compared among the peers alone.
         const roomSeed = world.resources.get(RoomSeedResource) ?? mintRoomSeed;
         const roomRules = world.resources.get(RoomRulesResource)
             ?? DEFAULT_ROOM_RULES;
@@ -135,10 +212,13 @@ export const ServerPlugin: Plugin = {
         const archives = new Map<string, RoomArchive>();
         // The black-box recorder: every desync conviction becomes a
         // timestamped directory under desyncs/ for offline analysis.
-        const desyncRecorder = new DesyncRecorder();
-        desyncRecorder.gameDataFingerprint =
-            fingerprintGameData(await gameData.ids);
-        for (const systemId of (await gameData.ids).System) {
+        const desyncRecorder = world.resources.get(DesyncRecorderResource);
+        const opened = new Set<string>();
+        const openRoom = (systemId: string, archived: boolean) => {
+            opened.add(systemId);
+            if (archived && serverData) {
+                relayRegistry.pin(systemId, serverData);
+            }
             const systemRoom = multiRoom.join(systemId);
             systemRoom.peers.current.subscribe(peers => {
                 const empty = [...peers].every(v => systemRoom.servers.value.has(v));
@@ -149,9 +229,11 @@ export const ServerPlugin: Plugin = {
                         archives.delete(systemId);
                         relays.get(systemId)?.close();
                         relays.delete(systemId);
+                        relayRegistry.setRelay(systemId, undefined);
                     }
                 } else if (!relays.has(systemId)) {
-                    console.log(`Starting rollback room ${systemId}`);
+                    console.log(`Starting rollback room ${systemId}`
+                        + (archived ? '' : ' (on demand, no archive)'));
                     const relay = new RollbackRelay(systemRoom, {
                         // A player is entering a system nobody is in:
                         // this room instance gets its own seed, and its
@@ -165,6 +247,10 @@ export const ServerPlugin: Plugin = {
                         // Every room of this server runs the server's
                         // rules, logged beside the seed.
                         roomRules,
+                        // An archived room simulates the server's own
+                        // files, so only peers with those files may
+                        // join it (docs/byo_data.md).
+                        ...(archived && serverData ? { data: serverData } : {}),
                         baseline: () => archives.get(systemId)?.latest,
                         // Resyncs reconstruct from a baseline captured
                         // now: the log tail shrinks from up-to-30s to
@@ -172,8 +258,10 @@ export const ServerPlugin: Plugin = {
                         // instead of a 1-2s rebuild hiccup.
                         freshBaseline: () =>
                             archives.get(systemId)?.captureState(),
-                        referenceHash: tick =>
-                            archives.get(systemId)?.hashAt(tick),
+                        ...(archived ? {
+                            referenceHash: (tick: number) =>
+                                archives.get(systemId)?.hashAt(tick),
+                        } : {}),
                         // Diagnostics for the unresolved archive-vs-
                         // everyone divergence: dump the archive's view
                         // so it can be diffed against novaSim.hashes()
@@ -189,7 +277,7 @@ export const ServerPlugin: Plugin = {
                                 Object.fromEntries(hashes.entities));
                         },
                         onDesync: info => {
-                            desyncRecorder.recordDesync(systemId, info, {
+                            desyncRecorder?.recordDesync(systemId, info, {
                                 baselines:
                                     archives.get(systemId)?.baselines() ?? [],
                                 log: relays.get(systemId)?.inputLog ?? [],
@@ -200,16 +288,38 @@ export const ServerPlugin: Plugin = {
                             });
                         },
                         onDesyncDump: (peerId, dump) => {
-                            desyncRecorder.recordClientDump(
+                            desyncRecorder?.recordClientDump(
                                 systemId, peerId, dump);
                         },
                     });
                     relays.set(systemId, relay);
-                    archives.set(systemId, new RoomArchive(relay,
-                        () => makeSystem(systemId, gameData, 'node'),
-                        { name: systemId }));
+                    relayRegistry.setRelay(systemId, relay);
+                    if (archived && gameData) {
+                        archives.set(systemId, new RoomArchive(relay,
+                            () => makeSystem(systemId, gameData, 'node'),
+                            { name: systemId }));
+                    }
                 }
             });
+        };
+        if (gameData) {
+            for (const systemId of (await gameData.ids).System) {
+                openRoom(systemId, true);
+            }
         }
+        // Any other room a peer enters is opened on demand, unarchived
+        // (a bring-your-own-data player's own systems, or a room
+        // partitioned by its data, docs/byo_data.md).
+        multiRoom.roomEntered.subscribe(name => {
+            if (opened.has(name) || !isOnDemandRoomName(name)) {
+                return;
+            }
+            if (opened.size >= MAX_ON_DEMAND_ROOMS) {
+                warnThrottled('relay-room-cap', () =>
+                    `Not opening room ${name}: ${opened.size} rooms already open`);
+                return;
+            }
+            openRoom(name, false);
+        });
     }
 }

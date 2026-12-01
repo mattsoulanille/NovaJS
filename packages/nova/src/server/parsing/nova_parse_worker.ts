@@ -3,6 +3,11 @@ import { NovaParse } from "novaparse";
 import { parentPort } from "worker_threads";
 import { nodeEndpoint } from "../../util/comlink_node_endpoint.js";
 import { loadServerNovaParse } from "./load_nova_parse.js";
+import { NodeDataSource } from "novaparse/data_source";
+import { computeDataFingerprint } from "novaparse/data_fingerprint";
+import type { DataFingerprintJson } from "../../common/game_data_routes.js";
+
+let dataPath: string | undefined;
 
 let novaParse: NovaParse | undefined;
 const api = {
@@ -32,7 +37,20 @@ const api = {
         // conflict (two plug-ins keyed to one namespace): init rejects
         // with it, Comlink carries the rejection to server.ts, and the
         // server refuses to start (load_nova_parse.ts).
+        dataPath = path;
         this.novaParse = Comlink.proxy(await loadServerNovaParse(path));
+    },
+    /**
+     * The fingerprint of the loaded files (novaparse data_fingerprint.ts,
+     * docs/byo_data.md): read and hashed here, off the main thread.
+     */
+    async dataFingerprint(): Promise<DataFingerprintJson> {
+        if (dataPath === undefined) {
+            throw new Error('dataFingerprint before init');
+        }
+        const { fingerprint, manifest } = await computeDataFingerprint(
+            new NodeDataSource(), dataPath);
+        return { fingerprint, files: [...manifest.files] };
     },
     novaParse,
 }

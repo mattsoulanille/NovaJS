@@ -34,6 +34,7 @@ import { SimulationFrame } from "./simulation_frame.js";
 import { BrowserSimulationBridgeWorkerApi, BrowserWorkerRoomState } from "./simulation_bridge_browser_worker.js";
 import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
 import { WorkerRoomCommunicator } from "./worker_room_communicator.js";
+import type { DataDeclaration } from "./rollback_protocol.js";
 
 class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     private bridge?: SimulationBridgeHost;
@@ -51,6 +52,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         initialSpeedVote?: { wantFast: boolean, inSpace: boolean };
         gameDataSeed?: GameDataSeed;
         gameDataSeedBytes?: ArrayBuffer;
+        dataDeclaration?: DataDeclaration;
     },
         sendMessage: (message: unknown, destination?: string | Set<string>) => void | Promise<void>,
     ) {
@@ -73,6 +75,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         this.communicator = communicator;
         this.bridge = new SimulationBridgeHost(world, simulationGameData, {
             initialSpeedVote: args.initialSpeedVote,
+            dataDeclaration: args.dataDeclaration,
         });
         // Replay buffered traffic now that the bridge is subscribed —
         // the catch-up reply joinRoom waits for may already be here.
@@ -88,6 +91,15 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         // joinRequest carries initialSpeedVote atomically so a joiner with
         // Caps Lock already on never momentarily drops a 2x room to 1x (#371).
         await this.bridge.joinRoom();
+        const joinRefusal = this.bridge.joinRefusal;
+        if (joinRefusal !== undefined) {
+            // The relay will not have this peer (its game data differs
+            // from the room's, docs/byo_data.md): stop listening to the
+            // room and play on alone rather than apply the inputs of a
+            // room whose data this world does not have.
+            communicator.detach();
+        }
+        return joinRefusal !== undefined ? { joinRefusal } : {};
     }
 
     async updateRoomState(state: BrowserWorkerRoomState) {

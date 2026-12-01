@@ -1693,6 +1693,19 @@ export const STATE_HASH_INTERVAL = 60;
 //    record is the only carrier. The derived wire schema fingerprint
 //    changes (afeb5b1a771ca132 -> b0a92eee3ec74ddd), and the join gate
 //    keeps older and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): bring-your-own game data (docs/byo_data.md).
+//    joinRequest gains an OPTIONAL `data` — the joiner's game-data
+//    fingerprint and per-file manifest (novaparse data_fingerprint.ts) —
+//    and the relay pins each room to one data set: a room the server
+//    archives is pinned to the server's own files, any other room to its
+//    first joiner's, and a joiner with different files is refused
+//    (joinRefused, the reason listing the differing files). A joiner that
+//    declares nothing is taken to use the server's files. No input or
+//    message kind changes, no sim-rule change. The derived wire schema
+//    fingerprint changes (b0a92eee3ec74ddd -> 567bc4eb4de2f313), and the
+//    join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 
@@ -1858,6 +1871,26 @@ export const SpeedVoteType: t.Type<SpeedVote, unknown> = t.strict({
 });
 
 /**
+ * A joiner's game data (bring-your-own data, docs/byo_data.md): the
+ * fingerprint over every file its loader read, in load order, and the
+ * per-file list it was computed from (novaparse data_fingerprint.ts
+ * DataManifest), so a refusal can name the files that differ. `sha256`
+ * is absent for a file the joiner could not read.
+ */
+export interface DataDeclaration {
+    fingerprint: string;
+    files: { path: string, size: number, sha256?: string }[];
+}
+
+export const DataDeclarationType: t.Type<DataDeclaration, unknown> = t.strict({
+    fingerprint: t.string,
+    files: t.array(t.exact(t.intersection([
+        t.type({ path: t.string, size: t.number }),
+        t.partial({ sha256: t.string }),
+    ]))),
+}) as unknown as t.Type<DataDeclaration, unknown>;
+
+/**
  * The room's clock speed and vote tally, announced on `roomSpeed` and
  * seeded on `catchUp`. Lives strictly in the clock/transport layer, never
  * in simulation state (#371).
@@ -1933,10 +1966,14 @@ export type RollbackProtocolMessage =
      * `systems`: the joiner's system-order hash (system_order.ts
      * systemOrderHash of its simulation world's systemNames, #155).
      * Compared, never gated on: the relay remembers the room's first
-     * declaration and WARNS (joinWarning) on a different one. */
+     * declaration and WARNS (joinWarning) on a different one.
+     * `data`: the joiner's game data (DataDeclaration). GATED: the room
+     * is pinned to one data set (the server's for an archived room, else
+     * the first joiner's) and a different one is refused. Omitted means
+     * "the server's files". */
     | {
         kind: 'joinRequest', fresh?: boolean, protocol?: number, schema?: string,
-        systems?: string, speedVote?: SpeedVote,
+        systems?: string, speedVote?: SpeedVote, data?: DataDeclaration,
     }
     /** The relay will not serve this joiner: its wire schema differs
      * (server -> peer). The peer gives up the join; nothing it sent
@@ -2068,6 +2105,7 @@ export const RollbackProtocolMessageType: t.Type<RollbackProtocolMessage, unknow
             t.partial({
                 fresh: t.boolean, protocol: t.number, schema: t.string,
                 systems: t.string, speedVote: SpeedVoteType,
+                data: DataDeclarationType,
             }),
         ])),
         t.strict({ kind: t.literal('joinRefused'), reason: t.string }),

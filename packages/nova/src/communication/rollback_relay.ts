@@ -3,7 +3,8 @@ import { Subscription } from "rxjs";
 import { v4 } from "uuid";
 import { warnThrottled } from "../common/log_throttle.js";
 import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
-import { ArchiveBaseline, canonicalDesyncHash, DesyncDump, InputRecord, PROTOCOL_VERSION, RoomSpeed, RoomSpeedState, STATE_HASH_INTERVAL, unwrapRollbackMessage, wrapRollbackMessage } from "./rollback_protocol.js";
+import { ArchiveBaseline, canonicalDesyncHash, DataDeclaration, DesyncDump, InputRecord, PROTOCOL_VERSION, RoomSpeed, RoomSpeedState, STATE_HASH_INTERVAL, unwrapRollbackMessage, wrapRollbackMessage } from "./rollback_protocol.js";
+import { describeDataManifestDiff, diffDataManifests } from "novaparse/data_manifest";
 import { liveWireFingerprint } from "./wire_schemas.js";
 import type { InputRefusal, SimulationInput } from "./simulation_input.js";
 import type { RoomRules } from "../nova_plugin/core/index.js";
@@ -201,6 +202,17 @@ export class RollbackRelay {
     private peerProtocols = new Map<string, number>();
     /** System-order hashes peers declared at join (#155). */
     private peerSystemOrders = new Map<string, string>();
+    /**
+     * The game data this room runs (bring-your-own data, docs/byo_data.md).
+     * `pinnedData` is fixed for the relay's life: the server's own files,
+     * for a room its archive simulates. Otherwise the room takes the data
+     * of its first joiner that declares any, and forgets it when the room
+     * empties. A joiner declaring different data is refused and kept out
+     * (`dataRefused`): not a member for votes, hashes or inputs.
+     */
+    private readonly pinnedData?: DataDeclaration;
+    private roomData?: DataDeclaration;
+    private dataRefused = new Set<string>();
     /** The latest tick each peer's input records were logged at, so its
      * removePeer comes after them (DEPARTURE_MAX_DEFER_TICKS). */
     private lastRecordTicks = new Map<string, number>();
@@ -262,7 +274,7 @@ export class RollbackRelay {
     constructor(private room: Communicator,
         { autoClock = true, stepMs = SIMULATION_STEP_MS, baseline,
             freshBaseline, referenceHash, onArchiveOutvoted, onDesync,
-            onDesyncDump, roomSeed, roomRules,
+            onDesyncDump, roomSeed, roomRules, data,
             desyncThreshold = DEFAULT_DESYNC_THRESHOLD,
             speedVoteRefillMs = DEFAULT_SPEED_VOTE_REFILL_MS,
             now = () => performance.now() }: {
@@ -287,6 +299,12 @@ export class RollbackRelay {
                  * Omitted, the room's worlds run the defaults.
                  */
                 roomRules?: RoomRules,
+                /**
+                 * The game data this room is pinned to: the server's
+                 * files, for a room its archive simulates. Omitted, the
+                 * room takes its first declaring joiner's data.
+                 */
+                data?: DataDeclaration,
                 /** The newest archived baseline, when an archive runs. */
                 baseline?: () => ArchiveBaseline | undefined,
                 /** A baseline captured on demand from the archive's
@@ -316,6 +334,7 @@ export class RollbackRelay {
                 onDesyncDump?: (peerId: string, dump: DesyncDump) => void,
             } = {}) {
         this.stepMs = stepMs;
+        this.pinnedData = data;
         this.speedVoteRefillMs = speedVoteRefillMs;
         this.now = now;
         this.getBaseline = baseline;
@@ -378,6 +397,7 @@ export class RollbackRelay {
             this.mismatchStreaks.delete(peerId);
             this.peerProtocols.delete(peerId);
             this.peerSystemOrders.delete(peerId);
+            this.dataRefused.delete(peerId);
             this.dumpsExpected.delete(peerId);
             this.pendingJoinPeers.delete(peerId);
             this.speedVotes.delete(peerId);
@@ -387,6 +407,7 @@ export class RollbackRelay {
             // a newer build) defines the reference.
             if (this.roomPeers().size === 0) {
                 this.roomSystemOrder = undefined;
+                this.roomData = undefined;
             }
         });
 
@@ -679,13 +700,53 @@ export class RollbackRelay {
         this.log = this.log.filter(record => record.tick > uptoTick);
     }
 
-    /** The room's peers, excluding the relay itself. */
+    /** The room's peers, excluding the relay itself and any peer refused
+     * for bringing different game data. */
     private roomPeers(): Set<string> {
         const peers = new Set(this.room.peers.current.value);
         if (this.room.uuid) {
             peers.delete(this.room.uuid);
         }
+        for (const refused of this.dataRefused) {
+            peers.delete(refused);
+        }
         return peers;
+    }
+
+    /**
+     * The game data this room runs, if it is pinned to any yet: what a
+     * client checks before it enters (server.ts's /roomData route) so a
+     * player with different files can be told which, and fly elsewhere.
+     */
+    get roomDataDeclaration(): DataDeclaration | undefined {
+        return this.pinnedData ?? this.roomData;
+    }
+
+    /**
+     * THE DATA GATE (bring-your-own data): undefined to admit `source`,
+     * else the refusal's reason. A joiner that declares nothing is taken
+     * to run the server's own files (every client before BYO, and the
+     * node tools): admitted without comparison and pinning nothing.
+     */
+    private checkData(source: string, declared: DataDeclaration | undefined):
+        string | undefined {
+        if (declared === undefined) {
+            return undefined;
+        }
+        const room = this.pinnedData ?? this.roomData;
+        if (room === undefined) {
+            this.roomData = declared;
+            return undefined;
+        }
+        if (room.fingerprint === declared.fingerprint) {
+            return undefined;
+        }
+        const lines = describeDataManifestDiff(diffDataManifests(
+            { version: 1, files: declared.files },
+            { version: 1, files: room.files }));
+        return `game data differs from this room's (yours ${declared.fingerprint}, `
+            + `the room's ${room.fingerprint})`
+            + (lines.length > 0 ? ': ' + lines.join('; ') : '');
     }
 
     private otherPeers(exclude: string): Set<string> {
@@ -915,7 +976,9 @@ export class RollbackRelay {
         // then relayed, archived, and replayed to every joiner).
         if (!this.roomPeers().has(source)) {
             warnThrottled(`relay-nonmember:${source}`, () =>
-                `Dropping ${message.kind} from ${source}: not in this room`);
+                `Dropping ${message.kind} from ${source}: `
+                + (this.dataRefused.has(source)
+                    ? 'refused for its game data' : 'not in this room'));
             return;
         }
         switch (message.kind) {
@@ -979,6 +1042,18 @@ export class RollbackRelay {
                     console.warn(`Refusing join of ${source}: ${reason}`);
                     this.room.sendMessage(wrapRollbackMessage(
                         { kind: 'joinRefused', reason }), source);
+                    break;
+                }
+                const dataRefusal = this.checkData(source, message.data);
+                if (dataRefusal !== undefined) {
+                    console.warn(`Refusing join of ${source}: ${dataRefusal}`);
+                    this.dataRefused.add(source);
+                    this.pendingJoinPeers.delete(source);
+                    this.speedVotes.delete(source);
+                    this.clearSpeedVoteLimit(source);
+                    this.room.sendMessage(wrapRollbackMessage(
+                        { kind: 'joinRefused', reason: dataRefusal }), source);
+                    this.recomputeSpeed();
                     break;
                 }
                 if (protocol !== PROTOCOL_VERSION) {

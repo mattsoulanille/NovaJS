@@ -5,135 +5,27 @@ import * as path from 'path';
 import { ClientConfig, injectClientConfig } from "../common/client_config.js";
 import { getDefaultControlBitNamespaces } from "novadatainterface/control_bit_namespaces";
 import {
+    BatchRequest, DataFingerprintJson, isValidResourceId, resolveBatch,
+} from "../common/game_data_routes.js";
+
+import {
     idsPath, dataPath, batchPath, settingsPrefix, controlBitNamespacesPath,
-    systemResourcesPath,
+    systemResourcesPath, dataFingerprintPath,
 } from "../common/game_data_paths.js";
 import { SystemResourceCache } from "./system_resources.js";
 import { GameDataInterface } from "novadatainterface/game_data_interface";
 import { NovaDataType } from "novadatainterface/nova_data_interface";
 import { isNovaIDNotFoundError } from "novadatainterface/nova_id_not_found_error";
 
-/**
- * Request body for the batch endpoint: a map from data type to the
- * list of ids requested for that type.
- */
-export type BatchRequest = { [dataType: string]: string[] };
-
-/**
- * Response from the batch endpoint. For each requested (type, id), the
- * entry is either `{ data }` on success or `{ error }` if that single
- * id could not be resolved. A missing id must NOT fail the whole
- * batch, so errors are reported per-id rather than as a non-200 status.
- *
- * `notFound` (additive) marks the error as "no data source defines this
- * id" — the per-id equivalent of the GET route's 404 — so the client can
- * cache the miss instead of retrying it; every other error is a load
- * failure a retry may fix. Older servers omit the field.
- */
-export type BatchResponseEntry<T = unknown> =
-    { data: T } | { error: string, notFound?: true };
-export type BatchResponse = {
-    [dataType: string]: { [id: string]: BatchResponseEntry }
-};
-
-/**
- * True iff `id` is a safe resource id to feed to the filesystem-backed
- * data layer.
- *
- * Resource ids are opaque keys such as `nova:128`, `Starbridge Bay:500`,
- * `Star Wars Mod:1000`, `extra-outfits:200`, `planetNeutral`, or
- * `HypergatePassv1.0:128`. Their namespace prefix comes from a plug-in
- * filename, so a legitimate id may contain letters, digits, spaces, and
- * the punctuation `: . - _`. A legitimate id NEVER contains a path
- * separator or a `..` path component.
- *
- * The id flows (unescaped) into `path.join(rootPath, type, id + '.' +
- * ext)` in the filesystem data layer, so an id like `../../package`
- * escapes the objects directory and reads an arbitrary file. Rejecting
- * path separators, NUL, and `..` path components blocks every traversal
- * vector while admitting every legitimate id (none of which contain
- * those characters). This is a route-layer allowlist; the filesystem
- * layer additionally re-checks path containment as defense in depth.
- */
-export function isValidResourceId(id: unknown): id is string {
-    if (typeof id !== 'string' || id.length === 0) {
-        return false;
-    }
-    // Reject path separators (either OS) and NUL outright.
-    if (/[/\\\0]/.test(id)) {
-        return false;
-    }
-    // Reject a bare `..` component. (Any embedded `..` can only reach a
-    // parent directory via a separator, which is already rejected above.)
-    if (id === '..') {
-        return false;
-    }
-    return true;
-}
-
-/**
- * Resolves every (dataType, id) in `body` against `gameData`, returning
- * a per-id success/error map. Pure and transport-agnostic so it can be
- * unit tested without an HTTP server.
- *
- * Contract:
- *  - An unknown data type marks each of its ids with an error entry.
- *  - A per-id load rejection becomes that id's error entry; it never
- *    fails sibling ids or other types.
- *  - Binary (ArrayBuffer) results are rejected as errors: the batch
- *    endpoint carries only JSON metadata; binaries keep their
- *    per-resource routes.
- */
-export async function resolveBatch(
-    gameData: GameDataInterface,
-    body: BatchRequest,
-): Promise<BatchResponse> {
-    const result: BatchResponse = {};
-    await Promise.all(Object.entries(body).map(async ([name, ids]) => {
-        const typeResult: { [id: string]: BatchResponseEntry } = {};
-        result[name] = typeResult;
-
-        // Object.hasOwn keeps inherited keys such as 'constructor' from
-        // passing the check and yielding a non-Gettable value.
-        const dataGettable = Object.hasOwn(gameData.data, name)
-            ? gameData.data[name as NovaDataType] : undefined;
-        if (!dataGettable) {
-            for (const id of ids ?? []) {
-                typeResult[id] = { error: 'Unknown data type ' + name };
-            }
-            return;
-        }
-        if (!Array.isArray(ids)) {
-            return;
-        }
-
-        // Resolve every id concurrently; one rejection only affects its
-        // own entry.
-        await Promise.all(ids.map(async (id) => {
-            // Reject traversal ids before they reach the filesystem. A
-            // malformed id is per-id input, so it becomes that id's error
-            // entry rather than failing the batch.
-            if (!isValidResourceId(id)) {
-                typeResult[String(id)] = { error: 'Invalid id ' + String(id) };
-                return;
-            }
-            try {
-                const data = await dataGettable.get(id);
-                if (data instanceof ArrayBuffer) {
-                    typeResult[id] = { error: 'Binary data is not available over the batch endpoint' };
-                    return;
-                }
-                typeResult[id] = { data };
-            } catch (e) {
-                const error = e instanceof Error ? e.message : String(e);
-                typeResult[id] = isNovaIDNotFoundError(e)
-                    ? { error, notFound: true } : { error };
-            }
-        }));
-    }));
-    return result;
-}
-
+// The batch types and the pure helpers live in common/game_data_routes.ts,
+// shared with the browser's bring-your-own-data host (docs/byo_data.md);
+// re-exported here for the existing importers.
+export {
+    isValidResourceId, resolveBatch,
+} from "../common/game_data_routes.js";
+export type {
+    BatchRequest, BatchResponse, BatchResponseEntry,
+} from "../common/game_data_routes.js";
 
 /**
  * Serves GameData to the client
@@ -150,6 +42,14 @@ export function setupRoutes(
     settingsDir: string,
     /** Injected into the served index.html; see common/client_config.ts. */
     clientConfig: ClientConfig,
+    /** The served data's fingerprint (bring-your-own data, docs/byo_data.md). */
+    dataFingerprint?: Promise<DataFingerprintJson>,
+    /**
+     * More files served as they are, URL path -> file (the boot bundle,
+     * the bring-your-own-data worker, the service worker, the web app
+     * manifest and its icons: docs/byo_data.md). Revalidated every load.
+     */
+    staticFiles: { [urlPath: string]: string } = {},
 ) {
     return new GameDataServer(
         gameData,
@@ -161,6 +61,8 @@ export function setupRoutes(
         simulationWorkerBundleMapPath,
         settingsDir,
         clientConfig,
+        dataFingerprint,
+        staticFiles,
     );
 }
 
@@ -177,7 +79,9 @@ class GameDataServer {
         private readonly simulationWorkerBundlePath: string,
         private readonly simulationWorkerBundleMapPath: string,
         private readonly settingsDir: string,
-        private readonly clientConfig: ClientConfig) {
+        private readonly clientConfig: ClientConfig,
+        private readonly dataFingerprint?: Promise<DataFingerprintJson>,
+        private readonly staticFiles: { [urlPath: string]: string } = {}) {
         this.systemResources = new SystemResourceCache(gameData);
         this.setupRoutes();
     }
@@ -206,6 +110,21 @@ class GameDataServer {
             this.systemResourcesFulfiller.bind(this));
         this.app.get(controlBitNamespacesPath + ".json",
             this.controlBitNamespacesFulfiller.bind(this));
+        // What a client declares on joinRequest when it plays on this
+        // server's files (docs/byo_data.md).
+        this.app.get(dataFingerprintPath + ".json", async (_req, res) => {
+            try {
+                if (!this.dataFingerprint) {
+                    res.status(404).send("No data fingerprint");
+                    return;
+                }
+                res.send(await this.dataFingerprint);
+            } catch (e) {
+                if (!res.headersSent) {
+                    res.status(500).send("Failed to get the data fingerprint");
+                }
+            }
+        });
 
         this.app.use('/preloadData.json', async (_req, res) => {
             // Express 4 does not catch async rejections; see
@@ -239,6 +158,16 @@ class GameDataServer {
         this.app.use("/browser_bundle.js", (_req: express.Request, res: express.Response) => {
             noCache(res).sendFile(this.bundlePath);
         });
+
+        for (const [urlPath, filePath] of Object.entries(this.staticFiles)) {
+            this.app.get(urlPath, (_req: express.Request, res: express.Response) => {
+                noCache(res).sendFile(filePath, err => {
+                    if (err && !res.headersSent) {
+                        res.status(404).end();
+                    }
+                });
+            });
+        }
 
         this.app.use("/browser_bundle.js.map", (_req: express.Request, res: express.Response) => {
             noCache(res).sendFile(this.bundleMapPath);

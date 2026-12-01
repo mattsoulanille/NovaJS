@@ -4,6 +4,7 @@ import { AsyncSimulationBridgeClient } from "./async_simulation_bridge_client.js
 import { AsyncSimulationBridgeHostApi } from "./simulation_bridge_api.js";
 import type { WorkerRoomState } from "./worker_room_communicator.js";
 import type { GameDataSeed } from "../client/gamedata/simulation_game_data.js";
+import type { DataDeclaration } from "./rollback_protocol.js";
 
 
 /** What the main thread forwards (worker_room_communicator.ts). */
@@ -28,9 +29,12 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
              * object graph. Takes precedence over `gameDataSeed` when present.
              */
             gameDataSeedBytes?: ArrayBuffer,
+            /** This peer's game data, declared on its joinRequest
+             * (bring-your-own data, docs/byo_data.md). */
+            dataDeclaration?: DataDeclaration,
         },
         sendMessage: (message: unknown, destination?: string | Set<string>) => void | Promise<void>,
-    ): Promise<void>;
+    ): Promise<{ joinRefusal?: string }>;
     updateRoomState(state: BrowserWorkerRoomState): Promise<void>;
     receiveRoomMessage(source: string, message: unknown): Promise<void>;
 }
