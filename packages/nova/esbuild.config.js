@@ -1,9 +1,14 @@
 import * as esbuild from 'esbuild';
 import { fileURLToPath } from 'url';
+import fs from 'fs';
 import path from 'path';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const define = {
+    'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'development')
+};
 
 // Browser bundle
 await esbuild.build({
@@ -14,9 +19,7 @@ await esbuild.build({
     platform: 'browser',
     format: 'iife',
     globalName: 'NovaBrowser',
-    define: {
-        'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'development')
-    }
+    define,
 });
 
 // Browser simulation worker bundle
@@ -27,9 +30,7 @@ await esbuild.build({
     sourcemap: true,
     platform: 'browser',
     format: 'esm',
-    define: {
-        'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'development')
-    }
+    define,
 });
 
 // Nova Parse Worker bundle
@@ -43,4 +44,96 @@ await esbuild.build({
     banner: {
         js: "var Lame;",
     },
+});
+
+// ── Bring-your-own data and the installable app (docs/byo_data.md) ────
+
+// novaparse reaches node's fs/path only lazily, on its node paths (the
+// filesystem data source, pilot files); they stay imports nobody runs in a
+// browser. pngjs's own browser build replaces the node one (zlib/stream).
+const parserInBrowser = {
+    external: ['fs', 'fs/promises', 'path'],
+    alias: { pngjs: 'pngjs/browser.js' },
+};
+
+/** `import files from 'nova-objects'`: the app's objects/ folder, embedded. */
+const novaObjectsPlugin = {
+    name: 'nova-objects',
+    setup(build) {
+        build.onResolve({ filter: /^nova-objects$/ }, () =>
+            ({ path: 'nova-objects', namespace: 'nova-objects' }));
+        build.onLoad({ filter: /.*/, namespace: 'nova-objects' }, () => {
+            const root = path.join(__dirname, 'objects');
+            const lines = [];
+            for (const type of fs.readdirSync(root)) {
+                const dir = path.join(root, type);
+                if (!fs.statSync(dir).isDirectory()) {
+                    continue;
+                }
+                for (const name of fs.readdirSync(dir)) {
+                    if (name.startsWith('.')) {
+                        continue;
+                    }
+                    const file = path.join(dir, name);
+                    const key = JSON.stringify(`${type}/${name}`);
+                    if (name.endsWith('.json')) {
+                        lines.push(`${key}: ${JSON.stringify(fs.readFileSync(file, 'utf8'))}`);
+                    } else {
+                        lines.push(`${key}: bytes(${JSON.stringify(fs.readFileSync(file).toString('base64'))})`);
+                    }
+                }
+            }
+            return {
+                contents: 'const bytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));\n'
+                    + `export default {\n${lines.join(',\n')}\n};\n`,
+                loader: 'js',
+            };
+        });
+    },
+};
+
+// The boot bundle index.html loads first: the service worker, the folder
+// mount and the data fingerprint, then the game bundle.
+await esbuild.build({
+    entryPoints: [path.join(__dirname, 'src/client/byo/boot.ts')],
+    outfile: path.join(__dirname, 'dist/src/boot_bundle.js'),
+    bundle: true,
+    sourcemap: true,
+    platform: 'browser',
+    format: 'iife',
+    define,
+    ...parserInBrowser,
+});
+
+// The parse worker for the player's own files.
+await esbuild.build({
+    entryPoints: [path.join(__dirname, 'src/client/byo/data_worker_entry.ts')],
+    outfile: path.join(__dirname, 'dist/src/byo_data_worker_bundle.js'),
+    bundle: true,
+    sourcemap: true,
+    platform: 'browser',
+    format: 'esm',
+    define,
+    plugins: [novaObjectsPlugin],
+    ...parserInBrowser,
+});
+
+// The service worker, with the app shell it precaches.
+const settingsFiles = fs.readdirSync(path.join(__dirname, 'settings'))
+    .filter(name => !name.startsWith('.') && name !== 'server.json')
+    .map(name => '/settings/' + name);
+const shellFiles = [
+    '/', '/boot_bundle.js', '/browser_bundle.js',
+    '/simulation_bridge_browser_worker_bundle.js', '/byo_data_worker_bundle.js',
+    '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
+    ...settingsFiles,
+];
+await esbuild.build({
+    entryPoints: [path.join(__dirname, 'src/pwa/service_worker.ts')],
+    outfile: path.join(__dirname, 'dist/src/service_worker.js'),
+    bundle: true,
+    sourcemap: false,
+    platform: 'browser',
+    format: 'iife',
+    define: { ...define, NOVA_SHELL_FILES: JSON.stringify(shellFiles) },
 });

@@ -84,6 +84,7 @@ import {
 import { resetOfferRolls } from '../spaceport/mission_offers.js';
 import { settleCarriedMapOutfits } from '../spaceport/map_outfit.js';
 import { claimActiveSystem } from './active_system_claim.js';
+import { showDataNotice } from './byo/data_notice.js';
 import type { SimulationGameDataInterface } from './gamedata/simulation_game_data.js';
 import {
     arrive, beginTransit, claimSystem, ClientState, liveSystem, LiveSystem,
@@ -235,7 +236,8 @@ async function teardownLiveSimulation(runtime: ClientRuntime,
     for (const subscription of live.roomSubscriptions) {
         subscription.unsubscribe();
     }
-    runtime.multiRoom.leave(live.systemId);
+    runtime.multiRoom.leave(runtime.roomKeys?.keyFor(live.systemId)
+        ?? live.systemId);
     // Stop any looping sounds immediately so weapon/death loops do not keep
     // ringing while the departing display world waits to be swapped out.
     live.world.resources.get(LoopingSounds)?.stopAll();
@@ -478,7 +480,18 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // the scope: a rejection anywhere below, before a world is published,
     // leaves the room again and clears the claim, so the state never
     // names a system with no world behind it (client/active_system_claim.ts).
-    const room = claimActiveSystem(scope, to, multiRoom, {
+    // Which room this entry joins: the system's own, or, when that room
+    // runs other game files than this player's, the room of everybody
+    // with this player's files (client/room_keys.ts, docs/byo_data.md).
+    const roomKeys = runtime.roomKeys;
+    if (roomKeys) {
+        await scope.race(roomKeys.resolve(to));
+    }
+    const rooms = roomKeys ? {
+        join: (systemId: string) => multiRoom.join(roomKeys.keyFor(systemId)),
+        leave: (systemId: string) => multiRoom.leave(roomKeys.keyFor(systemId)),
+    } : multiRoom;
+    const room = claimActiveSystem(scope, to, rooms, {
         get: () => {
             const s = state.state;
             return s.kind === 'transit' ? s.claim?.systemId : undefined;
@@ -561,7 +574,11 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // pushed onto it just above. See prepareCarriedEntitiesForFreshWorld.
     prepareCarriedEntitiesForFreshWorld(entity, uuid, jumpEscorts, leftAt);
 
-    const worker = new Worker('/simulation_bridge_browser_worker_bundle.js', {
+    // A page playing on its own folder names itself in the worker's URL,
+    // so the service worker serves the worker that folder's data too
+    // (client/byo/sw_protocol.ts BYO_HOST_PARAM, docs/byo_data.md).
+    const worker = new Worker('/simulation_bridge_browser_worker_bundle.js'
+        + (window.novaBoot?.local?.workerQuery ?? ''), {
         type: 'module',
     });
     const { host, client: bridge } = makeBrowserSimulationBridgeClient(
@@ -605,6 +622,9 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         ? undefined
         : await runtime.nextHopPrefetch?.seedFor(to).catch(() => undefined);
     scope.check();
+    const dataDeclaration = await scope.race(
+        (gameData.getDataDeclaration?.() ?? Promise.resolve(undefined))
+            .catch(() => undefined));
     const initPromise = host.init(
         {
             systemId: to,
@@ -619,13 +639,22 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
                         encodedSeed, [encodedSeed]),
                 }
                 : { gameDataSeed }),
+            ...(dataDeclaration ? { dataDeclaration } : {}),
         },
         Comlink.proxy(async (message, destination) => {
             room.sendMessage(message, destination);
         }),
     );
     const workerReadyPromise = (async () => {
-        await initPromise;
+        const { joinRefusal } = (await initPromise) ?? {};
+        if (joinRefusal !== undefined) {
+            // The relay would not have this peer (bring-your-own data
+            // that differs from the room's, a race the room check above
+            // could not see): the worker plays on alone.
+            showDataNotice([
+                'This system\'s players are running different game files, '
+                + 'so you are flying here without them.', joinRefusal]);
+        }
         return await bridge.snapshot();
     })();
     workerReadyPromise.catch(() => { });

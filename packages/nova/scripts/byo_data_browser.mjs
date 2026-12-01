@@ -1,0 +1,529 @@
+/**
+ * Bring-your-own data, end to end in headless Chrome (docs/byo_data.md).
+ *
+ *   PORT=<a server WITH data> [BYO_PORT=<a NOVA_BYO_ONLY=1 server>] \
+ *     node scripts/byo_data_browser.mjs [OUT=<screenshot dir>] [PHASES=a,b,...]
+ *   (from packages/nova; Nova_Data linked; CHROME_PATH optional)
+ *
+ * A headless browser cannot drive the native folder picker, so the page is
+ * opened with `?byoTestHook` (client/byo/boot.ts): the harness serves the
+ * files from Nova_Data over a local file server and the page copies them
+ * into its origin-private file system and mounts that directory — a real
+ * FileSystemDirectoryHandle, remembered in IndexedDB exactly like a picked
+ * folder. Nothing is copied on disk outside the browser's temp profile.
+ *
+ * Phases:
+ *   stock     cold mount + parse of the stock Nova Files, title, game entry;
+ *             warm reload (remembered folder, cached hashes and responses);
+ *             then OFFLINE (devtools offline): reload, title, play.
+ *   plugins   cold + warm with Matthew's plug-in set, the Mac resource-fork
+ *             plug-ins presented as their resource forks flattened into
+ *             .ndat files (what a .rez/.ndat copy of them would hold).
+ *   macraw    the plug-ins as a browser really sees them (Mac files have an
+ *             empty data fork): the "can't read these" panel.
+ *   multi     two browsers on BYO_PORT with the SAME files meet in one
+ *             room; a third with a DIFFERENT set is told which files differ
+ *             and flies in its own data's room.
+ * Measurements (times, peak RSS of the browser's process tree) print as
+ * JSON lines starting `MEASURE`.
+ */
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const NOVA_DATA = path.join(__dirname, '..', 'Nova_Data');
+const PORT = process.env.PORT;
+const BYO_PORT = process.env.BYO_PORT;
+if (!PORT) {
+    throw new Error('Set PORT (your own server, with data)');
+}
+const OUT = process.argv[2] ?? process.env.OUT ?? fs.mkdtempSync(path.join(os.tmpdir(), 'byo-'));
+fs.mkdirSync(OUT, { recursive: true });
+const PHASES = (process.env.PHASES ?? 'stock,plugins,macraw,multi').split(',');
+// chrome-headless-shell: full Chrome's new headless mode hung on
+// page.screenshot with the game's WebGL page up (2026-12-01).
+const CHROME = process.env.CHROME_PATH ?? path.join(os.homedir(),
+    '.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24',
+    'chrome-headless-shell-mac-arm64/chrome-headless-shell');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+const errors = [];
+const failures = [];
+function check(ok, what) {
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+    if (!ok) {
+        failures.push(what);
+    }
+}
+function measure(what, data) {
+    console.log('MEASURE ' + JSON.stringify({ what, ...data }));
+}
+
+// ── The file server: Nova_Data, read in place ──────────────────────────
+const served = new Map(); // id -> { file, fork }
+let nextId = 0;
+function serve(file, fork = 'data') {
+    const id = String(nextId++);
+    served.set(id, { file, fork });
+    return id;
+}
+let fileRequests = 0;
+const fileServer = http.createServer((req, res) => {
+    fileRequests++;
+    if (process.env.BYO_DEBUG) {
+        console.log(`  file server: ${req.method} ${req.url}`);
+    }
+    const id = decodeURIComponent((req.url ?? '').replace(/^\/f\//, ''));
+    const entry = served.get(id);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (!entry) {
+        res.statusCode = 404;
+        res.end();
+        return;
+    }
+    const file = entry.fork === 'resource'
+        ? path.join(entry.file, '..namedfork', 'rsrc') : entry.file;
+    res.setHeader('Content-Type', 'application/octet-stream');
+    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+});
+await new Promise(r => fileServer.listen(0, '127.0.0.1', r));
+const FILES = `http://127.0.0.1:${fileServer.address().port}/f/`;
+
+function resourceForkSize(file) {
+    try {
+        return fs.statSync(path.join(file, '..namedfork', 'rsrc')).size;
+    } catch {
+        return 0;
+    }
+}
+
+/**
+ * The folder a browser would get. `macPlugins`: 'flatten' presents each
+ * Mac resource-fork plug-in as "<name>.ndat" holding its resource fork;
+ * 'raw' as the empty data fork a browser really sees; 'skip' leaves the
+ * Plug-ins folder out. `only` limits the plug-ins to those names.
+ */
+function folderFiles({ macPlugins = 'skip', only } = {}) {
+    const list = [];
+    const novaFiles = path.join(NOVA_DATA, 'Nova Files');
+    for (const name of fs.readdirSync(novaFiles)) {
+        if (!name.startsWith('.')) {
+            list.push({ path: `Nova Files/${name}`, url: FILES + serve(path.join(novaFiles, name)) });
+        }
+    }
+    if (macPlugins === 'skip' && !only) {
+        return list;
+    }
+    const plugins = path.join(NOVA_DATA, 'Plug-ins');
+    const add = (file, rel) => {
+        const isDataFork = /\.(ndat|npif|rez)$/i.test(file);
+        if (isDataFork) {
+            list.push({ path: `Plug-ins/${rel}`, url: FILES + serve(file) });
+        } else if (macPlugins === 'flatten' && resourceForkSize(file) > 0) {
+            list.push({ path: `Plug-ins/${rel}.ndat`, url: FILES + serve(file, 'resource') });
+        } else if (macPlugins === 'raw') {
+            list.push({ path: `Plug-ins/${rel}`, url: FILES + serve(file) });
+        }
+    };
+    for (const name of fs.readdirSync(plugins)) {
+        if (name.startsWith('.') || (only && !only.includes(name))) {
+            continue;
+        }
+        const full = path.join(plugins, name);
+        if (fs.statSync(full).isDirectory()) {
+            for (const inner of fs.readdirSync(full)) {
+                if (!inner.startsWith('.')) {
+                    add(path.join(full, inner), `${name}/${inner}`);
+                }
+            }
+        } else {
+            add(full, name);
+        }
+    }
+    return list;
+}
+
+function folderBytes(list) {
+    let bytes = 0;
+    for (const { url } of list) {
+        const { file, fork } = served.get(url.slice(FILES.length));
+        bytes += fork === 'resource' ? resourceForkSize(file) : fs.statSync(file).size;
+    }
+    return bytes;
+}
+
+// ── The browser ────────────────────────────────────────────────────────
+const browsers = [];
+async function launch(tag) {
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), `nova-byo-${tag}-`));
+    const browser = await puppeteer.launch({
+        executablePath: CHROME, headless: 'shell', protocolTimeout: 600000,
+        args: ['--use-gl=angle', '--use-angle=swiftshader',
+            '--enable-unsafe-swiftshader', '--no-sandbox', '--window-size=1280,800',
+            '--mute-audio'],
+        defaultViewport: { width: 1280, height: 800, deviceScaleFactor: 1 },
+        userDataDir: profile,
+    });
+    browsers.push({ browser, profile });
+    return browser;
+}
+
+/** Game-data responses a mounted page got from the NETWORK (a leak of the
+ * server's data into a bring-your-own session), by tag. */
+const networkGameData = {};
+function watch(page, tag) {
+    page.on('response', response => {
+        const url = response.url();
+        if (response.status() >= 400) {
+            errors.push(`${tag}: HTTP ${response.status()} ${url.replace(/^https?:\/\/[^/]+/, '')}`
+                + (response.fromServiceWorker() ? ' (service worker)' : ''));
+        }
+        if (/\/gameData\/|\/preloadData\.json/.test(url) && !response.fromServiceWorker()
+            && url.includes('byoTestHook') === false) {
+            (networkGameData[tag] ??= []).push(url.replace(/^https?:\/\/[^/]+/, ''));
+        }
+    });
+    page.on('pageerror', e => errors.push(`${tag}: ${String(e).slice(0, 300)}`));
+    page.on('console', m => {
+        if (m.type() === 'error') {
+            errors.push(`${tag}: ${m.text().slice(0, 300)}`);
+        }
+    });
+}
+
+/**
+ * Peak summed RSS (MB) of `browser`'s process tree while `body` runs (the
+ * whole browser: renderers, GPU, the service worker), and the peak heap of
+ * the parse worker alone (JS heap + ArrayBuffer backing stores, from the
+ * devtools protocol) when `page` is given.
+ */
+async function peakRss(browser, body, page) {
+    const root = browser.process()?.pid;
+    let peak = 0;
+    let workerPeak = 0;
+    const sampleWorker = async () => {
+        for (const worker of page?.workers() ?? []) {
+            if (!worker.url().includes('byo_data_worker')) {
+                continue;
+            }
+            try {
+                const usage = await worker.client.send('Runtime.getHeapUsage');
+                workerPeak = Math.max(workerPeak,
+                    usage.usedSize + (usage.backingStorageSize ?? 0));
+            } catch {
+                // The worker went away mid-sample.
+            }
+        }
+    };
+    const sample = () => {
+        try {
+            const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,rss='], { encoding: 'utf8' })
+                .trim().split('\n').map(l => l.trim().split(/\s+/).map(Number));
+            const tree = new Set([root]);
+            let grew = true;
+            while (grew) {
+                grew = false;
+                for (const [pid, ppid] of rows) {
+                    if (tree.has(ppid) && !tree.has(pid)) {
+                        tree.add(pid);
+                        grew = true;
+                    }
+                }
+            }
+            const total = rows.filter(([pid]) => tree.has(pid))
+                .reduce((sum, [, , rss]) => sum + rss, 0) / 1024;
+            peak = Math.max(peak, total);
+        } catch {
+            // ps raced a process exit; next sample.
+        }
+    };
+    const timer = setInterval(() => {
+        sample();
+        void sampleWorker();
+    }, 150);
+    try {
+        const result = await body();
+        sample();
+        await sampleWorker();
+        return {
+            result, peakMB: Math.round(peak),
+            ...(page ? { parseWorkerPeakMB: Math.round(workerPeak / 1e6) } : {}),
+        };
+    } finally {
+        clearInterval(timer);
+    }
+}
+
+const kind = page => page.evaluate(() => window.novaClientState?.().kind);
+async function waitKind(page, kinds, timeout = 240000) {
+    await page.waitForFunction(k => k.includes(window.novaClientState?.().kind),
+        { timeout, polling: 100 }, kinds);
+}
+const bootTimings = page => page.evaluate(() => {
+    const boot = window.novaBoot;
+    return boot && {
+        timings: boot.timings, offline: boot.offline,
+        local: boot.local && {
+            name: boot.local.name, fingerprint: boot.local.fingerprint,
+            mount: boot.local.mount.timings, parse: boot.local.host.loadResult ?? null,
+            unsupported: boot.local.mount.unsupported.length,
+        },
+    };
+});
+
+/** Opens `url`, answers the folder prompt with `files` (copied into OPFS
+ * folder `name`), and waits for the title (or `until`). */
+async function mountAndWait(page, url, name, files, until = ['title']) {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    await page.waitForFunction(() => window.novaByoTest?.waiting(), { timeout: 60000, polling: 100 });
+    const copyStart = Date.now();
+    await page.evaluate((n, f) => window.novaByoTest.provideFolder(n, f), name, files);
+    const copyMs = Date.now() - copyStart;
+    console.log(`  copied ${files.length} files into the page's folder "${name}" in ${copyMs} ms`);
+    const handedAt = await page.evaluate(() => performance.now());
+    await clickPlayIfAsked(page, until);
+    await waitKind(page, until);
+    const readyAt = await page.evaluate(() => performance.now());
+    return { copyMs, mountToReadyMs: Math.round(readyAt - handedAt) };
+}
+
+/** The folder notes panel ("Play") shows for skipped Mac plug-ins. */
+async function clickPlayIfAsked(page, until, shotName) {
+    const deadline = Date.now() + 240000;
+    while (Date.now() < deadline) {
+        const state = await page.evaluate(() => ({
+            kind: window.novaClientState?.().kind,
+            play: [...document.querySelectorAll('#nova-byo-overlay button')]
+                .some(b => b.textContent === 'Play'),
+        }));
+        if (until.includes(state.kind)) {
+            return;
+        }
+        if (Date.now() % 5000 < 120) {
+            console.log('  waiting: ' + JSON.stringify(await page.evaluate(() => ({
+                kind: window.novaClientState?.().kind,
+                overlay: document.getElementById('nova-byo-overlay')?.innerText?.slice(0, 100),
+            }))));
+        }
+        if (state.play) {
+            if (shotName) {
+                await page.screenshot({ path: path.join(OUT, `${shotName}.png`) });
+            }
+            await page.evaluate(() => [...document.querySelectorAll('#nova-byo-overlay button')]
+                .find(b => b.textContent === 'Play').click());
+            return;
+        }
+        await wait(100);
+    }
+}
+
+/** Waits until the title screen is built and drawn. */
+async function titleBuilt(page) {
+    await waitKind(page, ['title']);
+    await page.evaluate(() => window.novaTitle?.buildPromise);
+    await wait(1500);
+}
+
+async function newPilotIntoSpace(page) {
+    // A fresh profile has no pilot: n + Enter on the title (memory: deploy
+    // notes), then wait for space.
+    await titleBuilt(page);
+    await page.keyboard.press('n');
+    await wait(800);
+    await page.keyboard.press('Enter');
+    await waitKind(page, ['inSpace']);
+    await wait(3000);
+}
+
+const BASE = `http://localhost:${PORT}`;
+
+// ── stock: cold, warm, offline ─────────────────────────────────────────
+if (PHASES.includes('stock')) {
+    const browser = await launch('stock');
+    const page = await browser.newPage();
+    watch(page, 'stock');
+    const files = folderFiles();
+    console.log(`stock folder: ${files.length} files, ${(folderBytes(files) / 1e6).toFixed(1)} MB`);
+
+    // Baseline: the server's data, same browser profile (SW installs here).
+    const serverStart = Date.now();
+    const { peakMB: serverPeak } = await peakRss(browser, async () => {
+        await page.goto(`${BASE}/?mute=1`, { waitUntil: 'domcontentloaded' });
+        await waitKind(page, ['title']);
+    });
+    measure('server data: navigation to title', { ms: await page.evaluate(() => Math.round(performance.now())), wallMs: Date.now() - serverStart, peakMB: serverPeak });
+    await titleBuilt(page);
+    await page.screenshot({ path: path.join(OUT, 'server_title.png') });
+    // Installable: Chrome's own verdict on the manifest + service worker.
+    const installCdp = await page.target().createCDPSession();
+    const { installabilityErrors } = await installCdp.send('Page.getInstallabilityErrors');
+    const { url: manifestUrl } = await installCdp.send('Page.getAppManifest');
+    console.log(`  manifest ${manifestUrl}; installability errors: ${JSON.stringify(installabilityErrors)}`);
+    check(installabilityErrors.length === 0, 'PWA: Chrome reports the app installable');
+
+    const { result: cold, peakMB, parseWorkerPeakMB } = await peakRss(browser, () =>
+        mountAndWait(page, `${BASE}/?mute=1&byoTestHook&choose`, 'stock', files), page);
+    measure('stock cold: folder handed over to title', { ...cold, peakMB, parseWorkerPeakMB, boot: await bootTimings(page) });
+    await titleBuilt(page);
+    await page.screenshot({ path: path.join(OUT, 'stock_cold_title.png') });
+    check((await bootTimings(page))?.local?.fingerprint?.length === 32, 'stock: mounted the folder');
+
+    await newPilotIntoSpace(page);
+    await page.screenshot({ path: path.join(OUT, 'stock_in_space.png') });
+    check(await kind(page) === 'inSpace', 'stock: in space on the player\'s own files');
+
+    const { result: warmMs, peakMB: warmPeak } = await peakRss(browser, async () => {
+        await page.goto(`${BASE}/?mute=1&byoTestHook`, { waitUntil: 'domcontentloaded' });
+        await waitKind(page, ['title']);
+        return page.evaluate(() => Math.round(performance.now()));
+    });
+    measure('stock warm: navigation to title', { ms: warmMs, peakMB: warmPeak, boot: await bootTimings(page) });
+    check((await bootTimings(page))?.local?.mount?.hashedFiles === 0, 'stock warm: no file re-hashed');
+
+    // Offline: devtools offline, reload, play.
+    const cdp = await page.target().createCDPSession();
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions',
+        { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await page.goto(`${BASE}/?mute=1&byoTestHook`, { waitUntil: 'domcontentloaded' })
+        .catch(e => errors.push('offline goto: ' + e.message));
+    await waitKind(page, ['title']);
+    const offlineBoot = await bootTimings(page);
+    measure('stock offline: navigation to title', { ms: await page.evaluate(() => Math.round(performance.now())), boot: offlineBoot });
+    check(offlineBoot?.offline === true, 'offline: the page knows it has no server');
+    await titleBuilt(page);
+    await page.screenshot({ path: path.join(OUT, 'offline_title.png') });
+    // The pilot made online is still the active one: Enter Ship.
+    await page.keyboard.press('Enter');
+    await waitKind(page, ['inSpace'], 30000).catch(async () => {
+        await newPilotIntoSpace(page);
+    });
+    await wait(5000);
+    await page.screenshot({ path: path.join(OUT, 'offline_in_space.png') });
+    const offlineTick = await page.evaluate(() => window.novaSim?.status?.()?.tick ?? null);
+    check(await kind(page) === 'inSpace', 'offline: in space with no network (in-page relay)');
+    console.log(`  offline sim status: ${JSON.stringify(offlineTick)}`);
+    await cdp.send('Network.emulateNetworkConditions',
+        { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await browser.close();
+}
+
+// ── plugins: Matthew's set, flattened to data-fork files ───────────────
+if (PHASES.includes('plugins')) {
+    const browser = await launch('plugins');
+    const page = await browser.newPage();
+    watch(page, 'plugins');
+    const files = folderFiles({ macPlugins: 'flatten' });
+    console.log(`plug-in folder: ${files.length} files, ${(folderBytes(files) / 1e6).toFixed(1)} MB`);
+    const { result: cold, peakMB, parseWorkerPeakMB } = await peakRss(browser, () =>
+        mountAndWait(page, `${BASE}/?mute=1&byoTestHook&choose`, 'plugins', files), page);
+    measure('plugins cold: folder handed over to title', { ...cold, peakMB, parseWorkerPeakMB, boot: await bootTimings(page) });
+    await titleBuilt(page);
+    await page.screenshot({ path: path.join(OUT, 'plugins_cold_title.png') });
+    const { result: warmMs, peakMB: warmPeak } = await peakRss(browser, async () => {
+        await page.goto(`${BASE}/?mute=1&byoTestHook`, { waitUntil: 'domcontentloaded' });
+        await waitKind(page, ['title']);
+        return page.evaluate(() => Math.round(performance.now()));
+    });
+    measure('plugins warm: navigation to title', { ms: warmMs, peakMB: warmPeak, boot: await bootTimings(page) });
+    await newPilotIntoSpace(page);
+    await page.screenshot({ path: path.join(OUT, 'plugins_in_space.png') });
+    check(await kind(page) === 'inSpace', 'plugins: in space with the plug-in set');
+    await browser.close();
+}
+
+// ── macraw: what a browser really sees of Mac plug-ins ─────────────────
+if (PHASES.includes('macraw')) {
+    const browser = await launch('macraw');
+    const page = await browser.newPage();
+    watch(page, 'macraw');
+    const files = folderFiles({ macPlugins: 'raw' });
+    await page.goto(`${BASE}/?mute=1&byoTestHook&choose`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.novaByoTest?.waiting(), { timeout: 60000 });
+    await page.screenshot({ path: path.join(OUT, 'choose_folder_panel.png') });
+    await page.evaluate((f) => window.novaByoTest.provideFolder('macraw', f), files);
+    await clickPlayIfAsked(page, ['title'], 'mac_plugins_panel');
+    await waitKind(page, ['title']);
+    const boot = await bootTimings(page);
+    check(boot?.local?.unsupported > 0, `macraw: ${boot?.local?.unsupported} Mac plug-in files named as unreadable`);
+    await browser.close();
+}
+
+// ── multi: equal and different data on a relay-only server ─────────────
+if (PHASES.includes('multi')) {
+    if (!BYO_PORT) {
+        throw new Error('Set BYO_PORT (a NOVA_BYO_ONLY=1 server) for the multi phase');
+    }
+    const RELAY = `http://localhost:${BYO_PORT}`;
+    const system = 'nova:130';
+    const stock = folderFiles();
+    const different = folderFiles({ only: ['Starbridge Bay.rez'] });
+
+    const pageFor = async (tag, files) => {
+        const browser = await launch(tag);
+        const page = await browser.newPage();
+        watch(page, tag);
+        await mountAndWait(page, `${RELAY}/?mute=1&byoTestHook&system=${encodeURIComponent(system)}`,
+            tag, files, ['inSpace']);
+        await wait(4000);
+        return page;
+    };
+    const localUuid = page => page.evaluate(() => {
+        for (const [uuid, entity] of window.displayWorld?.entities ?? []) {
+            for (const [component] of entity.components) {
+                if (component.name === 'ShipControl') {
+                    return uuid;
+                }
+            }
+        }
+        return null;
+    });
+    const roomOf = page => page.evaluate(s => window.novaRoomKeys?.keyFor(s), system);
+
+    const a = await pageFor('peerA', stock);
+    const b = await pageFor('peerB', stock);
+    const aUuid = await localUuid(a);
+    const bUuid = await localUuid(b);
+    await wait(3000);
+    const bSeesA = await b.evaluate(u => window.displayWorld?.entities.has(u), aUuid);
+    const aSeesB = await a.evaluate(u => window.displayWorld?.entities.has(u), bUuid);
+    console.log(`  rooms: A ${await roomOf(a)}, B ${await roomOf(b)}`);
+    check(bSeesA && aSeesB, 'multi: two players with the same files see each other');
+    await a.screenshot({ path: path.join(OUT, 'multi_same_files_A.png') });
+
+    const c = await pageFor('peerC', different);
+    const cRoom = await roomOf(c);
+    const notice = await c.evaluate(() => document.getElementById('nova-data-notice')?.innerText ?? null);
+    console.log(`  C's room: ${cRoom}; notice: ${JSON.stringify(notice)}`);
+    await c.screenshot({ path: path.join(OUT, 'multi_different_files_C.png') });
+    check(cRoom !== system && cRoom?.startsWith(system + '#'), 'multi: different files fly in their own data\'s room');
+    check(Boolean(notice?.includes('Only you have: Plug-ins/Starbridge Bay.rez')),
+        'multi: the player is told which files differ');
+    const cSeesA = await c.evaluate(u => window.displayWorld?.entities.has(u), aUuid);
+    check(!cSeesA, 'multi: different files do not share a simulation');
+}
+
+for (const { browser, profile } of browsers) {
+    await browser.close().catch(() => undefined);
+    fs.rmSync(profile, { recursive: true, force: true });
+}
+fileServer.close();
+for (const [tag, urls] of Object.entries(networkGameData)) {
+    console.log(`  ${tag}: ${urls.length} game-data responses from the network `
+        + `(expected only before a folder is mounted), e.g. ${urls.slice(0, 3).join(', ')}`);
+}
+console.log(`screenshots: ${OUT}`);
+console.log(`console errors (${errors.length}):`);
+for (const e of errors.slice(0, 40)) {
+    console.log('  ' + e);
+}
+if (failures.length > 0) {
+    console.log(`FAILED: ${failures.length}`);
+    process.exit(1);
+}
+console.log('ALL PASS');

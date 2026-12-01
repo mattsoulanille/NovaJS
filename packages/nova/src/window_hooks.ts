@@ -98,6 +98,8 @@ declare global {
         debugFlags?: typeof DEBUG_FLAGS;
         /** Debug control over simulation stepping (client/frame_pump.ts). */
         novaSim?: SimulationControl;
+        /** Which room each system entry joined (client/room_keys.ts). */
+        novaRoomKeys?: import('./client/room_keys.js').RoomKeys;
         /** Where the client is (client/client_state.ts), for the console
          * and the harnesses: `novaClientState().kind`. */
         novaClientState?: () => ClientState;
