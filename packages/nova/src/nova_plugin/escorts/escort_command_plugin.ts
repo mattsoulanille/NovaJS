@@ -25,7 +25,8 @@ import { AggressionComponent, isRecentAggressor } from '../combat/index.js';
 import { blindSpotBlocksFiring, getQuadrant } from '../combat/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import {
-    ESCORT_CATEGORIES, ESCORT_CATEGORY_SELECTORS, EscortCategory, escortCategoryOf,
+    attackNamedVictim, ESCORT_CATEGORIES, ESCORT_CATEGORY_SELECTORS, EscortCategory,
+    escortCategoryOf,
     EscortCommandComponent, EscortCommandState, EscortOrders, EscortOrdersComponent,
 } from '../player/index.js';
 import { OwnerComponent } from '../ship/index.js';
@@ -282,6 +283,17 @@ export const EscortCommandInputSystem = new System({
                 && current?.command === 'attack') {
                 continue;
             }
+            // `f` on the victim its attack order already names is the same
+            // order, also after the order handed over at that victim's
+            // disable: the escort stays on what it is doing (MEASURED,
+            // reference "Repeated targeted f (refsound)": no line, no
+            // voice, and escorts that had moved on to another hostile
+            // stayed on it).
+            if (action === 'attack' && target.target !== undefined
+                && current !== undefined
+                && attackNamedVictim(current) === target.target) {
+                continue;
+            }
             const state: EscortCommandState = action === 'attack'
                 ? (target.target !== undefined
                     ? { command: 'attack', target: target.target }
@@ -406,7 +418,8 @@ const EscortCommandPropagationSystem = new System({
                     ? { command: 'returnToBay' } : command;
                 if (otherCommand.command !== desired.command
                     || otherCommand.target !== desired.target
-                    || otherCommand.untargeted !== desired.untargeted) {
+                    || otherCommand.untargeted !== desired.untargeted
+                    || otherCommand.named !== desired.named) {
                     other.components.set(EscortCommandComponent,
                         { ...desired });
                 }
@@ -1287,6 +1300,10 @@ export const EscortCommandBehaviorSystem = new System({
                     command.untargeted = true;
                     if (!alive) {
                         command.target = undefined;
+                    } else {
+                        // Still the victim this order names: `f` on it
+                        // again is the same order (attackNamedVictim).
+                        command.named = command.target;
                     }
                 }
                 // `f` with nothing targeted (or a target disabled or gone,

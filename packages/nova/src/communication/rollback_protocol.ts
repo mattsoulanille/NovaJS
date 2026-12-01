@@ -1646,6 +1646,20 @@ export const STATE_HASH_INTERVAL = 60;
 //    input or message kind changes. The derived wire schema fingerprint
 //    changes (6002ccd4b2ef0c84 -> 58958fbab3b28baf), and the join gate
 //    keeps older and newer builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): a repeated targeted `f` is the same order
+//    (Matthew 2026-11-30: a repeat order plays no audio in the original;
+//    reference "Repeated targeted f (refsound)"). EscortCommandState gains
+//    an OPTIONAL `named` (player/escort_command.ts): the victim a targeted
+//    attack named, kept once the order hands over to the untargeted rule
+//    at that victim's disable. Sim-rule change alongside
+//    (escort_command_plugin.ts EscortCommandInputSystem): `f` on the
+//    victim an escort's attack already names (attackNamedVictim) leaves
+//    the escort as it is, rather than re-arming the attack. No input or
+//    message kind changes. The derived wire schema fingerprint changes
+//    (58958fbab3b28baf -> e095917b802d5651), and the join gate keeps older
+//    and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

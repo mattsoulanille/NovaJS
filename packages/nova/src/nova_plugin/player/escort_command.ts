@@ -42,8 +42,31 @@ export const EscortCommandState = t.intersection([t.type({
      * another rather than one victim (escort_command_plugin.ts,
      * UNTARGETED ATTACK). */
     untargeted: t.literal(true),
+    /** attack only, with `untargeted`: the victim a TARGETED attack named
+     * before it handed over to the untargeted rule at that victim's
+     * disable (escort_command_plugin.ts). `f` on it again changes nothing
+     * (reference "Repeated targeted f (refsound)"). */
+    named: t.string,
 })]);
 export type EscortCommandState = t.TypeOf<typeof EscortCommandState>;
+
+/**
+ * The victim an attack order names: the player's target when `f` was
+ * given, also after the order handed over to the untargeted rule at that
+ * victim's disable; undefined for `f` given with nothing targeted and for
+ * every other order. `f` on this ship again is the same order (MEASURED,
+ * reference "Repeated targeted f (refsound)": no status line and no voice,
+ * whether the escorts were still finishing the disabled victim or had
+ * moved on to another hostile; they stayed where they were).
+ */
+export function attackNamedVictim(
+    state: Pick<EscortCommandState, 'command' | 'target' | 'untargeted' | 'named'>):
+    string | undefined {
+    if (state.command !== 'attack') {
+        return undefined;
+    }
+    return state.untargeted ? state.named : state.target;
+}
 
 /**
  * The escort command panel's four categories (`e`; rows 2-5 after

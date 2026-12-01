@@ -113,6 +113,25 @@ describe('escortOrderChanges', () => {
             { command: 'attack' })).toBeTrue();
     });
 
+    it('is false for `f` again on the victim a targeted attack named, '
+        + 'also after its disable (reference "Repeated targeted f, '
+        + 'refsound": no line, finishing it or moved on)', () => {
+            // Finishing the disabled victim.
+            expect(escortOrderChanges(
+                [{ category: 'medium', command: 'attack', target: 'red',
+                    untargeted: true, named: 'red' }],
+                { command: 'attack', target: 'red' })).toBeFalse();
+            // Moved on to another hostile.
+            const movedOn = [{ category: 'medium' as const,
+                command: 'attack' as const, target: 'yellow',
+                untargeted: true as const, named: 'red' }];
+            expect(escortOrderChanges(movedOn,
+                { command: 'attack', target: 'red' })).toBeFalse();
+            // A new target (refsound: the line) is a change.
+            expect(escortOrderChanges(movedOn,
+                { command: 'attack', target: 'yellow' })).toBeTrue();
+        });
+
     it('is true for `f` on the ship an untargeted attack is engaging '
         + '(GUESS: a target given is a new order)', () => {
         expect(escortOrderChanges(

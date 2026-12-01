@@ -69,6 +69,21 @@ describe('escortOrderVoice (reference escortsounds)', () => {
         expect(orderChanges({ command: 'attack', target: 'x' }, 'attack', undefined)).toBeFalse();
         expect(orderChanges(undefined, 'attack', undefined)).toBeTrue();
     });
+
+    it('`f` again on the disabled victim the attack named is silent '
+        + '(reference "Repeated targeted f, refsound")', () => {
+        const handedOver = { command: 'attack' as const, target: 'yellow',
+            untargeted: true as const, named: 'red' };
+        expect(orderChanges(handedOver, 'attack', 'red')).toBeFalse();
+        expect(orderChanges({ ...handedOver, target: 'red' }, 'attack', 'red'))
+            .toBeFalse();
+        expect(escortOrderVoice([{ id: 'e', category: 'medium',
+            state: handedOver, voice: CIV }], 'attack', undefined, 'red',
+        () => 0)).toBeUndefined();
+        expect(escortOrderVoice([{ id: 'e', category: 'medium',
+            state: handedOver, voice: CIV }], 'attack', undefined, 'yellow',
+        () => 0)).toBeDefined();
+    });
 });
 
 describe('escortVoiceCandidates', () => {

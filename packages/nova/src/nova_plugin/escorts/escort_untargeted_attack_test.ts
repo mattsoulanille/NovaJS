@@ -12,7 +12,7 @@ import { GovtComponent } from '../core/index.js';
 import { makeSystem } from '../make_system.js';
 import { FormationComponent, NpcComponent } from '../npc/index.js';
 import {
-    ControlledByComponent, EscortCommandComponent, NO_DEAL,
+    applyControlEvents, ControlledByComponent, EscortCommandComponent, NO_DEAL,
     PlayerEscortComponent,
 } from '../player/index.js';
 import {
@@ -239,6 +239,52 @@ describe('An untargeted attack order (synthetic data)', () => {
             step(2);
             expect(order(escort)).toEqual(
                 { command: 'attack', untargeted: true, target: undefined });
+        });
+
+    it('`f` again on the disabled victim it named changes nothing, '
+        + 'whether the escort finishes it or has moved on (reference '
+        + '"Repeated targeted f, refsound")', async () => {
+            const escort = await setUp();
+            const player = world.entities.get('player')!;
+            player.components.set(TargetComponent, { target: 'picked' });
+            const pressAttack = () => {
+                applyControlEvents(world, 'p',
+                    [{ action: 'attack', state: 'start' }]);
+                world.step();
+                applyControlEvents(world, 'p',
+                    [{ action: 'attack', state: false }]);
+                world.step();
+            };
+            await addRaider('picked', 300, 0);
+            pressAttack();
+            expect(escort.components.get(EscortCommandComponent))
+                .toEqual({ command: 'attack', target: 'picked' });
+            // Alone, disabled: the escort finishes it; the order names it.
+            disable('picked');
+            step(2);
+            expect(escort.components.get(EscortCommandComponent)).toEqual(
+                { command: 'attack', untargeted: true, target: 'picked',
+                    named: 'picked' });
+            pressAttack();
+            expect(escort.components.get(EscortCommandComponent)).toEqual(
+                { command: 'attack', untargeted: true, target: 'picked',
+                    named: 'picked' });
+            // Another hostile: the escort goes for it, and `f` on the
+            // disabled victim leaves it there.
+            await addRaider('other', -600, 0);
+            step(2);
+            expect(engaged(escort)).toBe('other');
+            pressAttack();
+            step(2);
+            expect(engaged(escort)).toBe('other');
+            expect(escort.components.get(EscortCommandComponent)).toEqual(
+                { command: 'attack', untargeted: true, target: 'other',
+                    named: 'picked' });
+            // A new target is a new order.
+            player.components.set(TargetComponent, { target: 'other' });
+            pressAttack();
+            expect(escort.components.get(EscortCommandComponent))
+                .toEqual({ command: 'attack', target: 'other' });
         });
 
     it('never picks a disabled ship as a new victim', async () => {

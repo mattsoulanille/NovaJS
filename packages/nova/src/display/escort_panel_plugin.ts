@@ -93,6 +93,7 @@ export function playerEscortEntries(world: World): EscortPanelEntry[] {
             command: command.command,
             ...(command.target !== undefined ? { target: command.target } : {}),
             ...(command.untargeted ? { untargeted: true as const } : {}),
+            ...(command.named !== undefined ? { named: command.named } : {}),
         });
     }
     return entries;

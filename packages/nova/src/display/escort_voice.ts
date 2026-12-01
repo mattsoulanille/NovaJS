@@ -22,12 +22,17 @@ import { escortOrderEntryChanges } from './escort_order_message.js';
  * 1404, 1406: only EVEN ids, the 8-sound Auroran set split per ship as
  * the Bible's VoiceType says), and the player's own bay fighter (voice 0)
  * answered once. An order that changes nothing (c on escorts already in
- * formation, v repeated) plays nothing and prints nothing.
+ * formation, v repeated, `f` again on the target the attack names, also
+ * once that target is disabled: reference "Repeated targeted f,
+ * refsound") plays nothing and prints nothing.
  *
  * Which escort speaks is not measured beyond "one of them": NovaJS picks
  * one at random among the escorts the order changes. Whether `f` with a
- * target uses the TARGETING set instead could not be heard (the fight's
- * weapons masked it); it uses the acknowledgement set here.
+ * target uses the TARGETING set instead is open: in refsound's one quiet
+ * take the first targeted `f` matched targeting snd 1013 (weakly, NCC
+ * 0.43), while a targeted `f` after a fighter launch said acknowledgement
+ * 1000 (0.76); the other takes were masked by weapons fire. It uses the
+ * acknowledgement set here.
  */
 
 /** The orders an order action gives (ControlAction -> EscortCommand). */
@@ -51,8 +56,8 @@ export interface EscortVoiceCandidate {
 /**
  * Whether `order` changes this escort's standing order: the status line's
  * rule (escort_order_message.ts's escortOrderEntryChanges). An attack on a
- * different victim (the player's current target) is a change too; that
- * case is not measured.
+ * victim the order does not name (the player's current target) is a
+ * change too (refsound: a new target printed the line).
  */
 export function orderChanges(state: EscortCommandState | undefined,
     order: EscortCommand, playerTarget: string | undefined): boolean {

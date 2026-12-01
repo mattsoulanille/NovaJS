@@ -12,15 +12,17 @@
 //  * Row 1 of the `e` panel and the keys with the panel closed address
 //    "All ships"; rows 2-5 their category.
 //  * It is printed only when the order changes something: the same order
-//    again (`c` with everyone already in Formation, `f` on the same target)
-//    prints nothing.
+//    again (`c` with everyone already in Formation, `f` on the same target,
+//    also once that target is disabled and the escorts finish it or have
+//    moved on to another hostile: reference "Repeated targeted f,
+//    refsound") prints nothing.
 //  * It stays ESCORT_ORDER_LINE_HOLD_MS, about half the 8 s of the other
 //    lines, then goes dark at once.
 //
 // The words come from the scenario's STR# 2002, so a plug-in can change
 // them; the stock wording below stands in until it loads.
 import {
-    ESCORT_CATEGORIES, EscortCategory, EscortCommand,
+    attackNamedVictim, ESCORT_CATEGORIES, EscortCategory, EscortCommand,
 } from '../nova_plugin/player/index.js';
 
 /**
@@ -100,8 +102,11 @@ export interface EscortOrderEntry {
     /** attack: the victim it was given, or the hostile it is engaging on
      * an untargeted attack (none while there is none). */
     target?: string;
-    /** attack: given with nothing targeted (`f` with no target). */
+    /** attack: given with nothing targeted (`f` with no target), or a
+     * targeted attack handed over at its victim's disable. */
     untargeted?: true;
+    /** attack, handed over: the victim the targeted order named. */
+    named?: string;
 }
 
 /** An order the player just gave. */
@@ -115,12 +120,16 @@ export interface EscortOrder {
 
 /**
  * Whether `order` changes any escort it reaches: an escort on another order,
- * or (an attack) on another victim. The original printed nothing for the
- * same order twice (`c` with everyone in Formation; `f` again on the same
- * target), nor for `f` with NOTHING targeted while the escorts were already
- * attacking (reference fnotarget, keep_a: they kept their victim). GUESS:
- * an attack on a NEW target counts as a change (not run), and so does `f`
- * on the very ship an untargeted attack happens to be engaging.
+ * or (an attack) one naming another victim. The original printed nothing
+ * (and said nothing) for the same order twice: `c` with everyone in
+ * Formation; `f` again on the target the order named, also after that
+ * target was DISABLED, whether the escorts were still finishing it or had
+ * already gone for another hostile (reference "Repeated targeted f,
+ * refsound"); `f` with NOTHING targeted while the escorts were already
+ * attacking (reference fnotarget, keep_a: they kept their victim). An
+ * attack on a NEW target printed the line (refsound). GUESS: `f` on the
+ * very ship an attack given with no target happens to be engaging counts
+ * as a change (it names a victim where the order named none).
  */
 export function escortOrderChanges(entries: readonly EscortOrderEntry[],
     order: EscortOrder): boolean {
@@ -132,7 +141,7 @@ export function escortOrderChanges(entries: readonly EscortOrderEntry[],
 /** Whether `command` (on `target`, the player's target when it is given)
  * changes this escort's standing order (escortOrderChanges). */
 export function escortOrderEntryChanges(
-    entry: Pick<EscortOrderEntry, 'command' | 'target' | 'untargeted'>,
+    entry: Pick<EscortOrderEntry, 'command' | 'target' | 'untargeted' | 'named'>,
     command: EscortCommand, target: string | undefined): boolean {
     if (entry.command !== command) {
         return true;
@@ -142,7 +151,7 @@ export function escortOrderEntryChanges(
         // what it is attacking.
         return false;
     }
-    return entry.untargeted === true || entry.target !== target;
+    return attackNamedVictim(entry) !== target;
 }
 
 /** The status line for `order`: "New escort orders assigned:  Medium ships
