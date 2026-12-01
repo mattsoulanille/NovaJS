@@ -9,7 +9,9 @@ import { Entity } from 'nova_ecs/entity';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { World } from 'nova_ecs/world';
 import { PlayerEscortComponent, CreditsComponent } from '../nova_plugin/player/index.js';
-import { ShipComponent, ShipDataComponent } from '../nova_plugin/ship/index.js';
+import {
+    ShipComponent, ShipDataComponent, TargetComponent, WeaponsStateComponent,
+} from '../nova_plugin/ship/index.js';
 import { CarriedEscort } from '../spaceport/landed_escorts.js';
 import { ClientStateSlot, LiveSystem, requestLaunch } from './client_state.js';
 import { runDockingFrame } from './docking.js';
@@ -141,5 +143,45 @@ describe('the docking frame while landed (ruling #249)', () => {
             expect(inserted[0]).toBe(PLAYER);
             expect(state.state.kind).toBe('inSpace');
             expect(fleet.landed).toEqual([]);
+        });
+});
+
+describe('docking at a hypergate', () => {
+    it('lets go of the pilot\'s trigger and drops his lock, so he does not '
+        + 'come out of the far gate shooting', async () => {
+            const world = new World('display');
+            const live = {
+                systemId: 'nova:128', world,
+                bridge: { removeEntity: async () => undefined },
+            } as unknown as LiveSystem;
+            // Space held as he touched the gate; its key-up will reach no
+            // ship while he is docked.
+            const player = new Entity('player')
+                .addComponent(WeaponsStateComponent, new Map([
+                    ['nova:128', {
+                        count: 1, firing: true, fireGroup: 'primary',
+                        target: 'raider',
+                    }],
+                ]))
+                .addComponent(TargetComponent, { target: 'raider' });
+            const state = new ClientStateSlot({
+                kind: 'gateLanding', system: live,
+                ship: {
+                    uuid: 'player-uuid', entity: player, planetId: 'nova:130',
+                },
+            });
+            const runtime = {
+                state, fleet: new FleetLedger(), gameData: new MockGameData(),
+                communicator: { uuid: 'peer-1' },
+            } as unknown as ClientRuntime;
+
+            await runDockingFrame(runtime, live);
+
+            expect(state.state.kind).toBe('gateMap');
+            expect([...player.components.get(WeaponsStateComponent)!
+                .values()]).toEqual(
+                [{ count: 1, firing: false, fireGroup: 'primary' }]);
+            expect(player.components.get(TargetComponent)?.target)
+                .toBeUndefined();
         });
 });

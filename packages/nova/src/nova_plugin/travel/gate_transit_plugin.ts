@@ -18,7 +18,7 @@ import { registerSimulationBridgeEvent } from '../../communication/simulation_br
 import { deImmerify } from '../../util/deimmerify.js';
 import { JumpRouteProvider, WARP_OUT_SOUND } from './jump_plugin.js';
 import { LandEvent, PlanetComponent, PlanetDataComponent } from './planet_plugin.js';
-import { getShipMovementPhysics, ShipPhysicsComponent } from '../ship/index.js';
+import { getShipMovementPhysics, leaveCombat, ShipPhysicsComponent } from '../ship/index.js';
 import { PlayerSoundEvent, roomRulesOf } from '../core/index.js';
 
 /**
@@ -275,6 +275,10 @@ export const GateDepartureSystem = new System({
             randomDraw,
         });
 
+        // Out of this system's fight: no trigger still held and no lock
+        // on a ship left behind when it comes out of the exit (leaveCombat;
+        // the hypergate's dock does the same, client/docking.ts).
+        leaveCombat(entity);
         entities.delete(uuid);
         deImmerify(entity);
         emit(GateTransitEvent,

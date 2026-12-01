@@ -14,7 +14,7 @@ import {
     OwnerComponent, SourceComponent,
 } from '../nova_plugin/combat/index.js';
 import {
-    DisabledComponent, FiringGroupComponent, ShipDataComponent, TargetComponent,
+    DisabledComponent, FiringGroupComponent, ShipDataComponent, leaveCombat,
 } from '../nova_plugin/ship/index.js';
 import {
     GateArrivalComponent, JumpComponent,
@@ -416,13 +416,16 @@ const MAX_CARRY_DEPTH = 8;
  *  - FiringGroupComponent.group    rewritten to the flock root (`player`).
  *  - OwnerComponent.owner          remapped (carrier, or the pre-save
  *    SourceComponent                player — see CarriedEscort.priorPlayer).
- *  - TargetComponent.target        remapped when it names something in the
- *  - NpcComponent.aggressor        batch, otherwise LEFT AS IT WAS. An
- *    out-of-batch uuid is either still live (a landed escort relaunching
- *    into the system it left) or names an entity that no longer exists,
- *    and every consumer of these two already fails open on a uuid that is
- *    not in the entity map. The command is reset to 'formation' regardless,
- *    so a stale target changes no behaviour.
+ *  - TargetComponent.target        CLEARED, with every weapon's trigger
+ *    WeaponsState targets           and aim (leaveCombat): the command is
+ *    reset to 'formation', and a trigger still latched from the fight it
+ *    left would fire once on the first tick here, before the command
+ *    system runs.
+ *  - NpcComponent.aggressor        remapped when it names something in the
+ *    batch, otherwise LEFT AS IT WAS. An out-of-batch uuid is either still
+ *    live (a landed escort relaunching into the system it left) or names
+ *    an entity that no longer exists, and its consumers fail open on a
+ *    uuid that is not in the entity map.
  *
  * Velocity is copied from the station so a batch arriving from hyperspace
  * coasts in with the player (who arrives at top speed) instead of hanging
@@ -501,16 +504,13 @@ function placeCarriedEscort(escort: CarriedEscort, player: string,
     if (remappedSource) {
         escort.entity.components.set(SourceComponent, remappedSource);
     }
-    // Targeting and hostility follow the same rule as the bay links: a
-    // reference INTO the batch is rewritten to the new uuid, anything else
-    // is left alone (see the component audit above).
-    const target = escort.entity.components.get(TargetComponent);
-    const remappedTarget = target?.target !== undefined
-        ? remap.get(target.target) : undefined;
-    if (target && remappedTarget) {
-        escort.entity.components.set(TargetComponent,
-            { ...target, target: remappedTarget });
-    }
+    // Guns cold and no lock: an escort swept out mid-fight (a gate, a
+    // landing, a jump) still holds its latched triggers, and WeaponsSystem
+    // runs before the escort command does on the first tick here, so it
+    // would fire once into the system it arrives in (leaveCombat; Matthew,
+    // 2026-11-30). The command is reset above, so the lock means nothing
+    // any more either.
+    leaveCombat(escort.entity);
     const npc = escort.entity.components.get(NpcComponent);
     const remappedAggressor = npc?.aggressor !== undefined
         ? remap.get(npc.aggressor) : undefined;

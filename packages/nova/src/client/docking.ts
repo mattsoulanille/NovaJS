@@ -35,7 +35,7 @@ import {
 } from '../nova_plugin/player/index.js';
 import { displayNameOf } from '../nova_plugin/core/index.js';
 import { PlanetTargetComponent } from '../nova_plugin/travel/index.js';
-import { TargetComponent } from '../nova_plugin/ship/index.js';
+import { leaveCombat, TargetComponent } from '../nova_plugin/ship/index.js';
 import {
     restorePendingHires, takePendingHires,
 } from '../spaceport/pending_escorts.js';
@@ -56,7 +56,10 @@ import type { ClientRuntime } from './runtime.js';
  * Landing drops your target. In the original you have no reticle while
  * landed and none when you lift off again — targeting simply does not
  * survive a landing — so both the ship target and the stellar selection
- * go as the ship is docked.
+ * go as the ship is docked. The guns go cold too (leaveCombat): a trigger
+ * held as the ship touched down would otherwise still be held when it
+ * lifts off or comes out of a hypergate, whatever the key did meanwhile
+ * (its key-up reached no ship while docked).
  *
  * Done HERE, on the entity the client is holding out of the world, which
  * is the same commit pattern the spaceport uses for everything else it
@@ -69,6 +72,7 @@ import type { ClientRuntime } from './runtime.js';
  * in the display world at all.
  */
 function clearTargetsOnLanding(ship: Entity): void {
+    leaveCombat(ship);
     if (ship.components.has(TargetComponent)) {
         ship.components.set(TargetComponent, { target: undefined });
     }

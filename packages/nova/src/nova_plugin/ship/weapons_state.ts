@@ -1,6 +1,8 @@
 import * as t from 'io-ts';
 import { Component } from 'nova_ecs/component';
 import { map } from 'nova_ecs/datatypes/map';
+import { Entity } from 'nova_ecs/entity';
+import { TargetComponent } from './target_component.js';
 
 const WeaponState = t.intersection([t.type({
     count: t.number,
@@ -100,3 +102,43 @@ export type WeaponState = t.TypeOf<typeof WeaponState>;
 export const WeaponsState = map(t.string /* weapon id */, WeaponState);
 export type WeaponsState = t.TypeOf<typeof WeaponsState>;
 export const WeaponsStateComponent = new Component<WeaponsState>('WeaponsStateComponent');
+
+/**
+ * A ship leaving the system it was fighting in: every trigger let go
+ * (each weapon's `firing` false, its per-weapon aim dropped) and its ship
+ * lock cleared. Applied to an entity that is OUT of the world, on its way
+ * into another one (or back into the same one after a landing).
+ *
+ * Why it is needed: `firing` is LATCHED state. An AI ship's fire control
+ * (EscortCommandBehaviorSystem, NpcFireControlSystem) rewrites it every
+ * tick, but WeaponsSystem runs before both, so a ship re-inserted with a
+ * trigger still held fires one shot on its first tick in the new system,
+ * at whatever its stale aim or its bare nose points, before its brain has
+ * looked around. Matthew (2026-11-30): "Escorts that were firing when I
+ * land on a hypergate continue firing for like 1 frame when I exit the
+ * hypergate in the new system. I think they shouldn't." A pilot's
+ * trigger is no different: it is rewritten only by his next control
+ * input, and the key-up of a key let go while he was out of the world
+ * (docked, the gate map open) reached no ship, so his guns would keep
+ * firing in the new system until he touched a key. A key he is still
+ * holding is told to the new system again by the client's control router
+ * (client/control_routing.ts, a new bridge has been told nothing).
+ *
+ * The replacement objects are new (a fresh map of copied states, a fresh
+ * TargetComponent value): the entity may be the client's copy of a
+ * mirrored one, which is never edited in place. `lastFired` (when a shot
+ * last really left, for the weapon-glow overlay) is kept.
+ */
+export function leaveCombat(entity: Entity): void {
+    const weapons = entity.components.get(WeaponsStateComponent);
+    if (weapons) {
+        const cold: WeaponsState = new Map();
+        for (const [id, { target: _aim, ...state }] of weapons) {
+            cold.set(id, { ...state, firing: false });
+        }
+        entity.components.set(WeaponsStateComponent, cold);
+    }
+    if (entity.components.get(TargetComponent)?.target !== undefined) {
+        entity.components.set(TargetComponent, { target: undefined });
+    }
+}
