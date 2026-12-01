@@ -1,6 +1,6 @@
 import "jasmine";
 import { Entity } from "nova_ecs/entity";
-import { TimePlugin } from "nova_ecs/plugins/time_plugin";
+import { TimePlugin, useFixedTimestep } from "nova_ecs/plugins/time_plugin";
 import { World } from "nova_ecs/world";
 import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data.js";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
@@ -582,6 +582,90 @@ describe('display weapon-fire loops', () => {
             env.world.step();
             expect(env.plays).toEqual([{ id: 'nova:777', arg: undefined }]);
             expect(env.instances.get('nova:777')![0].loop).toBeFalse();
+        });
+
+    /**
+     * Matthew, 2026-11-30: "The 'launch fighter from bay' weapon sound is
+     * currently playing more times than it should when I launch four
+     * hayais. It plays 6 times." ARPIA's Hayai Bay is loop-flagged (snd
+     * 229, 0.58 s; Reload 1.5 s), and its held trigger + reload window
+     * kept a weapon loop going past the launch: a press held 0.7 s or
+     * 1.0 s played two iterations (headless repro: holds 150 / 700 / 400 /
+     * 1000 ms, six heard). Each launch must be heard exactly once.
+     */
+    it('plays each launch of a loop-flagged fighter bay once, however long '
+        + 'the trigger is held', async () => {
+            const HAYAI_BAY = 'arpia:255';
+            const LAUNCH_SOUND = 'nova:229';
+            const env = await makeSoundWorld({
+                [HAYAI_BAY]: {
+                    type: 'BayWeaponData', reload: 1500, burstCount: 0,
+                    burstReload: 0, fireSimultaneously: false,
+                    loopSound: true, sound: LAUNCH_SOUND,
+                },
+            });
+            // Four launches, 1.6 s apart, each press held for 1.2 s (two
+            // samples' worth) — a frame every 20 ms, as the bridge mirrors
+            // the trigger and the bay's lastFired. (A fixed display clock:
+            // the same-frame start cap keys on it, and a wall clock puts
+            // the whole test in a millisecond or two.)
+            useFixedTimestep(env.world, 20);
+            for (let launch = 0; launch < 4; launch++) {
+                const at = 1000 + launch * 1600;
+                env.setSimTime(at);
+                env.arm(env.player, true, at, HAYAI_BAY);
+                // What the sim emits for a launch (bay_plugin.ts).
+                env.world.emit(SoundEvent, { id: LAUNCH_SOUND });
+                env.world.step();
+                for (let t = at + 20; t <= at + 1200; t += 20) {
+                    env.setSimTime(t);
+                    env.world.step();
+                    // Audio time passes: a loop would go round again here.
+                    if ((t - at) % 580 === 0) {
+                        fakeContext.endIteration(LAUNCH_SOUND);
+                    }
+                }
+                env.setSimTime(at + 1220);
+                env.arm(env.player, false, at, HAYAI_BAY);
+                env.world.step();
+                fakeContext.endIteration(LAUNCH_SOUND);
+            }
+            expect(env.plays).toEqual([1, 2, 3, 4].map(() =>
+                ({ id: LAUNCH_SOUND, arg: undefined })));
+            expect(env.looping(LAUNCH_SOUND)).toEqual(0);
+            expect(env.live(LAUNCH_SOUND)).toEqual(0);
+        });
+
+    /**
+     * A one-shot plays only if its sound is already loaded, and a ship
+     * that arrives after the system's prefetch (the pilot's own, with an
+     * ARPIA Hayai Bay) carries weapons whose sounds nothing loaded: the
+     * first launch was silent in the headless repro once the launch
+     * became a one-shot. The display asks for every carried weapon's
+     * sound before it fires.
+     */
+    it('loads a carried weapon\'s firing sound before its first shot',
+        async () => {
+            const env = await makeSoundWorld({
+                'arpia:255': { type: 'BayWeaponData', sound: 'nova:229',
+                    loopSound: true, reload: 1500 },
+                'nova:999': { sound: null },
+            });
+            const ship = new Entity('arrival');
+            ship.components.set(WeaponsStateComponent, new Map([
+                ['arpia:255', { count: 1, firing: false }],
+                ['nova:999', { count: 1, firing: false }],
+                ['nova:404', { count: 1, firing: false }],
+            ]));
+            env.world.entities.set('arrival', ship);
+            const before = new Set(env.sounds.keys());
+            expect(before.has('nova:229')).toBeFalse();
+            env.world.step();
+            // Only the bay's sound was asked for: a weapon with no sound,
+            // or with no data yet, asks for nothing. Nothing played.
+            expect([...env.sounds.keys()].filter(id => !before.has(id)))
+                .toEqual(['nova:229']);
+            expect(env.plays).toEqual([]);
         });
 
     it('restarts a wanted loop that a stop for its sound cut off',

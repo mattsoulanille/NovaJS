@@ -299,6 +299,43 @@ export const UiSoundSystem = new System({
     }
 });
 
+/** Weapon ids whose firing sound this display world has asked to load. */
+const WarmedWeaponSounds = new Resource<Set<string>>('WarmedWeaponSounds');
+
+/**
+ * Starts loading the firing sound of every weapon a ship in this display
+ * world carries, before it fires. A one-shot plays only if its sound is
+ * already loaded (playOneShot: getCached), and the system's resource list
+ * prefetches the sounds of the weapons its genesis stages, not those of a
+ * ship that arrives later — the player's own, an escort's, a pilot's
+ * ARPIA bay — so the FIRST shot of such a weapon used to be silent (the
+ * miss only starts the load). It mattered most for the Hayai Bay, whose
+ * launch was heard late through the loop path until a launch became a
+ * one-shot (2026-11-30): its first launch would have gone unheard.
+ * Display-only: loading touches nothing the simulation reads.
+ */
+const WeaponSoundWarmSystem = new System({
+    name: 'WeaponSoundWarmSystem',
+    args: [WeaponsStateComponent, Optional(SimulationGameDataResource),
+        DisplayAssetDataResource, WarmedWeaponSounds] as const,
+    step(weapons, gameData, displayAssets, warmed) {
+        for (const id of weapons.keys()) {
+            if (warmed.has(id)) {
+                continue;
+            }
+            // Not loaded yet: no answer this frame, asked again next.
+            const weapon = gameData?.data.Weapon?.getCached(id);
+            if (!weapon) {
+                continue;
+            }
+            warmed.add(id);
+            if (weapon.sound) {
+                displayAssets.data.Sound.get(weapon.sound).catch(() => { });
+            }
+        }
+    },
+});
+
 const ShipWeaponsQuery = new Query([WeaponsStateComponent] as const,
     'LoopShipWeapons');
 const BeamsQuery = new Query([BeamDataComponent] as const, 'LoopBeams');
@@ -391,6 +428,7 @@ export const SoundPlugin: Plugin = {
         }));
         world.resources.set(SoundLimiterResource, new SoundStartLimiter());
         world.resources.set(LoopEventsResource, new Set());
+        world.resources.set(WarmedWeaponSounds, new Set());
         loopDemand(world);
         if (!world.resources.has(SimulationTimeResource)) {
             world.resources.set(SimulationTimeResource,
@@ -400,6 +438,7 @@ export const SoundPlugin: Plugin = {
         world.addSystem(PlayerSoundSystem);
         world.addSystem(UiSoundSystem);
         world.addSystem(LoopReconcileSystem);
+        world.addSystem(WeaponSoundWarmSystem);
 
         // The listeners are added after @pixi/sound's own (its context
         // registers focus/blur when the library loads), so on focus the
@@ -424,6 +463,7 @@ export const SoundPlugin: Plugin = {
     remove(world) {
         world.resources.get(DetachListenersResource)?.();
         world.resources.delete(DetachListenersResource);
+        world.removeSystem(WeaponSoundWarmSystem);
         world.removeSystem(LoopReconcileSystem);
         world.removeSystem(UiSoundSystem);
         world.removeSystem(PlayerSoundSystem);
@@ -431,6 +471,7 @@ export const SoundPlugin: Plugin = {
         world.resources.delete(SoundLimiterResource);
         world.resources.delete(VolumeResource);
         world.resources.delete(LoopEventsResource);
+        world.resources.delete(WarmedWeaponSounds);
         // A loop still running when this world is torn down (a system
         // change mid-fire, mid-death) would ring forever with nothing
         // left to reconcile it. Silence them here. One whose stop cannot

@@ -522,17 +522,27 @@ class BayWeaponEntry extends WeaponEntry {
         // none) — launching was silent purely because this path never
         // emitted, unlike ProjectileWeaponEntry/BeamWeaponEntry.fire.
         //
-        // Byte-for-byte the projectile pattern, including `silent` (used by
-        // submunition bursts so one volley is heard once). Emitting an event
-        // touches no simulation state and draws no PRNG, so this cannot move
-        // the sim. The "how many copies of one sound may start this frame"
-        // cap is display-side (display/sound_plugin.ts, sound_limiter.ts),
-        // so a carrier emptying its bays gets it for free.
+        // The projectile pattern, including `silent` (used by submunition
+        // bursts so one volley is heard once), with one difference: a
+        // launch is always a ONE-SHOT, never `loop`, even from a bay whose
+        // wëap carries the loop flag (Flags 0x0010: ARPIA's Hayai and
+        // Akarui Bays). One launch, one sound; the display derives no loop
+        // from a bay either (display/looping_sounds.ts wantedWeaponLoops),
+        // where the held trigger and the 1.5 s reload kept the launch sound
+        // looping past the launch ("plays 6 times" for four Hayai,
+        // 2026-11-30). A press the bay refuses (reloading, empty, ship cap,
+        // cloaked) spawns nothing and returns before this, so it is silent
+        // (measured for the cloaked refusal; GUESS for the others).
+        //
+        // Emitting an event touches no simulation state and draws no PRNG,
+        // so this cannot move the sim. The "how many copies of one sound
+        // may start this frame" cap is display-side (display/
+        // sound_plugin.ts, sound_limiter.ts), so a carrier emptying its
+        // bays gets it for free. Under rollback the bridge forwards each
+        // tick's events once (SimulationBridgeHost eventsForwardedThrough),
+        // so a re-simulated launch is not heard again.
         if (this.data.sound && !silent) {
-            this.emit(SoundEvent, {
-                id: this.data.sound,
-                loop: this.data.loopSound,
-            });
+            this.emit(SoundEvent, { id: this.data.sound });
         }
 
         return ship;

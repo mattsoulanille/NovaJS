@@ -137,6 +137,33 @@ describe('wantedWeaponLoops', () => {
             0, data({})).size).toEqual(0);
     });
 
+    /**
+     * "The launch fighter from bay weapon sound plays 6 times when I
+     * launch four hayais" (Matthew, 2026-11-30). ARPIA's Hayai Bay
+     * (arpia:255-258) is loop-flagged with snd 229 (0.58 s) and a 1.5 s
+     * Reload: wanted for the whole held trigger + reload window, the loop
+     * played a second iteration for every press held past the sample. A
+     * bay's launches are one-shots (bay_plugin.ts); nothing loops.
+     */
+    it('never loops a fighter bay, loop flag and held trigger or not', () => {
+        const hayaiBay = weapon({
+            type: 'BayWeaponData', reload: 1500, sound: 'nova:229',
+            loopSound: true,
+        } as Partial<WeaponData>);
+        const lookup = data({ 'arpia:255': hayaiBay });
+        for (const now of [1000, 1600, 2400]) {
+            expect(wantedWeaponLoops(
+                [weapons([['arpia:255', { firing: true, lastFired: 1000 }]])],
+                [], now, lookup).size).withContext(`at ${now}`).toEqual(0);
+        }
+        // The same data as a gun would loop: it is the bay that is exempt.
+        expect(wantedWeaponLoops(
+            [weapons([['arpia:255', { firing: true, lastFired: 1000 }]])],
+            [], 1600, data({ 'arpia:255': weapon({
+                reload: 1500, sound: 'nova:229',
+            }) })).size).toEqual(1);
+    });
+
     it('spans a burst weapon\'s burst reload and shares out mounts', () => {
         expect(weaponLoopWindowMs(weapon({
             reload: 100, burstCount: 4, burstReload: 2000,

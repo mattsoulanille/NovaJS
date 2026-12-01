@@ -7,7 +7,8 @@ import { registerSimulationBridgeEvent } from '../../communication/simulation_br
 
 export interface SoundEventData {
     id: string,
-    /** Set on the firing sound of a loop-flagged wëap (Flags 0x0010).
+    /** Set on the firing sound of a loop-flagged wëap (Flags 0x0010);
+     * never on a bay launch, which is always a one-shot (bay_plugin.ts).
      * The display does not start a loop from it: weapon loops are
      * derived from the mirrored weapon state every frame
      * (display/looping_sounds.ts), so no stop is ever needed. A loop

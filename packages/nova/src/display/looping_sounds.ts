@@ -84,6 +84,17 @@ export type LoopingBeam = Pick<WeaponData, 'sound' | 'loopSound'>;
  * Releasing the trigger therefore lets the loop go on the next frame, and
  * a weapon that stops shooting for any other reason lets it go within one
  * reload — "lets go": it finishes the iteration it is in (LoopPlayback).
+ *
+ * A FIGHTER BAY never loops, loop flag or not: each launch is heard once,
+ * as a one-shot (the launch's own SoundEvent, bay_plugin.ts). A bay's
+ * "shot" is a whole ship, one per Reload (the ARPIA Hayai / Akarui Bays,
+ * the only loop-flagged bays: Reload 1.5 s, snd 229 is 0.58 s), so a loop
+ * derived from the held trigger and that reload window played a second
+ * (third...) iteration of the launch sound for any press held past the
+ * sample — Matthew's "plays 6 times" for four Hayai launches (2026-11-30).
+ * GUESS: the original was not measured with a loop-flagged bay; one sound
+ * per launch is the maintainer's expectation.
+ *
  * Pure: the display system feeds it the mirrored state.
  */
 export function wantedWeaponLoops(
@@ -100,6 +111,7 @@ export function wantedWeaponLoops(
             }
             const weapon = weaponData(id);
             if (!weapon?.loopSound || !weapon.sound
+                || weapon.type === 'BayWeaponData'
                 || wanted.has(weapon.sound)) {
                 continue;
             }
