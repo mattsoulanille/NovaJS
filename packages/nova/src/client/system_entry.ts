@@ -27,6 +27,7 @@ import {
 } from 'nova_ecs/plugins/movement_plugin';
 import { TimePlugin, TimeScaleResource } from 'nova_ecs/plugins/time_plugin';
 import type { Plugin } from 'nova_ecs/plugin';
+import type { Entity } from 'nova_ecs/entity';
 import { World } from 'nova_ecs/world';
 import type * as PIXI from 'pixi.js';
 import { combineLatest, filter, firstValueFrom, Subscription, timeout } from 'rxjs';
@@ -60,7 +61,10 @@ import { applySystemBackground } from '../display/system_environment_plugin.js';
 import {
     ControlsSubject, DisplayAssetDataResource, SimulationGameDataResource, SystemIdResource,
 } from '../nova_plugin/core/index.js';
-import { GateArrivalComponent, reconcileRouteOnArrival } from '../nova_plugin/travel/index.js';
+import {
+    GateArrivalComponent, gateEmergenceAngle, reconcileRouteOnArrival,
+} from '../nova_plugin/travel/index.js';
+import type { MissionShipArrival } from '../nova_plugin/missions/index.js';
 import { ShipDataComponent } from '../nova_plugin/ship/index.js';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
@@ -80,6 +84,7 @@ import {
 import { resetOfferRolls } from '../spaceport/mission_offers.js';
 import { settleCarriedMapOutfits } from '../spaceport/map_outfit.js';
 import { claimActiveSystem } from './active_system_claim.js';
+import type { SimulationGameDataInterface } from './gamedata/simulation_game_data.js';
 import {
     arrive, beginTransit, claimSystem, ClientState, liveSystem, LiveSystem,
     releaseClaim, TransitPlan,
@@ -355,6 +360,47 @@ export async function discardDisplayWorld(app: Pick<PIXI.Application, 'stage'>,
             world.resources.delete(FrameSliceResource);
         }
     }
+}
+
+/**
+ * Where a player arriving through a hypergate or a wormhole comes out, as
+ * a following mission escort's arrival (mission_ship_spawn.ts
+ * MissionShipArrival with `gate`): the arrival gate's centre (its spöb
+ * position; stellars do not move) and the emergence direction
+ * GateArrivalSystem will give the player on its first tick there (the
+ * destination's CustSndID, else the carried angle, else the player's
+ * replicated draw: gateEmergenceAngle). The player entity still holds its
+ * ORIGIN station here, which is why the hired escorts are held for the
+ * flush; the escort's place is known without the player's.
+ *
+ * Undefined when the entity carries no GateArrivalComponent, the transit
+ * names no arrival gate, or the gate's data cannot be read: the escort
+ * then takes its ShipStart roll, as before.
+ */
+export async function gateEmergenceArrival(
+    gameData: Pick<SimulationGameDataInterface, 'data'>, player: Entity,
+    arrivalSpob: string | undefined): Promise<MissionShipArrival | undefined> {
+    const gateArrival = player.components.get(GateArrivalComponent);
+    const spob = gateArrival?.destinationSpob ?? arrivalSpob;
+    if (!gateArrival || !spob) {
+        return undefined;
+    }
+    let planet;
+    try {
+        planet = await gameData.data.Planet.get(spob);
+    } catch (e) {
+        console.warn(`Arrival gate ${spob} could not be read:`, e);
+        return undefined;
+    }
+    return {
+        position: new Position(planet.position[0], planet.position[1]),
+        rotation: gateEmergenceAngle(planet.gate?.emergenceAngle
+            ?? gateArrival.emergenceAngle, gateArrival.randomDraw),
+        velocity: new Vector(0, 0),
+        frameWidth: player.components.get(ShipDataComponent)
+            ?.spriteFrameWidth ?? 0,
+        gate: true,
+    };
 }
 
 async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
@@ -702,14 +748,20 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // holds its ORIGIN station) brings a FOLLOWING mission escort in on
     // its formation station beside the player, as the carried escorts
     // above, rather than at its ShipStart roll (MissionShipArrival).
+    //
+    // A gate / wormhole arrival (the held batch) brings it out of the
+    // arrival gate with the player instead (gateEmergenceArrival).
     const movement = entity.components.get(MovementStateComponent);
-    const arrival = !holdBatch && movement ? {
-        position: Position.fromVectorLike(movement.position),
-        rotation: Angle.fromAngleLike(movement.rotation),
-        velocity: Vector.fromVectorLike(movement.velocity),
-        frameWidth: entity.components.get(ShipDataComponent)
-            ?.spriteFrameWidth ?? 0,
-    } : undefined;
+    const arrival = holdBatch
+        ? await gateEmergenceArrival(gameData, entity, plan.arrivalSpob)
+        : movement ? {
+            position: Position.fromVectorLike(movement.position),
+            rotation: Angle.fromAngleLike(movement.rotation),
+            velocity: Vector.fromVectorLike(movement.velocity),
+            frameWidth: entity.components.get(ShipDataComponent)
+                ?.spriteFrameWidth ?? 0,
+        } : undefined;
+    scope.check();
     const missionShips = await prepareMissionShips(gameData, entity, uuid,
         to, arrivingEscorts.length + hires.length, undefined, arrival);
     scope.check();

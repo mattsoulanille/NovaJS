@@ -1022,6 +1022,38 @@ describe('buildMissionShipSpawns: a following escort jumps in with the '
                 expect(stateOf(withArrival).velocity.x).toBe(0);
             });
 
+        it('brings it out of the arrival gate with the player, whatever '
+            + 'its ShipStart, on the gate\'s centre, at rest, facing the '
+            + 'emergence direction '
+            + '(reference "Mission escorts through gates and wormholes, '
+            + 'mescgate")', async () => {
+                const gate = {
+                    position: new Position(400, -250),
+                    rotation: new Angle(2),
+                    velocity: new Vector(0, 0),
+                    frameWidth: 48,
+                    gate: true as const,
+                };
+                // ShipStart 0 too: no random place after a gate (measured).
+                for (const shipStart of [1, 0, 2, -2]) {
+                    const player = makePlayer(makeObjective({
+                        systemId: null, total: 1, goal: GOAL_ESCORT,
+                        behavior: 1, shipStart,
+                    }));
+                    const [ship] = await buildMissionShipSpawns(player, OWNER,
+                        'nova:129', makeGameData(), makeUniverse(), 2,
+                        () => 0.5, undefined, gate);
+                    const state = stateOf(ship);
+                    expect(state.position.x).toBe(400);
+                    expect(state.position.y).toBe(-250);
+                    expect(state.velocity.x).toBe(0);
+                    expect(state.velocity.y).toBe(0);
+                    expect(state.rotation.angle).toBeCloseTo(2, 9);
+                    expect(ship.components.get(FormationComponent))
+                        .toEqual({ leader: OWNER, slot: 2 });
+                }
+            });
+
         it('leaves a mission ship that does not FOLLOW the player, or does '
             + 'not fly in formation, to its ShipStart', async () => {
                 const [fixedSystem] = await spawnWith({

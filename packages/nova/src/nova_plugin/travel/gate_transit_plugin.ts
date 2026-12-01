@@ -287,6 +287,21 @@ export const GateDepartureSystem = new System({
 });
 
 /**
+ * The direction a ship comes out of a gate / wormhole: `gateAngle` (the
+ * destination's CustSndID clock angle, else the carried one; degrees) when
+ * there is one, else the replicated [0, 1) `randomDraw` turned into a
+ * heading. Shared by GateArrivalSystem and the client's placement of a
+ * following mission escort coming out with the player
+ * (client/system_entry.ts gateEmergenceArrival).
+ */
+export function gateEmergenceAngle(gateAngle: number | null,
+    randomDraw: number): Angle {
+    return gateAngle !== null
+        ? new Angle(gateAngle * Math.PI / 180)
+        : new Angle(randomDraw * 2 * Math.PI - Math.PI);
+}
+
+/**
  * The first tick after a transiting ship arrives in the destination system.
  * The ship appears AT the arrival gate's centre (matched by spöb global id
  * among the system's planet entities), facing the emergence direction and
@@ -336,9 +351,7 @@ export const GateArrivalSystem = new System({
             // seeded-random direction when the angle is unspecified) and
             // coasting along it at half the hull's top speed; targetSpeed
             // keeps an inertialess hull coasting too, as on the original.
-            const angle = gateAngle !== null
-                ? new Angle(gateAngle * Math.PI / 180)
-                : new Angle(arrival.randomDraw * 2 * Math.PI - Math.PI);
+            const angle = gateEmergenceAngle(gateAngle, arrival.randomDraw);
             const speed = shipPhysics
                 ? getShipMovementPhysics(shipPhysics).maxVelocity
                     * GATE_EMERGENCE_SPEED_FRACTION

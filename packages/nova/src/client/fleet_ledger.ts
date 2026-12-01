@@ -942,8 +942,8 @@ export async function flushCarriedJumpEscorts(ctx: FleetContext,
 export async function prepareMissionShips(gameData: SimulationGameData,
     playerEntity: Entity, playerUuid: string, systemId: string,
     firstSlot: number, world?: World,
-    /** A hyperspace arrival: a following mission escort comes in with
-     * the player (mission_ship_spawn.ts's MissionShipArrival). */
+    /** A hyperspace or gate arrival: a following mission escort comes in
+     * with the player (mission_ship_spawn.ts's MissionShipArrival). */
     arrival?: MissionShipArrival): Promise<Entity[]> {
     try {
         const universe = MissionUniverse.shared(gameData);

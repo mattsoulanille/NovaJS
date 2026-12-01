@@ -223,14 +223,16 @@ interface SpawnContext {
      * the düde draws' shïp AppearOn (appearingDudeShips). An owner with
      * no ControlBitsComponent holds none: the empty set. */
     bits: ReadonlySet<number>;
-    /** The owner's own arrival, when they are jumping in (see
-     * MissionShipArrival): a following escort comes in with them. */
+    /** The owner's own arrival, when they are jumping in or coming out
+     * of a gate (see MissionShipArrival): a following escort comes in with
+     * them. */
     arrival?: MissionShipArrival;
 }
 
 /**
  * WHERE THE OWNER ARRIVES, for a hyperspace jump into the system: its
- * arrival station (position, heading, velocity, sprite frame width).
+ * arrival station (position, heading, velocity, sprite frame width); for
+ * a hypergate or wormhole, the arrival gate (`gate`, below).
  *
  * A mission's ESCORT that FOLLOWS the player — ShipSyst -6 ("whatever
  * system the player is in") with ShipBehav 1 (protect the player) or
@@ -267,6 +269,17 @@ export interface MissionShipArrival {
     velocity: Vector;
     /** The owner's sprite frame width (formation spacing). */
     frameWidth: number;
+    /**
+     * The owner comes out of a HYPERGATE or a WORMHOLE: `position` is that
+     * gate's centre and `rotation` the emergence direction (see
+     * client/system_entry.ts gateEmergenceArrival). The escort comes out
+     * of the same gate, ON its centre, at rest, facing that way, and flies
+     * to its formation station from there: exactly how the player's held
+     * hired escorts come out (landed_escorts.ts GateEmergence, reference
+     * "Hypergate emergence, wave 59"). See {@link arrivesWithOwner} for
+     * which escorts.
+     */
+    gate?: true;
 }
 
 /**
@@ -382,6 +395,27 @@ function formsOnOwner(options: { behavior: number, goal: number }): boolean {
     return options.behavior === 1 || options.goal === GOAL_ESCORT;
 }
 
+/**
+ * Whether a following formation escort with this ShipStart comes in with
+ * its owner on `arrival` rather than at its ShipStart roll.
+ *
+ *  - A hyperspace jump: every ShipStart but the random ones (0, 2), as
+ *    measured (MissionShipArrival).
+ *  - A hypergate / wormhole (`arrival.gate`): EVERY ShipStart. MEASURED
+ *    (reference "Mission escorts through gates and wormholes, mescgate"):
+ *    the Kit Escort with ShipStart 1 (Pirate Raid I's) AND with ShipStart 0
+ *    (Matthew's ARPIA mïsn 950, Jullin) faded in AT the arrival gate's
+ *    centre 0.1-0.75 s after the player, nearly at rest, and flew to
+ *    formation, both ways through the gate; the ShipStart 0 one did NOT
+ *    get the random place it gets after a jump. ShipStart 2 and the nav
+ *    defaults (-1..-16) are not measured (GUESS: the same).
+ */
+function arrivesWithOwner(arrival: MissionShipArrival,
+    shipStart: number): boolean {
+    return arrival.gate === true
+        || (shipStart !== 0 && shipStart !== SHIP_START_RANDOM_CLOAKED);
+}
+
 /** Builds one mission ship from a dude draw; null if data is missing. */
 async function buildShip(ctx: SpawnContext, missionId: string,
     dudeId: string, options: {
@@ -433,10 +467,17 @@ async function buildShip(ctx: SpawnContext, missionId: string,
     // FormationComponent gets below.
     const arrival = ctx.arrival && options.follows && !options.aux
         && !options.replace && formsOnOwner(options)
-        && options.shipStart !== 0
-        && options.shipStart !== SHIP_START_RANDOM_CLOAKED
+        && arrivesWithOwner(ctx.arrival, options.shipStart)
         ? ctx.arrival : undefined;
-    const state = arrival
+    const state = arrival?.gate
+        ? {
+            // Out of the gate the owner came through, on its centre, at
+            // rest, facing the emergence direction (MissionShipArrival.gate).
+            position: new Position(arrival.position.x, arrival.position.y),
+            rotation: arrival.rotation,
+            velocity: new Vector(0, 0),
+        }
+        : arrival
         ? {
             position: formationSlotPosition(arrival.position,
                 arrival.rotation, ctx.nextSlot, formationSpacing(Math.max(
@@ -702,8 +743,9 @@ export async function buildMissionShipSpawns(playerEntity: Entity,
     gameData: SimulationGameDataInterface, universe: MissionShipUniverse,
     firstSlot = 0, random: () => number = Math.random,
     live?: LiveMissionShips,
-    /** The owner's hyperspace arrival (see MissionShipArrival); absent
-     * for a lift-off, a gate transit or a session start. */
+    /** The owner's arrival by hyperspace, or out of a hypergate or a
+     * wormhole (see MissionShipArrival); absent for a lift-off or a
+     * session start. */
     arrival?: MissionShipArrival): Promise<Entity[]> {
     const missions = playerEntity.components.get(MissionsComponent)
         ?? new Map();
