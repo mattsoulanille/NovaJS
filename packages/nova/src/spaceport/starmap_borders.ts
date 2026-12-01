@@ -42,6 +42,11 @@
 //    radiates nothing; an unexplored one with a port radiates nothing. In
 //    the stock data that corner is the four Wraith systems (sÿst
 //    510/521/582/593).
+//    A GATE is nobody, though it clears 0x0020: an explored major-govt
+//    system whose only stellar is a hypergate radiates nothing (reference
+//    "Map borders: who radiates (borders)"). So stock Korell (Vell-os,
+//    HG-V0b its only inhabited stellar) draws no border, as the original
+//    shows with ARPIA loaded.
 //  * MINOR governments (gövt Flags2 0x0002, "considered minor for the
 //    purposes of drawing the political boundaries") give way to major ones:
 //    the capture's Nesre Secundus (Roughnecks, gövt 145 — the SAME colour as
@@ -52,10 +57,12 @@
 //    Federation's falloff has run out and a full-size Roughnecks blob would
 //    still be at half strength. So a minor government's territory is drawn
 //    UNDER every major one, and smaller: at MINOR_TERRITORY_SCALE of the
-//    radii. That size is a guess — the capture only shows that a minor
-//    blob is less than ~45 units across, and nothing shows one in open
-//    space — kept rather than drawing minors not at all, which would make
-//    the Bible's 0x0002 the same as its 0x0004.
+//    radii. MEASURED in open space (reference "Map borders: who radiates
+//    (borders)"): an isolated minor gövt's inhabited system does radiate,
+//    out to ~26-27 units where a major's reaches ~57-58 at the same zoom,
+//    i.e. ~0.46 of the radius. (Its peak there is dimmer than full
+//    strength, level 10 of green's 15 at the default zoom, which this
+//    flat-then-linear model does not reproduce; see that section.)
 //  * Flags2 0x0004 ("this govt's systems don't affect the political
 //    boundaries") claims nothing — the caller returns no owner for it.
 //
@@ -77,8 +84,8 @@ import { BASE_SCALE } from "./starmap_viewport.js";
 export const TERRITORY_FLAT_RADIUS = 32;
 /** Where a system's territory has faded to nothing, in map units. */
 export const TERRITORY_OUTER_RADIUS = 62.5;
-/** A minor gövt's territory radii, relative to a major's (a guess; see
- * the header). */
+/** A minor gövt's territory radii, relative to a major's (measured
+ * ~0.46; see the header). */
 export const MINOR_TERRITORY_SCALE = 0.5;
 /** Full-strength shading as a fraction of the gövt Color. */
 export const TERRITORY_STRENGTH = 0.5;

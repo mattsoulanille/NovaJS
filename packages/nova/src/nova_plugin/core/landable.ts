@@ -211,14 +211,29 @@ export function systemRefusesLanding(planetIds: readonly string[],
  * there a port?", the border asks "is anybody there?". In the stock data
  * this separates the four Wraith systems (sÿst 510/521/582/593).
  *
+ * A GATE is nobody, though its 0x0020 is clear: measured on the original
+ * (docs/reference_experiments.md, "Map borders: who radiates (borders)"),
+ * an explored MAJOR-govt system whose only stellar is a working hypergate
+ * radiates nothing, whether the gate is the system's govt's or stock gövt
+ * 183 "Hypergate"'s, while the same govt's inhabited planet beside it
+ * does. That is the dot's gate rule ({@link isSettledPort}) again; it is
+ * why stock Korell (sÿst 414 / 611, gövt 136 Vell-os, its planet 0x0020,
+ * HG-V0b its only inhabited stellar) draws no border with or without
+ * ARPIA, nor do VNP-001, VNP-002 and Vellos (Krypt, major after bit 330).
+ * Wormholes are treated as the gates they transit like (a GUESS: every
+ * stock wormhole sets 0x0020 anyway).
+ *
  * Stellars that fail to resolve are skipped, as in {@link
  * systemIsInhabited}.
  */
 export function systemHasInhabitedStellar(planetIds: readonly string[],
-    getPlanet: (id: string) => { flags: { uninhabited: boolean } }
-        | undefined): boolean {
+    getPlanet: (id: string) => {
+        flags: { uninhabited: boolean },
+        gate?: { kind: string } | null,
+    } | undefined): boolean {
     return planetIds.some(id => {
         const planet = getPlanet(id);
-        return planet !== undefined && isInhabited(planet.flags);
+        return planet !== undefined && isInhabited(planet.flags)
+            && !planet.gate;
     });
 }

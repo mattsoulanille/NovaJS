@@ -187,23 +187,19 @@ describe('star map inhabited coloring (stock data)', () => {
      * there?", not "is there a port?" (reference_experiments.md, "M5
      * leftover: which systems radiate borders" — an inhabited, unlandable
      * test stellar drew a grey dot and a full territory disc). In the stock
-     * data the two rules part at the four Wraith systems, each of whose one
-     * inhabited stellar has 0x0001 clear, and at the eight gate-only sÿst
-     * (VNP-001, VNP-002, Korell, Vellos, two NCB copies each), whose only
-     * inhabited stellar is a working hypergate: grey dot (measured, wave
-     * 23), territory still radiated (UNMEASURED for a gate: the border's
-     * "is anybody there?" is the 0x0020 bit, which a gate clears).
+     * data the two rules part only at the four Wraith systems, each of
+     * whose one inhabited stellar has 0x0001 clear. The eight gate-only
+     * sÿst (VNP-001, VNP-002, Korell, Vellos, two NCB copies each), whose
+     * only inhabited stellar is a working hypergate, are grey (measured,
+     * wave 23) AND radiate nothing (measured, "Map borders: who radiates
+     * (borders)": a gate is nobody, though it clears 0x0020).
      */
     it('radiates territory from exactly the port systems plus the four '
-        + 'Wraith systems and the eight gate-only systems', () => {
+        + 'Wraith systems, and from none of the gate-only systems', () => {
             const parted = universe.systems
                 .filter(s => universe.radiates(s) !== universe.inhabited(s));
             const wraith = ['nova:510', 'nova:521', 'nova:582', 'nova:593'];
-            expect(parted.map(s => s.id).sort()).toEqual([
-                'nova:414', 'nova:424', 'nova:425', 'nova:427',
-                ...wraith,
-                'nova:611', 'nova:618', 'nova:619', 'nova:621',
-            ]);
+            expect(parted.map(s => s.id).sort()).toEqual(wraith);
             for (const system of parted) {
                 // Grey dot, territory all the same.
                 expect(universe.inhabited(system)).withContext(system.id)
@@ -216,14 +212,19 @@ describe('star map inhabited coloring (stock data)', () => {
                 expect(inhabited.length).withContext(system.id)
                     .toBeGreaterThan(0);
                 for (const stellar of inhabited) {
-                    if (wraith.includes(system.id)) {
-                        expect(stellar.flags.canLand)
-                            .withContext(stellar.id).toBeFalse();
-                    } else {
-                        expect(stellar.gate?.kind)
-                            .withContext(stellar.id).toBe('hypergate');
-                    }
+                    expect(stellar.flags.canLand)
+                        .withContext(stellar.id).toBeFalse();
                 }
+            }
+            for (const id of ['nova:414', 'nova:424', 'nova:425', 'nova:427',
+                'nova:611', 'nova:618', 'nova:619', 'nova:621']) {
+                const system = universe.system(id);
+                expect(universe.radiates(system)).withContext(id).toBeFalse();
+                // Each still holds an inhabited stellar: its hypergate.
+                expect(system.planets.map(p => universe.planets.get(p)!)
+                    .some(p => !p.flags.uninhabited
+                        && p.gate?.kind === 'hypergate'))
+                    .withContext(id).toBeTrue();
             }
         });
 

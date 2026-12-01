@@ -1,0 +1,23 @@
+{
+  "name": "novaref-br-borders",
+  "edits": {
+    "stellar": 1100,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "explored": {
+      "1700": 2,
+      "1701": 2,
+      "1702": 2,
+      "1703": 2,
+      "1704": 2,
+      "1705": 2,
+      "1706": 2,
+      "1707": 2
+    },
+    "nickname": "Probe",
+    "shipName": "Border Probe"
+  }
+}

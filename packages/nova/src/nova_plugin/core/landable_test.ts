@@ -202,6 +202,41 @@ describe('systemHasInhabitedStellar (the Show Borders rule)', () => {
     it('skips stellars that do not resolve', () => {
         expect(systemHasInhabitedStellar(['missing'], lookup({}))).toBeFalse();
     });
+
+    // Reference "Map borders: who radiates (borders)": BR GateM (a major
+    // govt's system, its only stellar a hypergate of that govt), BR Gate183
+    // (the gate owned by stock gövt 183) and BR Korell (an uninhabited
+    // planet + a gövt-183 gate) radiate nothing; BR Ctrl (the same govt's
+    // inhabited planet) does.
+    const gate: PlanetData = {
+        ...planet({ canLand: true, uninhabited: false, isStation: true }),
+        gate: { kind: 'hypergate', destinations: ['x'], emergenceAngle: null },
+    };
+    const inhabitedWormhole: PlanetData = {
+        ...planet({ canLand: true, uninhabited: false }),
+        gate: { kind: 'wormhole', destinations: [], emergenceAngle: null },
+    };
+
+    it('is false for a gate-only system, though the gate clears 0x0020 '
+        + '(BR GateM, BR Gate183; stock Korell, VNP-002)', () => {
+            expect(gate.flags.uninhabited).toBeFalse();
+            expect(systemHasInhabitedStellar(['g'], lookup({ g: gate })))
+                .toBeFalse();
+            expect(systemHasInhabitedStellar(['r', 'g'],
+                lookup({ r: rock, g: gate }))).toBeFalse();
+        });
+
+    it('is true for a gate beside an inhabited stellar (Residio: Culuria '
+        + 'and HG-Residio)', () => {
+            expect(systemHasInhabitedStellar(['g', 'a'],
+                lookup({ g: gate, a: unlandableInhabited }))).toBeTrue();
+        });
+
+    it('treats an inhabited wormhole like the gate (GUESS; no stock one)',
+        () => {
+            expect(systemHasInhabitedStellar(['w'],
+                lookup({ w: inhabitedWormhole }))).toBeFalse();
+        });
 });
 
 describe('landable against real Nova data', () => {

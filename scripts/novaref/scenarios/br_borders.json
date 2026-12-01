@@ -1,0 +1,32 @@
+{
+ "name": "br_borders",
+ "_comment": "borders (2026-11-30): which explored systems radiate Show Borders territory: an isolated MINOR govt, a gate-only MAJOR system (gate of the major / of stock gövt 183), stock Vell-os with an inhabited planet, a Korell replica, and a teal control (run-only kits/br_borders.mjs, pilot br_borders). Enter Ship, map, Show Borders, then zoom out twice.",
+ "pilot": { "as": "novaref-scenario" },
+ "plugins": ["../kits/br_borders.mjs"],
+ "steps": [
+  { "keys": "e wait 3000" },
+  { "move": true },
+  { "keys": "m wait 1500" },
+  { "move": true },
+  { "shot": "map", "window": true },
+  { "click": [191, 541], "win": true },
+  { "move": true },
+  { "wait": 800 },
+  { "shot": "borders", "window": true },
+  { "click": [536, 541], "win": true },
+  { "move": true },
+  { "wait": 800 },
+  { "shot": "zoom-out-1", "window": true },
+  { "click": [536, 541], "win": true },
+  { "move": true },
+  { "wait": 800 },
+  { "shot": "zoom-out-2", "window": true },
+  { "click": [191, 541], "win": true },
+  { "move": true },
+  { "wait": 800 },
+  { "shot": "zoom-out-2-off", "window": true },
+  { "keys": "m wait 1200" },
+  { "shot": "closed", "window": true }
+ ],
+ "pull": false
+}

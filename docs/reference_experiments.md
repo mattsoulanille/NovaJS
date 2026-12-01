@@ -37997,6 +37997,73 @@ ion-player (`-retry1`), blast-same, rail-enemy, rail-enemyfar;
 `pilotspecs/`, `scen/`, `tools/` gen / queue / bars / panels / pastmid).
 `novaref recover` ended clean after each queue (Matt matches its backup).
 
+### Map borders: who radiates (borders), NOVAREF_OWNER=borders: an explored system whose only inhabited stellar is a HYPERGATE radiates no territory (a major govt's own gate or stock gövt 183's alike), so stock Korell draws none; an isolated MINOR govt's inhabited system DOES radiate, at about 0.46 of a major's radius and dimmer; a decoration stellar (Flags 0) radiates; and the fade's size and peak depend on the map zoom (2026-11-30)
+
+**Question.** With Matthew's ARPIA plug-in the original draws one teal
+Arpia blob around Residio and nothing around Korell (stock sÿst 414 / 611,
+gövt 136 Vell-os: Flags2 0x0002 minor, Color #c3c310), where NovaJS drew a
+yellow Korell blob (`~/.config/novajs-hub/img/borders_original_residio_1130.png`
+vs `borders_novajs_residio_1130.png`). Korell is minor AND its only stellar
+with 0x0020 clear is the hypergate HG-V0b (spöb 1403, gövt 183); its planet
+Korell is 0x0020. The original's pilot also has VNP-002 (gate-only) explored
+with no border.
+
+**Setup.** Run-only plug-in `scripts/novaref/kits/br_borders.mjs`
+(standalone, no kit; sÿst 1700-1707, spöb 1100-1108, gövt 262 BR Major
+#33cdcf, gövt 263 BR Minor #00ff00 Flags2 0x0002), unlinked systems 130
+units apart around BR Start (1600, -1000), all explored (pilot
+`pilots/br_borders.json`, the base Shuttle on BR Start Pad).
+`scenarios/br_borders.json`: Enter Ship, `m`, Show Borders, zoom out twice.
+
+| system | govt | stellar(s) | border |
+|---|---|---|---|
+| BR Ctrl | Major | inhabited planet (0x43) | **teal disc** (the control) |
+| BR MajorUnl | Major | decoration, Flags 0 (no 0x01, no 0x20) | **teal disc**, same size |
+| BR GateM | Major | hypergate of Major only | **none** |
+| BR Gate183 | Major | hypergate of stock gövt 183 only | **none** |
+| BR Korell | gövt 136 | uninhabited planet (0x21) + gövt-183 gate | **none** |
+| BR MinorP | Minor | inhabited planet | **green disc**, smaller and dimmer |
+| BR VellosP | gövt 136 | inhabited planet | **yellow disc**, smaller and dimmer |
+
+**Findings.**
+1. A gate is nobody: the border's "is anybody there?" skips hypergates even
+   though they clear 0x0020 (the dot's wave-23 gate rule again). That alone
+   explains Korell (and VNP-002) drawing nothing with ARPIA.
+2. A minor govt radiates in open space (so 0x0002 is not 0x0004). Its reach
+   (first level) is ~27 units at the first zoom-out and ~26 at the second,
+   where a major's is ~58 and ~56: about 0.46 of the radius. Its peak is
+   dim: green level 10 of 15 at the default zoom, 7 at zoom-out 1, 5 at
+   zoom-out 2.
+3. The major control at the default zoom (1.77 px/unit, 1:1 pixels): the
+   faintest level starts 104 px out (58.8 units) and full #186363 at 54 px
+   (30.5 units); Matthew's ARPIA shot (2x capture) gives 58.0 and 30.4. The
+   flat-then-linear model (32 / 62.5, fitted to govt_borders.png) puts them
+   at 60.1 and 33.1: ~2-5 px larger. Every level steps green and blue
+   together (#000808, #001010, ... #105a5a, #186363), with one-pixel slivers
+   where blue leads (#104a52, #105a63).
+4. The fade depends on the zoom, not only on map units: zoomed out once
+   (1.33 px/unit) the control's reach is still ~58 units but it climbs ~4 px
+   per level for its first six levels in every zoom, then slows, and never
+   reaches full strength (#105a63 at the dot); zoomed out twice (1.0
+   px/unit) it peaks at #10424a. NovaJS scales its fixed-in-units discs.
+
+**NovaJS:** finding 1 **applied** (`N/nova_plugin/core/landable.ts`
+`systemHasInhabitedStellar` skips gates; the eight stock gate-only sÿst no
+longer radiate: `starmap_inhabited_test.ts`). The navy rim of Matthew's
+comparison was NovaJS's own: discs were cut only at the brightest channel's
+steps, which left green one level short in every band of #33cdcf; fixed
+(`N/spaceport/starmap_borders.ts` shadeSteps). Finding 2's size matches
+`MINOR_TERRITORY_SCALE` 0.5 closely; its dim peak, finding 3's ~2-unit
+radii and finding 4's zoom dependence are **mismatches, not fixed**
+(the model would need re-fitting in screen pixels).
+
+Confidence: high for the radiator table (one clean run, three zooms, every
+cell unambiguous); medium for the radii (2 px quantization).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261130-borders/20261130-221715-br_borders/`
+(`02-borders.png` default zoom, `03-zoom-out-1.png`, `04-zoom-out-2.png`,
+`05-zoom-out-2-off.png`), pilot `novaref-br-borders.rsrc` beside it.
+
 ## Pending
 
 | id | question | status |
@@ -38146,7 +38213,7 @@ cosmetic or rare.
 | M2 | Minimap clicks with a multi-jump route; non-neighbour clicks; drag/zoom; borders | NovaJS minimap/routing | Same **Wave 41** ("Map keys, minimap routes and ctrl-clicks (K4, M2, M3), wave 41"): the minimap draws a multi-jump route strong green, clipped at its box, and keeps it pale beside a single jump picked on it; no borders on the minimap **Held for a maintainer ruling (2026-11-26)**: the original makes a minimap pick the next jump over a plotted route until the full map's Done (only the route's first hop goes pale); that overrides NovaJS's "the multi-jump route always takes precedence" rule (`N/spaceport/route.ts`), so the change (branch worktree-agent-a6db9517ae831c6d0, cae9c029) waits on the ruling **Applied 2026-11-27 (ruling #384, "Sure, let's match the original game.")**: cae9c029 cherry-picked onto main after the multi-jump route fixes: a minimap pick over a route whose first hop is elsewhere is the next jump until the full map's Done (`RouteState.singleFirst`, `pickOnMiniMap`, `settleMiniMapPick`), the route's first hop pale on the minimap; a pick made after a multi-jump is judged against the remaining route (the minimap's build drops the passed pins first) | L |
 | M3 | Does a shift-click on the minimap also fire secondaries? | input handling | Same, with a secondary weapon **Answered (wave 41, "Map keys, ... (K4, M2, M3), wave 41")**: a click with ctrl (the secondary key) held fires the selected secondary, on the minimap (which also picks the system) or anywhere **Applied 2026-11-26 (ac9e1e89)**: NovaJS already fired on the held key and picked on a ctrl-click; the game view now keeps the browser's context menu off a ctrl-click (macOS's secondary click), `installCtrlClickGuard` in `N/tap_targeting.ts` | L |
 | M4 | Shift-click on an unroutable system; the D-U-U-D exploration quirk | known-systems routing | **answered (wave 2)**: D-U-U-D routes; an unroutable shift-click is ignored. D-U-U-D applied in db700fff (routes pass through every drawn system) | M |
-| M5 | Faction borders: minor govts, two majors meeting, uninhabited and unlandable systems | NovaJS border drawing | **answered (wave 3)**: explored + inhabited stellar radiates even if unlandable; no stellar or unexplored: nothing. Applied in 6d202ebc | M |
+| M5 | Faction borders: minor govts, two majors meeting, uninhabited and unlandable systems | NovaJS border drawing | **answered (wave 3)**: explored + inhabited stellar radiates even if unlandable; no stellar or unexplored: nothing. Applied in 6d202ebc  **Gates and isolated minors (borders, 2026-11-30)**: a gate-only system radiates nothing (applied); an isolated minor radiates at ~0.46 of the radius, dimmer; the fade depends on the zoom (mismatch, not fixed) | M |
 | M6 | Big-map default zoom (px per map unit) | NovaJS map (2.0 vs about 1.778) | **answered (wave 2)**: 1.77. **Mismatch** | L |
 | M7 | Tab cycling order on the big map | `N/spaceport/route.ts:233-252` | **answered (wave 2)**: link-slot order, no "off" step. **Mismatch** (the extra off slot) | M |
 | NB | Star-map nebulae (nëbu): which PICT, where, what over what, when visible, ActiveOn / OnExplore, minimap | NovaJS map (`N/spaceport/system_graph.ts`; nebulae not drawn) | **answered (wave 53, "Star-map nebulae (nëbu), wave 53")**: the largest PICT within XSize x s by YSize x s, stretched nearest-neighbour at (XPos, YPos); under links / dots / names, max-blended with borders; whole image once a system strictly inside (y > YPos) is explored at level >= 1; ActiveOn hides, OnExplore runs without the map; no minimap; pan unbounded. **Mismatch** (not drawn) | M |
