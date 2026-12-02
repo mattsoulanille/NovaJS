@@ -33,6 +33,7 @@ import { ExitPointData } from './exit_point.js';
 import { spatialBroadphase, ToroidalGrid } from '../core/index.js';
 import { FireSubs, FireSubsFunction, ShipPointDefenseVulnerabilitySystem, SubCounts, WeaponConstructors, WeaponEntry } from './fire_weapon_plugin.js';
 import { ShotEnd } from './submunition_rule.js';
+import { rocketVelocityStep } from '../core/index.js';
 import { engineLimitsOf, roomRulesOf, ShotFamilyBudget, spawnAllowed } from '../core/index.js';
 import { ActiveSecondaryProvider } from './weapon_plugin.js';
 import { BeamCollisionSystem, BeamDamageSystem } from './beam_plugin.js';
@@ -145,13 +146,15 @@ class ProjectileWeaponEntry extends WeaponEntry {
                     position: new Position(0, 0),
                     rotation: new Angle(0),
                     velocity: new Vector(0, 0),
-                    accelerating: this.data.guidance === 'rocket' ? 1 : 0,
+                    // A rocket's thrust is ProjectileLifespanSystem's
+                    // exponential approach to its Speed, not the generic
+                    // accelerate-and-clamp (core/rocket_thrust.ts).
+                    accelerating: 0,
                     turning: 0,
                     turnBack: false,
                 }).addComponent(MovementPhysicsComponent, {
                     acceleration: this.data.physics.acceleration || 1200,
-                    maxVelocity: this.data.guidance === 'rocket' ?
-                        this.data.physics.speed : Infinity,
+                    maxVelocity: Infinity,
                     turnRate: this.data.physics.turnRate,
                     movementType: this.data.guidance === 'guided'
                         ? MovementType.INERTIALESS : MovementType.INERTIAL,
@@ -288,12 +291,32 @@ class ProjectileWeaponEntry extends WeaponEntry {
 
 export const ProjectileExpireEvent = new EcsEvent<undefined>('ProjectileExpire');
 
+/**
+ * A projectile's life: it expires (and subs) after its wëap Count, and,
+ * until then, a freeflight ROCKET (wëap Guidance 6) works its velocity
+ * toward its Speed along its heading, exponentially (core/rocket_thrust.ts,
+ * measured in reference "FFP Turret reach (ffpturret)"): from rest it
+ * gathers speed, and launched faster than its Speed (a fast launcher, or a
+ * rocket submunition carrying its parent's velocity) it slows toward it.
+ * The thrust lives here rather than in a system of its own because this one
+ * already visits every projectile and reaches the whole world (Entities),
+ * so its place in the order is pinned against every other system; a new
+ * MovementState writer would have to be pinned against ~120 of them.
+ */
 const ProjectileLifespanSystem = new System({
     name: 'ProjectileLifespanSystem',
     args: [CreateTime, TimeResource, ProjectileDataComponent, FireSubs,
-        Entities, UUID, Emit, ProjectileComponent] as const,
-    step(fireTime, { time }, projectileData, fireSubs, entities, uuid, emit) {
-        if (time - fireTime > projectileData.shotDuration) {
+        Entities, UUID, Emit, ProjectileComponent, MovementStateComponent] as const,
+    step(fireTime, time, projectileData, fireSubs, entities, uuid, emit,
+        _projectile, movementState) {
+        if (time.time - fireTime <= projectileData.shotDuration) {
+            if (projectileData.guidance === 'rocket') {
+                // Replace (never mutate in place) the velocity vector.
+                movementState.velocity = rocketVelocityStep(
+                    movementState.velocity, movementState.rotation,
+                    projectileData.physics.speed, time.delta_s);
+            }
+        } else {
             fireSubs(projectileData.id, uuid, 'expired');
             const self = entities.get(uuid);
             if (!self) {

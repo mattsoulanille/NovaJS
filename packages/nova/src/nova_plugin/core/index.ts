@@ -18,6 +18,7 @@ export * from './game_data_resource.js';
 export * from './game_data_ref.js';
 export * from './collisions_plugin.js';
 export * from './projectile_data.js';
+export * from './rocket_thrust.js';
 export * from './animation_plugin.js';
 export * from './asteroid_components.js';
 export * from './controls.js';

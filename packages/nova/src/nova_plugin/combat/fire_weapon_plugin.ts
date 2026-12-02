@@ -32,7 +32,7 @@ import { SimulationGameDataInterface } from '../../client/gamedata/simulation_ga
 import {
     OwnerComponent, OwnerComponentType, SourceComponent, VulnerableToPD,
 } from '../ship/index.js';
-import { AnimationComponent } from '../core/index.js';
+import { AnimationComponent, ProjectileComponent } from '../core/index.js';
 import {
     blindSpotBlocksQuadrant, getQuadrant, isQuadrantGuidance,
 } from './blind_spots.js';
@@ -876,12 +876,32 @@ export abstract class WeaponEntry {
             const baseHeading = nearest
                 ? nearest.bearing : Angle.fromAngleLike(movement.rotation);
             const subTarget = nearest ? nearest.uuid : target?.target;
+            // The launch velocity (reference "FFP Turret reach
+            // (ffpturret)"): a freeflight ROCKET sub (wëap Guidance 6)
+            // starts with its parent shot's whole velocity, which already
+            // carries the firing ship's (a bolt keeps all of it, wave 50),
+            // and then works toward its own Speed along its heading like
+            // any rocket (ProjectileLifespanSystem, core/rocket_thrust.ts). So
+            // ForceField Weapons' FFP Turret, a 1-frame 450 px/s turret
+            // bolt that subs into a Speed-0 rocket mine, throws the mine
+            // about 160 px before it comes to rest, as on the original;
+            // without it the mine sat 15 px from the ship. Every other sub
+            // (unguided, turret, ...) starts with its own Speed only and
+            // none of the parent's: an unguided Speed-0 sub of a 90 px/s
+            // parent stayed where the parent died, a Speed-60 one flew at
+            // 60 px/s. A guided sub flies at its own speed whatever it is
+            // given (fire). A beam parent (a NovaJS extension) has no
+            // velocity of its own to give.
+            const launchVelocity = subWeapon.data.type === 'ProjectileWeaponData'
+                && subWeapon.data.guidance === 'rocket'
+                && sourceEntity.components.has(ProjectileComponent)
+                ? movement.velocity : undefined;
             for (let i = 0; i < sub.count && (replacement || budget > 0);
                 i++) {
                 const angle = angles[i] || new Angle(0);
                 const subEntity = subWeapon.fire(origin,
                     baseHeading.add(angle), owner.owner,
-                    subTarget, source, undefined, undefined,
+                    subTarget, source, launchVelocity, undefined,
                     /* silent */ soundPlayed, undefined,
                     /* submunition */ true);
                 if (subEntity) {

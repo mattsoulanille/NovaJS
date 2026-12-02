@@ -1,4 +1,5 @@
-import { WeaponData } from 'novadatainterface/weapon_data';
+import { ProjectileWeaponData, WeaponData } from 'novadatainterface/weapon_data';
+import { rocketFlightDistance, rocketSpeedAfter } from '../core/index.js';
 
 /**
  * ============================================================================
@@ -32,7 +33,8 @@ import { WeaponData } from 'novadatainterface/weapon_data';
  * target, in pixels.
  *
  * PROJECTILE: how far the shot flies before it expires
- * (speed x lifetime) plus its proximity-fuse radius, which is the
+ * (speed x lifetime; a rocket's gathering speed from rest,
+ * projectileFlight) plus its proximity-fuse radius, which is the
  * hurtbox the shot carries with it (projectile_plugin builds a circle of
  * exactly proxRadius). Deliberately NOT plus blastRadius: a blast only
  * happens where the shot detonates, and a shot that never reaches
@@ -50,13 +52,35 @@ import { WeaponData } from 'novadatainterface/weapon_data';
 export function weaponReach(weapon: WeaponData): number {
     switch (weapon.type) {
         case 'ProjectileWeaponData':
-            return weapon.physics.speed * weapon.shotDuration / 1000
-                + weapon.proxRadius;
+            return projectileFlight(weapon) + weapon.proxRadius;
         case 'BeamWeaponData':
             return weapon.beamAnimation.length;
         case 'BayWeaponData':
             return Infinity;
     }
+}
+
+/**
+ * How far a shot of `weapon` flies in its lifetime, in px, launched at
+ * `launchSpeed` px/s along its heading: speed x lifetime, except for a
+ * freeflight rocket, which works toward its Speed from its launch speed
+ * (core/rocket_thrust.ts; 0 for one fired from a ship at rest, whose own
+ * velocity is not counted, as for every other weapon here).
+ */
+function projectileFlight(weapon: ProjectileWeaponData, launchSpeed = 0): number {
+    const durationS = weapon.shotDuration / 1000;
+    return weapon.guidance === 'rocket'
+        ? rocketFlightDistance(weapon.physics.speed, durationS, launchSpeed)
+        : weapon.physics.speed * durationS;
+}
+
+/** A shot's speed when its life ends: what a rocket submunition of it is
+ * launched with (fireSubs). */
+function projectileEndSpeed(weapon: ProjectileWeaponData, launchSpeed = 0): number {
+    return weapon.guidance === 'rocket'
+        ? rocketSpeedAfter(weapon.physics.speed, weapon.shotDuration / 1000,
+            launchSpeed)
+        : weapon.physics.speed;
 }
 
 /** How many submunition generations weaponEffectiveReach follows. Stock
@@ -73,7 +97,11 @@ export const EFFECTIVE_REACH_MAX_DEPTH = 4;
  * to fly on from where the parent expired (an upper bound when it turns
  * back). Matthew, 2026-11-28: "Krypt pods have submunitions that go much
  * farther": the Nanites turret reaches 187 px, its guided nanite (wëap 229,
- * 300 px/s for 7.5 s) another 2,250.
+ * 300 px/s for 7.5 s) another 2,250. A ROCKET sub is launched with its
+ * parent's speed and works toward its own Speed (fireSubs,
+ * core/rocket_thrust.ts): ForceField Weapons' FFP Turret, a one-frame 450 px/s
+ * bolt (15 px), throws its Speed-0 mine about 167 px more, plus the
+ * mine's 40 px fuse (reference "FFP Turret reach (ffpturret)").
  *
  * `getWeapon` is the caller's lookup. A sub whose data is missing makes
  * the whole answer undefined, so a caller deriving SYNCED state from a
@@ -85,14 +113,21 @@ export const EFFECTIVE_REACH_MAX_DEPTH = 4;
  */
 export function weaponEffectiveReach(weapon: WeaponData,
     getWeapon: (id: string) => WeaponData | undefined,
-    seen: ReadonlySet<string> = new Set(), depth = 0): number | undefined {
-    const own = weaponReach(weapon);
-    if (weapon.type !== 'ProjectileWeaponData'
-        || depth >= EFFECTIVE_REACH_MAX_DEPTH) {
+    seen: ReadonlySet<string> = new Set(), depth = 0,
+    launchSpeed = 0): number | undefined {
+    if (weapon.type !== 'ProjectileWeaponData') {
+        return weaponReach(weapon);
+    }
+    // A rocket sub is launched with its parent's speed (fireSubs), so
+    // its flight depends on what it was launched from; any other shot
+    // flies at its own Speed.
+    const flight = projectileFlight(weapon, launchSpeed);
+    const own = flight + weapon.proxRadius;
+    if (depth >= EFFECTIVE_REACH_MAX_DEPTH) {
         return own;
     }
     const chain = new Set(seen).add(weapon.id);
-    const flight = weapon.physics.speed * weapon.shotDuration / 1000;
+    const endSpeed = projectileEndSpeed(weapon, launchSpeed);
     let best = own;
     for (const sub of weapon.submunitions) {
         if (sub.count <= 0 || !sub.subIfExpire || chain.has(sub.id)) {
@@ -103,7 +138,7 @@ export function weaponEffectiveReach(weapon: WeaponData,
             return undefined;
         }
         const subReach = weaponEffectiveReach(subWeapon, getWeapon, chain,
-            depth + 1);
+            depth + 1, endSpeed);
         if (subReach === undefined) {
             return undefined;
         }
