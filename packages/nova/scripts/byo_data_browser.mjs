@@ -177,6 +177,17 @@ async function launch(tag) {
  * server's data into a bring-your-own session), by tag. */
 const networkGameData = {};
 function watch(page, tag) {
+    if (process.env.BYO_DEBUG) {
+        // Requests that took over 2 s, page and workers alike.
+        const started = new Map();
+        page.on('request', request => started.set(request, Date.now()));
+        page.on('requestfinished', request => {
+            const ms = Date.now() - (started.get(request) ?? Date.now());
+            if (ms > 2000) {
+                console.log(`  [${tag} slow] ${ms} ms ${request.method()} ${request.url().replace(/^https?:\/\/[^/]+/, '')}`);
+            }
+        });
+    }
     page.on('response', response => {
         const url = response.url();
         if (response.status() >= 400) {
@@ -1054,25 +1065,30 @@ if (PHASES.includes('big')) {
     const pickBig = async () => {
         await page.waitForFunction(() => window.novaByoTest?.pickingScenario?.(),
             { timeout: 120000, polling: 50 });
-        const pickedAt = await page.evaluate(() => performance.now());
-        const navigation = page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 3000 })
-            .catch(() => undefined);
-        await page.evaluate(s => window.novaByoTest.pickScenario(s), BIG);
-        await navigation;
-        return pickedAt;
+        // The first pick answers the mount's picker in place (no
+        // navigation): the page's own clock times it.
+        return page.evaluate(s => {
+            const pickedAt = performance.now();
+            window.novaByoTest.pickScenario(s);
+            return pickedAt;
+        }, BIG);
     };
 
     // Cold: copy into OPFS (not timed), pick, title, a new pilot into space.
-    await page.goto(`${BASE}/?mute=1&byoTestHook&choose&chooseScenario`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${BASE}/?mute=1&byoTestHook&choose&chooseScenario&nointro`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.novaByoTest?.waiting(), { timeout: 60000, polling: 100 });
     const copyStart = Date.now();
     await page.evaluate((f) => window.novaByoTest.provideFolder('big', f), files);
     console.log(`  copied into OPFS in ${Date.now() - copyStart} ms`);
     const { result: coldTitle, peakMB, parseWorkerPeakMB } = await peakRss(browser, async () => {
         const pickedAt = await pickBig();
-        await clickPlayIfAsked(page, ['title']);
-        await waitKind(page, ['title'], 600000);
-        return Math.round(await page.evaluate(() => performance.now()) - pickedAt);
+        // Polled in the page every frame: the page's own time of the title.
+        const titleAt = await page.evaluate(() => new Promise(resolve => {
+            const poll = () => (window.novaClientState?.().kind === 'title'
+                ? resolve(performance.now()) : setTimeout(poll, 10));
+            poll();
+        }));
+        return Math.round(titleAt - pickedAt);
     }, page);
     const coldBoot = await bootTimings(page);
     fingerprints.push(coldBoot?.local?.fingerprint);
@@ -1090,6 +1106,17 @@ if (PHASES.includes('big')) {
         fs.writeFileSync(path.join(OUT, 'big_cold_enter_worker.cpuprofile'), JSON.stringify(profile));
     }
     measure('big cold: Enter Ship to in space', { ms: coldEnter.result, peakMB: coldEnter.peakMB, parseWorkerPeakMB: coldEnter.parseWorkerPeakMB });
+    if (process.env.BYO_DEBUG) {
+        // Fetches over 2 s, from the page and every worker's resource timing.
+        const slow = () => performance.getEntriesByType('resource')
+            .filter(e => e.duration > 2000)
+            .map(e => `${Math.round(e.startTime)}+${Math.round(e.duration)} ms ${e.name.replace(/^https?:\/\/[^/]+/, '')}`);
+        console.log('  slow page fetches: ' + JSON.stringify(await page.evaluate(slow)));
+        for (const worker of page.workers()) {
+            console.log(`  slow fetches of ${worker.url().replace(/^https?:\/\/[^/]+/, '')}: `
+                + JSON.stringify(await worker.evaluate(slow).catch(e => String(e))));
+        }
+    }
     // Two fetches of one image nobody asked for yet, racing the service
     // worker's cache put: both reach the parse worker, which must not hand
     // out (transfer) its cached buffer.

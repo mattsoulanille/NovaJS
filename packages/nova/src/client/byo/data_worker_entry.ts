@@ -102,8 +102,8 @@ const api = {
         }
         // A binary answer (an image, a sound) is the parser's CACHED
         // buffer: transfer a copy, never it. Transferring it detached the
-        // cache's copy, so a second request for the same image (two
-        // fetches racing the service worker's cache put) failed to clone.
+        // cache's copy, so any second answer of the same image from here
+        // would have been empty or failed to clone.
         const copy = response.body.slice(0);
         return Comlink.transfer({ ...response, body: copy }, [copy]);
     },
