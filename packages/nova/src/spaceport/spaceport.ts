@@ -98,6 +98,10 @@ const BUTTON_WIDTH = 120;
 
 // Refueling is paid: 100 credits per jump's worth of fuel
 // (FUEL_PER_JUMP units), prorated for partial jumps and rounded up.
+// MEASURED (reference "The spaceport's fuel price (fuelprice)"): 1 credit
+// a unit at every port read, stock (five govts, TechLevel -1 to 7, a
+// station, ports with and without commodity tiers; 263 / 300 / 1,200 units)
+// and Starfleet Adventures alike: no port, scenario or hull sets it.
 const REFUEL_COST_PER_JUMP = 100;
 
 /** Cost in credits to fill the tank from `current` to `max`. */
@@ -107,11 +111,13 @@ export function refuelCost(fuel: { current: number, max: number }): number {
 }
 
 /**
- * The auto-refueller's purchase at touch-down: the full fill when the
- * credits pay for it, otherwise as many WHOLE units as they do (reference
- * "The Auto-recharger short of credits (E7 leftover), wave 40": 100
- * credits bought 100 units at 1 credit a unit and left 0). Zero units when
- * the tank is full or nothing is affordable.
+ * A fuel purchase, by the Recharge button or the auto-refueller at
+ * touch-down: the full fill when the credits pay for it, otherwise as many
+ * WHOLE units as they do (reference "The Auto-recharger short of credits
+ * (E7 leftover), wave 40": 100 credits bought 100 units at 1 credit a unit
+ * and left 0; "The spaceport's fuel price (fuelprice)": Recharge with 50
+ * credits and 300 units missing bought 50 units and left 0). Zero units
+ * when the tank is full or nothing is affordable.
  */
 export function autoRefuelPurchase(fuel: { current: number, max: number },
     credits: number): { units: number, cost: number } {
@@ -759,7 +765,7 @@ export class Spaceport extends Menu<Entity> {
         try {
             if (await hasAutoRefueller(input,
                 id => this.simulationData.data.Outfit.get(id))) {
-                this.buyFuel(input, true);
+                this.buyFuel(input);
             }
         } catch (e) {
             console.warn('Auto-refuel on landing failed:', e);
@@ -1481,7 +1487,7 @@ export class Spaceport extends Menu<Entity> {
 
     /**
      * Re-evaluates the Refuel button's visibility (hidden when the tank
-     * is full) and greyed state (when the fill is unaffordable). The
+     * is full or the credits buy no fuel; updateRefuelButton). The
      * original's spaceport shows no persistent credits/date line here, so
      * this no longer draws any text — it only drives the button.
      */
@@ -1502,18 +1508,24 @@ export class Spaceport extends Menu<Entity> {
         this.bar?.creditsChanged();
     }
 
-    /** Hidden when fuel is full; greyed when unaffordable. */
+    /**
+     * Shown only while Recharge would buy something: hidden when the tank
+     * is full and when the credits pay for no fuel at all. MEASURED
+     * (reference "The spaceport's fuel price (fuelprice)"): with 0 credits
+     * and an empty tank there is no Recharge button; with 50 credits it is
+     * shown (not greyed) and buys 50 units, after which it is gone though
+     * the tank is not full. Never greyed.
+     */
     private updateRefuelButton(entity: Entity) {
         const button = this.buttons.refuel;
         const fuel = entity.components.get(FuelComponent);
-        if (!fuel || fuel.current >= fuel.max) {
-            button.container.visible = false;
-            return;
-        }
-        button.container.visible = true;
         const credits = entity.components.get(CreditsComponent);
-        button.state = credits && credits.credits >= refuelCost(fuel)
-            ? 'normal' : 'grey';
+        const buys = fuel && credits
+            && autoRefuelPurchase(fuel, credits.credits).units > 0;
+        button.container.visible = Boolean(buys);
+        if (buys) {
+            button.state = 'normal';
+        }
     }
 
     private refuel() {
@@ -1521,25 +1533,23 @@ export class Spaceport extends Menu<Entity> {
         if (!entity) {
             return;
         }
-        this.buyFuel(entity, false);
+        this.buyFuel(entity);
         this.refreshRefuelButton();
     }
 
-    /** Fills the tank at the port's price when it is not full and the
-     * fill is affordable (the Refuel button's purchase). With `partial`
-     * (the auto-refueller at touch-down) a fill the credits fall short of
-     * buys as much as they pay for instead (autoRefuelPurchase). */
-    private buyFuel(entity: Entity, partial: boolean) {
+    /** Fills the tank at the port's price when it is not full, or, when
+     * the credits fall short of the fill, buys as much as they pay for
+     * (autoRefuelPurchase): the Recharge button's purchase and the
+     * auto-refueller's at touch-down alike. */
+    private buyFuel(entity: Entity) {
         const fuel = entity.components.get(FuelComponent);
         const credits = entity.components.get(CreditsComponent);
-        // Re-check rather than trusting button state: clicking flips a
-        // Button to 'clicked'/'normal' regardless of greying.
+        // Re-check rather than trusting the button: the key works while
+        // the button is hidden.
         if (!fuel || fuel.current >= fuel.max || !credits) {
             return;
         }
-        const purchase = partial
-            ? autoRefuelPurchase(fuel, credits.credits)
-            : { units: fuel.max - fuel.current, cost: refuelCost(fuel) };
+        const purchase = autoRefuelPurchase(fuel, credits.credits);
         const cost = purchase.cost;
         if (purchase.units <= 0 || credits.credits < cost) {
             return;

@@ -19,10 +19,13 @@ import { OutfitsStateComponent, ShipPhysicsComponent } from '../nova_plugin/ship
  * MEASURED (reference "The Auto-recharger short of credits (E7 leftover),
  * wave 40"): when the credits fall short of the fill it buys a PARTIAL
  * tank, as many units as they pay for (100 credits: 100 units, 0 credits
- * left; spaceport.ts autoRefuelPurchase). GUESS (unread): the Refuel
- * button then stays for the rest, greyed as it would be without the
- * outfit. Only the landing fills; an Auto-recharger bought while docked
- * takes effect at the next landing.
+ * left; spaceport.ts autoRefuelPurchase). The Recharge button then
+ * follows its own rule: with 0 credits left it is hidden (reference "The
+ * spaceport's fuel price (fuelprice)", read without the outfit). Only the
+ * landing fills; an Auto-recharger bought while docked takes effect at the
+ * next landing. Starfleet Adventures gives every hull one (its "Ship's
+ * Systems", oütf 220 / 319 / 320, ModType 19), so it shows no Recharge
+ * button and fills at touch-down at the same 1 credit a unit (fuelprice).
  */
 
 /**

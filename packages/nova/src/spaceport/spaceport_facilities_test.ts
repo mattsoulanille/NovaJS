@@ -296,6 +296,62 @@ describe('spaceport venues by facility (#373)', () => {
             controlEvents.next({ action: 'depart', state: 'start' });
             await departed;
         });
+
+    /**
+     * Reference "The spaceport's fuel price (fuelprice)": the stock Shuttle
+     * (Fuel 300) landed empty at Earth. With 50 credits Recharge is shown
+     * (not greyed) and buys 50 units for the 50 credits, then is gone
+     * though the tank is not full; with 0 credits it is never shown.
+     */
+    describe('Recharge short of credits (fuelprice)', () => {
+        async function landWith(credits: number) {
+            const built = await build(SYNTHETIC.planets.port);
+            const gameData = await getSyntheticGameData();
+            const { makeShip, FuelComponent } =
+                await import('../nova_plugin/ship/index.js');
+            const { CreditsComponent } =
+                await import('../nova_plugin/player/index.js');
+            const { Stat } = await import('../nova_plugin/core/index.js');
+            const entity: Entity = makeShip(
+                await gameData.data.Ship.get(SYNTHETIC.ships.warden));
+            entity.components.set(CreditsComponent, { credits });
+            entity.components.set(FuelComponent, new Stat(
+                { current: 0, max: 300, min: 0, recharge: 0 }));
+            const departed = built.spaceport.show(entity);
+            for (let i = 0; i < 2000 && !built.spaceport.onMainScreen; i++) {
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
+            return {
+                ...built, entity, departed,
+                fuel: () => entity.components.get(FuelComponent)!.current,
+                credits: () => entity.components.get(CreditsComponent)!.credits,
+            };
+        }
+
+        it('buys what 50 credits pay for, then hides', async () => {
+            const port = await landWith(50);
+            expect(port.buttons.refuel.container.visible).toBeTrue();
+            expect(port.buttons.refuel.state).toBe('normal');
+            port.controlEvents.next({ action: 'recharge', state: 'start' });
+            expect(port.fuel()).toBe(50);
+            expect(port.credits()).toBe(0);
+            expect(port.buttons.refuel.container.visible).toBeFalse();
+            port.controlEvents.next({ action: 'depart', state: 'start' });
+            await port.departed;
+        });
+
+        it('is not shown with 0 credits, and the key buys nothing',
+            async () => {
+                const port = await landWith(0);
+                expect(port.buttons.refuel.container.visible).toBeFalse();
+                port.controlEvents.next(
+                    { action: 'recharge', state: 'start' });
+                expect(port.fuel()).toBe(0);
+                expect(port.credits()).toBe(0);
+                port.controlEvents.next({ action: 'depart', state: 'start' });
+                await port.departed;
+            });
+    });
 });
 
 

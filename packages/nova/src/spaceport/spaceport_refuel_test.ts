@@ -12,6 +12,15 @@ describe('refuelCost', function() {
         expect(refuelCost({ current: 599.5, max: 600 })).toEqual(1);
     });
 
+    // Reference "The spaceport's fuel price (fuelprice)": 1 credit a unit
+    // everywhere: Shuttle 300 units 300 at five ports, 263 from 37 of
+    // 300, the Arachnid's 1,200 for 1,200.
+    it('matches the original\'s 1 credit a unit', function() {
+        expect(refuelCost({ current: 0, max: 300 })).toEqual(300);
+        expect(refuelCost({ current: 37, max: 300 })).toEqual(263);
+        expect(refuelCost({ current: 0, max: 1200 })).toEqual(1200);
+    });
+
     it('costs nothing when full', function() {
         expect(refuelCost({ current: 600, max: 600 })).toEqual(0);
     });
