@@ -992,6 +992,124 @@ if (PHASES.includes('real')) {
         'real: "Use the server\'s data" from the picker');
 }
 
+// ── big: a huge plug-in scenario, cold and warm load times ────────────
+if (PHASES.includes('big')) {
+    // BIG_SCENARIO (default "SuperNova Graphics": ~45 .rez plug-ins, 458 MB,
+    // on the base Nova Files) from REAL_LIBRARY, read in place, as a
+    // library of the base game and that one scenario. Times: scenario pick
+    // -> title, and Enter Ship -> in space; cold (fresh profile), then two
+    // warm reloads of the same profile.
+    const LIBRARY = process.env.REAL_LIBRARY
+        ?? path.join(os.homedir(), 'Projects/NovaJS/tmp/evn_test');
+    const BIG = process.env.BIG_SCENARIO ?? 'SuperNova Graphics';
+    const files = [];
+    const walk = (abs, rel) => {
+        for (const name of fs.readdirSync(abs)) {
+            const full = path.join(abs, name);
+            const stat = fs.lstatSync(full);
+            if (name.startsWith('.') || stat.isSymbolicLink()
+                || (stat.isDirectory() && name.endsWith('.app'))) {
+                continue;
+            }
+            if (stat.isDirectory()) {
+                walk(full, `${rel}/${name}`);
+            } else {
+                files.push({ path: `${rel}/${name}`, url: FILES + serve(full) });
+            }
+        }
+    };
+    walk(path.join(LIBRARY, 'Nova Files'), 'Nova Files');
+    walk(path.join(LIBRARY, 'Scenarios', BIG), `Scenarios/${BIG}`);
+    console.log(`big library: ${files.length} files, ${(folderBytes(files) / 1e6).toFixed(1)} MB`
+        + ` (base Nova Files + ${BIG})`);
+
+    const browser = await launch('big');
+    const page = await browser.newPage();
+    watch(page, 'big');
+    const fingerprints = [];
+    const enterShip = async (label, fresh) => {
+        await titleBuilt(page);
+        const start = Date.now();
+        if (fresh) {
+            // New Pilot, and its dialog's default button.
+            await page.keyboard.press('n');
+            await wait(800);
+            await page.keyboard.press('Enter');
+        } else {
+            // The title's Enter Ship hotkey (the pilot from the cold load).
+            await page.keyboard.press('e');
+        }
+        const reached = await waitKind(page, ['inSpace'], 240000).then(() => true, () => false);
+        const ms = Date.now() - start;
+        if (!reached) {
+            await page.screenshot({ path: path.join(OUT, `big_${label}_stuck.png`) });
+            check(false, `big ${label}: in space within 240 s (stuck in ${await kind(page)})`);
+            return ms;
+        }
+        await wait(3000);
+        await page.screenshot({ path: path.join(OUT, `big_${label}_in_space.png`) });
+        check(await kind(page) === 'inSpace', `big ${label}: in space`);
+        return ms;
+    };
+    const pickBig = async () => {
+        await page.waitForFunction(() => window.novaByoTest?.pickingScenario?.(),
+            { timeout: 120000, polling: 50 });
+        const pickedAt = await page.evaluate(() => performance.now());
+        const navigation = page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 3000 })
+            .catch(() => undefined);
+        await page.evaluate(s => window.novaByoTest.pickScenario(s), BIG);
+        await navigation;
+        return pickedAt;
+    };
+
+    // Cold: copy into OPFS (not timed), pick, title, a new pilot into space.
+    await page.goto(`${BASE}/?mute=1&byoTestHook&choose&chooseScenario`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.novaByoTest?.waiting(), { timeout: 60000, polling: 100 });
+    const copyStart = Date.now();
+    await page.evaluate((f) => window.novaByoTest.provideFolder('big', f), files);
+    console.log(`  copied into OPFS in ${Date.now() - copyStart} ms`);
+    const { result: coldTitle, peakMB, parseWorkerPeakMB } = await peakRss(browser, async () => {
+        const pickedAt = await pickBig();
+        await clickPlayIfAsked(page, ['title']);
+        await waitKind(page, ['title'], 600000);
+        return Math.round(await page.evaluate(() => performance.now()) - pickedAt);
+    }, page);
+    const coldBoot = await bootTimings(page);
+    fingerprints.push(coldBoot?.local?.fingerprint);
+    measure(`big cold: scenario pick to title`, { ms: coldTitle, peakMB, parseWorkerPeakMB, boot: coldBoot });
+    await page.screenshot({ path: path.join(OUT, 'big_cold_title.png') });
+    // BIG_PROFILE=1: a CPU profile of the parse worker during Enter Ship.
+    const parseWorker = page.workers().find(w => w.url().includes('byo_data_worker'));
+    if (process.env.BIG_PROFILE && parseWorker) {
+        await parseWorker.client.send('Profiler.enable');
+        await parseWorker.client.send('Profiler.start');
+    }
+    const coldEnter = await peakRss(browser, () => enterShip('cold', true), page);
+    if (process.env.BIG_PROFILE && parseWorker) {
+        const { profile } = await parseWorker.client.send('Profiler.stop');
+        fs.writeFileSync(path.join(OUT, 'big_cold_enter_worker.cpuprofile'), JSON.stringify(profile));
+    }
+    measure('big cold: Enter Ship to in space', { ms: coldEnter.result, peakMB: coldEnter.peakMB, parseWorkerPeakMB: coldEnter.parseWorkerPeakMB });
+
+    // Warm: reload (same profile, same folder); title; Enter Ship with the pilot.
+    for (const label of ['warm1', 'warm2']) {
+        const { result: warmTitle, peakMB: wPeak, parseWorkerPeakMB: wWorker } = await peakRss(browser, async () => {
+            await page.goto(`${BASE}/?mute=1&byoTestHook`, { waitUntil: 'domcontentloaded' });
+            await clickPlayIfAsked(page, ['title']);
+            await waitKind(page, ['title'], 600000);
+            return Math.round(await page.evaluate(() => performance.now()));
+        }, page);
+        const boot = await bootTimings(page);
+        fingerprints.push(boot?.local?.fingerprint);
+        measure(`big ${label}: navigation to title`, { ms: warmTitle, peakMB: wPeak, parseWorkerPeakMB: wWorker, boot });
+        const enter = await peakRss(browser, () => enterShip(label, false), page);
+        measure(`big ${label}: Enter Ship to in space`, { ms: enter.result, peakMB: enter.peakMB, parseWorkerPeakMB: enter.parseWorkerPeakMB });
+    }
+    console.log(`  fingerprints: ${fingerprints.join(' ')}`);
+    check(fingerprints.every(f => f?.length === 32 && f === fingerprints[0]),
+        'big: the same fingerprint cold and warm');
+}
+
 for (const { browser, profile } of browsers) {
     await browser.close().catch(() => undefined);
     fs.rmSync(profile, { recursive: true, force: true });
