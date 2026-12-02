@@ -19,6 +19,7 @@ const DB_VERSION = 1;
 const HANDLES = 'handles';
 const HASHES = 'hashes';
 const FOLDER_KEY = 'folder';
+const BASE_KEY = 'base';
 
 function openDb(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
@@ -68,6 +69,24 @@ export async function saveFolder(handle: FileSystemDirectoryHandle): Promise<voi
         await withStore(HANDLES, 'readwrite', s => s.put(handle, FOLDER_KEY));
     } catch (e) {
         console.warn('Could not remember the EV Nova folder:', e);
+    }
+}
+
+/** The base game's Nova Files the player picked once (scenario_library.ts). */
+export async function loadSavedBase(): Promise<FileSystemDirectoryHandle | undefined> {
+    try {
+        return await withStore<FileSystemDirectoryHandle | undefined>(HANDLES, 'readonly',
+            s => s.get(BASE_KEY));
+    } catch {
+        return undefined;
+    }
+}
+
+export async function saveBase(handle: FileSystemDirectoryHandle): Promise<void> {
+    try {
+        await withStore(HANDLES, 'readwrite', s => s.put(handle, BASE_KEY));
+    } catch (e) {
+        console.warn('Could not remember the base Nova Files:', e);
     }
 }
 

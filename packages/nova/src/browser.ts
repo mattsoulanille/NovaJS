@@ -78,7 +78,7 @@ import {
     DisplaySettings, loadDisplaySettings, mergeControls, saveDisplaySettings,
 } from "./title/client_prefs.js";
 import {
-    applyActivePilot, loadPilotControls, loadPilotSettings,
+    applyActivePilot, loadPilotControls, loadPilotSettings, setPilotScenario,
 } from "./title/pilot_registry.js";
 import {
     currentEnhancements, Enhancements, overrideEnhancements,
@@ -92,6 +92,11 @@ import { startLocalRelay } from "./client/byo/local_relay.js";
 import { showDataNotice } from "./client/byo/data_notice.js";
 import { RoomKeys } from "./client/room_keys.js";
 
+
+// Pilots are kept per scenario (title/pilot_registry.ts): the mounted
+// folder's scenario, or none (the server's data). Before anything reads a
+// pilot.
+setPilotScenario(window.novaBoot?.local?.scenarioId);
 
 const simulationGameData = new SimulationGameData();
 const gateDestinationResolver = new GateDestinationResolver(simulationGameData);

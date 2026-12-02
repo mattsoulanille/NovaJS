@@ -1,30 +1,16 @@
 /**
  * ============================================================================
- * Finding the Nova files in the folder the player picked (docs/byo_data.md)
+ * A scenario's files, as the loader will see them (docs/byo_data.md)
  * ============================================================================
  *
- * THE LAYOUT RULE. The original game's folder holds a `Nova Files` folder
- * (the data) and, optionally, a `Plug-ins` folder beside it. The player
- * may pick:
- *
- *   1. that folder (it has a child named "Nova Files", any case)
- *          -> Nova Files from it, Plug-ins from its "Plug-ins" child (any
- *             case) if there is one;
- *   2. the Nova Files folder itself (named "Nova Files", or holding .ndat
- *      files directly)
- *          -> Nova Files only. A browser cannot see a picked folder's
- *             parent, so no plug-ins load; the player is told to pick
- *             the folder above it for them;
- *   3. the folder ABOVE the game's folder (exactly one child folder has a
- *      "Nova Files" child)
- *          -> rule 1 on that child, with a note naming it.
- *
- * Anything else is an error that says what to pick. Inside, the loader's
- * own rules apply unchanged (id_space_handler.ts): Nova Files' files; each
- * Plug-ins file is a plug-in, each Plug-ins folder one plug-in made of the
- * files directly inside it. The files are listed under the CANONICAL names
- * "Nova Files/..." and "Plug-ins/...", whatever case the player's folders
- * use, so the data fingerprint (multiplayer) does not depend on it.
+ * Which folders make up a scenario is scenario_library.ts's (the layout
+ * rules: a game folder, a library of them, the base Nova Files). Given
+ * those folders, this lists their files the way the loader reads a
+ * Nova_Data folder (id_space_handler.ts): Nova Files' files; each Plug-ins
+ * file is a plug-in, each Plug-ins folder one plug-in made of the files
+ * directly inside it. The files are listed under the CANONICAL names
+ * "Nova Files/..." and "Plug-ins/...", whatever the player's folders are
+ * called ("Plug-Ins", "Nova Plug-ins"), so nothing downstream depends on it.
  *
  * Works on anything shaped like a FileSystemDirectoryHandle, so specs can
  * hand it a fake tree.
@@ -66,56 +52,6 @@ async function children(dir: DirectoryLike): Promise<(FileLike | DirectoryLike)[
         out.push(handle);
     }
     return out;
-}
-
-function childDirectory(list: readonly (FileLike | DirectoryLike)[], name: string):
-    DirectoryLike | undefined {
-    const lower = name.toLowerCase();
-    return list.find((h): h is DirectoryLike =>
-        h.kind === 'directory' && h.name.toLowerCase() === lower);
-}
-
-function looksLikeNovaFiles(dir: DirectoryLike,
-    list: readonly (FileLike | DirectoryLike)[]): boolean {
-    return dir.name.toLowerCase() === NOVA_FILES.toLowerCase()
-        || list.some(h => h.kind === 'file' && h.name.toLowerCase().endsWith('.ndat'));
-}
-
-/** Applies the layout rule (see the header) to the picked folder. */
-export async function detectFolderLayout(picked: DirectoryLike): Promise<FolderLayout> {
-    const list = await children(picked);
-    const novaFiles = childDirectory(list, NOVA_FILES);
-    if (novaFiles) {
-        return { novaFiles, plugIns: childDirectory(list, PLUG_INS), notes: [] };
-    }
-    if (looksLikeNovaFiles(picked, list)) {
-        return {
-            novaFiles: picked,
-            notes: [`You picked the "${picked.name}" folder itself, so no plug-ins `
-                + 'are loaded. To load plug-ins too, pick the folder that holds '
-                + 'Nova Files and Plug-ins.'],
-        };
-    }
-    const games: DirectoryLike[] = [];
-    for (const child of list) {
-        if (child.kind !== 'directory') {
-            continue;
-        }
-        const inner = await children(child);
-        if (childDirectory(inner, NOVA_FILES)) {
-            games.push(child);
-        }
-    }
-    if (games.length === 1) {
-        const layout = await detectFolderLayout(games[0]);
-        return { ...layout, notes: [`Using "${games[0].name}" inside the folder you picked.`, ...layout.notes] };
-    }
-    if (games.length > 1) {
-        throw new FolderLayoutError(`"${picked.name}" holds more than one EV Nova folder (`
-            + games.map(g => `"${g.name}"`).join(', ') + '). Pick the one to play.');
-    }
-    throw new FolderLayoutError(`There is no Nova Files folder in "${picked.name}". `
-        + 'Pick your EV Nova folder: the one that holds Nova Files (and Plug-ins).');
 }
 
 /**
