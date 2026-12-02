@@ -41,9 +41,25 @@
  * Inside a scenario:
  *   NOVA FILES   its own "Nova Files" (any case) when it can be listed (a
  *                symlink "Nova Files -> ../../Nova Files" counts if the
- *                browser follows it); else the library's base; else the
- *                base Nova Files the player was asked for once and the
- *                browser remembers (boot.ts).
+ *                browser follows it) AND holds a data file; else one inside
+ *                an app bundle, "<name>.app/Contents/Resources/Nova Files"
+ *                (Ashen Galaxy ships so); else the library's base; else
+ *                the base Nova Files the player was asked for once and the
+ *                browser remembers (boot.ts). A "Nova Files" with no data
+ *                file in it (empty, or only a .DS_Store, readmes,
+ *                pictures: the not-a-plug-in rule, novaparse
+ *                not_data_names.ts) is the same as none: Polycon ships an
+ *                empty one beside plug-ins that go on the stock game
+ *                (Matthew, 2026-12-02), and used alone it was a total
+ *                conversion with no data at all. Such a scenario's loose
+ *                plug-in files are ONE plug-in, named after the scenario
+ *                (FolderLayout.bundleLoosePlugins): Polycon's 12 files
+ *                refer to each other's new ids (a shän in "Polycon Ships
+ *                2" draws rlëD 1085 of "Polycon Ships 3") and share mission
+ *                bits, which separate plug-ins' namespaces would split.
+ *   APP BUNDLES  only Contents/Resources/Nova Files is looked at: the
+ *                bundle's executable and Contents/MacOS are never listed
+ *                or read (memory: never read the original's code).
  *   PLUG-INS     the first of "Plug-ins" / "Plug-Ins" (any case) or
  *                "Nova Plug-ins" (the original Mac name). A Mac-fork copy
  *                folder ("Plug-ins-mac", "mac_plugins", "Mac Plug-ins") is
@@ -60,6 +76,7 @@
  *                for one of the various 'get nova to run on mac again'
  *                apps").
  */
+import { isNotDataName } from 'novaparse/not_data_names';
 import type { DirectoryLike, FileLike, FolderLayout } from './folder_layout.js';
 import { FolderLayoutError, NOVA_FILES } from './folder_layout.js';
 
@@ -71,6 +88,16 @@ export interface Scenario {
     readonly ownNovaFiles?: DirectoryLike;
     /** It has a "Nova Files" entry the browser could not list (a symlink?). */
     readonly unreadableNovaFiles: boolean;
+    /**
+     * Where its own Nova Files is, relative to the scenario, when it is not
+     * "Nova Files" itself ("Ashen Galaxy.app/Contents/Resources/Nova Files").
+     */
+    readonly novaFilesPath?: string;
+    /**
+     * Its "Nova Files" is there but holds no data: its plug-in files are
+     * one game made to go on the base (Polycon), loaded as one plug-in.
+     */
+    readonly bundlesPlugins: boolean;
     readonly plugIns?: DirectoryLike;
     /** Entries (plug-in files and folders) in its plug-ins folder. */
     readonly pluginCount: number;
@@ -132,6 +159,44 @@ function hasEntryNamed(list: readonly Entry[], name: string): boolean {
     return list.some(h => h.name.toLowerCase() === name);
 }
 
+/** Whether a Nova Files listing holds a file the loader would read. */
+function holdsData(list: readonly Entry[]): boolean {
+    return list.some(h => h.kind === 'file' && !isNotDataName(h.name));
+}
+
+/**
+ * A Nova Files with data inside an app bundle of the scenario:
+ * "<app>.app/Contents/Resources/Nova Files". The bundle named after the
+ * scenario first (Ashen Galaxy has "Ashen Galaxy.app" and "Ashen Galaxy
+ * CHEAT.app"), then by name. Only Contents and Contents/Resources are
+ * listed on the way: never Contents/MacOS, never the executable.
+ */
+async function novaFilesInApp(scenarioName: string, list: readonly Entry[]):
+    Promise<{ dir: DirectoryLike, path: string } | undefined> {
+    const apps = list.filter((h): h is DirectoryLike => h.kind === 'directory'
+        && h.name.toLowerCase().endsWith('.app'))
+        .sort((a, b) => {
+            const own = (h: DirectoryLike) =>
+                h.name.toLowerCase() === `${scenarioName.toLowerCase()}.app` ? 0 : 1;
+            return own(a) - own(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+        });
+    for (const app of apps) {
+        const contents = findDirectory((await tryChildren(app)) ?? [], ['contents']);
+        const resources = contents
+            && findDirectory((await tryChildren(contents)) ?? [], ['resources']);
+        const novaFiles = resources && findDirectory((await tryChildren(resources)) ?? [],
+            [NOVA_FILES.toLowerCase()]);
+        const inner = novaFiles && await tryChildren(novaFiles);
+        if (novaFiles && inner && holdsData(inner)) {
+            return {
+                dir: novaFiles,
+                path: `${app.name}/${contents.name}/${resources.name}/${novaFiles.name}`,
+            };
+        }
+    }
+    return undefined;
+}
+
 function isScenarioListing(list: readonly Entry[]): boolean {
     return hasEntryNamed(list, NOVA_FILES.toLowerCase())
         || findDirectory(list, PLUGIN_FOLDER_NAMES) !== undefined
@@ -148,11 +213,26 @@ async function readScenario(folder: DirectoryLike, list: readonly Entry[]):
     const notes: string[] = [];
     const novaEntry = list.find(h => h.name.toLowerCase() === NOVA_FILES.toLowerCase());
     let ownNovaFiles: DirectoryLike | undefined;
+    let novaFilesPath: string | undefined;
     let unreadableNovaFiles = false;
-    if (novaEntry?.kind === 'directory' && await tryChildren(novaEntry)) {
+    let bundlesPlugins = false;
+    const novaList = novaEntry?.kind === 'directory' ? await tryChildren(novaEntry) : undefined;
+    if (novaEntry?.kind === 'directory' && novaList && holdsData(novaList)) {
         ownNovaFiles = novaEntry;
+    } else if (novaEntry?.kind === 'directory' && novaList) {
+        bundlesPlugins = true;
+        console.info(`Scenario "${folder.name}": its "${novaEntry.name}" holds no data `
+            + 'files, so its plug-ins go on the base Nova Files, as one plug-in.');
     } else if (novaEntry) {
         unreadableNovaFiles = true;
+    }
+    if (!ownNovaFiles && !unreadableNovaFiles) {
+        const inApp = await novaFilesInApp(folder.name, list);
+        if (inApp) {
+            ownNovaFiles = inApp.dir;
+            novaFilesPath = inApp.path;
+            console.info(`Scenario "${folder.name}": its Nova Files is "${inApp.path}".`);
+        }
     }
     let plugIns = findDirectory(list, PLUGIN_FOLDER_NAMES);
     const macPlugIns = findDirectory(list, MAC_PLUGIN_FOLDER_NAMES);
@@ -177,7 +257,9 @@ async function readScenario(folder: DirectoryLike, list: readonly Entry[]):
         id: folder.name,
         folder,
         ...(ownNovaFiles ? { ownNovaFiles } : {}),
+        ...(novaFilesPath ? { novaFilesPath } : {}),
         unreadableNovaFiles,
+        bundlesPlugins,
         ...(plugIns ? { plugIns } : {}),
         pluginCount: pluginEntries.filter(h => !h.name.startsWith('.')).length,
         ...(findDirectory(list, ['pilots']) ? { pilots: findDirectory(list, ['pilots']) } : {}),
@@ -232,7 +314,8 @@ export async function scanLibrary(picked: DirectoryLike): Promise<ScenarioLibrar
             base: picked,
             scenarios: [{
                 id: picked.name, folder: picked, ownNovaFiles: picked,
-                unreadableNovaFiles: false, pluginCount: 0, hasNplay: false, skipped: [],
+                unreadableNovaFiles: false, bundlesPlugins: false, pluginCount: 0,
+                hasNplay: false, skipped: [],
                 notes: [`You picked the "${picked.name}" folder itself, so no plug-ins `
                     + 'are loaded. To load plug-ins too, pick the folder that holds '
                     + 'Nova Files and Plug-ins.'],
@@ -282,6 +365,8 @@ export function scenarioLayout(library: ScenarioLibrary, scenario: Scenario,
     return {
         novaFiles,
         ...(scenario.plugIns ? { plugIns: scenario.plugIns } : {}),
+        ...(scenario.bundlesPlugins && scenario.plugIns
+            ? { bundleLoosePlugins: scenario.id } : {}),
         notes: scenario.notes,
     };
 }
