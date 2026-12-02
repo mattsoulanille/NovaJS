@@ -38876,6 +38876,145 @@ Confidence: high for 1-3 (three landings, frame-exact).
 `sheets/ref_landing_sheet.png` frames 120/141/150/175/200/240 of landing 1,
 `sheets/ref_lines.png` the six lines).
 
+### Ryll shipyard prices (ryllprices), NOVAREF_OWNER=ryllprices: every Ship Price, Trade-In and Final Price at Ryll matches NovaJS to the credit (the "- used -" hulls are stock shïp 361-372 priced from their own Costs); what differs is the LIST: the original rolls each hull's BuyRandom every day and hides a failed one (9-15 of Ryll's 20 hulls a day), NovaJS's roll was switched off (all 20 every day); and the original says nothing under a hull the player cannot afford or whose Require is unmet (2026-12-01)
+
+**Question** (Matthew, 2026-12-01): "Started a new pilot with no
+plug-ins. As an aside, can we check the ship prices at Ryll? I don't think
+they match the original game." His NovaJS screenshot: twenty hulls
+(Shuttle, two "Shuttle - used -", Heavy Shuttle and two used, Viper,
+Terrapin and two used, Lightning, Valkyrie and two used, Asteroid Miner,
+Starbridge and two used, IDA Frigate, Thunderhead); Heavy Shuttle Ship
+Price 16,900, Trade-In 4,410, Final Price 12,490, You Have 25,000.
+
+**Data.** Ryll is spöb 195 (sÿst 170 Porto Rillia), Federation, TechLevel
+5, SpecialTech 55/56/57/81. The "- used -" tiles are STOCK resources, not
+a NovaJS invention: shïp 361-372 "<hull>;Second-Hand - poor / -
+upgraded", ShortName "<hull>\n- used -", each with its own Cost,
+TechLevel and BuyRandom (361 Shuttle poor 4,995 TL3 BR50; 362 Shuttle
+upgraded 60,000 TL3 BR20; 363 Heavy Shuttle poor 9,995 TL3 BR50; 364
+Heavy Shuttle upgrade 75,000 TL4 BR35; 367 / 368 Starbridge 400,000 /
+650,000 TL5 BR35 / 25; 369 / 370 Terrapin 110,000 / 400,000 TL4 BR55 /
+25; 371 / 372 Valkyrie 200,000 / 600,000 TL5 BR50 / 40). The new hulls:
+Shuttle and Heavy Shuttle BR35, Starbridge BR50 (Availability "!b424 &
+P30", P = registered, true), Valkyrie and IDA Frigate BR80, Lightning,
+Terrapin and Asteroid Miner BR90, Thunderhead BR95, Viper BR100.
+
+**Rig** (stock data, no plug-ins). Pilots `novaref-rp-ryll` /
+`novaref-rp-earth` (the game-made base: a stock Shuttle, shïp 128, with
+its Light Blaster; 25,000 credits; clean bits, missions and records)
+landed at Ryll (spöb 195) and, as the control, Earth (spöb 128,
+TechLevel 7). Enter Ship, land, refuse the first-landfall offer, open the
+shipyard, click every tile (a window shot each), Done, Leave, land again
+(one day a visit): eleven days at Ryll (days 1, 2, 9, 10, 11 every tile;
+3-8 the grid only), three at Earth (days 1 and 2 every tile).
+
+**Ryll, the grid by day** (u = a "- used -" tile):
+
+| day | hulls | listed |
+|---|---|---|
+| 1 | 11 | Shuttle u, Heavy Shuttle u, Viper, Terrapin, Terrapin u, Lightning, Valkyrie, Asteroid Miner, Starbridge u, IDA Frigate, Thunderhead |
+| 2 | 10 | Shuttle u x2, Viper, Terrapin, Terrapin u, Valkyrie, Valkyrie u, Miner, IDA, Thunderhead |
+| 3 | 14 | Shuttle, Shuttle u, Heavy Shuttle u x2, Viper, Terrapin, Lightning, Valkyrie, Valkyrie u x2, Miner, Starbridge, IDA, Thunderhead |
+| 4 | 12 | Shuttle u, Heavy Shuttle, Heavy Shuttle u, Viper, Terrapin, Terrapin u, Lightning, Valkyrie, Valkyrie u, Miner, IDA, Thunderhead |
+| 5 | 9 | Heavy Shuttle, Heavy Shuttle u, Viper, Terrapin, Lightning, Valkyrie u, Miner, IDA, Thunderhead |
+| 6 | 15 | Shuttle, Shuttle u, Heavy Shuttle, Heavy Shuttle u, Viper, Terrapin, Lightning, Valkyrie, Valkyrie u, Miner, Starbridge, Starbridge u x2, IDA, Thunderhead |
+| 7 | 12 | Shuttle, Heavy Shuttle u, Viper, Terrapin, Terrapin u, Lightning, Valkyrie, Valkyrie u, Miner, Starbridge, IDA, Thunderhead |
+| 8 | 10 | Shuttle u, Viper, Terrapin, Lightning, Valkyrie, Valkyrie u, Miner, Starbridge u, IDA, Thunderhead |
+| 9 | 10 | Shuttle u (362), Heavy Shuttle, Viper, Terrapin, Terrapin u (369), Lightning, Miner, Starbridge u (367), IDA, Thunderhead |
+| 10 | 12 | Shuttle u (361), Heavy Shuttle u (363, 364), Viper, Terrapin, Terrapin u (369), Valkyrie u (371), Miner, Starbridge, Starbridge u (367), IDA, Thunderhead |
+| 11 | 13 | Shuttle u (361, 362), Heavy Shuttle, Viper, Terrapin, Terrapin u (369), Lightning, Valkyrie, Valkyrie u (371), Miner, Starbridge u (367), IDA, Thunderhead |
+
+Over the eleven days: Viper, Terrapin, Asteroid Miner, IDA Frigate and
+Thunderhead 11 / 11; Lightning 9; Valkyrie 8; Heavy Shuttle 5; Starbridge
+4; Shuttle 3; one to five "used" tiles a day. Earth: 15, 12 and 15 hulls
+on its three days, drawn from the same twenty hulls as Ryll's, the new
+Shuttle there on one day.
+
+**Ryll, the price pane** (the same on every day a hull was read; Trade-In
+4,410 every time):
+
+| shïp | Cost (TL) | Ship Price | Final Price |
+|---|---|---|---|
+| 361 Shuttle u poor | 4,995 (3) | **4,690** | 280 |
+| 362 Shuttle u upgraded | 60,000 (3) | **56,400** | 51,990 |
+| 363 Heavy Shuttle u poor | 9,995 (3) | **9,390** | 4,980 |
+| 364 Heavy Shuttle u upgrade | 75,000 (4) | **72,700** | 68,290 |
+| 129 Heavy Shuttle | 17,500 (4) | **16,900** | 12,490 |
+| 167 Viper | 80,000 (4) | **77,600** | 73,190 |
+| 136 Terrapin | 150,000 (4) | **145,000** | 140,590 |
+| 369 Terrapin u poor | 110,000 (4) | **106,000** | 101,590 |
+| 135 Lightning | 250,000 (5) | 250,000 | 245,590 |
+| 137 Valkyrie | 350,000 (5) | 350,000 | 345,590 |
+| 371 Valkyrie u poor | 200,000 (5) | 200,000 | 195,590 |
+| 379 Asteroid Miner | 150,000 (3) | **141,000** | 136,590 |
+| 133 Starbridge | 600,000 (5) | 600,000 | 595,590 |
+| 367 Starbridge u poor | 400,000 (5) | 400,000 | 395,590 |
+| 140 IDA Frigate | 750,000 (5) | 750,000 | 745,590 |
+| 157 Thunderhead | 300,000 (5) | 300,000 | 295,590 |
+
+(368, 370 and 372 were not stocked on a day whose tiles were read; the
+Shuttle, the class flown, shows a blank pane, as "Buy Ship on the class
+you fly" found.) **Earth** (TechLevel 7): every hull at its Cost floored
+to the shop step (361 at 4,990, 363 at 9,990, 364 75,000, 370 400,000,
+372 600,000, 369 110,000, Asteroid Miner 150,000), Trade-In 5,000, and
+361's Final Price **0** (4,990 - 5,000 is not charged below zero).
+
+**Findings.**
+1. **The prices match.** Every Ship Price is hirefee's rule: the Cost
+   marked down 3% a level below the port's TechLevel at a port of
+   TechLevel 5 or less, floored to the shop step (4,995 x 0.94 = 4,695 ->
+   4,690; 110,000 x 0.97 = 106,700 -> 106,000); the used hulls are priced
+   the same way from their own resource; the Trade-In is the base Shuttle
+   + blaster's 5,000 times 0.94 squared (4,410), 5,000 at Earth; the
+   Final Price is the difference, never below 0. Matthew's NovaJS
+   screenshot (16,900 / 4,410 / 12,490) is the original's figure.
+2. **The list does not.** The original stocks each hull on a given day
+   with its BuyRandom chance and HIDES the ones that fail (no grey tile),
+   a fresh draw each landing-day: never more than 15 of Ryll's 20, the
+   BR35 Shuttle and Heavy Shuttle on 3 and 5 days of 11, the BR100 Viper
+   every day; the used variants turn up one to five at a time. This is
+   R22's outfitter rule (wave 40) in the shipyard. NovaJS's day roll was
+   switched off (`N/spaceport/day_roll.ts` `BUY_RANDOM_DAY_ROLL_ENABLED =
+   false`, Matthew 2026-08-14 "disabled for now"), so it listed all 20
+   every day, six of them "- used -": what made the yard look wrong.
+3. **No caption for an unaffordable hull or an unmet Require.** The
+   original greys Buy Ship and leaves the description pane's foot blank
+   (the Viper at 73,190 with 25,000 credits; the IDA Frigate, whose
+   Require the new pilot lacks: its description lists the licences, no
+   other line). NovaJS printed "You can't afford this ship!" and "You
+   lack something this requires.": mismatch (the outfitter was fixed the
+   same way in "Outfitter refusal captions").
+
+**NovaJS (main 39abb11b).** Prices: `N/spaceport/price_mod.ts`
+`stellarShipPrice` / `shipyard_rules.ts` `tradeInValue`: **match** (the
+headless read of NovaJS's stock-data Ryll yard, `hire_fee_browser.mjs`,
+printed every figure above). List: all 20 (switch off): **mismatch**.
+Captions: **mismatch**.
+
+**Applied** (this branch). (a) Spec `shipyard_ryll_prices_stock_test.ts`
+pins every Ryll and Earth figure above against the stock data. (b)
+`shipyardRefusalCaption` (`N/spaceport/shipyard.ts`): no caption for
+`require` and `credits` (ship storage's buy-and-keep shortfall keeps its
+own line, a NovaJS enhancement); other refusals unchanged (unmeasured).
+(c) **Needs Matthew's ruling** (it reverses his 2026-08-14 "disabled for
+now"): `BUY_RANDOM_DAY_ROLL_ENABLED = true`, a separate commit: the
+already-built per-item, per-day, per-stellar FNV roll hides a failed hull
+or outfit (his own design ruling for re-enabling it), so Ryll shows a
+daily subset like the original (a headless NovaJS read of Ryll after it:
+10 hulls). The hire pool's roll was already live.
+
+Confidence: high for the prices (exact credits, 17 hulls, two ports,
+repeated days) and the hidden-on-failed-roll list (eleven days, the rates
+fit the BuyRandoms); the two captions are single readings each (several
+tiles of each kind looked the same).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261201-ryllprices/`
+(`run_ryll/20261201-231148-rp_ryll/`: `NN-dDyard00.png` each day's grid,
+`NN-dDyard_rRcC.png` per tile, `sheet_dDyard.png` tile + price box,
+`grids_d3_d8.png`; `run_earth/20261201-233501-rp_earth/`: the same for
+`e1`-`e3`, `grids_e1_e3.png`; `tools/drive.mjs`, `tools/sheet.sh`;
+`pilots/`, `scen/`).
+
 ## Pending
 
 | id | question | status |
