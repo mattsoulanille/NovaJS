@@ -501,6 +501,13 @@ export interface PilotProfile {
     strict: boolean;
     /** A stable ship hull number for the "Ship Name" display line. */
     shipNumber?: number;
+    /**
+     * The chär (starting character) the pilot was made from, a global id
+     * ("nova:128"), as chosen in the New Pilot dialog. A fresh pilot
+     * starts from it; absent (a pilot made before the choice existed, an
+     * imported one) means the scenario's default chär.
+     */
+    char?: string;
 }
 
 /** Loads the current pilot profile, if one has been created. */

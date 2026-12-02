@@ -28,6 +28,7 @@ import type { DEBUG_FLAGS } from './debug_flags.js';
 import type { ScaleLayout } from './display/display_scale.js';
 import type { EscortPanelRow } from './display/escort_panel.js';
 import type { GambleDialog } from './spaceport/gamble.js';
+import type { IntroScreen } from './title/intro_screen.js';
 import type { HailDialog } from './spaceport/hail_dialog.js';
 import type { MissionBoard } from './spaceport/mission_board.js';
 import type { OfferPopup } from './spaceport/offer_popup.js';
@@ -97,6 +98,9 @@ declare global {
         // ── The title (title/title_flow.ts) ────────────────────────────
         novaTitle?: TitleScreen;
         novaTitleMusic?: TitleMusic;
+        /** A new pilot's intro sequence while it plays (title/
+         * intro_screen.ts): `novaIntro.skip()` ends it. */
+        novaIntro?: IntroScreen;
 
         // ── A game session (client/game_session.ts) ────────────────────
         /** The outer NovaPlugin bookkeeping world. */

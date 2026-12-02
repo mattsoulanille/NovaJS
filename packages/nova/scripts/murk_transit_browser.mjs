@@ -278,7 +278,7 @@ if (EXIT_MID >= 0) {
     // (a deep-linked ?enter has no title flow behind it): save, reload
     // bare, and Enter Ship.
     await page.evaluate(() => window.novaSaveNow());
-    await page.goto(`http://localhost:${PORT}/?mute=1`,
+    await page.goto(`http://localhost:${PORT}/?mute=1&nointro`,
         { waitUntil: 'domcontentloaded', timeout: 120000 });
     await page.waitForFunction(() => window.novaTitle
         && window.novaClientState?.().kind === 'title',

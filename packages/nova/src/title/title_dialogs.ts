@@ -181,6 +181,14 @@ export function fillAboutPlaceholders(text: string): string {
 // New Pilot.
 // ---------------------------------------------------------------------------
 
+/**
+ * The label of the New Pilot dialog's chär popup. MEASURED (reference
+ * "Choosing a starting character (charpick)"): "Background:", a popup as
+ * wide as the name fields, between Nickname and Gender, and only when
+ * there is more than one chär to choose from.
+ */
+export const CHAR_CHOICE_LABEL = 'Background:';
+
 function field(labelText: string): { row: HTMLDivElement, label: HTMLDivElement } {
     const row = document.createElement('div');
     Object.assign(row.style, {
@@ -196,12 +204,25 @@ function field(labelText: string): { row: HTMLDivElement, label: HTMLDivElement 
     return { row, label };
 }
 
-/** "Create a new pilot" — name, nickname, gender, strict play. Resolves
- * the entered profile, or null on Cancel. `defaults` pre-fills the name
- * fields (the original draws them from STR# 128 on every opening:
+/**
+ * The New Pilot dialog's chär choice (title/char_choice.ts): the entries
+ * in menu order and the one selected when it opens. The popup is drawn
+ * only with more than one entry; the selected entry's id goes on the
+ * profile either way.
+ */
+export interface NewPilotChars {
+    entries: readonly { id: string, name: string }[];
+    selected: string | undefined;
+}
+
+/** "Create a new pilot" — name, nickname, gender, strict play, and the
+ * starting character when the data offers a choice. Resolves the entered
+ * profile, or null on Cancel. `defaults` pre-fills the name fields (the
+ * original draws them from STR# 128 on every opening:
  * default_pilot_names.ts). */
 export function showNewPilotDialog(
-    defaults: DefaultPilotNames = { name: '', nickname: '' }):
+    defaults: DefaultPilotNames = { name: '', nickname: '' },
+    chars: NewPilotChars = { entries: [], selected: undefined }):
     Promise<PilotProfile | null> {
     return new Promise((resolve) => {
         const modal = makeModal('new-pilot-dialog');
@@ -229,6 +250,25 @@ export function showNewPilotDialog(
         nickInput.style.flex = '1';
         nickField.row.appendChild(nickInput);
         modal.panel.appendChild(nickField.row);
+
+        let charSelect: HTMLSelectElement | undefined;
+        if (chars.entries.length > 1) {
+            const charField = field(CHAR_CHOICE_LABEL);
+            charSelect = document.createElement('select');
+            charSelect.dataset.testid = 'new-pilot-char';
+            charSelect.style.flex = '1';
+            for (const entry of chars.entries) {
+                const opt = document.createElement('option');
+                opt.value = entry.id;
+                opt.textContent = entry.name;
+                charSelect.appendChild(opt);
+            }
+            if (chars.selected !== undefined) {
+                charSelect.value = chars.selected;
+            }
+            charField.row.appendChild(charSelect);
+            modal.panel.appendChild(charField.row);
+        }
 
         const genderField = field('Gender:');
         const genderSelect = document.createElement('select');
@@ -270,11 +310,13 @@ export function showNewPilotDialog(
         const submit = () => {
             const name = nameInput.value.trim() || 'Unnamed Pilot';
             cleanup();
+            const char = charSelect?.value ?? chars.selected;
             resolve({
                 name,
                 nickname: nickInput.value.trim(),
                 gender: genderSelect.value,
                 strict: strict.checked,
+                ...(char !== undefined ? { char } : {}),
             });
         };
         const abort = () => { cleanup(); resolve(null); };

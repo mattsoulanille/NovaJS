@@ -65,9 +65,14 @@ import {
     releaseActivePilotQuarantine,
 } from './pilot_quarantine.js';
 import { ROLLBACK_PANEL, RollbackScreen } from './rollback_screen.js';
+import { chooseChar, defaultChar, offeredChars } from './char_choice.js';
+import { DateAffixes, dateAffixesOf } from '../client/date_affixes.js';
+import { hasIntroSequence, playIntroSequence } from './intro_sequence.js';
+import { IntroScreen } from './intro_screen.js';
 import {
     ABOUT_TEXT, DisplayScaleHandle, fillAboutPlaceholders, PilotDialogActions,
-    PilotEntry, showForkPilotDialog, showNewPilotDialog, showOpenPilotDialog,
+    NewPilotChars, PilotEntry, showForkPilotDialog, showNewPilotDialog,
+    showOpenPilotDialog,
     showPreferencesDialog,
 } from './title_dialogs.js';
 import { TitleLegalSave, titleLegalStatus } from './title_legal_status.js';
@@ -216,6 +221,23 @@ async function savedLegalStatus(runtime: ClientRuntime,
 }
 
 /**
+ * The active pilot's date affixes: its chär's (the profile's), else the
+ * default chär's (title/char_choice.ts).
+ */
+async function pilotDateAffixes(runtime: ClientRuntime): Promise<DateAffixes> {
+    try {
+        const { gameData } = runtime;
+        const ids = await gameData.ids;
+        const starts = await Promise.all(ids.PlayerStart.map(
+            id => gameData.data.PlayerStart.get(id)));
+        const profile = getActivePilot()?.profile ?? loadPilotProfile();
+        return dateAffixesOf(chooseChar(starts, null, profile?.char));
+    } catch {
+        return dateAffixesOf(undefined);
+    }
+}
+
+/**
  * Builds the bottom status readout for the title screen from the
  * current save + pilot profile. A pure read; never mutates state.
  */
@@ -258,7 +280,9 @@ async function computeTitleStatus(runtime: ClientRuntime):
         combatRating: combatRatingName(kills),
         // The original prints the map's date format here too
         // ("Nov. 27th, 1177 NC", title_screen/title_screen.png).
-        date: save.date ? formatMapDate(save.date) : '—',
+        date: save.date
+            ? formatMapDate(save.date, await pilotDateAffixes(runtime))
+            : '—',
     };
 }
 
@@ -559,6 +583,54 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
     };
 
     /**
+     * A brand-new pilot's first entry plays its chär's intro sequence
+     * first (intro_sequence.ts): the pictures on black, then the intro
+     * text in the About frame. MEASURED: the original plays it at the
+     * pilot's first Enter Ship. "Brand new" is a pilot with no save yet —
+     * the first save is written once the ship is in the game. `?nointro`
+     * (the headless harnesses) leaves it out.
+     */
+    const playNewPilotIntro = async () => {
+        const query = new URLSearchParams(window.location.search);
+        if (query.has('nointro') || noPilotLoaded() || loadSave()) {
+            return;
+        }
+        let start;
+        try {
+            const ids = await gameData.ids;
+            const starts = await Promise.all(ids.PlayerStart.map(
+                id => gameData.data.PlayerStart.get(id)));
+            const profile = getActivePilot()?.profile ?? loadPilotProfile();
+            start = chooseChar(starts, query.get('char'), profile?.char);
+        } catch (e) {
+            console.warn('Failed to load the chär for the intro:', e);
+            return;
+        }
+        if (!start || !hasIntroSequence(start)) {
+            return;
+        }
+        const screen = new IntroScreen(displayAssetData, {
+            layer: titleUiLayer,
+            uiSize: () => host.uiSize(),
+            onDisplayScale: listener => host.onDisplayScale(listener),
+            showText: async (text, pict) => {
+                await showInAboutFrame(fillAboutPlaceholders(text),
+                    { accept: 'Okay' }, pict);
+            },
+            events: document,
+        });
+        window.novaIntro = screen;
+        try {
+            await playIntroSequence(start, screen);
+        } catch (e) {
+            console.warn('The intro sequence failed:', e);
+        } finally {
+            screen.dispose();
+            window.novaIntro = undefined;
+        }
+    };
+
+    /**
      * Enters the game. From the menu, or from the New Pilot dialog once
      * the pilot is made (the dialog state goes with the title; Open Pilot
      * returns to the menu instead). A failed entry shows the title again; one refused because
@@ -578,6 +650,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         music.stop();
         runtime.app.ticker.remove(titleTicker);
         titleUiLayer.removeChild(title.container);
+        await playNewPilotIntro();
         let notice: string | undefined;
         try {
             teardownGame = await host.startGame(options);
@@ -718,6 +791,25 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         return pickDefaultPilotNames(strings);
     };
 
+    // The chär the dialog offers, in menu order, and its default
+    // (title/char_choice.ts). A data set whose chär cannot be read
+    // offers none: the pilot then starts from the default at entry.
+    const newPilotChars = async (): Promise<NewPilotChars> => {
+        try {
+            const ids = await gameData.ids;
+            const starts = await Promise.all(ids.PlayerStart.map(
+                id => gameData.data.PlayerStart.get(id)));
+            return {
+                entries: offeredChars(starts)
+                    .map(({ id, name }) => ({ id, name })),
+                selected: defaultChar(starts)?.id,
+            };
+        } catch (e) {
+            console.warn('Failed to load the chär for New Pilot:', e);
+            return { entries: [], selected: undefined };
+        }
+    };
+
     showTitle();
     title.action.subscribe(async (action) => {
         if (!canEnterGame(state.state)) {
@@ -736,7 +828,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             case 'newPilot':
                 await withDialog('newPilot', async () => {
                     const profile = await showNewPilotDialog(
-                        await newPilotDefaults());
+                        await newPilotDefaults(), await newPilotChars());
                     if (!profile) {
                         return false;
                     }
@@ -747,8 +839,9 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                     // Register a NEW pilot file and make it active. Its
                     // save key is fresh AND unoccupied (createPilot skips
                     // any id whose slot already holds a save), so
-                    // startGame spawns from the scenario's default chär
-                    // without disturbing any other pilot's save.
+                    // startGame spawns from the chär chosen in the dialog
+                    // (profile.char) without disturbing any other
+                    // pilot's save.
                     createPilot(withShip);
                     // Deliberately NOT resetSave(): the new pilot's slot
                     // is empty by construction, so there is nothing of

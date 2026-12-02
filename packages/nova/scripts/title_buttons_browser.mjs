@@ -227,7 +227,7 @@ function playerTeleports() {
 }
 
 try {
-    await page.goto(`http://localhost:${PORT}/?mute=1`,
+    await page.goto(`http://localhost:${PORT}/?mute=1&nointro`,
         { waitUntil: 'networkidle2', timeout: 120000 });
     await page.waitForFunction(() => window.novaTitle && window.app,
         { timeout: 120000 });

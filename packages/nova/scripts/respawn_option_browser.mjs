@@ -173,7 +173,7 @@ const statusLine = () => page.evaluate(() => {
 });
 
 try {
-    await page.goto(`${BASE}/?mute=1`, { waitUntil: 'networkidle2', timeout: 120000 });
+    await page.goto(`${BASE}/?mute=1&nointro`, { waitUntil: 'networkidle2', timeout: 120000 });
     await page.waitForFunction(() => window.novaTitle && window.app, { timeout: 120000 });
     await page.evaluate(() => window.novaTitle.buildPromise);
     await waitKind(['title']);

@@ -82,7 +82,8 @@ const PilotProfileCodec = t.intersection([
         gender: t.string,
         strict: t.boolean,
     }),
-    t.partial({ shipNumber: t.number }),
+    // `char`: the chär chosen at New Pilot (client_prefs PilotProfile).
+    t.partial({ shipNumber: t.number, char: t.string }),
 ]);
 
 /**

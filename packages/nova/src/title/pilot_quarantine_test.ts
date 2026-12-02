@@ -7,6 +7,7 @@ import { getDefaultShipData } from 'novadatainterface/ship_data';
 import {
     canEnterGame, ClientStateSlot, enterFailed, enterGame,
 } from '../client/client_state.js';
+import { setCurrentDateAffixes, STOCK_DATE_AFFIXES } from '../client/date_affixes.js';
 import { FleetLedger } from '../client/fleet_ledger.js';
 import { preparePlayerStart } from '../client/player_start.js';
 import type { ClientRuntime } from '../client/runtime.js';
@@ -117,6 +118,9 @@ describe('a save naming an uninstalled plug-in (issue #131)', () => {
             delete (globalThis as { localStorage?: unknown }).localStorage;
         }
         setActiveSaveKey(SAVE_KEY);
+        // preparePlayerStart sets the session's date affixes from the
+        // mock chär: put the stock ones back for the specs after this.
+        setCurrentDateAffixes(STOCK_DATE_AFFIXES);
     });
 
     /** Two pilots; the second (active) one flies a missing plug-in's ship. */

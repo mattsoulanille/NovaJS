@@ -43,10 +43,12 @@ import {
 } from '../nova_plugin/pilot/index.js';
 import { ensurePlayerStateComponents } from '../spaceport/mission_session.js';
 import { clearPilotProfile, loadPilotProfile } from '../title/client_prefs.js';
+import { chooseChar } from '../title/char_choice.js';
 import { getActivePilot, touchPilotBySaveKey } from '../title/pilot_registry.js';
 import {
     recordLoadAnyway, withoutMissingOutfits,
 } from '../title/pilot_quarantine.js';
+import { dateAffixesOf, setCurrentDateAffixes } from './date_affixes.js';
 import type { ClientRuntime } from './runtime.js';
 
 export interface PlayerStart {
@@ -170,23 +172,25 @@ export async function preparePlayerStart(runtime: ClientRuntime,
         }
         : undefined;
 
+    // The pilot's profile: its chär (below), strict play and names.
+    const profile = getActivePilot()?.profile ?? loadPilotProfile();
     // A fresh pilot starts from a chär "player start": ship, credits,
     // date, systems, and its OnStart control bits. ?char=nova:129 picks
-    // one; otherwise the scenario's default.
+    // one; otherwise the one chosen in the New Pilot dialog (stored on
+    // the profile), otherwise the scenario's default (title/char_choice).
     let playerStart;
     try {
-        const requestedChar = query.get('char');
         if (ids.PlayerStart.length > 0) {
             const starts = await Promise.all(ids.PlayerStart.map(
                 id => gameData.data.PlayerStart.get(id)));
-            playerStart = (requestedChar
-                && starts.find(s => s.id === requestedChar))
-                || starts.find(s => s.isDefault)
-                || starts[0];
+            playerStart = chooseChar(starts, query.get('char'),
+                profile?.char);
         }
     } catch (e) {
         console.warn('Failed to load player starts:', e);
     }
+    // Every date the session shows wears the chär's prefix and suffix.
+    setCurrentDateAffixes(dateAffixesOf(playerStart));
 
     // ?ship=nova:164 picks the player's ship; otherwise the saved ship,
     // otherwise the chär's starting ship, otherwise a random one.
@@ -351,8 +355,7 @@ export async function preparePlayerStart(runtime: ClientRuntime,
     // or an imported original pilot's flag). It goes on the entity, not
     // into a client-side branch, so the top-speed cut it brings rides the
     // player's insertion record and every peer simulates it alike
-    // (StrictPlayComponent). Read the same way the title reads the pilot.
-    const profile = getActivePilot()?.profile ?? loadPilotProfile();
+    // (StrictPlayComponent).
     if (profile?.strict) {
         ship.components.set(StrictPlayComponent, {});
     } else {

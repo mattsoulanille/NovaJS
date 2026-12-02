@@ -113,7 +113,7 @@ async function idbContents(page) {
 }
 
 async function openTitle(page) {
-    await page.goto(`${BASE}/?mute=1`, { waitUntil: 'networkidle2', timeout: 180000 });
+    await page.goto(`${BASE}/?mute=1&nointro`, { waitUntil: 'networkidle2', timeout: 180000 });
     await page.waitForFunction(() => window.novaTitle && window.novaPilotStore,
         { timeout: 180000 });
     await page.evaluate(() => window.novaTitle.buildPromise);
