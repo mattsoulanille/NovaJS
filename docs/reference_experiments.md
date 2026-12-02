@@ -39843,6 +39843,139 @@ Chainguns).
 Built-in Output (default and system) after the runs; `novaref recover`
 ended clean (Matt matches its backup).
 
+### The spaceport's fuel price (fuelprice), NOVAREF_OWNER=fuelprice: 1 credit a unit at every port, for every hull, in the stock game and in Starfleet Adventures alike; nothing in the data sets it. Starfleet Adventures does NOT charge less: every SFA hull carries an auto-refueller ("Ship's Systems") and nearly every one regenerates fuel in flight, so there is simply less to buy, paid at touch-down with no Recharge button. Short of credits the Recharge button buys what they pay for (50 credits: 50 units) and is hidden with 0 credits (2026-12-02)
+
+**Question** (Matthew, 2026-12-02): "Does starfleet adventures, in original
+nova, charge less for refueling the ship? In its economy, you get basically
+no money, but outfits are free." Behind it: is the Recharge price fixed, or
+set per port / per scenario? NovaJS charges 100 credits a jump (1 a unit,
+prorated) everywhere (`N/spaceport/spaceport.ts` `REFUEL_COST_PER_JUMP`).
+Earlier waves saw 1 credit a unit at the kit port only (waves 36, 39).
+
+**Rig.** Stock: pilots built on the novaref base (`pilot-make`, missions and
+legal records cleared), empty tank, landed with `e`, `l l`; the spaceport
+shot, `r` (Recharge), a shot, Leave, the pilot pulled. The price is the
+credits before minus after (the HUD's "Credits:" before and after `r`, and
+the pulled pilot). Scenarios `fp_port.json` / `fp_port2.json` /
+`fp_port3.json` (the last two click No and Okay first, for Snowmelt's stock
+intro job).
+
+Starfleet Adventures (SFA) is a TOTAL CONVERSION, so it ran as one: the new
+`novaref app setup-tc sfa <folder>` built `~/novaref/apps/EV Nova TC
+sfa.app`, a copy of the game whose Nova Files hold ONLY SFA's 27 files
+(each Mac resource fork written out as an `.ndat`), launched as app
+`tc-sfa` (scripts/novaref README "Total-conversion apps"). The real
+bundle was only read: the md5 of all 27 stock Nova Files before and after
+the session are identical, Plug-ins stayed empty, `novaref recover` clean
+(Matt matches Pilots-backup). SFA pilots were copies of Matthew's SFA pilot
+Crawford (from the read-only copy under tmp/evn_test), edited with
+`pilot-make` (`"base"` = Crawford); one new pilot was made in the game.
+
+**Stock results** (shïp 128 Shuttle, Fuel 300, 10,000 credits, unless noted):
+
+| port | govt / TechLevel / kind | fill | credits paid |
+|---|---|---|---|
+| Earth (spöb 128) | Federation / 7 / planet, commodity tiers | 300 | **300** |
+| Snowmelt (164) | Federation / 2 / tiers | 300 | **300** |
+| Kel'ar Iy (254) | Polaris / 1 / tiers | 300 | **300** |
+| Holpa Station (299) | Auroran / -1 / station, no Trade Center | 300 | **300** |
+| Merrol (171) | Rebellion / 4 / no Trade Center (0x49) | 300 | **300** |
+| Earth, 37 fuel aboard | | 263 | **263** |
+| Earth, shïp 158 Arachnid (Fuel 1,200), 100,000 credits | | 1,200 | **1,200** |
+| Earth, shïp 164 Raven (Fuel 1,500, FuelRegen 1 with the player flag 0x0008) | | 1,500 | 1,323 (the hull regenerates 30 units a second: about 177 units in the 6 s between Enter Ship and the landing; inferred, consistent with 1 a unit) |
+| Earth, **50 credits** | | **50** (tank 50 / 300) | **50** (0 left); the button was shown normal before `r` and was GONE after it, the tank not full |
+| Earth, **0 credits** | | 0 | 0: **no Recharge button at all** (its slot empty; `r` did nothing) |
+
+The hover over Recharge shows no price anywhere; the price is not shown
+in the original's spaceport.
+
+**SFA results** (app `tc-sfa`; Crawford's 3,225 credits; the credits
+read off the SFA HUD, which shows them, and the pulled pilot):
+
+| pilot | port | Recharge button | paid at the port | after Leave |
+|---|---|---|---|---|
+| Crawford (shïp 413 Hermes Class, Fuel 1,000, FuelRegen 40 + player flag, carries oütf 220 "Ship's Systems"), fuel 0 | Argelius II (239) | **none** | (no HUD credits on his hull) | fuel 1,000, credits 2,245 |
+| shïp 273 Metron (Fuel 300, NO FuelRegen) with oütf 220, fuel 0 | Earth (128) | **none** | **300** at touch-down (HUD 3,225 -> 2,925) | fuel 300, 2,935 |
+| Metron WITHOUT oütf 220, fuel 0 | Earth (128) | shown | **300** for 300 (`r`; HUD 2,925) | 2,935 |
+| the same | Deep Space Station K-7 (146, station) | shown | **300** | 2,935 |
+| the same | Vulcan (138) | shown | **300** | 2,935 |
+| the same | Argelius II (239) | shown | **300** | 2,935 |
+
+Every SFA take-off then ADDED 10 credits (2,925 at the port, 2,935 in
+space, in all five Metron runs; the stock runs never changed the credits
+at Leave). Its source is not found: SFA has no crön or ränk, no mission
+was active, nothing was dominated, Crawford has no escorts (open; it does
+not touch the fuel price). Crawford: 990 at the port (the 1,000-unit tank
+less about 10 units his hull regenerated before the landing) and +10.
+
+A **new SFA pilot** (title screen New Pilot in `tc-sfa`): the sheet
+offers Background "Cadet 2263-93" (chär 128), 25,000 credits, a "Type 4
+Starfleet Shuttlecraft" (shïp 128: Fuel 100, FuelRegen 10 with the player
+flag, i.e. 3 units a second) at Earth (spöb 1048) in Sol (sÿst 1345), its
+intro pictures at the first Enter Ship; the first landing puts up the
+Kobayashi Maru mission (can't refuse), whose OnAccept swaps the hull for
+the Constitution simulator (shïp 148), and the Recharge button then shows
+(the auto-refueller works only at touch-down). The pilot still had 25,000
+credits after Leave.
+
+**What SFA's data does.**
+- No port, govt or scenario sets a fuel price: the spöb has no such field
+  (its only money field is the landing Fee: 0 on every stock spöb, 1 or -1
+  on 21 remote SFA spöbs, none of those read here), and the price was 1 a
+  unit at all five SFA ports and at all stock ports.
+- SFA's hulls carry **oütf 220 / 319 / 320 "Ship's Systems"** (ModType 19
+  auto-refuel, plus repair, afterburner 74, auto-eject; Cost 0) among their
+  default outfits (shïp 413, 148, ...), so the tank is filled at touch-down
+  at the normal price and the Recharge button is never shown (wave 39's
+  E7 rule). oütf 225 / 226 (Long Range Sensor Array) are auto-refuellers too.
+- 310 of SFA's 358 hulls regenerate fuel for the PLAYER (shïp FuelRegen
+  with Flags 0x0008): the cadet's shuttle refills its one jump in about 33 s,
+  the Hermes about 0.75 units a second.
+- The economy Matthew describes is the data: all 428 SFA oütf have Cost 0,
+  350 of 358 shïp Cost 0 (seven cost 13, one 10); a new pilot starts with
+  25,000 credits (Crawford, later in the game, has 3,225).
+
+So **the answer is no**: the original charges SFA players the same 1 credit
+a unit; they buy less fuel (regeneration) and never see the button (the
+auto-refueller).
+
+**NovaJS (main 0396ca60).**
+- The price: `refuelCost` 100 credits a jump, prorated and rounded up =
+  1 a unit for whole units: **matches** (every reading), for every port
+  and scenario, as in the original. The auto-refueller at touch-down
+  (`N/spaceport/auto_refuel.ts`, waves 39-40) and the player-flag hull
+  FuelRegen (`shipFuelBounds`, `N/nova_plugin/ship/ship_plugin.ts`)
+  already match, so SFA in NovaJS behaves as above.
+- **Mismatch 1**: Recharge short of credits. NovaJS greyed the button and
+  `r` bought nothing; the original buys what the credits pay for (50 -> 50
+  units) and the button is then gone.
+- **Mismatch 2**: with 0 credits NovaJS showed a greyed Recharge; the
+  original shows none.
+
+**Applied (this branch).** `buyFuel` buys `autoRefuelPurchase(fuel,
+credits)` for the button as for the auto-refueller (the full fill, or as
+many whole units as the credits pay for); `updateRefuelButton` shows the
+button only while that purchase would buy something (hidden when full or
+when the credits buy nothing), never greyed. Specs:
+`spaceport_facilities_test.ts` "Recharge short of credits (fuelprice)" (50
+credits: shown, 50 units, 0 left, hidden; 0 credits: hidden, `r` buys
+nothing), `spaceport_refuel_test.ts` (300, 263, 1,200 at 1 a unit). No
+schema change. GUESS (unread): with credits that pay for only a fraction
+of a unit and a fractional tank, NovaJS's rounding up (`autoRefuelPurchase`)
+decides; the original's fuel is whole units.
+
+Confidence: high (exact pulled-pilot values for 15 runs, HUD shots for every SFA price).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261202-fuelprice/`:
+`runs/<rig>/<ts>-fp_*/` (shots `*-port.png`, `*-after_r.png`,
+`pilot-after/`), `runs/sfa_crawford/` (interactive), `runs/sfa_new_dummy/`
+(the new pilot: `02-newpilot.png`, `05-created.png`, `08-landed.png`,
+`10-port2.png`, the pulled `sfanew`), `pilots/` (specs; `Crawford-orig.rsrc`
+is the copy), `stock_novafiles_md5_{before,after}.txt`, `setup_tc.json`,
+`recover.json`, `tools/` (`queue.sh`, `summ.sh`, `ask.sh`, pilot builders).
+The game-written pilot `sfanew` stays in seal's Pilots folder (novaref
+does not manage it).
+
 ## Pending
 
 | id | question | status |
