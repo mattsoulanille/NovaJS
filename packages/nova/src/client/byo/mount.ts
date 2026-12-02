@@ -15,7 +15,7 @@ import type { PluginResources } from 'novaparse/data_manifest';
 import type { NovaSubPaths } from 'novaparse/id_space_handler';
 import type { DataFingerprintJson } from '../../common/game_data_routes.js';
 import {
-    FolderLayout, listFolderFiles, NOVA_FILES, PLUG_INS,
+    FolderLayout, FolderLayoutError, listFolderFiles, NOVA_FILES, PLUG_INS,
 } from './folder_layout.js';
 import { hashKey, loadHashes, saveHashes } from './folder_store.js';
 
@@ -73,6 +73,17 @@ export async function mountScenario(name: string, layout: FolderLayout):
             sizes.set(file.path, size);
             keys.set(file.path, hashKey(file.relativePath, size, entry.lastModified ?? 0));
         }
+    }
+    // Game data that is ALL Mac resource-fork files (Ashen Galaxy's Nova
+    // Files in its app bundle): nothing a browser can load. Say so here,
+    // rather than as whatever the empty data set fails at later.
+    const core = plan.filter(f => f.path.startsWith(NOVA_FILES + '/'));
+    const macCore = core.filter(f => f.fork === 'resource' && sizes.get(f.path) === 0);
+    if (core.length > 0 && macCore.length === core.length) {
+        throw new FolderLayoutError(`The game data of "${name}" is in Mac resource-fork `
+            + `files (${core.length}, such as "${macCore[0].relativePath.split('/').pop()}"), which a `
+            + 'browser cannot read. Convert them to Windows .rez files (for example '
+            + 'with plugconvert -rez) and put those in the scenario\'s Nova Files.');
     }
     // The cache holds each file's resource digests (JSON), so a warm
     // mount reads no file at all.
