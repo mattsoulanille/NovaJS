@@ -342,7 +342,8 @@ function rememberScenario(id: string) {
 /** One line describing a scenario in the picker. */
 function describeScenario(scenario: Scenario): string {
     const plugins = `${scenario.pluginCount} plug-in${scenario.pluginCount === 1 ? '' : 's'}`;
-    const data = scenario.ownNovaFiles ? 'its own Nova Files' : 'the base Nova Files';
+    const data = scenario.novaFilesPath ? `the Nova Files in ${scenario.novaFilesPath.split('/')[0]}`
+        : scenario.ownNovaFiles ? 'its own Nova Files' : 'the base Nova Files';
     return `${plugins} · ${data}${scenario.hasNplay ? ' · .nplay' : ''}`;
 }
 

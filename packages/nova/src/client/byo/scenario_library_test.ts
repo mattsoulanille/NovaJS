@@ -196,4 +196,99 @@ describe('scenario library', () => {
         await expectAsync(scanLibrary(dir('Documents', { 'a.txt': 'a' })))
             .toBeRejectedWithError(/no Nova Files folder in "Documents"/);
     });
+
+    it('treats a Nova Files with no data file as absent: the plug-ins go on the base', async () => {
+        // Polycon (Matthew, 2026-12-02): an empty "Nova Files" (a .DS_Store)
+        // beside plug-ins made for the stock game. Used alone it was a
+        // total conversion with no data, and entering space failed.
+        const lib = await scanLibrary(dir('EV Nova', {
+            'Nova Files': NOVA_FILES,
+            'Scenarios': {
+                'Polycon': {
+                    'Nova Files': { '.DS_Store': 'x', 'Read Me.txt': 'r', 'Art.gif': 'g' },
+                    'Plug-ins': { 'Polycon Core 1.rez': 'c' },
+                    'Polycon v1.0 Readme': 'r',
+                },
+            },
+        }));
+        const polycon = lib.scenarios.find(s => s.id === 'Polycon')!;
+        expect(polycon.ownNovaFiles).toBeUndefined();
+        expect(polycon.unreadableNovaFiles).toBeFalse();
+        expect(needsBase(polycon)).toBeTrue();
+        // ...and its loose plug-in files are ONE plug-in named after it
+        // (their new ids refer to each other's).
+        expect(polycon.bundlesPlugins).toBeTrue();
+        expect(await filesOf(listFolderFiles(scenarioLayout(lib, polycon)))).toEqual([
+            'Nova Files/Nova Data 1.ndat', 'Nova Files/Nova Music.mp3',
+            'Plug-ins/Polycon/Polycon Core 1.rez',
+        ]);
+        // A scenario with no Nova Files at all keeps its plug-ins apart.
+        const plain = (await scanLibrary(library())).scenarios
+            .find(s => s.id === 'Advanced Launchers')!;
+        expect(plain.bundlesPlugins).toBeFalse();
+    });
+
+    it('finds a total conversion\'s Nova Files in its app bundle, never listing MacOS', async () => {
+        // Ashen Galaxy: "<name>.app/Contents/Resources/Nova Files", plus a
+        // CHEAT copy of the app. Contents/MacOS must never be listed.
+        const macOS: DirectoryLike = {
+            kind: 'directory', name: 'MacOS',
+            // eslint-disable-next-line require-yield
+            async *entries() {
+                throw new Error('Contents/MacOS was listed');
+            },
+        };
+        const app = (name: string, data: string): DirectoryLike => {
+            const contents = dir('Contents', {
+                'Info.plist': 'p',
+                'Resources': {
+                    'app.icns': 'i',
+                    'Nova Files': { [data]: 'd', 'Nova Music.mp3': 'm' },
+                },
+            });
+            return {
+                kind: 'directory', name,
+                async *entries() {
+                    yield ['Contents', {
+                        kind: 'directory', name: 'Contents',
+                        async *entries() {
+                            yield ['MacOS', macOS];
+                            yield* contents.entries();
+                        },
+                    }];
+                },
+            };
+        };
+        const ashen = dir('Ashen Galaxy', {
+            'Plug-ins': { 'SuperCash.rez': 's' },
+            'Pilots': { 'Shane Merrol': 'p' },
+        });
+        const scenario: DirectoryLike = {
+            kind: 'directory', name: 'Ashen Galaxy',
+            async *entries() {
+                yield ['Ashen Galaxy CHEAT.app', app('Ashen Galaxy CHEAT.app', 'Cheat Data')];
+                yield ['Ashen Galaxy.app', app('Ashen Galaxy.app', 'AG Data 1')];
+                yield* ashen.entries();
+            },
+        };
+        const lib = await scanLibrary({
+            kind: 'directory', name: 'EV Nova',
+            async *entries() {
+                yield ['Nova Files', dir('Nova Files', NOVA_FILES)];
+                yield ['Scenarios', {
+                    kind: 'directory', name: 'Scenarios',
+                    async *entries() {
+                        yield ['Ashen Galaxy', scenario];
+                    },
+                }];
+            },
+        });
+        const found = lib.scenarios.find(s => s.id === 'Ashen Galaxy')!;
+        // The app named after the scenario, not the CHEAT copy.
+        expect(found.novaFilesPath).toBe('Ashen Galaxy.app/Contents/Resources/Nova Files');
+        expect(needsBase(found)).toBeFalse();
+        expect(await filesOf(listFolderFiles(scenarioLayout(lib, found)))).toEqual([
+            'Nova Files/AG Data 1', 'Nova Files/Nova Music.mp3', 'Plug-ins/SuperCash.rez',
+        ]);
+    });
 });

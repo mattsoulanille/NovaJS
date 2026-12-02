@@ -1,4 +1,5 @@
 import { isNotAPluginError, readNovaFile } from "./read_nova_file.js";
+import { isNotDataName } from "./not_data_names.js";
 import {
     isResourceForkUnavailableError, NodeDataSource, NovaDataSource,
 } from "./data_source.js";
@@ -916,27 +917,8 @@ function lowerExtname(filePath: string): string {
     return extnamePath(filePath).toLowerCase();
 }
 
-/**
- * Files in the data folders that are not game data and are never read as
- * such: the title music and the race movies (served to the client as they
- * are, see nova/src/server), and everything else players keep beside their
- * plug-ins — readmes, pictures, archives, installers, apps (Matthew's
- * library, 2026-12-01: "EV Haikus.gif" in a total conversion's Nova
- * Files). Skipped silently (listed in the load report), never fatal.
- */
-export const NOT_DATA_EXTENSIONS: ReadonlySet<string> = new Set([
-    ".mp3", ".mov", ".mp4", ".m4v", ".avi", ".wav", ".aif", ".aiff", ".mid", ".m4a",
-    ".ttf", ".otf", ".ttc", ".dfont",
-    ".gif", ".png", ".jpg", ".jpeg", ".pict", ".pct", ".bmp", ".tif", ".tiff", ".icns", ".ico",
-    ".txt", ".rtf", ".rtfd", ".pdf", ".doc", ".docx", ".html", ".htm", ".md", ".log", ".csv",
-    ".zip", ".sit", ".sitx", ".hqx", ".bin", ".7z", ".dmg", ".gz", ".tgz", ".tar", ".rar",
-    ".app", ".exe", ".sh", ".command", ".url", ".webloc", ".nplay", ".plt",
-]);
-
-/** Whether a data folder's entry is skipped by name (dotfiles, NOT_DATA_EXTENSIONS). */
-export function isNotDataName(name: string): boolean {
-    return name.startsWith(".") || NOT_DATA_EXTENSIONS.has(lowerExtname(name));
-}
+// NOT_DATA_EXTENSIONS / isNotDataName: not_data_names.ts (the page uses them too).
+export { NOT_DATA_EXTENSIONS, isNotDataName } from "./not_data_names.js";
 
 // The loud "this plug-in was skipped" report: names the exact file and the
 // underlying error, so a missing resource fork, a permission problem or a
