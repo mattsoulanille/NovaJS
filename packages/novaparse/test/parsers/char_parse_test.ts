@@ -7,33 +7,38 @@ import { ResourceBuilder } from "../resource_parsers/resource_builder.js";
 
 /** Inserts a stub resource that only carries its globalID. */
 function stub(idSpace: NovaResources,
-    type: "shïp" | "sÿst" | "gövt", id: number) {
+    type: "shïp" | "sÿst" | "gövt" | "PICT", id: number) {
     // CharParse only reads globalID from these referenced resources.
     idSpace[type][id] =
         { globalID: `nova:${id}` } as unknown as never;
 }
 
-function makeDesc(idSpace: NovaResources, id: number, text: string) {
+function makeDesc(idSpace: NovaResources, id: number, text: string,
+    graphic?: number, movie?: string) {
     const b = new ResourceBuilder();
     for (const ch of text) {
         b.uint8(ch.charCodeAt(0));
     }
     b.uint8(0);
+    if (graphic !== undefined) {
+        b.int16(graphic).string(movie ?? "", 0x20).uint16(0);
+    }
     idSpace.dësc[id] = new DescResource(
         b.resource("dësc", id, `desc ${id}`), idSpace);
 }
 
 /** A chär resource with every field set to a distinct value. */
-function buildChar(): ResourceBuilder {
+function buildChar(systems = [200, 201, -1, -1],
+    picts = [-1, -1, -1, -1], delays = [0, 0, 0, 0]): ResourceBuilder {
     const b = new ResourceBuilder();
     b.int32(50000)                              // startingCredits
         .int16(164)                             // startingShip
-        .array([200, 201, -1, -1], v => b.int16(v))   // startingSystems
+        .array(systems, v => b.int16(v))        // startingSystems
         .array([128, 129, -1, -1], v => b.int16(v))   // govts
         .array([50, -30, 0, 0], v => b.int16(v))      // statuses
         .int16(42)                              // combatRating
-        .array([-1, -1, -1, -1], v => b.int16(v))     // introPicts
-        .array([0, 0, 0, 0], v => b.int16(v))         // delays
+        .array(picts, v => b.int16(v))          // introPicts
+        .array(delays, v => b.int16(v))         // delays
         .int16(3000)                            // introText
         .string("b13 b14", 0x100)               // onStart
         .uint16(0x0001)                         // flags (default char)
@@ -72,6 +77,26 @@ function parseChar(withCargoNames = false) {
     const resource = new CharResource(
         buildChar().resource("chär", 128, "Trader"), idSpace);
     resource.globalID = "nova:128";
+    resource.prefix = "nova";
+    return CharParse(resource, () => { });
+}
+
+/** A chär with no starting system and intro pictures 8200 (45 s) and
+ * 8999 (absent from the data, 10 s), and an intro dësc with a Graphic
+ * and a movie. */
+function parseIntroChar() {
+    const idSpace = getEmptyNovaResources();
+    stub(idSpace, "shïp", 164);
+    stub(idSpace, "sÿst", 128);
+    stub(idSpace, "gövt", 128);
+    stub(idSpace, "gövt", 129);
+    stub(idSpace, "PICT", 8200);
+    stub(idSpace, "PICT", 5005);
+    makeDesc(idSpace, 3000, "Once upon a time.", 5005, "Intro.mov");
+    const resource = new CharResource(buildChar([-1, -1, -1, -1],
+        [8200, 8999, -1, -1], [45, 10, 0, 0]).resource("chär", 129, "Intro"),
+    idSpace);
+    resource.globalID = "nova:129";
     resource.prefix = "nova";
     return CharParse(resource, () => { });
 }
@@ -115,6 +140,28 @@ describe("CharParse", () => {
         const start = await parseChar();
         expect(start.introText).toBe("Welcome to the galaxy.");
         expect(start.onStart).toBe("b13 b14");
+    });
+
+    it("starts in sÿst 128 when all four systems are -1 (Bible)", async () => {
+        const start = await parseIntroChar();
+        expect(start.systems).toEqual(["nova:128"]);
+    });
+
+    it("resolves the intro pictures with their delays, dropping a missing one",
+        async () => {
+            const start = await parseIntroChar();
+            expect(start.introPicts).toEqual([{ pict: "nova:8200", delay: 45 }]);
+            expect((await parseChar()).introPicts).toEqual([]);
+        });
+
+    it("resolves the intro dësc's Graphic and MovieFile", async () => {
+        const start = await parseIntroChar();
+        expect(start.introText).toBe("Once upon a time.");
+        expect(start.introTextPict).toBe("nova:5005");
+        expect(start.introMovie).toBe("Intro.mov");
+        const plain = await parseChar();
+        expect(plain.introTextPict).toBeNull();
+        expect(plain.introMovie).toBe("");
     });
 
     it("resolves the standard cargo names from STR# 4000", async () => {

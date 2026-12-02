@@ -12,11 +12,9 @@ export interface GameDate {
 /**
  * A "character template" ("chär"): an entry point for a new pilot.
  * Selecting one sets the starting ship, credits, systems, legal
- * records, and start date.
- *
- * The intro PICT sequence is not carried (no intro sequence is
- * implemented); the intro dësc text is resolved to a string at parse
- * time like mission briefings are.
+ * records, and start date, and gives the new pilot its intro sequence:
+ * the IntroPict1-4 pictures, then the IntroTextID dësc (resolved to its
+ * text, picture and movie at parse time like mission briefings are).
  */
 export interface PlayerStartData extends BaseData {
     /** Credits the player starts with. */
@@ -38,6 +36,20 @@ export interface PlayerStartData extends BaseData {
     onStart: string;
     /** Intro text shown at game start; "" if none. */
     introText: string;
+    /**
+     * The intro dësc's Graphic, a global PICT id ("nova:5000"); null
+     * when it has none (or there is no intro dësc).
+     */
+    introTextPict: string | null;
+    /** The intro dësc's MovieFile (a QuickTime file name); "" if none. */
+    introMovie: string;
+    /**
+     * chär IntroPict1-4 / PictDelay1-4: the pictures shown in sequence
+     * when a new pilot of this type starts, before the intro text, each
+     * for at most `delay` seconds. Global PICT ids; a picture the data
+     * does not hold is dropped at parse time.
+     */
+    introPicts: { pict: string, delay: number }[];
     /** Starting combat rating (kills). */
     combatRating: number;
     /** Whether this chär is the default in the new-pilot menu. */
@@ -111,6 +123,9 @@ export function getDefaultPlayerStartData(): PlayerStartData {
         dateSuffix: "",
         onStart: "",
         introText: "",
+        introTextPict: null,
+        introMovie: "",
+        introPicts: [],
         combatRating: 0,
         isDefault: false,
         govtStatuses: [],

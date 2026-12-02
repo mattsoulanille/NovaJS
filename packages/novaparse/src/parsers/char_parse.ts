@@ -32,6 +32,33 @@ export async function CharParse(char: CharResource,
         }
     }
 
+    // Bible: "if all four of these fields are set to -1, the player will
+    // be placed in system ID 128 as a default" (resolved like any other
+    // reference, so a plug-in's sÿst 128 is the one it means).
+    if (char.startingSystems.length === 0) {
+        const fallback = char.idSpace.sÿst[128];
+        if (fallback) {
+            systems.push(fallback.globalID);
+        }
+    }
+
+    // IntroPict1-4 with their PictDelay1-4 (seconds). A picture the data
+    // does not hold cannot be shown: it is dropped, not waited out.
+    const introPicts: { pict: string, delay: number }[] = [];
+    for (const { pict, delay } of char.introPicts) {
+        const pictResource = char.idSpace.PICT[pict];
+        if (pictResource) {
+            introPicts.push({ pict: pictResource.globalID, delay });
+        } else {
+            notFoundFunction("chär " + base.id + " intro PICT "
+                + pict + " not found");
+        }
+    }
+    const introDesc = char.introText >= 0
+        ? char.idSpace.dësc[char.introText] : undefined;
+    const introGraphic = introDesc && introDesc.graphic > 0
+        ? char.idSpace.PICT[introDesc.graphic] : undefined;
+
     const govtStatuses: { govt: string, status: number }[] = [];
     for (const { govt, status } of char.govtStatuses) {
         const govtResource = char.idSpace.gövt[govt];
@@ -64,9 +91,10 @@ export async function CharParse(char: CharResource,
         datePrefix: char.datePrefix,
         dateSuffix: char.dateSuffix,
         onStart: char.onStart,
-        introText: char.introText >= 0
-            ? (char.idSpace.dësc[char.introText]?.text ?? "")
-            : "",
+        introText: introDesc?.text ?? "",
+        introTextPict: introGraphic?.globalID ?? null,
+        introMovie: introDesc?.movieFile ?? "",
+        introPicts,
         combatRating: char.combatRating,
         isDefault: char.isDefault,
         govtStatuses,
