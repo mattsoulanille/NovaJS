@@ -30,6 +30,23 @@ import { isNoPict } from './no_pict.js';
  */
 export const SOUND_EXTENSION = '.wav';
 
+/**
+ * A display asset the data set does not have (the server or the local data
+ * host answered 404). Without this a missing JSON resource surfaced as
+ * PIXI's JSON parse of the 404 page: "SyntaxError: Unexpected token 'N',
+ * "No SpriteS"... is not valid JSON" (Matthew's Polycon, 2026-12-02).
+ */
+export class MissingAssetError extends Error {
+    constructor(readonly dataType: string, readonly id: string, cause?: unknown) {
+        super(`${dataType} ${id} is missing in this data set`, { cause });
+        this.name = 'MissingAssetError';
+    }
+}
+
+export function isMissingAssetError(e: unknown): e is MissingAssetError {
+    return e instanceof Error && e.name === 'MissingAssetError';
+}
+
 export type DisplayAssetDataResources = Pick<NovaDataInterface,
     'Pict' | 'PictImage' | 'Cicn' | 'CicnImage' | 'PpatImage' |
     'TargetCorners' | 'SpriteSheetImage' | 'SpriteSheetFrames' |
@@ -169,6 +186,25 @@ export class DisplayAssetData implements DisplayAssetDataInterface {
         return PIXI.Assets.load(url);
     }
 
+    /**
+     * {@link getUrl} for resource `id` of `dataType`: a failed load that the
+     * data source answers 404 for becomes a {@link MissingAssetError}. Only
+     * the failure path asks again; a load that works is unchanged.
+     */
+    private async getAsset(url: string, dataType: string, id: string,
+        priority: number): Promise<unknown> {
+        try {
+            return await this.getUrl(url, priority);
+        } catch (e) {
+            const status = await fetch(url, { method: 'HEAD' })
+                .then(r => r.status, () => undefined);
+            if (status === 404) {
+                throw new MissingAssetError(dataType, id, e);
+            }
+            throw e;
+        }
+    }
+
     private getDataPrefix(dataType: NovaDataType): string {
         return urlJoin(dataPath, dataType);
     }
@@ -176,7 +212,8 @@ export class DisplayAssetData implements DisplayAssetDataInterface {
     private addStructuredGettable<T>(dataType: NovaDataType): Gettable<T> {
         const dataPrefix = this.getDataPrefix(dataType);
         return new Gettable<T>(async (id: string, priority: number): Promise<T> => {
-            return await this.getUrl(urlJoin(dataPrefix, id + '.json'), priority) as T;
+            return await this.getAsset(urlJoin(dataPrefix, id + '.json'), dataType, id,
+                priority) as T;
         });
     }
 
@@ -193,14 +230,16 @@ export class DisplayAssetData implements DisplayAssetDataInterface {
             // trip (#369). A failure here is the parser's to report.
             this.getUrl(urlJoin(imagePrefix, id) + '.png', priority)
                 .catch(() => undefined);
-            return (await this.getUrl(urlJoin(dataPrefix, id + '.json'), priority) as { data: unknown }).data as T;
+            return (await this.getAsset(urlJoin(dataPrefix, id + '.json'), dataType, id,
+                priority) as { data: unknown }).data as T;
         });
     }
 
     private addBinaryGettable<T>(dataType: NovaDataType, extension: string): Gettable<T> {
         const dataPrefix = this.getDataPrefix(dataType);
         return new Gettable<T>(async (id: string, priority: number): Promise<T> => {
-            return ((await this.getUrl(urlJoin(dataPrefix, id) + extension, priority)) as { buffer: ArrayBuffer }).buffer as T;
+            return ((await this.getAsset(urlJoin(dataPrefix, id) + extension, dataType, id,
+                priority)) as { buffer: ArrayBuffer }).buffer as T;
         });
     }
 
