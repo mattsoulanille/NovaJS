@@ -39438,6 +39438,92 @@ Confidence: high for 1-9 (one launch each; item 8 frame-exact).
 `runs/20261202-002100-cp_order`: shots, `recording.mp4`,
 `recording.events.json`, `pilot-after/`).
 
+### FFP Turret reach (ffpturret), NOVAREF_OWNER=ffpturret: the ForceField Weapons FFP Turret throws its mine about 170 px and no farther; a freeflight ROCKET submunition is launched with its PARENT SHOT's velocity (which carries the ship's) and then relaxes toward its own Speed exponentially (k about 2.7 / s, 0.91 a 1/30 s frame); an unguided sub gets NONE of the parent's velocity; a ship-fired rocket gathers speed from rest on the same curve (2026-12-01)
+
+**Question (Matthew, 2026-12-01).** "We should measure how far 'FFP Turret'
+from 'ForceField Weapons' fires. I think in NovaJS, it may be firing too
+short. Maybe, in the original, the subs get some velocity from the original
+shot."
+
+**The weapon (parser read of the plug-in, Mac and .rez copies identical).**
+wëap 363 "FFP Turret": Guidance 4 (turret), Speed 1500 (450 px/s), Count 1
+(one frame: 15 px), Inaccuracy 20, prox 40 / blast 48, Flags 0x0103 (second
+trigger, spin, blast spares the player), SubCount 1 of wëap 360, SubTheta 0,
+Flags2 0 (subs on expiry). wëap 360 "FFP anti ship": Guidance 6 (freeflight
+rocket), **Speed 0**, Count 500 (16.7 s), 2 armor / 3 shield, Impact 390,
+explosion 32, prox 40 / blast 48, ProxSafety 5, SubCount 1 of ITSELF with
+SubLimit 19, Flags2 0x0020 (subs only on a proximity detonation). The Bible
+has no velocity-inheritance flag (wëap Flags / Flags2 / Flags3 checked).
+NovaJS before: subs were fired with no velocity of their own beyond their
+Speed, and a rocket's velocity was cut to its Speed every step, so the mine
+sat 15-20 px from the ship for its whole life (reach 55 px).
+
+**Rig.** `kits/xf_ffpturret.mjs` (run-only, file name after "testkit") on
+kit sÿst 2153 Kit Fight Range rebuilt with no traffic, a target marker
+(spöb 1292) at (FT_DIST, 0) and twelve moon decorations (spöb 1293-1304) at
++-300 / +-600 on the axes and 425 on the diagonals as a 2-D ruler; mïsn 997
+(bit 9357, landing offer) puts kit shïp 724 there, immobile, Shield 0 /
+Armor 400 (one mine hit = 0.5% on the pane). ForceField Weapons (the Mac
+fork, installed per run and removed) collides with the kit's wëap 359-372,
+so the plug-in's 363 / 360 ride as BYTE-EXACT copies at wëap 350 / 351
+(only SubType remapped; 352 = 350 with Inaccuracy 0); the plug-in itself
+supplies the sprite (spïn 3100) and explosion. Probes: wëap 353 (fixed,
+Speed 600 = 180 px/s, Count 6) -> 354 unguided Speed 200 (60 px/s); 355
+(fixed, 90 px/s, Count 6) -> 356 unguided Speed 0; 357 rocket Speed 600 from
+the ship; 348 (fixed, 270 px/s, Count 6) -> 349 rocket Speed 300 (90 px/s).
+Player: Kit Lancer (shïp 703) at rest on the port, or coasting at 87 px/s
+after a 250 ms thrust. Tracks are blob centroids per frame of the 30 fps
+window recording (`evidence/20261201-ffpturret/tools/track.mjs`, `trackp.mjs`),
+fitted with `fit.mjs` / `fit450.mjs` / `world.mjs` (moving ship: positions
+relative to the port planet). Runs d1500 (00:00), move (00:12), rocket
+(00:22).
+
+**Findings.**
+1. **The FFP Turret's mine flies about 150-160 px and stops.** From a ship at
+   rest every mine (3 inaccurate shots, 3 aimed) came out at about 450 px/s
+   along the aim and slowed to rest 168-176 px from the ship's centre (the
+   bolt's frame + 150-160 px), then sat there for the rest of its 16.7 s
+   life. A target 1,500 px away was never touched (Armor 100% after 6
+   mines). An exponential slowing fits every track (rms 0.95-1.9 px) far
+   better than a constant deceleration (rms 2.3-7.1): k = 2.78 / 2.36 / 2.47
+   per second with v0 held at 450 (2.80 free). Reach of the turret: about
+   170 px + the mine's 40 px fuse.
+2. **From a moving ship the mine carries the ship's velocity too.** Coasting
+   north at 87 px/s and firing at the target east, the mine's world track
+   (relative to the port) left 7 deg south of east, the direction of
+   ship velocity + 450 px/s along the turret's first-order lead (7.4 deg;
+   wave 50: turrets lead to first order and bolts carry all of the firer's
+   velocity), decayed with the same k = 2.80 / s and came to rest in the
+   world (screen speed = the port's).
+3. **An UNGUIDED sub gets none of its parent's velocity.** The Speed-0 sub of
+   the 90 px/s probe stayed exactly where its parent died (22 px out, still
+   for its 2 s); the Speed-200 sub of the 180 px/s probe flew at 57-60 px/s,
+   its own speed, not 240.
+4. **A ROCKET sub starts at its parent's velocity and works toward its own
+   Speed.** The Speed-300 rocket sub of the 270 px/s probe left at about
+   235-270 px/s and slowed smoothly toward 84-90 px/s (fit: asymptote 84,
+   k 2.46; with 270 -> 90 fixed, k 3.30).
+5. **A ship-fired rocket from rest rises to its Speed on the same curve:**
+   the Speed-600 rocket fits 180 t - 180 / k (1 - e^-kt) with k = 2.74 / s,
+   launched 13 px ahead of the centre 6 frames after the press (rms 1.6 px).
+   The stock Stellar Grnd. (wëap 140, a Speed-0 rocket) dropped from the
+   ship coasting at 87 px/s drifted on about 13-23 px before resting (hidden
+   under the hull at first; 87 / k = 32 predicted).
+6. An untargeted press of the turret did not fire (as wave 50).
+
+**The rule.** A freeflight rocket's velocity relaxes toward Speed x heading
+at about 2.7 / s from whatever it was launched with: the firing ship's
+velocity for a ship-fired one, the PARENT SHOT's whole velocity for a
+submunition. Non-rocket submunitions (unguided measured; turret and guided
+not measured separately) start with their own Speed only.
+
+**NovaJS after.** `rocket_thrust.ts` (`ROCKET_APPROACH_RATE_PER_S` 2.7, the
+fitted rate: measured 2.36-3.30) with `RocketThrustSystem`
+(projectile_plugin.ts) replacing the 1200 px/s² accelerate-and-clamp;
+`fireSubs` passes the parent shot's velocity to a ROCKET sub only; reach
+(`weapon_range.ts`) follows rockets on the same curve, so the FFP Turret's
+effective reach is 15 + 167 + 40 = about 222 px (was 55).
+
 ## Pending
 
 | id | question | status |
