@@ -38,11 +38,11 @@ import { parseResourceFork, ResourceMap } from "resource_fork/parse";
 import { $enum } from "ts-enum-util";
 import { Fork, NovaDataSource } from "./data_source.js";
 import {
-    DEFAULT_SUB_PATHS, NOT_DATA_EXTENSIONS, NovaSubPaths, readdir,
+    DEFAULT_SUB_PATHS, isNotDataName, NovaSubPaths, readdir,
     resolvePluginEntries, comparePluginNames,
 } from "./id_space_handler.js";
-import { forkFor } from "./read_nova_file.js";
-import { extnamePath, joinPath, relativePath } from "./posix_path.js";
+import { forkFor, looksLikeResourceFile, readFileResources } from "./read_nova_file.js";
+import { basenamePath, joinPath, relativePath } from "./posix_path.js";
 import {
     DATA_FINGERPRINT_VERSION, DataManifest, PluginContent, PluginSummary,
     ResourceDigest, TypeSummary,
@@ -89,7 +89,7 @@ export async function planDataFiles(source: NovaDataSource, novaPath: string,
     Promise<PlannedDataFile[]> {
     const plan: PlannedDataFile[] = [];
     const add = (p: string, prefix: string, unreadable = false) => {
-        if (NOT_DATA_EXTENSIONS.has(extnamePath(p).toLowerCase())) {
+        if (isNotDataName(basenamePath(p))) {
             return;
         }
         plan.push({
@@ -106,7 +106,12 @@ export async function planDataFiles(source: NovaDataSource, novaPath: string,
         throw new Error("Nova Files must be a directory. Got " + novaFilesPath + " instead");
     }
     for (const name of (await readdir(source, novaFilesPath)).sort(comparePluginNames)) {
-        add(joinPath(novaFilesPath, name), "nova");
+        const filePath = joinPath(novaFilesPath, name);
+        // A folder inside Nova Files is not loaded (IDSpaceHandler.addDirectory).
+        if (await source.isDirectory(filePath).catch(() => false)) {
+            continue;
+        }
+        add(filePath, "nova");
     }
 
     if (novaPlugins === null) {
@@ -114,6 +119,9 @@ export async function planDataFiles(source: NovaDataSource, novaPath: string,
     }
     const pluginsPath = joinPath(novaPath, novaPlugins);
     for (const entry of await resolvePluginEntries(pluginsPath, source)) {
+        if (isNotDataName(entry.name)) {
+            continue;
+        }
         if (entry.statError !== undefined) {
             add(entry.path, entry.prefix, true);
         } else if (entry.isDirectory) {
@@ -187,18 +195,27 @@ export type DataFileDigester = (file: PlannedDataFile) =>
 
 export function sourceDigester(source: NovaDataSource): DataFileDigester {
     return async file => {
-        let bytes: ArrayBuffer;
         try {
-            bytes = await source.readFile(file.path, file.fork);
+            return await digestResourceMap(await readFileResources(source, file.path));
         } catch {
+            // The loader skips it too (a Mac plug-in in a browser, a file
+            // that is not a plug-in, a broken one).
             return undefined;
         }
-        return digestFileBytes(bytes);
     };
 }
 
-/** A file's bytes (in the fork the loader reads) -> its resources, or undefined. */
-export async function digestFileBytes(bytes: ArrayBuffer): Promise<ResourceDigest[] | undefined> {
+/**
+ * A file's DATA FORK bytes -> its resources, or undefined when the loader
+ * would load nothing from them: empty (a Mac plug-in, whose resources a
+ * browser cannot read), not a resource file (readFileResources), or
+ * unparseable. `path` decides the rule as the loader does (forkFor).
+ */
+export async function digestFileBytes(bytes: ArrayBuffer, path = "file.rez"):
+    Promise<ResourceDigest[] | undefined> {
+    if (forkFor(path) !== "data" && (bytes.byteLength === 0 || !looksLikeResourceFile(bytes))) {
+        return undefined;
+    }
     let map: ResourceMap;
     try {
         map = parseResourceFork(bytes);

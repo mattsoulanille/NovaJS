@@ -1,4 +1,4 @@
-import { parseResourceFork } from "resource_fork/parse";
+import { isRez, parseResourceFork, ResourceMap } from "resource_fork/parse";
 import { NovaResources, NovaResourceType } from "./resource_parsers/resource_holder_base.js";
 import { BoomResource } from "./resource_parsers/boom_resource.js";
 import { CharResource } from "./resource_parsers/char_resource.js";
@@ -72,8 +72,7 @@ import { extnamePath } from "./posix_path.js";
 // by default, or a browser's picked folder, which has data forks only.
 async function readNovaFile(filePath: string, localIDSpace: NovaResources,
     source: NovaDataSource = defaultNodeSource): Promise<number> {
-    const rf = parseResourceFork(
-        await source.readFile(filePath, forkFor(filePath)));
+    const rf = await readFileResources(source, filePath);
 
     let resourceCount = 0;
     for (const resourceType of $enum(NovaResourceType).values()) {
@@ -101,6 +100,87 @@ async function readNovaFile(filePath: string, localIDSpace: NovaResources,
 // usually with no extension at all) is read from its resource fork.
 const DATA_FORK_EXTENSIONS: ReadonlySet<string> =
     new Set([".ndat", ".npif", ".rez"]);
+
+/**
+ * A file in a data folder that is not a resource file at all (a readme, a
+ * picture, an archive without one of the obvious extensions): it has data,
+ * and its data is not a resource fork or .rez. Players keep such files in
+ * Plug-ins; the loader skips them (id_space_handler.ts) — never fatal.
+ */
+export class NotAPluginError extends Error {
+    constructor(readonly filePath: string) {
+        super(`"${filePath.slice(filePath.lastIndexOf("/") + 1)}" is not a plug-in `
+            + "(its data is not EV Nova resources); skipped.");
+        this.name = "NotAPluginError";
+    }
+}
+
+export function isNotAPluginError(e: unknown): e is NotAPluginError {
+    return e instanceof NotAPluginError
+        || (e instanceof Error && e.name === "NotAPluginError");
+}
+
+/**
+ * Whether `bytes` are a resource file the parser can read: a .rez, or a
+ * classic resource map whose header's offsets and lengths fit the file.
+ * Only asked of files WITHOUT a data-file extension, so a stray text or
+ * image file is skipped instead of being parsed into junk.
+ */
+export function looksLikeResourceFile(bytes: ArrayBuffer): boolean {
+    if (bytes.byteLength < 16) {
+        return false;
+    }
+    const view = new DataView(bytes);
+    if (bytes.byteLength >= 4 && isRez(view)) {
+        return true;
+    }
+    const dataOffset = view.getUint32(0);
+    const mapOffset = view.getUint32(4);
+    const dataLength = view.getUint32(8);
+    const mapLength = view.getUint32(12);
+    return dataOffset >= 16 && mapLength >= 28
+        && dataOffset + dataLength <= bytes.byteLength
+        && mapOffset + mapLength <= bytes.byteLength;
+}
+
+/**
+ * THE rule for where a data file's resources are, shared by the loader and
+ * the data fingerprint (data_fingerprint.ts) so both see the same files:
+ *
+ *   .ndat / .npif / .rez   the data fork, as always;
+ *   anything else          its data fork when that holds a resource file
+ *                          (looksLikeResourceFile); its RESOURCE fork when
+ *                          the data fork is empty (a classic Mac plug-in;
+ *                          a browser has none: ResourceForkUnavailableError);
+ *                          otherwise it is not a plug-in (NotAPluginError).
+ *
+ * (Files with an obvious non-plug-in extension never get here:
+ * id_space_handler.ts NOT_DATA_EXTENSIONS.) A Mac plug-in has an empty data
+ * fork, so it reads exactly as before.
+ */
+export async function readFileResources(source: NovaDataSource,
+    filePath: string): Promise<ResourceMap> {
+    if (forkFor(filePath) === "data") {
+        return parseResourceFork(await source.readFile(filePath, "data"));
+    }
+    let data: ArrayBuffer | undefined;
+    try {
+        data = await source.readFile(filePath, "data");
+    } catch {
+        data = undefined;
+    }
+    if (data && data.byteLength > 0) {
+        if (!looksLikeResourceFile(data)) {
+            throw new NotAPluginError(filePath);
+        }
+        try {
+            return parseResourceFork(data);
+        } catch {
+            throw new NotAPluginError(filePath);
+        }
+    }
+    return parseResourceFork(await source.readFile(filePath, "resource"));
+}
 
 /** Which fork of `filePath` holds its resources (by extension, as above). */
 function forkFor(filePath: string): Fork {

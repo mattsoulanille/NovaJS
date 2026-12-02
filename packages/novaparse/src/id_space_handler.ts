@@ -1,4 +1,4 @@
-import { readNovaFile } from "./read_nova_file.js";
+import { isNotAPluginError, readNovaFile } from "./read_nova_file.js";
 import {
     isResourceForkUnavailableError, NodeDataSource, NovaDataSource,
 } from "./data_source.js";
@@ -732,6 +732,12 @@ class IDSpaceHandler {
                 this.pluginPrefixOrder.push(entry.prefix);
             }
 
+            // A readme, a picture, an archive, an .app: not a plug-in.
+            if (isNotDataName(entry.name)) {
+                this.noteNotData(entry.path);
+                continue;
+            }
+
             // An entry that could not be stat'ed is skipped like an
             // unparseable one (see PluginEntry.statError).
             if (entry.statError !== undefined) {
@@ -785,13 +791,26 @@ class IDSpaceHandler {
             // only; the original loads no folders at all, wave 58). Said
             // plainly, rather than as a failed read with resource-fork
             // advice that doesn't apply.
-            if (!fatalOnError && await this.source.isDirectory(currentPath).catch(() => false)) {
+            // (Nor does a folder inside Nova Files.)
+            if (await this.source.isDirectory(currentPath).catch(() => false)) {
                 console.warn(`NovaParse: skipped the folder ${currentPath}:`
-                    + " only files directly inside a plug-in folder load.");
+                    + (fatalOnError ? " only files directly inside Nova Files load."
+                        : " only files directly inside a plug-in folder load."));
                 continue;
             }
             if (fatalOnError) {
-                await this.addPlugin(currentPath, prefix);
+                // The core data: a file that cannot be read at all is
+                // fatal, as ever — but a file that is not game data (a
+                // stray picture or readme) or a Mac-fork file a browser
+                // cannot read is skipped like a plug-in's.
+                try {
+                    await this.addPlugin(currentPath, prefix);
+                } catch (e) {
+                    if (!isNotAPluginError(e) && !isResourceForkUnavailableError(e)) {
+                        throw e;
+                    }
+                    this.reportSkipped(currentPath, e);
+                }
             } else {
                 await this.addPluginSafe(currentPath, prefix);
             }
@@ -816,8 +835,17 @@ class IDSpaceHandler {
             path: filePath,
             reason: e instanceof Error ? e.message : String(e),
             resourceForkOnly: isResourceForkUnavailableError(e),
+            notAPlugin: isNotAPluginError(e),
         });
         reportSkippedPlugin(filePath, e);
+    }
+
+    // A file skipped by name (isNotDataName): listed, not warned about.
+    private noteNotData(filePath: string) {
+        this.skippedFiles.push({
+            path: filePath, reason: "not game data (by its name)",
+            resourceForkOnly: false, notAPlugin: true,
+        });
     }
 
     // Adds a Nova Plug-in
@@ -825,7 +853,8 @@ class IDSpaceHandler {
         // Can't await this.getIDSpace because that causes an infinite loop
         // (getIDSpace awaits this.globalResources which depends on this function)
 
-        if (NOT_DATA_EXTENSIONS.has(lowerExtname(filePath))) {
+        if (isNotDataName(basenamePath(filePath))) {
+            this.noteNotData(filePath);
             return false;
         }
 
@@ -889,15 +918,34 @@ function lowerExtname(filePath: string): string {
 
 /**
  * Files in the data folders that are not game data and are never read as
- * such: the title music and the race movies (served to the client as
- * they are, see nova/src/server).
+ * such: the title music and the race movies (served to the client as they
+ * are, see nova/src/server), and everything else players keep beside their
+ * plug-ins — readmes, pictures, archives, installers, apps (Matthew's
+ * library, 2026-12-01: "EV Haikus.gif" in a total conversion's Nova
+ * Files). Skipped silently (listed in the load report), never fatal.
  */
-export const NOT_DATA_EXTENSIONS: ReadonlySet<string> = new Set([".mp3", ".mov"]);
+export const NOT_DATA_EXTENSIONS: ReadonlySet<string> = new Set([
+    ".mp3", ".mov", ".mp4", ".m4v", ".avi", ".wav", ".aif", ".aiff", ".mid", ".m4a",
+    ".ttf", ".otf", ".ttc", ".dfont",
+    ".gif", ".png", ".jpg", ".jpeg", ".pict", ".pct", ".bmp", ".tif", ".tiff", ".icns", ".ico",
+    ".txt", ".rtf", ".rtfd", ".pdf", ".doc", ".docx", ".html", ".htm", ".md", ".log", ".csv",
+    ".zip", ".sit", ".sitx", ".hqx", ".bin", ".7z", ".dmg", ".gz", ".tgz", ".tar", ".rar",
+    ".app", ".exe", ".sh", ".command", ".url", ".webloc", ".nplay", ".plt",
+]);
+
+/** Whether a data folder's entry is skipped by name (dotfiles, NOT_DATA_EXTENSIONS). */
+export function isNotDataName(name: string): boolean {
+    return name.startsWith(".") || NOT_DATA_EXTENSIONS.has(lowerExtname(name));
+}
 
 // The loud "this plug-in was skipped" report: names the exact file and the
 // underlying error, so a missing resource fork, a permission problem or a
 // corrupt resource is diagnosable from the log alone.
 function reportSkippedPlugin(filePath: string, e: unknown): void {
+    if (isNotAPluginError(e)) {
+        console.info("NovaParse: " + e.message);
+        return;
+    }
     if (isResourceForkUnavailableError(e)) {
         // A browser's picked folder (no resource forks at all): the error
         // says what to do; the xattr advice below does not apply.
@@ -945,6 +993,8 @@ export interface SkippedDataFile {
     readonly reason: string;
     /** It is a Mac resource-fork file and the source has no resource forks. */
     readonly resourceForkOnly: boolean;
+    /** It is not a plug-in at all (a readme, a picture): no warning needed. */
+    readonly notAPlugin: boolean;
 }
 
 export interface DataLoadReport {

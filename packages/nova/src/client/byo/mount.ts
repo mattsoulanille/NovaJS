@@ -32,6 +32,11 @@ export interface MountedFolder {
     readonly notes: readonly string[];
     /** Plug-ins this browser cannot read (Mac resource-fork files). */
     readonly unsupported: readonly string[];
+    /**
+     * Files that are not loaded and need no warning: not game data by name
+     * (readmes, pictures, archives), or data that is not EV Nova resources.
+     */
+    readonly skipped: readonly string[];
     readonly timings: {
         readonly scanMs: number,
         readonly fingerprintMs: number,
@@ -60,10 +65,12 @@ export async function mountScenario(name: string, layout: FolderLayout):
 
     const plan = await planDataFiles(source, '', subPaths);
     const keys = new Map<string, string>();
+    const sizes = new Map<string, number>();
     for (const file of plan) {
         const entry = source.entry(file.path);
-        if (entry && file.fork === 'data') {
+        if (entry) {
             const size = entry.data instanceof Blob ? entry.data.size : entry.data.byteLength;
+            sizes.set(file.path, size);
             keys.set(file.path, hashKey(file.relativePath, size, entry.lastModified ?? 0));
         }
     }
@@ -73,8 +80,9 @@ export async function mountScenario(name: string, layout: FolderLayout):
     const fresh = new Map<string, string>();
     let hashedFiles = 0;
     let hashedBytes = 0;
+    const unreadable = new Set<string>();
     const digester: DataFileDigester = async file => {
-        if (file.fork !== 'data') {
+        if (file.fork !== 'data' && sizes.get(file.path) === 0) {
             // A Mac resource-fork plug-in: no bytes this browser can read.
             return undefined;
         }
@@ -84,10 +92,20 @@ export async function mountScenario(name: string, layout: FolderLayout):
         }
         const known = cached.get(key);
         if (known !== undefined) {
-            return JSON.parse(known) as ResourceDigest[] | null ?? undefined;
+            const digests = JSON.parse(known) as ResourceDigest[] | null ?? undefined;
+            if (!digests) {
+                unreadable.add(file.relativePath);
+            }
+            return digests;
         }
         const bytes = await source.readFile(file.path, 'data');
-        const digests = await digestFileBytes(bytes);
+        // Same rule as the loader (novaparse read_nova_file.ts
+        // readFileResources): a data-file extension is read as one; any
+        // other file only when its bytes are a resource file.
+        const digests = await digestFileBytes(bytes, file.path);
+        if (!digests) {
+            unreadable.add(file.relativePath);
+        }
         fresh.set(key, JSON.stringify(digests ?? null));
         hashedFiles++;
         hashedBytes += bytes.byteLength;
@@ -112,7 +130,14 @@ export async function mountScenario(name: string, layout: FolderLayout):
         },
         contents: new Map(contents.map(c => [c.prefix, c.resources])),
         notes: layout.notes,
-        unsupported: plan.filter(f => f.fork === 'resource').map(f => f.relativePath),
+        unsupported: plan.filter(f => f.fork === 'resource' && sizes.get(f.path) === 0)
+            .map(f => f.relativePath),
+        // Not game data: skipped by name (a readme, a picture...), or with
+        // bytes that are no resource file, or unparseable.
+        skipped: [
+            ...entries.map(e => e.path).filter(p => !plan.some(f => f.path === p)),
+            ...[...unreadable],
+        ],
         timings: {
             scanMs: scanned - start,
             fingerprintMs: done - scanned,
