@@ -350,7 +350,25 @@ async function newPilotIntoSpace(page) {
     await page.keyboard.press('n');
     await wait(800);
     await page.keyboard.press('Enter');
-    await waitKind(page, ['inSpace']);
+    // A new pilot's first entry plays its chär's intro (title/
+    // intro_screen.ts, a total conversion's runs for minutes): skip it.
+    // skip() ends the pictures; a text page already up waits for its Okay
+    // (Return), which White Dwarf's shows at once.
+    const skipIntro = setInterval(() => {
+        page.evaluate(() => {
+            window.novaIntro?.skip();
+            return window.novaIntro !== undefined;
+        }).then(playing => playing && page.keyboard.press('Enter'))
+            .catch(() => undefined);
+    }, 500);
+    try {
+        await waitKind(page, ['inSpace']);
+    } catch (e) {
+        await page.screenshot({ path: path.join(OUT, 'new_pilot_stuck.png') });
+        throw e;
+    } finally {
+        clearInterval(skipIntro);
+    }
     await wait(3000);
 }
 
@@ -935,7 +953,7 @@ if (PHASES.includes('real')) {
     // 5. Polycon as it is on disk (an empty Nova Files beside its
     //    plug-ins): on the base Nova Files, and a new pilot flies.
     const intoSpace = async (id, shot) => {
-        await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario&nointro`, { waitUntil: 'domcontentloaded' });
         await pick(id);
         const info = await scenarioInfo();
         await page.keyboard.press('n');
