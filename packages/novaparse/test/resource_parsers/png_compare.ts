@@ -1,6 +1,7 @@
 import "jasmine";
 import * as fs from "fs";
 import { PNG } from "pngjs";
+import type { RgbaImage } from "../../src/png_encode.js";
 
 
 export function getPNG(path: string): Promise<PNG> {
@@ -46,16 +47,25 @@ export function getFrames(png: PNG, dim: { width: number, height: number }) {
 };
 
 
+function isImage(value: unknown): value is RgbaImage {
+    const image = value as Partial<RgbaImage> | null;
+    return typeof image === "object" && image !== null
+        && typeof image.width === "number" && typeof image.height === "number"
+        && image.data instanceof Uint8Array;
+}
+
 export const PNGCustomMatchers: jasmine.CustomMatcherFactories = {
     toEqualPNG: function() {
         return {
             compare: function(actual: unknown, expected: unknown):
                 jasmine.CustomMatcherResult {
-                if (!(actual instanceof PNG)) {
-                    throw new Error(`${actual} is not a PNG object`);
+                // A pngjs PNG, or the plain RGBA image the parser decodes
+                // rlëD frames into (png_encode.ts blankRgbaImage).
+                if (!isImage(actual)) {
+                    throw new Error(`${actual} is not an image`);
                 }
-                if (!(expected instanceof PNG)) {
-                    throw new Error(`${expected} is not a PNG object`);
+                if (!isImage(expected)) {
+                    throw new Error(`${expected} is not an image`);
                 }
 
                 if (expected.width != actual.width) {
@@ -72,7 +82,8 @@ export const PNGCustomMatchers: jasmine.CustomMatcherFactories = {
                     }
                 }
 
-                if (expected.gamma != actual.gamma) {
+                if (expected instanceof PNG && actual instanceof PNG
+                    && expected.gamma != actual.gamma) {
                     return {
                         pass: false,
                         message: `expected gamma ${actual.gamma} to be ${expected.gamma}.`,

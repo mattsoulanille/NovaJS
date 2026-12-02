@@ -1,7 +1,7 @@
 import { BaseResource } from "./nova_resource_base.js";
 import { NovaResources } from "./resource_holder_base.js";
 import { Resource } from "resource_fork";
-import { PNG } from "pngjs";
+import { blankRgbaImage, RgbaImage } from "../png_encode.js";
 
 class RledResource extends BaseResource {
     size: number[];
@@ -27,9 +27,9 @@ class RledResource extends BaseResource {
         return this.size[0] * 3;
     }
 
-    get frames(): Array<PNG> {
-        var PNGSettings = { filterType: 4, width: this.size[0], height: this.size[1] };
-        var frames: Array<PNG> = [new PNG(PNGSettings)];
+    /** Every frame, decoded (anew on every read) to RGBA pixels. */
+    get frames(): Array<RgbaImage> {
+        var frames: Array<RgbaImage> = [blankRgbaImage(this.size[0], this.size[1])];
 
         var pointer = 16;//_data.position
         var position = 0;
@@ -86,11 +86,7 @@ class RledResource extends BaseResource {
 
 
 
-                    frames[currentFrame] = new PNG({
-                        filterType: 4,
-                        width: this.size[0],
-                        height: this.size[1]
-                    });
+                    frames[currentFrame] = blankRgbaImage(this.size[0], this.size[1]);
 
                     break;
                 case 1://RLEOpCode_LineStart = 0x01; 
@@ -169,7 +165,7 @@ class RledResource extends BaseResource {
 
 }
 
-function mapSetColor(place: PNG, offset: number, color: number) {
+function mapSetColor(place: RgbaImage, offset: number, color: number) {
 
     var blue = color & 0x001F;//5 bits
     var green = (color & 0x03E0) >> 5;//5 bits

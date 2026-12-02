@@ -2,6 +2,7 @@ import "jasmine";
 import { readResourceFork, ResourceMap } from "resource_fork";
 import { RledResource } from "../../src/resource_parsers/rled_resource.js";
 import { PNG } from "pngjs";
+import type { RgbaImage } from "../../src/png_encode.js";
 import { getPNG, getFrames, applyMask, PNGCustomMatchers } from "./png_compare.js"
 import { defaultIDSpace } from "./default_id_space.js";
 import { ResourceBuilder } from "./resource_builder.js";
@@ -88,7 +89,7 @@ describe("RledResource PixelRun (opcode 4)", () => {
     const GREEN = 0x03E0;
     const BLUE = 0x001F;
 
-    function rgba(png: PNG, x: number): number[] {
+    function rgba(png: RgbaImage, x: number): number[] {
         return [...png.data.subarray(x * 4, x * 4 + 4)];
     }
 
