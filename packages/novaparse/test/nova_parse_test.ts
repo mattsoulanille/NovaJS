@@ -381,7 +381,10 @@ describe("NovaParse", () => {
         const statusBarPath = resolveFixture("resource_examples/picts/statusBar.png");
         const statusBar = await getPNG(statusBarPath);
 
-        expect(p700).toEqual(PNG.sync.write(statusBar).buffer as ArrayBuffer);
+        // The same pixels (png_encode.ts: the compressed bytes are its own).
+        const decoded = PNG.sync.read(Buffer.from(p700));
+        expect([decoded.width, decoded.height]).toEqual([statusBar.width, statusBar.height]);
+        expect(decoded.data.equals(statusBar.data)).toBeTrue();
     });
 
     it("Should parse Planet", async () => {
@@ -393,8 +396,11 @@ describe("NovaParse", () => {
     it("Should parse SpriteSheetImage", async () => {
         const ri1000: SpriteSheetImageData = await np.data.SpriteSheetImage.get("nova:1000");
         const shuttlePath = resolveFixture("testSpriteSheetImage.png");
-        const shuttle = fs.readFileSync(shuttlePath);
-        expect(ri1000).toEqual(shuttle.buffer);
+        const shuttle = PNG.sync.read(fs.readFileSync(shuttlePath));
+        // The same pixels (png_encode.ts: the compressed bytes are its own).
+        const decoded = PNG.sync.read(Buffer.from(ri1000));
+        expect([decoded.width, decoded.height]).toEqual([shuttle.width, shuttle.height]);
+        expect(decoded.data.equals(shuttle.data)).toBeTrue();
     });
 
     it("Should parse SpriteSheetFrames", async () => {
