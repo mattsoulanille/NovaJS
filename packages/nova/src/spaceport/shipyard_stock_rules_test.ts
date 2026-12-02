@@ -116,17 +116,22 @@ describe('shipBuyRandomPasses', () => {
             .toBeFalse();
     });
 
-    it('always passes a partial BuyRandom while the day roll is off', () => {
-        // The day roll is currently disabled (BUY_RANDOM_DAY_ROLL_ENABLED
-        // is false; Matthew 2026-08-14): any nonzero BuyRandom is for sale
-        // every day. Re-enabling the roll should fail this spec so the
-        // flip is a deliberate, test-visible change.
-        const ship = makeShip('nova:131', { buyRandom: 45 });
-        for (const day of [0, 1, 100, 4321]) {
-            expect(shipBuyRandomPasses(ship, makeContext(ship, {
-                day, stellarId: 472 }))).toBeTrue();
-        }
-    });
+    it('passes a partial BuyRandom only on the days its roll comes up',
+        () => {
+            // The day roll is on (BUY_RANDOM_DAY_ROLL_ENABLED; reference
+            // "Ryll shipyard prices (ryllprices)"): a 45% ship is on the lot
+            // exactly when the day's roll is under 45, and some days not.
+            const ship = makeShip('nova:131', { buyRandom: 45 });
+            let open = 0;
+            for (let day = 0; day < 200; day++) {
+                const context = makeContext(ship, { day, stellarId: 472 });
+                const passes = shipBuyRandomPasses(ship, context);
+                expect(passes).toBe(buyRandomDayRoll(ship, context) < 45);
+                if (passes) open++;
+            }
+            expect(open).toBeGreaterThan(40);
+            expect(open).toBeLessThan(160);
+        });
 
     // The roll mechanism itself stays under test while the switch is off,
     // via the exported buyRandomDayRoll.

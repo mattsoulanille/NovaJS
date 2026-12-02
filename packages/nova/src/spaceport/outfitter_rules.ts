@@ -117,7 +117,7 @@ export interface OutfitterContext {
      * of this type will be available for purchase on a given day".
      *
      * Both optional, and an absent `day` means NO roll: the item is
-     * offered, exactly as it is with the roll's master switch off. That is
+     * offered, as it would be with the roll's master switch off. That is
      * what keeps a headless purchase check (which has no calendar and no
      * stellar) free of shop-inventory boilerplate, matching how an absent
      * `planet` means "everything is stocked here".
@@ -354,7 +354,7 @@ export function offeredToday(outfit: OutfitData,
 /**
  * The day's 0-99 roll for this outfit at this stellar — compared against
  * BuyRandom by {@link offeredToday}. Exported so the roll mechanism stays
- * under test while day_roll's master switch is off.
+ * under test on its own.
  */
 export function outfitBuyRandomDayRoll(outfit: OutfitData,
     context: Pick<OutfitterContext, 'day' | 'stellarId'>): number {

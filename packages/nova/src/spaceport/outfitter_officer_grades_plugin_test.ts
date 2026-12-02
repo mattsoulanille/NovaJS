@@ -278,23 +278,28 @@ describe('Extra Outfits bridge officers', () => {
                 .toEqual({ allowed: true });
         });
 
-    it('has the day roll ready to thin the candidate list to one', async () => {
+    it('has the day roll thin the candidate list', async () => {
         const b = await bench();
         if (!b) {
             pending('Extra Outfits plug-in not installed');
             return;
         }
-        // The roll's master switch is off (day_roll's
-        // BUY_RANDOM_DAY_ROLL_ENABLED), so today every candidate is
-        // offered — which is why all three show at once.
+        // The roll's master switch is on (day_roll's
+        // BUY_RANDOM_DAY_ROLL_ENABLED), so a candidate is offered exactly
+        // on the days its roll comes up under its BuyRandom, and the three
+        // candidates' 50 / 25 / 15 leave most days showing at most one.
         for (const id of ids(POSTS[0])) {
-            expect(offeredToday(b.outfits.get(id)!,
-                { day: 430000, stellarId: 128 })).withContext(id).toBe(true);
+            const outfit = b.outfits.get(id)!;
+            for (let day = 430000; day < 430030; day++) {
+                const where = { day, stellarId: 128 };
+                expect(offeredToday(outfit, where)).withContext(id)
+                    .toBe(outfit.buyRandom <= 0 || outfit.buyRandom >= 100
+                        || outfitBuyRandomDayRoll(outfit, where)
+                        < outfit.buyRandom);
+            }
         }
-        // The mechanism underneath is live and deterministic: the same
-        // (outfit, stellar, day) always rolls the same 0-99 number, and
-        // different days differ. With the switch on, the three candidates'
-        // 50 / 25 / 15 would leave most days showing at most one of them.
+        // The mechanism is deterministic: the same (outfit, stellar, day)
+        // always rolls the same 0-99 number, and different days differ.
         const good = b.outfits.get(`${PLUGIN}:506`)!;
         const at = (day: number) => outfitBuyRandomDayRoll(good,
             { day, stellarId: 128 });

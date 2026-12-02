@@ -80,12 +80,18 @@ describe('day roll', () => {
             expect(passesDayRoll(255, 'outfit', 506, at(430000))).toBe(true);
         });
 
-        it('offers every nonzero percentage while the switch is off', () => {
-            expect(BUY_RANDOM_DAY_ROLL_ENABLED).toBe(false);
+        it('offers a partial percentage only on the days its roll comes up '
+            + '(the switch is on: reference ryllprices / R22)', () => {
+            expect(BUY_RANDOM_DAY_ROLL_ENABLED).toBe(true);
+            let open = 0;
             for (let day = 0; day < 200; day++) {
-                expect(passesDayRoll(1, 'outfit', 506, at(day))).toBe(true);
-                expect(passesDayRoll(15, 'buy', 128, at(day))).toBe(true);
+                const passes = passesDayRoll(15, 'buy', 128, at(day));
+                expect(passes).toBe(dayRoll('buy', 128, at(day)) < 15);
+                if (passes) open++;
             }
+            // About 15% of 200 days, nowhere near all or none.
+            expect(open).toBeGreaterThan(10);
+            expect(open).toBeLessThan(60);
         });
 
         it('makes no roll at all without a day', () => {

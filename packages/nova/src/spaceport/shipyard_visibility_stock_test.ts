@@ -53,8 +53,8 @@ describe('shipyard stock against real Nova data', () => {
             expect(visibleShips([dart], makeCtx())).not.toContain(dart);
         });
 
-    it('sells a partial-BuyRandom stock ship every day while the day roll '
-        + 'is off, though its roll still varies', async () => {
+    it('sells a partial-BuyRandom stock ship only on the days its roll '
+        + 'comes up', async () => {
         const shuttle = (await byId()).get('nova:128')!; // 35%
         const open = new Set<number>();
         const rolls = new Set<number>();
@@ -64,11 +64,11 @@ describe('shipyard stock against real Nova data', () => {
             }
             rolls.add(buyRandomDayRoll(shuttle, makeCtx({ day: d })));
         }
-        // Day roll disabled (BUY_RANDOM_DAY_ROLL_ENABLED): nonzero
-        // BuyRandom is always for sale...
-        expect(open.size).toBe(100);
-        // ...but the underlying roll mechanism still spreads across days,
-        // ready for the eventual hide-on-failed-roll re-enable.
+        // The day roll is on (BUY_RANDOM_DAY_ROLL_ENABLED): the original
+        // stocked Ryll's Shuttle on 3 of 11 days (reference ryllprices),
+        // and the 35% roll spreads the same way here.
+        expect(open.size).toBeGreaterThan(15);
+        expect(open.size).toBeLessThan(60);
         expect(rolls.size).toBeGreaterThan(5);
     });
 });

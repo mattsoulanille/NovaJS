@@ -144,8 +144,8 @@ export function shipBuyRandomPasses(ship: ShipData,
 
 /**
  * The day's 0-99 roll for this ship at this shipyard — compared against
- * BuyRandom when {@link BUY_RANDOM_DAY_ROLL_ENABLED}. Exported so the roll
- * mechanism stays under test while the switch is off.
+ * BuyRandom when {@link BUY_RANDOM_DAY_ROLL_ENABLED} (on). Exported so the
+ * roll mechanism stays under test on its own.
  */
 export function buyRandomDayRoll(ship: ShipData,
     ctx: ShipyardContext): number {
@@ -337,9 +337,9 @@ function buyVisible(ship: ShipData, ctx: ShipyardContext): boolean {
     }
     // A ship that is never for sale (BuyRandom 0 — Vell-os craft,
     // mission-only variants) is HIDDEN, not shown greyed as "isn't for
-    // sale" (Matthew, 2026-08-15: hide ships that aren't for sale). This
-    // is the same treatment his ruling gives a failed day roll once
-    // BUY_RANDOM_DAY_ROLL_ENABLED returns: not-for-sale means absent.
+    // sale" (Matthew, 2026-08-15: hide ships that aren't for sale). A
+    // failed day roll is hidden the same way, as the original hides it
+    // (reference ryllprices / R22): not-for-sale means absent.
     if (!shipBuyRandomPasses(ship, ctx)) {
         return false;
     }
@@ -360,9 +360,10 @@ function buyVisible(ship: ShipData, ctx: ShipyardContext): boolean {
  * shipyard dialog", Bible ~:2451 — with ties broken by ascending id for a
  * deterministic, resource-order list).
  *
- * BuyRandom and visibility: the day roll is currently DISABLED
- * ({@link BUY_RANDOM_DAY_ROLL_ENABLED}), so only BuyRandom 0 ("never
- * sold") affects the shop at all. Per Matthew's ruling a failed day roll
+ * BuyRandom and visibility: the day roll is ON
+ * ({@link BUY_RANDOM_DAY_ROLL_ENABLED}; reference "Ryll shipyard prices
+ * (ryllprices)"), and BuyRandom 0 is "never sold" whatever the roll. Per
+ * Matthew's ruling, and as the original does, a failed day roll
  * HIDES the ship from this list rather than greying it, which is what
  * buyVisible below does; the outfitter now shares both the mechanism and
  * that treatment (day_roll.ts, outfitter_rules' buyVisible). The Flags3

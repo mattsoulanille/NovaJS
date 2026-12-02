@@ -58,8 +58,18 @@
  * are wired that way already (shipyard_stock_rules' buyVisible and
  * outfitter_rules' buyVisible), so flipping this one constant is the whole
  * of turning it on.
+ *
+ * ON since reference "Ryll shipyard prices (ryllprices)" (2026-12-01):
+ * Matthew's report that NovaJS's Ryll shipyard did not match the original
+ * came down to this switch, not the prices. With a stock pilot the
+ * original showed 9-15 of Ryll's 20 hulls a day over eleven days (Viper,
+ * Terrapin, Asteroid Miner, IDA Frigate and Thunderhead every day; the
+ * BuyRandom-35 Shuttle and Heavy Shuttle 3 and 5 days; the "- used -"
+ * hulls one to five at a time), each one priced exactly as NovaJS prices
+ * it, where NovaJS listed all 20 every day. R22 (wave 40) measured the
+ * same per-item, per-day, hide-on-failure roll in the outfitter.
  */
-export const BUY_RANDOM_DAY_ROLL_ENABLED = false;
+export const BUY_RANDOM_DAY_ROLL_ENABLED = true;
 
 /** Where a day roll is being made — the salt that keeps shops independent. */
 export type DayRollShop = 'buy' | 'hire' | 'outfit';
