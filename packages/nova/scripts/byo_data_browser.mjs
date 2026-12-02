@@ -640,6 +640,12 @@ if (PHASES.includes('library')) {
             add(`Scenarios/${TC}/Nova Files/${name}`, path.join(tcDir, name));
         }
     }
+    // A plug-in pack that ships an EMPTY Nova Files (Polycon does: a
+    // .DS_Store): it goes on the base Nova Files, not alone.
+    const PACK = 'Nuke Pack';
+    add(`Scenarios/${PACK}/Nova Files/.DS_Store`, path.join(NOVA_DATA, 'README.md'));
+    add(`Scenarios/${PACK}/Nova Files/Read Me.txt`, path.join(NOVA_DATA, 'README.md'));
+    add(`Scenarios/${PACK}/Plug-ins/Nuke.rez`, path.join(CONVERTED_DIR, 'Plug-ins/Nuke/Nuke.rez'));
     add(`Scenarios/${TC}/Play White Dwarf.nplay`, path.join(NOVA_DATA, 'README.md'));
     add(`Scenarios/${TC}/White Dwarf Cheats.rez`, path.join(NOVA_DATA, 'Plug-ins/Starbridge Bay.rez'));
     add(`Scenarios/${TC}/Readme.txt`, path.join(NOVA_DATA, 'README.md'));
@@ -671,7 +677,7 @@ if (PHASES.includes('library')) {
         .map(b => b.innerText.replace(/\n/g, ' | ')));
     console.log('  picker: ' + JSON.stringify(listed));
     await page.screenshot({ path: path.join(OUT, 'library_picker.png') });
-    check(JSON.stringify(listed.map(l => l.split(' | ')[0])) === JSON.stringify(['EV Nova', AL, TC]),
+    check(JSON.stringify(listed.map(l => l.split(' | ')[0])) === JSON.stringify(['EV Nova', AL, PACK, TC]),
         'library: the base game "EV Nova" and the two scenarios in Scenarios/');
     check(listed.some(l => l.startsWith(`${AL} | 1 plug-in · the base Nova Files`)),
         'library: a plug-in-only scenario on the base Nova Files');
@@ -767,6 +773,17 @@ if (PHASES.includes('library')) {
     await titleBuilt(page);
     check(JSON.stringify(names(await registry('novajs:pilots'))) === JSON.stringify(serverPilots),
         'library: the server-data scenario keeps its pilots');
+
+    // 7. The pack with an empty Nova Files: on the base, into space.
+    check(listed.some(l => l.startsWith(`${PACK} | 1 plug-in · the base Nova Files`)),
+        'library: an empty Nova Files counts as none (the base Nova Files)');
+    await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.novaByoTest?.pickingScenario?.(), { timeout: 60000, polling: 100 });
+    await page.evaluate(a => window.novaByoTest.pickScenario(a), PACK);
+    await newPilotIntoSpace(page);
+    const packFiles = await page.evaluate(() => window.novaBoot.local.mount.entries.map(e => e.path));
+    check(packFiles.includes('Nova Files/Nova Data 1.ndat') && packFiles.includes('Plug-ins/Nuke Pack/Nuke.rez'),
+        `library: ${PACK} loads the base Nova Files with its plug-in, and flies`);
 }
 
 // ── real: Matthew's own library, and the never-fatal scenario picker ──
@@ -774,23 +791,36 @@ if (PHASES.includes('real')) {
     // REAL_LIBRARY (default ~/Projects/NovaJS/tmp/evn_test, read in place):
     // the base Nova Files plus a selection of its Scenarios/ (all of it is
     // 4 GB), with everything that sits in them — readmes, pictures, fonts,
-    // videos, archives, Mac-copy folders. Symlinks and .app bundles are not
-    // copied (the test hook's private folder has no links; an app is not
-    // game data). Plus one deliberately broken scenario, to show recovery.
+    // videos, archives, Mac-copy folders. Symlinks are not copied (the test
+    // hook's private folder has no links). Of an .app bundle only
+    // Contents/Resources/Nova Files is copied: the one data folder the page
+    // looks for there (Ashen Galaxy); never Contents/MacOS. Plus one
+    // deliberately broken scenario, to show recovery, and "Polycon (moved)":
+    // Polycon's plug-ins moved into its Nova Files, as Matthew tried
+    // (2026-12-02): a data set with no stars, no stock art.
     const LIBRARY = process.env.REAL_LIBRARY
         ?? path.join(os.homedir(), 'Projects/NovaJS/tmp/evn_test');
     const picks = (process.env.REAL_SCENARIOS
-        ?? 'EV Classic for Nova,EV Override for Nova,Advanced Launchers,Extra Outfits,Planet Rico,Acheron')
+        ?? 'EV Classic for Nova,EV Override for Nova,Advanced Launchers,Extra Outfits,'
+        + 'Planet Rico,Acheron,Polycon,Ashen Galaxy')
         .split(',');
     const files = [];
     const walk = (abs, rel) => {
         for (const name of fs.readdirSync(abs)) {
-            if (name.startsWith('.')) {
+            // .DS_Store is kept: Polycon's Nova Files holds only that.
+            if (name.startsWith('.') && name !== '.DS_Store') {
                 continue;
             }
             const full = path.join(abs, name);
             const stat = fs.lstatSync(full);
-            if (stat.isSymbolicLink() || (stat.isDirectory() && name.endsWith('.app'))) {
+            if (stat.isSymbolicLink()) {
+                continue;
+            }
+            if (stat.isDirectory() && name.endsWith('.app')) {
+                const novaFiles = path.join(full, 'Contents/Resources/Nova Files');
+                if (fs.existsSync(novaFiles)) {
+                    walk(novaFiles, `${rel}/${name}/Contents/Resources/Nova Files`);
+                }
                 continue;
             }
             if (stat.isDirectory()) {
@@ -804,11 +834,18 @@ if (PHASES.includes('real')) {
     for (const scenario of picks) {
         walk(path.join(LIBRARY, 'Scenarios', scenario), `Scenarios/${scenario}`);
     }
+    const polyconPlugins = path.join(LIBRARY, 'Scenarios/Polycon/Plug-ins');
+    if (fs.existsSync(polyconPlugins)) {
+        for (const name of fs.readdirSync(polyconPlugins).filter(n => !n.startsWith('.'))) {
+            files.push({ path: `Scenarios/Polycon (moved)/Nova Files/${name}`,
+                url: FILES + serve(path.join(polyconPlugins, name)) });
+        }
+    }
     const broken = path.join(OUT, 'broken Nova Data 1.rez');
     fs.writeFileSync(broken, Buffer.concat([Buffer.from('BRGR'), Buffer.alloc(60, 0xff)]));
     files.push({ path: 'Scenarios/Broken Scenario/Nova Files/Nova Data 1.rez', url: FILES + serve(broken) });
     console.log(`real library: ${files.length} files, ${(folderBytes(files) / 1e6).toFixed(1)} MB`
-        + ` (${picks.join(', ')} + Broken Scenario)`);
+        + ` (${picks.join(', ')} + Polycon (moved) + Broken Scenario)`);
 
     const browser = await launch('real');
     const page = await browser.newPage();
@@ -843,7 +880,8 @@ if (PHASES.includes('real')) {
         .map(b => b.innerText.replace(/\n/g, ' | ')));
     console.log('  picker:\n    ' + listed.join('\n    '));
     await page.screenshot({ path: path.join(OUT, 'real_picker.png') });
-    check(listed.length === picks.length + 2, 'real: every scenario listed (with "EV Nova")');
+    const extra = fs.existsSync(polyconPlugins) ? 1 : 0;
+    check(listed.length === picks.length + 2 + extra, 'real: every scenario listed (with "EV Nova")');
 
     // 2. EV Classic for Nova: the scenario with "EV Haikus.gif" in its Nova Files.
     await pick('EV Classic for Nova');
@@ -883,8 +921,59 @@ if (PHASES.includes('real')) {
     check((await scenarioInfo())?.scenario === 'EV Override for Nova',
         'real: recovered into another scenario from the picker');
 
-    // 5. More real scenarios.
-    for (const id of picks.filter(p => p !== 'EV Classic for Nova' && p !== 'EV Override for Nova')) {
+    // 5. Polycon as it is on disk (an empty Nova Files beside its
+    //    plug-ins): on the base Nova Files, and a new pilot flies.
+    const intoSpace = async (id, shot) => {
+        await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
+        await pick(id);
+        const info = await scenarioInfo();
+        await page.keyboard.press('n');
+        await wait(1500);
+        await page.keyboard.press('Enter');
+        const inSpace = await waitKind(page, ['inSpace'], 120000).then(() => true, () => false);
+        await wait(3000);
+        await page.screenshot({ path: path.join(OUT, shot) });
+        console.log(`  ${id}: ${info?.files} files, ${inSpace ? 'in space' : `not in space (${await kind(page)})`}`);
+        return { info, inSpace };
+    };
+    if (picks.includes('Polycon')) {
+        const polycon = await intoSpace('Polycon', 'real_polycon_space.png');
+        const polyconFiles = await page.evaluate(() =>
+            window.novaBoot.local.mount.entries.map(e => e.path));
+        check(polycon.info?.scenario === 'Polycon'
+            && polyconFiles.includes('Plug-ins/Polycon/Polycon Core 1.rez')
+            && polyconFiles.some(p => p.startsWith('Nova Files/Nova Graphics'))
+            && polycon.inSpace, 'real: Polycon (empty Nova Files) loads on the base and flies');
+    }
+    // 6. Polycon's plug-ins moved into its Nova Files, as Matthew tried:
+    //    no rlëD 700 (stars) and no stock art, but Enter Ship works.
+    if (extra) {
+        const moved = await intoSpace('Polycon (moved)', 'real_polycon_moved_space.png');
+        check(moved.inSpace, 'real: a data set without the stars still enters space');
+    }
+    // 7. Ashen Galaxy: its Nova Files is in its app bundle, and they are Mac
+    //    resource-fork files: found, and a clear error at the picker.
+    //    Acheron is the same (Acheron.app/Contents/Resources/Nova Files,
+    //    Mac files; only a Renegade Enhance plug-in beside it).
+    const macTcs = ['Ashen Galaxy', 'Acheron'].filter(id => picks.includes(id));
+    for (const id of macTcs) {
+        await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
+        const detail = await page.waitForFunction(s => window.novaByoTest?.pickingScenario?.()
+            && document.querySelector(`#nova-byo-scenarios button[data-scenario="${s}"]`)?.innerText,
+        { timeout: 120000, polling: 100 }, id).then(h => h.jsonValue());
+        console.log(`  ${id}: ${String(detail).replace(/\n/g, ' | ')}`);
+        await pick(id, { expectTitle: false });
+        await page.waitForFunction(() => window.novaByoTest?.scenarioError?.(), { timeout: 120000, polling: 200 });
+        const error = await page.evaluate(() => window.novaByoTest.scenarioError());
+        console.log(`  ${id}: ${JSON.stringify(error)}`);
+        await page.screenshot({ path: path.join(OUT, `real_${id.split(' ')[0].toLowerCase()}_picker.png`) });
+        check(String(detail).includes(`${id}.app`) && error?.includes('Mac resource-fork'),
+            `real: ${id}'s Nova Files found in its app; Mac files named at the picker`);
+    }
+
+    // 8. More real scenarios.
+    const done = ['EV Classic for Nova', 'EV Override for Nova', 'Polycon', ...macTcs];
+    for (const id of picks.filter(p => !done.includes(p))) {
         await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
         await pick(id);
         const info = await scenarioInfo();
@@ -894,7 +983,7 @@ if (PHASES.includes('real')) {
     }
     await page.screenshot({ path: path.join(OUT, 'real_last_title.png') });
 
-    // 6. The picker's "Use the server's data".
+    // 9. The picker's "Use the server's data".
     await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.novaByoTest?.pickingScenario?.(), { timeout: 120000, polling: 100 });
     await page.evaluate(() => window.novaByoTest.escapePicker('serverData'));
@@ -916,6 +1005,16 @@ console.log(`screenshots: ${OUT}`);
 console.log(`console errors (${errors.length}):`);
 for (const e of errors.slice(0, 40)) {
     console.log('  ' + e);
+}
+// All of them, by kind (ids and line numbers folded together).
+const kinds = new Map();
+for (const e of errors) {
+    const key = e.split('\n')[0].replace(/nova:\d+/g, 'nova:N').replace(/:\d+:\d+/g, '').slice(0, 140);
+    kinds.set(key, (kinds.get(key) ?? 0) + 1);
+}
+console.log('console errors by kind:');
+for (const [key, count] of [...kinds].sort((a, b) => b[1] - a[1])) {
+    console.log(`  ${String(count).padStart(4)}  ${key}`);
 }
 if (failures.length > 0) {
     console.log(`FAILED: ${failures.length}`);
