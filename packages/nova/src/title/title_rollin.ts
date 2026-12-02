@@ -114,6 +114,22 @@ export type RowView =
 export class TitleRollIn {
     private readonly counts: number[];
     private indices: number[];
+    /**
+     * Rows whose strip ended after a LATER row had landed: they never
+     * land, their strip stays on its last frame and their buttons are not
+     * drawn (still pressable, as any hidden button). MEASURED (reference
+     * "Total-conversion title screens (tctitle)"): Starfleet Adventures
+     * over the stock Nova Files has a zero-frame lower row (its spïn 610
+     * is 0 x 0) and the stock 11- and 10-frame upper rows; the lower row's
+     * Quit and About landed about 12 ticks in, the upper rows ran on to
+     * their strips' last frames (matched frame for frame against PICT
+     * 8031) and stayed there, and New Pilot, Open Pilot, Enter Ship and Set
+     * Prefs were never drawn. In the stock (11, 10, 11) and Colosseum (2,
+     * 2, 2) roll-ins the rows land top to bottom, so it never happens. The
+     * rule "a later row landed first" is the simplest reading of that one
+     * case (GUESS beyond it).
+     */
+    private stuck: boolean[];
     /** 0..EMBLEM_ALPHA_MAX. */
     private alpha: number;
 
@@ -126,10 +142,11 @@ export class TitleRollIn {
         this.counts = rows.map(row => row.frames);
         this.indices = background ? [...this.counts]
             : initialSlideIndices(this.counts);
+        this.stuck = this.counts.map(() => false);
         this.alpha = background ? EMBLEM_ALPHA_MAX : 0;
     }
 
-    /** Every row has landed (its buttons are drawn). */
+    /** Every row's strip has ended (landed, or stuck on its last frame). */
     get rowsDone(): boolean {
         return this.indices.every((index, i) => index >= this.counts[i]);
     }
@@ -147,7 +164,9 @@ export class TitleRollIn {
     row(i: number): RowView {
         const index = this.indices[i];
         if (index >= this.counts[i]) {
-            return { kind: 'buttons' };
+            return this.stuck[i]
+                ? { kind: 'slide', frame: this.counts[i] - 1 }
+                : { kind: 'buttons' };
         }
         return index < 0 ? { kind: 'hidden' } : { kind: 'slide', frame: index };
     }
@@ -167,7 +186,11 @@ export class TitleRollIn {
             }
             const next = index + 1;
             if (next === this.counts[row]) {
-                cues.push({ kind: 'end', row });
+                if (this.laterRowLanded(row)) {
+                    this.stuck[row] = true;
+                } else {
+                    cues.push({ kind: 'end', row });
+                }
             }
             return next;
         });
@@ -188,8 +211,22 @@ export class TitleRollIn {
      */
     skip(): boolean {
         const wasRunning = !this.rowsDone;
-        this.indices = [...this.counts];
+        if (wasRunning) {
+            // Every row lands, a row that would have stuck too (GUESS).
+            this.indices = [...this.counts];
+            this.stuck = this.counts.map(() => false);
+        }
         return wasRunning;
+    }
+
+    /** A row below `row` has already landed (before this tick). */
+    private laterRowLanded(row: number): boolean {
+        for (let j = row + 1; j < this.counts.length; j++) {
+            if (this.indices[j] >= this.counts[j] && !this.stuck[j]) {
+                return true;
+            }
+        }
+        return false;
     }
 }
 

@@ -119,6 +119,46 @@ describe('title roll-in', () => {
         expect(rollIn.row(2)).toEqual({ kind: 'buttons' });
         expect(rollIn.tick()).toEqual([]);
     });
+
+    it('lands Colosseum\'s 2-frame rows top to bottom', () => {
+        const rows = SLIDE_ROWS.map(r => ({ ...r, frames: 2, width: 2, height: 1 }));
+        const rollIn = new TitleRollIn(rows);
+        const { cues } = runToEnd(rollIn);
+        expect(cues.flatMap(([t, c]) => c.filter(x => x.kind === 'end')
+            .map(x => [t, x.row]))).toEqual([[3, 0], [4, 1], [5, 2]]);
+        expect([0, 1, 2].map(i => rollIn.row(i).kind))
+            .toEqual(['buttons', 'buttons', 'buttons']);
+    });
+
+    it('leaves a row on its last strip frame when a lower row landed first '
+        + '(Starfleet Adventures over the stock files: the stock 11 / 10 '
+        + 'frame upper rows, a zero-frame lower row)', () => {
+            const rows = [SLIDE_ROWS[0], SLIDE_ROWS[1], { ...SLIDE_ROWS[2], frames: 0 }];
+            const rollIn = new TitleRollIn(rows);
+            expect(initialSlideIndices([11, 10, 0])).toEqual([-1, -6, -11]);
+            const { cues } = runToEnd(rollIn);
+            // Only the lower row lands (tick 11); the upper rows run to
+            // their strips' ends (ticks 12 and 16) and stay there.
+            expect(cues.flatMap(([t, c]) => c.filter(x => x.kind === 'end')
+                .map(x => [t, x.row]))).toEqual([[11, 2]]);
+            expect(rollIn.row(0)).toEqual({ kind: 'slide', frame: 10 });
+            expect(rollIn.row(1)).toEqual({ kind: 'slide', frame: 9 });
+            expect(rollIn.row(2)).toEqual({ kind: 'buttons' });
+            expect(rollIn.rowsDone).toBeTrue();
+            expect(rollIn.emblemOpacity).toBe(1);
+            // A click once it is over changes nothing.
+            expect(rollIn.skip()).toBeFalse();
+            expect(rollIn.row(0).kind).toBe('slide');
+        });
+
+    it('lands every row when no strip exists (Starfleet Adventures alone: '
+        + 'no spïn 608 / 609, a 0 x 0 610)', () => {
+            const rows = SLIDE_ROWS.map(r => ({ ...r, frames: 0 }));
+            const rollIn = new TitleRollIn(rows);
+            rollIn.tick();
+            expect([0, 1, 2].map(i => rollIn.row(i).kind))
+                .toEqual(['buttons', 'buttons', 'buttons']);
+        });
 });
 
 describe('title roll-in tick clock', () => {

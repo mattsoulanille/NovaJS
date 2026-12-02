@@ -165,6 +165,14 @@ describe("TitleScreenParse", () => {
         expect(titleSprite(idSpace, undefined).source).toBe("none");
     });
 
+    it("keeps a 0 x 0 spïn's zero frames (Starfleet Adventures' spïn 610)", () => {
+        const idSpace = getEmptyNovaResources();
+        picture(idSpace, "PICT", 8000);
+        const sprite = titleSprite(idSpace, spin(idSpace, 610, 8000, -1, [0, 0], [0, 0]));
+        expect([sprite.source, sprite.frameWidth, sprite.frameHeight,
+            sprite.columns * sprite.rows]).toEqual(["pict", 0, 0, 0]);
+    });
+
     describe("on the stock data", () => {
         it("is the built-in stock title, piece for piece", async () => {
             const np = await stockNovaParse();

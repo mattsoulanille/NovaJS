@@ -27,7 +27,8 @@ export interface TitleSpriteData {
     /** spïn xSize / ySize: one frame's size in pixels. */
     frameWidth: number;
     frameHeight: number;
-    /** spïn xTiles / yTiles: the frames' grid, read row by row. */
+    /** spïn xTiles / yTiles: the frames' grid, read row by row. Either
+     * may be 0 (no frames: Starfleet Adventures' 0 x 0 spïn 610). */
     columns: number;
     rows: number;
 }

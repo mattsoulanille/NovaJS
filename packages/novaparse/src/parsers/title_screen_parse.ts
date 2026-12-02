@@ -41,7 +41,9 @@ export function titleSprite(idSpace: NovaResources, spin: SpinResource | undefin
     const [columns, rows] = spin.spriteTiles;
     const shape = {
         frameWidth: Math.max(0, frameWidth), frameHeight: Math.max(0, frameHeight),
-        columns: Math.max(1, columns), rows: Math.max(1, rows),
+        // As the data says, 0 included: Starfleet Adventures' spïn 610 is
+        // 0 x 0 tiles, a slide of NO frames (its row lands at once).
+        columns: Math.max(0, columns), rows: Math.max(0, rows),
     };
     const rled = idSpace.rlëD[spin.spriteID];
     if (rled) {

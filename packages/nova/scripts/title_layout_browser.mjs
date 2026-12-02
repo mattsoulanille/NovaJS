@@ -21,6 +21,10 @@
  *   rlëD buttons at those positions instead, as the original draws them
  *   (reference "Total-conversion title screens (tctitle)").
  * - EXPECT=stock checks the stock title is where it always was.
+ * - EXPECT=sfa-layered (Starfleet Adventures' files as plug-ins over the
+ *   stock Nova Files) expects only Quit and About drawn, the upper rows'
+ *   stock strips left on their last frames at the top left, as the
+ *   original shows.
  *
  * Exits 0 when every check passed and the page logged no errors.
  *
@@ -162,7 +166,18 @@ try {
     fs.writeFileSync(path.join(OUT, `${LABEL}_layout.json`), JSON.stringify(report, null, 1));
 
     check(report.buttons.length === 6, 'six buttons');
-    check(report.buttons.every(b => b.visible && b.size[0] > 0), 'every button drawn');
+    if (EXPECT === 'sfa-layered') {
+        // Starfleet Adventures over the stock files: the stock 11 / 10
+        // frame upper strips at its Slide1/2 (0,0) / (8,0) end after its
+        // zero-frame lower row landed, so they stay on their last frames
+        // and only Quit and About are drawn, as on the original (reference
+        // tctitle).
+        const drawn = report.buttons.filter(b => b.visible).map(b => b.label);
+        check(drawn.join() === 'Quit Nova,About Nova',
+            `Starfleet Adventures over the stock files: only the lower row's buttons drawn (${drawn})`);
+    } else {
+        check(report.buttons.every(b => b.visible && b.size[0] > 0), 'every button drawn');
+    }
     check(report.logo.frames > 0 && report.logo.ink.every(v => v > 0.02),
         `every logo frame has ink (${report.logo.ink.join(', ')})`);
 
