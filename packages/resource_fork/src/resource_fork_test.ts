@@ -1,4 +1,4 @@
-import { isRez, parseResourceFork, readResourceFork, readRez, ResourceMap } from "./index.js";
+import { encode_macroman, isRez, parseResourceFork, readResourceFork, readRez, ResourceMap } from "./index.js";
 import { buildResourceFork } from "./write.js";
 import * as fs from 'fs';
 import * as path from 'path';
@@ -170,5 +170,44 @@ describe("resourceFork", () => {
             expect(() => buildResourceFork([{ type: "abc", id: 1, data: [] }]))
                 .toThrowError(/must be 4 bytes/);
         });
+    });
+});
+
+describe("readRez entry indices", () => {
+    // A .rez's resource infos name their data by ENTRY INDEX, counted from
+    // the header's firstIndex. Most files start at 1; White Dwarf's Nova
+    // Titles .rez files do not, and reading `index - 1` lost every resource
+    // of theirs (no data at all).
+    function rez(firstIndex: number): ArrayBuffer {
+        const data = [1, 2, 3];
+        const bytes: number[] = [];
+        const u32le = (n: number) => bytes.push(n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >>> 24) & 0xff);
+        const u32be = (n: number) => bytes.push((n >>> 24) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff);
+        bytes.push(...[..."BRGR"].map(c => c.charCodeAt(0)));
+        u32le(1);           // version
+        u32le(0);           // (header word)
+        u32le(0);           // (skipped)
+        u32le(firstIndex);
+        u32le(2);           // one resource + the map
+        const headerEnd = 24 + 2 * 12;
+        u32le(headerEnd); u32le(data.length); u32le(0);
+        u32le(headerEnd + data.length); u32le(0); u32le(0);
+        bytes.push(...data);
+        u32be(0); u32be(1); // map: (unused), one type
+        for (let i = 0; i < 12; i++) { bytes.push(0); }
+        u32be(firstIndex);
+        bytes.push(...encode_macroman("wëap"));
+        bytes.push(0, 128);  // id 128
+        const name = [..."blaster"].map(c => c.charCodeAt(0));
+        bytes.push(...name, ...new Array(256 - name.length).fill(0));
+        return new Uint8Array(bytes).buffer;
+    }
+
+    it("reads each resource's data from its own entry, whatever the first index", () => {
+        for (const first of [1, 128]) {
+            const map = parseResourceFork(rez(first));
+            expect(map["wëap"][128].name).withContext(String(first)).toBe("blaster");
+            expect(map["wëap"][128].shortArray).withContext(String(first)).toEqual([1, 2, 3]);
+        }
     });
 });

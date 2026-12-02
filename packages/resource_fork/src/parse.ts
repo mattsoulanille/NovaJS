@@ -117,7 +117,10 @@ export function readRez(dataView: DataView): ResourceMap {
         if (!resources.hasOwnProperty(resType)) {
             resources[resType] = {};
         }
-        resources[resType][id] = new Resource(resType, id, name, resourceData[index - 1]);
+        // Entry indices count from the header's firstIndex (usually 1, not
+        // always: White Dwarf's Nova Titles .rez files start elsewhere).
+        resources[resType][id] = new Resource(resType, id, name,
+            resourceData[index - firstIndex]);
     }
 
     return resources;
