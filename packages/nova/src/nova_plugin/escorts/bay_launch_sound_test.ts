@@ -81,6 +81,13 @@ function fightersOf(world: World, carrier: string) {
         && entity.components.get(SourceComponent) === carrier).length;
 }
 
+/**
+ * These specs parse the ARPIA plug-in on top of the real game data, which
+ * passes in a few seconds on an idle machine but went past Jasmine's 5 s
+ * default twice while several builds ran at once (2026-12-02).
+ */
+const ARPIA_SPEC_TIMEOUT_MS = 30_000;
+
 describe('a Hayai Bay launch is heard exactly once (ARPIA)', () => {
     it('emits one SoundEvent per launch and none for a refused '
         + 'press, the trigger held throughout', async () => {
@@ -129,7 +136,7 @@ describe('a Hayai Bay launch is heard exactly once (ARPIA)', () => {
             // only while no copy is playing (bayloop), never as a loop.
             expect(heard.every(data => data.loop === true && !data.stop))
                 .toBeTrue();
-        });
+        }, ARPIA_SPEC_TIMEOUT_MS);
 
     it('forwards the launch sound to the display once across a rollback '
         + 'that re-simulates the launch tick', async () => {
@@ -216,7 +223,7 @@ describe('a Hayai Bay launch is heard exactly once (ARPIA)', () => {
             expect(launchSounds(after).length)
                 .withContext('the re-simulated launch is not heard again')
                 .toBe(0);
-        });
+        }, ARPIA_SPEC_TIMEOUT_MS);
 });
 
 /**
