@@ -96,14 +96,36 @@ scenarios and save pilot files and gameplay preferences per-scenario."
 The player picks ONE game folder or a LIBRARY (a folder of scenarios); both
 are read by the same rules, a single game being a library of one.
 
-**What is a scenario.** A folder holding any of: a `Nova Files` folder (any
-case), a plug-ins folder (below), or a `.nplay` file. Its id is its folder
-name. The picked folder P:
+**The recommended layout** (Matthew, 2026-12-01; the "choose your folder"
+panel shows it too):
 
-* P itself is a scenario when it has one of those; it is listed first, and
-  its Nova Files is the library's **base** for the plug-in-only scenarios;
-* every child folder of P that is a scenario is one (one level: a library
-  of libraries is not searched);
+```
+EV Nova/                   <- pick this folder
+├── Nova Files/            the base game
+├── Plug-ins/              (optional) the base game's plug-ins
+├── Pilots/                (optional) original pilot files
+└── Scenarios/
+    ├── Acheron/           Plug-ins/ (and Pilots/) on the base game
+    └── EV Override/       its own Nova Files/ (a total conversion)
+```
+
+The root is listed as the scenario **"EV Nova"** (the base game with its own
+Plug-ins), and its Nova Files is the base for every plug-in-only scenario;
+each folder in `Scenarios/` is a scenario. The older layouts keep working: a
+flat folder of scenario folders, one game folder, the Nova Files folder
+alone.
+
+**What is a scenario.** A folder holding any of: a `Nova Files` folder (any
+case), a plug-ins folder (below), or a `.nplay` file. Its id is the name of
+the folder holding its Nova Files / Plug-ins / Pilots (Matthew's ruling),
+except that a library's root is "EV Nova". The picked folder P:
+
+* P itself is a scenario when it has one of those; it is listed first (as
+  "EV Nova" in a library, under its own name when picked alone), and its
+  Nova Files is the library's **base** for the plug-in-only scenarios;
+* every folder in P's `Scenarios/` (any case) that is a scenario is one, and
+  so is every child folder of P that is a scenario (one level: deeper
+  libraries are not searched);
 * P is the Nova Files folder itself (named so, or holding `.ndat` files,
   with no scenario inside): one scenario, Nova Files only — a web page cannot
   see a picked folder's parent, so no plug-ins load, and the player is told
@@ -119,13 +141,13 @@ or base Nova Files, `.nplay`); the choice is remembered per browser
 
 | Folder or file | Rule |
 |---|---|
-| `Nova Files` (any case) | its own, when the browser can list it; a symlink (`Extra Outfits/Nova Files -> ../../Nova Files`) counts if the browser follows it |
+| `Nova Files` (any case) | its own, when the browser can list it — and then ONLY its own: a total conversion loads no stock Nova Files underneath (Matthew: "If there's a Nova Files folder, omit the original nova files"); a symlink (`Extra Outfits/Nova Files -> ../../Nova Files`) counts if the browser follows it |
 | no listable Nova Files | the library's base (P's own); else the base Nova Files the player picked ONCE ("Where is the base game?", remembered in IndexedDB for every scenario that needs it) |
 | `Plug-ins`, `Plug-Ins` (any case), `Nova Plug-ins` | the plug-ins folder: the first that exists, in that order (the EVN Bible calls it the "Nova Plug-Ins" folder); another one present is skipped (logged) |
 | `Plug-ins-mac`, `mac_plugins`, `Mac Plug-ins` | Mac resource-fork copies: skipped silently when a plug-ins folder exists; when it is the only one, it is read, so its plug-ins are listed as unreadable with the .rez advice (Matthew: "this probably has resource fork stuff in it") |
 | loose `.rez`/`.ndat`/`.npif` at the scenario's top level (`White Dwarf Cheats.rez`) | skipped (logged to the console, not shown: Matthew, "Skip them"; the original loads only Nova Files and Plug-ins) |
-| `.nplay` | marks a scenario; its contents are not read (no sample of the format was readable here: macOS privacy blocks ~/Documents to this agent; the scenario's files are found without it) |
-| `Pilots/` | the original's pilot files; not loaded (importing them from the Open Pilot screen is a follow-up) |
+| `.nplay` | marks a scenario but is not required; its contents are ignored (Matthew's sample is one byte: "It might just be for one of the various 'get nova to run on mac again' apps") |
+| `Pilots/` | the original's pilot files: Open Pilot lists them under the scenario's pilots, each with an Import button that runs the original-pilot importer into THIS scenario's pilot list. The files are only read, never written. A Mac pilot (its data in the resource fork; an empty data fork here) is listed as unreadable |
 | archives, `.app` bundles, documents, tmp folders, `pilotlog.txt` | ignored |
 
 Inside the chosen folders, the loader's own rules apply unchanged: Nova
@@ -134,6 +156,17 @@ plug-in made of the files directly inside it (Matthew's folder extension).
 Files are listed under the canonical names `Nova Files/...` and
 `Plug-ins/...` whatever the folders are called, so the fingerprint does not
 depend on it.
+
+**Data sets without the stock Nova Files.** NovaJS had one assumption about
+stock data that a total conversion breaks: an animation whose rlëD the data
+set lacks is parsed with the placeholder sprite sheet `default`, which no
+data source defines, so entering White Dwarf (four such weapons, one on the
+starting ship) failed with "SpriteSheet default is not defined by any data
+source". The aggregator now serves the built-in default sheet for that
+literal id of the three sprite-sheet types (any other missing id still
+rejects). White Dwarf, loaded alone, now flies (harness `library` phase). A
+second fix found on the way (on main now): `.rez` entry indices count from
+the header's firstIndex, which White Dwarf's title files do not start at 1.
 
 **Symlinks.** Whether Chrome's File System Access API lists a symlinked
 folder (and follows it) could not be checked headlessly (the test hook

@@ -461,6 +461,16 @@ export interface PilotDialogActions {
      * without it the Restore button is not shown.
      */
     onRestore?(id: string): Promise<string>;
+    /**
+     * The scenario's ORIGINAL pilot files (its Pilots/ folder, bring-your-
+     * own data): listed under the pilots, each with an Import button that
+     * hands its bytes to onImport. The files are only read. Optional:
+     * without it (the server's data) the section is not shown.
+     */
+    scenarioPilots?: {
+        readonly folder: string;
+        list(): Promise<readonly { name: string, size: number, read(): Promise<Uint8Array> }[]>;
+    };
 }
 
 /**
@@ -798,6 +808,62 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 leftRow.appendChild(b);
             }
             modal.panel.appendChild(leftRow);
+        }
+        if (actions?.scenarioPilots) {
+            const originals = actions.scenarioPilots;
+            const section = document.createElement('div');
+            section.dataset.testid = 'open-pilot-originals';
+            Object.assign(section.style, {
+                marginTop: '12px', paddingTop: '8px', borderTop: '1px solid #d0d0d0',
+                fontSize: '12px',
+            } as Partial<CSSStyleDeclaration>);
+            const heading = document.createElement('div');
+            heading.textContent = `Original pilots in ${originals.folder}:`;
+            heading.style.marginBottom = '4px';
+            section.appendChild(heading);
+            modal.panel.appendChild(section);
+            void originals.list().then(files => {
+                if (files.length === 0) {
+                    heading.textContent = `No original pilots in ${originals.folder}.`;
+                    return;
+                }
+                for (const file of files) {
+                    const row = document.createElement('div');
+                    row.dataset.testid = 'open-pilot-original';
+                    Object.assign(row.style, {
+                        display: 'flex', alignItems: 'center', gap: '8px', margin: '2px 0',
+                    } as Partial<CSSStyleDeclaration>);
+                    const name = document.createElement('span');
+                    name.textContent = file.name;
+                    name.style.flex = '1';
+                    row.appendChild(name);
+                    if (file.size === 0) {
+                        // A Mac pilot keeps its data in the resource fork,
+                        // which a browser cannot read.
+                        const note = document.createElement('span');
+                        note.textContent = 'Mac pilot: can\'t be read here';
+                        note.style.color = '#888';
+                        row.appendChild(note);
+                    } else {
+                        const importOne = button('Import', 'open-pilot-import-original', false);
+                        importOne.style.marginLeft = '0';
+                        importOne.addEventListener('click', () => {
+                            status.textContent = 'Importing…';
+                            void file.read().then(bytes => actions.onImport(bytes, file.name)).then(
+                                result => refresh(result.message),
+                                e => {
+                                    console.warn('Original pilot import failed:', e);
+                                    refresh(`Could not import ${file.name}.`);
+                                });
+                        });
+                        row.appendChild(importOne);
+                    }
+                    section.appendChild(row);
+                }
+            }, e => {
+                console.warn('Could not list the original pilots:', e);
+                heading.textContent = `Could not read ${originals.folder}.`;
+            });
         }
         modal.panel.appendChild(buttonRow(cancel, open));
 
