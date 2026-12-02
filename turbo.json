@@ -24,6 +24,10 @@
             "cache": false,
             "persistent": true,
             "interruptible": true,
+            "passThroughEnv": [
+                "PORT",
+                "NOVA_*"
+            ],
             "dependsOn": [
                 "build"
             ]
