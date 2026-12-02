@@ -68,7 +68,13 @@ class RledResource extends BaseResource {
 
             switch (opcode) {
                 case 0://RLEOpCode_EndOfFrame = 0x00; 
-                    if (currentLine != this.size[1] - 1) {
+                    // A frame may end before its last line: the rows it
+                    // leaves out stay clear (transparent). EV Classic for
+                    // Nova's and EV Override for Nova's rlëDs end their
+                    // frames early (asteroid 128: 35 of 48 lines), and
+                    // refusing them kept those total conversions out of
+                    // space. More lines than the frame has is still wrong.
+                    if (currentLine > this.size[1] - 1) {
                         throw new Error("wrong number of lines in frame!:" + currentLine + "≠" + (this.size[1] - 1));
                     }
                     if (++currentFrame >= this.numberOfFrames) {

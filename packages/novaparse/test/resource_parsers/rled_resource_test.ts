@@ -125,3 +125,21 @@ describe("RledResource PixelRun (opcode 4)", () => {
         expect(rgba(frame, 1)).toEqual([255, 255, 255, 255]);
     });
 });
+
+describe("RledResource frames that end early", () => {
+    // EV Classic for Nova's rlëDs end a frame before its last line (asteroid
+    // 128: 35 of 48 lines); the rows left out are clear, not a load failure.
+    it("leave the missing rows transparent", () => {
+        const RED = 0x7C00;
+        const rled = new ResourceBuilder()
+            .uint16(1).uint16(3).uint16(16).uint16(0).uint16(1).skip(6)
+            .uint32(0x01000000)                             // LineStart: row 0
+            .uint32(0x02000000 | 2).uint16(RED).uint16(0)   // one pixel + pad
+            .uint32(0x00000000)                             // EndOfFrame
+            .resource("rlëD", 502);
+        const frames = new RledResource(rled, defaultIDSpace).frames;
+        expect(frames.length).toEqual(1);
+        expect([...frames[0].data.subarray(0, 4)]).toEqual([255, 0, 0, 255]);
+        expect([...frames[0].data.subarray(4, 12)]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    });
+});
