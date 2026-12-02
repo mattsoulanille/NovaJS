@@ -15,3 +15,8 @@ export const dataFingerprintPath = prefix + "dataFingerprint";
 // The game data a multiplayer room is pinned to, as
 // `<roomDataPath><encoded room name>.json` (404: not pinned yet).
 export const roomDataPath = "/roomData/";
+// One plug-in of the SERVER's own data, resource by resource, as
+// `<serverDataContentsPath><encoded prefix>.json` (null: no such plug-in).
+// Outside /gameData/ on purpose: a page on its own folder still asks the
+// server, not its local host.
+export const serverDataContentsPath = "/serverDataContents/";

@@ -106,9 +106,10 @@ fingerprint does not depend on it.
 
 ### Caching
 
-* **Per-file hash cache** (IndexedDB `novajs-byo/hashes`): SHA-256 keyed by
-  (path, size, modification time). An unchanged folder computes its
-  fingerprint without reading a byte (warm mount: ~1 ms for 22 files).
+* **Per-file digest cache** (IndexedDB `novajs-byo/hashes`): each file's
+  resource digests (see the fingerprint) keyed by (path, size, modification
+  time). An unchanged folder computes its fingerprint without reading a
+  byte (warm mount: ~1 ms for 22 files).
 * **Response cache** (Cache Storage `novajs-data-<build>-<fingerprint>`):
   every game-data answer the local host gave, under its GET URL; the batch
   POST is split per id and answered from the same entries. Keyed by the BUILD
@@ -127,23 +128,54 @@ fingerprint does not depend on it.
 
 ## The data fingerprint (`novaparse/src/data_fingerprint.ts`)
 
+The fingerprint digests what the loader LOADS, not the files it loads it
+from, so a Mac resource-fork plug-in, its `.ndat` copy and its `.rez` copy
+(and a top-level `Nuke` beside a converted `Nuke/Nuke.rez`) match:
+
 ```
-manifest    = every file the loader reads, IN LOAD ORDER (Nova Files, then
-              each Plug-ins entry; a plug-in folder's files inside it), as
-              [path relative to the data root, byte size, SHA-256 of the
-              bytes the loader reads (data fork for .ndat/.npif/.rez,
-              resource fork otherwise)]
-fingerprint = first 32 hex digits of SHA-256(canonical JSON of the manifest)
+for each plug-in, in load order (the Nova Files first, as the plug-in
+"nova"; then each Plug-ins entry, a folder's files inside it):
+    prefix    = its namespace as the loader resolves it (pluginPrefixFor)
+    resources = every (type, id, name, SHA-256 of the data) of the types the
+                loader reads, the plug-in's files merged in load order (a
+                later file's copy of an id replaces the earlier one, as in
+                the id space), sorted by type then id
+    digest    = SHA-256 of [prefix, resources]
+fingerprint = first 32 hex digits of SHA-256 over the [prefix, digest]
+              pairs in load order
 ```
 
-`.mp3`/`.mov` are not game data and are left out, as the loader leaves them
-out. A file the source cannot read (a Mac plug-in in a browser) is listed by
-name with no hash. The plan walks the folders exactly as `IDSpaceHandler`
-does, and `data_fingerprint_test.ts` pins the plan to the order the loader
-really read. The server computes it at start (`game data fingerprint
-631d6e82… (66 files, ~540 ms)` for Matthew's Nova_Data) and serves it at
+**Why that is the load.** A plug-in's files load one after another, so the
+loaded id space is a fold, over the plug-ins in order, of each plug-in's
+merged resources (an id overrides the stock one when that exists, else it
+lives under the plug-in's prefix), and the flag / control-bit namespacing is
+a function of that id space and the prefix order. Equal [prefix, resources]
+sequences therefore load equal data.
+
+**Where a file sits.** It matters exactly when it changes the prefix or the
+load order, and not otherwise: `Nuke` and `Nuke/Nuke.rez` both load as
+"Nuke" at the same position (match); `X.rez` beside `X b.ndat` loads after
+it ("." sorts after " ") while a folder `X` loads before it — the same
+plug-ins in another order, a different fingerprint (spec'd).
+
+Left out: resource types the loader does not read; a plug-in that loads
+nothing (an empty file, a Mac plug-in in a browser, an unreadable entry);
+resource attributes (the loader keeps none); `.mp3`/`.mov`.
+
+**What travels.** The fingerprint plus, per plug-in, its prefix, resource
+count and digest, and the same per resource type (`DataDeclaration`, a few
+KB): enough for the relay to say "Nuke: its wëap resources differ". The
+per-resource lists stay with their owners: the server serves its own at
+`/serverDataContents/<prefix>.json`, so a client whose copy differs from a
+server-pinned room names the resources ("arpia: 3 resources differ (shïp
+415, …)"); a room pinned by another player gets the type-level account.
+
+**Cost.** The server reads every file's resource map and digests each
+resource (Matthew's Nova_Data: 27 plug-ins including Nova Files, 14,919
+resources), started alongside its parse: 640–740 ms at start (the per-file
+byte hash it replaces took ~540 ms). Served at
 `/gameData/dataFingerprint.json`; a mounted page serves its own at the same
-URL. Same files ⇒ same fingerprint, from the server's disk or a browser.
+URL.
 
 ## Multiplayer
 
@@ -161,16 +193,17 @@ Pinned to other files: the player is told which files differ —
 
 > Other players are in this system with different game files, so you are
 > flying here without them.
-> Only you have: Plug-ins/Starbridge Bay.rez
+> Only you have: Starbridge Bay
 
 — and the entry joins `<system id>#<first 12 digits of its fingerprint>`
 instead: the room of everyone with exactly its files. (On a hybrid server
 whose files differ from the player's, the notice says so once per session.)
 
 The relay enforces it (`rollback_relay.ts` data gate): `joinRequest` carries
-the joiner's fingerprint and manifest (`DataDeclaration`, a schema-only
-change under protocol 8); a joiner whose fingerprint differs from the room's
-is refused (`joinRefused`, the reason listing the files) and kept out of the
+the joiner's fingerprint and per-plug-in summary (`DataDeclaration`, a
+schema-only change under protocol 8); a joiner whose fingerprint differs from
+the room's is refused (`joinRefused`, the reason naming the plug-ins and
+resource types) and kept out of the
 room's votes, hashes and inputs. The refused client's simulation worker
 detaches from the room and plays on alone (the rare race where two
 different players enter an empty room in the same instant). A joiner that
@@ -285,6 +318,60 @@ the cache).
   room channel until its next jump (it re-checks then).
 * **Relay-only rooms are not archived**, so a long-lived room's log grows and
   a late joiner replays all of it.
+
+## Future: code rooms and a pure relay (sketch)
+
+Matthew (2026-12-01): "I'm kind of imagining a situation where it lets
+people join rooms by code, and if someone tries to join with different
+plug-ins, they get booted. The server doesn't have to simulate the world and
+just passes messages for clients. This also opens up the possibility of
+WebRTC as an even later change." A sketch, with its open questions; nothing
+of it is built.
+
+**Rooms by code.** Instead of one public room per system, a player creates a
+room and shares its code; others join by the code. A room is a group that
+travels together, so it spans systems: its members may be in different
+systems at once. Two shapes: (a) the code names a group, and each system the
+group is in is a sub-room `<code>/<system id>` (today's per-system rollback
+rooms, scoped to the group: little changes in the netcode); (b) one timeline
+for the whole galaxy (every system simulated by somebody — far more work).
+(a) is the natural first step. Open: can a member fly alone in a system the
+others are not in (yes, in (a), as a one-peer sub-room)? Does a public
+"lobby" of open codes exist?
+
+**Booted on mismatch.** The content fingerprint above is what the members
+compare: the relay holds the room's fingerprint as an opaque string (the
+room creator's) and refuses a joiner whose differs, handing it the creator's
+per-plug-in summary so the joiner's client can say which plug-ins differ.
+The relay never needs game data.
+
+**Starting state without an archive.** Today a joiner gets a baseline from
+the server's archive sim. Without one: (1) replay the sub-room's whole input
+log from genesis (works today on relay-only rooms; cost grows with the
+room's age); (2) a member uploads a wire snapshot at a checkpoint tick on
+request, several members' state hashes for that tick vouch for it (the
+2-voter rule: trust the clients), and the relay forwards it with the log
+tail. (2) needs a "snapshot request" message and a rule for who answers.
+Open: what if the only member is the one who desynced?
+
+**Room rules.** Today the server's settings. In a code room the creator sets
+them at creation; they travel in the room's first record (as `roomRules`
+does now), so every member applies the same rules at the same tick. Open:
+can they change mid-room (a vote, or the creator)?
+
+**WebRTC.** The relay becomes signalling only (the code lookup, SDP and ICE
+exchange); members connect by data channels. Mesh: each member sends its
+input records to every other (N−1 uploads each; fine for the handful of
+players a room has). Host peer: one member plays the relay's part (tick
+clock, input log, catch-up) — the relay code already runs in a page
+(`client/byo/local_relay.ts`), so a host is that, with data channels as its
+"sockets"; simpler ordering, but the host leaving needs a hand-over. The
+rollback exchange wants an ordered, reliable channel for input records and
+the clock (a stalled record forces a rollback anyway, so reliability beats
+latency), and could use an unordered, unreliable one for state hashes and
+speed votes. TURN is needed for peers behind symmetric NAT: either the relay
+server also runs TURN, or such players fall back to today's WebSocket relay
+(which keeps working unchanged). Open: mesh or host first; TURN costs.
 
 ## Safari and Firefox
 
