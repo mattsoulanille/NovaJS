@@ -39,5 +39,6 @@ export function getDefaultNovaIDs(): NovaIDs {
         InterfaceColors: [],
         Nebula: [],
         Dialog: [],
+        TitleScreen: [],
     }
 }

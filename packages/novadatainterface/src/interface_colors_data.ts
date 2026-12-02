@@ -3,8 +3,8 @@ import { BaseData, getDefaultBaseData } from "./base_data.js";
 /**
  * The game-wide interface colours of the cölr resource (EVN Bible, "The
  * cölr resource"): the menu, button, list, progress-bar and floating-panel
- * chrome. Only the colours are carried; the fonts and layout points in the
- * same resource are not used by anything yet.
+ * chrome. Only the colours are carried; the main menu's font, colours and
+ * layout points are TitleScreenData's (title_screen_data.ts).
  *
  * Every colour is 0xRRGGBB (the resource's high byte dropped), ready for
  * PIXI. The original loads only the first cölr, id 128; a plug-in that

@@ -88,6 +88,8 @@ import { IntfResource } from "./resource_parsers/intf_resource.js";
 import { ColrResource } from "./resource_parsers/colr_resource.js";
 import { InterfaceColorsParse } from "./parsers/interface_colors_parse.js";
 import { InterfaceColorsData } from "novadatainterface/interface_colors_data";
+import { TitleScreenData } from "novadatainterface/title_screen_data";
+import { TitleScreenParse } from "./parsers/title_screen_parse.js";
 import { MisnResource } from "./resource_parsers/misn_resource.js";
 import { OutfResource } from "./resource_parsers/outf_resource.js";
 import { PersResource } from "./resource_parsers/pers_resource.js";
@@ -376,6 +378,8 @@ export class NovaParse implements GameDataInterface {
             InterfaceColors: this.buildIDsForResource(idSpace.cölr),
             Nebula: this.buildIDsForResource(idSpace.nëbu),
             Dialog: this.buildIDsForResource(idSpace.DITL),
+            // The main menu, keyed by the cölr it is laid out from.
+            TitleScreen: this.buildIDsForResource(idSpace.cölr),
         }
     }
 
@@ -422,6 +426,7 @@ export class NovaParse implements GameDataInterface {
             InterfaceColors: this.makeGettable<ColrResource, InterfaceColorsData>(NovaResourceType.cölr, InterfaceColorsParse),
             Nebula: this.makeGettable<NebuResource, NebulaData>(NovaResourceType.nëbu, NebulaParse),
             Dialog: this.makeGettable<BaseResource, DialogData>(NovaResourceType.DITL, DialogParse),
+            TitleScreen: this.makeGettable<ColrResource, TitleScreenData>(NovaResourceType.cölr, TitleScreenParse),
         }
 
         return data;

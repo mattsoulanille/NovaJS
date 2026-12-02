@@ -26,6 +26,7 @@ import { getDefaultStatusBarData } from "./status_bar_data.js";
 import { getDefaultInterfaceColorsData } from "./interface_colors_data.js";
 import { getDefaultNebulaData } from "./nebula_data.js";
 import { getDefaultDialogData } from "./dialog_data.js";
+import { getDefaultTitleScreenData } from "./title_screen_data.js";
 import { getDefaultStringTableData } from "./string_table_data.js";
 import { getDefaultSystemData } from "./system_data.js";
 import { getDefaultTargetCornersData } from "./target_corners_data.js";
@@ -66,4 +67,5 @@ export const Defaults = {
     get InterfaceColors() { return getDefaultInterfaceColorsData() },
     get Nebula() { return getDefaultNebulaData() },
     get Dialog() { return getDefaultDialogData() },
+    get TitleScreen() { return getDefaultTitleScreenData() },
 }

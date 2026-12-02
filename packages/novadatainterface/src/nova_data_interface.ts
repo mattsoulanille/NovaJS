@@ -29,6 +29,7 @@ import { StatusBarData } from "./status_bar_data.js";
 import { StringTableData } from "./string_table_data.js";
 import { SystemData } from "./system_data.js";
 import { TargetCornersData } from "./target_corners_data.js";
+import { TitleScreenData } from "./title_screen_data.js";
 import { WeaponData } from "./weapon_data.js";
 
 
@@ -66,6 +67,7 @@ enum NovaDataType {
     InterfaceColors = "InterfaceColors",
     Nebula = "Nebula",
     Dialog = "Dialog",
+    TitleScreen = "TitleScreen",
 };
 
 // index: NovaDataType
@@ -103,6 +105,7 @@ type NovaDataInterface = {
     InterfaceColors: Gettable<InterfaceColorsData>,
     Nebula: Gettable<NebulaData>,
     Dialog: Gettable<DialogData>,
+    TitleScreen: Gettable<TitleScreenData>,
 }
 
 // Re-exported from its own module so that gettable.ts (which this file
