@@ -1115,6 +1115,7 @@ if (PHASES.includes('big')) {
         const boot = await bootTimings(page);
         fingerprints.push(boot?.local?.fingerprint);
         measure(`big ${label}: navigation to title`, { ms: warmTitle, peakMB: wPeak, parseWorkerPeakMB: wWorker, boot });
+        check(boot?.local?.mount?.hashedFiles === 0, `big ${label}: no file read for the fingerprint`);
         const enter = await peakRss(browser, () => enterShip(label, false), page);
         measure(`big ${label}: Enter Ship to in space`, { ms: enter.result, peakMB: enter.peakMB, parseWorkerPeakMB: enter.parseWorkerPeakMB });
     }
