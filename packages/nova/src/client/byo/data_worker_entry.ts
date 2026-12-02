@@ -20,6 +20,9 @@ import {
     DataFingerprintJson, GameDataRouteResponse, handleGameDataRequest,
 } from '../../common/game_data_routes.js';
 import { EmbeddedObjectsData } from './embedded_objects_data.js';
+import {
+    makeSheetPool, serveSheetJobs, SHEET_WORKER_QUERY, sheetWorkerCount,
+} from './sheet_pool.js';
 // esbuild.config.js `nova-objects`: packages/nova/objects, embedded.
 import objectFiles from 'nova-objects';
 
@@ -54,7 +57,14 @@ const api = {
         loaded = (async () => {
             const start = performance.now();
             const source = new BlobDataSource(entries, 'your EV Nova folder');
-            const novaParse = new NovaParse('', false, subPaths, source);
+            // Sprite sheets convert on a pool of workers running this
+            // bundle with `?sheets` (sheet_pool.ts).
+            const sheetWorkerUrl = new URL(self.location.pathname
+                + '?' + SHEET_WORKER_QUERY, self.location.origin).href;
+            const novaParse = new NovaParse('', false, subPaths, source, {
+                spriteSheetConverter: makeSheetPool(sheetWorkerUrl,
+                    sheetWorkerCount(navigator.hardwareConcurrency)),
+            });
             const gameData = new GameDataAggregator(
                 [new EmbeddedObjectsData(objectFiles), novaParse]);
             context = {
@@ -87,12 +97,22 @@ const api = {
         await loaded;
         const response = await handleGameDataRequest(context, method, pathname, body)
             ?? { status: 404, contentType: 'text/plain', body: 'Not a game-data route' };
-        return typeof response.body === 'string'
-            ? response
-            : Comlink.transfer(response, [response.body]);
+        if (typeof response.body === 'string') {
+            return response;
+        }
+        // A binary answer (an image, a sound) is the parser's CACHED
+        // buffer: transfer a copy, never it. Transferring it detached the
+        // cache's copy, so a second request for the same image (two
+        // fetches racing the service worker's cache put) failed to clone.
+        const copy = response.body.slice(0);
+        return Comlink.transfer({ ...response, body: copy }, [copy]);
     },
 };
 
 export type DataWorkerApi = typeof api;
 
-Comlink.expose(api);
+if (new URLSearchParams(self.location.search).has(SHEET_WORKER_QUERY)) {
+    serveSheetJobs(self as unknown as Parameters<typeof serveSheetJobs>[0]);
+} else {
+    Comlink.expose(api);
+}

@@ -64,7 +64,9 @@ import { PpatImageParse } from "./parsers/ppat_image_parse.js";
 import { RankParse } from "./parsers/rank_parse.js";
 import { resourceIDNotFoundStrict, resourceIDNotFoundWarn } from "./parsers/resource_id_not_found.js";
 import { AmmoOutfitMap, ShipParseClosure, ShipPictMap, WeaponOutfitMap } from "./parsers/ship_parse.js";
-import { SpriteSheetMulti, SpriteSheetMultiParseClosure } from "./parsers/sprite_sheet_multi_parse.js";
+import {
+    SpriteSheetConverter, SpriteSheetMulti, SpriteSheetMultiParseClosure,
+} from "./parsers/sprite_sheet_multi_parse.js";
 import { HullOverlayMap, makeHullOverlayMap } from "./parsers/hull_overlay_map.js";
 import { StatusBarParse } from "./parsers/status_bar_parse.js";
 import { StringTableParse } from "./parsers/string_table_parse.js";
@@ -140,6 +142,17 @@ export type { PluginOverrideReport, PluginOverrideClash } from "./id_space_handl
 export { describePluginOverrideReport } from "./id_space_handler.js";
 
 type ParseFunction<T extends BaseResource, O> = (resource: T, errorFunc: (message: string) => void) => Promise<O>;
+
+/** How a NovaParse does its heavy lifting. */
+export interface NovaParseOptions {
+    /**
+     * Who does a sprite sheet's pixel work (decode, pack, PNG, hulls):
+     * by default the calling thread; the browser's bring-your-own-data
+     * parse worker passes a pool of workers (nova client/byo/sheet_pool.ts).
+     * The result is the same either way.
+     */
+    readonly spriteSheetConverter?: SpriteSheetConverter;
+}
 
 export class NovaParse implements GameDataInterface {
     private pictImageGettable: Gettable<PictImageData>;
@@ -217,7 +230,8 @@ export class NovaParse implements GameDataInterface {
     constructor(dataPath: string, strict: boolean = true,
         subPaths: NovaSubPaths = DEFAULT_SUB_PATHS,
         /** Where the bytes come from (data_source.ts); the filesystem by default. */
-        source?: NovaDataSource) {
+        source?: NovaDataSource,
+        options: NovaParseOptions = {}) {
 
         // Strict will throw an error if any resource is not found.
         // Otherwise, it will try to substitute default resources whenever possible (success may vary).
@@ -308,7 +322,7 @@ export class NovaParse implements GameDataInterface {
         this.spriteSheetMultiGettable = this.makeGettable<RledResource, SpriteSheetMulti>(
             NovaResourceType.rlëD,
             SpriteSheetMultiParseClosure(this.hullOverlayMap,
-                this.getOverlayFrames.bind(this)));
+                this.getOverlayRled.bind(this), options.spriteSheetConverter));
         // Since everything about a spriteSheet is parsed at once, it needs to be split up here
         this.spriteSheetDataGettable = new Gettable(this.getSpriteSheetData.bind(this));
         this.spriteSheetImageGettable = new Gettable(this.getSpriteSheetImage.bind(this));
@@ -483,13 +497,13 @@ export class NovaParse implements GameDataInterface {
         return makeHullOverlayMap(idSpace);
     }
 
-    /** The decoded frames of an overlay rlëD, or undefined if it is gone. */
-    private async getOverlayFrames(overlayId: string) {
+    /** An overlay rlëD, or undefined if it is gone. */
+    private async getOverlayRled(overlayId: string) {
         const idSpace = await this.idSpace;
         if (idSpace instanceof Error) {
             return undefined;
         }
-        return idSpace.rlëD[overlayId]?.frames;
+        return idSpace.rlëD[overlayId];
     }
 
     // shïps whose corresponding PICT does not exist

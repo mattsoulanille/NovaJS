@@ -63,7 +63,7 @@ import { extnamePath } from "./posix_path.js";
 // too (the throw escaped to addPlugin and took the id space with it); it now
 // degrades the same way as in a plug-in — dropped, named, and whatever
 // references it fails as not-found (weapon_parse "Missing rlëD",
-// getOverlayFrames -> undefined). Stock data has no such resource, so this
+// getOverlayRled -> undefined). Stock data has no such resource, so this
 // only ever changes what a corrupt install does: a loud drop that names the
 // resource, instead of a hard stop that named the whole file. Pinned by
 // bad_plugin_test.ts ("drops only the malformed resource of a CORE file").

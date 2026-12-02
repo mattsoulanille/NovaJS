@@ -1090,6 +1090,19 @@ if (PHASES.includes('big')) {
         fs.writeFileSync(path.join(OUT, 'big_cold_enter_worker.cpuprofile'), JSON.stringify(profile));
     }
     measure('big cold: Enter Ship to in space', { ms: coldEnter.result, peakMB: coldEnter.peakMB, parseWorkerPeakMB: coldEnter.parseWorkerPeakMB });
+    // Two fetches of one image nobody asked for yet, racing the service
+    // worker's cache put: both reach the parse worker, which must not hand
+    // out (transfer) its cached buffer.
+    const twice = await page.evaluate(async () => {
+        const ids = await (await fetch('/gameData/ids.json')).json();
+        const id = ids.SpriteSheetImage[ids.SpriteSheetImage.length - 3];
+        const url = `/gameData/SpriteSheetImage/${encodeURIComponent(id)}.png`;
+        const answers = await Promise.all([fetch(url), fetch(url)]);
+        return Promise.all(answers.map(async r => `${r.status} ${(await r.arrayBuffer()).byteLength}`));
+    });
+    console.log(`  one image fetched twice at once: ${twice.join(', ')}`);
+    check(twice[0] === twice[1] && twice[0].startsWith('200 ') && twice[0] !== '200 0',
+        'big: the same image asked for twice at once is served twice');
 
     // Warm: reload (same profile, same folder); title; Enter Ship with the pilot.
     for (const label of ['warm1', 'warm2']) {
