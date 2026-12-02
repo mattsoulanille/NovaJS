@@ -251,6 +251,37 @@ export function jumpArrivalMessage(systemName: string,
 }
 
 /**
+ * The take-off line's five leads, stock STR# 2002 0-based 54-58; the
+ * original picks among them at random (reference "The status line while
+ * landed (landedline)": "Launching from Earth on June 24th, 1177 NC.",
+ * "Departing Earth on June 25th, ..."; earlier waves saw "Taking off
+ * from", "Blasting off from" and "Leaving").
+ */
+export const TAKE_OFF_LEADS = [
+    { index: 54, text: 'Launching from' },
+    { index: 55, text: 'Blasting off from' },
+    { index: 56, text: 'Taking off from' },
+    { index: 57, text: 'Leaving' },
+    { index: 58, text: 'Departing' },
+] as const;
+/** The word between the stellar's name and the date (STR# 2002 0-based 59). */
+export const TAKE_OFF_ON_TEXT = 'on';
+
+/**
+ * The bottom-left line as the ship lifts off a spaceport, e.g. "Taking
+ * off from Earth on June 24th, 1177 NC." (lead by `form`, wrapped into
+ * 0..4). `date` is the day of the take-off.
+ */
+export function takeOffMessage(stellarName: string,
+    date: { day: number, month: number, year: number }, suffix = '',
+    form = 0): string {
+    const n = TAKE_OFF_LEADS.length;
+    const lead = TAKE_OFF_LEADS[((form % n) + n) % n].text;
+    return `${lead} ${stellarName} ${TAKE_OFF_ON_TEXT} `
+        + `${formatLongDate(date, suffix)}.`;
+}
+
+/**
  * The original's on-screen feedback when a land attempt is rejected because
  * the ship is out of the landing window, e.g.
  * "You're too far away to land on this planet." — worded "land on this

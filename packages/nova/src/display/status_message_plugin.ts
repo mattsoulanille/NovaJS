@@ -23,7 +23,7 @@ import {
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { Optional } from 'nova_ecs/optional';
-import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, HYPERSPACE_ARRIVAL_LEADS, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DESTROYED_MESSAGE, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterRecalledAtJumpMessage, fightersAbandonedText } from "./status_bar_content.js";
+import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, HYPERSPACE_ARRIVAL_LEADS, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DESTROYED_MESSAGE, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TAKE_OFF_LEADS, takeOffMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterRecalledAtJumpMessage, fightersAbandonedText } from "./status_bar_content.js";
 import { FightersRecalledAtJumpEvent } from '../nova_plugin/escorts/index.js';
 import { LandingBlockedEvent, LandingClearedEvent, LandingRequestEvent } from "../nova_plugin/travel/index.js";
 import { AssistCompleteEvent, BayCaptureEvent, BOARD_SOUND, CaptureAssignedEvent, BoardingBlockedEvent, BoardingRepelledEvent, EscortRepairedEvent, MissionCargoRetrievedEvent, PlunderSelfDestructEvent, RescueBoardedEvent, SentHail, SentHailComponent, ShipDisabledEvent, ShipRepairedEvent } from "../nova_plugin/encounters/index.js";
@@ -43,6 +43,7 @@ import { targetIdentity } from './target_identity.js';
 import { ResizeEvent, ScreenSize } from "./screen_size_plugin.js";
 import { Stage } from "./stage_resource.js";
 import { DrawDockedStatus } from "./status_bar_docked.js";
+import { DockedShipResource } from "./docked_ship.js";
 import { showStatusMessage, StatusLineResource } from "./status_line_resource.js";
 
 /**
@@ -62,12 +63,20 @@ import { showStatusMessage, StatusLineResource } from "./status_line_resource.js
  * distress): only the distress lines were timed closely, and the doc
  * reads its finding as "a status line stays 8 s".
  *
- * Not matched (open): the original's TAKE-OFF line ("Leaving / Taking off
- * from ...", which NovaJS does not print) stayed only 4.3-4.6 s, and a
- * contraband detection long enough to wrap onto two lines stayed at least
- * 12.7 s; whether the hold depends on the message is unmeasured.
+ * The TAKE-OFF line has its own, shorter hold (TAKE_OFF_LINE_HOLD_MS).
+ * Not matched (open): a contraband detection long enough to wrap onto two
+ * lines stayed at least 12.7 s; whether other holds depend on the message
+ * is unmeasured.
  */
 export const STATUS_LINE_HOLD_MS = 8000;
+
+/**
+ * How long the take-off line ("Launching from Earth on June 24th, 1177
+ * NC.") stays: 4.43 / 4.50 / 4.27 s in landedline's three take-offs (30
+ * fps recording), 4.3-4.6 s in P1 wave 16's six (reference "The status
+ * line while landed (landedline)").
+ */
+export const TAKE_OFF_LINE_HOLD_MS = 4400;
 
 /** The status line's opacity `age` ms after its message was set: fully
  * shown for `holdMs` (STATUS_LINE_HOLD_MS unless the line has its own
@@ -116,6 +125,13 @@ export class StatusLine {
         this.text.text = message;
         this.shownAt = time;
         this.holdMs = holdMs;
+    }
+
+    /** Takes the current message down at once (the landing's clear). */
+    clear() {
+        this.text.text = '';
+        this.shownAt = -Infinity;
+        this.container.alpha = 0;
     }
 
     /** Shows the message for its hold, then clears the line at once
@@ -210,12 +226,59 @@ export function showDepartureMessages(world: World,
     }
 }
 
+/**
+ * The take-off line as the ship lifts off a spaceport back into this
+ * world: "<lead> <stellar> on <date>." with one of STR# 2002's five leads
+ * at random (status_bar_content.ts takeOffMessage), held
+ * TAKE_OFF_LINE_HOLD_MS. `date` is the take-off's day (the launching
+ * hull's). Posted from the Leave, while the spaceport still holds the
+ * screen (StatusLineLanded shows it once the ship is out); a landed
+ * `Qxxx`'s message posted after it takes its place. A no-op on a world
+ * without the plugin.
+ */
+export function showTakeOffMessage(world: World, stellarName: string,
+    date: { day: number, month: number, year: number }) {
+    const suffix = world.resources.get(DateSuffixResource)?.suffix ?? '';
+    // Math.random is fine here: display-only status line, never read by
+    // the simulation (same as the arrival line).
+    const form = Math.floor(Math.random() * TAKE_OFF_LEADS.length);
+    showStatusMessage(world, takeOffMessage(stellarName, date, suffix, form),
+        TAKE_OFF_LINE_HOLD_MS);
+}
+
 const StatusLineResize = new System({
     name: 'StatusLineResize',
     events: [ResizeEvent],
     args: [StatusLineResource, ResizeEvent] as const,
     step(statusLine, { y }) {
         statusLine.reposition(y);
+    },
+});
+
+/**
+ * The landing takes the status line down. The original's spaceport sits
+ * on a black screen with the status bar beside it and NOTHING at the
+ * bottom left: the clearance line ("..., you're cleared to land.
+ * Commence final approach."), still inside its 8 s when the ship touches
+ * down, goes with the landing, and no line is drawn until the take-off
+ * line (reference "The status line while landed (landedline)").
+ *
+ * Without this the line froze on screen for the whole visit: the draw
+ * (DrawStatusMessage) runs on the player's ship, which a landing takes out
+ * of the display world, so nothing aged it out. The line is cleared once
+ * at the landing and kept hidden while docked: the display world keeps
+ * simulating under the spaceport, so a line posted meanwhile (a distress
+ * call) must not draw over it either. It shows again with the take-off.
+ */
+export const StatusLineLanded = new System({
+    name: 'StatusLineLanded',
+    args: [StatusLineResource, DockedShipResource, SingletonComponent] as const,
+    step(statusLine, docked) {
+        const landed = docked.current !== undefined;
+        if (landed && statusLine.container.visible) {
+            statusLine.clear();
+        }
+        statusLine.container.visible = !landed;
     },
 });
 
@@ -852,6 +915,7 @@ export const StatusMessagePlugin: Plugin = {
         world.resources.set(StatusLineResource, statusLine);
 
         world.addSystem(StatusLineResize);
+        world.addSystem(StatusLineLanded);
         world.addSystem(DrawStatusMessage);
         world.addSystem(ShowLandingBlockedMessage);
         world.addSystem(ShowLandingClearedMessage);
@@ -879,6 +943,7 @@ export const StatusMessagePlugin: Plugin = {
     },
     remove(world) {
         world.removeSystem(StatusLineResize);
+        world.removeSystem(StatusLineLanded);
         world.removeSystem(DrawStatusMessage);
         world.removeSystem(ShowLandingBlockedMessage);
         world.removeSystem(ShowLandingClearedMessage);

@@ -29,9 +29,11 @@ import { v4 } from 'uuid';
 import { OpenGateMapEvent } from '../display/gate_map_plugin.js';
 import { OpenSpaceportEvent } from '../display/spaceport_plugin.js';
 import { settleCarriedMapOutfits } from '../spaceport/map_outfit.js';
-import { showDepartureMessages } from '../display/status_message_plugin.js';
 import {
-    DISCOVERY_LANDED, markDiscovered, PlayerShipSelector,
+    showDepartureMessages, showTakeOffMessage,
+} from '../display/status_message_plugin.js';
+import {
+    DISCOVERY_LANDED, GameDateComponent, markDiscovered, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import { displayNameOf } from '../nova_plugin/core/index.js';
 import { PlanetTargetComponent } from '../nova_plugin/travel/index.js';
@@ -137,19 +139,25 @@ export function onLeaveSpaceport(runtime: ClientRuntime, launching: Entity,
     statusMessages: readonly string[] = []): void {
     const { state, gameData, saves } = runtime;
     const current = state.state;
-    // A landed `Qxxx`'s message (spaceport/landed_departure.ts), on the
-    // status line of the world the ship is lifting off into — this one.
-    if (current.kind === 'landed') {
-        showDepartureMessages(current.system.world, statusMessages, false);
-    }
     // The docked handle names the stellar; read it before the state moves
     // (the launch is still one frame away, and the handle survives it).
     const planetId = current.kind === 'landed' ? current.ship.planetId : undefined;
-    state.apply(s => requestLaunch(s, launching));
     const planetName = planetId
         ? displayNameOf(gameData.data.Planet.getCached(planetId)?.name)
             || undefined
         : undefined;
+    if (current.kind === 'landed') {
+        // The take-off line ("Launching from Earth on June 24th, 1177
+        // NC."), then a landed `Qxxx`'s message
+        // (spaceport/landed_departure.ts) over it, on the status line of
+        // the world the ship is lifting off into — this one.
+        const date = launching.components.get(GameDateComponent);
+        if (planetName && date) {
+            showTakeOffMessage(current.system.world, planetName, date);
+        }
+        showDepartureMessages(current.system.world, statusMessages, false);
+    }
+    state.apply(s => requestLaunch(s, launching));
     saves.recordCheckpointNow({
         label: `Departed ${planetName ?? 'the spaceport'}`,
         kind: 'depart',
