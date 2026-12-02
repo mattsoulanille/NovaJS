@@ -171,14 +171,16 @@ or base Nova Files, `.nplay`); the choice is remembered per browser
 
 | Folder or file | Rule |
 |---|---|
-| `Nova Files` (any case) | its own, when the browser can list it — and then ONLY its own: a total conversion loads no stock Nova Files underneath (Matthew: "If there's a Nova Files folder, omit the original nova files"); a symlink (`Extra Outfits/Nova Files -> ../../Nova Files`) counts if the browser follows it |
+| `Nova Files` (any case) | its own, when the browser can list it AND it holds a data file — and then ONLY its own: a total conversion loads no stock Nova Files underneath (Matthew: "If there's a Nova Files folder, omit the original nova files"); a symlink (`Extra Outfits/Nova Files -> ../../Nova Files`) counts if the browser follows it |
+| a `Nova Files` with no data file (empty, or only what the not-a-plug-in rule skips: `.DS_Store`, readmes, pictures) | the same as none: the base below. Polycon ships an empty one (a `.DS_Store`) beside plug-ins made for the stock game (its readme: install into Nova Plug-ins); read as its own, it was a "total conversion" with no data and Enter Ship failed (Matthew, 2026-12-02). Such a scenario's files lying directly in its Plug-ins load as ONE plug-in named after the scenario (as if in `Plug-ins/Polycon/`): Polycon's 12 files refer to each other's NEW ids (a shän in "Polycon Ships 2" draws rlëD 1085 of "Polycon Ships 3") and share control bits, and separate plug-ins' namespaces split both (the parse failed on "Ship nova:153 is not defined"). Folders in its Plug-ins stay their own plug-ins |
+| `<name>.app/Contents/Resources/Nova Files` | when there is no usable `Nova Files` beside it, a Nova Files inside an app bundle of the scenario is its own (Ashen Galaxy and Acheron ship so; the bundle named after the scenario first, then by name, so not "Ashen Galaxy CHEAT.app"). Only `Contents/`, `Contents/Resources/` and that folder are listed: never `Contents/MacOS` or the executable |
 | no listable Nova Files | the library's base (P's own); else the base Nova Files the player picked ONCE ("Where is the base game?", remembered in IndexedDB for every scenario that needs it) |
 | `Plug-ins`, `Plug-Ins` (any case), `Nova Plug-ins` | the plug-ins folder: the first that exists, in that order (the EVN Bible calls it the "Nova Plug-Ins" folder); another one present is skipped (logged) |
 | `Plug-ins-mac`, `mac_plugins`, `Mac Plug-ins` | Mac resource-fork copies: skipped silently when a plug-ins folder exists; when it is the only one, it is read, so its plug-ins are listed as unreadable with the .rez advice (Matthew: "this probably has resource fork stuff in it") |
 | loose `.rez`/`.ndat`/`.npif` at the scenario's top level (`White Dwarf Cheats.rez`) | skipped (logged to the console, not shown: Matthew, "Skip them"; the original loads only Nova Files and Plug-ins) |
 | `.nplay` | marks a scenario but is not required; its contents are ignored (Matthew's sample is one byte: "It might just be for one of the various 'get nova to run on mac again' apps") |
 | `Pilots/` | the original's pilot files: Open Pilot lists them under the scenario's pilots, each with an Import button that runs the original-pilot importer into THIS scenario's pilot list. The files are only read, never written. A Mac pilot (its data in the resource fork; an empty data fork here) is listed as unreadable |
-| archives, `.app` bundles, documents, tmp folders, `pilotlog.txt` | ignored |
+| archives, `.app` bundles (but for the Nova Files above), documents, tmp folders, `pilotlog.txt` | ignored |
 
 Inside the chosen folders, the loader's own rules apply unchanged: Nova
 Files' files; each Plug-ins file is a plug-in; each Plug-ins folder is ONE
@@ -218,6 +220,35 @@ rlëDs end some frames before the last line (asteroid 128: 35 of 48 lines),
 which the decoder refused, so no ship or asteroid loaded and entering space
 failed; the missing rows are now left clear (`rled_resource.ts`, spec'd).
 With both, EV Classic for Nova flies (harness `real` phase).
+
+**Game data that is all Mac resource-fork files** (Ashen Galaxy's and
+Acheron's Nova Files in their apps: `AG Graphics 1` and the rest have empty
+data forks) cannot load in a browser at all. (Acheron used to "load" as the
+stock game plus its Renegade Enhance plug-in, because its app was ignored;
+it is a total conversion, and now says so.) The mount says so before parsing: *The game data of "Ashen
+Galaxy" is in Mac resource-fork files (12, such as "AG Graphics 1"), which a
+browser cannot read. Convert them to Windows .rez files (for example with
+plugconvert -rez) and put those in the scenario's Nova Files.* — shown at the
+scenario picker like any failure.
+
+**Art the space view asks for that a data set lacks** (`display/`). A data
+set without the stars' rlëD 700 (Polycon's plug-ins loaded without the stock
+Nova Files) failed Enter Ship: "Failed to enter game: ... SpriteSheetFrames/
+nova:700.json ... SyntaxError: Unexpected token 'N', "No SpriteS"... is not
+valid JSON". Now:
+
+* no rlëD 700: no starfield (one console warning per page), the world builds;
+* the game cursor's rlëD, the target corners' cicns and the status bar's
+  backdrop PICT: missing means not drawn, with a warning, never a rejected
+  build or an unhandled rejection;
+* `display_asset_data.ts`: a display asset the data source answers 404 for
+  rejects with `MissingAssetError` ("SpriteSheetFrames nova:700 is missing in
+  this data set") instead of PIXI's JSON parse of the 404 text. Only the
+  failure path changed (it asks the URL again to learn the status); a load
+  that works is the same as before.
+
+Still required: the status bar's ïntf 128 (a data set without one has no
+status bar to build; the stock files and every total conversion seen have it).
 
 **Symlinks.** Whether Chrome's File System Access API lists a symlinked
 folder (and follows it) could not be checked headlessly (the test hook
@@ -423,6 +454,13 @@ and fresh resync baselines.
   skipped and flies, that the broken one returns to the picker with the
   error and the escape buttons (also on a reload with it remembered), and
   that the other scenarios and "Use the server's data" work from there.
+  Also: Polycon as it is on disk (an empty Nova Files) flies on the base;
+  "Polycon (moved)" (its plug-ins copied into a Nova Files, as Matthew tried)
+  enters space without the stock art; Ashen Galaxy's Nova Files is found in
+  its app bundle (only `Contents/Resources/Nova Files` is copied) and named
+  as Mac files at the picker. The `library` phase has a plug-in pack with an
+  empty Nova Files (a `.DS_Store` and a readme) that loads on the base and
+  flies.
 
 ## Measurements (2026-12-01, M-series Mac, chrome-headless-shell 150)
 
