@@ -27,8 +27,8 @@ the self-contained version.
 - **Plug-ins.** Install test plug-ins per run and always remove them afterwards. Use run-only kits: override stock
   resources, or use the kit id ranges in `scripts/novaref/kits/`, since the kit name list is full. Don't change
   system settings.
-- **Third-party plug-ins on seal:** ARPIA may be installed PER RUN (Matthew 2026-11-30), removed after each run and never with Matt loaded. Star Wars and Extra Outfits are not
-  approved: use stand-in kits for those.
+- **Third-party plug-ins on seal:** any of Matthew's plug-ins may be installed PER RUN (Matthew 2026-12-01: "For all
+  the plugins I have, yes"), removed after each run and never with Matt or Pilots-backup loaded.
 - **Flight and recording.** Never press Escape in flight, and never record device 0.
 - **Audio.** Capturing it through BlackHole is approved; the microphone is NOT. Restore the default audio output after
   each run. Identify Beep2 (snd 151) with `scripts/novaref/analysis/beep_id.mjs`, not `snd_match.mjs`.
