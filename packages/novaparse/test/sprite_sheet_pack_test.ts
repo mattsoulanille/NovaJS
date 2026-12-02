@@ -2,6 +2,7 @@ import "jasmine";
 import * as fs from "fs";
 import * as path from "path";
 import { PNG } from "pngjs";
+import type { RgbaImage } from "../src/png_encode.js";
 import { fixturesDir } from "./fixtures.js";
 import { NovaParse } from "../src/nova_parse.js";
 import {
@@ -30,7 +31,7 @@ function solidFrame(width: number, height: number, value: number): PNG {
     return png;
 }
 
-function opaquePixels(png: PNG): number {
+function opaquePixels(png: RgbaImage): number {
     let count = 0;
     for (let i = 3; i < png.data.length; i += 4) {
         if (png.data[i] === 255) {
@@ -40,7 +41,7 @@ function opaquePixels(png: PNG): number {
     return count;
 }
 
-function pixelAt(png: PNG, x: number, y: number): [number, number] {
+function pixelAt(png: RgbaImage, x: number, y: number): [number, number] {
     const i = (png.width * y + x) * 4;
     return [png.data[i], png.data[i + 3]];
 }

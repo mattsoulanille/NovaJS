@@ -2,9 +2,8 @@ import { BaseData } from "novadatainterface/base_data";
 import { BaseParse } from "./base_parse.js";
 import { SpriteSheetData, SpriteSheetFramesData, SpriteSheetImageData, Hull, FrameInfo, ConvexHull, DefaultImageLocation, getDefaultConvexHull } from "novadatainterface/sprite_sheet_data";
 import { RledResource } from "../resource_parsers/rled_resource.js";
-import { PNG } from "pngjs";
 import { joinPath } from "../posix_path.js";
-import { bufferToArrayBuffer } from "./buffer_to_array_buffer.js";
+import { blankRgbaImage, encodePng, RgbaImage } from "../png_encode.js";
 import { convexHull, decomposePolygon, Point } from "../hull/convex_decomposition.js";
 import { Mask, simplifyPolygon, traceOutline } from "../hull/trace_outline.js";
 import {
@@ -37,7 +36,7 @@ export class DimensionError extends Error { };
  * shots hit — and a tall one has its bottom rows written past its row
  * block, i.e. cropped (or overwritten by the next row of frames).
  */
-export function getWH(frames: Array<PNG>): { singleFrameWidth: number, singleFrameHeight: number, fullPixelWidth: number, fullPixelHeight: number } {
+export function getWH(frames: Array<RgbaImage>): { singleFrameWidth: number, singleFrameHeight: number, fullPixelWidth: number, fullPixelHeight: number } {
     const singleFrameWidth = frames[0].width;
     const singleFrameHeight = frames[0].height;
 
@@ -53,14 +52,10 @@ export function getWH(frames: Array<PNG>): { singleFrameWidth: number, singleFra
 }
 
 /** Packs the frames into one sheet image, SHEET_LOOP frames per row. */
-export function buildPNG(frames: Array<PNG>): PNG {
+export function buildPNG(frames: Array<RgbaImage>): RgbaImage {
     const { fullPixelHeight, fullPixelWidth, singleFrameHeight, singleFrameWidth } = getWH(frames);
 
-    const outPNG = new PNG({
-        filterType: 4,
-        width: fullPixelWidth,
-        height: fullPixelHeight
-    });
+    const outPNG = blankRgbaImage(fullPixelWidth, fullPixelHeight);
 
     for (let f = 0; f < frames.length; f++) {
         const frame = frames[f];
@@ -104,7 +99,7 @@ export function buildPNG(frames: Array<PNG>): PNG {
 
 
 /** A sprite frame's fully-opaque pixels, for hull tracing. */
-export function pngMask(png: PNG): Mask {
+export function pngMask(png: RgbaImage): Mask {
     return {
         width: png.width,
         height: png.height,
@@ -250,8 +245,8 @@ function makeHull(mask: Mask): Hull {
  * the silhouette, which is what makes a single traced outline correct
  * again.
  */
-export function makeHulls(frames: Array<PNG>,
-    overlay?: { frames: Array<PNG>, framesPer: number }): Hull[] {
+export function makeHulls(frames: Array<RgbaImage>,
+    overlay?: { frames: Array<RgbaImage>, framesPer: number }): Hull[] {
     if (!overlay || overlay.frames.length === 0) {
         // Byte-for-byte the pre-overlay path: one mask, no compositing.
         return frames.map(frame => makeHull(pngMask(frame)));
@@ -273,7 +268,7 @@ export function makeHulls(frames: Array<PNG>,
  * the pixels out in. Only `rled.globalID` is read.
  */
 export function buildSpriteSheetFrames(rled: Pick<RledResource, 'globalID'>,
-    frames: Array<PNG>): SpriteSheetFramesData {
+    frames: Array<RgbaImage>): SpriteSheetFramesData {
     const { fullPixelHeight, fullPixelWidth, singleFrameHeight, singleFrameWidth } = getWH(frames);
 
     const imagePath = joinPath(DefaultImageLocation, rled.globalID + ".png");
@@ -319,16 +314,14 @@ export function buildSpriteSheetFrames(rled: Pick<RledResource, 'globalID'>,
 // They are separated from each other due to PIXI.js peculiarities.
 export async function SpriteSheetMultiParse(rled: RledResource,
     notFoundFunction: (m: string) => void,
-    overlayFrames?: { frames: Array<PNG>, framesPer: number },
+    overlayFrames?: { frames: Array<RgbaImage>, framesPer: number },
 ): Promise<SpriteSheetMulti> {
     const base: BaseData = await BaseParse(rled, notFoundFunction);
 
     // `frames` is a getter that re-decodes the whole sheet on every read.
     const frames = rled.frames;
 
-    const assembledPNG: PNG = buildPNG(frames);
-    const buf = PNG.sync.write(assembledPNG);
-    const spriteSheetImage = bufferToArrayBuffer(buf);
+    const spriteSheetImage = await encodePng(buildPNG(frames));
 
     const spriteSheet: SpriteSheetData = {
         ...base,
@@ -352,11 +345,11 @@ export async function SpriteSheetMultiParse(rled: RledResource,
  */
 export function SpriteSheetMultiParseClosure(
     overlayMap: Promise<HullOverlayMap>,
-    overlayFrames: (overlayId: string) => Promise<Array<PNG> | undefined>) {
+    overlayFrames: (overlayId: string) => Promise<Array<RgbaImage> | undefined>) {
     return async function(rled: RledResource,
         notFoundFunction: (m: string) => void): Promise<SpriteSheetMulti> {
         const entry = (await overlayMap)[rled.globalID];
-        let overlay: { frames: Array<PNG>, framesPer: number } | undefined;
+        let overlay: { frames: Array<RgbaImage>, framesPer: number } | undefined;
         if (entry) {
             const frames = await overlayFrames(entry.overlayId);
             if (frames?.length) {
