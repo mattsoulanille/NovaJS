@@ -1239,10 +1239,18 @@ export class Outfitter extends Menu<Entity> {
     }
 
     /**
-     * The option-click bulk buy: a quantity dialog prefilled with (and
-     * clamped to) the most the checks allow, then that many unit
-     * purchases, each re-checked (OnPurchase effects can change what a
-     * later unit is allowed to do).
+     * The option-click bulk buy: a quantity dialog prefilled with the
+     * most the checks allow (never above QUANTITY_DIALOG_LIMIT, 32000),
+     * then that many unit purchases, each re-checked (OnPurchase effects
+     * can change what a later unit is allowed to do).
+     *
+     * An entry above the prefill is REFUSED and the prefill put back,
+     * selected (overMax 'reset'), not clamped: MEASURED for the 32000
+     * limit, Buy and Sell alike (reference "Outfitter bulk-buy limit
+     * (qtycap)": 32001, 40000 and 100000 bought nothing). That a
+     * mass- or credit-bound prefill is refused the same way is inferred
+     * from the same native dialog in the trade center (tradeqty), which
+     * refuses any entry above its prefill.
      */
     private async bulkBuy() {
         const outfit = this.itemGrid?.selection;
@@ -1260,7 +1268,7 @@ export class Outfitter extends Menu<Entity> {
             return;
         }
         const quantity = await this.quantityDialog.show(
-            { verb: 'Buy', initial: max, max });
+            { verb: 'Buy', initial: max, max, overMax: 'reset' });
         if (!quantity) {
             return;
         }
@@ -1343,7 +1351,11 @@ export class Outfitter extends Menu<Entity> {
         return true;
     }
 
-    /** The option-click bulk sell: prefilled with everything owned. */
+    /**
+     * The option-click bulk sell: prefilled with everything owned that
+     * may go, up to QUANTITY_DIALOG_LIMIT (32767 owned offered 32000 in
+     * the original); more than that is refused, as in bulkBuy.
+     */
     private async bulkSell() {
         const outfit = this.itemGrid?.selection;
         const context = this.makeContext();
@@ -1360,7 +1372,7 @@ export class Outfitter extends Menu<Entity> {
             return;
         }
         const quantity = await this.quantityDialog.show(
-            { verb: 'Sell', initial: max, max });
+            { verb: 'Sell', initial: max, max, overMax: 'reset' });
         if (!quantity) {
             return;
         }

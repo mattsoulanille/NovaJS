@@ -1379,9 +1379,22 @@ export const CARGO_ABOARD_SELL_REFUSAL = 'Can\'t sell that item, because'
  * is left alone rather than guessed at.
  */
 
-/** A sane ceiling for bulk purchases of an effectively unlimited
- * outfit (zero mass, no Max): the quantity dialog clamps here. */
-export const BULK_BUY_LIMIT = 9999;
+/**
+ * The most one option-click quantity dialog trades, in the outfitter
+ * (Buy and Sell) and the trade center (Buy and Sell) alike: the dialog
+ * prefills min(this, what the checks allow), and an entry above it is
+ * refused and this put back, as any over-entry is.
+ *
+ * MEASURED (reference "Outfitter bulk-buy limit (qtycap)", 2026-12-01):
+ * a zero-mass, 1-credit item of Max 32767, with 1.6 billion credits,
+ * prefilled 32000; 32001, 40000 and 100000 were each refused with 32000
+ * put back, selected; once 32000 were owned the next dialog offered the
+ * 767 left to the Max, and the owned count reached 32767. With 32767
+ * owned, option-click Sell prefilled 32000 (32767 typed: refused). The
+ * trade center, with 32,200 tons free, prefilled 32000 for Food, and 32000
+ * for the Sell of 32,000 held.
+ */
+export const QUANTITY_DIALOG_LIMIT = 32000;
 
 /**
  * The most of this outfit the player could buy right now, for the
@@ -1393,9 +1406,10 @@ export const BULK_BUY_LIMIT = 9999;
  * count too: each simulated unit spends the outfit's price, so the loop
  * stops once the remaining credits can't cover another (the
  * floor(credits/price) bound, alongside the space/Max/hardpoint ones).
+ * Never more than `limit` (the dialog's QUANTITY_DIALOG_LIMIT, 32000).
  */
 export function maxBuyCount(outfit: OutfitData, context: OutfitterContext,
-    limit = BULK_BUY_LIMIT): number {
+    limit = QUANTITY_DIALOG_LIMIT): number {
     // Every purchase gate is MONOTONE in the count bought (max, ammo
     // capacity, hardpoints, mass, cargo, credits all only get tighter as
     // units are added), so "can I buy n?" is monotone in n and the largest
@@ -1449,7 +1463,8 @@ export function hasPurchaseSideEffects(outfit: OutfitData): boolean {
 
 /**
  * The most of this outfit the player could sell right now, for the
- * option-click quantity dialog and the greyed Sell button.
+ * option-click quantity dialog and the greyed Sell button, up to `limit`
+ * (the dialog's QUANTITY_DIALOG_LIMIT: 32767 owned offers 32000).
  *
  * Not simply "everything owned" any more: since the launcher sell rule
  * landed, the nth sale can be refused while the first is allowed — three
@@ -1460,18 +1475,19 @@ export function hasPurchaseSideEffects(outfit: OutfitData): boolean {
  * does on the buy side.
  */
 export function maxSellCount(outfit: OutfitData,
-    context: OutfitterContext): number {
+    context: OutfitterContext, limit = QUANTITY_DIALOG_LIMIT): number {
     const owned = context.outfits.get(outfit.id) ?? 0;
     const canSellN = (n: number) => {
         const working = new Map(context.outfits);
         working.set(outfit.id, owned - (n - 1));
         return canSellOutfit(outfit, { ...context, outfits: working }).allowed;
     };
-    if (owned <= 0 || !canSellN(1)) {
+    if (owned <= 0 || limit <= 0 || !canSellN(1)) {
         return 0;
     }
     let lo = 1;            // known sellable
-    let hi = owned + 1;    // known not sellable
+    // Known not sellable (or beyond the dialog's limit).
+    let hi = Math.min(owned, limit) + 1;
     while (hi - lo > 1) {
         const mid = Math.floor((lo + hi) / 2);
         if (canSellN(mid)) {

@@ -28,6 +28,7 @@ import {
 import { LandedTransaction, Savepoint } from './landed_transaction.js';
 import { Menu } from './menu.js';
 import { MissionUniverse } from './mission_universe.js';
+import { QUANTITY_DIALOG_LIMIT } from './outfitter_rules.js';
 import { QuantityDialog, QuantityRequest } from './quantity_dialog.js';
 import { wrapIndex } from './list_selection.js';
 import { loadEachOrSkip } from './skip_failed_loads.js';
@@ -428,14 +429,17 @@ export class TradeCenter extends Menu<Entity> {
     /**
      * The option-click bulk buy: a quantity dialog prefilled with the
      * most that fits and is affordable (the original prefilled 100 with
-     * 100 tons free, 6 with 6, 8 on credits for 8). More than that is
-     * refused and the max put back (QuantityRequest.overMax 'reset').
+     * 100 tons free, 6 with 6, 8 on credits for 8), never above the
+     * dialog's QUANTITY_DIALOG_LIMIT (32000 with 32,200 tons free, qtycap).
+     * More than that is refused and the max put back
+     * (QuantityRequest.overMax 'reset').
      */
     private async bulkBuy(good: TradeGood) {
         // FLEET free space, not the ship's: the reference screenshot
         // (trade_center/buy_quantity.png) prefills 390 on a pilot whose
         // own hold has 15 tons free.
-        const max = maxFleetBuyQuantity(this.fleet, good);
+        const max = Math.min(maxFleetBuyQuantity(this.fleet, good),
+            QUANTITY_DIALOG_LIMIT);
         if (max <= 0) {
             return;
         }
@@ -470,10 +474,12 @@ export class TradeCenter extends Menu<Entity> {
 
     /**
      * The option-click bulk sell: prefilled with the held tonnage (the
-     * original prefilled 50 with 50 tons held, 200 with 200).
+     * original prefilled 50 with 50 tons held, 200 with 200), up to
+     * QUANTITY_DIALOG_LIMIT.
      */
     private async bulkSell(good: TradeGood) {
-        const max = maxFleetSellQuantity(this.fleet, good);
+        const max = Math.min(maxFleetSellQuantity(this.fleet, good),
+            QUANTITY_DIALOG_LIMIT);
         if (max <= 0) {
             return;
         }

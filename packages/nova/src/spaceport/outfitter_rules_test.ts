@@ -8,7 +8,7 @@ import {
 import {
     ammoCapacity,
     availableForSale,
-    BULK_BUY_LIMIT,
+    QUANTITY_DIALOG_LIMIT,
     canBuyOutfit,
     canSellOutfit,
     CARGO_ABOARD_SELL_REFUSAL,
@@ -1896,8 +1896,52 @@ describe('maxBuyCount', () => {
     it('caps effectively unlimited outfits at the bulk limit', () => {
         const outfit = makeOutfit('nova:200'); // No mass, no Max.
         const context = makeContext({ outfits: [outfit] });
-        expect(maxBuyCount(outfit, context)).toBe(BULK_BUY_LIMIT);
+        expect(maxBuyCount(outfit, context)).toBe(QUANTITY_DIALOG_LIMIT);
         expect(maxBuyCount(outfit, context, 25)).toBe(25);
+    });
+
+    describe('the dialog limit (reference qtycap, 2026-12-01)', () => {
+        // A zero-mass, 1-credit item of Max 32767 on a pilot with 1.6
+        // billion credits.
+        const item = () => makeOutfit('nova:200', { max: 32767, price: 1 });
+        const holding = (owned: number) => {
+            const outfit = item();
+            return {
+                outfit, context: makeContext({
+                    outfits: [outfit], credits: 1_610_612_735,
+                    owned: owned ? [['nova:200', owned]] : [],
+                }),
+            };
+        };
+
+        it('is 32000, as the original prefilled', () => {
+            expect(QUANTITY_DIALOG_LIMIT).toBe(32000);
+            const { outfit, context } = holding(0);
+            expect(maxBuyCount(outfit, context)).toBe(32000);
+        });
+
+        it('offers what is left to the Max past it (767 at 32000 owned)',
+            () => {
+                const { outfit, context } = holding(32000);
+                expect(maxBuyCount(outfit, context)).toBe(767);
+                const full = holding(32767);
+                expect(maxBuyCount(full.outfit, full.context)).toBe(0);
+            });
+
+        it('caps the bulk sell too (32767 owned offers 32000)', () => {
+            const { outfit, context } = holding(32767);
+            expect(maxSellCount(outfit, context)).toBe(32000);
+            expect(maxSellCount(outfit, context, 25)).toBe(25);
+            const few = holding(767);
+            expect(maxSellCount(few.outfit, few.context)).toBe(767);
+        });
+
+        it('still lets credits bound a cheap item below it', () => {
+            const outfit = item();
+            expect(maxBuyCount(outfit, makeContext({
+                outfits: [outfit], credits: 12_345,
+            }))).toBe(12_345);
+        });
     });
 
     it('agrees with a unit-by-unit scan on every boundary (binary search)',
