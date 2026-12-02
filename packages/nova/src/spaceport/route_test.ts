@@ -1,4 +1,5 @@
 import 'jasmine';
+import { setCurrentDateAffixes, STOCK_DATE_AFFIXES } from '../client/date_affixes.js';
 import {
     adjacentSystems,
     buildAdjacency,
@@ -307,6 +308,21 @@ describe('stacked duplicate systems (same place, different ids)', () => {
 });
 
 describe('formatMapDate', () => {
+    // The pilot's affixes are client-wide state: start from the stock ones.
+    beforeEach(() => setCurrentDateAffixes(STOCK_DATE_AFFIXES));
+    afterEach(() => setCurrentDateAffixes(STOCK_DATE_AFFIXES));
+
+    it("wears the pilot's chär DatePrefix and DateSuffix", () => {
+        // MEASURED (charpick): the kit's Zulu chär (prefix "XA ", suffix
+        // " KD") titles its pilot "XA Mar. 5th, 1200 KD".
+        const zulu = { prefix: 'XA ', suffix: ' KD' };
+        expect(formatMapDate({ day: 5, month: 3, year: 1200 }, zulu))
+            .toEqual('XA Mar. 5th, 1200 KD');
+        setCurrentDateAffixes(zulu);
+        expect(formatMapDate({ day: 5, month: 3, year: 1200 }))
+            .toEqual('XA Mar. 5th, 1200 KD');
+    });
+
     it('formats like the original map date readout', () => {
         expect(formatMapDate({ day: 18, month: 11, year: 1177 }))
             .toEqual('Nov. 18th, 1177 NC');

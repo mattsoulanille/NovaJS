@@ -37,7 +37,7 @@ describe('the arrival status line', () => {
             },
         } as never);
         world.resources.set(SystemIdResource, 'nova:1206');
-        world.resources.set(DateSuffixResource, { suffix: ' NC' });
+        world.resources.set(DateSuffixResource, { prefix: '', suffix: ' NC' });
         world.resources.set(ArrivalShownResource,
             { shown: false, route: 'hyperspace' });
         world.addSystem(DrawStatusMessage);

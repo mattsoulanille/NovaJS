@@ -53,7 +53,7 @@ describe('the status line across a landing (reference landedline)', () => {
         const line = fakeLine();
         world.resources.set(StatusLineResource, line as never);
         world.resources.set(DockedShipResource, {});
-        world.resources.set(DateSuffixResource, { suffix: ' NC' });
+        world.resources.set(DateSuffixResource, { prefix: '', suffix: ' NC' });
         world.resources.set(TimeResource,
             { time: 1000, delta_ms: 16, delta_s: 0.016, frame: 1 });
         world.addSystem(StatusLineLanded);

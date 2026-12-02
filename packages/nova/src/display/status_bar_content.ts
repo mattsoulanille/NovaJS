@@ -3,6 +3,7 @@
  * ECS so the rules are unit-testable. The rendering systems resolve components
  * and game data, then hand plain values to these helpers.
  */
+import type { DateAffixes } from '../client/date_affixes.js';
 import type {
     GateKind, LandingBlockReason, LandingRequestKind,
 } from '../nova_plugin/travel/index.js';
@@ -184,12 +185,16 @@ export function ordinal(n: number): string {
 
 /**
  * The long date the game shows in status messages, e.g.
- * "November 21st, 1177 NC" (the suffix is the scenario's dateSuffix).
+ * "November 21st, 1177 NC", between the pilot's chär DatePrefix and
+ * DateSuffix (client/date_affixes.ts); a bare string is the suffix.
  */
 export function formatLongDate(date: { day: number, month: number, year: number },
-    suffix = ''): string {
+    affixes: string | DateAffixes = ''): string {
+    // A bare string is the suffix alone (the older call shape).
+    const { prefix, suffix } = typeof affixes === 'string'
+        ? { prefix: '', suffix: affixes } : affixes;
     const month = FULL_MONTH_NAMES[date.month - 1] ?? `Month ${date.month}`;
-    return `${month} ${ordinal(date.day)}, ${date.year}${suffix}`;
+    return `${prefix}${month} ${ordinal(date.day)}, ${date.year}${suffix}`;
 }
 
 /**
@@ -240,7 +245,8 @@ export const ARRIVAL_SYSTEM_ON_TEXT = 'system on';
  * after a wormhole.
  */
 export function jumpArrivalMessage(systemName: string,
-    date: { day: number, month: number, year: number }, suffix = '',
+    date: { day: number, month: number, year: number },
+    suffix: string | DateAffixes = '',
     route: ArrivalRoute = 'hyperspace', form = 0): string {
     const n = HYPERSPACE_ARRIVAL_LEADS.length;
     const lead = route === 'hyperspace'
@@ -273,8 +279,8 @@ export const TAKE_OFF_ON_TEXT = 'on';
  * 0..4). `date` is the day of the take-off.
  */
 export function takeOffMessage(stellarName: string,
-    date: { day: number, month: number, year: number }, suffix = '',
-    form = 0): string {
+    date: { day: number, month: number, year: number },
+    suffix: string | DateAffixes = '', form = 0): string {
     const n = TAKE_OFF_LEADS.length;
     const lead = TAKE_OFF_LEADS[((form % n) + n) % n].text;
     return `${lead} ${stellarName} ${TAKE_OFF_ON_TEXT} `

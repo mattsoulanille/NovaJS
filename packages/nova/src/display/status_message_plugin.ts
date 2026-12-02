@@ -1,3 +1,4 @@
+import { currentDateAffixes, DateAffixes } from '../client/date_affixes.js';
 import { Emit, Entities, GetEntity, UUID } from "nova_ecs/arg_types";
 import { Plugin } from "nova_ecs/plugin";
 import { Query } from "nova_ecs/query";
@@ -150,8 +151,9 @@ export class StatusLine {
 // The resource and showStatusMessage live in status_line_resource.ts (so
 // modules this one imports can post a line without a cycle).
 export { showStatusMessage, StatusLineResource };
-/** The scenario's date suffix (e.g. " NC"), fetched once at build. */
-export const DateSuffixResource = new Resource<{ suffix: string }>('StatusLineDateSuffix');
+/** The pilot's date prefix and suffix (e.g. "" / " NC", its chär's;
+ * client/date_affixes.ts), read once at build. */
+export const DateSuffixResource = new Resource<DateAffixes>('StatusLineDateSuffix');
 /** The scenario's cargo names (STR# 4000 and the lowercase STR# 4001, from
  * the player start), fetched once at build: what a retrieved mission cargo
  * is called. */
@@ -238,7 +240,7 @@ export function showDepartureMessages(world: World,
  */
 export function showTakeOffMessage(world: World, stellarName: string,
     date: { day: number, month: number, year: number }) {
-    const suffix = world.resources.get(DateSuffixResource)?.suffix ?? '';
+    const suffix = world.resources.get(DateSuffixResource) ?? '';
     // Math.random is fine here: display-only status line, never read by
     // the simulation (same as the arrival line).
     const form = Math.floor(Math.random() * TAKE_OFF_LEADS.length);
@@ -302,7 +304,7 @@ export const DrawStatusMessage = new System({
                 const form = Math.floor(
                     Math.random() * HYPERSPACE_ARRIVAL_LEADS.length);
                 statusLine.setMessage(
-                    jumpArrivalMessage(systemName, date, dateSuffix.suffix,
+                    jumpArrivalMessage(systemName, date, dateSuffix,
                         arrivalShown.route, form) + (arrivalShown.tail ?? ''),
                     time);
                 arrivalShown.shown = true;
@@ -868,9 +870,8 @@ export const StatusMessagePlugin: Plugin = {
             throw new Error('Expected Stage resource to exist');
         }
 
-        // The scenario's date suffix (" NC" in stock Nova) and its cargo
-        // names, read once.
-        let suffix = '';
+        // The pilot's date affixes (its chär's; " NC" in stock Nova) and
+        // the scenario's cargo names, read once.
         let cargoNames: string[] = [];
         let cargoNamesLower: string[] = [];
         try {
@@ -879,14 +880,13 @@ export const StatusMessagePlugin: Plugin = {
                 const starts = await Promise.all(ids.PlayerStart.map(
                     id => simulationData.data.PlayerStart.get(id)));
                 const start = starts.find(s => s.isDefault) ?? starts[0];
-                suffix = start?.dateSuffix ?? '';
                 cargoNames = [...(start?.cargoNames ?? [])];
                 cargoNamesLower = [...(start?.cargoNamesLower ?? [])];
             }
         } catch (e) {
-            console.warn('Failed to load player start for date suffix:', e);
+            console.warn('Failed to load player start for cargo names:', e);
         }
-        world.resources.set(DateSuffixResource, { suffix });
+        world.resources.set(DateSuffixResource, currentDateAffixes());
         world.resources.set(CargoNamesResource,
             { names: cargoNames, lower: cargoNamesLower });
         world.resources.set(ArrivalShownResource,

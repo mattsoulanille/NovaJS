@@ -1,4 +1,5 @@
 import { GameDate } from 'novadatainterface/player_start_data';
+import { currentDateAffixes, DateAffixes } from '../client/date_affixes.js';
 
 // Pure route-planning logic for the starmap. Kept free of PIXI / ECS
 // dependencies so it can be unit tested in isolation.
@@ -476,10 +477,17 @@ function ordinal(day: number): string {
     }
 }
 
-/** Formats a game date the way the original's map does: "Mar. 17th, 1178 NC". */
-export function formatMapDate(date: GameDate): string {
+/**
+ * Formats a game date the way the original's map does: "Mar. 17th, 1178
+ * NC", between the pilot's chär DatePrefix and DateSuffix (" NC" is the
+ * stock chär's suffix; MEASURED, charpick: Galvenic Pirates' Turbulence
+ * pilot's title reads "Jan. 1st, 1300 NC").
+ */
+export function formatMapDate(date: GameDate,
+    affixes: DateAffixes = currentDateAffixes()): string {
     const month = MAP_MONTHS[date.month - 1] ?? `M${date.month}`;
-    return `${month} ${ordinal(date.day)}, ${date.year} NC`;
+    return `${affixes.prefix}${month} ${ordinal(date.day)}, ${date.year}`
+        + affixes.suffix;
 }
 
 /**
