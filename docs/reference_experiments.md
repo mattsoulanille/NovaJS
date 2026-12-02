@@ -39322,6 +39322,122 @@ approaches); medium for 5 (two runs).
 `tools/gen.mjs`, `tools/queue.sh`, the per-frame series in `series/`), the re-read recordings under
 `20261126-w38/a9_*` and `20261128-plunder/runs/`.
 
+### Choosing a starting character (charpick), NOVAREF_OWNER=charpick: the New Pilot sheet gets a "Background:" popup between Nickname and Gender only when MORE THAN ONE chär is offered; a chär whose name starts with "." is never offered (stock ".Trader"), so Galvenic Pirates' lone "Turbulence" is taken without a choice; the menu is sorted by name ignoring case; the default is the lowest-id Flags 0x0001 chär; the chosen chär sets cash, ship, a System1-4 (sÿst 128 when all are -1), legal records, Kills, date and DatePrefix / DateSuffix; its intro (IntroPict1-4 for PictDelay seconds each, a key or click skips one, then the IntroTextID dësc in the game's text frame) plays at the pilot's FIRST Enter Ship (2026-12-02)
+
+**Question** (Matthew, 2026-12-01: "for 'Galvenic Pirates', we need to
+implement the thing where you can choose a different starting character
+/ role when making a new pilot"). Bible "The chär resource": "The player
+is presented with a list of all available chär resources when a new
+pilot is created, and must choose one"; Flags 0x0001 is "automatically
+selected in the popup menu", the lowest id of several. Where and how does
+the original offer the choice, what does each choice change, and how does
+the intro sequence play? NovaJS started every pilot from the default chär
+(`N/title/title_flow.ts` "startGame spawns from the scenario's default
+chär") and showed no intro.
+
+**Data.** Stock `Nova Data 1` has ONE chär, 128 ".Trader" (Flags 0x0001,
+25,000 cr, Shuttle, sÿst 128 / 136 / 170 / 184, intro PICTs 8200-8202 at
+45 s each, no intro dësc, " NC"). Galvenic Pirates v2 adds ONE, 140
+"Turbulence" (Flags 0x0001, 100,000 cr, shïp 411 Turbulent Shuttle, sÿst
+409 x 4, gövt 200 status 10, the stock PICTs 8200-8202 at 45 s, intro dësc
+32000 with a Graphic, 1 Jan 1300, " NC"). Other library plug-ins with
+several chär: NewCharacters v8 (23, ids 128-150, 128 "Trader (Original
+EVN Character)" flagged), Mission String Selector (8), White Dwarf (3,
+"M" / "F" / "NB"), CSE New Switzerland (3, two named "•\\..."), World of
+the Wraith (2), Wacky Asteroids (2, chär 228 with PICTs 8204-8207 at 3 s).
+
+**Rigs** (no pilot loaded: `Last Pilot` parked; hand-driven through
+`loops/interactive.mjs`; recorded):
+- `cp_gp`: Galvenic Pirates v2 (the Mac file, installed for the run only).
+  `n`, a name, OK, the ship-name sheet's OK; Enter Ship; Space on the
+  first picture, the second waited out, a click on the third; Okay.
+- `cp_kit`: run-only kit `kits/cp_kit.mjs`: stock 128 ".Trader" overridden
+  only to clear Flags; 129 "Zulu Kit" (Flags 1, 77,777 cr, shïp 133, all
+  four systems -1, Kills 50, PICTs 8200 for 3 s and 8201 for 6 s, intro
+  dësc 31990 without a Graphic, 5 Mar 1200, prefix "XA ", suffix " KD");
+  130 "Alpha Kit" (Flags 1). A Zulu Kit pilot made and flown.
+- `cp_order`: `kits/cp_kit2.mjs`: Zulu 129 unflagged, Alpha 130 and "Mike
+  Kit" 131 flagged, "beta Kit" 132 (lower case) unflagged. The popup
+  opened and the sheet cancelled; no pilot made.
+
+**Findings.**
+1. **No popup with one offered chär.** With Galvenic Pirates the New
+   Pilot sheet is the stock one (`cp_gp/02-np-open.png`: Full Name,
+   Nickname, Gender, Strict Play) although the data holds two flagged
+   chär, 128 ".Trader" and 140 "Turbulence". The pilot was made as
+   TURBULENCE: the ship-name sheet asked to christen a "Sigma Shipyards
+   Epsilon Class Heavy Shuttle (Turb. Class)", and the pilot file holds
+   100,000 cr, shïp 411, spöb 800, 1 Jan 1300, Kills 0, record 10 in sÿst
+   409 / 613-649 / 800 (govt 200 and allies) and -10 in its enemies'
+   (288-290, 410, 479, 486, 489, 491, 563, 801); title "Jan. 1st, 1300 NC",
+   "Citizen".
+2. **A chär named with a leading period is never offered.** With the kit
+   the sheet DOES have the popup (`cp_kit/02-np-open.png`), and it lists
+   "Alpha Kit" and "Zulu Kit" only (`03-menu-open.png`): ".Trader" is
+   left out. That is why item 1 had no choice: only Turbulence was
+   offered. (The stock data alone offers nothing, and the stock pilot is
+   .Trader: `title_screen/new_pilot.png`.)
+3. **The popup:** label "Background:", a pop-up button as wide as the name
+   fields, BETWEEN Nickname and Gender (the sheet grows by one row).
+4. **Order: by name, ignoring case.** `cp_order/02-menu-open.png`: Alpha
+   Kit, beta Kit, Mike Kit, Zulu Kit (ids 130, 132, 131, 129: neither id
+   order nor ASCII order).
+5. **Default: the lowest-id flagged chär**, whatever the menu order:
+   Zulu Kit (129) over Alpha Kit (130) in `cp_kit`; Alpha (130) over Mike
+   (131) in `cp_order` (the Bible's rule). With none flagged: not run.
+6. **The chosen chär is applied whole.** Zulu Kit's pilot: 77,777 cr, shïp
+   133 (Starbridge), Kills 50 ("Little Ability" on the title), sÿst 128
+   Kania (all four systems -1: the Bible's default), 5 Mar 1200. The title
+   reads "**XA Mar. 5th, 1200 KD**": DatePrefix and DateSuffix go around
+   the date.
+7. **The intro plays at the pilot's FIRST Enter Ship**, not when the
+   sheet closes: New Pilot (and the ship-name sheet) return to the title
+   with the new pilot loaded (`cp_gp/05-intro-a.png`); `e` then cuts to the
+   first picture 0.16 s later, on black.
+8. **Each picture stays PictDelay SECONDS, unless the player skips it.**
+   `cp_gp`: Space cut 8200 to 8201 at once (0.08 s), 8201 advanced by
+   itself 45.07 s after it appeared, a click cut 8202 to the text (0.03 s).
+   `cp_kit`: 8200 for exactly 3.00 s, 8201 for exactly 6.00 s (scene cuts
+   in the recordings).
+9. **The intro text** comes after the pictures, centred on black, in the
+   game's own text frame with an Okay and the scroll arrows: Galvenic's
+   dësc 32000 (with a Graphic) in the desc+pict frame, its picture in the
+   right pane (`cp_gp/13-after-click.png`); the kit's dësc without a
+   Graphic in a plain frame sized to the text (`cp_kit/07-after-picts.png`).
+   Okay (Return) puts the ship in space at its start stellar.
+
+**NovaJS** (before): no choice; `preparePlayerStart` started every pilot
+from the first flagged chär; no intro; dates always " NC" (the map's) or
+the default chär's suffix (the status line). Credits, ship, systems, legal
+statuses, Kills, date and OnStart were already applied from that chär.
+
+**Implemented** (this branch): `N/title/char_choice.ts` (offered = name
+not starting with "."; menu by name ignoring case; default = lowest-id
+flagged; the URL's `?char=`, then the profile's chär, then the default);
+the New Pilot dialog's "Background:" select between Nickname and Gender,
+shown only for more than one offered chär (`N/title/title_dialogs.ts`); the
+choice saved on the pilot's profile (`PilotProfile.char`) and applied by
+`N/client/player_start.ts`; sÿst 128 for a chär with no system
+(`P/parsers/char_parse.ts`, which now also carries the intro pictures, the
+intro dësc's Graphic and MovieFile); the intro sequence
+(`N/title/intro_sequence.ts`, `N/title/intro_screen.ts`) at a brand-new
+pilot's first entry (no save yet), `?nointro` for harnesses; the pilot's
+DatePrefix / DateSuffix on every client date (`N/client/date_affixes.ts`:
+the maps, mission screens, title, status line). NOT done: the intro dësc's
+MovieFile (NovaJS plays no QuickTime movies); a delay of 0 or less waits
+for the player (GUESS); punctuation / digit sort order (GUESS: plain
+lower-case compare, id on a tie); the default with no flagged chär (GUESS:
+the menu's first). NovaJS still enters the game right after New Pilot (its
+standing flow), so the intro plays there.
+
+Confidence: high for 1-9 (one launch each; item 8 frame-exact).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261201-charpick/`
+(`scen/cp_gp.json`, `cp_kit.json`, `cp_order.json`; `kits/cp_kit.mjs`,
+`cp_kit2.mjs`; `runs/20261201-235132-cp_gp`, `runs/20261202-000847-cp_kit`,
+`runs/20261202-002100-cp_order`: shots, `recording.mp4`,
+`recording.events.json`, `pilot-after/`).
+
 ## Pending
 
 | id | question | status |
