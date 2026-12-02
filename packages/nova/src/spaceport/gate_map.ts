@@ -26,7 +26,11 @@ import { MenuControls } from "./menu_controls.js";
 import { MissionUniverse } from "./mission_universe.js";
 import { formatMapDate } from "./route.js";
 import {
-    MAP_POS, MapClearancePlayer, MapDotRule, mapDotRule, mapTerritoryOf,
+    drawMapPane, loadMapLayout, mapGraphIndex, MapDialogLayout,
+    STOCK_MAP_LAYOUT,
+} from "./map_dialog_layout.js";
+import {
+    MapClearancePlayer, MapDotRule, mapDotRule, mapTerritoryOf,
     refusingSystems,
 } from "./starmap.js";
 import {
@@ -37,8 +41,7 @@ import { GATE_MAP_LANE_COLOR, LANE_COLOR, MapRefusal } from "./starmap_draw.js";
 import { MISSION_MARK_ACTIVE_CICN } from "./starmap_marks.js";
 import { loadMapNebulae } from "./starmap_nebulae.js";
 import {
-    DATE_FONT, DATE_RIGHT_X, HAZARDS_VALUE_X, HAZARDS_Y, PORTS_LABEL_X,
-    PORTS_VALUE_X, PORTS_Y, PROP_LABEL_FONT, PROP_VALUE_FONT,
+    DATE_FONT, PROP_LABEL_FONT, PROP_VALUE_FONT,
     renderPropertyLines, systemProperties,
 } from "./starmap_properties.js";
 import { SystemGraph, SystemGraphOptions } from "./system_graph.js";
@@ -119,8 +122,6 @@ export const GATE_MAP_SELECTED_TITLE = 'Selected System:';
  * `04-map.png`, i.e. about 4 px right of the dialog's centre and 12 px
  * under the Ports row). */
 export const GATE_MAP_PROMPT = '- Please select a hypergate destination -';
-const GATE_MAP_PROMPT_X = 4;
-const GATE_MAP_PROMPT_Y = PORTS_Y + 12;
 
 /**
  * Computes the systems the hypergate map offers for a gate: every system
@@ -521,6 +522,10 @@ export class GateMap extends Menu<GateMapResult> {
     /** Every nëbu, drawn under the map as on the star map (loaded once in
      * build(), starmap_nebulae.ts loadMapNebulae). */
     private nebulae: NebulaData[] = [];
+    /** The dialog's layout, the star map's (map_dialog_layout.ts). */
+    private layout: MapDialogLayout = STOCK_MAP_LAYOUT;
+    /** The map pane's black, over the frame art. */
+    private paneBlack = new PIXI.Graphics();
     /** Planets and governments for the properties column (shared with the
      * star map; loaded in build()). */
     private universe?: MissionUniverse;
@@ -684,14 +689,22 @@ export class GateMap extends Menu<GateMapResult> {
             console.warn('Failed to load settings.json for the gate map', e);
         }
 
-        this.portsLabel.position.set(PORTS_LABEL_X, PORTS_Y);
-        this.portsValue.position.set(PORTS_VALUE_X, PORTS_Y);
-        this.hazardsLabel.position.set(PORTS_LABEL_X, HAZARDS_Y);
-        this.hazardsValue.position.set(HAZARDS_VALUE_X, HAZARDS_Y);
+        this.layout = await loadMapLayout('Gate map', this.displayAssets,
+            this.simulationData);
+        const layout = this.layout;
+        this.row.applyLayout(layout);
+        // Right over the frame, under everything else.
+        drawMapPane(this.paneBlack, layout);
+        this.container.addChildAt(this.paneBlack,
+            Math.min(1, this.container.children.length));
+        this.portsLabel.position.set(layout.portsLabelX, layout.portsY);
+        this.portsValue.position.set(layout.portsValueX, layout.portsY);
+        this.hazardsLabel.position.set(layout.portsLabelX, layout.hazardsY);
+        this.hazardsValue.position.set(layout.hazardsValueX, layout.hazardsY);
         this.prompt.anchor.x = 0.5;
-        this.prompt.position.set(GATE_MAP_PROMPT_X, GATE_MAP_PROMPT_Y);
+        this.prompt.position.set(layout.promptX, layout.promptY);
         this.dateText.anchor.x = 1;
-        this.dateText.position.set(DATE_RIGHT_X, HAZARDS_Y);
+        this.dateText.position.set(layout.dateRightX, layout.hazardsY);
         this.container.addChild(this.propContainer, this.portsLabel,
             this.portsValue, this.hazardsLabel, this.hazardsValue,
             this.prompt, this.dateText, this.findDialog.container);
@@ -722,7 +735,7 @@ export class GateMap extends Menu<GateMapResult> {
             current ? undefined
                 : this.selectableSpobs.has(systemId)
                     ? HYPERGATE_DESTINATION_TITLE : GATE_MAP_SELECTED_TITLE);
-        renderPropertyLines(this.propContainer, lines);
+        renderPropertyLines(this.propContainer, lines, this.layout);
         this.portsValue.text = ports;
         this.hazardsValue.text = hazards;
         for (const readout of [this.portsLabel, this.portsValue,
@@ -803,8 +816,8 @@ export class GateMap extends Menu<GateMapResult> {
         // The last landing's graph is destroyed, not just removed
         // (SystemGraph.destroy).
         this.systemGraph?.destroy();
-        this.systemGraph = new SystemGraph(this.systems, input.systemId,
-            gateMapGraphOptions(view.gateLinks,
+        this.systemGraph = new SystemGraph(this.systems, input.systemId, {
+            ...gateMapGraphOptions(view.gateLinks,
                 new Set(this.selectableSpobs.keys()), input.missionMarks,
                 this.missionMarkTexture,
                 mapDotRule(id => this.planets.get(id),
@@ -814,11 +827,15 @@ export class GateMap extends Menu<GateMapResult> {
                 gateMapLaneColor(), view.cycle, this.bordersOptions(), {
                     nebulae: this.nebulae,
                     nebulaTexture: id => this.displayAssets.textureFromPict(id),
-                }));
-        this.systemGraph.container.position.set(MAP_POS.x, MAP_POS.y);
-        // Under the column and readouts, as on the star map.
+                }),
+            size: { x: this.layout.pane.width, y: this.layout.pane.height },
+        });
+        this.systemGraph.container.position.set(this.layout.pane.x,
+            this.layout.pane.y);
+        // Under the column and readouts, as on the star map, and over the
+        // pane's black.
         this.container.addChildAt(this.systemGraph.container,
-            Math.min(1, this.container.children.length));
+            mapGraphIndex(this.container, this.paneBlack));
         // The star map's zoom and borders: a new pilot's opening scale is
         // the star map's (Kit Gate A1 -> A2, 120 map units, 212 px apart:
         // "Gate map, wave 24"), and a zoom or Show Borders on either map

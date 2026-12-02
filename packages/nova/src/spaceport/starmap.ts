@@ -37,8 +37,8 @@ import {
     orangeMarksBeside,
 } from "./starmap_marks.js";
 import {
-    DATE_FONT, DATE_RIGHT_X, HAZARDS_VALUE_X, HAZARDS_Y, PORTS_LABEL_X,
-    PORTS_VALUE_X, PORTS_Y, PROP_LABEL_FONT, PROP_VALUE_FONT,
+    DATE_FONT,
+    PROP_LABEL_FONT, PROP_VALUE_FONT,
     renderPropertyLines, starmapCaption, systemProperties,
 } from "./starmap_properties.js";
 import {
@@ -50,6 +50,10 @@ import { SystemGraph, SystemGraphOptions } from "./system_graph.js";
 import { loadMapNebulae, visibleNebulae } from "./starmap_nebulae.js";
 import { TerritoryOwner } from "./starmap_borders.js";
 import { loadEachOrSkip } from "./skip_failed_loads.js";
+import {
+    drawMapPane, loadMapLayout, mapGraphIndex, MapDialogLayout,
+    STOCK_MAP_LAYOUT,
+} from "./map_dialog_layout.js";
 
 /**
  * Client-side persistence for the map's route state, owned by the plugin so
@@ -231,7 +235,9 @@ export interface OpenStarmapOptions {
 // its right (starmap_properties.ts) and the button row below it
 // (starmap_button_row.ts), matching map_open_over_spaceport.png. The gate
 // map uses the same dialog and layout.
-export const MAP_POS = { x: -290, y: -248 } as const;
+export const MAP_POS = {
+    x: STOCK_MAP_LAYOUT.pane.x, y: STOCK_MAP_LAYOUT.pane.y,
+} as const;
 
 export { STARMAP_BUTTONS } from "./starmap_button_row.js";
 
@@ -264,6 +270,11 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
     private allSystems?: SystemData[];
     /** Every nëbu, drawn under the full map (starmap_nebulae.ts). */
     private nebulae: NebulaData[] = [];
+    /** Where the dialog's parts sit: the stock layout, or a plug-in's DITL
+     * 2000 (map_dialog_layout.ts). Settled in build(). */
+    private layout: MapDialogLayout = STOCK_MAP_LAYOUT;
+    /** The map pane's black, over the frame art (drawMapPane). */
+    private paneBlack = new PIXI.Graphics();
     private graphBitsKey?: string;
     // The original game's mission-mark icons (cicn 15000 orange active /
     // 15001 green BBS-viewed), loaded once in build() and handed to each
@@ -403,6 +414,8 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         this.missionMarkTextures = { active, viewed };
         this.nebulae = await loadMapNebulae('Starmap', this.displayAssets,
             this.simulationData);
+        this.layout = await loadMapLayout('Starmap', this.displayAssets,
+            this.simulationData);
         // The map is built in the background with its display world, and
         // that world can be torn down while the loads above are in
         // flight — an exit to the title, or a jump, within a second of
@@ -412,16 +425,21 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         if (!this.alive) {
             return;
         }
+        const layout = this.layout;
+        this.row.applyLayout(layout);
+        // Right over the frame, under everything else.
+        drawMapPane(this.paneBlack, layout);
+        this.container.addChildAt(this.paneBlack, 1);
         this.rebuildGraph(this.getPlayerBits());
 
         this.propContainer.position.set(0, 0);
         this.container.addChild(this.propContainer);
-        this.portsLabel.position.set(PORTS_LABEL_X, PORTS_Y);
-        this.portsValue.position.set(PORTS_VALUE_X, PORTS_Y);
-        this.hazardsLabel.position.set(PORTS_LABEL_X, HAZARDS_Y);
-        this.hazardsValue.position.set(HAZARDS_VALUE_X, HAZARDS_Y);
+        this.portsLabel.position.set(layout.portsLabelX, layout.portsY);
+        this.portsValue.position.set(layout.portsValueX, layout.portsY);
+        this.hazardsLabel.position.set(layout.portsLabelX, layout.hazardsY);
+        this.hazardsValue.position.set(layout.hazardsValueX, layout.hazardsY);
         this.dateText.anchor.x = 1;
-        this.dateText.position.set(DATE_RIGHT_X, HAZARDS_Y);
+        this.dateText.position.set(layout.dateRightX, layout.hazardsY);
         this.container.addChild(this.portsLabel, this.portsValue,
             this.hazardsLabel, this.hazardsValue, this.dateText);
         this.container.addChild(this.findDialog.container);
@@ -567,15 +585,19 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         // game only reveals the network on the hypergate transit map
         // (GateMap), which is where the lanes are drawn (via
         // SystemGraphOptions.gateLinks).
+        const { pane } = this.layout;
         this.systemGraph = new SystemGraph(this.allSystems, this.systemId, {
             ...this.graphOptions(bits, missionMarks, viewedMarks, refusing),
+            size: { x: pane.width, y: pane.height },
             nebulae: this.nebulae,
             nebulaTexture: id => this.displayAssets.textureFromPict(id),
         });
-        this.systemGraph.container.position.set(MAP_POS.x, MAP_POS.y);
+        this.systemGraph.container.position.set(pane.x, pane.y);
         // Keep the graph under the buttons/readouts (they were added to the
-        // container first), matching the dialog frame's layering.
-        this.container.addChildAt(this.systemGraph.container, 1);
+        // container first), matching the dialog frame's layering, and over
+        // the pane's black.
+        this.container.addChildAt(this.systemGraph.container,
+            mapGraphIndex(this.container, this.paneBlack));
         this.systemGraph.infoSelection.subscribe(
             id => this.showProperties(id));
         this.systemGraph.routeChanged.subscribe(
@@ -639,7 +661,7 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
                 ?? new Map(),
             starmapCaption(isCurrent,
                 this.systemGraph?.infoIsDestination ?? false));
-        renderPropertyLines(this.propContainer, lines);
+        renderPropertyLines(this.propContainer, lines, this.layout);
         this.portsValue.text = ports;
         this.hazardsValue.text = hazards;
     }

@@ -37,7 +37,7 @@ export const DATE_FONT: Partial<PIXI.ITextStyle> = {
 // Layout (container-centered like every menu): the properties column sits
 // to the right of the 456x419 map pane and the Ports/Hazards readouts
 // below it, matching map_open_over_spaceport.png.
-const PROP_X = 177;
+export const PROP_X = 177;
 /**
  * The properties column's five groups sit at FIXED rows, not stacked one
  * under the other: measured on map/borders_off.png, map_single_jump_route.png
@@ -47,7 +47,7 @@ const PROP_X = 177;
  * container-relative (the dialog is centred on a 1080-tall screen, and text
  * ink starts ~2px below a PIXI text box).
  */
-const PROP_TOP = 297 - 540 - 2;
+export const PROP_TOP = 297 - 540 - 2;
 const PROP_GROUP_Y = [0, 62, 108, 144, 236];
 /** Which of those slots a properties group occupies. */
 export enum PropSlot {
@@ -282,17 +282,21 @@ export function systemProperties(system: SystemData | undefined,
  * is what the original does.
  */
 export function renderPropertyLines(container: PIXI.Container,
-    lines: readonly PropertyLine[]) {
+    lines: readonly PropertyLine[],
+    /** Where the column is: a plug-in's map dialog moves it
+     * (map_dialog_layout.ts). The stock column by default. */
+    { propX, propTop }: { propX: number, propTop: number }
+        = { propX: PROP_X, propTop: PROP_TOP }) {
     container.removeChildren();
     for (const { slot, label, values, bright } of lines) {
-        const top = PROP_TOP + PROP_GROUP_Y[slot];
+        const top = propTop + PROP_GROUP_Y[slot];
         const labelText = new PIXI.Text(label,
             bright ? PROP_VALUE_FONT : PROP_LABEL_FONT);
-        labelText.position.set(PROP_X, top);
+        labelText.position.set(propX, top);
         container.addChild(labelText);
         values.forEach((value, i) => {
             const valueText = new PIXI.Text(value, PROP_VALUE_FONT);
-            valueText.position.set(PROP_X + PROP_VALUE_INDENT,
+            valueText.position.set(propX + PROP_VALUE_INDENT,
                 top + PROP_FIRST_VALUE + i * PROP_LINE);
             container.addChild(valueText);
         });

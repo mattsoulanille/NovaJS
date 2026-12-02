@@ -8,6 +8,7 @@ import { Subject } from "rxjs";
 import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data.js";
 import { Button } from "./button.js";
 import { ButtonLabel, ButtonLabelIndex } from "./button_labels.js";
+import type { MapButtonName, MapDialogLayout } from "./map_dialog_layout.js";
 import { DEFAULT_ZOOM } from "./starmap_viewport.js";
 import { ZoomButton } from "./starmap_zoom_button.js";
 import { SystemGraph } from "./system_graph.js";
@@ -135,6 +136,18 @@ export class StarmapButtonRow {
         this.buttons.borders.click.subscribe(() => this.toggleBorders());
         this.buttons.zoomOut.click.subscribe(() => this.zoomStep(-1));
         this.buttons.zoomIn.click.subscribe(() => this.zoomStep(1));
+    }
+
+    /**
+     * Moves the row to a map dialog's layout (map_dialog_layout.ts): a
+     * plug-in's DITL 2000 places the buttons; their widths stay the stock
+     * ones, as the plug-in's items keep them.
+     */
+    applyLayout(layout: Pick<MapDialogLayout, 'buttons' | 'buttonY'>) {
+        for (const name of Object.keys(this.buttons) as MapButtonName[]) {
+            this.buttons[name].container.position.set(
+                layout.buttons[name].x, layout.buttonY);
+        }
     }
 
     /** Whether the borders are drawn (the shared view's switch). */
