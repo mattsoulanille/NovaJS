@@ -24,6 +24,7 @@ import { getDefaultSpriteSheetData, getDefaultSpriteSheetFrames } from "./sprite
 import { getDefaultStatusBarData } from "./status_bar_data.js";
 import { getDefaultInterfaceColorsData } from "./interface_colors_data.js";
 import { getDefaultNebulaData } from "./nebula_data.js";
+import { getDefaultDialogData } from "./dialog_data.js";
 import { getDefaultRankData } from "./rank_data.js";
 import { getDefaultStringTableData } from "./string_table_data.js";
 import { getDefaultSystemData } from "./system_data.js";
@@ -99,6 +100,7 @@ export class MockGameData implements GameDataInterface {
         Description: new MockGettable(getDefaultDescriptionData()),
         InterfaceColors: new MockGettable(getDefaultInterfaceColorsData()),
         Nebula: new MockGettable(getDefaultNebulaData()),
+        Dialog: new MockGettable(getDefaultDialogData()),
     };
     get ids(): Promise<NovaIDs> {
         const ids: NovaIDs = {} as NovaIDs;

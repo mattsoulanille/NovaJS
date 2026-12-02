@@ -11,6 +11,7 @@ import { OopsData } from "novadatainterface/oops_data";
 import { GovtData } from "novadatainterface/govt_data";
 import { MissionData } from "novadatainterface/mission_data";
 import { NebulaData } from "novadatainterface/nebula_data";
+import { DialogData } from "novadatainterface/dialog_data";
 import { NovaDataInterface, NovaIDNotFoundError } from "novadatainterface/nova_data_interface";
 import { PlayerStartData } from "novadatainterface/player_start_data";
 import { NovaIDs } from "novadatainterface/nova_ids";
@@ -48,6 +49,7 @@ import { OopsParse } from "./parsers/oops_parse.js";
 import { GovtParse } from "./parsers/govt_parse.js";
 import { MisnParse } from "./parsers/misn_parse.js";
 import { NebulaParse } from "./parsers/nebula_parse.js";
+import { DialogParse } from "./parsers/dialog_parse.js";
 import {
     builtInOutfitWeaponId, makeBuiltInAmmoOutfit, makeBuiltInWeaponOutfit,
     preferredAmmoOutfit,
@@ -373,6 +375,7 @@ export class NovaParse implements GameDataInterface {
             Description: this.buildIDsForResource(idSpace.dësc),
             InterfaceColors: this.buildIDsForResource(idSpace.cölr),
             Nebula: this.buildIDsForResource(idSpace.nëbu),
+            Dialog: this.buildIDsForResource(idSpace.DITL),
         }
     }
 
@@ -418,6 +421,7 @@ export class NovaParse implements GameDataInterface {
             Description: this.makeGettable<DescResource, DescriptionData>(NovaResourceType.dësc, DescriptionParse),
             InterfaceColors: this.makeGettable<ColrResource, InterfaceColorsData>(NovaResourceType.cölr, InterfaceColorsParse),
             Nebula: this.makeGettable<NebuResource, NebulaData>(NovaResourceType.nëbu, NebulaParse),
+            Dialog: this.makeGettable<BaseResource, DialogData>(NovaResourceType.DITL, DialogParse),
         }
 
         return data;

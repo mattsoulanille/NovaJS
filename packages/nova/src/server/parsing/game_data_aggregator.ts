@@ -15,6 +15,7 @@ import { FleetData } from "novadatainterface/fleet_data";
 import { JunkData } from "novadatainterface/junk_data";
 import { OopsData } from "novadatainterface/oops_data";
 import { NebulaData } from "novadatainterface/nebula_data";
+import { DialogData } from "novadatainterface/dialog_data";
 import { MissionData } from "novadatainterface/mission_data";
 import { PersData } from "novadatainterface/pers_data";
 import { CronData } from "novadatainterface/cron_data";
@@ -112,6 +113,7 @@ class GameDataAggregator implements GameDataInterface {
             Description: this.makeAggregator<DescriptionData>(NovaDataType.Description),
             InterfaceColors: this.makeAggregator<InterfaceColorsData>(NovaDataType.InterfaceColors),
             Nebula: this.makeAggregator<NebulaData>(NovaDataType.Nebula),
+            Dialog: this.makeAggregator<DialogData>(NovaDataType.Dialog),
         };
 
         this.ids = this.getAllIDs();

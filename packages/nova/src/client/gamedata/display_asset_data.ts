@@ -13,6 +13,7 @@ import { StringTableData } from 'novadatainterface/string_table_data';
 import { DescriptionData } from 'novadatainterface/description_data';
 import { InterfaceColorsData } from 'novadatainterface/interface_colors_data';
 import { NebulaData } from 'novadatainterface/nebula_data';
+import { DialogData } from 'novadatainterface/dialog_data';
 import { NovaIDs } from 'novadatainterface/nova_ids';
 import { TargetCornersData } from 'novadatainterface/target_corners_data';
 import * as PIXI from 'pixi.js';
@@ -32,7 +33,7 @@ export type DisplayAssetDataResources = Pick<NovaDataInterface,
     'Pict' | 'PictImage' | 'Cicn' | 'CicnImage' | 'PpatImage' |
     'TargetCorners' | 'SpriteSheetImage' | 'SpriteSheetFrames' |
     'StatusBar' | 'Explosion' | 'SoundFile' |
-    'StringTable' | 'Description' | 'InterfaceColors' | 'Nebula'
+    'StringTable' | 'Description' | 'InterfaceColors' | 'Nebula' | 'Dialog'
 > & {
     Sound: Gettable<sound.Sound>,
 };
@@ -82,6 +83,7 @@ export class DisplayAssetData implements DisplayAssetDataInterface {
             Description: this.addStructuredGettable<DescriptionData>(NovaDataType.Description),
             InterfaceColors: this.addStructuredGettable<InterfaceColorsData>(NovaDataType.InterfaceColors),
             Nebula: this.addStructuredGettable<NebulaData>(NovaDataType.Nebula),
+            Dialog: this.addStructuredGettable<DialogData>(NovaDataType.Dialog),
             Sound: this.addSoundGettable(),
         };
     }

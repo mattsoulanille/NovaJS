@@ -33,6 +33,7 @@ import { FleetData } from "novadatainterface/fleet_data";
 import { JunkData } from "novadatainterface/junk_data";
 import { OopsData } from "novadatainterface/oops_data";
 import { NebulaData } from "novadatainterface/nebula_data";
+import { DialogData } from "novadatainterface/dialog_data";
 import { TargetCornersData } from "novadatainterface/target_corners_data";
 import { WeaponData } from "novadatainterface/weapon_data";
 import * as path from "path";
@@ -76,6 +77,7 @@ const Paths = {
     Description: { path: "Description", extension: "json" } as PathInfo,
     InterfaceColors: { path: "InterfaceColors", extension: "json" } as PathInfo,
     Nebula: { path: "Nebula", extension: "json" } as PathInfo,
+    Dialog: { path: "Dialog", extension: "json" } as PathInfo,
 };
 
 class FilesystemData implements GameDataInterface {
@@ -116,6 +118,7 @@ class FilesystemData implements GameDataInterface {
             Description: this.getFunction<DescriptionData>(Paths.Description),
             InterfaceColors: this.getFunction<InterfaceColorsData>(Paths.InterfaceColors),
             Nebula: this.getFunction<NebulaData>(Paths.Nebula),
+            Dialog: this.getFunction<DialogData>(Paths.Dialog),
         }
         this.ids = this.buildIDs();
     }
@@ -197,6 +200,7 @@ class FilesystemData implements GameDataInterface {
             Description: await this.buildIDsForPath(Paths.Description),
             InterfaceColors: await this.buildIDsForPath(Paths.InterfaceColors),
             Nebula: await this.buildIDsForPath(Paths.Nebula),
+            Dialog: await this.buildIDsForPath(Paths.Dialog),
         }
     }
 
