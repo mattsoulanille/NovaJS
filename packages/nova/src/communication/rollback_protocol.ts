@@ -1730,15 +1730,17 @@ export const STATE_HASH_INTERVAL = 60;
 //    Also under 8, no further bump (maintainer's standing ruling for
 //    schema-only changes): bring-your-own game data (docs/byo_data.md).
 //    joinRequest gains an OPTIONAL `data` — the joiner's game-data
-//    fingerprint and per-file manifest (novaparse data_fingerprint.ts) —
-//    and the relay pins each room to one data set: a room the server
-//    archives is pinned to the server's own files, any other room to its
-//    first joiner's, and a joiner with different files is refused
-//    (joinRefused, the reason listing the differing files). A joiner that
-//    declares nothing is taken to use the server's files. No input or
-//    message kind changes, no sim-rule change. The derived wire schema
-//    fingerprint changes (b0a92eee3ec74ddd -> 567bc4eb4de2f313), and the
-//    join gate keeps older and newer builds apart.
+//    fingerprint and per-plug-in summary (novaparse data_fingerprint.ts:
+//    a digest of the resources the loader LOADS, so a Mac fork plug-in
+//    and its .rez copy match) — and the relay pins each room to one data
+//    set: a room the server archives is pinned to the server's own data,
+//    any other room to its first joiner's, and a joiner with different
+//    data is refused (joinRefused, the reason naming the plug-ins and
+//    resource types that differ). A joiner that declares nothing is taken
+//    to use the server's data. No input or message kind changes, no
+//    sim-rule change. The derived wire schema fingerprint changes
+//    (b0a92eee3ec74ddd -> f63e885449295c80), and the join gate keeps older
+//    and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 
@@ -1905,22 +1907,27 @@ export const SpeedVoteType: t.Type<SpeedVote, unknown> = t.strict({
 
 /**
  * A joiner's game data (bring-your-own data, docs/byo_data.md): the
- * fingerprint over every file its loader read, in load order, and the
- * per-file list it was computed from (novaparse data_fingerprint.ts
- * DataManifest), so a refusal can name the files that differ. `sha256`
- * is absent for a file the joiner could not read.
+ * fingerprint of what its loader loaded, and the per-plug-in summary it
+ * was computed from (novaparse data_manifest.ts PluginSummary: prefix,
+ * resource count and digest, and the same per resource type), in load
+ * order, so a refusal can name the plug-ins and resource types that
+ * differ. A few KB; the per-resource lists stay with their owners.
  */
 export interface DataDeclaration {
     fingerprint: string;
-    files: { path: string, size: number, sha256?: string }[];
+    plugins: {
+        prefix: string, count: number, digest: string,
+        types: { type: string, count: number, digest: string }[],
+    }[];
 }
 
+const TypeSummaryType = t.strict({ type: t.string, count: t.number, digest: t.string });
 export const DataDeclarationType: t.Type<DataDeclaration, unknown> = t.strict({
     fingerprint: t.string,
-    files: t.array(t.exact(t.intersection([
-        t.type({ path: t.string, size: t.number }),
-        t.partial({ sha256: t.string }),
-    ]))),
+    plugins: t.array(t.strict({
+        prefix: t.string, count: t.number, digest: t.string,
+        types: t.array(TypeSummaryType),
+    })),
 }) as unknown as t.Type<DataDeclaration, unknown>;
 
 /**

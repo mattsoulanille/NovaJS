@@ -1,21 +1,31 @@
 import 'jasmine';
+import type { ResourceDigest } from 'novaparse/data_manifest';
 import type { DataDeclaration } from '../communication/rollback_protocol.js';
 import {
     describeRoomDataMismatch, partitionRoomName, RoomKeys,
 } from './room_keys.js';
 
+function plugin(prefix: string, digest: string, types: [string, string][]) {
+    return {
+        prefix, count: types.length, digest,
+        types: types.map(([type, d]) => ({ type, count: 1, digest: d })),
+    };
+}
+
 const mine: DataDeclaration = {
     fingerprint: '0123456789abcdef0123456789abcdef',
-    files: [
-        { path: 'Nova Files/Nova Data 1.ndat', size: 10, sha256: 'aa' },
-        { path: 'Plug-ins/Nuke.rez', size: 3, sha256: 'bb' },
+    plugins: [
+        plugin('nova', 'n1', [['shïp', 'a']]),
+        plugin('Nuke', 'k1', [['wëap', 'b'], ['oütf', 'c']]),
+        plugin('Star Wars Mod', 's1', [['shïp', 'd']]),
     ],
 };
 const theirs: DataDeclaration = {
     fingerprint: 'fedcba9876543210fedcba9876543210',
-    files: [
-        { path: 'Nova Files/Nova Data 1.ndat', size: 10, sha256: 'aa' },
-        { path: 'Plug-ins/arpia/ARPIA2 - Data 1.rez', size: 3, sha256: 'cc' },
+    plugins: [
+        plugin('nova', 'n1', [['shïp', 'a']]),
+        plugin('Nuke', 'k2', [['wëap', 'B'], ['oütf', 'c']]),
+        plugin('arpia', 'a1', [['shïp', 'e']]),
     ],
 };
 
@@ -55,8 +65,9 @@ describe('RoomKeys (bring-your-own data room choice)', () => {
             expect(told).toEqual([[
                 'Other players are in this system with different game files, '
                 + 'so you are flying here without them.',
-                'Only you have: Plug-ins/Nuke.rez',
-                'Only the room has: Plug-ins/arpia/ARPIA2 - Data 1.rez',
+                'Nuke: its wëap resources differ',
+                'Only you have: Star Wars Mod',
+                'Only the room has: arpia',
             ]]);
         });
 
@@ -80,6 +91,19 @@ describe('RoomKeys (bring-your-own data room choice)', () => {
         expect(await keys.resolve('nova:129')).toBe('nova:129#0123456789ab');
         expect(told.length).toBe(1);
         expect(told[0][0]).toContain('This server plays with different game files');
+    });
+
+    it('names the resources that differ when the server has its lists', async () => {
+        const told: string[][] = [];
+        const local = new Map([['Nuke', [['wëap', 128, 'Nuke', 'aaaa'],
+            ['oütf', 128, 'Nuke Launcher', 'cccc']] as ResourceDigest[]]]);
+        const keys = new RoomKeys(Promise.resolve(mine), l => told.push(l), fakeFetch({
+            '/roomData/nova%3A128.json': { ...theirs, pinnedBy: 'server' },
+            '/serverDataContents/Nuke.json': [['wëap', 128, 'Nuke', 'bbbb'],
+                ['oütf', 128, 'Nuke Launcher', 'cccc']],
+        }), () => local);
+        await keys.resolve('nova:128');
+        expect(told[0][1]).toBe('Nuke: 1 resource differs (wëap 128)');
     });
 
     it('names partition rooms by the fingerprint prefix', () => {

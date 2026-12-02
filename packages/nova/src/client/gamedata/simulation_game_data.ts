@@ -378,7 +378,7 @@ export class SimulationGameData implements SimulationGameDataInterface {
     private dataDeclaration?: Promise<DataDeclaration | undefined>;
 
     /**
-     * The served game data's fingerprint and file manifest (bring-your-
+     * The served game data's fingerprint and plug-in summary (bring-your-
      * own data, docs/byo_data.md): what this peer declares on joinRequest.
      * The server's for its own files, the page's local host for a picked
      * folder — the same URL either way. Fetched once; undefined when the
@@ -388,9 +388,9 @@ export class SimulationGameData implements SimulationGameDataInterface {
         if (!this.dataDeclaration) {
             this.dataDeclaration = this.getJson(dataFingerprintPath + '.json')
                 .then(json => {
-                    const { fingerprint, files } = json as DataDeclaration;
-                    return typeof fingerprint === 'string' && Array.isArray(files)
-                        ? { fingerprint, files } : undefined;
+                    const { fingerprint, plugins } = json as DataDeclaration;
+                    return typeof fingerprint === 'string' && Array.isArray(plugins)
+                        ? { fingerprint, plugins } : undefined;
                 }, e => {
                     console.warn('No game data fingerprint:', e);
                     return undefined;

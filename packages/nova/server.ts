@@ -26,7 +26,9 @@ import {
     ServerDataResource, ServerPlugin,
 } from "./src/nova_plugin/server_plugin.js";
 import { DesyncRecorder, fingerprintGameData } from "./src/server/desync_recorder.js";
-import { prefix as gameDataPrefix, roomDataPath } from "./src/common/game_data_paths.js";
+import {
+    prefix as gameDataPrefix, roomDataPath, serverDataContentsPath,
+} from "./src/common/game_data_paths.js";
 import type { DataFingerprintJson } from "./src/common/game_data_routes.js";
 import { parseRoomRules } from "./src/nova_plugin/core/index.js";
 import { NovaRepl } from "./src/server/nova_repl.js";
@@ -117,6 +119,14 @@ const relayRegistry = new RelayRegistry();
 app.get(roomDataPath + ':room.json', (req, res) => {
     res.set('Cache-Control', 'no-store')
         .json(relayRegistry.roomData(req.params.room) ?? null);
+});
+// One plug-in of the server's own data, resource by resource ([type, id,
+// name, data hash]; `null` when the server loads no such plug-in): what a
+// client whose copy differs fetches to name the resources that do.
+let serverDataContents: ((prefix: string) => Promise<unknown[] | undefined>) | undefined;
+app.get(serverDataContentsPath + ':prefix.json', (req, res) => {
+    void (serverDataContents?.(req.params.prefix) ?? Promise.resolve(undefined))
+        .then(list => res.json(list ?? null), () => res.status(500).end());
 });
 if (byoOnly) {
     // No game data here: say so, rather than let the catch-all page
@@ -209,6 +219,7 @@ async function startGame() {
     if (byoOnly) {
         gameData = new GameDataAggregator([filesystemData]);
     } else {
+        const parseStart = performance.now();
         const novaParseWorker = new Worker(novaParseWorkerPath);
         const novaParseWorkerApi = Comlink.wrap<NovaParseWorkerApi>(
             nodeEndpoint(novaParseWorker));
@@ -227,8 +238,11 @@ async function startGame() {
         dataFingerprint = novaParseWorkerApi.dataFingerprint();
         const fingerprint = await dataFingerprint;
         console.log(`game data fingerprint ${fingerprint.fingerprint} `
-            + `(${fingerprint.files.length} files, `
-            + `${Math.round(performance.now() - fingerprintStart)} ms)`);
+            + `(${fingerprint.plugins.length} plug-ins incl. Nova Files, `
+            + `${fingerprint.plugins.reduce((n, p) => n + p.count, 0)} resources, `
+            + `${Math.round(performance.now() - fingerprintStart)} ms after the `
+            + `parser was up; data load + fingerprint ${Math.round(performance.now() - parseStart)} ms)`);
+        serverDataContents = prefix => novaParseWorkerApi.dataContents(prefix);
     }
     repl.repl.context.gameData = gameData;
     repl.repl.context.makeShip = makeShip;
