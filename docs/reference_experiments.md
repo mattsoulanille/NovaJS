@@ -39015,6 +39015,78 @@ tiles of each kind looked the same).
 `e1`-`e3`, `grids_e1_e3.png`; `tools/drive.mjs`, `tools/sheet.sh`;
 `pilots/`, `scen/`).
 
+### Ashen Galaxy star map (ashenmap), NOVAREF_OWNER=ashenmap: the poem is the "Map Size 1920x1200" plug-in's own frame art (PICT 8509, painted where its 1717x1107 map pane goes); the original lays the map out from that plug-in's DITL / DLOG 2000 and its map pane covers the poem with the black map, nebulae and systems; NovaJS drew the 1920x1200 frame around the stock-sized map and left the poem showing (2026-12-01)
+
+**Question** (Matthew, 2026-12-01, BUG_ASHEN_MAP_IMAGE): in the Ashen
+Galaxy scenario NovaJS's star map shows a large green poem ("A burning
+dog's nothing to pet / ...") across the map and no map frame; Colosseum
+shows the same poem. "Worth testing in original nova, perhaps."
+
+**Data.** Both scenario folders carry the same two map plug-ins
+(byte-identical `.rez` and Mac versions): "Full Screen Map" (PICT 131, an
+832x624 title picture, and PICT 8100) and "Map Size 1920x1200" (PICT 8509
+"Map", 1920x1200, with DITL 2000 "Map" and DLOG 2000). Its PICT 8509 is a
+1920x1200 version of the map frame with the poem painted in the middle of
+its pane. Its DLOG is 1920x1200; its DITL keeps the stock button widths
+and stretches the rest: item 1 Done (1802,1170 99x25), 2 the Ports /
+Hazards strip (8,1123 1905x42), 3 the map pane (9,8 1717x1107), 4 / 5 the
+- / + discs (1667 / 1697,1170 25x25), 6 the properties column (1733,8
+180x1116), 7 a disabled 32x32 item below the dialog, 8 Clear Route (155,
+120 wide), 9 Show Borders (11, 130), 10 Find (288, 99). No stock Nova
+Files hold a DITL 2000 (the stock dialogs live in the application), so
+the plug-in's keeps its own namespace. Colosseum's own CTC Essentials
+also has a PICT 8509; "Map Size 1920x1200" loads after it (file name
+order) and wins. No nëbu is involved (Ashen's two nebulae use PICTs
+9500-9513, small cloud pictures). Matthew's Ashen screenshot is the STOCK
+data plus Ashen's Plug-ins folder (Moonrise, 1177 NC): Ashen Galaxy's own
+data lives in `Ashen Galaxy.app/Contents/Resources/Nova Files`, which the
+library loader did not find.
+
+**Rig** (control: stock data + the Mac "Map Size 1920x1200" and "Full
+Screen Map" only, per run). Pilot `novaref-ashenmap` (pilot-make: a stock
+Shuttle at Moonview, spöb 207 in Moonrise, every system explored).
+`ashenmap_win` (windowed, 800x600) and `ashenmap_full` (`RunInAWindow` 0,
+the desktop's 1920x1080): Enter Ship, `m`, `-` twice, `=` back past the
+opening zoom, `m`, land at Moonview, `m` in the spaceport.
+
+**Findings.**
+1. **The map follows the plug-in's dialog.** Fullscreen, the 1920-wide
+   dialog spans the screen from x 0 (centred), its top about 54 px above
+   the screen (the column's "Current System" caption is off the top,
+   "Government:" at y 19), so its strip and button row are below the
+   1080 rows; the map pane runs to x 1726 with the properties column
+   right of it (x 1742), and the current system (Moonrise, 867,501) sits
+   at the pane's centre.
+2. **The pane covers the poem.** The map pane is opaque: black, with the
+   nebulae (L1551, Obatta, Rochak, Holpa) and the systems drawn over the
+   frame's poem, at every zoom shot and on the landed map; no poem pixel
+   shows inside the pane.
+3. Windowed (800x600) the game cannot fit the 1920x1200 dialog: the map
+   is drawn into an 832x532 box at the screen's top left, its systems
+   clipped at x 638 and the poem showing right of that (the plug-in is
+   made for a 1920x1200 screen; not something to copy).
+
+**NovaJS (fixed 2026-12-01).** NovaJS laid the map out from fixed stock
+constants and drew no backing in the pane, so the 1920x1200 frame went
+around a stock-sized (456x419) map and the poem showed through. DITL /
+DLOG resources are now served (`Dialog`, novadatainterface
+`dialog_data.ts`, novaparse `parsers/dialog_parse.ts`), and the star map
+and the hypergate map lay their pane, column, strip, prompt and button
+row out from the last-loaded DITL 2000 when one exists
+(`spaceport/map_dialog_layout.ts`: each part keeps its stock offset from
+its item, so a stock-sized item list gives the stock layout exactly);
+the map pane is filled black over the frame (`drawMapPane`). Specs
+`spaceport/map_dialog_layout_test.ts`, novaparse
+`test/parsers/dialog_parse_test.ts`.
+
+Confidence: high for 1-2 (fullscreen, six map shots); the parts' exact
+pixel offsets inside the big dialog are read from the stock layout, not
+measured (the strip and row were off screen at 1080).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261201-ashenmap/`
+(`runs/20261201-233343-ashenmap_win/`, `runs/20261201-235003-ashenmap_full/`
+shots 03-09, the scenarios, pilot and plug-in copies).
+
 ## Pending
 
 | id | question | status |
