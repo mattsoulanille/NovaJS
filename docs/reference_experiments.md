@@ -39524,6 +39524,100 @@ fitted rate: measured 2.36-3.30) with `RocketThrustSystem`
 (`weapon_range.ts`) follows rockets on the same curve, so the FFP Turret's
 effective reach is 15 + 167 + 40 = about 222 px (was 55).
 
+### New pilot's explored systems (newmap), NOVAREF_OWNER=newmap: New Pilot writes the start system AND every system it links to that the player can see at exploration 1, nothing else (no second ring, no nearby unlinked system); the map labels them and draws their neighbours as the dim rings; a later jump explores only the system entered; the chär OnStart's Xxxx explores only the system named; NovaJS started a new pilot knowing nothing (2026-12-02)
+
+**Question** (Matthew, 2026-12-02, `img/newpilot_map_moonrise.png`): a
+brand-new NovaJS pilot's map shows Moonrise (explored, the player's
+system) and ONE grey unexplored ring linked to it, nothing else. "I think
+a new pilot starts with more than this discovered."
+
+**Data.** Moonrise is a STOCK system (sÿst 184, at -64,44, one link:
+HJG-1034 145; stellar Moonview 207), one of the stock chär 128
+".Trader"'s four start systems (128 Kania, 136 Fomalhaut, 170 Porto
+Rillia, 184 Moonrise; OnStart empty). Matthew's Moonrise scenario is the
+stock data plus Ashen Galaxy's Plug-ins folder (Full Screen Map, Map Size
+1920x1200, SuperCash: no sÿst, no chär; SuperCash is a dësc 4000-4003 +
+mïsn 128 override), as the ashenmap entry found. HJG-1034 links Moonrise,
+Nesre Secundus (133 !b190 / 536 b190, 26 map units from Moonrise but two
+jumps), Tuatha (185 !b850) and Nadir 186.
+
+**Rig.** Pilots made by the original's own New Pilot (title `n`, the
+name, Return, Return), no pilot loaded, each file read straight after
+creation (an ssh read of the fork mid-run, or a `pull` step):
+- `nm_stock` (stock data): `novaref-nm-a1` started at Moonrise; Enter
+  Ship (the three intro PICTs advance on a click), the map at the
+  opening zoom and two `-`; then `\` (HJG-1034), thrust, `j`, and the map
+  again in HJG-1034.
+- `nm_ashen` (stock + the three Ashen plug-ins, Mac copies, fullscreen):
+  `novaref-nm-b1`, Moonrise again; Enter Ship, the map.
+- `nm_kit` (run-only `kits/nm_kit.mjs`: stock chär 128 overridden to
+  start at Kerella 134 with OnStart `X237`, intro PICTs cleared). Kerella
+  links 148 Sirius, 1127 Procyon (Visibility b25, hidden for a new
+  pilot), 531 Sol ((b147 | b305), hidden), 130 Sol (visible twin), 147
+  Procyon (!b36, visible twin), 149 Lalande 21185 and 391 SPC-034 (65
+  map units); X237 is Kel'ariy, 11 jumps away, with 8 links.
+- Three earlier game-made pilots were read too: the novaref base pilot
+  (`novaref-base`, Fomalhaut), charpick's `novaref-cp-zulu` (a chär with
+  all four systems -1: Kania) and `novaref-cp-turb` (Galvenic Pirates v2
+  chär 140 Turbulence at its sÿst 409).
+
+**Findings** (pilot file `exploration`, 1 = explored):
+
+| pilot | start | explored at creation | not explored (examples) |
+|---|---|---|---|
+| novaref-base | Fomalhaut 136 | 136 + all 4 links 129 152 153 154 | Kania (2 jumps) |
+| novaref-cp-zulu | Kania 128 | 128 + all 5 links 129 135 199 200 202 (Tichel 129 is 78 map units away) | Tenetria 150 (54 units, 2 jumps), SPC-1421 308 (52, 2 jumps) |
+| novaref-cp-turb | Turbulence HQ 409 (GP) | 409 + all 4 links 198 405 410 416 | the stacked GP copy 800 at the same spot |
+| novaref-nm-a1 | Moonrise 184 | 184, 145 | Nesre Secundus 133 (26 units, 2 jumps), Tuatha, Nadir |
+| novaref-nm-b1 (Ashen set) | Moonrise 184 | 184, 145 | the same |
+| novaref-nm-k1 (kit) | Kerella 134 | 134, 147, 148, 149, 130, 391 + 237 (OnStart) | **1127, 531** (the hidden twins); Kel'ariy's links |
+
+1. **The start system and its links, all at level 1.** Every pilot
+   holds exactly its start system and that system's hyperlink neighbours
+   at exploration 1 (the start system too, though the ship starts on its
+   stellar), and nothing else: not a second ring, and not an unlinked
+   system however close (Kania's 78-unit Tichel in, the 52-54-unit two-
+   jump systems out), so it is jumps, not distance.
+2. **Only the links the player can see.** Kerella's hidden twins 1127
+   and 531 (both linked from Kerella) stayed at 0 while their visible
+   twins 147 and 130 were explored. Which bits the test sees (before or
+   after the chär OnStart) was not separated: the kit's OnStart set no
+   bit.
+3. **The chär OnStart's `Xxxx` explores that system alone** (Kel'ariy at
+   1, none of its 8 links).
+4. **The map** (`nm_stock` 09-11, `nm_ashen` 05-06): Moonrise blue and
+   labeled, HJG-1034 a labeled white ring (no port), and HJG-1034's other
+   three links as unlabeled dim rings; the Ashen set's map is the same
+   picture at 1920x1080. Kerella's map (`nm_kit` 07-10): the five visible
+   neighbours labeled, their own neighbours as rings.
+5. **Only New Pilot does it.** After the jump to HJG-1034 (`nm_stock`
+   15-16) the map still showed Nesre Secundus, Tuatha and Nadir as
+   unlabeled rings: entering a system explores that system only.
+
+**NovaJS before.** A brand-new pilot's record started empty and only the
+start system was marked (at its first entry), so the map showed Moonrise
+and one grey ring: Matthew's screenshot. Not a match with the original.
+
+**NovaJS now.** `N/client/player_start.ts` (`preparePlayerStart`, the
+no-save branch) marks the start system and every linked system that is
+visible for the new pilot (`systemVisible` against the bits the chär
+OnStart left: a choice, since point 2's order was not measured) at level 1
+through `newPilotKnownSystems` (`N/nova_plugin/player/discovery.ts`).
+Discovery is client-local display state, not simulation state: no
+schema or protocol change. Specs `N/client/player_start_discovery_test.ts`;
+browser check `packages/nova/scripts/new_pilot_map_browser.mjs` (a fresh pilot at
+SYSTEM, the record and a map shot).
+
+Confidence: high for 1, 3, 4, 5 (six game-made pilots, three map runs);
+high for 2 on one start (two hidden twins).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261202-newmap/`
+(`runs/20261202-002443-nm_stock/`, `runs/20261202-003047-nm_kit/`,
+`runs/20261202-003340-nm_ashen/`, `pilots/` the creation-time copies,
+`scen/`, `kits/nm_kit.mjs`, `plugins/` the Ashen Mac copies). The three
+game-made pilots `novaref-nm-a1` / `-b1` / `-k1` stay in seal's Pilots
+folder (not novaref-managed, like charpick's).
+
 ## Pending
 
 | id | question | status |
