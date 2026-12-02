@@ -1,26 +1,34 @@
 /**
- * Headless-browser mock-ups of the "Nova-style game dialogs" enhancement
- * (enhNovaStyleDialogs, OFF by default; spaceport/nova_dialog.ts): each
- * in-game alert / quantity dialog it covers, raised by its real flow in
- * the real game, once in the current Mac (Aqua) look and once in the Nova
- * look, then pasted side by side.
+ * Headless-browser check of the "Nova-style game dialogs" enhancement
+ * (enhNovaStyleDialogs, ON by default; spaceport/nova_dialog.ts): each
+ * in-game dialog it may touch, raised by its real flow in the real game,
+ * once with the toggle off ("mac") and once on ("nova"), with the look
+ * each must have (Matthew 2026-12-01: Nova style "everywhere except where
+ * the player has to enter a quantity", and never on the title screen):
  *
- *  - the hangar's sell confirm (a stored Starbridge seeded into the save);
- *  - the trade center's option-click Buy quantity dialog (Food);
- *  - the outfitter's option-click Sell quantity dialog (IR Missile);
+ *  - the trade center's option-click Buy quantity dialog (Food): Mac in
+ *    both, the player types into it;
+ *  - the Jettison Cargo confirm (player info, docked, with 10 t of food
+ *    bought): Nova with the toggle on;
+ *  - the outfitter's option-click Sell quantity dialog (IR Missile): Mac
+ *    in both;
  *  - the outfitter's negativeFreeMass sell refusal (Sell on the Mass
  *    Expansion that makes room for what is aboard), a one-button "Okay"
- *    alert: the game's popup in BOTH looks, as in the original (the
- *    toggle does not reach it).
+ *    alert: the game's popup in BOTH, as in the original (the toggle does
+ *    not reach it);
+ *  - the hangar's sell confirm (a stored Starbridge seeded into the
+ *    save): Nova with the toggle on.
  * The outfits are seeded into the save: four IR Missiles (nova:135), and
  * fifteen IR Missile Launchers (nova:134, 5 t each) filling a Starbridge's
  * 66 t plus a Mass Expansion's (nova:190) 10 t.
  *
- * Each dialog is answered by its Cancel / Okay, so nothing is bought or
- * sold. Writes `<id>_<mac|nova>_full.png` (the whole screen),
+ * Each dialog is answered by its Cancel / Okay, so nothing but the food
+ * is bought, and nothing is sold or jettisoned. Writes `<id>_<mac|nova>_full.png` (the whole screen),
  * `<id>_<look>.png` (the dialog, cropped) and nova_dialogs.json (each
- * dialog's screen box) to OUT. Exits 0 when every dialog came up in both looks (the Nova one
- * reporting novaStyle) and the page logged no errors.
+ * dialog's screen box) to OUT. Last it unticks the toggle in Preferences >
+ * NovaJS Enhancements (checking it starts ticked and saves). Exits 0 when
+ * every dialog came up in the look it must have and the page logged no
+ * errors.
  *
  *   PORT=<own server port> node scripts/nova_dialogs_browser.mjs [OUT=<dir>]
  *   (from packages/nova, with `PORT=<port> node dist/server.js` running)
@@ -331,16 +339,30 @@ if (!food) {
 }
 await page.mouse.click(food.x + 5, food.y + 5);
 await wait(500);
+const typedInto = () => false;
 await capture('trade_quantity', 'QuantityDialog',
-    () => click('Button:Buy', 'TradeCenter', 300, 'Alt'), 'Button:Cancel');
+    () => click('Button:Buy', 'TradeCenter', 300, 'Alt'), 'Button:Cancel',
+    typedInto);
+// A plain Buy: 10 t of food, for the jettison confirm.
+await click('Button:Buy', 'TradeCenter', 600);
 await click('Button:Done', 'TradeCenter');
+
+// Player info > Cargo > Jettison Cargo.
+await page.keyboard.press('p');
+await wait(1500);
+await click('Button:Cargo', 'PlayerInfo', 800);
+await capture('jettison_confirm', 'JettisonConfirm',
+    () => click('Button:Jettison Cargo', 'PlayerInfo', 300),
+    'Button:Cancel');
+await click('Button:Done', 'PlayerInfo');
 
 // Outfitter: option-click Sell on the missiles, Sell on the launcher.
 await click('Button:Outfitter');
 await refuseOffers();
 await selectOutfit('IR Missile', 'IR Missile');
 await capture('outfitter_quantity', 'QuantityDialog',
-    () => click('Button:Sell', 'Outfitter', 300, 'Alt'), 'Button:Cancel');
+    () => click('Button:Sell', 'Outfitter', 300, 'Alt'), 'Button:Cancel',
+    typedInto);
 await selectOutfit('Mass Expansion', 'Mass Expansion');
 await capture('outfitter_refusal', 'OutfitterSellAlert',
     () => click('Button:Sell', 'Outfitter', 300), 'Button:Okay',
@@ -363,8 +385,8 @@ await capture('hangar_sell', 'HangarSellConfirm',
     () => click('Button:Sell', 'HangarDialog', 300), 'Button:Cancel');
 
 // The toggle itself: Preferences > NovaJS Enhancements..., its row
-// ticked and saved with the pilot (the looks above were switched through
-// the session override instead).
+// (ticked by default) unticked and saved with the pilot (the looks above
+// were switched through the session override instead).
 await page.goto(`${BASE}/?mute=1`, { waitUntil: 'networkidle2',
     timeout: 90000 });
 await wait(3000);
@@ -387,7 +409,7 @@ await wait(500);
 const after = await page.evaluate(
     () => window.novaSettings.enhancements.enhNovaStyleDialogs);
 console.log(JSON.stringify({ toggleDefault: before, toggleAfterTick: after }));
-const toggleOk = before === false && after === true;
+const toggleOk = before === true && after === false;
 
 // The boxes, for pasting the two looks side by side on a common crop.
 await import('node:fs').then(fs => fs.writeFileSync(
@@ -395,7 +417,7 @@ await import('node:fs').then(fs => fs.writeFileSync(
 console.log(errors.length ? `page errors:\n  ${errors.join('\n  ')}`
     : 'no page errors');
 await browser.close();
-const ok = errors.length === 0 && results.length === 8 && toggleOk
+const ok = errors.length === 0 && results.length === 10 && toggleOk
     && results.every(r => r.shown && r.novaStyle === r.expectNova);
 console.log(JSON.stringify({ ok, captured: results.length }));
 process.exit(ok ? 0 : 1);

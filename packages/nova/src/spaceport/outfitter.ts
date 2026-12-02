@@ -442,8 +442,7 @@ export class Outfitter extends Menu<Entity> {
         this.buttons.done.click.subscribe(this.done.bind(this));
         this.addButtons(this.buttons);
 
-        this.quantityDialog = new QuantityDialog(controlEvents,
-            { displayAssets });
+        this.quantityDialog = new QuantityDialog(controlEvents);
         // The original's own popup frame and red Okay, not a Mac alert:
         // reference "Outfitter sell refusals and quantity dialogs
         // (dialogs)", 2026-12-01.

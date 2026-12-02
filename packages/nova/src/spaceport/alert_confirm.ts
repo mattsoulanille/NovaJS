@@ -51,9 +51,10 @@ export const JETTISON_CONFIRM_LAYOUT: AlertConfirmLayout = {
  * focus stack, and a capture-phase listener answers Return / Escape), and
  * a modal shield swallows pointer events outside the panel.
  *
- * Given `displayAssets`, the alert can also be drawn in the game's own
- * popup frame, with the "Nova-style game dialogs" enhancement on
- * (nova_dialog.ts; read at each show), or always with `look: 'nova'`:
+ * Given `displayAssets`, the alert is drawn in the game's own popup frame
+ * instead while the "Nova-style game dialogs" enhancement is on (the
+ * default; nova_dialog.ts; read at each show), or always with
+ * `look: 'nova'`:
  * the outfitter's sell refusals, which the original draws in its own
  * popup frame, not as a Mac alert (reference "Outfitter sell refusals
  * and quantity dialogs (dialogs)"). Same keys, same answers.

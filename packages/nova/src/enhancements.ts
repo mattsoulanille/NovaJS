@@ -5,9 +5,7 @@
  * the default; OFF restores what the original does. The one exception is
  * `enhLiveTargetViewOptIn`, OFF by default on Matthew's call (2026-11-29):
  * the target display shows the original's picture unless a player opts
- * in (EnhancementSpec.defaultOn). `enhNovaStyleDialogs` is OFF too: a
- * look Matthew asked to SEE before deciding (2026-12-01), not yet one he
- * chose.
+ * in (EnhancementSpec.defaultOn).
  *
  * EVERY TOGGLE HERE IS CLIENT-SIDE ONLY, with one ruled exception. A
  * toggle may change what this player sees, or which inputs their UI lets
@@ -273,22 +271,24 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'opposite edge.',
     },
     {
-        // spaceport/nova_dialog.ts, drawn by alert_confirm.ts and
-        // quantity_dialog.ts. Matthew 2026-12-01: "I wonder if these would
-        // look better in a Nova style of pop up (including trade center /
-        // outfitter quantity dialogs)". An exploratory variant he asked to
-        // see before deciding, so OFF by default. Only in-game dialogs:
-        // the title's pilot / preferences dialogs stay Mac style on his
-        // ruling ("non-gameplay dialogs in the mac style to communicate
-        // that they're not part of the game and that they're important").
+        // spaceport/nova_dialog.ts, drawn by alert_confirm.ts: every
+        // in-game confirm / notice alert (an AlertConfirmDialog given
+        // display assets: the hangar's sell confirm, the jettison
+        // confirm). Matthew 2026-12-01, on the mock-ups: "let's use the
+        // new nova-style ones everywhere except where the player has to
+        // enter a quantity. (and also not on the main menu cases I
+        // mentioned earlier)". So the dialogs with a field (the quantity
+        // and bet dialogs, Find, the ship name and capture rename
+        // prompts) and everything on the title screen stay Mac style
+        // whatever this says. The outfitter's sell refusals are the
+        // game's popup either way (the original's own look, measured).
         key: 'enhNovaStyleDialogs',
         label: 'Nova-style game dialogs',
-        novajs: 'The hangar\'s sell confirm, the quantity and bet '
-            + 'dialogs and the jettison confirm use the game\'s own popup '
-            + 'frame and red buttons.',
+        novajs: 'In-game confirmations, such as the hangar\'s sell confirm '
+            + 'and Jettison Cargo, use the game\'s own popup frame and red '
+            + 'buttons.',
         original: 'They are white Mac OS alerts with the EV Nova icon and '
             + 'Aqua buttons.',
-        defaultOn: false,
     },
     {
         // Sim state on the player's own ship, stamped by every insertion

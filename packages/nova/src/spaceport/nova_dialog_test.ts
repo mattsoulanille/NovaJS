@@ -7,16 +7,16 @@ import { overrideEnhancements } from '../enhancements.js';
 import { AlertConfirmDialog } from './alert_confirm.js';
 import { installHeadlessPixi } from './headless_pixi_fixture.js';
 import { MenuControls } from './menu_controls.js';
-import { buildNovaDialog } from './nova_dialog.js';
 import { OFFER_BUTTON_ANCHORS, POPUP_BUTTON_X, POPUP_WIDTH } from './popup_layout.js';
 import { QuantityDialog } from './quantity_dialog.js';
 
 /**
- * The "Nova-style game dialogs" enhancement (enhNovaStyleDialogs, OFF by
- * default; Matthew 2026-12-01 asked to see it): the in-game alerts and
- * quantity dialogs drawn on the game's briefing popup frame with its red
- * buttons. Only the look changes: the same keys answer, the same values
- * come back.
+ * The "Nova-style game dialogs" enhancement (enhNovaStyleDialogs, ON by
+ * default; Matthew 2026-12-01): the in-game confirm and notice alerts
+ * drawn on the game's briefing popup frame with its red buttons. Only the
+ * look changes: the same keys answer, the same values come back. Dialogs
+ * the player types into stay Mac style, and the outfitter's sell
+ * refusals are the game's popup either way (the original's look).
  */
 describe('Nova-style game dialogs', () => {
     beforeAll(() => installHeadlessPixi());
@@ -44,6 +44,10 @@ describe('Nova-style game dialogs', () => {
         return found;
     }
 
+    const novaRoot = (alert: AlertConfirmDialog) =>
+        alert.container.children.find(
+            c => c.name === 'NovaDialog') as PIXI.Container | undefined;
+
     afterEach(() => {
         overrideEnhancements({});
         while (MenuControls.focused) {
@@ -51,19 +55,9 @@ describe('Nova-style game dialogs', () => {
         }
     });
 
-    it('is off by default: the alert stays the Mac one', async () => {
-        const alert = new AlertConfirmDialog(new Subject<ControlEvent>(),
-            'HangarSellConfirm', undefined, false,
-            { displayAssets: DISPLAY_ASSETS });
-        const answer = alert.show('Sell it?', 'Sell');
-        expect(alert.novaStyle).toBeFalse();
-        alert.cancel();
-        expect(await answer).toBeFalse();
-    });
-
-    it('draws a confirm in the frame with Cancel and the verb at the '
-        + 'offer\'s No / Yes anchors, and answers as before', async () => {
-            overrideEnhancements({ enhNovaStyleDialogs: true });
+    it('is on by default: a confirm draws in the frame with Cancel and the '
+        + 'verb at the offer\'s No / Yes anchors, and answers as before',
+        async () => {
             const alert = new AlertConfirmDialog(
                 new Subject<ControlEvent>(), 'HangarSellConfirm', undefined,
                 false, { displayAssets: DISPLAY_ASSETS });
@@ -71,9 +65,7 @@ describe('Nova-style game dialogs', () => {
                 + '150,000 credits?', 'Sell');
             expect(alert.novaStyle).toBeTrue();
             expect(alert.message).toContain('150,000 credits');
-            const nova = alert.container.children.find(
-                c => c.name === 'NovaDialog') as PIXI.Container;
-            const inNova = buttons(nova);
+            const inNova = buttons(novaRoot(alert)!);
             expect([...inNova.keys()].sort())
                 .toEqual(['Button:Cancel', 'Button:Sell']);
             const left = -Math.floor(POPUP_WIDTH / 2);
@@ -83,41 +75,57 @@ describe('Nova-style game dialogs', () => {
             expect(await sold).toBeTrue();
             // Taken down with the answer.
             expect(alert.novaStyle).toBeFalse();
-            expect(alert.container.children.some(
-                c => c.name === 'NovaDialog')).toBeFalse();
+            expect(novaRoot(alert)).toBeUndefined();
         });
 
-    it('gives a one-button refusal a lone Okay where a notice\'s goes',
-        async () => {
-            overrideEnhancements({ enhNovaStyleDialogs: true });
-            const alert = new AlertConfirmDialog(
-                new Subject<ControlEvent>(), 'OutfitterSellAlert', undefined,
-                true, { displayAssets: DISPLAY_ASSETS });
-            const done = alert.show('Can\'t sell that item.', 'Okay');
-            const nova = alert.container.children.find(
-                c => c.name === 'NovaDialog') as PIXI.Container;
-            const inNova = buttons(nova);
-            expect([...inNova.keys()]).toEqual(['Button:Okay']);
-            expect(inNova.get('Button:Okay')!.position.x)
-                .toBe(-Math.floor(POPUP_WIDTH / 2) + POPUP_BUTTON_X.single);
-            alert.confirm();
-            expect(await done).toBeTrue();
-        });
+    it('captions the jettison confirm\'s OK as the game\'s Okay', async () => {
+        const alert = new AlertConfirmDialog(new Subject<ControlEvent>(),
+            'JettisonConfirm', undefined, false,
+            { displayAssets: DISPLAY_ASSETS });
+        const answer = alert.show('Are you sure you want to jettison your '
+            + 'cargo?');
+        expect([...buttons(novaRoot(alert)!).keys()].sort())
+            .toEqual(['Button:Cancel', 'Button:Okay']);
+        alert.cancel();
+        expect(await answer).toBeFalse();
+    });
+
+    it('turned off, draws the Mac alert again', async () => {
+        overrideEnhancements({ enhNovaStyleDialogs: false });
+        const alert = new AlertConfirmDialog(new Subject<ControlEvent>(),
+            'HangarSellConfirm', undefined, false,
+            { displayAssets: DISPLAY_ASSETS });
+        const answer = alert.show('Sell it?', 'Sell');
+        expect(alert.novaStyle).toBeFalse();
+        expect(novaRoot(alert)).toBeUndefined();
+        alert.cancel();
+        expect(await answer).toBeFalse();
+    });
 
     it('always draws an alert built with look \'nova\' (the outfitter\'s '
-        + 'refusals, as the original does), the toggle off', async () => {
-            const alert = new AlertConfirmDialog(
-                new Subject<ControlEvent>(), 'OutfitterSellAlert', undefined,
-                true, { displayAssets: DISPLAY_ASSETS, look: 'nova' });
-            const done = alert.show('Can\'t sell that item.', 'Okay');
-            expect(alert.novaStyle).toBeTrue();
-            alert.confirm();
-            expect(await done).toBeTrue();
+        + 'refusals, as the original does), with a lone Okay where a '
+        + 'notice\'s goes, toggle or not', async () => {
+            for (const on of [true, false]) {
+                overrideEnhancements({ enhNovaStyleDialogs: on });
+                const alert = new AlertConfirmDialog(
+                    new Subject<ControlEvent>(), 'OutfitterSellAlert',
+                    undefined, true,
+                    { displayAssets: DISPLAY_ASSETS, look: 'nova' });
+                const done = alert.show('Can\'t sell that item.', 'Okay');
+                expect(alert.novaStyle).withContext(`toggle ${on}`)
+                    .toBeTrue();
+                const inNova = buttons(novaRoot(alert)!);
+                expect([...inNova.keys()]).toEqual(['Button:Okay']);
+                expect(inNova.get('Button:Okay')!.position.x)
+                    .toBe(-Math.floor(POPUP_WIDTH / 2)
+                        + POPUP_BUTTON_X.single);
+                alert.confirm();
+                expect(await done).toBeTrue();
+            }
         });
 
     it('needs the display assets: without them the alert stays Mac style',
         async () => {
-            overrideEnhancements({ enhNovaStyleDialogs: true });
             const alert = new AlertConfirmDialog(
                 new Subject<ControlEvent>(), 'JettisonConfirm');
             const answer = alert.show('Jettison?');
@@ -126,40 +134,14 @@ describe('Nova-style game dialogs', () => {
             expect(await answer).toBeFalse();
         });
 
-    it('runs the quantity field the same in the Nova look', async () => {
-        overrideEnhancements({ enhNovaStyleDialogs: true });
-        const dialog = new QuantityDialog(new Subject<ControlEvent>(),
-            { displayAssets: DISPLAY_ASSETS });
-        const bought = dialog.show({ verb: 'Buy', initial: 30, max: 30 });
-        expect(dialog.novaStyle).toBeTrue();
-        expect(dialog.value).toEqual({ text: '30', selected: true });
-        expect(dialog.type('7')).toBeTrue();
-        expect(dialog.type('5')).toBeTrue();
-        // Clamped to the max as it is typed, as in the Mac look.
-        expect(dialog.value).toEqual({ text: '30', selected: false });
-        expect(dialog.type('Backspace')).toBeTrue();
-        expect(dialog.value.text).toBe('3');
-        dialog.confirm();
-        expect(await bought).toBe(3);
-        expect(dialog.novaStyle).toBeFalse();
-
-        // And the Mac look again once the toggle is off.
-        overrideEnhancements({});
-        const cancelled = dialog.show({ verb: 'Sell', initial: 2, max: 4 });
-        expect(dialog.novaStyle).toBeFalse();
-        dialog.cancel();
-        expect(await cancelled).toBeUndefined();
-    });
-
-    it('centres a field-only dialog\'s row in the frame', () => {
-        const parts = buildNovaDialog(DISPLAY_ASSETS, {
-            text: '', accept: 'Buy', refuse: 'Cancel',
-            field: { label: 'Enter quantity:', width: 64 },
-        }, () => undefined, () => undefined);
-        const box = parts.field!.box;
-        const rowLeft = parts.field!.label.position.x;
-        expect(Math.abs((rowLeft + box.right) / 2)).toBeLessThanOrEqual(1);
-        expect(box.height).toBe(16);
-        parts.root.destroy({ children: true });
-    });
+    it('leaves the quantity dialog the Mac one (the player types into it)',
+        async () => {
+            const dialog = new QuantityDialog(new Subject<ControlEvent>());
+            const bought = dialog.show({ verb: 'Buy', initial: 30, max: 30 });
+            expect(dialog.container.children.some(
+                c => c.name === 'NovaDialog')).toBeFalse();
+            expect(buttons(dialog.container).has('Button:Buy')).toBeTrue();
+            dialog.cancel();
+            expect(await bought).toBeUndefined();
+        });
 });

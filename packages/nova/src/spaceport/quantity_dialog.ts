@@ -2,17 +2,11 @@ import * as PIXI from 'pixi.js';
 import { firstValueFrom, Observable, Subject } from 'rxjs';
 import { ControlEvent } from '../nova_plugin/core/index.js';
 import { beginPixiTextEntry, isReturnPress } from '../input_focus.js';
-import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
-import { enhancementEnabled } from '../enhancements.js';
 import {
     ALERT_LABEL_FONT, AquaButton, PromptField, SELECTION_COLOR,
     SELECTION_INSET, SELECTION_INSET_LEFT,
 } from './alert_prompt.js';
 import { MenuControls } from './menu_controls.js';
-import {
-    buildNovaDialog, NOVA_FIELD_HEIGHT, NOVA_FIELD_TEXT_INSET,
-    NOVA_SELECTION_COLOR, novaDialogText, NovaDialogParts,
-} from './nova_dialog.js';
 
 // The original's bulk quantity dialog is a NATIVE macOS (Aqua) dialog,
 // not one of the game's PICT frames, so it's drawn with Graphics: a
@@ -56,20 +50,6 @@ const BUTTON_HEIGHT = 21;
 
 /** The field's default label (STR# 2002 index 370). */
 const ENTER_QUANTITY = 'Enter quantity:';
-
-/** The Nova-style variant's field width (nova_dialog.ts): nine digits. */
-const NOVA_FIELD_WIDTH = 64;
-
-/**
- * The parts of the field one look draws: the digits, the select-all
- * highlight, the caret, and the furthest right the caret may go.
- */
-interface FieldVisual {
-    valueText: PIXI.Text;
-    selection: PIXI.Graphics;
-    caret: PIXI.Graphics;
-    caretMaxX: number;
-}
 
 /** Longest quantity the field accepts (999,999,999 is beyond any cap). */
 const MAX_DIGITS = 9;
@@ -176,10 +156,6 @@ export interface QuantityRequest {
  * focus stack, so the owning screen's navigation keys (and every other
  * menu's) stay quiet. Digits, Backspace, and Enter arrive through a
  * raw keydown listener; Escape and 'd' cancel via the depart action.
- *
- * Given `displayAssets`, the dialog can also be drawn in the game's own
- * popup frame, with the "Nova-style game dialogs" enhancement on
- * (nova_dialog.ts; read at each show). The field behaves the same.
  */
 export class QuantityDialog {
     container = new PIXI.Container();
@@ -194,21 +170,10 @@ export class QuantityDialog {
     private max = 0;
     private overMax: 'clamp' | 'reset' = 'clamp';
     private keyListener = (event: KeyboardEvent) => this.onKey(event);
-    /** The Aqua panel and everything on it. */
-    private readonly aqua = new PIXI.Container();
-    /** The Aqua look's field parts. */
-    private readonly aquaField: FieldVisual;
-    /** The look now showing's field parts. */
-    private fieldVisual: FieldVisual;
-    /** The Nova-style variant, while one is showing. */
-    private nova?: NovaDialogParts;
-    private readonly displayAssets?: DisplayAssetDataInterface;
 
-    constructor(controlEvents: Observable<ControlEvent>,
-        options: { displayAssets?: DisplayAssetDataInterface } = {}) {
+    constructor(controlEvents: Observable<ControlEvent>) {
         this.container.name = 'QuantityDialog';
         this.container.visible = false;
-        this.displayAssets = options.displayAssets;
 
         // A modal shield: swallows pointer events so the screen behind
         // the dialog can't be clicked while it's up.
@@ -235,11 +200,10 @@ export class QuantityDialog {
             .drawRect(fieldLeft + 0.5, fieldTop + 0.5, FIELD_WIDTH - 1,
                 FIELD_HEIGHT - 1);
         panel.interactive = true;
-        this.container.addChild(this.aqua);
-        this.aqua.addChild(panel);
+        this.container.addChild(panel);
 
         this.label.position.set(left + LABEL_X, top + TEXT_Y);
-        this.aqua.addChild(this.label);
+        this.container.addChild(this.label);
 
         this.selection.beginFill(SELECTION_COLOR)
             .drawRect(fieldLeft + SELECTION_INSET_LEFT,
@@ -247,22 +211,17 @@ export class QuantityDialog {
                 FIELD_WIDTH - SELECTION_INSET_LEFT - SELECTION_INSET,
                 FIELD_HEIGHT - 2 * SELECTION_INSET)
             .endFill();
-        this.aqua.addChild(this.selection);
+        this.container.addChild(this.selection);
 
         this.valueText.position.set(fieldLeft + FIELD_TEXT_INSET_X,
             top + TEXT_Y);
-        this.aqua.addChild(this.valueText);
+        this.container.addChild(this.valueText);
 
         this.caret.beginFill(0x000000)
             .drawRect(0, 0, 1, FIELD_HEIGHT - 2 * SELECTION_INSET - 2)
             .endFill();
         this.caret.position.y = fieldTop + SELECTION_INSET + 1;
-        this.aqua.addChild(this.caret);
-        this.aquaField = {
-            valueText: this.valueText, selection: this.selection,
-            caret: this.caret, caretMaxX: fieldLeft + FIELD_WIDTH - 3,
-        };
-        this.fieldVisual = this.aquaField;
+        this.container.addChild(this.caret);
 
         const cancel = new AquaButton('Cancel', left + CANCEL_X,
             top + BUTTON_Y, BUTTON_WIDTH, BUTTON_HEIGHT, false,
@@ -270,17 +229,12 @@ export class QuantityDialog {
         this.confirmButton = new AquaButton('OK', left + CONFIRM_X,
             top + BUTTON_Y, BUTTON_WIDTH, BUTTON_HEIGHT, true,
             () => this.confirm());
-        this.aqua.addChild(cancel.container,
+        this.container.addChild(cancel.container,
             this.confirmButton.container);
 
         this.controls = new MenuControls(controlEvents, {
             depart: () => this.close(undefined),
         });
-    }
-
-    /** Whether the dialog now showing is the Nova-style variant. */
-    get novaStyle(): boolean {
-        return this.nova !== undefined;
     }
 
     /** The field as it stands, for headless driving and specs. */
@@ -332,54 +286,12 @@ export class QuantityDialog {
         const text = field.text === '' || this.overMax === 'reset'
             ? field.text : `${clampQuantity(field.text, this.max)}`;
         this.field = { text, selected: field.selected && text !== '' };
-        const visual = this.fieldVisual;
-        visual.valueText.text = text;
-        visual.selection.visible = this.field.selected;
-        visual.caret.visible = !this.field.selected;
-        visual.caret.position.x = Math.min(
-            visual.valueText.position.x + visual.valueText.width,
-            visual.caretMaxX);
-    }
-
-    /**
-     * Builds the Nova-style variant for `request` (nova_dialog.ts): the
-     * frame, the label and field centred in it, Cancel and the verb
-     * button; the digits in the popups' face, white on black, selected
-     * in the lists' dark red.
-     */
-    private showNova(request: QuantityRequest) {
-        const nova = buildNovaDialog(this.displayAssets!, {
-            text: '', accept: request.verb, refuse: 'Cancel',
-            field: {
-                label: request.label ?? ENTER_QUANTITY,
-                width: NOVA_FIELD_WIDTH,
-            },
-        }, () => this.confirm(), () => this.close(undefined));
-        const box = nova.field!.box;
-        const selection = new PIXI.Graphics()
-            .beginFill(NOVA_SELECTION_COLOR)
-            .drawRect(box.x + 2, box.y + 2, box.width - 4, box.height - 4)
-            .endFill();
-        const valueText = novaDialogText('');
-        valueText.position.set(box.x + NOVA_FIELD_TEXT_INSET,
-            nova.field!.label.position.y);
-        const caret = new PIXI.Graphics().beginFill(0xffffff)
-            .drawRect(0, 0, 1, NOVA_FIELD_HEIGHT - 6).endFill();
-        caret.position.y = box.y + 3;
-        nova.root.addChild(selection, valueText, caret);
-        this.nova = nova;
-        this.container.addChild(nova.root);
-        this.fieldVisual = {
-            valueText, selection, caret, caretMaxX: box.right - 3,
-        };
-    }
-
-    private dropNova() {
-        if (this.nova) {
-            this.nova.root.destroy({ children: true });
-            this.nova = undefined;
-        }
-        this.fieldVisual = this.aquaField;
+        this.valueText.text = text;
+        this.selection.visible = this.field.selected;
+        this.caret.visible = !this.field.selected;
+        this.caret.position.x = Math.min(
+            this.valueText.position.x + this.valueText.width,
+            -PANEL_WIDTH / 2 + FIELD_X + FIELD_WIDTH - 3);
     }
 
     /**
@@ -414,11 +326,6 @@ export class QuantityDialog {
         this.overMax = request.overMax ?? 'clamp';
         this.confirmButton.setLabel(request.verb);
         this.label.text = request.label ?? ENTER_QUANTITY;
-        this.dropNova();
-        if (this.displayAssets && enhancementEnabled('enhNovaStyleDialogs')) {
-            this.showNova(request);
-        }
-        this.aqua.visible = !this.nova;
         // The prefill opens selected, so the first digit typed replaces
         // it (trade_center/buy_quantity.png).
         this.setField({
@@ -441,7 +348,6 @@ export class QuantityDialog {
             releaseTextEntry();
             this.controls.unbind();
             this.container.visible = false;
-            this.dropNova();
         }
     }
 }

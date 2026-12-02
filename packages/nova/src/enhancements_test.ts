@@ -41,13 +41,11 @@ describe('NovaJS Enhancements', () => {
         });
 
     it('defaults every toggle ON (the NovaJS behaviour) but the live '
-        + 'target view (Matthew 2026-11-29) and the Nova-style dialogs '
-        + '(a look still being decided, 2026-12-01), which are OFF', () => {
+        + 'target view, which is OFF (Matthew 2026-11-29)', () => {
         const defaults = defaultEnhancements();
-        const off = ['enhLiveTargetViewOptIn', 'enhNovaStyleDialogs'];
         for (const { key } of ENHANCEMENTS) {
             expect(defaults[key])
-                .withContext(key).toBe(!off.includes(key));
+                .withContext(key).toBe(key !== 'enhLiveTargetViewOptIn');
         }
         expect(resolveEnhancements(undefined)).toEqual(defaultEnhancements());
         expect(resolveEnhancements({})).toEqual(defaultEnhancements());

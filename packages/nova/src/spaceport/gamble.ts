@@ -245,8 +245,7 @@ export class GambleDialog {
         // Over the whole screen, above the dialog: the race holovid.
         this.movieLayer.name = 'RaceMovie';
         this.container.addChild(this.movieLayer);
-        this.quantityDialog = new QuantityDialog(controlEvents,
-            { displayAssets });
+        this.quantityDialog = new QuantityDialog(controlEvents);
         this.popup = new OfferPopup(displayAssets, controlEvents);
         // On top of everything, so their modal shields cover the dialog.
         this.container.addChild(this.quantityDialog.container,
