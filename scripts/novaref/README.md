@@ -1098,6 +1098,28 @@ Use `"app": "minimal"` in a scenario. The copy shares Pilots, Plug-ins and
 prefs with the real game, so the same parking, uninstall and restore rules
 apply.
 
+## Total-conversion apps (`app setup-tc`, fuelprice 2026-12-02)
+
+A total conversion (TC) REPLACES the Nova Files; installing its files as
+plug-ins over the stock Nova Files (as tctitle did) leaves every stock
+resource the TC doesn't override in the game. `novaref app setup-tc <name>
+<folder>` builds `~/novaref/apps/EV Nova TC <name>.app` the way the minimal
+app is built (the real bundle copied with `rsync -aE` WITHOUT its Nova
+Files) and fills that copy's Nova Files with every regular file of the
+local `<folder>`. Launch it with `--app tc-<name>` or `"app": "tc-<name>"`
+in a scenario (Last Pilot is parked, as for the minimal app). The real
+`/Applications/EV Nova.app` and its Nova Files are only read, so nothing
+needs restoring afterwards; `app list` shows the TC copies.
+
+The Mac build's Nova Files are `.ndat` data-fork files: a TC shipped as
+Mac resource-fork files is converted by writing each file's resource fork
+out as `<name>.ndat` (`cat "<f>/..namedfork/rsrc" > "<f>.ndat"`; the bytes
+are the same resource map, as the stock .ndat files show). The upload is a
+plain ustar tar without xattrs (the old Mac's bsdtar fails on the pax
+`com.apple.provenance` records today's tar writes). Starfleet Adventures:
+`app setup-tc sfa <its 27 files as .ndat>` (232 MB; about 2 minutes over
+the terrapin jump).
+
 ## Analysis helpers (`analysis/`, MacBook, need ffmpeg)
 
 - `snd_match.mjs <rec.mp4|wav> [--ids a,b] [--min 0.6] [--from s --to s]

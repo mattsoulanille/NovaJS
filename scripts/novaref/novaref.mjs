@@ -302,6 +302,8 @@ function novaPids() {
 /** Remote path of the app to launch: the real one, or a named copy. */
 function appPath(name) {
     if (!name || name === "stock") return cfg.app;
+    // "tc-<name>": a total-conversion copy made by `app setup-tc <name>`.
+    if (/^tc-[a-z0-9-]+$/.test(name)) return tcAppPath(name.slice(3));
     const p = cfg.apps[name];
     if (!p) throw new NovarefError(`unknown app ${JSON.stringify(name)} (known: stock, ${Object.keys(cfg.apps).join(", ")})`);
     return p; // relative to the remote $HOME; quote with rq()
@@ -708,11 +710,59 @@ async function cmdAppSetupMinimal(args) {
     return { ok: true, cmd: "app setup-minimal", app: "~/" + dest, nova_files: listing.split("\n") };
 }
 
+/** Remote path of the total-conversion copy `app setup-tc <name>` builds. */
+function tcAppPath(name) {
+    return `${cfg.remoteDir}/apps/EV Nova TC ${name}.app`;
+}
+
+/**
+ * Builds ~/novaref/apps/EV Nova TC <name>.app (launched as app "tc-<name>"):
+ * a copy of the real bundle WITHOUT its Nova Files, whose Nova Files then
+ * hold every regular file of the local folder <dir> (a total conversion's
+ * data files, e.g. resource forks written out as .ndat data forks). The
+ * real /Applications bundle and its Nova Files are only read, so the stock
+ * game is untouched; Pilots, Plug-ins and prefs are shared, so a run with
+ * this app parks Last Pilot like the minimal app.
+ */
+async function cmdAppSetupTc(args) {
+    const [name, local] = args;
+    if (!name || !local || !/^[a-z0-9-]+$/.test(name)) {
+        throw new NovarefError("usage: novaref app setup-tc <name: a-z0-9-> <local Nova Files folder>");
+    }
+    ensureHelper();
+    const files = fs.readdirSync(local)
+        .filter((f) => !f.startsWith(".") && fs.statSync(path.join(local, f)).isFile());
+    if (!files.length) throw new NovarefError(`no data files in ${local}`);
+    const dest = tcAppPath(name);
+    const freeKb = Number(ssh(`df -k "$HOME" | tail -1 | awk '{print $4}'`).stdout.trim());
+    if (freeKb < 4 * 1024 * 1024) throw new NovarefError(`only ${freeKb} KB free on the old Mac`);
+    // Plain ustar without xattrs: the old Mac's bsdtar fails on today's pax
+    // xattr records (com.apple.provenance), and data forks need none.
+    const tar = spawnSync("tar", ["--format", "ustar", "--no-xattrs", "--no-mac-metadata", "-cf", "-", "-C", local, ...files], {
+        env: { ...process.env, COPYFILE_DISABLE: "1" }, maxBuffer: 1024 * 1024 * 1024,
+    });
+    if (tar.status !== 0) throw new NovarefError(`tar failed: ${tar.stderr}`);
+    const nf = dest + "/Contents/Resources/Nova Files";
+    ssh(`mkdir -p ${rq(path.dirname(dest))} && ` +
+        `rsync -aE --delete --exclude '/Contents/Resources/Nova Files/' ${shq(cfg.app + "/")} ${rq(dest + "/")} && ` +
+        `rm -rf ${rq(nf)} && mkdir -p ${rq(nf)} && tar -xf - -C ${rq(nf)}`, { input: tar.stdout });
+    const listing = ssh(`ls -la ${rq(nf)}; du -sh ${rq(dest)}`).stdout.trim();
+    return { ok: true, cmd: "app setup-tc", app: "tc-" + name, path: "~/" + dest, nova_files: listing.split("\n") };
+}
+
 async function cmdApp(args) {
     const sub = args.shift();
     if (sub === "setup-minimal") return cmdAppSetupMinimal(args);
-    if (sub === "list") return { ok: true, cmd: "app list", apps: { stock: cfg.app, ...cfg.apps } };
-    throw new NovarefError("usage: novaref app list | setup-minimal <data.ndat>");
+    if (sub === "setup-tc") return cmdAppSetupTc(args);
+    if (sub === "list") {
+        const out = ssh(`ls -d ${rq(cfg.remoteDir + "/apps")}/"EV Nova TC "*.app 2>/dev/null || true`).stdout.trim();
+        const tcs = Object.fromEntries(out ? out.split("\n").map((p) => {
+            const n = path.basename(p).replace(/^EV Nova TC /, "").replace(/\.app$/, "");
+            return ["tc-" + n, tcAppPath(n)];
+        }) : []);
+        return { ok: true, cmd: "app list", apps: { stock: cfg.app, ...cfg.apps, ...tcs } };
+    }
+    throw new NovarefError("usage: novaref app list | setup-minimal <data.ndat> | setup-tc <name> <Nova Files folder>");
 }
 
 /**
@@ -1730,7 +1780,7 @@ const USAGE = `novaref — drive the original EV Nova on the reference Mac
   pilot-make <spec.json> [out]
   plugin-make <spec.json> [out] [--data]
   plugin list | install <local> [as <name>] | uninstall <name>... | --all
-  app list | setup-minimal <data.ndat>
+  app list | setup-minimal <data.ndat> | setup-tc <name> <Nova Files folder>   (launch / run it as app "tc-<name>")
   recover [--baseline novaref/backups/<ts>-manual]   reconcile after a dead run
   record start [--fps N] [--window] [--audio [--audio-device NAME]] | record stop [out.mp4]
   audio status | route [NAME] | restore           default output -> BlackHole loopback and back
