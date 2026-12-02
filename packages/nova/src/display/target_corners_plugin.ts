@@ -104,11 +104,22 @@ export class TargetCorners {
     }
 
     private async build(displayAssets: DisplayAssetDataInterface, id: string) {
-        const targetCornersData = await displayAssets.data.TargetCorners.get(id);
-
+        // A data set without the corners' cicns: no corners (a warning),
+        // not an unhandled rejection.
+        let targetCornersData;
+        try {
+            targetCornersData = await displayAssets.data.TargetCorners.get(id);
+        } catch (e) {
+            console.warn(`Target corners ${id} could not be loaded.`, e);
+            return;
+        }
         for (const [cornerName, imageId] of Object.entries(targetCornersData.images)) {
-            const texture = await displayAssets.textureFromCicn(imageId);
-            this.textures.set(cornerName, texture);
+            try {
+                const texture = await displayAssets.textureFromCicn(imageId);
+                this.textures.set(cornerName, texture);
+            } catch (e) {
+                console.warn(`Target corner cicn ${imageId} could not be loaded.`, e);
+            }
         }
         // The world may have been torn down while the cicns loaded; a
         // destroyed sprite must not be handed a texture (it would hang a

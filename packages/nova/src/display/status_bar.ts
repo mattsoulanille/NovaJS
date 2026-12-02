@@ -133,7 +133,13 @@ export class StatusBar {
      * original single-class bar did.
      */
     private async build() {
-        const background = await this.displayAssets.spriteFromPictAsync(this.statusBarData.image);
+        // A data set without the ïntf's backdrop PICT: the readouts on no
+        // backdrop (a warning), not a world that fails to build.
+        const background = await this.displayAssets.spriteFromPictAsync(this.statusBarData.image)
+            .catch((e: unknown) => {
+                console.warn(`Status bar backdrop PICT ${this.statusBarData.image}:`, e);
+                return new PIXI.Sprite(PIXI.Texture.EMPTY);
+            });
         this.container.addChild(background);
         this.width = background.width;
         // Hit-testable so a click on the panel (radar, readouts) is seen

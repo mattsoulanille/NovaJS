@@ -92,6 +92,31 @@ describe('Star density', () => {
             expect(stars.isAnchored).toBe(true);
         });
 
+        it('builds with no stars, warning once, when the data set has no rlëD 700', async () => {
+            // Matthew's Polycon plug-ins loaded without the stock Nova
+            // Files (2026-12-02): "Failed to enter game" over the stars.
+            const warn = spyOn(console, 'warn');
+            for (const system of ['nova:130', 'nova:131']) {
+                const world = new World(system);
+                world.resources.set(DisplayAssetDataResource, {
+                    data: {
+                        SpriteSheetFrames: {
+                            get: async () => {
+                                throw new Error('SpriteSheetFrames nova:700 is missing');
+                            },
+                        },
+                    },
+                } as never);
+                const layer = new PIXI.Container();
+                world.resources.set(WorldLayer, layer);
+                await expectAsync(world.addPlugin(starfield())).toBeResolved();
+                expect(world.resources.get(StarfieldResource)).toBeUndefined();
+                expect(layer.children.length).toBe(0);
+            }
+            // Once per page (an earlier spec may already have said it).
+            expect(warn.calls.count()).toBeLessThanOrEqual(1);
+        });
+
         it('starts wrapping with "Fixed starfield" off', async () => {
             overrideEnhancements({ enhFixedStarfield: false });
             const stars = await spaceWorld();

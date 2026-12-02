@@ -494,6 +494,9 @@ export function takeStarfield(world: World): Starfield | undefined {
     return starfield;
 }
 
+/** The missing-stars warning is said once per page, not per system. */
+let warnedNoStars = false;
+
 /**
  * The starfield plugin. With no `density` it follows the player's "Star
  * density" (Preferences > Display) live; it always follows the "Fixed
@@ -514,7 +517,19 @@ export function starfield({ density, positionFactorRange = STAR_FACTOR_RANGE }:
             }
             const worldSize = world.resources.get(WorldScreenSize);
 
-            const { frames } = await displayAssets.data.SpriteSheetFrames.get(STAR_ID);
+            let frames;
+            try {
+                ({ frames } = await displayAssets.data.SpriteSheetFrames.get(STAR_ID));
+            } catch (e) {
+                // A data set without the stars' rlëD (a total conversion
+                // missing it, or plug-ins loaded without the stock Nova
+                // Files): no starfield, not a world that fails to build.
+                if (!warnedNoStars) {
+                    warnedNoStars = true;
+                    console.warn(`No starfield: rlëD ${STAR_ID} could not be loaded.`, e);
+                }
+                return;
+            }
             const textures = texturesFromFrames(frames);
             const starfield = new Starfield({
                 textures,
