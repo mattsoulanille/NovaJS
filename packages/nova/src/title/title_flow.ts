@@ -954,6 +954,15 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                             };
                         },
                         onDelete: (id) => { deletePilot(id); },
+                        // The scenario's own Pilots/ folder (bring-your-own
+                        // data): import an original into THIS scenario's
+                        // pilots, through onImport; the files are only read.
+                        ...(typeof window !== 'undefined' && window.novaBoot?.local ? {
+                            scenarioPilots: {
+                                folder: `"${window.novaBoot.local.scenarioId}/Pilots"`,
+                                list: () => window.novaBoot!.local!.originalPilots(),
+                            },
+                        } : {}),
                         onRollback: openRollbackView,
                         onFork: id => forkWithPrompt(id, 'current'),
                         onRestore: async id => {

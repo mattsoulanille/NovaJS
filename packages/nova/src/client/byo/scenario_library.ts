@@ -6,7 +6,20 @@
  * A player may pick ONE game folder, or a LIBRARY: a folder of scenarios
  * (the base game with some plug-ins, total conversions with their own Nova
  * Files...). Both are read with the same rules; a single game is a library
- * of one scenario.
+ * of one scenario. THE RECOMMENDED LAYOUT (Matthew, 2026-12-01):
+ *
+ *     <library>/
+ *       Nova Files/          the base game, for plug-in-only scenarios
+ *       Plug-ins/            (optional) the base game's own plug-ins
+ *       Pilots/              (optional) the base game's original pilots
+ *       Scenarios/
+ *         Acheron/           a scenario: Plug-ins/ and/or its own Nova Files/
+ *         EV Override/
+ *
+ * The library root itself is listed as the scenario "EV Nova" (the base
+ * game with its Plug-ins); each folder in Scenarios/ is one scenario. The
+ * older layouts keep working: scenario folders directly in the picked
+ * folder (a flat library), one game folder, the Nova Files folder alone.
  *
  * A SCENARIO is a folder that has any of: a "Nova Files" folder, a plug-ins
  * folder (below), or a `.nplay` file. Its id is its folder name (the
@@ -17,8 +30,12 @@
  *     and no scenario folders): one scenario, Nova Files only (the web
  *     cannot see P's parent, so no plug-ins: the player is told).
  *   - P is a scenario: it is one (listed first), and its Nova Files is the
- *     library's BASE for the plug-in-only scenarios inside it;
- *   - every child folder of P that is a scenario is one.
+ *     library's BASE for the plug-in-only scenarios inside it. In a
+ *     library it is called "EV Nova"; picked alone it keeps its folder's
+ *     name (the scenario id is the name of the folder holding Nova Files /
+ *     Plug-ins / Pilots, Matthew's ruling);
+ *   - every folder in P's "Scenarios" folder (any case) that is a scenario
+ *     is one, and so is every child folder of P that is a scenario.
  *   No scenario: an error saying what to pick.
  *
  * Inside a scenario:
@@ -38,9 +55,10 @@
  *                loads only Nova Files and Plug-ins; move it into Plug-ins
  *                to use it), archives, apps, documents, tmp folders,
  *                Pilots/ (the original's pilot files), pilotlog.txt.
- *   .nplay       marks a scenario; its contents are not read (no sample of
- *                the format was available; it is not needed to find the
- *                scenario's files).
+ *   .nplay       marks a scenario but is not needed; its contents are
+ *                ignored (Matthew's sample is one byte: "it might just be
+ *                for one of the various 'get nova to run on mac again'
+ *                apps").
  */
 import type { DirectoryLike, FileLike, FolderLayout } from './folder_layout.js';
 import { FolderLayoutError, NOVA_FILES } from './folder_layout.js';
@@ -175,20 +193,38 @@ function looksLikeNovaFilesFolder(dir: DirectoryLike, list: readonly Entry[]): b
 }
 
 /** Reads the picked folder as a library (see the header). */
+/** The name the library root is listed under when it holds scenarios. */
+export const BASE_SCENARIO_NAME = 'EV Nova';
+
 export async function scanLibrary(picked: DirectoryLike): Promise<ScenarioLibrary> {
     const list = await children(picked);
-    const own = await readScenario(picked, list);
-    const scenarios: Scenario[] = own ? [own] : [];
-    for (const child of list) {
-        if (child.kind !== 'directory' || child === own?.ownNovaFiles
-            || child === own?.plugIns || child.name.startsWith('.')) {
-            continue;
+    let own = await readScenario(picked, list);
+    const scenarios: Scenario[] = [];
+    const scenariosFolder = findDirectory(list, ['scenarios']);
+    const addChildren = async (folder: readonly Entry[]) => {
+        for (const child of folder) {
+            if (child.kind !== 'directory' || child === own?.ownNovaFiles
+                || child === own?.plugIns || child === own?.pilots
+                || child === scenariosFolder || child.name.startsWith('.')) {
+                continue;
+            }
+            const inner = await tryChildren(child);
+            const scenario = inner && await readScenario(child, inner);
+            if (scenario) {
+                scenarios.push(scenario);
+            }
         }
-        const inner = await tryChildren(child);
-        const scenario = inner && await readScenario(child, inner);
-        if (scenario) {
-            scenarios.push(scenario);
-        }
+    };
+    if (scenariosFolder) {
+        await addChildren((await tryChildren(scenariosFolder)) ?? []);
+    }
+    await addChildren(list);
+    if (own && scenarios.length > 0) {
+        // A library: its root is the base game, "EV Nova".
+        own = { ...own, id: BASE_SCENARIO_NAME };
+    }
+    if (own) {
+        scenarios.unshift(own);
     }
     if (scenarios.length === 0 && looksLikeNovaFilesFolder(picked, list)) {
         return {
