@@ -56,7 +56,7 @@ import {
 } from './pilot_history.js';
 import {
     createPilot, deletePilot, exportCheckpointFile, exportFileName,
-    exportPilot, getActivePilot, importOriginalPilot, importPilot,
+    exportPilot, getActivePilot, importOriginalPilot, importPilot, pilotScenario,
     ImportResult, listPilots, noPilotLoaded, openPilot, PilotRecord,
     pilotRecency, sortByRecency, unloadActivePilot,
 } from './pilot_registry.js';
@@ -244,7 +244,9 @@ async function pilotDateAffixes(runtime: ClientRuntime): Promise<DateAffixes> {
  */
 async function computeTitleStatus(runtime: ClientRuntime):
     Promise<TitleStatus> {
-    const profile = getActivePilot()?.profile ?? loadPilotProfile();
+    // The legacy profile slot belongs to the server-data scenario (pilot_registry.ts).
+    const profile = getActivePilot()?.profile
+        ?? (pilotScenario() === undefined ? loadPilotProfile() : undefined);
     const save = loadSave();
     const empty: TitleStatus = {
         pilotName: profile?.name ?? '—',
@@ -720,7 +722,8 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             return;
         }
         const pilotName = getActivePilot()?.name
-            ?? loadPilotProfile()?.name ?? 'Pilot';
+            ?? (pilotScenario() === undefined ? loadPilotProfile()?.name : undefined)
+            ?? 'Pilot';
         try {
             await teardownGame();
         } catch (e) {

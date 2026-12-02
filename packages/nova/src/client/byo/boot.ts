@@ -30,9 +30,14 @@
  */
 import { BUILD_VERSION } from '../../common/generated_build_version.js';
 import { DirectoryLike, FolderLayoutError } from './folder_layout.js';
-import { forgetFolder, loadSavedFolder, saveFolder } from './folder_store.js';
+import {
+    forgetFolder, loadSavedBase, loadSavedFolder, saveBase, saveFolder,
+} from './folder_store.js';
 import { LocalDataHost } from './local_data_host.js';
-import { mountFolder, MountedFolder } from './mount.js';
+import { mountScenario, MountedFolder } from './mount.js';
+import {
+    needsBase, Scenario, ScenarioLibrary, scanLibrary, scenarioLayout,
+} from './scenario_library.js';
 import { BYO_HOST_PARAM } from './sw_protocol.js';
 
 type PermissionMode = { mode: 'read' | 'readwrite' };
@@ -55,7 +60,14 @@ export interface NovaBootState {
     readonly offline: boolean;
     /** The mounted folder, when the data is the player's own. */
     readonly local?: {
+        /** The scenario's name: also its id for its pilots (pilot_registry.ts). */
         readonly name: string;
+        readonly scenarioId: string;
+        /** The library it came from (a single game folder is one of one). */
+        readonly library: {
+            readonly name: string,
+            readonly scenarios: readonly { id: string, detail: string }[],
+        };
         readonly fingerprint: string;
         readonly host: LocalDataHost;
         readonly mount: MountedFolder;
@@ -244,16 +256,144 @@ function chooseFolder(reason: string, allowServerData: boolean):
 /** The test hook's way to answer chooseFolder (see the header). */
 let testChoose: ((handle: FileSystemDirectoryHandle | undefined) => void) | undefined;
 
+/** Where the last chosen scenario of a library is remembered (per browser). */
+const SCENARIO_CHOICE_KEY = 'novajs:byo:scenario';
+
+function rememberedScenario(): string | undefined {
+    try {
+        return localStorage.getItem(SCENARIO_CHOICE_KEY) ?? undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function rememberScenario(id: string) {
+    try {
+        localStorage.setItem(SCENARIO_CHOICE_KEY, id);
+    } catch {
+        // Then the picker asks again next time.
+    }
+}
+
+/** One line describing a scenario in the picker. */
+function describeScenario(scenario: Scenario): string {
+    const plugins = `${scenario.pluginCount} plug-in${scenario.pluginCount === 1 ? '' : 's'}`;
+    const data = scenario.ownNovaFiles ? 'its own Nova Files' : 'the base Nova Files';
+    return `${plugins} · ${data}${scenario.hasNplay ? ' · .nplay' : ''}`;
+}
+
+/** The scenario picker: resolves the chosen scenario. */
+function pickScenario(library: ScenarioLibrary, current?: string): Promise<Scenario> {
+    return new Promise(resolve => {
+        testPickScenario = id => {
+            const found = library.scenarios.find(s => s.id === id);
+            if (found) {
+                resolve(found);
+            }
+            return Boolean(found);
+        };
+        const box = overlay();
+        box.replaceChildren();
+        const panel = document.createElement('div');
+        panel.id = 'nova-byo-scenarios';
+        panel.style.cssText = [
+            'width:min(620px, calc(100vw - 32px))', 'max-height:calc(100vh - 64px)',
+            'overflow:auto', 'padding:22px 26px', 'background:#111318',
+            'border:1px solid #2f3440', 'border-radius:8px',
+        ].join(';');
+        const heading = document.createElement('h1');
+        heading.textContent = `Choose a scenario — "${library.name}"`;
+        heading.style.cssText = 'margin:0 0 6px;font-size:20px;font-weight:600;color:#fff';
+        const intro = document.createElement('p');
+        intro.textContent = 'Each scenario keeps its own pilots.';
+        intro.style.margin = '0 0 14px';
+        panel.append(heading, intro);
+        for (const scenario of library.scenarios) {
+            const row = document.createElement('button');
+            row.dataset.scenario = scenario.id;
+            row.style.cssText = [
+                'display:block', 'width:100%', 'text-align:left', 'margin:0 0 6px',
+                'padding:9px 12px', 'border-radius:5px', 'font:inherit', 'cursor:pointer',
+                scenario.id === current
+                    ? 'background:#1f3b66;border:1px solid #3d7fe0;color:#fff'
+                    : 'background:#1a1e26;border:1px solid #333a47;color:#d8d8dc',
+            ].join(';');
+            const name = document.createElement('div');
+            name.textContent = scenario.id;
+            name.style.fontWeight = '600';
+            const detail = document.createElement('div');
+            detail.textContent = describeScenario(scenario);
+            detail.style.cssText = 'font-size:13px;color:#a9adb8';
+            row.append(name, detail);
+            row.addEventListener('click', () => resolve(scenario));
+            panel.appendChild(row);
+        }
+        box.appendChild(panel);
+    });
+}
+
+/** The library mounted this load (the title's scenario button). */
+let libraryForTitle: ScenarioLibrary | undefined;
+
+/** The test hook's way to answer pickScenario. */
+let testPickScenario: ((id: string) => boolean) | undefined;
+
+/** Asks for the base Nova Files once (a plug-in-only scenario outside it). */
+async function askForBase(message: string): Promise<DirectoryLike | undefined> {
+    const handle = await new Promise<FileSystemDirectoryHandle | undefined>(resolve => {
+        testChoose = resolve;
+        showPanel('Where is the base game?', [message], pickerSupported ? [{
+            label: 'Choose the Nova Files folder…', primary: true,
+            onClick: () => {
+                window.showDirectoryPicker!({ id: 'nova-base', mode: 'read' })
+                    .then(resolve, () => undefined);
+            },
+        }, { label: 'Back', onClick: () => resolve(undefined) }] : []);
+    });
+    if (handle) {
+        await saveBase(handle);
+    }
+    return handle as unknown as DirectoryLike | undefined;
+}
+
+interface MountResult {
+    readonly mount: MountedFolder;
+    readonly library: ScenarioLibrary;
+    readonly scenario: Scenario;
+}
+
 async function mountWithUi(handle: FileSystemDirectoryHandle, allowServerData: boolean):
-    Promise<MountedFolder | undefined> {
+    Promise<MountResult | undefined> {
     let current: FileSystemDirectoryHandle | undefined = handle;
     while (current) {
         showPanel('Reading your EV Nova folder…', [`"${current.name}"`]);
         try {
             // lib.dom here lacks the handle's async iteration (dom.asynciterable).
-            const mounted = await mountFolder(current as unknown as DirectoryLike);
+            const library = await scanLibrary(current as unknown as DirectoryLike);
             await saveFolder(current);
-            return mounted;
+            const remembered = rememberedScenario();
+            let scenario = library.scenarios.length === 1 ? library.scenarios[0]
+                : !params.has('chooseScenario')
+                    ? library.scenarios.find(s => s.id === remembered) : undefined;
+            scenario ??= await pickScenario(library, remembered);
+            rememberScenario(scenario.id);
+            let base: DirectoryLike | undefined;
+            if (needsBase(scenario) && !library.base) {
+                base = await loadSavedBase() as unknown as DirectoryLike | undefined;
+                const permitted = await (base as unknown as PermissionedHandle | undefined)
+                    ?.queryPermission?.({ mode: 'read' }).catch(() => 'prompt');
+                if (base && permitted !== undefined && permitted !== 'granted') {
+                    base = undefined;
+                }
+                base ??= await askForBase(`"${scenario.id}" has plug-ins but no Nova Files `
+                    + 'this browser can reach (a link to a folder outside the one you '
+                    + 'picked is not followed). Pick the base game\'s Nova Files folder '
+                    + 'once; it is remembered for every scenario that needs it.');
+            }
+            showPanel('Reading your EV Nova folder…', [`"${scenario.id}"`]);
+            const mount = await mountScenario(scenario.id,
+                scenarioLayout(library, scenario, base));
+            return { mount, library, scenario };
         } catch (e) {
             const message = e instanceof FolderLayoutError ? e.message
                 : `Could not read "${current.name}": ${e instanceof Error ? e.message : String(e)}`;
@@ -341,6 +481,15 @@ function installTitleLinks(local: NovaBootState['local'], serverHasData: boolean
     if (pickerSupported) {
         add(local ? `Change EV Nova folder ("${local.name}")…` : 'Use your own EV Nova files…', pick);
     }
+    if (local && libraryForTitle && libraryForTitle.scenarios.length > 1) {
+        const library = libraryForTitle;
+        add(`Scenario: ${local.scenarioId} — change…`, () => {
+            void pickScenario(library, local.scenarioId).then(chosen => {
+                rememberScenario(chosen.id);
+                location.reload();
+            });
+        });
+    }
     if (local && serverHasData) {
         add('Use the server\'s data', () => {
             void forgetFolder().then(() => location.reload());
@@ -407,6 +556,9 @@ function installTestHook() {
             return true;
         },
         waiting: () => testChoose !== undefined,
+        /** Answers the scenario picker; false if it lists no such scenario. */
+        pickScenario: (id: string) => testPickScenario?.(id) ?? false,
+        pickingScenario: () => document.getElementById('nova-byo-scenarios') !== null,
         forgetFolder,
     };
 }
@@ -442,9 +594,11 @@ async function boot() {
 
     let local: NovaBootState['local'];
     if (handle) {
-        const mount = await mountWithUi(handle, allowServerData);
+        const mounted = await mountWithUi(handle, allowServerData);
         mark('mounted');
-        if (mount) {
+        if (mounted) {
+            const { mount, library } = mounted;
+            libraryForTitle = library;
             const host = new LocalDataHost(mount.source, mount.subPaths, mount.fingerprint);
             await host.attach(registration!);
             mark('hostAttached');
@@ -462,6 +616,11 @@ async function boot() {
             }
             local = {
                 name: mount.name,
+                scenarioId: mount.name,
+                library: {
+                    name: library.name,
+                    scenarios: library.scenarios.map(s => ({ id: s.id, detail: describeScenario(s) })),
+                },
                 fingerprint: mount.fingerprint.fingerprint,
                 host, mount,
                 workerQuery: host.clientId
