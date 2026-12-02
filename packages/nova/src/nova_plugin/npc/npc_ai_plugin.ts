@@ -173,7 +173,8 @@ export {
     NPC_PLUNDER_CREDIT_MIN_STEPS, NPC_PLUNDER_CREDIT_MAX_STEPS,
     npcPlunderCredits, npcPlunderCargoPlan, NPC_PLUNDER_DOCK_MS,
     NPC_PLUNDER_SEEK_RANGE,
-    NPC_BOARD_RADIUS, NPC_BOARD_SPEED, npcPlundersHulks, npcPlunderEligible,
+    NPC_BOARD_APPROACH_SPEED, NPC_BOARD_REACH, NPC_BOARD_STOP_SPEED,
+    NPC_BOARD_HOLD_REACH, npcBoardDocked, npcPlundersHulks, npcPlunderEligible,
     npcBoardArrived,
 } from './npc_plunder.js';
 export {

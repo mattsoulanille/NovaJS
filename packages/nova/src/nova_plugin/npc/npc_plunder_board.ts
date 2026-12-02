@@ -17,7 +17,7 @@ import { DisabledComponent } from '../ship/index.js';
 import { letGo } from './let_go.js';
 import { NpcComponent, NpcState } from './npc_component.js';
 import {
-    npcBoardArrived, npcPlunderCargoPlan, npcPlunderCredits,
+    npcBoardArrived, npcBoardDocked, npcPlunderCargoPlan, npcPlunderCredits,
     NPC_PLUNDER_DOCK_MS,
 } from './npc_plunder.js';
 import { NpcSteeringSystem } from './npc_steering.js';
@@ -53,9 +53,12 @@ function endBoardRun(npc: NpcState) {
 
 /**
  * "SOME OTHER PIRATE GOT HERE FIRST": the terminal of an NPC plunder run
- * (gövt Flags 0x1000). A warship that has come alongside its hulk SITS ON
- * IT for NPC_PLUNDER_DOCK_MS (reference "Pirates and a disabled player
- * (A9), wave 38": about 5 s, the hulls overlapping, before the line), then
+ * (gövt Flags 0x1000). A warship that has come to rest ON its hulk
+ * (npcBoardArrived: centre on centre, velocity matched) SITS THERE for
+ * NPC_PLUNDER_DOCK_MS (reference "Pirates and a disabled player (A9), wave
+ * 38": about 5 s, the hulls overlapping, before the line; "NPC boarding
+ * approach (npcboard)": no relative motion at all), still on it at the
+ * end (npcBoardDocked, every tick: a dock that breaks starts over), then
  * spends the hulk's ONE boarding — the same durable BoardedComponent
  * record a player writes (boarding_component.ts) — and the player who
  * turns up afterwards is refused with "You can't board this ship." (stock
@@ -129,11 +132,17 @@ export const NpcPlunderBoardSystem = new System({
                 if (!npcBoardArrived(boarderMovement, prizeMovement)) {
                     continue; // Still on the way; NpcSteeringSystem flies it.
                 }
-                // Alongside: sit on it for the dock before the take. The
-                // steering keeps it there (its 'board' arm still flies to
-                // the prize), so the dock is a wait, not a gate re-checked
-                // every tick.
+                // On top of it: stop dead there (the steering's docked
+                // arm, from the next tick) and sit for the dock before the
+                // take.
                 npc.boardUntil = time.time + NPC_PLUNDER_DOCK_MS;
+                continue;
+            }
+            if (!npcBoardDocked(boarderMovement, prizeMovement)) {
+                // Knocked off it (a shove, a collision): the take needs the
+                // boarder ON its prize, so the dock starts over from the
+                // next arrival. Never a take in passing (npcboard).
+                delete npc.boardUntil;
                 continue;
             }
             if (time.time < npc.boardUntil) {

@@ -13,7 +13,8 @@ import {
     formationSlotPosition, FLEE_JUMP_BLOCK_RANGE,
     FORMATION_MIN_SPACING, FORMATION_SLOT_DEADBAND, formationSpacing,
     landingDestinations, nextFormationSlot, npcBoardArrived,
-    npcPlunderEligible, npcPlundersHulks, NPC_BOARD_RADIUS, NPC_BOARD_SPEED,
+    npcPlunderEligible, npcPlundersHulks, NPC_BOARD_REACH, NPC_BOARD_STOP_SPEED,
+    NPC_BOARD_HOLD_REACH, npcBoardDocked,
     NPC_PLUNDER_TAKES_FROM_PLAYERS, PlanetEntry,
     RCS_ACCEL_FRACTION, RCS_DISENGAGE_SPEED, RCS_ENGAGE_SPEED,
     steerArrive, steerFormation,
@@ -1088,16 +1089,31 @@ describe('npcBoardArrived', () => {
         turnBack: false, turning: 0, velocity: new Vector(vx, 0),
     });
 
-    it('needs the boarder alongside the hulk', () => {
-        expect(npcBoardArrived(at(0), at(NPC_BOARD_RADIUS - 1))).toBeTrue();
-        expect(npcBoardArrived(at(0), at(NPC_BOARD_RADIUS + 1))).toBeFalse();
+    it('needs the boarder ON the hulk, not merely alongside', () => {
+        expect(npcBoardArrived(at(0), at(NPC_BOARD_REACH - 1))).toBeTrue();
+        expect(npcBoardArrived(at(0), at(NPC_BOARD_REACH + 1))).toBeFalse();
+        // The old 140 px "alongside" (npcboard: a Manticore took the cash
+        // from 139 px out on its way past).
+        expect(npcBoardArrived(at(0), at(139))).toBeFalse();
     });
 
     it('needs the boarder matched to the drift, not merely slow', () => {
-        // Both moving together at speed: still alongside.
-        expect(npcBoardArrived(at(0, 400), at(50, 400))).toBeTrue();
-        // Screaming past it: not a boarding.
-        expect(npcBoardArrived(at(0, 0), at(50, NPC_BOARD_SPEED + 10)))
+        // Both moving together at speed: on it.
+        expect(npcBoardArrived(at(0, 400), at(5, 400))).toBeTrue();
+        // The reference approach speed (28-29 px/s) stops on it...
+        expect(npcBoardArrived(at(0, 0), at(5, 29))).toBeTrue();
+        // ...the flyby (59.7 px/s) does not.
+        expect(npcBoardArrived(at(0, 0), at(5, 59.7))).toBeFalse();
+        expect(npcBoardArrived(at(0, 0), at(5, NPC_BOARD_STOP_SPEED + 1)))
+            .toBeFalse();
+    });
+
+    it('keeps a dock only while the boarder sits on the hulk', () => {
+        expect(npcBoardDocked(at(0, 20), at(NPC_BOARD_HOLD_REACH - 1, 20)))
+            .toBeTrue();
+        expect(npcBoardDocked(at(0), at(NPC_BOARD_HOLD_REACH + 1)))
+            .toBeFalse();
+        expect(npcBoardDocked(at(0, 0), at(1, NPC_BOARD_STOP_SPEED + 1)))
             .toBeFalse();
     });
 });

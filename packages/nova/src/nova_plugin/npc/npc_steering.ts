@@ -21,7 +21,7 @@ import { FormationComponent, offFormationBusiness } from './npc_formation.js';
 import {
     brakeInertialess, flyInertialess, inertialessPhysics, steerInertialessTo,
 } from './inertialess_steering.js';
-import { NPC_BOARD_RADIUS, NPC_BOARD_SPEED } from './npc_plunder.js';
+import { NPC_BOARD_APPROACH_SPEED, NPC_BOARD_REACH } from './npc_plunder.js';
 import {
     CONTRABAND_SIT_RADIUS, CONTRABAND_SIT_SPEED, CONTRABAND_SIT_STOP_SPEED,
 } from './contraband.js';
@@ -438,6 +438,66 @@ export function steerArrive(movement: MovementState, physics: ArrivePhysics,
     const misalignment = movement.rotation.distanceTo(heading).angle;
     movement.accelerating = Math.abs(misalignment) < 0.6 ? 1 : 0;
     return false;
+}
+
+/**
+ * Flies a plunder boarder (gövt Flags 0x1000, npc_plunder.ts) onto its
+ * prize and keeps it there: the original's pirate flies the last stretch
+ * in at about 29 px/s relative, stops dead centre on centre, and sits on
+ * its prize for the dock ("NPC boarding approach (npcboard)").
+ *
+ * APPROACH (`docked` false). An inertial hull runs steerArrive IN THE
+ * PRIZE'S FRAME: its position and velocity relative to the prize, the
+ * goal the prize's centre, arriving inside NPC_BOARD_REACH below
+ * NPC_BOARD_APPROACH_SPEED. So it matches a drifting prize's velocity on
+ * the way in rather than arriving where the prize was. Its brake turns
+ * retrograde to the RELATIVE velocity (an explicit heading: the
+ * integrator's turnBack would turn against the absolute one). An
+ * inertialess hull flies steerInertialessTo with the prize's velocity.
+ * NpcPlunderBoardSystem decides when it has arrived (npcBoardArrived)
+ * and starts the dock.
+ *
+ * DOCKED (`docked` true). Stopped dead on the prize: an inertial hull's
+ * velocity is set to the prize's every tick, no thrust, heading held (the
+ * original's pirate sat with no relative motion at all); an inertialess
+ * one, whose integrator would undo a set velocity, keeps flying at the
+ * prize's centre with its velocity.
+ */
+export function steerBoard(movement: MovementState, physics: ArrivePhysics,
+    prize: MovementState, docked: boolean,
+    delta_s = DEFAULT_DELTA_S): void {
+    const prizePosition = Position.fromVectorLike(prize.position);
+    const prizeVelocity = Vector.fromVectorLike(prize.velocity);
+    if (physics.inertialess) {
+        steerInertialessTo(movement, prizePosition, physics, delta_s,
+            { goalVelocity: prizeVelocity });
+        return;
+    }
+    if (docked) {
+        movement.velocity = prizeVelocity;
+        movement.accelerating = 0;
+        movement.turnBack = false;
+        movement.turnTo = Angle.fromAngleLike(movement.rotation);
+        return;
+    }
+    const offset = Position.fromVectorLike(movement.position)
+        .subtract(prizePosition);
+    const relative: MovementState = {
+        ...movement,
+        position: new Position(offset.x, offset.y),
+        velocity: Vector.fromVectorLike(movement.velocity)
+            .subtract(prizeVelocity),
+    };
+    steerArrive(relative, physics, new Position(0, 0), NPC_BOARD_REACH,
+        NPC_BOARD_APPROACH_SPEED, delta_s);
+    movement.accelerating = relative.accelerating;
+    if (relative.turnBack) {
+        movement.turnBack = false;
+        movement.turnTo = relative.velocity.angle.add(Math.PI);
+    } else {
+        movement.turnBack = false;
+        movement.turnTo = relative.turnTo;
+    }
 }
 
 /**
@@ -880,9 +940,8 @@ export const NpcSteeringSystem = new System({
                     delete npc.boardUntil;
                     return;
                 }
-                steerArrive(movement, steering,
-                    Position.fromVectorLike(prizeMovement.position),
-                    NPC_BOARD_RADIUS, NPC_BOARD_SPEED, time.delta_s);
+                steerBoard(movement, steering, prizeMovement,
+                    npc.boardUntil !== undefined, time.delta_s);
                 break;
             }
             case 'scan': {

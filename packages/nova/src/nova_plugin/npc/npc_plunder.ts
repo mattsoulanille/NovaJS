@@ -172,20 +172,62 @@ export function npcPlunderCargoPlan(cargo: ReadonlyMap<string, number>,
  * MEASURED. How long a plunder boarder sits on its prize before the take:
  * reference A9, wave 38 — the pirate came alongside about 76 s and the
  * line came at 81.3 s (12.5-14 s after the disable in all seven runs, the
- * approach included). The same dock for an NPC hulk (GUESS: only the
- * player was watched).
+ * approach included). Frame-stepped ("NPC boarding approach (npcboard)"):
+ * 3.9-6.2 s at rest on the player before the line, about 5 s on
+ * average, in every plunder read; a fixed 5 s here (GUESS: the spread is
+ * not modelled). The same
+ * dock for an NPC hulk (GUESS: only the player was watched).
  */
 export const NPC_PLUNDER_DOCK_MS = 5000;
 
 /** TUNABLE. How far away a warship will notice a plunderable hulk. */
 export const NPC_PLUNDER_SEEK_RANGE = 4000;
-/** TUNABLE. "Pulled alongside", for an NPC (the player's own gate is
- * tighter, and additionally axis-aligned — an NPC is not asked to fly
- * that precisely). */
-export const NPC_BOARD_RADIUS = 140;
-/** TUNABLE. Relative speed at which an NPC counts as matched to the
- * hulk's drift. */
-export const NPC_BOARD_SPEED = 60;
+/**
+ * ============================================================================
+ * The approach and the dock: a boarder comes to rest ON its prize
+ * ============================================================================
+ *
+ * MEASURED (docs/reference_experiments.md, "NPC boarding approach
+ * (npcboard)"): on the original, frame by frame, in every plunder of a
+ * disabled player read (wave 38's A9 runs, the 2026-11-28 overkill runs
+ * and the npcboard runs: the stock Pirate govt and a hull with the stock
+ * Manticore's motion among them), the pirate flies the last stretch
+ * straight at the player at a steady 28-30 px/s relative (every long
+ * approach, from 112-242 px, whatever the hull's top speed; 14 px/s in a
+ * short hop), STOPS DEAD on top of him, centre on centre (the same 1-3 px offset
+ * as the player's own sprite centre in every run), sits there with no
+ * relative motion at all for 3.9-6.2 s (NPC_PLUNDER_DOCK_MS is their
+ * mean), and the take ("... stolen!") comes on the very frame it starts
+ * to move off (at about 20 px/s). It never takes anything while passing.
+ *
+ * NovaJS used to count a boarder as "alongside" anywhere within 140 px
+ * below 60 px/s relative and then only waited out the dock: an inertial
+ * hull (the stock Manticore, 90 px/s top speed) cruised in at 59.7 px/s,
+ * started the dock 139 px out, coasted straight over the player and took
+ * his cash 158 px out on the far side, still moving (Matthew, 2026-12-01:
+ * "flew past me rather quickly ... and was able to take my credits").
+ */
+/** MEASURED. The relative speed a boarder flies its last stretch in at:
+ * steerArrive cruises inside its slow radius at 0.9 x this (28.8 px/s),
+ * the original's 28-30 px/s. Farther out (beyond the slow radius) it
+ * flies at top speed (GUESS: the longest measured approach began 240 px
+ * out, already at 29 px/s). */
+export const NPC_BOARD_APPROACH_SPEED = 32;
+/** How near the prize's centre a boarder has to come to stop on it. The
+ * original stops centre on centre (within the 1-3 px a disc centroid
+ * reads); 8 px is a GUESS that a hull flying in at the approach speed
+ * (0.5 px a tick) cannot skip over, and too small to see. */
+export const NPC_BOARD_REACH = 8;
+/** The most relative speed a boarder may still have when it reaches the
+ * prize and stops dead on it (the original came in at 28-29 px/s and
+ * stopped within a frame or two). GUESS: above the approach speed with
+ * room to spare, well under the 59.7 px/s flyby it must refuse. */
+export const NPC_BOARD_STOP_SPEED = 40;
+/** Once docked, the boarder stays docked while it is this close (it sits
+ * velocity-matched on the prize, so it only drifts off if something shoves
+ * one of them); farther, the dock is broken and starts again on the next
+ * arrival. GUESS: twice the reach, a margin for one tick's drift. */
+export const NPC_BOARD_HOLD_REACH = 2 * NPC_BOARD_REACH;
 
 /**
  * Whether this NPC is a plunderer at all: the "Warships ... of this govt"
@@ -235,17 +277,33 @@ export function npcPlunderEligible(boarder: {
 }
 
 /**
- * Whether an NPC on a plunder approach has arrived: pulled alongside the
- * hulk and matched to its drift. Deliberately looser than the player's
- * gate (boardingBlockedReason) — an NPC is not asked to line its axis up
- * with the hulk's.
+ * Whether an NPC on a plunder approach has arrived ON the hulk: within
+ * NPC_BOARD_REACH of its centre and no faster than NPC_BOARD_STOP_SPEED
+ * relative to it. The steering then stops it dead there, velocity matched
+ * (NpcSteeringSystem's 'board' arm), and the dock begins. Unlike the
+ * player's gate (boardingBlockedReason) no axis alignment is asked for.
  */
 export function npcBoardArrived(boarder: MovementState,
     hulk: MovementState): boolean {
     return hulk.position.subtract(boarder.position).lengthSquared
-        <= NPC_BOARD_RADIUS * NPC_BOARD_RADIUS
+        <= NPC_BOARD_REACH * NPC_BOARD_REACH
         && hulk.velocity.subtract(boarder.velocity).lengthSquared
-        <= NPC_BOARD_SPEED * NPC_BOARD_SPEED;
+        <= NPC_BOARD_STOP_SPEED * NPC_BOARD_STOP_SPEED;
+}
+
+/**
+ * Whether a DOCKED boarder is still sitting on its hulk: within
+ * NPC_BOARD_HOLD_REACH and not moving off it (NPC_BOARD_STOP_SPEED).
+ * NpcPlunderBoardSystem asks this every tick of the dock, so the take
+ * only ever happens with the boarder on top of its prize; a dock that
+ * breaks starts again from the next arrival.
+ */
+export function npcBoardDocked(boarder: MovementState,
+    hulk: MovementState): boolean {
+    return hulk.position.subtract(boarder.position).lengthSquared
+        <= NPC_BOARD_HOLD_REACH * NPC_BOARD_HOLD_REACH
+        && hulk.velocity.subtract(boarder.velocity).lengthSquared
+        <= NPC_BOARD_STOP_SPEED * NPC_BOARD_STOP_SPEED;
 }
 
 /**

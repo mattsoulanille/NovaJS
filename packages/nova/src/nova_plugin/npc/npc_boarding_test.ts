@@ -1,7 +1,7 @@
 import 'jasmine';
 import { getDefaultGovtData, GovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
-import { getDefaultShipData } from 'novadatainterface/ship_data';
+import { getDefaultShipData, ShipData } from 'novadatainterface/ship_data';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
@@ -34,7 +34,9 @@ import { Stat } from '../core/index.js';
 import { DamagedEvent } from '../ship/index.js';
 import { plunderArmorFloor } from '../combat/index.js';
 import { SimulationGameDataResource } from '../core/index.js';
-import { NPC_PLUNDER_ARMOR_FLOOR } from './npc_plunder.js';
+import {
+    NPC_BOARD_HOLD_REACH, NPC_BOARD_REACH, NPC_PLUNDER_ARMOR_FLOOR,
+} from './npc_plunder.js';
 
 /**
  * ============================================================================
@@ -109,12 +111,22 @@ async function plunderWorld(options: HulkOptions & {
     secondPirate?: boolean;
     /** The warship hull's cargo space (shïp Cargo). */
     pirateHold?: number;
+    /** The warship hull's motion, over the default's (300 px/s, 300
+     * px/s^2, 180°/s: nimble). */
+    piratePhysics?: Partial<ShipData['physics']>;
+    /** The warship's velocity as the run starts. */
+    pirateVelocity?: Vector;
+    /** The hulk's drift as the run starts. */
+    hulkVelocity?: Vector;
 } = {}) {
     const gameData = new MockGameData();
     for (const id of [WARSHIP_SHIP, TRADER_SHIP]) {
         const data = { ...getDefaultShipData(), id };
         if (id === WARSHIP_SHIP && options.pirateHold !== undefined) {
             data.physics = { ...data.physics, freeCargo: options.pirateHold };
+        }
+        if (id === WARSHIP_SHIP && options.piratePhysics) {
+            data.physics = { ...data.physics, ...options.piratePhysics };
         }
         gameData.data.Ship.map.set(id, data);
     }
@@ -131,11 +143,12 @@ async function plunderWorld(options: HulkOptions & {
     const world = await makeSystem('test:system', gameData);
 
     async function addShip(uuid: string, shipId: string,
-        position: Position, setup: (ship: Entity) => void) {
+        position: Position, setup: (ship: Entity) => void,
+        velocity = new Vector(0, 0)) {
         const ship = makeShip(gameData.data.Ship.map.get(shipId)!);
         ship.components.set(MovementStateComponent, {
             accelerating: 0, position, rotation: new Angle(0),
-            turnBack: false, turning: 0, velocity: new Vector(0, 0),
+            turnBack: false, turning: 0, velocity,
         });
         setup(ship);
         await completeEntity(world, ship);
@@ -191,7 +204,7 @@ async function plunderWorld(options: HulkOptions & {
                 // whole spec instead of being deleted by DeathEvent.
                 ship.components.set(ExplodingComponent, 1e12);
             }
-        });
+        }, options.hulkVelocity);
     if (options.disabled ?? true) {
         disable(hulk);
     }
@@ -202,7 +215,7 @@ async function plunderWorld(options: HulkOptions & {
         ship.components.set(GovtComponent, { id: PIRATE_GOVT });
     };
     const pirate = await addShip(PIRATE, WARSHIP_SHIP,
-        new Position(0, 0), setUpPirate);
+        new Position(0, 0), setUpPirate, options.pirateVelocity);
     if (options.secondPirate) {
         await addShip(SECOND_PIRATE, WARSHIP_SHIP,
             new Position(1200, 0), setUpPirate);
@@ -511,6 +524,139 @@ describe('pirates plundering a disabled player', () => {
         const tookAt = world.resources.get(TimeResource)!.time;
         expect(tookAt - dockedAt!).toBeGreaterThanOrEqual(NPC_PLUNDER_DOCK_MS);
         expect(tookAt - dockedAt!).toBeLessThan(NPC_PLUNDER_DOCK_MS + 100);
+    });
+
+    /**
+     * Reference "NPC boarding approach (npcboard)": the original's pirate
+     * flies the last stretch in at about 29 px/s, stops dead ON the player
+     * (centre on centre) and sits there with no relative motion until the
+     * take. The bug (Matthew, 2026-12-01): a stock Manticore cruised in at
+     * 59.7 px/s, counted as "alongside" 139 px out, coasted straight over
+     * him and took his cash 158 px out on the far side, still moving.
+     */
+    describe('comes to rest ON the player before the take (npcboard)', () => {
+        /** The stock Manticore's motion (nova:146): inertial, 90 px/s,
+         * 54 px/s^2, 90°/s. */
+        const MANTICORE = {
+            speed: 90, acceleration: 54, turnRate: Math.PI / 2,
+        };
+
+        /** Steps to the take, watching the pirate against its prize from
+         * the second tick of every dock (the first is the arrival itself,
+         * when it is still moving in). */
+        function watchTheTake(world: World, pirate: Entity, hulk: Entity) {
+            let worstDistance = 0;
+            let worstSpeed = 0;
+            let dockTicks = 0;
+            const apart = () => {
+                const a = pirate.components.get(MovementStateComponent)!;
+                const b = hulk.components.get(MovementStateComponent)!;
+                return {
+                    distance: b.position.subtract(a.position).length,
+                    speed: b.velocity.subtract(a.velocity).length,
+                };
+            };
+            for (let i = 0; i < 6000; i++) {
+                world.step();
+                if (plunderSpent(hulk.components.get(BoardedComponent))) {
+                    return { took: true, ...apart(), worstDistance, worstSpeed };
+                }
+                const docked = pirate.components.get(NpcComponent)
+                    ?.boardUntil !== undefined;
+                dockTicks = docked ? dockTicks + 1 : 0;
+                if (dockTicks > 1) {
+                    const now = apart();
+                    worstDistance = Math.max(worstDistance, now.distance);
+                    worstSpeed = Math.max(worstSpeed, now.speed);
+                }
+            }
+            return { took: false, ...apart(), worstDistance, worstSpeed };
+        }
+
+        it('does not rob him in passing: a Manticore flying in at speed '
+            + 'stops on him first', async () => {
+                const { world, pirate, hulk } = await playerWorld({
+                    piratePhysics: MANTICORE,
+                    pirateVelocity: new Vector(90, 0),
+                });
+                const take = watchTheTake(world, pirate, hulk);
+                expect(take.took).toBeTrue();
+                expect(take.distance).toBeLessThanOrEqual(NPC_BOARD_REACH);
+                expect(take.speed).toBeLessThan(0.5);
+                expect(take.worstDistance)
+                    .toBeLessThanOrEqual(NPC_BOARD_REACH + 0.5);
+                expect(take.worstSpeed).toBeLessThan(0.5);
+            });
+
+        it('matches a DRIFTING player\'s velocity and sits on him',
+            async () => {
+                const { world, pirate, hulk } = await playerWorld({
+                    piratePhysics: MANTICORE,
+                    pirateVelocity: new Vector(40, -60),
+                    hulkVelocity: new Vector(-30, 50),
+                });
+                const take = watchTheTake(world, pirate, hulk);
+                expect(take.took).toBeTrue();
+                expect(take.distance).toBeLessThanOrEqual(NPC_BOARD_REACH);
+                // Matched to the hulk's velocity each tick BEFORE the
+                // hulk's own disabled coast slows it (DisabledMovement-
+                // System runs after the steering): a px/s or so behind
+                // while the drift dies away, about a pixel all told.
+                expect(take.speed).toBeLessThan(2);
+                expect(take.worstSpeed).toBeLessThan(2);
+                expect(take.worstDistance)
+                    .toBeLessThanOrEqual(NPC_BOARD_REACH + 1.5);
+            });
+
+        it('also with a nimble hull (the default: 300 px/s)', async () => {
+            const { world, pirate, hulk } = await playerWorld({
+                pirateVelocity: new Vector(300, 0),
+            });
+            const take = watchTheTake(world, pirate, hulk);
+            expect(take.took).toBeTrue();
+            expect(take.distance).toBeLessThanOrEqual(NPC_BOARD_REACH);
+            expect(take.speed).toBeLessThan(0.5);
+        });
+
+        it('also with an inertialess hull', async () => {
+            const { world, pirate, hulk } = await playerWorld({
+                piratePhysics: { ...MANTICORE, inertialess: true },
+                hulkVelocity: new Vector(0, 20),
+            });
+            const take = watchTheTake(world, pirate, hulk);
+            expect(take.took).toBeTrue();
+            expect(take.distance).toBeLessThanOrEqual(NPC_BOARD_HOLD_REACH);
+            expect(take.speed).toBeLessThan(5);
+        });
+
+        it('starts the dock over when it is knocked off the player',
+            async () => {
+                const { world, pirate, hulk } = await playerWorld({
+                    piratePhysics: MANTICORE,
+                });
+                const npc = () => pirate.components.get(NpcComponent)!;
+                for (let i = 0; i < 6000 && npc().boardUntil === undefined;
+                    i++) {
+                    world.step();
+                }
+                expect(npc().boardUntil).toBeDefined();
+                // Halfway through the dock the hulk is shoved 100 px off.
+                for (let i = 0; i < 150; i++) {
+                    world.step();
+                }
+                const movement = hulk.components.get(MovementStateComponent)!;
+                movement.position = new Position(movement.position.x,
+                    movement.position.y + 100);
+                world.step();
+                expect(npc().boardUntil).toBeUndefined();
+                expect(plunderSpent(hulk.components.get(BoardedComponent)))
+                    .toBeFalse();
+                // It flies back on, sits a whole dock again, and only then
+                // takes.
+                const take = watchTheTake(world, pirate, hulk);
+                expect(take.took).toBeTrue();
+                expect(take.distance).toBeLessThanOrEqual(NPC_BOARD_REACH);
+            });
     });
 
     it('takes the cargo its hold has room for into its own hold',
