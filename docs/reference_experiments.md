@@ -39178,6 +39178,150 @@ separate change), the 32000 t hold and the credit cap.
 `runs/20261202-002000-qc_poor/03-k32_optbuy.png` the 12345 offer;
 `scen/`, `pilots/`, `build/`, `tools/ask.mjs`).
 
+### NPC boarding approach (npcboard), NOVAREF_OWNER=npcboard: a plundering pirate flies the last stretch in at a steady 28-30 px/s relative, STOPS DEAD on the disabled player, centre on centre, sits there with no relative motion at all for 3.9-6.2 s, and the "... stolen!" line comes on the very frame it starts to move off at about 20 px/s; it never takes anything in passing (thirteen plunders, the stock Pirate govt and a Manticore-motion hull among them); side finding: the disabled PLAYER stops dead at "Ship disabled." (2026-12-02)
+
+**Question** (Matthew, 2026-12-01): "In order to steal credits, a pirate
+should have to fully stop on top of my ship (board it). A manticore
+disabled my shuttle and then sort of flew past me rather quickly at the
+right angle to board and was able to take my credits." Does the
+original's pirate come to rest on the player before the take, how far
+off, for how long, and what does it do on a drifting player?
+
+**Rig.** Two sources, all frame-stepped with
+`tools/bluetrack2.mjs` (in the evidence folder below) (the blue Kit Pirate disc's
+centroid against the screen centre, where the player always is, every
+frame at 30 fps, and the status line's lit pixels) and `boardsum.mjs`
+(the rest: the first frame from which the disc stays within 1 px for a
+second; the approach speed over the second before it; the leave speed
+over the second after it).
+- **Old recordings, re-read**: wave 38's A9 runs (`a9_x`, `a9_s` with the
+  stock Pirate govt 137, `a9_xr`, `a9_xw`: the Kit Pirate, shïp 578,
+  Speed 300 / Accel 300 / Turn 30, inertial, the 30-damage Kit Escort
+  Gun, fighting the player for about 40 s from a distance) and the
+  2026-11-28 overkill runs (`heavy_trp`, `heavy_trp2`, `heavy_trs` with
+  govt 137, `two_trp`, `volley_trp`: the pirate placed ON the player's
+  port, so there is no approach to speak of).
+- **New runs** (`~/.local/share/novaref/evidence/20261201-npcboard`,
+  `tools/gen.mjs`): wave 38's A9 rig with the STOCK Pirate govt 137
+  (pilot `pn_trs`: the Kit Fragile Trader, 50,000 credits, 20 t food;
+  bit 9253 / mïsn 1020 puts düde 511 on Kit Pirate Board Port) and the
+  run-only plug-in `zz_nb_mant` giving the Kit Pirate the stock
+  Manticore's motion (shïp 146: Speed 200, Accel 300, Turn 30; 90 px/s,
+  54 px/s²). `nb_rest`: the player never touches the controls. `nb_drift`
+  (twice): `Up@150` right after the take-off, so he drifts away from the
+  port at about 40 px/s while the pirate fights him. The drift is read
+  off the star field (`tools/starshift.mjs`: the best whole-field shift
+  of the star points between frames).
+
+| run | pirate | approach in (px/s rel.) | at rest from / line at | at rest (s) | offset (px) | leaves at (px/s) |
+|---|---|---|---|---|---|---|
+| a9_x | Kit Pirate, govt 289 | 29.3 (from 242 px) | 75.80 / 81.33 | 5.63 | (1.5, 2.2) | 19.8 |
+| a9_s | Kit Pirate, **govt 137** | 28.3 | 76.83 / 81.47 | 4.63 | (-0.5, 2.0) | 20.1 |
+| a9_xr | Kit Pirate, govt 289 | 29.3 | 76.70 / 80.60 | 3.90 | (1.6, 1.9) | 20.0 |
+| a9_xw | Kit Pirate, govt 289 | 27.7 | 102.47 / 108.63 | 6.17 | (-1.7, 2.9) | 19.3 |
+| heavy_trp | Kit Pirate, govt 289, on the port | (already on him) | 2.97 / 7.07 | 4.17 | (0.4, -0.6) | 20.1 |
+| heavy_trp2 | the same | (already on him) | 3.23 / 7.87 | 4.63 | (0.5, -0.7) | 19.9 |
+| heavy_trs | the same, **govt 137** | (already on him) | 3.13 / 8.53 | 5.50 | (0.5, -0.8) | 20.0 |
+| two_trp | the same | 14.4 (a short hop) | 7.47 / 13.60 | 6.17 | (0.5, 3.1) | 19.4 |
+| volley_trp | the same | (already on him) | 3.10 / 7.07 | 3.97 | (0.5, -0.7) | 20.1 |
+| nb_rest | **Manticore motion, govt 137** | 28.6 (from 112 px) | 48.13 / 52.63 | 4.53 | (-0.4, -2.9) | 20.3 |
+| nb_drift | the same, the player drifting | 29.7 | 45.17 / 49.17 | 4.00 | (0.5, -1.7) | 20.0 |
+| nb_drift2 | the same, the player drifting | 29.0 | 48.47 / 52.53 | 4.07 | (2.5, -1.7) | 18.6 |
+| nb_rest2 | the same | 29.8 | 47.67 / 51.67 | 4.07 | (-0.4, -2.9) | 21.3 |
+
+(Times are recording seconds. The rest ends with the line: the disc's
+first move of a pixel comes 0-3 frames after the line's first frame in
+every run.)
+
+**Findings.**
+1. **The pirate comes to rest ON the player before the take, every
+   time.** Centre on centre: the disc's rest offset from the screen
+   centre is the player's own sprite-centre offset (the same 0.5-3 px in
+   every run of one rig), so the two centres coincide. At rest there is
+   no relative motion at all: the disc does not move a pixel for the
+   whole wait.
+2. **The approach is slow and steady, and the stop is dead**: the last
+   stretch (from 112-242 px out) is flown straight at the player at
+   27.7-29.8 px/s relative in all eight long approaches, whatever the
+   hull's top speed (135 px/s for the Kit Pirate, 90 px/s with the
+   Manticore's motion), and the disc goes from about 1 px a frame to
+   none within a frame or two on reaching him: no visible braking.
+   (`nb_rest`: at "Ship disabled." the pirate was flying past at about
+   70 px/s, 106 px out; it was STILL 0.4 s later, 112 px out, far quicker
+   than its 54 px/s² could brake, then came in at 28.6 px/s.)
+3. **The wait on top is 3.9-6.2 s** (mean 4.7 s over thirteen runs;
+   the line 4.2-5.5 s after the disable when the pirate was already on
+   him), then the line ("20 tons of cargo and <M> credits stolen!") and
+   it moves off at once at 18.6-21.3 px/s.
+4. **It never takes anything in passing**: no run took before the rest,
+   and no run's rest was off the player.
+5. **Side finding: a disabled PLAYER stops dead.** In both `nb_drift`
+   runs the player drifted at about 35-45 px/s (star-field shift) up to
+   "Ship disabled." and the star field was STILL from the next 0.1 s
+   step on (43.63 s / 44.13 s). So on a plunder there is no drifting
+   player to match: the pirate boards a ship at rest. NovaJS coasts a
+   disabled ship down exponentially (`DISABLED_COAST_TIME_CONSTANT_S`,
+   3.74 s, measured on an NPC trader in wave 25). Two runs, the player
+   only, a slow drift: whether the player always stops dead, or only
+   under a plunderer, is not separated here. Not applied.
+
+**NovaJS (main 39abb11b, before this change):**
+`N/nova_plugin/npc/npc_plunder.ts` counted a boarder as "alongside"
+within `NPC_BOARD_RADIUS` 140 px below `NPC_BOARD_SPEED` 60 px/s
+relative; `npc_plunder_board.ts` then started the 5 s dock and only
+waited it out (the comment: "a wait, not a gate re-checked every
+tick"); the steering's 'board' arm flew `steerArrive` to the prize with
+those numbers, which on arrival cuts the thrust and lets an inertial
+hull coast. Reproduced (`tools/repro2.mjs` in the evidence folder: an empty
+system, the stock Manticore nova:146's motion and gövt nova:137's
+flags, a disabled player-flown Shuttle): the Manticore cruised in at
+59.7 px/s, the dock started 138.6 px out, it coasted straight over the
+player (closest 7.3 px) and the take came 5.0 s later **158 px out on
+the far side, still moving at 41 px/s**. Exactly Matthew's report:
+**mismatch** with 1-4.
+
+**Applied (this branch).**
+- `npcBoardArrived`: within `NPC_BOARD_REACH` (8 px, GUESS: the
+  original is centre on centre; 8 px cannot be skipped at the approach
+  speed and is too small to see) below `NPC_BOARD_STOP_SPEED` (40 px/s,
+  GUESS: above the measured 28-30 with room, under the 59.7 flyby).
+- `steerBoard` (`N/nova_plugin/npc/npc_steering.ts`): an inertial hull
+  runs `steerArrive` in the PRIZE'S frame (relative position and
+  velocity; its brake turns retrograde to the relative velocity), arriving
+  at `NPC_BOARD_APPROACH_SPEED` 32 px/s, so it cruises the last stretch
+  in at 28.8 px/s (the measured 28-30) and matches a drifting prize on
+  the way; an inertialess hull flies `steerInertialessTo` with the
+  prize's velocity. Once docked it STOPS DEAD on the prize: its velocity
+  is set to the prize's every tick, no thrust, heading held (inertialess:
+  keeps flying at its centre with its velocity).
+- `npcBoardDocked`, checked by `NpcPlunderBoardSystem` every tick of the
+  dock: within `NPC_BOARD_HOLD_REACH` (16 px) and below the stop speed;
+  a dock that breaks (a shove) starts over from the next arrival. The
+  take happens only with the boarder sitting on its prize.
+- Not changed: the fixed 5 s dock (`NPC_PLUNDER_DOCK_MS`; the measured
+  3.9-6.2 s spread is not modelled), the far approach at top speed
+  (unmeasured beyond 242 px), finding 2's instant stop at the disable,
+  and finding 5 (the player's stop; wants a ruling and a non-plunder
+  control).
+
+No schema change (`NpcState.boardUntil` already existed). After the fix
+the repro sweep (five hulls: Manticore 146 and 229, Leviathan 192,
+Raven 164 (inertialess), Fed Carrier 143; the pirate at rest, at full
+speed head-on and across, the player drifting up to 72 px/s) docked
+7.3-7.9 px off at 0.0 px/s relative and took there, every time.
+Specs: `npc_boarding_test.ts` "comes to rest ON the player before the
+take (npcboard)", `npc_ai_test.ts` "npcBoardArrived". Headless browser
+check: `packages/nova/scripts/plunder_dock_browser.mjs`.
+
+Confidence: high for 1, 3 and 4 (thirteen runs, three rigs, two
+govts, two hull motions); high for the approach speed (eight long
+approaches); medium for 5 (two runs).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261201-npcboard/`
+(`runs/*/*/recording.mp4`, `plugins/zz_nb_mant.mjs`, `scen/`,
+`tools/gen.mjs`, `tools/queue.sh`, the per-frame series in `series/`), the re-read recordings under
+`20261126-w38/a9_*` and `20261128-plunder/runs/`.
+
 ## Pending
 
 | id | question | status |
@@ -39281,7 +39425,7 @@ cosmetic or rare.
 | A6 | Warship (AI 3) vs interceptor (AI 4) engagement thresholds against a criminal player (MaxOdds, strength) | `npc_decision.ts` odds logic | CPg govt MaxOdds variants, CPl rating/strength **Measured (wave 41, "Engagement odds against a criminal player (A6), wave 41")**: MaxOdds 100, Strength-100 NPC: an AI 3 warship attacks a player of Strength 50 and 100 (1.0 inclusive) and leaves a Strength-200 one alone; an AI 4 interceptor attacks at 50 and parks on the port at 200 (NovaJS's oddsFavorable matches) **Wave 42** ("Engagement odds at 1.01 (A6 leftover), wave 42"): Strength 101 against the Strength-100 MaxOdds-100 warship: no attack; the edge is exactly 1.0 inclusive (NovaJS matches) | M |
 | A7 | Brave/wimpy trader transitions: flee vs fight back, and when they calm down | `npc_decision.ts` cases 1/2 | **mostly (waves 3, 7)**: AI 2 fights to shields-down and keeps attacking 130 s after one tickle; AI 1 leaves within 35-40 s even unprovoked; AI 2 whose attacker flies out of reach runs away and leaves the system (wave 7). The last was a mismatch (NovaJS chased); applied in ae475ef8 | M |
 | A8 | How long a ship bribe lasts (NovaJS: 2 min) | `N/nova_plugin/encounters/hail_plugin.ts:278-283, 755-778` | **measured (wave 37, "A paid ship bribe (A8), wave 37")**: non-hostile at once; a mobile ship LEAVES the system within 13-23 s (3 of 3); an anchored one stayed bought 4.5 min; that ship only; a hit ends it at once. **Wave 38**: a bought mission warship was HOSTILE again after a landing and take-off. **Applied 2026-11-26 (870401f4)**: the open dialog drops the Status line and shows Request Assistance right after Accept. **Wave 39:** a bribed provoked FREIGHTER left (No Target) 29 s after the payment (one bribe; an AI 1 freighter leaves anyway) | M |
-| A9 | Do pirates board a disabled player, and what do they take? | `N/nova_plugin/npc/npc_plunder.ts:45-108` | **measured (wave 38, "Pirates and a disabled player (A9), wave 38")**: a xenophobic 0x1000 warship disables the player, docks about 5 s and takes "<N> tons of cargo and <M> credits stolen!" (its hold's worth of cargo; about 8% of 50,000), then turns non-hostile and leaves; any player hull; 0x1000 \| 0x0004 never attacked (wave 37: a plain 0x0004 warship destroys a disabled player). **Applied 2026-11-26 (e6d1aae6)**: the 5 s dock, cargo into the pirate's hold dearest first, 25-28 steps of 0.3% of the cash, the line, then non-hostile and leaving. **Wave 39** ("Pirate plunder share (A9), wave 39"): the credits taken are whole steps of 0.3% of the purse, 17-35 steps over eighteen draws, any purse (main 2c297e21: 25-28). **Applied 2026-11-26 (dbc6363a)**: 17-35 steps, uniform (GUESS). **Overkill, 2026-11-28** ("Plunder overkill (A9)"): a 0x1000 pirate's overkill (one 3000-damage hit, a hit from 40% armor, a 4-bolt volley) leaves the player disabled at exactly 1 armor point, then plundered, on any player hull and with the stock Pirate govt too; the same gun without 0x1000 destroys him. **Applied (4bf51785, floor measured 2026-11-29)**: `plunderArmorFloor` / `npcPlunderSparesVictim` floor a plunderer's hit at 1 armor; NPC trader victims follow the Bible (GUESS, unrun) | M |
+| A9 | Do pirates board a disabled player, and what do they take? | `N/nova_plugin/npc/npc_plunder.ts:45-108` | **measured (wave 38, "Pirates and a disabled player (A9), wave 38")**: a xenophobic 0x1000 warship disables the player, docks about 5 s and takes "<N> tons of cargo and <M> credits stolen!" (its hold's worth of cargo; about 8% of 50,000), then turns non-hostile and leaves; any player hull; 0x1000 \| 0x0004 never attacked (wave 37: a plain 0x0004 warship destroys a disabled player). **Applied 2026-11-26 (e6d1aae6)**: the 5 s dock, cargo into the pirate's hold dearest first, 25-28 steps of 0.3% of the cash, the line, then non-hostile and leaving. **Wave 39** ("Pirate plunder share (A9), wave 39"): the credits taken are whole steps of 0.3% of the purse, 17-35 steps over eighteen draws, any purse (main 2c297e21: 25-28). **Applied 2026-11-26 (dbc6363a)**: 17-35 steps, uniform (GUESS). **Overkill, 2026-11-28** ("Plunder overkill (A9)"): a 0x1000 pirate's overkill (one 3000-damage hit, a hit from 40% armor, a 4-bolt volley) leaves the player disabled at exactly 1 armor point, then plundered, on any player hull and with the stock Pirate govt too; the same gun without 0x1000 destroys him. **Applied (4bf51785, floor measured 2026-11-29)**: `plunderArmorFloor` / `npcPlunderSparesVictim` floor a plunderer's hit at 1 armor; NPC trader victims follow the Bible (GUESS, unrun). **Approach, 2026-12-02** ("NPC boarding approach (npcboard)"): the pirate flies in at 28-30 px/s, stops dead centre on centre and sits 3.9-6.2 s before the take, never takes in passing (thirteen runs); a disabled player stops dead (two runs, not applied). **Applied (npcboard branch)**: `npcBoardArrived` 8 px / 40 px/s, `steerBoard` in the prize's frame, `npcBoardDocked` every tick of the dock | M |
 | A10 | Does a disabled player ever recover unaided? | `N/nova_plugin/ship/disabled_component.ts:130-166` | **measured (wave 37, "A disabled player (A10), wave 37")**: NO (290 s, nobody around), and armor recharge is suspended while disabled; "Ship disabled.". **Wave 38**: Repair Droids (ModType 49) repair the disabled player 11-26 s later, to just over a third, "Propulsion systems repaired.". **Applied 2026-11-26 (1d93379f)**: the repair margin 1% (was 10%) and the line **Applied 2026-11-27 (#383, Matthew's ruling "Remove player auto-repair")**: the inherent player repair removed; only a ModType 49 outfit self-repairs | M |
 | A11 | When do NPCs leave a system, and how often do they respawn? (AvgShips ±50%?) | `N/nova_plugin/spawn/npc_spawn_plugin.ts:138,833` | **partly (waves 4-5, 39)**: AI 1 mission ships jump out 30-40 s after appearing (9 of 9); AI 1 traffic lands, lingers about 20 s at a stellar and jumps (wave 5); wave 39: a 6.5-minute radar watch of an avgShips-4 system never showed more than 4 ships, the respawn interval not read (radar range hides departures) **Wave 40** ("Traffic respawn (A11 leftover), wave 40"): not reached (fuel-less traders parked at the port; no arrivals in six minutes at the AvgShips population) **Wave 41** ("Traffic respawn (A11), wave 41"): in a LINKED AvgShips-2 system the population held at 2 and each departure was replaced 4.5-11 s later (median about 7 s; NovaJS 15 s) **Applied 2026-11-26 (cfd6a597)**: a shortfall first seen draws a replacement delay uniform in 4-10 s (GUESS distribution; `NPC_RESPAWN_MIN_MS` / `MAX_MS`, one PRNG draw), the ship spawning when it runs out; the AvgShips target kept; a population a room spawn-bit latch has just admitted keeps its first ship due at once | M |
 | A12 | Do mission goal ships (other than chase-off) linger after the goal completes? | `N/nova_plugin/missions/mission_ship_spawn.ts:95-105` | CPg, VID **Measured (wave 41, "A mission ship with an outstanding goal (A12), wave 41")**: an AI 1 observe-goal ship did NOT wait to be observed: it left about 40 s after the take-off, the mission still active (NovaJS holds every goal ship but chase-off: mismatch for observe) **Applied 2026-11-26 (84263782)**: an observe-goal ship gets no suppressed departure and no missionGoal hold (leaves like ordinary traffic, the mission stays active and respawns it on the next entry); the other goals stay held (GUESS) | L |
