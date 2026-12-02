@@ -8,7 +8,7 @@
  */
 import { BlobDataEntry, BlobDataSource } from 'novaparse/data_source';
 import {
-    buildDataContents, DataFileDigester, digestFileBytes, planDataFiles,
+    buildDataContents, DataFileDigester, digestFileBytes, PlannedDataFile, planDataFiles,
     ResourceDigest, summarizeDataContents,
 } from 'novaparse/data_fingerprint';
 import type { PluginResources } from 'novaparse/data_manifest';
@@ -47,9 +47,40 @@ export interface MountedFolder {
     };
 }
 
-/** Lists, plans and fingerprints one scenario (scenario_library.ts layout). */
-export async function mountScenario(name: string, layout: FolderLayout):
-    Promise<MountedFolder> {
+/**
+ * A scenario's files, listed and planned, with what the digest cache
+ * already knows: everything up to (not including) reading any file.
+ */
+export interface ListedScenario {
+    readonly name: string;
+    readonly layout: FolderLayout;
+    readonly entries: BlobDataEntry[];
+    readonly source: BlobDataSource;
+    readonly subPaths: NovaSubPaths;
+    readonly plan: readonly PlannedDataFile[];
+    /** Planned path -> its digest cache key (path, size, modification time). */
+    readonly keys: ReadonlyMap<string, string>;
+    readonly sizes: ReadonlyMap<string, number>;
+    /** Cache key -> the file's resource digests (JSON), for the keys it knows. */
+    readonly cached: ReadonlyMap<string, string>;
+    /**
+     * Files that must be read to fingerprint the scenario (not in the
+     * digest cache): more than none means a cold mount, which will parse
+     * too, so boot.ts starts the parse worker at once, alongside.
+     */
+    readonly uncachedFiles: number;
+    readonly scanMs: number;
+}
+
+/** Files digested at once while fingerprinting (each is read whole). */
+const DIGEST_CONCURRENCY = 4;
+
+/**
+ * Lists and plans one scenario (scenario_library.ts layout), and looks its
+ * files up in the digest cache; fingerprintScenario finishes the mount.
+ */
+export async function listScenario(name: string, layout: FolderLayout):
+    Promise<ListedScenario> {
     const start = performance.now();
     const entries = await listFolderFiles(layout);
     const source = new BlobDataSource(entries, `your scenario "${name}"`);
@@ -61,8 +92,6 @@ export async function mountScenario(name: string, layout: FolderLayout):
         novaPlugins: entries.some(e => e.path.startsWith(PLUG_INS + '/'))
             ? PLUG_INS : null,
     };
-    const scanned = performance.now();
-
     const plan = await planDataFiles(source, '', subPaths);
     const keys = new Map<string, string>();
     const sizes = new Map<string, number>();
@@ -88,13 +117,72 @@ export async function mountScenario(name: string, layout: FolderLayout):
     // The cache holds each file's resource digests (JSON), so a warm
     // mount reads no file at all.
     const cached = await loadHashes([...keys.values()]);
+    const uncachedFiles = plan.filter(file => needsReading(file, keys, sizes, cached)).length;
+    return {
+        name, layout, entries, source, subPaths, plan, keys, sizes, cached,
+        uncachedFiles, scanMs: performance.now() - start,
+    };
+}
+
+function isMacForkFile(file: PlannedDataFile, sizes: ReadonlyMap<string, number>): boolean {
+    // A Mac resource-fork plug-in: no bytes this browser can read.
+    return file.fork !== 'data' && sizes.get(file.path) === 0;
+}
+
+function needsReading(file: PlannedDataFile, keys: ReadonlyMap<string, string>,
+    sizes: ReadonlyMap<string, number>, cached: ReadonlyMap<string, string>): boolean {
+    const key = keys.get(file.path);
+    return !file.unreadable && !isMacForkFile(file, sizes)
+        && key !== undefined && !cached.has(key);
+}
+
+/**
+ * The data fingerprint of a listed scenario: every file's resource
+ * digests, from the digest cache or read and digested now — up to
+ * DIGEST_CONCURRENCY files at once (the reads and the SHA-256s overlap),
+ * combined in load order, so the value is the same as one at a time.
+ */
+export async function fingerprintScenario(listed: ListedScenario): Promise<MountedFolder> {
+    const start = performance.now();
+    const { name, layout, entries, source, subPaths, plan, keys, sizes, cached } = listed;
     const fresh = new Map<string, string>();
     let hashedFiles = 0;
     let hashedBytes = 0;
     const unreadable = new Set<string>();
+
+    const read = async (file: PlannedDataFile): Promise<ResourceDigest[] | undefined> => {
+        const bytes = await source.readFile(file.path, 'data');
+        // Same rule as the loader (novaparse read_nova_file.ts
+        // readFileResources): a data-file extension is read as one; any
+        // other file only when its bytes are a resource file.
+        const digests = await digestFileBytes(bytes, file.path);
+        fresh.set(keys.get(file.path)!, JSON.stringify(digests ?? null));
+        hashedFiles++;
+        hashedBytes += bytes.byteLength;
+        return digests;
+    };
+    // The reads start in load order, DIGEST_CONCURRENCY at a time.
+    const pending = new Map<string, Promise<ResourceDigest[] | undefined>>();
+    const toRead = plan.filter(file => needsReading(file, keys, sizes, cached));
+    let next = 0;
+    let running = 0;
+    const startReads = () => {
+        while (running < DIGEST_CONCURRENCY && next < toRead.length) {
+            const file = toRead[next++];
+            running++;
+            const digest = read(file);
+            pending.set(file.path, digest);
+            const finished = () => {
+                running--;
+                startReads();
+            };
+            digest.then(finished, finished);
+        }
+    };
+    startReads();
+
     const digester: DataFileDigester = async file => {
-        if (file.fork !== 'data' && sizes.get(file.path) === 0) {
-            // A Mac resource-fork plug-in: no bytes this browser can read.
+        if (isMacForkFile(file, sizes)) {
             return undefined;
         }
         const key = keys.get(file.path);
@@ -102,24 +190,12 @@ export async function mountScenario(name: string, layout: FolderLayout):
             return undefined;
         }
         const known = cached.get(key);
-        if (known !== undefined) {
-            const digests = JSON.parse(known) as ResourceDigest[] | null ?? undefined;
-            if (!digests) {
-                unreadable.add(file.relativePath);
-            }
-            return digests;
-        }
-        const bytes = await source.readFile(file.path, 'data');
-        // Same rule as the loader (novaparse read_nova_file.ts
-        // readFileResources): a data-file extension is read as one; any
-        // other file only when its bytes are a resource file.
-        const digests = await digestFileBytes(bytes, file.path);
+        const digests = known !== undefined
+            ? JSON.parse(known) as ResourceDigest[] | null ?? undefined
+            : await pending.get(file.path);
         if (!digests) {
             unreadable.add(file.relativePath);
         }
-        fresh.set(key, JSON.stringify(digests ?? null));
-        hashedFiles++;
-        hashedBytes += bytes.byteLength;
         return digests;
     };
     const { fingerprint, manifest, contents } = await summarizeDataContents(
@@ -141,8 +217,7 @@ export async function mountScenario(name: string, layout: FolderLayout):
         },
         contents: new Map(contents.map(c => [c.prefix, c.resources])),
         notes: layout.notes,
-        unsupported: plan.filter(f => f.fork === 'resource' && sizes.get(f.path) === 0)
-            .map(f => f.relativePath),
+        unsupported: plan.filter(f => isMacForkFile(f, sizes)).map(f => f.relativePath),
         // Not game data: skipped by name (a readme, a picture...), or with
         // bytes that are no resource file, or unparseable.
         skipped: [
@@ -150,11 +225,12 @@ export async function mountScenario(name: string, layout: FolderLayout):
             ...[...unreadable],
         ],
         timings: {
-            scanMs: scanned - start,
-            fingerprintMs: done - scanned,
+            scanMs: listed.scanMs,
+            fingerprintMs: done - start,
             hashedFiles,
             hashedBytes,
             cachedFiles: plan.length - hashedFiles,
         },
     };
 }
+

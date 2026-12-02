@@ -11,9 +11,10 @@
  * posts the rest here; this host answers them from the parse worker
  * (data_worker_entry.ts), or straight from the folder for the raw files.
  *
- * The parse starts on the first request the cache cannot answer (a cold
- * load: the title's own data), or a few seconds after a warm load, so a
- * later miss is quick.
+ * The parse starts as soon as the mount knows the load is cold (a file
+ * not in the digest cache: boot.ts starts it alongside the fingerprint),
+ * else on the first request the cache cannot answer, or a few seconds
+ * after a warm load, so a later miss is quick.
  */
 import * as Comlink from 'comlink';
 import type { BlobDataSource } from 'novaparse/data_source';
@@ -37,9 +38,17 @@ export class LocalDataHost {
     /** When the parse finished, and what it found (for the console / harness). */
     loadResult?: DataWorkerLoadResult & { totalMs: number };
 
+    /**
+     * The mounted data's fingerprint: set once the mount has computed it,
+     * before attach (the parse may already be running by then).
+     */
+    fingerprint?: DataFingerprintJson;
+
     constructor(readonly source: BlobDataSource,
         readonly subPaths: NovaSubPaths,
-        readonly fingerprint: DataFingerprintJson) { }
+        fingerprint?: DataFingerprintJson) {
+        this.fingerprint = fingerprint;
+    }
 
     /** Starts (once) and awaits the parse worker's load. */
     ensureLoaded(): Promise<DataWorkerLoadResult> {
@@ -47,8 +56,7 @@ export class LocalDataHost {
             const start = performance.now();
             this.worker = new Worker(DATA_WORKER_URL, { type: 'module' });
             this.api = Comlink.wrap<DataWorkerApi>(this.worker);
-            this.loading = this.api.load(this.source.entries(), this.subPaths,
-                this.fingerprint)
+            this.loading = this.api.load(this.source.entries(), this.subPaths)
                 .then(result => {
                     this.loadResult = { ...result, totalMs: performance.now() - start };
                     console.log(`Your EV Nova folder: parsed ${result.systems} systems, `
@@ -88,7 +96,7 @@ export class LocalDataHost {
             const name = decodeURIComponent(pathname.slice(MOVIE_PATH_PREFIX.length));
             return this.rawFile('Nova Files/' + name, 'video/quicktime');
         }
-        if (pathname === '/gameData/dataFingerprint.json') {
+        if (pathname === '/gameData/dataFingerprint.json' && this.fingerprint) {
             return {
                 status: 200, contentType: 'application/json; charset=utf-8',
                 body: JSON.stringify(this.fingerprint),
@@ -132,6 +140,10 @@ export class LocalDataHost {
                 }));
         };
         navigator.serviceWorker.addEventListener('message', this.messageListener);
+        const fingerprint = this.fingerprint?.fingerprint;
+        if (!fingerprint) {
+            throw new Error('The data host has no fingerprint to attach with');
+        }
         const worker = navigator.serviceWorker.controller ?? registration.active;
         if (!worker) {
             throw new Error('No active service worker to serve your files through');
@@ -145,7 +157,7 @@ export class LocalDataHost {
                 this.clientId = (event.data as { clientId?: string })?.clientId;
                 resolve();
             };
-            worker.postMessage({ type: BYO_HOST, fingerprint: this.fingerprint.fingerprint },
+            worker.postMessage({ type: BYO_HOST, fingerprint },
                 [channel.port2]);
         });
     }

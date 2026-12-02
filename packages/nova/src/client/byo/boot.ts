@@ -34,7 +34,7 @@ import {
     forgetFolder, loadSavedBase, loadSavedFolder, saveBase, saveFolder,
 } from './folder_store.js';
 import { LocalDataHost } from './local_data_host.js';
-import { mountScenario, MountedFolder } from './mount.js';
+import { fingerprintScenario, listScenario, MountedFolder } from './mount.js';
 import {
     needsBase, Scenario, ScenarioLibrary, scanLibrary, scenarioLayout,
 } from './scenario_library.js';
@@ -543,10 +543,18 @@ async function mountWithUi(handle: FileSystemDirectoryHandle, allowServerData: b
                     + 'once; it is remembered for every scenario that needs it.');
             }
             showPanel('Reading your EV Nova folder…', [`"${scenario.id}"`]);
-            const mount = await mountScenario(scenario.id,
+            const listed = await listScenario(scenario.id,
                 scenarioLayout(library, scenario, base));
+            mark('listed');
+            host = new LocalDataHost(listed.source, listed.subPaths);
+            if (listed.uncachedFiles > 0) {
+                // Cold: files to read for the fingerprint, so the parse is
+                // needed too. Start it now; both read the folder at once.
+                void host.ensureLoaded().catch(() => undefined);
+            }
+            const mount = await fingerprintScenario(listed);
             mark('mounted');
-            host = new LocalDataHost(mount.source, mount.subPaths, mount.fingerprint);
+            host.fingerprint = mount.fingerprint;
             await host.attach(registration);
             mark('hostAttached');
             const warm = await caches.has(DATA_CACHE_PREFIX + mount.fingerprint.fingerprint);
