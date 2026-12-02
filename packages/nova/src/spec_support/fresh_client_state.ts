@@ -2,6 +2,9 @@ import 'jasmine';
 import { resetDiscovery } from '../nova_plugin/player/index.js';
 import { SAVE_KEY, setActiveSaveKey } from '../nova_plugin/pilot/index.js';
 import { resetOfferRolls } from '../spaceport/mission_offers.js';
+import {
+    setCurrentDateAffixes, STOCK_DATE_AFFIXES,
+} from '../client/date_affixes.js';
 
 /**
  * Every spec starts as a fresh client. Jasmine helper (jasmine.json), run
@@ -27,9 +30,15 @@ import { resetOfferRolls } from '../spaceport/mission_offers.js';
  * offer sets (spaceport/mission_offers.ts: one visit per client, dropped
  * at every system entry): a spec's landing is a new game, so it starts a
  * new visit, as a game start or load does.
+ *
+ * And for the pilot's date prefix / suffix (client/date_affixes.ts: set by
+ * the session's player start from the pilot's chär): a spec that started a
+ * player whose chär has no " NC" left every later date without it (seed
+ * 26602: the gate map's date read "June 23rd, 1177").
  */
 beforeEach(() => {
     setActiveSaveKey(SAVE_KEY);
     resetDiscovery();
     resetOfferRolls();
+    setCurrentDateAffixes(STOCK_DATE_AFFIXES);
 });
