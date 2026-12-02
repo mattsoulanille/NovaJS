@@ -39,7 +39,7 @@ export interface DataWorkerLoadResult {
 let context: {
     gameData: GameDataAggregator,
     systemResources: SystemResourceCache,
-    dataFingerprint: Promise<DataFingerprintJson>,
+    dataFingerprint?: Promise<DataFingerprintJson>,
 } | undefined;
 let loaded: Promise<DataWorkerLoadResult> | undefined;
 
@@ -49,8 +49,7 @@ const api = {
      * "Nova Files" and "Plug-ins" as the loader expects) and resolves once
      * the id space and the preload bundle are built.
      */
-    load(entries: BlobDataEntry[], subPaths: NovaSubPaths,
-        dataFingerprint: DataFingerprintJson): Promise<DataWorkerLoadResult> {
+    load(entries: BlobDataEntry[], subPaths: NovaSubPaths): Promise<DataWorkerLoadResult> {
         if (loaded) {
             return loaded;
         }
@@ -69,8 +68,9 @@ const api = {
                 [new EmbeddedObjectsData(objectFiles), novaParse]);
             context = {
                 gameData,
+                // No dataFingerprint: the page's data host answers that
+                // route itself (local_data_host.ts).
                 systemResources: new SystemResourceCache(gameData),
-                dataFingerprint: Promise.resolve(dataFingerprint),
             };
             const ids = await gameData.ids;
             const parsed = performance.now();
