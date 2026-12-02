@@ -121,8 +121,15 @@ export class GameCursor {
     private async build(displayAssets: DisplayAssetDataInterface) {
         // Same spritesheet path the starfield uses: loading the frames JSON
         // registers every frame texture with PIXI's cache.
-        const { frames } =
-            await displayAssets.data.SpriteSheetFrames.get(CURSOR_RLED);
+        let frames;
+        try {
+            ({ frames } = await displayAssets.data.SpriteSheetFrames.get(CURSOR_RLED));
+        } catch (e) {
+            // A data set without the cursor's rlëD: the OS cursor's
+            // fallback stays, and nothing waits on this.
+            console.warn(`Game cursor: rlëD ${CURSOR_RLED} could not be loaded.`, e);
+            return;
+        }
         // The world may have been torn down while the frames loaded; a
         // destroyed sprite must not be handed a texture.
         if (this.container.destroyed) {
