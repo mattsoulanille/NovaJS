@@ -354,3 +354,66 @@ describe("PICTParse opcode skipping", () => {
         expect([...png.data.slice(16, 20)]).toEqual([2, 10, 18, 255]);
     });
 });
+
+describe("PICTParse packBitsDecode", () => {
+    const decode = (valueSize: number, bytes: number[]) =>
+        PICTParse.prototype.packBitsDecode.call(undefined as unknown as PICTParse,
+            valueSize, new DataView(new Uint8Array(bytes).buffer));
+
+    /** PackBits as Inside Macintosh states it (the decoder before 2026-12). */
+    function reference(valueSize: number, bytes: number[]): number[] {
+        const out: number[] = [];
+        let pos = 0;
+        while (pos < bytes.length) {
+            const count = bytes[pos++];
+            if (count < 128) {
+                out.push(...bytes.slice(pos, pos + (1 + count) * valueSize));
+                pos += (1 + count) * valueSize;
+            } else {
+                const value = bytes.slice(pos, pos + valueSize);
+                pos += valueSize;
+                for (let i = 0; i <= 256 - count; i++) {
+                    out.push(...value);
+                }
+            }
+        }
+        return out;
+    }
+
+    it("expands literal and repeat runs of 1- and 2-byte values", () => {
+        // 2 literals, then 0xFE: 3 repeats of the next value.
+        expect(decode(1, [1, 7, 8, 0xFE, 9])).toEqual([7, 8, 9, 9, 9]);
+        expect(decode(2, [0, 1, 2, 0xFF, 3, 4])).toEqual([1, 2, 3, 4, 3, 4]);
+        // 0x81: the longest repeat, 128 copies.
+        expect(decode(1, [0x81, 5])).toEqual(new Array(128).fill(5));
+    });
+
+    it("matches the reference on long mixed scan lines", () => {
+        let seed = 7;
+        const next = () => (seed = (seed * 1103515245 + 12345) >>> 0) >>> 16;
+        for (const valueSize of [1, 2]) {
+            for (let line = 0; line < 20; line++) {
+                const bytes: number[] = [];
+                for (let run = 0; run < 60; run++) {
+                    if (next() & 1) {
+                        const count = next() % 128;
+                        bytes.push(count);
+                        for (let i = 0; i < (1 + count) * valueSize; i++) {
+                            bytes.push(next() & 0xFF);
+                        }
+                    } else {
+                        bytes.push(129 + next() % 127);
+                        for (let i = 0; i < valueSize; i++) {
+                            bytes.push(next() & 0xFF);
+                        }
+                    }
+                }
+                expect(decode(valueSize, bytes)).toEqual(reference(valueSize, bytes));
+            }
+        }
+    });
+
+    it("still rejects a repeat run cut off by the end of the data", () => {
+        expect(() => decode(2, [0xFE, 1])).toThrowError(RangeError);
+    });
+});

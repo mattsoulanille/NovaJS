@@ -336,7 +336,6 @@ class PICTParse {
         while (pos < length) {
             var count = data.getUint8(pos);
             pos++;
-            this.log("count: " + count);
 
             if (count < 128) {
                 run = (1 + count) * valueSize;
@@ -347,15 +346,17 @@ class PICTParse {
             }
 
             else {
-                // Expand the repeat compression
+                // Expand the repeat compression: the value, 257 - count
+                // times. (Appended in place: it was `result.concat(val)`
+                // per repeat, which copied the whole scan line so far each
+                // time, ~1 s of a big scenario's PICTs in a browser.)
                 run = 256 - count;
-                var val = [];
-                for (let i = 0; i < valueSize; i++) {
-                    val.push(data.getUint8(pos + i));
-                }
+                const start = pos;
                 pos += valueSize;
-                for (let i = 0; i <= run; i++) {
-                    result = result.concat(val);
+                for (let r = 0; r <= run; r++) {
+                    for (let i = 0; i < valueSize; i++) {
+                        result.push(data.getUint8(start + i));
+                    }
                 }
             }
 
