@@ -39618,6 +39618,100 @@ high for 2 on one start (two hidden twins).
 game-made pilots `novaref-nm-a1` / `-b1` / `-k1` stay in seal's Pilots
 folder (not novaref-managed, like charpick's).
 
+### Total-conversion title screens (tctitle), 2026-12-01: the main menu follows the cölr and the title spïns; a spïn's number is an rlëD first, a PICT only when no rlëD has it
+
+**Question (Matthew, 2026-12-01).** "TCs with totally custom main menus
+like colosseum have some odd rendering. I also notice flickering." NovaJS
+drew Colosseum's art with the stock red button cluster, the stock emblem
+and red readout text over it, and something on the title flickered for as
+long as it was up.
+
+**What the data says.** The EVN Bible's reserved spïns: 600-605 the main
+menu buttons, 606 the logo, 607 the rollover images, 608-610 the sliding
+buttons; the cölr's Button1-6, LogoX/Y, RolloverX/Y and Slide1-3 place
+them "relative to the top left corner of a 1024x768 main menu
+background", MenuFont/MenuFontSize and MenuColor1/2 colour the menu
+text. The stock cölr 128 holds exactly the positions NovaJS had
+hard-coded. Colosseum's CTC Essentials overrides all of it: spïns
+600-605 name PICT 8050-8055 + masks 8060-8065 (126x27, normal / pressed),
+606 a two-frame 478x147 PICT 8010 at (321, 44), 607 a seven-frame 256x299
+PICT 8020 + mask 8021 at (343, 282) whose frame 6 (rest) is empty, 608-610
+2x1 two-frame slides, cölr buttons in a column at x 161 (Enter Ship 271,
+New Pilot 324, Open Pilot 377, Set Prefs 430, About 483, Quit 536), menu
+colours 1bf52d / 19831f. Its own buttons are also painted into its
+background PICT 8000. Its two logo frames are IDENTICAL (pixel for
+pixel). A scan of Matthew's library found the same kind of override in
+EV Classic, EV Override, Polycon, Star Wars SAE, Starfleet Adventures and
+White Dwarf (rlëD buttons in some, PICTs in others).
+
+**Method.** Fullscreen title (the 1024x768 art at screen 448,156), the
+whole plug-in set of each TC installed for the run over the stock Nova
+Files and removed after, the base pilot (or none), a shot, a 5 s idle
+recording, a hover on each cölr button, About pressed, a relaunch
+recorded. Colosseum: CTC Base + Essentials + Graphics + Graphics 2 (CTC
+Essentials alone stops the load with "Error loading spïn resource from
+PICT, Resource ID 128"); Star Wars: SAE Data 1-6, Graphics 1-5, Ships 1-2;
+Polycon: Core 1-3, Graphics 1-4, Missions, Ships 1-3. A stock pilot under
+Colosseum raises "This pilot file appears to reference information that
+is from a plug-in or replacement data set that is not currently loaded"
+at the title, so the Colosseum hovers were redone with no pilot.
+
+**Findings.**
+1. **A spïn's picture number is looked up as an rlëD first.** All three
+   TCs, over the stock Nova Files, show the STOCK red rlëD 8050-8055
+   buttons and the stock rlëD 8020 emblem frames, never their own PICT
+   8050-8055 / 8020: Colosseum's stock buttons stand in a column at its
+   cölr positions over its painted ones (Enter Ship's art from about
+   (164, 272)), Polycon's at its (392, 389) ... (566, 497), SAE's at the
+   stock positions; hovering swaps in the stock rollover frame (Enter
+   Ship's figure, New Pilot's DNA man) at each TC's RolloverX/Y. Where no
+   rlëD has the number the PICT is drawn: each TC's PICT 8000 background
+   and PICT 8010 logo (SAE's grey one at the stock 191,162; Colosseum's at
+   321,44; Polycon's 244x244 at 382,134, the rollover drawn over it).
+   Colosseum installed as its readme says (its files in place of the Nova
+   Files, so no stock rlëD) shows its own PICT buttons: its developer's
+   "Main Menu.png" in CTC Dev Screenshots.
+2. **The pilot block takes the cölr's colours literally:** the labels in
+   MenuColor2 ("dim"), the values in MenuColor1 ("bright"), even when
+   "dim" is the lighter one: SAE's labels read RGB 189 (bfbfbf) and its
+   values 123 (7f7f7f). Colosseum's "No pilot file detected. Please create
+   or load a pilot." is green, centred in its box.
+3. The Colosseum logo cannot visibly animate (two identical frames); the
+   idle recording shows nothing but encoder noise there.
+4. EV Classic's EV Titles (converted to .ndat) was NOT loaded from
+   Plug-ins (the stock title, red text), so a smaller-than-1024x768 PICT
+   8000 (EV Classic's 832x760) was not observed: inconclusive.
+
+**NovaJS (fixed 2026-12-01).** NovaJS hard-coded the stock layout: rlëD
+8050-8055 at the stock positions, the logo as seven 654x209 frames centred
+at (518, 266), the emblem at (444, 465), red text. The indefinite flicker
+was the logo: Colosseum's 478x294 PICT 8010 cut into seven 654x209 frames
+left frames 2-6 empty and 0-1 slices, and the random logo frame change
+every 5 ticks (measured earlier) kept landing on them. Now
+TitleScreenData (novadatainterface `title_screen_data.ts`, novaparse
+`parsers/title_screen_parse.ts`) carries the cölr layout and colours and
+spïns 600-610 resolved rlëD-first, and `title/title_screen.ts` draws every
+piece from it (PICT grids cut per spïn frame with their masks,
+`display/filmstrip_textures.ts` spriteGridTextures). Specs
+`test/parsers/title_screen_parse_test.ts`, `title/title_screen_test.ts`,
+`display/filmstrip_textures_test.ts`; headless check
+`scripts/title_layout_browser.mjs` (EXPECT=ctc / ctc-layered / stock).
+Matthew's library lists Colosseum as a plug-in scenario (layered on the
+base Nova Files), which is exactly the case where the original shows the
+stock buttons; its readme installs it as a replacement Nova Files.
+
+Confidence: high for 1 (three TCs, every button and hover shot, plus the
+developer's screenshot for the replacement install) and 2 (SAE measured,
+Colosseum and Polycon consistent); 4 is open.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261201-tctitle/`
+(`runs/20261201-235823-tctitle_ctc/01-error.png` (stock buttons at
+Colosseum's positions, behind the pilot alert),
+`runs/20261202-001439-tctitle_ctc2/` (no pilot: hovers, idle and relaunch
+recordings), `runs/20261202-001234-tctitle_sae/`,
+`runs/20261202-002851-tctitle_polycon/`,
+`runs/20261202-002254-tctitle_evtitles/`, the scenarios in `scen/`).
+
 ## Pending
 
 | id | question | status |
