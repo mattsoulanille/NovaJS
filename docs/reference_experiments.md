@@ -38815,6 +38815,67 @@ or `<v>_track.json`, contact sheets in `runs/<v>/frames/`; `plugins/`
 `standoff.mjs` (round 2's, repointed), `javw.mjs`, `beams.mjs`,
 `zz_<v>.mjs`; `scen/<v>.json`; `queue*.log`).
 
+### The status line while landed (landedline), NOVAREF_OWNER=landedline: the clearance line goes the instant the ship lands (with the land press, before the spaceport is drawn); nothing is drawn at the bottom left while landed, the status bar stays; the take-off says "<Launching from / Departing / ...> Earth on June 24th, 1177 NC." for about 4.4 s, then the bottom left is empty (2026-12-01)
+
+**Question** (Matthew, 2026-12-01, BUG_LANDED_STATUS_LINE): "Nit: bottom
+left text should disappear." NovaJS's spaceport kept the in-flight
+"Sylvatha 802, you're cleared to land. Commence final approach." at the
+bottom left for the whole visit. The 1920x1080 reference
+`spaceport/earth.png` has no line there, and the status bar drawn.
+
+**Rig** (stock data, no plug-in). Pilot `novaref-landedline`
+(`scripts/novaref/pilots/landedline.json`: a stock Shuttle at Earth, spöb
+128, 100,000 credits, no missions). `scenarios/landedline.json`: Enter
+Ship, record the window at 30 fps, then three landings at Earth: `l`, `l`
+1.16 s later (the clearance line still fresh), stay 12 s / 6 s / 7 s,
+Return (Leave), watch. The bottom 24 px (x 16-616) read frame by frame for
+lit text pixels, and frames around each press viewed.
+
+| landing | the clearance line (first `l`) | it went | the spaceport | take-off line | it stayed |
+|---|---|---|---|---|---|
+| 1 | "Cleared to land, Landed Line. Commence final approach." | frame 139, **2 frames after the second `l`** (frame 137): play area black by 141, spaceport drawn by 150 | no line at the bottom left in any frame; the status bar drawn (Stellar Navigation Earth, No Target, Free, Credits) | "**Launching from** Earth on June 24th, 1177 NC." (frame 753, Return at 749) | 4.43 s |
+| 2 | "You are cleared to land. Commence final approach." | frame 1209 (`l` at 1207) | none | "**Departing** Earth on June 25th, 1177 NC." | 4.50 s |
+| 3 | "Landed Line, you're cleared to land. Commence final approach." | frame 1614 (`l` at 1611) | none | "**Launching from** Earth on June 26th, 1177 NC." | 4.27 s |
+
+After the take-off line the bottom left stayed EMPTY (no clearance line
+coming back, no date line) until the next press.
+
+**Findings.**
+1. **The landing takes the status line down at once.** A clearance line
+   only 1.2 s old went 2 frames after the landing `l`, with the screen
+   going black for the spaceport; it never shows in the spaceport (three
+   landings). It does not time out under the spaceport.
+2. **The status bar stays drawn while landed** (as `earth.png`).
+3. **The take-off line** is "<lead> <stellar> on <date>." with the day
+   of the take-off (the date advances one day per take-off, as wave 19),
+   leads from STR# 2002 0-based 54-58 ("Launching from", "Blasting off
+   from", "Taking off from", "Leaving", "Departing"; this run saw two of
+   them, earlier waves the other three); it stays 4.27-4.50 s (P1 wave 16:
+   4.3-4.6 s in six runs) and the line is then empty.
+4. Not tested: a hypergate dock (the gate map), a landed `Mxxx` move, and
+   whether a `Qxxx` message at the Leave comes before or after the
+   take-off line.
+
+**NovaJS (fixed 2026-12-01).** The line froze on screen because its draw
+system runs on the player's ship, which a landing takes out of the
+display world. `StatusLineLanded` (`display/status_message_plugin.ts`)
+now clears it when the spaceport opens and keeps it hidden while docked
+(the display world keeps simulating, so a line posted meanwhile is not
+drawn over the spaceport); the Leave posts the take-off line
+(`showTakeOffMessage`, `status_bar_content.ts` `takeOffMessage`, a random
+lead, `TAKE_OFF_LINE_HOLD_MS` 4400) before any landed `Qxxx` message,
+which takes its place (an order the reference has not settled). A landed
+`Mxxx` move prints no take-off line (its `Qxxx` replaces the arrival
+line, as before). Specs `display/landed_status_line_test.ts`; headless
+`scripts/landed_status_line_browser.mjs`.
+
+Confidence: high for 1-3 (three landings, frame-exact).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261201-landedline/`
+(`20261201-224437-landedline/recording.mp4`, shots, `recording.events.json`;
+`sheets/ref_landing_sheet.png` frames 120/141/150/175/200/240 of landing 1,
+`sheets/ref_lines.png` the six lines).
+
 ## Pending
 
 | id | question | status |

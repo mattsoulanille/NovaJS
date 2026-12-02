@@ -1,0 +1,30 @@
+{
+ "name": "landedline",
+ "_comment": "BUG_LANDED_STATUS_LINE: land at Earth with the clearance line fresh, stay ~12 s, Leave, watch the take-off line; then a quick land/leave (~1 s stay) and a third landing read late. Read the bottom left and the HUD off the recording.",
+ "pilot": { "as": "novaref-landedline" },
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "record": "start", "window": true },
+  { "keys": "wait 1500 l wait 1000 l wait 2500" },
+  { "shot": "c1-landing", "window": true },
+  { "wait": 3000 },
+  { "shot": "c1-port-early", "window": true },
+  { "wait": 9000 },
+  { "shot": "c1-port-late", "window": true },
+  { "keys": "Return wait 1500" },
+  { "shot": "c1-takeoff", "window": true },
+  { "wait": 9000 },
+  { "shot": "c1-flight-late", "window": true },
+  { "keys": "l wait 1000 l wait 5000" },
+  { "shot": "c2-port", "window": true },
+  { "keys": "Return wait 1000" },
+  { "shot": "c2-takeoff", "window": true },
+  { "keys": "wait 1500 l wait 1000 l wait 6000" },
+  { "shot": "c3-port", "window": true },
+  { "keys": "Return wait 9000" },
+  { "shot": "c3-flight-late", "window": true },
+  { "record": "stop" }
+ ],
+ "pull": true
+}
