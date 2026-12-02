@@ -303,6 +303,80 @@ and settings, and switching shows each its own.
   the server. A per-file cache of raw resource maps would save a fraction of
   a second and risk serving stale cross-file results.
 
+### Load time of a huge scenario (2026-12-02)
+
+Matthew: "SuperNova Graphics takes kind of a long time to load due to how
+huge it is." Its 45 `.rez` plug-ins (458 MB, on the 155 MB base Nova Files)
+replace the ships with high-resolution sprites: 700 sheets, 5.5 GB of
+pixels decoded, the largest 96 MB (Manticore 14102, 648 frames of
+192x192). Measured with the harness's `big` phase (below), the time went
+to **entering space on a cold load**, not to the title: the parse worker
+converted each ship's sprite sheets (decode, pack, PNG, a hull per frame)
+one after another, 19 s, with a 3.5 GB heap. What changed:
+
+* **The PNG writer** (`novaparse/src/png_encode.ts`). pngjs tried all five
+  row filters per row and deflated at level 9 in JavaScript: ~15 of those
+  19 s. Now filter 0 and the platform's zlib through CompressionStream
+  (browsers and node 18+). Sprite PNGs come out smaller (Manticore 3.85 MB,
+  was 4.52), title PICTs the same size; the DECODED PIXELS are exactly the
+  same (the stock identity digest of decoded pixels and hulls is
+  unchanged), only the compressed bytes differ, on the server too. rlëD
+  frames decode into plain RGBA arrays instead of pngjs objects (whose
+  constructor built a stream parser and a deflater per frame).
+* **A pool of sheet workers** (`client/byo/sheet_pool.ts`). NovaParse takes
+  a `spriteSheetConverter` (NovaParseOptions); the parse worker hands each
+  sheet's pixel work, as the rlëD's bytes, to up to four workers running its
+  own bundle with `?sheets` (hardware threads minus two), started on the
+  first sheet, one job each; a failed worker's job is done in the parse
+  worker. The hulls are simulation state and are the same on any thread
+  (`novaparse/test/sprite_sheet_job_test.ts`). Only the browser uses it;
+  the server converts in its parse worker as before.
+* **PICT PackBits** appended each repeat run with `concat`, copying the
+  scan line so far every time: quadratic, ~0.8 s of planet pictures.
+* **A cold mount parses while it fingerprints** (`mount.ts`
+  listScenario / fingerprintScenario). A file missing from the digest cache
+  means the load is cold and will parse anyway, so the parse worker starts
+  right after listing; the fingerprint reads and digests four files at once
+  and combines them in load order (same value, `mount_test.ts`). The cache
+  rules are unchanged: an unchanged folder reads nothing, a changed size or
+  modification time re-reads that file only.
+* **Images leave the parse worker as copies.** It used to transfer the
+  parser's cached image buffer, detaching it, so any second answer of that
+  image from the parse worker would have been empty or failed to clone (a
+  latent defect: the harness's two simultaneous fetches of one image did
+  not trip it on dev either). The worker now keeps the PNGs it made, as the
+  server does.
+
+What was NOT the problem: the files are read with `Blob.arrayBuffer()` per
+file and never held twice (the mount's copy is dropped after hashing; the
+parse worker keeps one copy, ~the folder's size, because resources are
+views into the file buffers), and a warm load reads nothing. Reading
+resource bytes lazily with `File.slice` would cut the parse worker's
+~0.6 GB baseline, but every resource parser reads its DataView
+synchronously, so it is a larger change than this needed.
+
+Every converted answer is still cached per build: after a rebuild (Matthew
+on dev) the first load of each system is cold again.
+
+Measured (`PHASES=big`, M-series Mac, chrome-headless-shell 150, the base
+Nova Files + SuperNova Graphics: 121 files, 618 MB, 68 of them data files
+of 602 MB; dev 8b946166 against this work on top of it):
+
+| | before | after |
+|---|---|---|
+| cold: scenario pick -> title | 1595 ms | 1031 ms |
+| of which fingerprint (read + SHA-256 of 602 MB) | 694 ms | 541 ms |
+| of which parse worker (id space + preload) | 514 ms after the fingerprint | 644 ms, alongside it |
+| cold: Enter Ship (new pilot, `?nointro`) -> in space | 17.9 s | 4.3-5.0 s |
+| parse worker peak heap, cold Enter Ship | 3.35 GB | 0.81 GB |
+| whole browser peak RSS, cold Enter Ship | 5.1 GB | 3.6 GB |
+| warm reload: navigation -> title (0 files read) | 255-278 ms | 244-255 ms |
+| warm reload: Enter Ship -> in space | 0.68-0.70 s | 0.72-0.75 s |
+
+The warm numbers were already good (everything from the response cache);
+the parse worker's ~0.6 GB on a warm load is the files it holds once its
+background parse has run.
+
 ## The data fingerprint (`novaparse/src/data_fingerprint.ts`)
 
 The fingerprint digests what the loader LOADS, not the files it loads it
@@ -461,6 +535,16 @@ and fresh resync baselines.
   as Mac files at the picker. The `library` phase has a plug-in pack with an
   empty Nova Files (a `.DS_Store` and a readme) that loads on the base and
   flies.
+* `PHASES=big` times a huge scenario (`BIG_SCENARIO`, default "SuperNova
+  Graphics", from `REAL_LIBRARY` on its base Nova Files): scenario pick ->
+  title and Enter Ship -> in space, cold and on two warm reloads, with peak
+  RSS and the parse worker's heap; checks one fingerprint throughout, no
+  file read when warm, and one image fetched twice at once.
+  `BIG_PROFILE=1` saves a CPU profile of the parse worker during the cold
+  Enter Ship. Specs of the load-time work: `novaparse/test/
+  png_encode_test.ts`, `sprite_sheet_job_test.ts`, `resource_parsers/
+  pict_parse_test.ts` (packBitsDecode); `client/byo/sheet_pool_test.ts`,
+  `mount_test.ts`.
 
 ## Measurements (2026-12-01, M-series Mac, chrome-headless-shell 150)
 
