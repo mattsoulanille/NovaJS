@@ -1,4 +1,5 @@
 import { AsteroidData } from "novadatainterface/asteroid_data";
+import { Defaults } from "novadatainterface/defaults";
 import { GameDataInterface, PreloadData } from "novadatainterface/game_data_interface";
 import { NovaDataInterface, NovaDataType } from "novadatainterface/nova_data_interface";
 import { Gettable, GettableData } from "novadatainterface/gettable";
@@ -59,6 +60,14 @@ import {
  * explicit display fallbacks (getDefaultPictData and friends) are the
  * only place a default stands in for data.
  */
+/** The id the parser gives a placeholder (an animation with no rlëD). */
+const PLACEHOLDER_ID = "default";
+/** The types whose placeholder the aggregator serves from the built-in defaults. */
+const PLACEHOLDER_TYPES: ReadonlySet<string> = new Set([
+    NovaDataType.SpriteSheet, NovaDataType.SpriteSheetImage,
+    NovaDataType.SpriteSheetFrames,
+]);
+
 class GameDataAggregator implements GameDataInterface {
     readonly data: NovaDataInterface;
     readonly ids: Promise<NovaIDs>;
@@ -167,6 +176,18 @@ class GameDataAggregator implements GameDataInterface {
 
             if (failed) {
                 throw failure;
+            }
+            // The parser's OWN placeholder: an animation whose rlëD a data
+            // set does not have is parsed with the sprite sheet "default"
+            // (novadatainterface getDefaultAnimationImage). The stock data
+            // never needs it, but a total conversion without the stock
+            // Nova Files does (White Dwarf: four weapons, one of them on
+            // the starting ship), and the sim stages whatever it names.
+            // So the literal id "default" of the sprite-sheet types is
+            // the built-in default sheet. Any OTHER missing id still
+            // rejects, as above.
+            if (id === PLACEHOLDER_ID && PLACEHOLDER_TYPES.has(dataType)) {
+                return Defaults[dataType as keyof typeof Defaults] as unknown as T;
             }
             this.warningReporter(dataType + " " + id + " is not defined by any data source."
                 + "\nStacktraces:\n"
