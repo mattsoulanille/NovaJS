@@ -410,7 +410,12 @@ export class OfferPopup {
     private textSprite(text: string, wrapWidth: number)
         : { sprite: PIXI.Text, lineCount: number } {
         const style = new PIXI.TextStyle(POPUP_FONT);
-        const lines = wrapMissionText(text, wrapWidth,
+        // A raw dësc breaks its lines with Mac returns. PIXI draws "\r" as
+        // a line break too, so a text that kept them was drawn taller than
+        // the lines counted here, and its end fell under the mask with no
+        // scroll arrows (a chär's intro text, the About credits). Mission
+        // text arrives already converted (mission_text.ts).
+        const lines = wrapMissionText(text.replace(/\r\n?/g, '\n'), wrapWidth,
             (s) => PIXI.TextMetrics.measureText(s, style).width);
         return {
             sprite: new PIXI.Text(lines.join('\n'), style),
