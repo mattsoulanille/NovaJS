@@ -53,10 +53,76 @@ import {
     isQuotaError, PilotStore, storageFullReason,
 } from '../client/pilot_store.js';
 
-/** localStorage key: the pilot registry. */
+/** localStorage key: the pilot registry (of the server-data scenario). */
 export const PILOT_REGISTRY_KEY = 'novajs:pilots';
 /** Where an unreadable registry is parked instead of being dropped. */
 export const PILOT_REGISTRY_QUARANTINE_KEY = 'novajs:pilots:quarantine';
+
+// ---------------------------------------------------------------------------
+// Scenarios (docs/byo_data.md, "Scenario libraries"): each scenario has its
+// own pilots.
+// ---------------------------------------------------------------------------
+//
+// A player with their own EV Nova library plays several scenarios (the base
+// game with some plug-ins, total conversions...), each with its own pilots
+// and their per-pilot preferences, like the original's per-game Pilots
+// folders. The REGISTRY is what is scoped: the server-data scenario (and
+// every pilot made before scenarios existed) keeps `novajs:pilots` exactly
+// as it was; scenario <id> has `novajs:pilots:scenario:<id>`. Pilot SAVE
+// keys stay `novajs:save:pilot-<id>` with globally unique ids, so no pilot
+// data moves, the pilot store's rules (client/pilot_store.ts) apply
+// unchanged, and a pilot belongs to the scenario whose registry lists it.
+// The legacy single slot (`novajs:save`) is only ever adopted by the
+// server-data scenario, and a scenario with no pilot loaded flies a slot of
+// its own, never the legacy one. Display preferences (client_prefs.ts
+// DisplaySettings) stay per browser.
+
+let scenarioId: string | undefined;
+
+/**
+ * Selects the scenario whose pilots every function here reads and writes:
+ * undefined (or '') for the server's data. Call once at page start, before
+ * anything reads a pilot (browser.ts).
+ */
+export function setPilotScenario(id: string | undefined): void {
+    scenarioId = id ? id : undefined;
+    invalidateEnhancements();
+}
+
+/** A short, stable tag of a scenario id (32-bit FNV-1a, base 36). */
+function scenarioTag(id: string): string {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < id.length; i++) {
+        hash ^= id.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash.toString(36);
+}
+
+/** The scenario setPilotScenario selected (undefined: the server's data). */
+export function pilotScenario(): string | undefined {
+    return scenarioId;
+}
+
+/** The registry key of the selected scenario. */
+export function pilotRegistryKey(): string {
+    return scenarioId === undefined ? PILOT_REGISTRY_KEY
+        : `novajs:pilots:scenario:${scenarioId}`;
+}
+
+function pilotRegistryQuarantineKey(): string {
+    return scenarioId === undefined ? PILOT_REGISTRY_QUARANTINE_KEY
+        : `${pilotRegistryKey()}:quarantine`;
+}
+
+/**
+ * The save key a scenario flies while it has no pilot at all (the server-
+ * data scenario flies the legacy slot then, as before scenarios). Under
+ * `novajs:save:pilot-`, so it is pilot data like any other pilot's save.
+ */
+export function scenarioFallbackSaveKey(id: string): string {
+    return `novajs:save:pilot-scenario-${encodeURIComponent(id)}`;
+}
 /**
  * Registry schema version. Bump only on a non-additive change; readable
  * range is [MIN_READABLE_REGISTRY_VERSION, PILOT_REGISTRY_VERSION].
@@ -226,7 +292,11 @@ function makePilotId(existing: readonly PilotRecord[],
     // Deterministic-enough for a client-local registry: time plus a
     // collision-avoiding counter. No Math.random (see determinism rules)
     // even though this never reaches the sim.
-    const base = Date.now().toString(36);
+    // A scenario's pilots carry its tag: two registries never see each
+    // other, so two pilots made in the same millisecond in two scenarios
+    // must not share an id (and with it a save key).
+    const base = Date.now().toString(36)
+        + (scenarioId !== undefined ? `-s${scenarioTag(scenarioId)}` : '');
     let id = base;
     let n = 1;
     while (taken.has(id) || saveSlotOccupied(id, store)) {
@@ -265,7 +335,9 @@ export function uniquePilotName(name: string,
 export function migrateLegacy(storage?: PrefsStorage): PilotRegistry {
     const store = getStorage(storage);
     const registry = emptyRegistry();
-    if (!store) {
+    // Only the server-data scenario adopts the legacy slot: it is where
+    // every pilot from before scenarios lives.
+    if (!store || scenarioId !== undefined) {
         return registry;
     }
     let legacySave: string | null = null;
@@ -313,7 +385,7 @@ export function loadRegistry(storage?: PrefsStorage): PilotRegistry {
     }
     let raw: string | null;
     try {
-        raw = store.getItem(PILOT_REGISTRY_KEY);
+        raw = store.getItem(pilotRegistryKey());
     } catch {
         return emptyRegistry();
     }
@@ -345,13 +417,13 @@ export function loadRegistry(storage?: PrefsStorage): PilotRegistry {
 function quarantineRegistry(raw: string, store: PrefsStorage,
     storage?: PrefsStorage): PilotRegistry {
     try {
-        store.setItem(PILOT_REGISTRY_QUARANTINE_KEY, raw);
-        store.removeItem(PILOT_REGISTRY_KEY);
+        store.setItem(pilotRegistryQuarantineKey(), raw);
+        store.removeItem(pilotRegistryKey());
     } catch {
         // Best effort.
     }
     console.warn('Ignoring an unreadable pilot registry (moved to '
-        + `'${PILOT_REGISTRY_QUARANTINE_KEY}').`);
+        + `'${pilotRegistryQuarantineKey()}').`);
     const migrated = migrateLegacy(storage);
     if (migrated.pilots.length > 0) {
         saveRegistry(migrated, storage);
@@ -366,7 +438,7 @@ function quarantineRegistry(raw: string, store: PrefsStorage,
  * saveRegistry.
  */
 function writeRegistry(registry: PilotRegistry, store: PrefsStorage): void {
-    store.setItem(PILOT_REGISTRY_KEY,
+    store.setItem(pilotRegistryKey(),
         JSON.stringify(PilotRegistry.encode(registry)));
 }
 
@@ -465,7 +537,7 @@ export function touchPilotBySaveKey(saveKey: string, storage?: PrefsStorage,
     }
     let raw: string | null;
     try {
-        raw = store.getItem(PILOT_REGISTRY_KEY);
+        raw = store.getItem(pilotRegistryKey());
     } catch {
         return;
     }
@@ -591,7 +663,9 @@ export function applyActivePilot(storage?: PrefsStorage):
     PilotRecord | undefined {
     const active = getActivePilot(storage);
     setActiveSaveKey(active ? active.saveKey
-        : noPilotLoaded(storage) ? NO_PILOT_SAVE_KEY : SAVE_KEY);
+        : noPilotLoaded(storage) ? NO_PILOT_SAVE_KEY
+            : scenarioId !== undefined ? scenarioFallbackSaveKey(scenarioId)
+                : SAVE_KEY);
     return active;
 }
 

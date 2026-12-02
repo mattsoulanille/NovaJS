@@ -17,6 +17,8 @@ interface.
 * **Hybrid server (today's novajs.net).** Nothing changes: the server's data
   loads as before. The title has a small "Use your own EV Nova files…"
   button (Chrome/Edge). Picking a folder remembers it and reloads.
+* **A library of scenarios** (a folder of game folders): a picker lists the
+  scenarios; each keeps its own pilots (see "Scenario libraries").
 * **A remembered folder.** The next visit reads it again. Chrome keeps the
   folder handle in IndexedDB, but a page's permission to read it lapses when
   the last tab of the site closes, so the page asks once: "Continue with
@@ -85,24 +87,84 @@ namespacing (`novaparse/test/data_source_test.ts`: the plug-in fixture, the
 synthetic data set, and the real stock Nova Files — every ship, outfit,
 weapon, system and government compared as JSON).
 
-### The layout rule (`client/byo/folder_layout.ts`)
+### Scenario libraries: what the player may pick (`client/byo/scenario_library.ts`)
 
-The player may pick:
+Matthew: "Players likely also have a large collection of scenarios they may
+want to swap between... We can support mounting a parent directory of
+scenarios and save pilot files and gameplay preferences per-scenario."
 
-1. **the game's folder** (it has a child named `Nova Files`, any case) —
-   Nova Files from it, `Plug-ins` (any case) beside it if present;
-2. **the Nova Files folder itself** (named so, or holding `.ndat` files) —
-   Nova Files only. A web page cannot see a picked folder's parent, so no
-   plug-ins load, and the player is told to pick the folder above it;
-3. **the folder above the game's folder** (exactly one child holds `Nova
-   Files`) — rule 1 on that child, with a note naming it.
+The player picks ONE game folder or a LIBRARY (a folder of scenarios); both
+are read by the same rules, a single game being a library of one.
 
-Anything else is an error that says what to pick. Inside, the loader's own
-rules apply unchanged: Nova Files' files; each Plug-ins file is a plug-in;
-each Plug-ins folder is ONE plug-in made of the files directly inside it
-(Matthew's folder extension). Files are listed under the canonical names
-`Nova Files/...` and `Plug-ins/...` whatever the case on disk, so the
-fingerprint does not depend on it.
+**What is a scenario.** A folder holding any of: a `Nova Files` folder (any
+case), a plug-ins folder (below), or a `.nplay` file. Its id is its folder
+name. The picked folder P:
+
+* P itself is a scenario when it has one of those; it is listed first, and
+  its Nova Files is the library's **base** for the plug-in-only scenarios;
+* every child folder of P that is a scenario is one (one level: a library
+  of libraries is not searched);
+* P is the Nova Files folder itself (named so, or holding `.ndat` files,
+  with no scenario inside): one scenario, Nova Files only — a web page cannot
+  see a picked folder's parent, so no plug-ins load, and the player is told
+  to pick the folder above for them;
+* no scenario at all: an error saying what to pick.
+
+With more than one scenario a picker lists them (name, plug-in count, own
+or base Nova Files, `.nplay`); the choice is remembered per browser
+(`novajs:byo:scenario`), and the title offers "Scenario: X — change…"
+(`?chooseScenario` asks again for one load).
+
+**Inside a scenario.**
+
+| Folder or file | Rule |
+|---|---|
+| `Nova Files` (any case) | its own, when the browser can list it; a symlink (`Extra Outfits/Nova Files -> ../../Nova Files`) counts if the browser follows it |
+| no listable Nova Files | the library's base (P's own); else the base Nova Files the player picked ONCE ("Where is the base game?", remembered in IndexedDB for every scenario that needs it) |
+| `Plug-ins`, `Plug-Ins` (any case), `Nova Plug-ins` | the plug-ins folder: the first that exists, in that order (the EVN Bible calls it the "Nova Plug-Ins" folder); another one present is skipped (logged) |
+| `Plug-ins-mac`, `mac_plugins`, `Mac Plug-ins` | Mac resource-fork copies: skipped silently when a plug-ins folder exists; when it is the only one, it is read, so its plug-ins are listed as unreadable with the .rez advice (Matthew: "this probably has resource fork stuff in it") |
+| loose `.rez`/`.ndat`/`.npif` at the scenario's top level (`White Dwarf Cheats.rez`) | skipped (logged to the console, not shown: Matthew, "Skip them"; the original loads only Nova Files and Plug-ins) |
+| `.nplay` | marks a scenario; its contents are not read (no sample of the format was readable here: macOS privacy blocks ~/Documents to this agent; the scenario's files are found without it) |
+| `Pilots/` | the original's pilot files; not loaded (importing them from the Open Pilot screen is a follow-up) |
+| archives, `.app` bundles, documents, tmp folders, `pilotlog.txt` | ignored |
+
+Inside the chosen folders, the loader's own rules apply unchanged: Nova
+Files' files; each Plug-ins file is a plug-in; each Plug-ins folder is ONE
+plug-in made of the files directly inside it (Matthew's folder extension).
+Files are listed under the canonical names `Nova Files/...` and
+`Plug-ins/...` whatever the folders are called, so the fingerprint does not
+depend on it.
+
+**Symlinks.** Whether Chrome's File System Access API lists a symlinked
+folder (and follows it) could not be checked headlessly (the test hook
+mounts an origin-private copy, which has no links). The rule covers both
+outcomes: a link the browser lists and can open is used; one it lists but
+cannot open, or does not list, falls back to the base.
+
+**Per-scenario pilots** (`title/pilot_registry.ts`). The scenario id is the
+scenario's FOLDER NAME, not its fingerprint: adding a plug-in changes the
+fingerprint, and the player's pilots should stay with the scenario, as the
+original's Pilots folder does. (Two libraries with a same-named scenario
+share its pilots; renaming the folder starts a fresh list — the old pilots
+come back with the old name.) What is scoped is the pilot REGISTRY:
+
+* the server's data (and every pilot made before scenarios) keeps
+  `novajs:pilots` and the legacy single slot exactly as before;
+* scenario `<id>` has `novajs:pilots:scenario:<id>`; its new pilots' ids
+  carry a tag of the scenario, so two registries never mint the same id;
+* pilot saves stay `novajs:save:pilot-<id>`, so no pilot data moves and the
+  pilot store's migration rules apply unchanged; a pilot belongs to the
+  scenario whose registry lists it, and one scenario cannot select
+  another's pilot;
+* a scenario never adopts the legacy slot, and with no pilot loaded it flies
+  a slot of its own (`novajs:save:pilot-scenario-<id>`);
+* per-pilot preferences (controls, the NovaJS Enhancements) live on the
+  pilot record, so they are per scenario; the browser-level display
+  preferences (scales, star density, debug buttons) stay global.
+
+`title/pilot_scenario_test.ts` pins it: a pre-scenario player's registry and
+legacy slot are untouched byte for byte, two scenarios keep separate pilots
+and settings, and switching shows each its own.
 
 ### Caching
 
@@ -328,36 +390,53 @@ just passes messages for clients. This also opens up the possibility of
 WebRTC as an even later change." A sketch, with its open questions; nothing
 of it is built.
 
-**Rooms by code.** Instead of one public room per system, a player creates a
-room and shares its code; others join by the code. A room is a group that
-travels together, so it spans systems: its members may be in different
-systems at once. Two shapes: (a) the code names a group, and each system the
-group is in is a sub-room `<code>/<system id>` (today's per-system rollback
-rooms, scoped to the group: little changes in the netcode); (b) one timeline
-for the whole galaxy (every system simulated by somebody — far more work).
-(a) is the natural first step. Open: can a member fly alone in a system the
-others are not in (yes, in (a), as a one-peer sub-room)? Does a public
-"lobby" of open codes exist?
+**Rooms by code: a session layer.** Instead of one public room per system,
+a player opens a room and shares its code; others join by it. A room spans
+systems, so it needs another layer (Matthew: "we'll need another layer of
+it") above today's per-system rollback rooms:
 
-**Booted on mismatch.** The content fingerprint above is what the members
-compare: the relay holds the room's fingerprint as an opaque string (the
-room creator's) and refuses a joiner whose differs, handing it the creator's
-per-plug-in summary so the joiner's client can say which plug-ins differ.
-The relay never needs game data.
+```
+session  <code>             members, the session's data fingerprint, its
+                            rules; join / leave / boot; who is in which system
+  system rooms <code>/<system id>   today's rollback rooms (input log, tick
+                            clock, catch-up), one per system a member is in
+```
 
-**Starting state without an archive.** Today a joiner gets a baseline from
-the server's archive sim. Without one: (1) replay the sub-room's whole input
-log from genesis (works today on relay-only rooms; cost grows with the
-room's age); (2) a member uploads a wire snapshot at a checkpoint tick on
-request, several members' state hashes for that tick vouch for it (the
-2-voter rule: trust the clients), and the relay forwards it with the log
-tail. (2) needs a "snapshot request" message and a rule for who answers.
-Open: what if the only member is the one who desynced?
+The session is a plain relay object: a member list and the opaque
+fingerprint and rules strings, no simulation. A member entering a system
+joins `<code>/<system id>`, opened on demand (as BYO rooms are today); a
+member alone in a system is a one-peer system room. Today's per-system
+public rooms become the special case "the public session". Open: a lobby
+of open codes; whether a session outlives its last member.
 
-**Room rules.** Today the server's settings. In a code room the creator sets
-them at creation; they travel in the room's first record (as `roomRules`
-does now), so every member applies the same rules at the same tick. Open:
-can they change mid-room (a vote, or the creator)?
+**Booted on mismatch.** The content fingerprint above is what members
+compare: the session holds its creator's fingerprint as an opaque string
+and refuses (boots) a joiner whose fingerprint differs, handing it the
+creator's per-plug-in summary so the joiner's client can say which plug-ins
+and resource types differ. The relay never needs game data.
+
+**Joining mid-game without an archive (proposed design).** Matthew:
+"Perhaps they choose someone random in the system and ask for the state."
+The joiner (through the relay) asks one random member of the system room
+for a wire snapshot at a checkpoint tick, and asks one or two OTHER members
+for their state hash at that tick (the desync checks already compute and
+compare exactly these hashes). Snapshot hash agrees with the others: the
+joiner restores it and replays the input-log tail from that tick, as it
+does over an archive baseline today. Disagreement: ask another member (and
+the disagreeing peer is a desync suspect, handled as today). Cost: one
+full snapshot transfer plus a few hashes, against today's server archive
+(a trailing simulation of every occupied room on the server). Alternatives:
+replaying the whole log from genesis (works today on relay-only rooms; cost
+grows with the room's age), or the server archive (needs game data). Needs:
+a snapshot-request / snapshot-reply message pair relayed to one member, a
+hash-request to others, and a rule for a lone member (nobody to vouch: take
+its snapshot, there is nobody to desync against).
+
+**Room rules.** Matthew: "Maybe the room creator, which is whoever opened
+the room key first during this gameplay session." The first member to open
+the code in the current session sets the session's rules; they travel in
+each system room's first record (as `roomRules` does now), so every member
+applies the same rules at the same tick. Open: changing them mid-session.
 
 **WebRTC.** The relay becomes signalling only (the code lookup, SDP and ICE
 exchange); members connect by data channels. Mesh: each member sends its

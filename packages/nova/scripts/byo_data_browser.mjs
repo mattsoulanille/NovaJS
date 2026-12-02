@@ -190,6 +190,9 @@ function watch(page, tag) {
     });
     page.on('pageerror', e => errors.push(`${tag}: ${String(e).slice(0, 300)}`));
     page.on('console', m => {
+        if (process.env.BYO_DEBUG && ['error', 'warn', 'log'].includes(m.type())) {
+            console.log(`  [${tag} ${m.type()}] ${m.text().slice(0, 300)}`);
+        }
         if (m.type() === 'error') {
             errors.push(`${tag}: ${m.text().slice(0, 300)}`);
         }
@@ -594,6 +597,136 @@ if (PHASES.includes('converted')) {
         'converted: the server-data player and the .rez player see each other');
     await rezPage.screenshot({ path: path.join(OUT, 'converted_rez_peer.png') });
     await macPage.screenshot({ path: path.join(OUT, 'converted_server_peer.png') });
+}
+
+// ── library: a folder of scenarios, per-scenario pilots ───────────────
+if (PHASES.includes('library')) {
+    // A library: the stock Nova Files at its root (the base game), a
+    // plug-in-only scenario on that base (with a Mac-copy folder and a pilot
+    // log beside), and a total conversion with its own Nova Files
+    // (TC_DIR, default the White Dwarf Nova Files in the main checkout's
+    // Nova_Data, read in place), a .nplay and a loose .rez at its top level.
+    const CONVERTED_DIR = process.env.CONVERTED_DIR;
+    if (!CONVERTED_DIR) {
+        throw new Error('Set CONVERTED_DIR (the .rez plug-ins) for the library phase');
+    }
+    const TC = 'White Dwarf - Beta 1.3';
+    const files = [...folderFiles()];
+    const add = (p, file) => files.push({ path: p, url: FILES + serve(file) });
+    add('Advanced Launchers/Plug-ins/Advanced Launchers.rez',
+        path.join(CONVERTED_DIR, 'Plug-ins/Advanced Launchers/Advanced Launchers.rez'));
+    add('Advanced Launchers/Plug-ins-mac/Advanced Launchers',
+        path.join(NOVA_DATA, 'Plug-ins/Advanced Launchers'));
+    add('Advanced Launchers/pilotlog.txt', path.join(NOVA_DATA, 'README.md'));
+    const tcDir = process.env.TC_DIR
+        ?? '/Users/matthew/Projects/NovaJS/packages/nova/Nova_Data/Nova Files White Dwarf';
+    for (const name of fs.readdirSync(tcDir)) {
+        if (!name.startsWith('.')) {
+            add(`${TC}/Nova Files/${name}`, path.join(tcDir, name));
+        }
+    }
+    add(`${TC}/Play White Dwarf.nplay`, path.join(NOVA_DATA, 'README.md'));
+    add(`${TC}/White Dwarf Cheats.rez`, path.join(NOVA_DATA, 'Plug-ins/Starbridge Bay.rez'));
+    add(`${TC}/Readme.txt`, path.join(NOVA_DATA, 'README.md'));
+
+    const browser = await launch('library');
+    const page = await browser.newPage();
+    watch(page, 'library');
+    const registry = key => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? 'null'), key);
+    const names = r => (r?.pilots ?? []).map(p => p.name);
+    const LAUNCHERS = 'novajs:pilots:scenario:Advanced Launchers';
+    const TC_REGISTRY = `novajs:pilots:scenario:${TC}`;
+
+    // 1. A pilot on the server's data (as every pilot before scenarios).
+    await page.goto(`${BASE}/?mute=1`, { waitUntil: 'domcontentloaded' });
+    await newPilotIntoSpace(page);
+    const serverPilots = names(await registry('novajs:pilots'));
+    check(serverPilots.length === 1, `library: a server-data pilot (${serverPilots})`);
+
+    // 2. Mount the library; the picker lists the scenarios.
+    await page.goto(`${BASE}/?mute=1&byoTestHook&choose`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.novaByoTest?.waiting(), { timeout: 60000, polling: 100 });
+    await page.evaluate((f) => window.novaByoTest.provideFolder('library', f), files);
+    await page.waitForFunction(() => window.novaByoTest.pickingScenario(), { timeout: 60000, polling: 100 });
+    const listed = await page.evaluate(() => [...document.querySelectorAll('#nova-byo-scenarios button')]
+        .map(b => b.innerText.replace(/\n/g, ' | ')));
+    console.log('  picker: ' + JSON.stringify(listed));
+    await page.screenshot({ path: path.join(OUT, 'library_picker.png') });
+    check(listed.length === 3, 'library: three scenarios listed');
+    check(listed.some(l => l.startsWith('Advanced Launchers | 1 plug-in · the base Nova Files')),
+        'library: a plug-in-only scenario on the base Nova Files');
+    check(listed.some(l => l.startsWith(`${TC} | 0 plug-ins · its own Nova Files · .nplay`)),
+        'library: a total conversion with its own Nova Files');
+    await page.evaluate(() => window.novaByoTest.pickScenario('Advanced Launchers'));
+    await titleBuilt(page);
+    await page.screenshot({ path: path.join(OUT, 'library_launchers_title.png') });
+    check(names(await registry(LAUNCHERS)).length === 0,
+        'library: a new scenario starts with no pilots');
+    await newPilotIntoSpace(page);
+    const launcherPilots = names(await registry(LAUNCHERS));
+    check(launcherPilots.length === 1, `library: a pilot of Advanced Launchers (${launcherPilots})`);
+    const launcherFp = await page.evaluate(() => window.novaBoot.local.fingerprint);
+    const launcherSystems = await page.evaluate(async () =>
+        (await (await fetch('/gameData/ids.json')).json()).System.length);
+
+    // 3. The total conversion, through the title's scenario button.
+    await page.goto(`${BASE}/?mute=1&byoTestHook`, { waitUntil: 'domcontentloaded' });
+    await titleBuilt(page);
+    await page.evaluate(() => [...document.querySelectorAll('#nova-byo-title-links button')]
+        .find(b => b.textContent.startsWith('Scenario:')).click());
+    await page.waitForFunction(() => window.novaByoTest.pickingScenario(), { timeout: 30000, polling: 100 });
+    await Promise.all([
+        page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page.evaluate(t => window.novaByoTest.pickScenario(t), TC),
+    ]);
+    await clickPlayIfAsked(page, ['title']);
+    await titleBuilt(page);
+    await page.screenshot({ path: path.join(OUT, 'library_tc_title.png') });
+    const tc = await page.evaluate(async () => ({
+        scenario: window.novaBoot.local.scenarioId,
+        fingerprint: window.novaBoot.local.fingerprint,
+        systems: (await (await fetch('/gameData/ids.json')).json()).System.length,
+    }));
+    console.log(`  total conversion: ${JSON.stringify(tc)}`);
+    check(tc.scenario === TC && tc.systems !== launcherSystems,
+        'library: the total conversion loads its own Nova Files (its own galaxy)');
+    check(tc.fingerprint !== launcherFp, 'library: scenarios fingerprint apart');
+    check(names(await registry(TC_REGISTRY)).length === 0,
+        'library: the total conversion shows none of the other scenario\'s pilots');
+    // New Pilot in the total conversion. Whether NovaJS can fly White
+    // Dwarf is a game-compatibility question, not this feature's: the
+    // pilot must be made in the scenario's own registry either way.
+    await titleBuilt(page);
+    await page.keyboard.press('n');
+    await wait(1500);
+    await page.screenshot({ path: path.join(OUT, 'library_tc_new_pilot.png') });
+    await page.keyboard.press('Enter');
+    const tcInSpace = await waitKind(page, ['inSpace'], 90000).then(() => true, () => false);
+    await wait(3000);
+    await page.screenshot({ path: path.join(OUT, 'library_tc_after_new_pilot.png') });
+    console.log(`  total conversion: ${tcInSpace ? 'in space' : 'did not reach space'} `
+        + `(state ${await kind(page)})`);
+    check(names(await registry(TC_REGISTRY)).length === 1, 'library: a pilot of the total conversion');
+
+    // 4. Back to Advanced Launchers: its own pilot, untouched.
+    await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.novaByoTest?.pickingScenario?.(), { timeout: 60000, polling: 100 });
+    await page.evaluate(() => window.novaByoTest.pickScenario('Advanced Launchers'));
+    await titleBuilt(page);
+    const back = await page.evaluate(() => ({
+        scenario: window.novaBoot.local.scenarioId,
+        pilot: document.body.innerText,
+    }));
+    check(back.scenario === 'Advanced Launchers'
+        && JSON.stringify(names(await registry(LAUNCHERS))) === JSON.stringify(launcherPilots),
+        'library: switching back shows that scenario\'s pilots');
+    await page.screenshot({ path: path.join(OUT, 'library_back_title.png') });
+
+    // 5. The server's data: the pilot from before, untouched.
+    await page.goto(`${BASE}/?mute=1&serverData`, { waitUntil: 'domcontentloaded' });
+    await titleBuilt(page);
+    check(JSON.stringify(names(await registry('novajs:pilots'))) === JSON.stringify(serverPilots),
+        'library: the server-data scenario keeps its pilots');
 }
 
 for (const { browser, profile } of browsers) {

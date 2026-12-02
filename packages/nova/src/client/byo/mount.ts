@@ -15,12 +15,12 @@ import type { PluginResources } from 'novaparse/data_manifest';
 import type { NovaSubPaths } from 'novaparse/id_space_handler';
 import type { DataFingerprintJson } from '../../common/game_data_routes.js';
 import {
-    DirectoryLike, detectFolderLayout, listFolderFiles, NOVA_FILES, PLUG_INS,
+    FolderLayout, listFolderFiles, NOVA_FILES, PLUG_INS,
 } from './folder_layout.js';
 import { hashKey, loadHashes, saveHashes } from './folder_store.js';
 
 export interface MountedFolder {
-    /** The picked folder's name. */
+    /** The scenario's name (its folder's): also its id for per-scenario pilots. */
     readonly name: string;
     readonly entries: BlobDataEntry[];
     readonly source: BlobDataSource;
@@ -42,11 +42,12 @@ export interface MountedFolder {
     };
 }
 
-export async function mountFolder(picked: DirectoryLike): Promise<MountedFolder> {
+/** Lists, plans and fingerprints one scenario (scenario_library.ts layout). */
+export async function mountScenario(name: string, layout: FolderLayout):
+    Promise<MountedFolder> {
     const start = performance.now();
-    const layout = await detectFolderLayout(picked);
     const entries = await listFolderFiles(layout);
-    const source = new BlobDataSource(entries, `your folder "${picked.name}"`);
+    const source = new BlobDataSource(entries, `your scenario "${name}"`);
     const subPaths: NovaSubPaths = {
         novaFiles: NOVA_FILES,
         // The loader requires a Plug-ins folder when it is named; an
@@ -98,7 +99,7 @@ export async function mountFolder(picked: DirectoryLike): Promise<MountedFolder>
     const done = performance.now();
 
     return {
-        name: picked.name,
+        name,
         entries,
         source,
         subPaths,

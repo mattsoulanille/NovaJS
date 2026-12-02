@@ -162,6 +162,11 @@ export async function digestResourceMap(map: ResourceMap): Promise<ResourceDiges
         }
         for (const resource of Object.values(byId)) {
             const data = resource.data;
+            if (!data) {
+                // A resource the container names but holds no data for:
+                // the loader cannot build it either.
+                continue;
+            }
             pending.push(sha256Hex(new Uint8Array(data.buffer, data.byteOffset,
                 data.byteLength)).then(hash =>
                     [type, resource.id, resource.name, hash.slice(0, 16)]));
