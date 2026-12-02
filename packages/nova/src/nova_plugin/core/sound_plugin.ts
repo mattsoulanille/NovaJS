@@ -9,11 +9,12 @@ export interface SoundEventData {
     id: string,
     /** Set on the firing sound of a loop-flagged wëap (Flags 0x0010),
      * a fighter bay's launch included (bay_plugin.ts). The display does
-     * not start a loop from it: weapon loops are derived from the
+     * not start a loop from it: beam loops are derived from the
      * mirrored weapon state every frame (display/looping_sounds.ts), so
-     * no stop is ever needed, and a bay never loops. A loop event that
-     * state does not cover (a bay launch) plays as a one-shot unless that
-     * sound is still playing (measured on the original, bayloop). */
+     * no stop is ever needed, and a bay or a projectile gun never loops.
+     * A loop event that state does not cover (a bay launch, a gun's shot)
+     * plays as a one-shot unless that sound is still playing (measured
+     * on the original: bayloop, loopburst). */
     loop?: boolean,
     /** Stop any current playback of this sound instead of playing it
      * (e.g. clipping the warp-up at the hyperspace transition). */

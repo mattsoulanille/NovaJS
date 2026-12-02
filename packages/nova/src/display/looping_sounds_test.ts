@@ -14,7 +14,7 @@ function weapon(overrides: Partial<WeaponData> = {}): WeaponData {
     return {
         reload: 500, burstCount: 0, burstReload: 0,
         fireSimultaneously: false, loopSound: true, sound: PULSE_SOUND,
-        guidance: 'beam',
+        guidance: 'beam', type: 'BeamWeaponData',
         ...overrides,
     } as WeaponData;
 }
@@ -156,7 +156,7 @@ describe('wantedWeaponLoops', () => {
                 [weapons([['arpia:255', { firing: true, lastFired: 1000 }]])],
                 [], now, lookup).size).withContext(`at ${now}`).toEqual(0);
         }
-        // The same data as a gun would loop: it is the bay that is exempt.
+        // The same data as a beam would loop: it is the bay that is exempt.
         expect(wantedWeaponLoops(
             [weapons([['arpia:255', { firing: true, lastFired: 1000 }]])],
             [], 1600, data({ 'arpia:255': weapon({
@@ -164,10 +164,54 @@ describe('wantedWeaponLoops', () => {
             }) })).size).toEqual(1);
     });
 
-    it('spans a burst weapon\'s burst reload and shares out mounts', () => {
+    /**
+     * The original never loops a loop-flagged PROJECTILE weapon either
+     * (loopburst, 2026-12-02): the Hail Chaingun's shots play its sound
+     * unless a copy is still playing. Its shots' own loop events do that
+     * (sound_plugin.ts LoopReconcileSystem); no loop is derived.
+     */
+    it('never loops a projectile gun, loop flag and held trigger or not',
+        () => {
+            const hail = weapon({
+                type: 'ProjectileWeaponData', guidance: 'frontQuadrant',
+                reload: 0, burstCount: 10, burstReload: 500,
+                sound: 'nova:205',
+            } as Partial<WeaponData>);
+            for (const now of [1000, 1010, 1400]) {
+                expect(wantedWeaponLoops(
+                    [weapons([['nova:155', { firing: true, lastFired: 1000 }]])],
+                    [], now, data({ 'nova:155': hail })).size)
+                    .withContext(`at ${now}`).toEqual(0);
+            }
+        });
+
+    /**
+     * Matthew (2026-12-02): "Does original nova have them continue to
+     * play during the burst reload?" No (loopburst): the Polaron Cannon's
+     * loop played out its iteration after each burst and was silent
+     * through the 1 s burst reload, starting from the top at the next
+     * burst. The window is the per-shot reload only.
+     */
+    it('lets a burst weapon\'s loop go in its burst reload, and shares out '
+        + 'mounts', () => {
         expect(weaponLoopWindowMs(weapon({
             reload: 100, burstCount: 4, burstReload: 2000,
-        }), 1)).toEqual(2000 + LOOP_GRACE_MS);
+        }), 1)).toEqual(100 + LOOP_GRACE_MS);
+        // The Polaron Cannon: Reload 0 (a beam every frame), BurstCount
+        // 60, BurstReload 1 s.
+        const polaron = weapon({
+            reload: 0, burstCount: 60, burstReload: 1000, sound: 'nova:210',
+        });
+        // One original frame (its per-shot floor) plus the grace.
+        expect(weaponLoopWindowMs(polaron, 1)).toBeCloseTo(100, 6);
+        const state = (lastFired: number) => [weapons([['nova:141',
+            { firing: true, lastFired }]])];
+        const lookup = data({ 'nova:141': polaron });
+        expect(wantedWeaponLoops(state(2000), [], 2000, lookup).size)
+            .toEqual(1);
+        // Trigger held, the burst over, its reload under way: let go.
+        expect(wantedWeaponLoops(state(2000), [], 2500, lookup).size)
+            .toEqual(0);
         expect(weaponLoopWindowMs(weapon({ reload: 900 }), 3))
             .toEqual(300 + LOOP_GRACE_MS);
         expect(weaponLoopWindowMs(weapon({

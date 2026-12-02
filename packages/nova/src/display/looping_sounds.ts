@@ -54,15 +54,21 @@ export const LOOP_GRACE_MS = 2 * ORIGINAL_FRAME_MS;
  * The longest gap between two shots of a weapon that is firing
  * continuously: its per-shot reload (shared out across non-simultaneous
  * mounts, floored at one original frame — the cadence WeaponsSystem's
- * effectiveReload enforces), or its burst reload when it bursts, so a
- * held burst weapon keeps one loop across its pauses rather than
- * restarting the sample every burst.
+ * effectiveReload enforces).
+ *
+ * NOT its burst reload. A burst weapon's sound does not ring through the
+ * burst reload on the original (loopburst, 2026-12-02): the Polaron
+ * Cannon's loop (snd 210, 1.48 s) played out its iteration after each
+ * 1.1 s burst and stayed silent for the 1 s burst reload, then started
+ * again from the top with the next burst. So the loop is let go at the
+ * end of a burst like at a released trigger: it finishes the iteration
+ * it is in, and the next burst starts it afresh (or re-arms a tail still
+ * playing, which is what the original's next-shot restart sounds like).
  */
 export function weaponLoopWindowMs(weapon: WeaponData, count: number): number {
     const perShot = weapon.fireSimultaneously || count <= 0
         ? weapon.reload : weapon.reload / count;
-    const burst = weapon.burstCount > 0 ? weapon.burstReload : 0;
-    return Math.max(perShot, burst, ORIGINAL_FRAME_MS) + LOOP_GRACE_MS;
+    return Math.max(perShot, ORIGINAL_FRAME_MS) + LOOP_GRACE_MS;
 }
 
 /** The parts of a beam's weapon data a loop is derived from. */
@@ -98,6 +104,24 @@ export type LoopingBeam = Pick<WeaponData, 'sound' | 'loopSound'>;
  * the last; at a 0.4 s reload a loop-flagged launch is dropped while the
  * sound still plays (sound_plugin.ts LoopReconcileSystem), never looped.
  *
+ * A PROJECTILE weapon never loops either: on the original its loop flag
+ * means the same as a bay's, "no stacked copies" (loopburst, 2026-12-02,
+ * run-only overrides of the stock Hail Chaingun, one mount): a shot plays
+ * the sound unless a copy of it is still playing, and the play always
+ * runs to its end. Held through bursts of five shots 0.2 s apart with a
+ * 3 s / 6 s BurstReload, the 0.467 s snd 205 played at the first shot
+ * and again at the first shot after it ended (the 4th), then nothing for
+ * the burst reload; the 2.2 s snd 214 played once per burst, from the
+ * top, ringing on past the burst, the release, an emptied magazine. A
+ * gun firing every 0.2 s with no burst replayed the 0.467 s sample every
+ * 0.64 s, with a gap before each restart: not a seamless loop. So its
+ * shots' own `{ loop: true }` SoundEvents (projectile_plugin.ts) are
+ * played by LoopReconcileSystem as one-shots unless the sound still
+ * plays, exactly like a loop-flagged bay's launches. Only BEAMS derive a
+ * loop here (a beam is drawn every frame it fires, so a loop with the
+ * iteration-finishing release is what its frame-by-frame restart sounds
+ * like).
+ *
  * Pure: the display system feeds it the mirrored state.
  */
 export function wantedWeaponLoops(
@@ -114,12 +138,12 @@ export function wantedWeaponLoops(
             }
             const weapon = weaponData(id);
             if (!weapon?.loopSound || !weapon.sound
-                || weapon.type === 'BayWeaponData'
+                || weapon.type !== 'BeamWeaponData'
                 || wanted.has(weapon.sound)) {
                 continue;
             }
-            const pointDefense = weapon.guidance === 'pointDefense'
-                || weapon.guidance === 'pointDefenseBeam';
+            // A point-defense beam fires with no trigger held.
+            const pointDefense = weapon.guidance === 'pointDefenseBeam';
             if (!state.firing && !pointDefense) {
                 continue;
             }

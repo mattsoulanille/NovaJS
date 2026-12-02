@@ -220,6 +220,7 @@ const PULSE_SOUND = 'nova:225';
 const PULSE_LASER_DATA = {
     reload: 500, burstCount: 0, burstReload: 0, fireSimultaneously: false,
     loopSound: true, sound: PULSE_SOUND, guidance: 'beam',
+    type: 'BeamWeaponData',
 };
 
 /**
@@ -709,6 +710,64 @@ describe('display weapon-fire loops', () => {
             expect(env.live(LAUNCH_SOUND)).toEqual(0);
             expect(env.plays.every(play => play.arg === undefined))
                 .toBeTrue();
+        });
+
+    /**
+     * Matthew (2026-12-02): "Does original nova have them continue to
+     * play during the burst reload?" Measured (loopburst): a loop-flagged
+     * gun (the Hail Chaingun overridden to five shots 0.2 s apart, then a
+     * 3 s BurstReload; snd 205, 0.467 s) held through bursts played the
+     * sound at the first shot and at the first shot after it ended (the
+     * 4th), then NOTHING through the burst reload, and the next burst
+     * started it from the top. No loop at all: every play is a whole
+     * one-shot started by a shot.
+     */
+    it('plays a loop-flagged gun\'s bursts like the original: no loop, '
+        + 'silent through the burst reload', async () => {
+            const HAIL = 'nova:155';
+            const HAIL_SOUND = 'nova:205';
+            const env = await makeSoundWorld({
+                [HAIL]: {
+                    type: 'ProjectileWeaponData', guidance: 'frontQuadrant',
+                    reload: 200, burstCount: 5, burstReload: 3000,
+                    fireSimultaneously: false, loopSound: true,
+                    sound: HAIL_SOUND,
+                },
+            });
+            useFixedTimestep(env.world, 20);
+            // Bursts at 1000 and 4800 (3 s after the 5th shot at 1800).
+            const shots = new Set([0, 1, 2, 3, 4].flatMap(k =>
+                [1000 + 200 * k, 4800 + 200 * k]));
+            const heardAt: number[] = [];
+            let ends = -1;
+            let lastShot: number | undefined;
+            for (let t = 1000; t <= 6400; t += 20) {
+                env.setSimTime(t);
+                if (shots.has(t)) {
+                    lastShot = t;
+                }
+                // The trigger is held the whole time.
+                env.arm(env.player, true, lastShot, HAIL);
+                if (shots.has(t)) {
+                    // What the sim emits for a shot (projectile_plugin.ts).
+                    env.world.emit(SoundEvent, { id: HAIL_SOUND, loop: true });
+                }
+                const before = env.played.length;
+                env.world.step();
+                if (env.played.length > before) {
+                    heardAt.push(t);
+                    ends = t + 480;
+                }
+                if (t === ends) {
+                    fakeContext.endIteration(HAIL_SOUND);
+                }
+                expect(env.looping(HAIL_SOUND)).withContext(`at ${t}`)
+                    .toEqual(0);
+            }
+            expect(heardAt).toEqual([1000, 1600, 4800, 5400]);
+            expect(env.plays.every(play => play.arg === undefined))
+                .toBeTrue();
+            expect(env.live(HAIL_SOUND)).toEqual(0);
         });
 
     /**
