@@ -347,7 +347,21 @@ function describeScenario(scenario: Scenario): string {
 }
 
 /** The scenario picker: resolves the chosen scenario. */
-function pickScenario(library: ScenarioLibrary, current?: string): Promise<Scenario> {
+/** What the player chose instead of a scenario (from a failure). */
+type ScenarioEscape = { readonly action: 'changeFolder' | 'serverData' };
+
+interface PickOptions {
+    /** Why the previous choice failed: shown above the list. */
+    readonly error?: string;
+    /** Offer "Change folder…" (and, with server data, "Use the server's data"). */
+    readonly escapes?: { readonly serverData: boolean };
+}
+
+function pickScenario(library: ScenarioLibrary, current?: string): Promise<Scenario>;
+function pickScenario(library: ScenarioLibrary, current: string | undefined,
+    options: PickOptions): Promise<Scenario | ScenarioEscape>;
+function pickScenario(library: ScenarioLibrary, current?: string,
+    options: PickOptions = {}): Promise<Scenario | ScenarioEscape> {
     return new Promise(resolve => {
         testPickScenario = id => {
             const found = library.scenarios.find(s => s.id === id);
@@ -356,6 +370,7 @@ function pickScenario(library: ScenarioLibrary, current?: string): Promise<Scena
             }
             return Boolean(found);
         };
+        testEscape = action => resolve({ action });
         const box = overlay();
         box.replaceChildren();
         const panel = document.createElement('div');
@@ -371,7 +386,16 @@ function pickScenario(library: ScenarioLibrary, current?: string): Promise<Scena
         const intro = document.createElement('p');
         intro.textContent = 'Each scenario keeps its own pilots.';
         intro.style.margin = '0 0 14px';
-        panel.append(heading, intro);
+        panel.append(heading);
+        if (options.error) {
+            const error = document.createElement('div');
+            error.id = 'nova-byo-scenario-error';
+            error.textContent = options.error;
+            error.style.cssText = 'margin:0 0 12px;padding:10px 12px;border-radius:5px;'
+                + 'background:#3a1414;border:1px solid #6b2a2a;color:#f0d8d8;white-space:pre-wrap';
+            panel.append(error);
+        }
+        panel.append(intro);
         for (const scenario of library.scenarios) {
             const row = document.createElement('button');
             row.dataset.scenario = scenario.id;
@@ -392,9 +416,29 @@ function pickScenario(library: ScenarioLibrary, current?: string): Promise<Scena
             row.addEventListener('click', () => resolve(scenario));
             panel.appendChild(row);
         }
+        if (options.escapes) {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;gap:10px;flex-wrap:wrap;margin-top:12px';
+            const add = (label: string, action: ScenarioEscape['action']) => {
+                const button = document.createElement('button');
+                button.textContent = label;
+                button.style.cssText = 'padding:8px 16px;border-radius:5px;font:inherit;'
+                    + 'cursor:pointer;background:#1c2029;border:1px solid #3a404d;color:#d8d8dc';
+                button.addEventListener('click', () => resolve({ action }));
+                row.appendChild(button);
+            };
+            add('Change folder…', 'changeFolder');
+            if (options.escapes.serverData) {
+                add('Use the server\'s data', 'serverData');
+            }
+            panel.appendChild(row);
+        }
         box.appendChild(panel);
     });
 }
+
+/** The test hook's way to press the picker's escape buttons. */
+let testEscape: ((action: ScenarioEscape['action']) => void) | undefined;
 
 /** The library mounted this load (the title's scenario button). */
 let libraryForTitle: ScenarioLibrary | undefined;
@@ -424,23 +468,66 @@ interface MountResult {
     readonly mount: MountedFolder;
     readonly library: ScenarioLibrary;
     readonly scenario: Scenario;
+    readonly host: LocalDataHost;
 }
 
-async function mountWithUi(handle: FileSystemDirectoryHandle, allowServerData: boolean):
-    Promise<MountResult | undefined> {
+function describeError(e: unknown): string {
+    return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * Mounts a scenario of the picked folder and gets its data ready — and
+ * NEVER strands the player (Matthew, 2026-12-01: "I need a way to swap
+ * scenarios if this happens"). A scenario that fails, for any reason (a
+ * file the loader refuses, a parse failure, no base Nova Files), sends the
+ * player back to the scenario picker with the error shown, and the picker
+ * offers "Change folder…" and "Use the server's data" too. A remembered
+ * scenario that fails on page load lands there as well, never in a loop.
+ * Resolves undefined for "use the server's data".
+ */
+async function mountWithUi(handle: FileSystemDirectoryHandle, allowServerData: boolean,
+    registration: ServiceWorkerRegistration): Promise<MountResult | undefined> {
     let current: FileSystemDirectoryHandle | undefined = handle;
+    let error: string | undefined;
+    let failedScenario: string | undefined;
     while (current) {
         showPanel('Reading your EV Nova folder…', [`"${current.name}"`]);
+        let library: ScenarioLibrary;
         try {
             // lib.dom here lacks the handle's async iteration (dom.asynciterable).
-            const library = await scanLibrary(current as unknown as DirectoryLike);
+            library = await scanLibrary(current as unknown as DirectoryLike);
             await saveFolder(current);
-            const remembered = rememberedScenario();
-            let scenario = library.scenarios.length === 1 ? library.scenarios[0]
-                : !params.has('chooseScenario')
-                    ? library.scenarios.find(s => s.id === remembered) : undefined;
-            scenario ??= await pickScenario(library, remembered);
-            rememberScenario(scenario.id);
+        } catch (e) {
+            const message = e instanceof FolderLayoutError ? e.message
+                : `Could not read "${current.name}": ${describeError(e)}`;
+            console.warn(message, e);
+            current = await chooseFolder(message, allowServerData);
+            continue;
+        }
+        const remembered = rememberedScenario();
+        let choice: Scenario | ScenarioEscape | undefined;
+        if (error !== undefined) {
+            choice = await pickScenario(library, failedScenario,
+                { error, escapes: { serverData: allowServerData } });
+        } else if (library.scenarios.length === 1) {
+            choice = library.scenarios[0];
+        } else if (!params.has('chooseScenario')) {
+            choice = library.scenarios.find(s => s.id === remembered);
+        }
+        choice ??= await pickScenario(library, remembered,
+            { escapes: { serverData: allowServerData } });
+        if ('action' in choice) {
+            if (choice.action === 'serverData') {
+                return undefined;
+            }
+            error = undefined;
+            current = await chooseFolder('Pick another EV Nova folder.', allowServerData);
+            continue;
+        }
+        const scenario = choice;
+        rememberScenario(scenario.id);
+        let host: LocalDataHost | undefined;
+        try {
             let base: DirectoryLike | undefined;
             if (needsBase(scenario) && !library.base) {
                 base = await loadSavedBase() as unknown as DirectoryLike | undefined;
@@ -457,12 +544,29 @@ async function mountWithUi(handle: FileSystemDirectoryHandle, allowServerData: b
             showPanel('Reading your EV Nova folder…', [`"${scenario.id}"`]);
             const mount = await mountScenario(scenario.id,
                 scenarioLayout(library, scenario, base));
-            return { mount, library, scenario };
+            mark('mounted');
+            host = new LocalDataHost(mount.source, mount.subPaths, mount.fingerprint);
+            await host.attach(registration);
+            mark('hostAttached');
+            const warm = await caches.has(DATA_CACHE_PREFIX + mount.fingerprint.fingerprint);
+            if (!warm) {
+                showPanel('Reading your EV Nova folder…', [
+                    `Parsing "${mount.name}" (${mount.entries.length} files). `
+                    + 'The next start will be faster.']);
+                await host.ensureLoaded();
+                mark('parsed');
+            } else {
+                // Warm: the service worker answers from its cache; parse in
+                // the background so a later miss is quick.
+                setTimeout(() => void host?.ensureLoaded().catch(() => undefined), 5000);
+            }
+            return { mount, library, scenario, host };
         } catch (e) {
-            const message = e instanceof FolderLayoutError ? e.message
-                : `Could not read "${current.name}": ${e instanceof Error ? e.message : String(e)}`;
-            console.warn(message, e);
-            current = await chooseFolder(message, allowServerData);
+            host?.dispose();
+            console.warn(`Scenario "${scenario.id}" failed to load:`, e);
+            failedScenario = scenario.id;
+            error = `"${scenario.id}" could not be loaded: ${describeError(e)}\n`
+                + 'Choose another scenario, or another folder.';
         }
     }
     return undefined;
@@ -623,6 +727,10 @@ function installTestHook() {
         /** Answers the scenario picker; false if it lists no such scenario. */
         pickScenario: (id: string) => testPickScenario?.(id) ?? false,
         pickingScenario: () => document.getElementById('nova-byo-scenarios') !== null,
+        /** The picker's error banner, if it shows one. */
+        scenarioError: () => document.getElementById('nova-byo-scenario-error')?.textContent ?? null,
+        /** Presses the picker's "Change folder…" / "Use the server's data". */
+        escapePicker: (action: 'changeFolder' | 'serverData') => testEscape?.(action),
         forgetFolder,
     };
 }
@@ -658,26 +766,10 @@ async function boot() {
 
     let local: NovaBootState['local'];
     if (handle) {
-        const mounted = await mountWithUi(handle, allowServerData);
-        mark('mounted');
+        const mounted = await mountWithUi(handle, allowServerData, registration!);
         if (mounted) {
-            const { mount, library, scenario } = mounted;
+            const { mount, library, scenario, host } = mounted;
             libraryForTitle = library;
-            const host = new LocalDataHost(mount.source, mount.subPaths, mount.fingerprint);
-            await host.attach(registration!);
-            mark('hostAttached');
-            const warm = await caches.has(DATA_CACHE_PREFIX + mount.fingerprint.fingerprint);
-            if (!warm) {
-                showPanel('Reading your EV Nova folder…', [
-                    `Parsing "${mount.name}" (${mount.entries.length} files). `
-                    + 'The next start will be faster.']);
-                await host.ensureLoaded();
-                mark('parsed');
-            } else {
-                // Warm: the service worker answers from its cache; parse in
-                // the background so a later miss is quick.
-                setTimeout(() => void host.ensureLoaded(), 5000);
-            }
             local = {
                 name: mount.name,
                 scenarioId: mount.name,
@@ -696,6 +788,11 @@ async function boot() {
                 warnings.push(`${mount.unsupported.length} plug-in file(s) are Mac `
                     + 'resource-fork files, which a browser cannot read; they are '
                     + 'skipped. Use their Windows .rez versions.');
+            }
+            if (mount.skipped.length > 0) {
+                // Not plug-ins (readmes, pictures, archives): no warning.
+                console.info(`Scenario "${mount.name}": not loaded (not game data): `
+                    + mount.skipped.join(', '));
             }
             if (warnings.length > 0) {
                 console.warn(warnings.join('\n') + '\n' + mount.unsupported.join('\n'));
@@ -726,5 +823,18 @@ async function boot() {
 
 void boot().catch(e => {
     console.error('Boot failed:', e);
-    showPanel('Something went wrong', [String(e instanceof Error ? e.message : e)]);
+    // Never a dead end: a way back to the server's data, or another folder.
+    showPanel('Something went wrong', [String(e instanceof Error ? e.message : e)], [{
+        label: 'Choose another folder…', primary: true,
+        onClick: () => {
+            void forgetFolder().then(() => {
+                location.href = location.pathname + '?choose';
+            });
+        },
+    }, {
+        label: 'Use the server\'s data',
+        onClick: () => {
+            location.href = location.pathname + '?serverData';
+        },
+    }]);
 });

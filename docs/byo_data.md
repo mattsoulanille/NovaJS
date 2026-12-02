@@ -75,6 +75,36 @@ and read through a `NovaDataSource`.
   a Mac resource-fork plug-in, which isn't supported here. Use the Windows
   .rez version of the plug-in.* The mount screen lists every such file.
 
+**Not every file is a plug-in** (`read_nova_file.ts` `readFileResources`,
+`id_space_handler.ts` `NOT_DATA_EXTENSIONS`; Matthew's library: "EV
+Haikus.gif" in EV Classic for Nova's Nova Files used to end on an error page
+calling it a Mac plug-in). The same rule on the server and in the browser, in
+Nova Files and in Plug-ins:
+
+1. A name that is obviously not a plug-in is skipped by name, unread: a
+   dotfile, or `.gif .png .jpg .jpeg .pict .pct .bmp .tif .tiff .icns .ico`,
+   `.txt .rtf .rtfd .pdf .doc .docx .html .htm .md .log .csv`,
+   `.zip .sit .sitx .hqx .bin .7z .dmg .gz .tgz .tar .rar`,
+   `.mp3 .mov .mp4 .m4v .avi .wav .aif .aiff .mid .m4a`,
+   `.ttf .otf .ttc .dfont`, `.app .exe .sh .command .url .webloc .nplay .plt`.
+   Listed as "not game data (by its name)" in the load report and the
+   console (info, not a warning). A folder inside Nova Files is skipped too.
+2. `.rez` / `.ndat` / `.npif`: read from the data fork, as before.
+3. Any other name: read from the data fork when its bytes are a resource
+   file (a `.rez` header, or a resource-fork header whose offsets fit the
+   file); from the resource fork ONLY when the data fork is EMPTY (a classic
+   Mac plug-in, the one case that still says "use the Windows .rez
+   version"); otherwise it is not a plug-in (`NotAPluginError`), skipped.
+
+A per-file problem never fails the scenario: a plug-in that cannot be read
+is listed and skipped; a non-data file in Nova Files is skipped like one in
+Plug-ins. Only the core data itself failing (Nova Files' resource files
+unparseable) fails the load. Plug-ins that load give the same load order and
+the same fingerprint as before (the fingerprint planner and the browser's
+digester apply the same rule; `novaparse/test/not_a_plugin_test.ts`, and
+the server's fingerprint of Matthew's Nova_Data is unchanged at
+`3a860e3d387f84ec56782ffef0a2c23f`).
+
 Paths go through `posix_path.ts` (node's `path.posix`, spec'd against node).
 `resource_fork`'s `readResourceFork` imports `fs`/`path` lazily; the few
 `Buffer` uses are browser-safe. In the browser bundles `pngjs` is aliased to
@@ -167,6 +197,27 @@ literal id of the three sprite-sheet types (any other missing id still
 rejects). White Dwarf, loaded alone, now flies (harness `library` phase). A
 second fix found on the way (on main now): `.rez` entry indices count from
 the header's firstIndex, which White Dwarf's title files do not start at 1.
+
+**A scenario that fails is never a dead end** (`client/byo/boot.ts`
+`mountWithUi`; Matthew: "I need a way to swap scenarios if this happens").
+Whatever goes wrong mounting or parsing a scenario, the page goes back to the
+scenario picker with the error above the list ("\"X\" could not be loaded:
+… Choose another scenario, or another folder."), and the picker offers
+"Change folder…" and, on a server with data, "Use the server's data". The
+failed scenario stays remembered, so a reload lands on the same picker with
+the error again rather than looping. The picker shows these two buttons
+whenever it is shown at page load, not only after an error. If even the
+folder scan fails, the page asks for another folder; a failure outside the
+mount offers "Choose another folder…" and "Use the server's data".
+
+**Title art a total conversion lacks.** EV Classic for Nova and EV Override
+for Nova bring only PICTs 8000, 8030 and 8100 of the title: a missing logo
+(PICT 8010), emblem (rlëD 8020), slide strip or button sheet is now left
+blank (a console warning) instead of the title never building. And their
+rlëDs end some frames before the last line (asteroid 128: 35 of 48 lines),
+which the decoder refused, so no ship or asteroid loaded and entering space
+failed; the missing rows are now left clear (`rled_resource.ts`, spec'd).
+With both, EV Classic for Nova flies (harness `real` phase).
 
 **Symlinks.** Whether Chrome's File System Access API lists a symlinked
 folder (and follows it) could not be checked headlessly (the test hook
@@ -364,6 +415,14 @@ and fresh resync baselines.
   so the warm and offline reloads take the real path. Use
   chrome-headless-shell: full Chrome's new headless mode hung on screenshots
   of the game page.
+* `PHASES=real` mounts Matthew's real library (`REAL_LIBRARY`, default
+  `~/Projects/NovaJS/tmp/evn_test`, read in place; `REAL_SCENARIOS` picks
+  which of its Scenarios/ to copy, with everything that sits in them except
+  symlinks and `.app` bundles) plus a "Broken Scenario" whose Nova Files is
+  a corrupt `.rez`. It checks EV Classic for Nova loads with "EV Haikus.gif"
+  skipped and flies, that the broken one returns to the picker with the
+  error and the escape buttons (also on a reload with it remembered), and
+  that the other scenarios and "Use the server's data" work from there.
 
 ## Measurements (2026-12-01, M-series Mac, chrome-headless-shell 150)
 

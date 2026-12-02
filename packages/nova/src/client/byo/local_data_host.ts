@@ -55,13 +55,27 @@ export class LocalDataHost {
                         + `${result.ships} ships in ${Math.round(result.parseMs)} ms `
                         + `(+${Math.round(result.preloadMs)} ms preload)`);
                     for (const skipped of result.report.skippedFiles) {
-                        console.warn(`Skipped ${skipped.path}: ${skipped.reason}`);
+                        // A readme or picture is no problem: info, not a warning.
+                        (skipped.notAPlugin ? console.info : console.warn)(
+                            `Skipped ${skipped.path}: ${skipped.reason}`);
                     }
                     return result;
                 });
             this.loading.catch(e => console.error('Parsing your EV Nova folder failed:', e));
         }
         return this.loading;
+    }
+
+    private disposed = false;
+    private messageListener?: (event: MessageEvent) => void;
+
+    /** Stops answering and ends the parse worker (a scenario that failed). */
+    dispose(): void {
+        this.disposed = true;
+        this.worker?.terminate();
+        if (this.messageListener) {
+            navigator.serviceWorker.removeEventListener('message', this.messageListener);
+        }
     }
 
     /** Answers one request the service worker could not answer itself. */
@@ -103,9 +117,9 @@ export class LocalDataHost {
      * worker has acknowledged.
      */
     async attach(registration: ServiceWorkerRegistration): Promise<void> {
-        navigator.serviceWorker.addEventListener('message', event => {
+        this.messageListener = event => {
             const message = event.data as ByoRequestMessage | undefined;
-            if (message?.type !== BYO_REQUEST) {
+            if (message?.type !== BYO_REQUEST || this.disposed) {
                 return;
             }
             const port = event.ports[0];
@@ -116,7 +130,8 @@ export class LocalDataHost {
                     status: 500, contentType: 'text/plain',
                     body: 'Local data host failed: ' + String(e),
                 }));
-        });
+        };
+        navigator.serviceWorker.addEventListener('message', this.messageListener);
         const worker = navigator.serviceWorker.controller ?? registration.active;
         if (!worker) {
             throw new Error('No active service worker to serve your files through');

@@ -667,7 +667,7 @@ if (PHASES.includes('library')) {
         ?.includes('Scenarios/')), 'library: the folder panel shows the recommended layout');
     await page.evaluate((f) => window.novaByoTest.provideFolder('library', f), files);
     await page.waitForFunction(() => window.novaByoTest.pickingScenario(), { timeout: 60000, polling: 100 });
-    const listed = await page.evaluate(() => [...document.querySelectorAll('#nova-byo-scenarios button')]
+    const listed = await page.evaluate(() => [...document.querySelectorAll('#nova-byo-scenarios button[data-scenario]')]
         .map(b => b.innerText.replace(/\n/g, ' | ')));
     console.log('  picker: ' + JSON.stringify(listed));
     await page.screenshot({ path: path.join(OUT, 'library_picker.png') });
@@ -767,6 +767,140 @@ if (PHASES.includes('library')) {
     await titleBuilt(page);
     check(JSON.stringify(names(await registry('novajs:pilots'))) === JSON.stringify(serverPilots),
         'library: the server-data scenario keeps its pilots');
+}
+
+// ── real: Matthew's own library, and the never-fatal scenario picker ──
+if (PHASES.includes('real')) {
+    // REAL_LIBRARY (default ~/Projects/NovaJS/tmp/evn_test, read in place):
+    // the base Nova Files plus a selection of its Scenarios/ (all of it is
+    // 4 GB), with everything that sits in them — readmes, pictures, fonts,
+    // videos, archives, Mac-copy folders. Symlinks and .app bundles are not
+    // copied (the test hook's private folder has no links; an app is not
+    // game data). Plus one deliberately broken scenario, to show recovery.
+    const LIBRARY = process.env.REAL_LIBRARY
+        ?? path.join(os.homedir(), 'Projects/NovaJS/tmp/evn_test');
+    const picks = (process.env.REAL_SCENARIOS
+        ?? 'EV Classic for Nova,EV Override for Nova,Advanced Launchers,Extra Outfits,Planet Rico,Acheron')
+        .split(',');
+    const files = [];
+    const walk = (abs, rel) => {
+        for (const name of fs.readdirSync(abs)) {
+            if (name.startsWith('.')) {
+                continue;
+            }
+            const full = path.join(abs, name);
+            const stat = fs.lstatSync(full);
+            if (stat.isSymbolicLink() || (stat.isDirectory() && name.endsWith('.app'))) {
+                continue;
+            }
+            if (stat.isDirectory()) {
+                walk(full, `${rel}/${name}`);
+            } else {
+                files.push({ path: `${rel}/${name}`, url: FILES + serve(full) });
+            }
+        }
+    };
+    walk(path.join(LIBRARY, 'Nova Files'), 'Nova Files');
+    for (const scenario of picks) {
+        walk(path.join(LIBRARY, 'Scenarios', scenario), `Scenarios/${scenario}`);
+    }
+    const broken = path.join(OUT, 'broken Nova Data 1.rez');
+    fs.writeFileSync(broken, Buffer.concat([Buffer.from('BRGR'), Buffer.alloc(60, 0xff)]));
+    files.push({ path: 'Scenarios/Broken Scenario/Nova Files/Nova Data 1.rez', url: FILES + serve(broken) });
+    console.log(`real library: ${files.length} files, ${(folderBytes(files) / 1e6).toFixed(1)} MB`
+        + ` (${picks.join(', ')} + Broken Scenario)`);
+
+    const browser = await launch('real');
+    const page = await browser.newPage();
+    watch(page, 'real');
+    const scenarioInfo = () => page.evaluate(() => {
+        const local = window.novaBoot?.local;
+        return local && {
+            scenario: local.scenarioId, fingerprint: local.fingerprint,
+            files: local.mount.entries.length, unsupported: local.mount.unsupported.length,
+            skipped: local.mount.skipped,
+        };
+    });
+    const pick = async (id, { expectTitle = true } = {}) => {
+        await page.waitForFunction(() => window.novaByoTest?.pickingScenario?.(),
+            { timeout: 120000, polling: 100 });
+        const navigation = page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 5000 })
+            .catch(() => undefined);
+        await page.evaluate(s => window.novaByoTest.pickScenario(s), id);
+        await navigation;
+        if (expectTitle) {
+            await clickPlayIfAsked(page, ['title']);
+            await titleBuilt(page);
+        }
+    };
+
+    // 1. Mount; the picker lists the real scenarios.
+    await page.goto(`${BASE}/?mute=1&byoTestHook&choose`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.novaByoTest?.waiting(), { timeout: 60000, polling: 100 });
+    await page.evaluate((f) => window.novaByoTest.provideFolder('evn_test', f), files);
+    await page.waitForFunction(() => window.novaByoTest.pickingScenario(), { timeout: 120000, polling: 100 });
+    const listed = await page.evaluate(() => [...document.querySelectorAll('#nova-byo-scenarios button[data-scenario]')]
+        .map(b => b.innerText.replace(/\n/g, ' | ')));
+    console.log('  picker:\n    ' + listed.join('\n    '));
+    await page.screenshot({ path: path.join(OUT, 'real_picker.png') });
+    check(listed.length === picks.length + 2, 'real: every scenario listed (with "EV Nova")');
+
+    // 2. EV Classic for Nova: the scenario with "EV Haikus.gif" in its Nova Files.
+    await pick('EV Classic for Nova');
+    const classic = await scenarioInfo();
+    console.log(`  EV Classic for Nova: ${JSON.stringify(classic)}`);
+    check(classic?.scenario === 'EV Classic for Nova'
+        && classic.skipped.some(p => p.endsWith('EV Haikus.gif')),
+        'real: EV Classic for Nova loads, "EV Haikus.gif" skipped as not game data');
+    await page.screenshot({ path: path.join(OUT, 'real_ev_classic_title.png') });
+    await page.keyboard.press('n');
+    await wait(1500);
+    await page.keyboard.press('Enter');
+    const classicInSpace = await waitKind(page, ['inSpace'], 90000).then(() => true, () => false);
+    await wait(3000);
+    await page.screenshot({ path: path.join(OUT, 'real_ev_classic_after_new_pilot.png') });
+    console.log(`  EV Classic for Nova: ${classicInSpace ? 'in space' : `did not reach space (${await kind(page)})`}`);
+
+    // 3. A scenario that fails: back to the picker with the error, never a dead end.
+    await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
+    await pick('Broken Scenario', { expectTitle: false });
+    await page.waitForFunction(() => window.novaByoTest?.scenarioError?.(), { timeout: 120000, polling: 200 });
+    const brokenError = await page.evaluate(() => window.novaByoTest.scenarioError());
+    console.log(`  broken: ${JSON.stringify(brokenError)}`);
+    await page.screenshot({ path: path.join(OUT, 'real_broken_picker.png') });
+    check(brokenError?.includes('"Broken Scenario" could not be loaded'),
+        'real: a failing scenario returns to the picker with the error');
+    const escapes = await page.evaluate(() => [...document.querySelectorAll('#nova-byo-scenarios button:not([data-scenario])')]
+        .map(b => b.textContent));
+    check(escapes.includes('Change folder…') && escapes.includes('Use the server\'s data'),
+        'real: the picker offers "Change folder…" and "Use the server\'s data"');
+
+    // 4. Reload with the broken scenario remembered: the picker again, no loop.
+    await page.goto(`${BASE}/?mute=1&byoTestHook`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.novaByoTest?.scenarioError?.(), { timeout: 120000, polling: 200 });
+    check(true, 'real: a remembered failing scenario falls back to the picker on page load');
+    await pick('EV Override for Nova');
+    check((await scenarioInfo())?.scenario === 'EV Override for Nova',
+        'real: recovered into another scenario from the picker');
+
+    // 5. More real scenarios.
+    for (const id of picks.filter(p => p !== 'EV Classic for Nova' && p !== 'EV Override for Nova')) {
+        await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
+        await pick(id);
+        const info = await scenarioInfo();
+        console.log(`  ${id}: ${info?.files} files, ${info?.unsupported} Mac-fork, `
+            + `${info?.skipped.length} not game data (${info?.skipped.slice(0, 4).join(', ')})`);
+        check(info?.scenario === id, `real: ${id} loads to the title`);
+    }
+    await page.screenshot({ path: path.join(OUT, 'real_last_title.png') });
+
+    // 6. The picker's "Use the server's data".
+    await page.goto(`${BASE}/?mute=1&byoTestHook&chooseScenario`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.novaByoTest?.pickingScenario?.(), { timeout: 120000, polling: 100 });
+    await page.evaluate(() => window.novaByoTest.escapePicker('serverData'));
+    await titleBuilt(page);
+    check(await page.evaluate(() => window.novaBoot?.local === undefined),
+        'real: "Use the server\'s data" from the picker');
 }
 
 for (const { browser, profile } of browsers) {
