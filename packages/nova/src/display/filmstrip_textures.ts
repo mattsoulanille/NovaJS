@@ -37,26 +37,71 @@ export async function filmstripFrameTextures(strip: PIXI.Texture,
     scaleMode: PIXI.SCALE_MODES = PIXI.SCALE_MODES.NEAREST,
     createCanvas: () => HTMLCanvasElement | undefined = defaultCanvas,
 ): Promise<PIXI.Texture[]> {
+    return spriteGridTextures(strip, {
+        columns: 1, rows: frames, frameWidth, frameHeight, scaleMode,
+        createCanvas,
+    });
+}
+
+/** How {@link spriteGridTextures} cuts a sprite grid. */
+export interface SpriteGridOptions {
+    /** spïn xTiles / yTiles: the frames are read row by row. */
+    columns: number;
+    rows: number;
+    frameWidth: number;
+    frameHeight: number;
+    /**
+     * A mask picture laid out like the sprites (a spïn's MasksID PICT):
+     * white is drawn, black is not. Without one the sprite keeps its own
+     * alpha (opaque for a PICT).
+     */
+    mask?: PIXI.Texture;
+    scaleMode?: PIXI.SCALE_MODES;
+    createCanvas?: () => HTMLCanvasElement | undefined;
+}
+
+/**
+ * A spïn's sprite grid (`columns` x `rows` frames in one picture) cut into
+ * one texture per frame, each with a base texture of its own (see
+ * filmstripFrameTextures), with the mask picture's grey level applied as
+ * the frames' alpha. A frame the picture does not reach (a spïn naming
+ * more or larger frames than its PICT holds) keeps only the part that
+ * exists; the rest is transparent.
+ */
+export async function spriteGridTextures(strip: PIXI.Texture,
+    options: SpriteGridOptions): Promise<PIXI.Texture[]> {
+    const { columns, rows, frameWidth, frameHeight, mask } = options;
+    const scaleMode = options.scaleMode ?? PIXI.SCALE_MODES.NEAREST;
+    const createCanvas = options.createCanvas ?? defaultCanvas;
     const base = strip.baseTexture;
     await baseLoaded(base);
-    const source = (base.resource as { source?: unknown } | undefined)?.source;
-    const drawable = base.valid && typeof source === 'object'
-        && source !== null;
+    const source = drawableSource(base);
+    let maskSource: unknown;
+    if (mask && source !== undefined) {
+        await baseLoaded(mask.baseTexture);
+        maskSource = drawableSource(mask.baseTexture);
+    }
     const textures: PIXI.Texture[] = [];
-    for (let f = 0; f < frames; f++) {
-        const canvas = drawable ? createCanvas() : undefined;
+    for (let f = 0; f < columns * rows; f++) {
+        const x = (f % columns) * frameWidth;
+        const y = Math.floor(f / columns) * frameHeight;
+        const canvas = source !== undefined ? createCanvas() : undefined;
         const context = canvas?.getContext('2d');
         if (!canvas || !context) {
             base.scaleMode = scaleMode;
             textures.push(new PIXI.Texture(base, new PIXI.Rectangle(
-                0, f * frameHeight, frameWidth, frameHeight)));
+                x, y, frameWidth, frameHeight)));
             continue;
         }
         canvas.width = frameWidth;
         canvas.height = frameHeight;
         context.drawImage(source as CanvasImageSource,
-            0, f * frameHeight, frameWidth, frameHeight,
+            x, y, frameWidth, frameHeight,
             0, 0, frameWidth, frameHeight);
+        if (maskSource !== undefined) {
+            applyMask(context, maskSource as CanvasImageSource, x, y,
+                frameWidth, frameHeight, createCanvas);
+        }
         // An explicit CanvasResource rather than PIXI's source sniffing,
         // so a stand-in canvas works too (the specs'). The strip's own
         // resolution: a new BaseTexture otherwise takes
@@ -67,6 +112,40 @@ export async function filmstripFrameTextures(strip: PIXI.Texture,
             { scaleMode, resolution: base.resolution })));
     }
     return textures;
+}
+
+/** The image behind a loaded base texture, if it can be drawn. */
+function drawableSource(base: PIXI.BaseTexture): unknown {
+    const source = (base.resource as { source?: unknown } | undefined)?.source;
+    return base.valid && typeof source === 'object' && source !== null
+        ? source : undefined;
+}
+
+/**
+ * Multiplies the frame's alpha by the mask frame's grey level (its red
+ * channel: the masks are black and white). Where the mask picture does not
+ * reach, nothing is drawn.
+ */
+function applyMask(context: CanvasRenderingContext2D,
+    maskSource: CanvasImageSource, x: number, y: number, width: number,
+    height: number, createCanvas: () => HTMLCanvasElement | undefined) {
+    const maskCanvas = createCanvas();
+    const maskContext = maskCanvas?.getContext('2d');
+    if (!maskCanvas || !maskContext || width <= 0 || height <= 0) {
+        return;
+    }
+    maskCanvas.width = width;
+    maskCanvas.height = height;
+    maskContext.drawImage(maskSource, x, y, width, height,
+        0, 0, width, height);
+    const image = context.getImageData(0, 0, width, height);
+    const maskImage = maskContext.getImageData(0, 0, width, height);
+    for (let i = 0; i < image.data.length; i += 4) {
+        // Past the mask picture's edge the canvas stays transparent: 0.
+        const grey = maskImage.data[i] * maskImage.data[i + 3] / 255;
+        image.data[i + 3] = Math.round(image.data[i + 3] * grey / 255);
+    }
+    context.putImageData(image, 0, 0);
 }
 
 function defaultCanvas(): HTMLCanvasElement | undefined {

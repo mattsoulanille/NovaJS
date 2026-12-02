@@ -1,13 +1,17 @@
 import { Sound } from '@pixi/sound';
 import * as PIXI from 'pixi.js';
 import { Subject } from 'rxjs';
+import {
+    getDefaultTitleScreenData, TITLE_SCREEN_ID, TitlePoint, TitleScreenData,
+    TitleSpriteData,
+} from 'novadatainterface/title_screen_data';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
-import { filmstripFrameTextures } from '../display/filmstrip_textures.js';
+import { spriteGridTextures } from '../display/filmstrip_textures.js';
 import { texturesFromFrames } from '../display/textures_from_frames.js';
 import { isReturnPress, isTextEntryActive } from '../input_focus.js';
 import {
     LOGO_TICKS, nextLogoFrame, ROLL_IN_END_SOUND, ROLL_IN_START_SOUND,
-    RollInCue, SLIDE_ROWS, TickClock, TitleRollIn,
+    RollInCue, SLIDE_ROWS, SlideRow, TickClock, TitleRollIn,
 } from './title_rollin.js';
 
 /** The title-screen commands: the six corner buttons, and the
@@ -76,23 +80,88 @@ export function shipClassLines(name: string, subtitle = ''):
 }
 
 interface ButtonSpec {
-    /** SpriteSheet id (rlëD) holding the button's normal/pressed frames. */
-    sheet: string;
-    /** The roll-in row (SLIDE_ROWS index) whose landing draws it. */
+    /** The button's sprite (spïn 600-605) and its cölr position (top-left,
+     * background-local 1024x768 coords). */
+    sprite: TitleSpriteData & { position: TitlePoint };
+    /** The roll-in row (slide index) whose landing draws it. */
     row: number;
     /** Human label, used only for the scene-graph container name. */
     label: string;
     action: TitleAction;
-    /** Frame index in the rollover sheet (8020) for this button's emblem. */
+    /** Frame index in the rollover sprite (spïn 607) for this button. */
     rollover: number;
-    /** Top-left of the button art in background-local (1024x768) coords. */
-    x: number;
-    y: number;
 }
 
-// Native background (PICT 8000) is 1024x768; the layout is measured in
-// that space with the origin at the frame's center (512,384). Positions
-// were read off the 1920x1080 reference capture (title_screen.png).
+/**
+ * The six buttons in spïn order 600-605, which is also the cölr's
+ * Button1-6 order and the rollover sprite's frame order (stock spïn names
+ * and Colosseum's: "New Pilot", "Open Pilot", "Quit Nova", "Enter Ship",
+ * "Set Prefs", "Info"). Each spïn's row in the roll-in is its index mod 3
+ * (the stock left column 600-602 and right column 603-605, top to bottom).
+ */
+const BUTTON_ROLES: readonly { label: string, action: TitleAction }[] = [
+    { label: 'New Pilot', action: 'newPilot' },
+    { label: 'Open Pilot', action: 'openPilot' },
+    { label: 'Quit Nova', action: 'quit' },
+    { label: 'Enter Ship', action: 'enterShip' },
+    { label: 'Set Prefs', action: 'setPrefs' },
+    { label: 'About Nova', action: 'about' },
+];
+
+/** `buttons` order (keyboard navigation's grid, column-major pairs: New
+ * Pilot / Enter Ship, Open Pilot / Set Prefs, Quit / About) as spïn
+ * indices. */
+const BUTTON_ORDER = [0, 3, 1, 4, 2, 5];
+
+/** The button specs a title layout gives, in `buttons` order. */
+export function titleButtonSpecs(layout: TitleScreenData): ButtonSpec[] {
+    return BUTTON_ORDER.flatMap(i => {
+        const sprite = layout.buttons[i];
+        return sprite ? [{
+            sprite, row: i % 3, rollover: i, ...BUTTON_ROLES[i],
+        }] : [];
+    });
+}
+
+/** The roll-in rows a title layout gives (spïn 608-610 at cölr Slide1-3). */
+export function titleSlideRows(layout: TitleScreenData): SlideRow[] {
+    return layout.slides.map(slide => ({
+        pict: slide.image,
+        frames: slide.source === 'none' ? 0 : slide.columns * slide.rows,
+        width: slide.frameWidth, height: slide.frameHeight,
+        x: slide.position.x, y: slide.position.y,
+    }));
+}
+
+/**
+ * A title sprite's frames: an rlëD's own, or a PICT grid cut per frame with
+ * its mask applied. None for a sprite the data lacks or a zero-size spïn
+ * (Starfleet Adventures' spïn 610 is 0 x 0).
+ */
+export async function titleSpriteTextures(assets: DisplayAssetDataInterface,
+    sprite: TitleSpriteData): Promise<PIXI.Texture[]> {
+    if (sprite.source === 'rled') {
+        const framesData = await assets.data.SpriteSheetFrames
+            .get(sprite.image);
+        return texturesFromFrames(framesData.frames);
+    }
+    if (sprite.source !== 'pict' || sprite.frameWidth <= 0
+        || sprite.frameHeight <= 0) {
+        return [];
+    }
+    const image = await assets.textureFromPictAsync(sprite.image);
+    const mask = sprite.mask
+        ? await assets.textureFromPictAsync(sprite.mask) : undefined;
+    return spriteGridTextures(image, {
+        columns: sprite.columns, rows: sprite.rows,
+        frameWidth: sprite.frameWidth, frameHeight: sprite.frameHeight,
+        mask,
+    });
+}
+
+// The layout is the 1024x768 main-menu space (the cölr's positions are
+// "relative to the top left corner of a 1024x768 main menu background"),
+// with the origin at the frame's center (512,384).
 const BG_W = 1024;
 const BG_H = 768;
 const BG_CX = BG_W / 2;
@@ -108,6 +177,8 @@ const STATUS_TOP = 623;
  * from (96, 141); ink x 350-480, centred on 416 = background 512).
  */
 const KILLED_TOP = 683;
+/** Our stand-in size for the cölr menu font, Geneva 9 (as elsewhere). */
+const GENEVA_9_SIZE = 9.4;
 
 /** One pilot-block line: a dim label, or (label '') a bright value. */
 type StatusLine = [label: string, value?: string];
@@ -125,29 +196,8 @@ export function statusLayers(lines: StatusLine[]): [string, string] {
     return [labels.join('\n'), values.join('\n')];
 }
 
-// The corner buttons: sheet id -> label/action/rollover-frame, with the
-// art's top-left in background-local coords.
-const BUTTONS: ButtonSpec[] = [
-    { sheet: 'nova:8050', label: 'New Pilot', action: 'newPilot', rollover: 0, row: 0, x: 349, y: 400 },
-    { sheet: 'nova:8053', label: 'Enter Ship', action: 'enterShip', rollover: 3, row: 0, x: 555, y: 401 },
-    { sheet: 'nova:8051', label: 'Open Pilot', action: 'openPilot', rollover: 1, row: 1, x: 344, y: 464 },
-    { sheet: 'nova:8054', label: 'Set Prefs', action: 'setPrefs', rollover: 4, row: 1, x: 581, y: 464 },
-    { sheet: 'nova:8052', label: 'Quit Nova', action: 'quit', rollover: 2, row: 2, x: 345, y: 528 },
-    { sheet: 'nova:8055', label: 'About Nova', action: 'about', rollover: 5, row: 2, x: 580, y: 528 },
-];
-
 /** Rollover frame shown in the center emblem when nothing is hovered. */
 const IDLE_ROLLOVER_FRAME = 6;
-/** Center emblem (rollover sheet 8020) art top-left in bg-local coords. */
-const EMBLEM_X = 444;
-const EMBLEM_Y = 465;
-/** Title animation (PICT 8010) center in bg-local coords, and its
- * per-frame height (the PICT is a vertical 7-frame filmstrip). */
-const TITLE_CX = 518;
-const TITLE_CY = 266;
-const TITLE_FRAME_W = 654;
-const TITLE_FRAME_H = 209;
-const TITLE_FRAMES = 7;
 
 /** Button-feedback snds (the original's title UI): 600 on press, 601 on
  * release. (602/603 belong to the roll-in: title_rollin.ts.) */
@@ -166,10 +216,13 @@ interface TitleButton {
 }
 
 /**
- * The game's entry screen — the EV Nova title with its six corner
- * buttons, rendered from the original's own resources (background PICT
- * 8000, animated title PICT 8010, rollover emblems rlëD 8020, and the
- * per-button rlëD sheets 8050-8055).
+ * The game's entry screen — the EV Nova title with its six buttons, laid
+ * out and drawn the way the data says (TitleScreenData: the cölr's
+ * positions, menu font and colours, and the reserved spïns' sprites). The
+ * stock data gives the background PICT 8000, the animated title PICT
+ * 8010, the rollover emblems rlëD 8020, the slide strips PICT 8030-8032
+ * and the corner buttons rlëD 8050-8055; a total conversion such as
+ * Colosseum replaces every one of them, and their positions.
  *
  * Client-only: it draws directly on the Pixi stage and never touches
  * simulation or multiplayer state. A button activation (mouse or
@@ -204,6 +257,10 @@ export class TitleScreen {
     /** One sprite per roll-in row, showing its slide strip's frames. */
     private slideSprites: PIXI.Sprite[] = [];
     private slideTextures: PIXI.Texture[][] = [];
+    /** The data's slide rows (stock until the layout loads). */
+    private slideRows: readonly SlideRow[] = SLIDE_ROWS;
+    /** The data's layout (stock until it loads, and if it fails to). */
+    private layoutData: TitleScreenData = getDefaultTitleScreenData();
     /** The current roll-in (a finished one between appearances). */
     private rollIn = new TitleRollIn(SLIDE_ROWS, true);
     private readonly rollInClock = new TickClock();
@@ -240,17 +297,47 @@ export class TitleScreen {
     }
 
     /**
-     * The pilot block's face: the cölr resource's menu font (Geneva 9; our
-     * Geneva-9 stand-in is 9.4 px, as elsewhere) on a 12 px pitch, labels
-     * in its menuDim red (0x800000) and values in menuBright (0xff0000) —
-     * the colours and pitch title_screen/title_screen.png shows.
+     * The pilot block's face: the cölr resource's menu font (stock Geneva
+     * 9; our Geneva-9 stand-in is 9.4 px, as elsewhere) on a 12 px pitch,
+     * labels in its dim colour and values in its bright one (stock 0x800000
+     * and 0xff0000, the colours and pitch title_screen/title_screen.png
+     * shows; Colosseum's greens).
      */
     private statusStyle(value: boolean): Partial<PIXI.ITextStyle> {
+        const layout = this.layoutData;
         return {
-            fontFamily: 'Geneva', fontSize: 9.4,
-            fill: value ? 0xff0000 : 0x800000,
+            fontFamily: layout.menuFont ? [layout.menuFont, 'Geneva'] : 'Geneva',
+            fontSize: (layout.menuFontSize > 0 ? layout.menuFontSize : 9)
+                * GENEVA_9_SIZE / 9,
+            fill: value ? layout.menuBright : layout.menuDim,
             align: 'left', lineHeight: 12,
         };
+    }
+
+    /** The data's title layout; the stock one if the data source has none
+     * (an older server, a data set without a cölr) or it fails. */
+    private async loadLayout(): Promise<TitleScreenData> {
+        try {
+            const titleScreen = this.displayAssets.data.TitleScreen;
+            if (titleScreen) {
+                return await titleScreen.get(TITLE_SCREEN_ID);
+            }
+        } catch (e) {
+            console.warn('Title layout (cölr / spïn 600-610):', e);
+        }
+        return getDefaultTitleScreenData();
+    }
+
+    /** A sprite's frames, or none (with a warning) if they fail to load:
+     * a missing piece of title art must not take the title down. */
+    private async spriteTextures(sprite: TitleSpriteData, what: string)
+        : Promise<PIXI.Texture[]> {
+        try {
+            return await titleSpriteTextures(this.displayAssets, sprite);
+        } catch (e) {
+            console.warn(`Title ${what} (${sprite.image}):`, e);
+            return [];
+        }
     }
 
     private async build() {
@@ -275,91 +362,100 @@ export class TitleScreen {
             .catch(e => console.warn(
                 `Title roll-in sound ${ROLL_IN_END_SOUND}:`, e));
 
+        const layout = this.layoutData = await this.loadLayout();
+        this.slideRows = titleSlideRows(layout);
+        this.rollIn = new TitleRollIn(this.slideRows, true);
+
         // Background frame (PICT 8000), drawn at native size, centered.
-        const bgTexture = await assets.textureFromPictAsync('nova:8000');
+        const bgTexture = layout.background
+            ? await assets.textureFromPictAsync(layout.background)
+            : PIXI.Texture.EMPTY;
         const bg = new PIXI.Sprite(bgTexture);
         bg.anchor.set(0.5);
         bg.name = 'TitleBackground';
         // So clicks on the background don't fall through to the game.
         bg.interactive = true;
+        // The whole 1024x768 menu space, whatever the picture's size.
+        bg.hitArea = new PIXI.Rectangle(-BG_CX, -BG_CY, BG_W, BG_H);
         // A mouse-down anywhere on the title skips the roll-in, as in the
         // original (buttons skip it from their own handler).
         bg.on('pointerdown', () => this.skipRollIn());
         this.frame.addChildAt(bg, 0);
 
-        // The roll-in's slide strips (PICTs 8030-8032), one sprite per
-        // row over the centre panel, under the buttons and the emblem.
+        // The roll-in's slide strips (stock PICTs 8030-8032), one sprite
+        // per row over the centre panel, under the buttons and the emblem.
         // A missing strip only loses that row's slide: its buttons still
         // appear when the row lands.
-        for (const [i, row] of SLIDE_ROWS.entries()) {
+        for (const [i, slide] of layout.slides.entries()) {
             const sprite = new PIXI.Sprite();
             sprite.name = `TitleSlide${i}`;
-            sprite.position.set(row.x - BG_CX, row.y - BG_CY);
+            sprite.position.set(slide.position.x - BG_CX,
+                slide.position.y - BG_CY);
             sprite.visible = false;
             this.frame.addChild(sprite);
             this.slideSprites.push(sprite);
-            this.slideTextures.push([]);
-            try {
-                // One texture per strip frame: a sub-texture of the strip
-                // drew the NEXT frame's first row as a line along a row's
-                // bottom edge whenever that edge sat on a device pixel's
-                // centre (filmstrip_textures.ts). Nearest, so the frames
-                // stay sharp at a fractional scale.
-                const strip = await assets.textureFromPictAsync(row.pict);
-                this.slideTextures[i] = await filmstripFrameTextures(strip,
-                    row.frames, row.width, row.height);
-            } catch (e) {
-                console.warn(`Title slide strip ${row.pict}:`, e);
-            }
+            // One texture per strip frame: a sub-texture of the strip drew
+            // the NEXT frame's first row as a line along a row's bottom
+            // edge whenever that edge sat on a device pixel's centre
+            // (filmstrip_textures.ts). Nearest, so the frames stay sharp
+            // at a fractional scale.
+            this.slideTextures.push(
+                await this.spriteTextures(slide, `slide strip ${i}`));
         }
 
-        // Animated title (PICT 8010): a vertical 7-frame filmstrip, cut
-        // into one texture per frame like the slide strips, so no edge
-        // row of the next frame can show as a seam over the starfield
-        // (its anchor-0.5 centring puts the 209-pixel frame's edges on
-        // half pixels). Nearest, so it stays sharp when scaled.
-        const titleTexture = await assets.textureFromPictAsync('nova:8010');
-        this.titleTextures = await filmstripFrameTextures(titleTexture,
-            TITLE_FRAMES, TITLE_FRAME_W, TITLE_FRAME_H);
-        this.titleSprite.texture = this.titleTextures[0];
-        this.titleSprite.anchor.set(0.5);
+        // Animated title (stock PICT 8010, seven 654x209 frames; Colosseum
+        // two 478x147 ones), cut into one texture per frame like the slide
+        // strips, so no edge row of the next frame can show as a seam.
+        // Its frames are the spïn's, never a fixed count: cutting another
+        // logo by the stock frame size left most "frames" empty, and the
+        // random frame change blanked the logo again and again.
+        this.titleTextures = await this.spriteTextures(layout.logo, 'logo');
+        this.titleFrameIndex = 0;
+        this.titleSprite.texture = this.titleTextures[0] ?? PIXI.Texture.EMPTY;
         this.titleSprite.name = 'TitleLogo';
-        this.titleSprite.position.set(TITLE_CX - BG_CX, TITLE_CY - BG_CY);
+        this.titleSprite.position.set(layout.logo.position.x - BG_CX,
+            layout.logo.position.y - BG_CY);
         this.frame.addChild(this.titleSprite);
 
-        // Center emblem (rollover sheet 8020): the ATMOS logo at rest,
-        // and one icon per corner button on hover.
-        this.emblemTextures = await this.loadSheet('nova:8020');
+        // Center emblem (the rollover sprite): at rest its idle frame (the
+        // stock ATMOS logo, Colosseum's blank one), one frame per button on
+        // hover.
+        this.emblemTextures = await this.spriteTextures(layout.rollover,
+            'rollover');
         this.emblem.texture = this.emblemTextures[IDLE_ROLLOVER_FRAME]
-            ?? this.emblemTextures[0];
+            ?? this.emblemTextures[0] ?? PIXI.Texture.EMPTY;
         this.emblem.name = 'TitleEmblem';
-        this.emblem.position.set(EMBLEM_X - BG_CX, EMBLEM_Y - BG_CY);
+        this.emblem.position.set(layout.rollover.position.x - BG_CX,
+            layout.rollover.position.y - BG_CY);
         this.frame.addChild(this.emblem);
 
-        // The six corner buttons.
-        for (const spec of BUTTONS) {
-            const textures = await this.loadSheet(spec.sheet);
+        // The six buttons.
+        for (const spec of titleButtonSpecs(layout)) {
+            const textures = await this.spriteTextures(spec.sprite,
+                `button ${spec.label}`);
+            const normal = textures[0] ?? PIXI.Texture.EMPTY;
             const container = new PIXI.Container();
             // Named for scene-graph queries (headless UI driving), like
             // the spaceport's buttons.
             container.name = `Button:${spec.label}`;
-            container.position.set(spec.x - BG_CX, spec.y - BG_CY);
-            const sprite = new PIXI.Sprite(textures[0]);
+            container.position.set(spec.sprite.position.x - BG_CX,
+                spec.sprite.position.y - BG_CY);
+            const sprite = new PIXI.Sprite(normal);
             container.addChild(sprite);
-            // An explicit hit area (the art's rectangle, which is what the
-            // sprite's bounds gave before), so a button whose row is still
-            // sliding in (sprite hidden) can still be pressed: in the
-            // original a click there skips the roll-in and is tracked as
-            // that button's press (MEASURED, remeasure rr_title2: a click on
-            // About Nova before its row had started landed every row and
-            // opened About).
+            // An explicit hit area (the art's rectangle), so a button whose
+            // row is still sliding in (sprite hidden) can still be pressed:
+            // in the original a click there skips the roll-in and is
+            // tracked as that button's press (MEASURED, remeasure
+            // rr_title2: a click on About Nova before its row had started
+            // landed every row and opened About).
             container.hitArea = new PIXI.Rectangle(0, 0,
-                textures[0]?.width ?? 0, textures[0]?.height ?? 0);
+                textures[0]?.width ?? spec.sprite.frameWidth,
+                textures[0]?.height ?? spec.sprite.frameHeight);
             container.interactive = true;
             container.cursor = 'pointer';
             const button: TitleButton = {
                 spec, container, sprite,
-                normal: textures[0], pressed: textures[1] ?? textures[0],
+                normal, pressed: textures[1] ?? normal,
             };
             container.on('pointerover', () => this.setHover(button));
             container.on('pointerout', () => {
@@ -388,8 +484,8 @@ export class TitleScreen {
             this.buttons.push(button);
         }
 
-        // Bottom status readout: two red columns, each a dim label layer
-        // and a bright value layer on the same line grid.
+        // Bottom status readout: two columns, each a dim label layer and a
+        // bright value layer on the same line grid.
         const columns: [PIXI.Text, PIXI.Text, string, number][] = [
             [this.leftStatus, this.leftValues, 'Left', 322],
             [this.rightStatus, this.rightValues, 'Right', 632],
@@ -417,11 +513,9 @@ export class TitleScreen {
         this.layout();
     }
 
-    /** Loads a rlëD SpriteSheet and returns its per-frame textures. */
-    private async loadSheet(id: string): Promise<PIXI.Texture[]> {
-        const framesData = await this.displayAssets.data
-            .SpriteSheetFrames.get(id);
-        return texturesFromFrames(framesData.frames);
+    /** The title layout in use (headless checks). */
+    get titleLayout(): TitleScreenData {
+        return this.layoutData;
     }
 
     /** Swaps a button between its normal (frame 0) and pressed (frame 1)
@@ -683,7 +777,7 @@ export class TitleScreen {
     show() {
         this.container.visible = true;
         this.setEnabled(true);
-        this.rollIn = new TitleRollIn(SLIDE_ROWS, document.hidden);
+        this.rollIn = new TitleRollIn(this.slideRows, document.hidden);
         this.rollInClock.reset();
         this.applyRollIn();
         this.updateEmblem();
