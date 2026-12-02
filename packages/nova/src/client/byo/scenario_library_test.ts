@@ -93,7 +93,7 @@ describe('scenario library', () => {
     it('finds every scenario, the base game first, with plug-in counts', async () => {
         const lib = await scanLibrary(library());
         expect(lib.scenarios.map(s => [s.id, s.pluginCount, Boolean(s.ownNovaFiles)])).toEqual([
-            ['EV Library', 0, true],
+            ['EV Nova', 0, true],
             ['Advanced Launchers', 1, false],
             ['EV Override for Nova', 1, true],
             ['Linked', 1, false],
@@ -157,11 +157,39 @@ describe('scenario library', () => {
         expect(scenarioLayout(lib, extra, remembered).novaFiles).toBe(remembered);
     });
 
-    it('still takes one game folder, or the Nova Files folder itself', async () => {
-        const game = await scanLibrary(dir('EV Nova', {
+    it('reads the recommended layout: the base game plus a Scenarios folder', async () => {
+        const lib = await scanLibrary(dir('My Nova', {
+            'Nova Files': NOVA_FILES,
+            'Plug-ins': { 'Nuke.rez': 'n' },
+            'Pilots': { 'Base Pilot': 'p' },
+            'Scenarios': {
+                'Acheron': { 'Plug-ins': { 'Acheron.rez': 'a' }, 'Pilots': { 'Ace': 'p' } },
+                'EV Override': { 'Nova Files': { 'Override Data.ndat': 'o' } },
+                'Notes': { 'readme.txt': 'r' },
+            },
+        }));
+        expect(lib.scenarios.map(s => [s.id, s.pluginCount, Boolean(s.ownNovaFiles)])).toEqual([
+            ['EV Nova', 1, true], ['Acheron', 1, false], ['EV Override', 0, true],
+        ]);
+        const [base, acheron, override] = lib.scenarios;
+        expect(base.pilots?.name).toBe('Pilots');
+        expect(await filesOf(listFolderFiles(scenarioLayout(lib, acheron)))).toEqual([
+            'Nova Files/Nova Data 1.ndat', 'Nova Files/Nova Music.mp3', 'Plug-ins/Acheron.rez',
+        ]);
+        // A scenario with its own Nova Files uses ONLY those (Matthew: "If
+        // there's a Nova Files folder, omit the original nova files").
+        expect(await filesOf(listFolderFiles(scenarioLayout(lib, override))))
+            .toEqual(['Nova Files/Override Data.ndat']);
+        expect(await filesOf(listFolderFiles(scenarioLayout(lib, base)))).toEqual([
+            'Nova Files/Nova Data 1.ndat', 'Nova Files/Nova Music.mp3', 'Plug-ins/Nuke.rez',
+        ]);
+    });
+
+    it('still takes one game folder (named as its folder), or the Nova Files folder itself', async () => {
+        const game = await scanLibrary(dir('My Game', {
             'Nova Files': NOVA_FILES, 'Plug-ins': { 'Nuke.rez': 'n' },
         }));
-        expect(game.scenarios.map(s => s.id)).toEqual(['EV Nova']);
+        expect(game.scenarios.map(s => s.id)).toEqual(['My Game']);
         const nova = await scanLibrary(dir('Nova Files', NOVA_FILES));
         expect(nova.scenarios.length).toBe(1);
         expect(nova.scenarios[0].notes[0]).toContain('no plug-ins are loaded');

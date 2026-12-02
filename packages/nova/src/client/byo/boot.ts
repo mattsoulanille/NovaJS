@@ -55,6 +55,33 @@ declare global {
     }
 }
 
+/** One file of a scenario's Pilots/ folder (never written). */
+export interface OriginalPilotFile {
+    readonly name: string;
+    readonly size: number;
+    read(): Promise<Uint8Array>;
+}
+
+/** The files of a scenario's Pilots/ folder, for import (read only). */
+async function listOriginalPilots(scenario: Scenario): Promise<OriginalPilotFile[]> {
+    const out: OriginalPilotFile[] = [];
+    if (!scenario.pilots) {
+        return out;
+    }
+    for await (const [, handle] of scenario.pilots.entries()) {
+        if (handle.kind !== 'file' || handle.name.startsWith('.')) {
+            continue;
+        }
+        const file = await handle.getFile();
+        out.push({
+            name: handle.name,
+            size: file.size,
+            read: async () => new Uint8Array(await file.arrayBuffer()),
+        });
+    }
+    return out.sort((a, b) => a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
+}
+
 export interface NovaBootState {
     /** No server: the game bundle runs its relay in the page. */
     readonly offline: boolean;
@@ -63,6 +90,11 @@ export interface NovaBootState {
         /** The scenario's name: also its id for its pilots (pilot_registry.ts). */
         readonly name: string;
         readonly scenarioId: string;
+        /**
+         * The scenario's original pilot files (its Pilots/ folder), read
+         * only: Open Pilot offers to import them (title/title_flow.ts).
+         */
+        readonly originalPilots: () => Promise<OriginalPilotFile[]>;
         /** The library it came from (a single game folder is one of one). */
         readonly library: {
             readonly name: string,
@@ -116,7 +148,8 @@ interface OverlayButton {
 }
 
 function showPanel(title: string, lines: readonly string[],
-    buttons: readonly OverlayButton[] = [], detail: readonly string[] = []) {
+    buttons: readonly OverlayButton[] = [], detail: readonly string[] = [],
+    preformatted?: string) {
     const box = overlay();
     box.replaceChildren();
     const panel = document.createElement('div');
@@ -134,6 +167,14 @@ function showPanel(title: string, lines: readonly string[],
         p.textContent = line;
         p.style.margin = '0 0 10px';
         panel.appendChild(p);
+    }
+    if (preformatted) {
+        const pre = document.createElement('pre');
+        pre.textContent = preformatted;
+        pre.style.cssText = 'margin:0 0 12px;padding:10px 12px;background:#0b0d11;'
+            + 'border:1px solid #2a2f3a;border-radius:5px;font:12px/1.45 Menlo, Consolas, monospace;'
+            + 'color:#b9c0cc;overflow:auto';
+        panel.appendChild(pre);
     }
     if (detail.length > 0) {
         const list = document.createElement('ul');
@@ -245,13 +286,36 @@ function chooseFolder(reason: string, allowServerData: boolean):
             buttons.push({ label: 'Play with the server\'s data', onClick: () => resolve(undefined) });
         }
         showPanel('Your EV Nova files', [reason,
-            'Pick the folder that holds Nova Files (and Plug-ins, if you use any). '
-            + 'Plug-ins must be Windows .rez files or Nova data files (.ndat); '
-            + 'Mac resource-fork plug-ins can\'t be read by a browser.',
-            'The files stay on this computer: they are read, never uploaded.'],
-            buttons);
+            'Pick your EV Nova folder: the one that holds Nova Files (and '
+            + 'Plug-ins, if you use any). To keep several scenarios, put each '
+            + 'in a folder inside "Scenarios" beside the base game, and pick '
+            + 'the folder that holds both:',
+            ], buttons, [], RECOMMENDED_LAYOUT);
+        const panel = document.querySelector(`#${OVERLAY_ID} > div`);
+        for (const text of [
+            'A scenario folder holds Plug-ins, its own Nova Files, or both; '
+            + 'its pilots are kept apart from the others\'. Plug-ins must be '
+            + 'Windows .rez files or Nova data files (.ndat): Mac resource-fork '
+            + 'plug-ins can\'t be read by a browser.',
+            'The files stay on this computer: they are read, never uploaded.']) {
+            const p = document.createElement('p');
+            p.textContent = text;
+            p.style.margin = '0 0 10px';
+            panel?.insertBefore(p, panel.lastElementChild);
+        }
     });
 }
+
+/** The recommended library layout (scenario_library.ts, docs/byo_data.md). */
+const RECOMMENDED_LAYOUT = [
+    'EV Nova/              ← pick this folder',
+    '├── Nova Files/       the base game',
+    '├── Plug-ins/         (optional) its plug-ins',
+    '├── Pilots/           (optional) original pilot files',
+    '└── Scenarios/',
+    '    ├── Acheron/      Plug-ins/ on the base game',
+    '    └── EV Override/  its own Nova Files/ (a total conversion)',
+].join('\n');
 
 /** The test hook's way to answer chooseFolder (see the header). */
 let testChoose: ((handle: FileSystemDirectoryHandle | undefined) => void) | undefined;
@@ -479,7 +543,7 @@ function installTitleLinks(local: NovaBootState['local'], serverHasData: boolean
         });
     };
     if (pickerSupported) {
-        add(local ? `Change EV Nova folder ("${local.name}")…` : 'Use your own EV Nova files…', pick);
+        add(local ? `Change EV Nova folder ("${local.library.name}")…` : 'Use your own EV Nova files…', pick);
     }
     if (local && libraryForTitle && libraryForTitle.scenarios.length > 1) {
         const library = libraryForTitle;
@@ -597,7 +661,7 @@ async function boot() {
         const mounted = await mountWithUi(handle, allowServerData);
         mark('mounted');
         if (mounted) {
-            const { mount, library } = mounted;
+            const { mount, library, scenario } = mounted;
             libraryForTitle = library;
             const host = new LocalDataHost(mount.source, mount.subPaths, mount.fingerprint);
             await host.attach(registration!);
@@ -617,6 +681,7 @@ async function boot() {
             local = {
                 name: mount.name,
                 scenarioId: mount.name,
+                originalPilots: () => listOriginalPilots(scenario),
                 library: {
                     name: library.name,
                     scenarios: library.scenarios.map(s => ({ id: s.id, detail: describeScenario(s) })),
