@@ -39680,7 +39680,30 @@ at the title, so the Colosseum hovers were redone with no pilot.
    idle recording shows nothing but encoder noise there.
 4. EV Classic's EV Titles (converted to .ndat) was NOT loaded from
    Plug-ins (the stock title, red text), so a smaller-than-1024x768 PICT
-   8000 (EV Classic's 832x760) was not observed: inconclusive.
+   8000 (EV Classic's 832x760) was not observed: inconclusive. Starfleet
+   Adventures' Nova Files (FinderInfo types such as `NDät`, creator
+   `Nvä`) were not loaded from Plug-ins either; the same copies retyped
+   `Npïf` (the plug-in type CTC's files carry) were. So the Plug-ins
+   folder loads plug-in-typed files only; a data file (or an untyped
+   .ndat) there is ignored.
+5. **Starfleet Adventures (2026-12-02, Matthew's second case)**, its 27
+   files as plug-ins over the stock Nova Files, no pilot: its bridge
+   background, its rlëD 8050-8055 buttons at its cölr positions (in the
+   console), its rlëD 8020 rollover (405x163) at (320, 154) filling the
+   viewscreen (frame 6, "STARFLEET ADVENTURES", at rest; "New Pilot" over
+   Earth on hover), its 13-frame 240x20 PICT 8010 logo (a light bar under
+   the screen) at (402, 335), and the pilot block's "No Pilot File
+   Loaded" in its blue. It defines no spïn 608 / 609 and its 610 is 0 x 0
+   tiles, so the stock 11- and 10-frame strips run at its Slide1/2, (0, 0)
+   and (8, 0). The relaunch recording: the zero-frame lower row lands
+   about 12 ticks in (Quit EV:Nova, About EV:N drawn), the upper strips
+   run on to their LAST frames (the second strip matched to PICT 8031
+   frame 9, error 2.9 against 8+ for every other frame) and stay in the
+   top-left corner for good, and New Pilot, Open Pilot, Enter Ship and
+   Set Prefs are never drawn (hovering New Pilot still shows its
+   rollover). Matthew's BYO case loads Starfleet Adventures alone (its own
+   Nova Files: no strip at all), where every row lands at once (not
+   observable here: GUESS that all six buttons show, as the TC needs).
 
 **NovaJS (fixed 2026-12-01).** NovaJS hard-coded the stock layout: rlëD
 8050-8055 at the stock positions, the logo as seven 654x209 frames centred
@@ -39699,10 +39722,17 @@ piece from it (PICT grids cut per spïn frame with their masks,
 Matthew's library lists Colosseum as a plug-in scenario (layered on the
 base Nova Files), which is exactly the case where the original shows the
 stock buttons; its readme installs it as a replacement Nova Files.
+Starfleet Adventures (5): the parser keeps a 0 x 0 spïn's zero frames,
+and `title/title_rollin.ts` leaves a row on its strip's last frame when a
+lower row landed before its strip ended (the simplest rule that fits; in
+the stock and Colosseum roll-ins the rows land top to bottom, so nothing
+changes there).
 
-Confidence: high for 1 (three TCs, every button and hover shot, plus the
-developer's screenshot for the replacement install) and 2 (SAE measured,
-Colosseum and Polycon consistent); 4 is open.
+Confidence: high for 1 (four TCs, every button and hover shot, plus the
+developer's screenshot for the replacement install), 2 (SAE measured,
+Colosseum and Polycon consistent) and 5 as observed (one relaunch
+recording, two hover sets); the "lower row landed first" rule is a
+reading of that one case; 4 is open for the small background.
 
 **Evidence:** `~/.local/share/novaref/evidence/20261201-tctitle/`
 (`runs/20261201-235823-tctitle_ctc/01-error.png` (stock buttons at
@@ -39710,7 +39740,10 @@ Colosseum's positions, behind the pilot alert),
 `runs/20261202-001439-tctitle_ctc2/` (no pilot: hovers, idle and relaunch
 recordings), `runs/20261202-001234-tctitle_sae/`,
 `runs/20261202-002851-tctitle_polycon/`,
-`runs/20261202-002254-tctitle_evtitles/`, the scenarios in `scen/`).
+`runs/20261202-002254-tctitle_evtitles/`,
+`runs/20261202-003945-tctitle_sfa/` (Starfleet Adventures, retyped
+copies; `runs/20261202-003710-tctitle_sfa/` is the untyped run that
+loaded nothing), the scenarios in `scen/`).
 
 ## Pending
 
