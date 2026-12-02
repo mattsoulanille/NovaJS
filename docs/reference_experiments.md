@@ -39745,6 +39745,104 @@ recordings), `runs/20261202-001234-tctitle_sae/`,
 copies; `runs/20261202-003710-tctitle_sfa/` is the untyped run that
 loaded nothing), the scenarios in `scen/`).
 
+### Looping weapon sound across a burst reload (loopburst), NOVAREF_OWNER=loopburst: NO, a loop-flagged weapon's sound never rings through its burst reload: each burst starts it from the top, it plays to its end (past the burst's last shot, a release, an emptied magazine) and then the reload is silent; a loop-flagged GUN does not loop at all: a shot plays the sound unless a copy is still playing (the bay rule of bayloop), so even inside a held run the sample restarts at the next shot after it ended, with a gap (2026-12-02)
+
+**Question** (Matthew, 2026-12-02): "We should perhaps take another look
+at how looping sounds play on weapons with long burst reloads. Does
+original nova have them continue to play during the burst reload?"
+NovaJS kept a held burst weapon's loop going straight through every
+burst reload (`weaponLoopWindowMs` spanned the BurstReload: a guess, to
+avoid restarting the sample each burst).
+
+**Data.** Stock loop-flagged (wëap Flags 0x0010) weapons with a burst:
+Hail Chaingun (wëap 155: a projectile, Reload 0, BurstCount 10,
+BurstReload 15 = 0.5 s, snd 205 = 0.467 s), Polaron Cannon (141: a
+second-trigger beam, Reload 0, BurstCount 60, BurstReload 30 = 1 s, snd
+210 = 1.48 s), Pulse Laser (146: BurstCount 15, BurstReload 0.5 s), the
+three Wraith Graviton Beams (BurstCount 1, BurstReload 1.5 s). None has a
+long burst reload, so the long rigs are run-only overrides of STOCK wëap
+155 (`scripts/novaref/kits/lb_loopburst.mjs`, no new ids), one mount, in
+a Polaris Raven hull (pilot: shïp 164, only that weapon), in quiet Kit
+Range, recorded with sound (BlackHole), keys frame-stamped. Plays are the
+audio's RMS bursts (`tools/env.mjs`; each play's length = the sample's,
+snd 214 confirmed by `analysis/snd_match.mjs --ids 214,205 --head 0.3`:
+six matches at the six burst starts, NCC 0.56-0.80); shots are bolt
+births on the muzzle path read off the video (`tools/diffmax.mjs` for the
+heading, `tools/segdet.mjs`: a bolt is seen ~0.13 s after it fires), the
+Polaron's beam as on/off frames on its path.
+
+| rig | wëap 155 | input | shots | sound |
+|---|---|---|---|---|
+| s3 | loop, Reload 6 (0.2 s), BurstCount 5, BurstReload 90 (3 s), snd 205 (0.467 s), unlimited | 9.2 s hold; 0.47 s press; 2.1 s press; tap | bursts of 5 at 6.40-7.27, 10.37-11.20, 14.34-15.20 (3.1 s apart); 3; 2; 1 | per burst **two** plays: 6.39-6.88 (shot 1) and 7.05-7.53 (shot 4, the first after the play ended; a 0.17 s gap), then NOTHING for the 3 s reload; the same at 10.36 / 10.99 and 14.33 / 14.96; one play for each press |
+| l3 | the same with snd 214 (2.225 s, longer than the 0.8 s burst) | the same | the same | ONE whole 2.2 s play per burst, from the top, at its first shot (6.11, 10.09, 14.09), then 1.8 s of silence before the next burst; the third rang on 0.66 s past the release; each short press / tap one whole play |
+| l6 | snd 214, BurstReload 180 (6 s) | 15.2 s hold; 0.46 s; 2.6 s; tap | bursts 7.07 s apart | one whole play per burst (6.51, 13.58, 20.62), 4.8 s silent between; one per press |
+| loopcont | loop, Reload 6, NO burst, snd 205, unlimited | 4.1 s hold; tap | every 0.2 s | NOT a seamless loop: 7 plays 0.64-0.65 s apart (6.18, 6.83, 7.46, ...), a 0.15 s gap before each (the next shot after the sample ended); the last ran 0.34 s past the release |
+| ammol | loop, Reload 6, no burst, snd 214, ammo itself, 8 rounds | 6.1 s hold; tap | 8 (6.44-7.9), then dry | one 2.2 s play (6.46-8.69), past the last shot; nothing for the 4.5 s held dry; the empty tap silent |
+| ammoburst | l3 with ammo itself, 7 rounds | 9.6 s hold; tap | 5, then 2 at the 2nd burst | 6.12 (whole), 10.09 (whole, two shots); nothing held dry; the tap silent |
+| plainl3 | l3 WITHOUT the loop flag (control) | as l3 | as l3 | every shot its own copy: 3.06-3.09 s of overlapped sound per burst (0.8 s of shots + 2.2 s), 2.63 / 2.42 / 2.22 s for 3 / 2 / 1 shots |
+| stockhail | stock Hail Chaingun, 300 rounds | 4.1 s hold; 0.26 s; 0.67 s; tap; 4.1 s hold | a ~9-frame stream every 20 frames (0.67 s) | a whole play at each burst start (6.28, 6.97, 7.65, ... 0.67-0.69 s apart, each 0.49 s), 0.19 s silent in every burst reload; one per press |
+| polaron | stock Polaron Cannon (beam, second trigger) | `w`, Ctrl held 7.1 s; 1.1 s; 2.6 s; tap | beam on 1.1-1.2 s, off ~1 s (7.07-8.23, 9.17-10.33, 11.33-12.43, 13.43-14.13) | a whole 1.53 s play at each beam start (7.05, 9.17, 11.30, 13.40), ringing ~0.35 s past the beam's end, then silent until the next burst; one whole play per press (the tap's 0.17 s beam too) |
+
+**Findings.**
+1. **No sound through a burst reload**, for a gun (s3, l3, l6, stockhail)
+   and for a beam (polaron): every burst reload with no play in progress
+   was silent, 3 s and 6 s of it in the long rigs.
+2. **Each burst starts the sound from the top** (snd_match: each l3 play
+   matches the sample's head at a burst's first shot).
+3. **A play is never cut**: it runs to the sample's end past the burst's
+   last shot (l3, l6, polaron), past a release (every rig), past the
+   last round (ammol, ammoburst). A shorter sample than the burst (s3)
+   is restarted by the first shot after it ended; a longer one (l3)
+   covers the whole burst once.
+4. **A loop-flagged GUN does not loop at all.** Firing on and on with no
+   burst (loopcont) replays the 0.467 s sample every 0.64 s with a gap,
+   restarted by a shot: the rule is bayloop's for bays, "a shot plays the
+   sound unless a copy of it is still playing". Without the flag
+   (plainl3) every shot plays its own overlapping copy.
+5. Empty presses are silent (ammol, ammoburst taps; held dry).
+6. Not measured: a BEAM firing continuously for longer than its sample
+   (the Polaron's 1.1 s beams are shorter than its 1.48 s sound); an NPC
+   firing, or two ships firing, the same loop-flagged weapon (whether the
+   "still playing" check is per ship or per sound id: NovaJS keeps one per
+   sound id, unmeasured as in bayloop).
+7. Side note: the stock Hail Chaingun's burst-to-burst period read
+   20 frames (0.67 s) of 30 fps video for BurstCount 10 at Reload 0 and
+   BurstReload 15 (25 frames expected if the reload starts after the
+   tenth shot); s3's 3 s reload measured 3.1 s from the last shot. Not
+   followed up.
+
+**NovaJS before (main 8b86f7a8):** a loop-flagged weapon's sound was one
+seamless loop for as long as the trigger was held and a shot had left
+within `weaponLoopWindowMs`, which spanned the BurstReload: a held burst
+weapon (the Hail Chaingun, the Polaron) rang straight through every burst
+reload; and a gun's sample looped seamlessly instead of restarting at the
+next shot after it ended.
+
+**Applied (89baabcb):** `display/looping_sounds.ts`: `weaponLoopWindowMs` is the
+per-shot reload only (a beam's loop is let go at the end of a burst like
+at a release: it finishes its iteration, and the next burst starts it
+again); `wantedWeaponLoops` derives a loop only for a BEAM, so a
+loop-flagged projectile weapon's shots (their `{ loop: true }`
+SoundEvents) are played by LoopReconcileSystem as one-shots unless the
+sound still plays, exactly like a loop-flagged bay's launches. Specs:
+`looping_sounds_test.ts` ("lets a burst weapon's loop go in its burst
+reload", "never loops a projectile gun"), `sound_plugin_test.ts` ("plays a
+loop-flagged gun's bursts like the original": s3's shots heard at 1 and 4
+of each burst, nothing in the reload). Headless browser check:
+`packages/nova/scripts/loop_burst_browser.mjs` (the stock Firebird's Hail
+Chainguns).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261202-loopburst/`
+(`runs/20261202-004317-lb_s3`, `-004516-lb_stockhail-retry1`,
+`-004641-lb_l3`, `-004813-lb_loopcont`, `-004951-lb_ammol-retry1`,
+`-005050-lb_ammoburst`, `-005155-lb_plainl3`, `-005324-lb_polaron`,
+`-005444-lb_l6`: `recording.mp4` with sound, `recording.audio.mka`,
+`recording.events.json`; `tools/gen.mjs`, `tools/queue.sh`,
+`tools/env.mjs`, `tools/segdet.mjs`, `tools/diffmax.mjs`,
+`tools/summ.sh`, `scen/`, `plugins/`, `pilots/`). Seal's output was
+Built-in Output (default and system) after the runs; `novaref recover`
+ended clean (Matt matches its backup).
+
 ## Pending
 
 | id | question | status |
