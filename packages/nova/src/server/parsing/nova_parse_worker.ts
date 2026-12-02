@@ -8,6 +8,8 @@ import { computeDataFingerprint } from "novaparse/data_fingerprint";
 import type { DataFingerprintJson } from "../../common/game_data_routes.js";
 
 let dataPath: string | undefined;
+let dataContents: Map<string, unknown[]> | undefined;
+let fingerprinting: ReturnType<typeof computeDataFingerprint> | undefined;
 
 let novaParse: NovaParse | undefined;
 const api = {
@@ -38,6 +40,10 @@ const api = {
         // with it, Comlink carries the rejection to server.ts, and the
         // server refuses to start (load_nova_parse.ts).
         dataPath = path;
+        // Started now, so reading and digesting the resources overlaps the
+        // parse; dataFingerprint() awaits it.
+        fingerprinting = computeDataFingerprint(new NodeDataSource(), path);
+        fingerprinting.catch(() => { });
         this.novaParse = Comlink.proxy(await loadServerNovaParse(path));
     },
     /**
@@ -45,12 +51,25 @@ const api = {
      * docs/byo_data.md): read and hashed here, off the main thread.
      */
     async dataFingerprint(): Promise<DataFingerprintJson> {
-        if (dataPath === undefined) {
+        if (dataPath === undefined || !fingerprinting) {
             throw new Error('dataFingerprint before init');
         }
-        const { fingerprint, manifest } = await computeDataFingerprint(
-            new NodeDataSource(), dataPath);
-        return { fingerprint, files: [...manifest.files] };
+        const { fingerprint, manifest, contents } = await fingerprinting;
+        dataContents = new Map(contents.map(c => [c.prefix, [...c.resources]]));
+        return {
+            fingerprint,
+            plugins: manifest.plugins.map(p => ({
+                prefix: p.prefix, count: p.count, digest: p.digest,
+                types: p.types.map(t => ({ ...t })),
+            })),
+        };
+    },
+    /**
+     * One plug-in's loaded resources ([type, id, name, data hash]), for a
+     * client naming the resources its own copy differs in.
+     */
+    async dataContents(prefix: string): Promise<unknown[] | undefined> {
+        return dataContents?.get(prefix);
     },
     novaParse,
 }

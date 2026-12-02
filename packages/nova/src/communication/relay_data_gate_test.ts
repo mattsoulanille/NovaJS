@@ -12,13 +12,14 @@ import { liveWireFingerprint } from './wire_schemas.js';
 // runs ONE game-data set, so a joiner with different files is refused with
 // a reason that names them, and kept out of the room's votes and inputs.
 
+const NOVA = { prefix: 'nova', count: 1, digest: '01', types: [{ type: 'shïp', count: 1, digest: '01' }] };
 const STOCK: DataDeclaration = {
     fingerprint: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-    files: [{ path: 'Nova Files/Nova Data 1.ndat', size: 10, sha256: '01' }],
+    plugins: [NOVA],
 };
 const WITH_PLUGIN: DataDeclaration = {
     fingerprint: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-    files: [...STOCK.files, { path: 'Plug-ins/Nuke.rez', size: 3, sha256: '02' }],
+    plugins: [NOVA, { prefix: 'Nuke', count: 3, digest: '02', types: [{ type: 'wëap', count: 3, digest: '02' }] }],
 };
 
 describe('RollbackRelay data gate', () => {
@@ -77,7 +78,7 @@ describe('RollbackRelay data gate', () => {
             expect(c.catchUp).toBeFalse();
             expect(c.refusal?.kind === 'joinRefused' && c.refusal.reason).toBe(
                 `game data differs from this room's (yours ${WITH_PLUGIN.fingerprint}, `
-                + `the room's ${STOCK.fingerprint}): Only you have: Plug-ins/Nuke.rez`);
+                + `the room's ${STOCK.fingerprint}): Only you have: Nuke`);
             expect(warn).toHaveBeenCalledWith(jasmine.stringMatching(/Refusing join of c: game data differs/));
         });
 
@@ -103,7 +104,7 @@ describe('RollbackRelay data gate', () => {
         const a = replyTo('a');
         expect(a.catchUp).toBeFalse();
         expect(a.refusal?.kind === 'joinRefused' && a.refusal.reason)
-            .toContain('Only the room has: Plug-ins/Nuke.rez');
+            .toContain('Only the room has: Nuke');
         join('b', WITH_PLUGIN);
         expect(replyTo('b').catchUp).toBeTrue();
         // Declaring nothing means "the server's files" (older clients, the

@@ -25,9 +25,10 @@
  * Client-local module: nothing here touches simulation state.
  */
 import {
-    describeDataManifestDiff, diffDataManifests,
+    DATA_FINGERPRINT_VERSION, describeDataManifestDiff, diffDataManifests,
+    PluginResources, ResourceDigest,
 } from 'novaparse/data_manifest';
-import { roomDataPath } from '../common/game_data_paths.js';
+import { roomDataPath, serverDataContentsPath } from '../common/game_data_paths.js';
 import type { DataDeclaration } from '../communication/rollback_protocol.js';
 
 /** How many fingerprint digits a partition room's name carries. */
@@ -43,11 +44,14 @@ export function partitionRoomName(systemId: string,
 export type RoomData = DataDeclaration & { pinnedBy?: 'server' | 'players' };
 
 /**
- * What the player is told when a system's room runs other files: a title
- * line and one line per group of differing files.
+ * What the player is told when a system's room runs other data: a title
+ * line and one line per differing plug-in (by prefix), naming the
+ * resources that differ when both sides' per-resource lists are at hand
+ * (`detail`), else the resource types.
  */
 export function describeRoomDataMismatch(mine: DataDeclaration,
-    room: RoomData): string[] {
+    room: RoomData,
+    detail: { mine?: PluginResources, theirs?: PluginResources } = {}): string[] {
     return [
         room.pinnedBy === 'server'
             ? 'This server plays with different game files from yours, so you '
@@ -55,10 +59,13 @@ export function describeRoomDataMismatch(mine: DataDeclaration,
             : 'Other players are in this system with different game files, so '
             + 'you are flying here without them.',
         ...describeDataManifestDiff(diffDataManifests(
-            { version: 1, files: mine.files },
-            { version: 1, files: room.files })),
+            { version: DATA_FINGERPRINT_VERSION, plugins: mine.plugins },
+            { version: DATA_FINGERPRINT_VERSION, plugins: room.plugins }, detail)),
     ];
 }
+
+/** At most this many plug-ins' resource lists are fetched for one notice. */
+const MAX_DETAIL_FETCHES = 8;
 
 export class RoomKeys {
     private readonly keys = new Map<string, string>();
@@ -71,7 +78,40 @@ export class RoomKeys {
         private readonly notify: (lines: string[]) => void,
         private readonly fetchImpl: typeof fetch =
             (...args: Parameters<typeof fetch>) => fetch(...args),
+        /**
+         * This client's own per-plug-in resource lists, when it has them
+         * (a mounted folder): with the server's (fetched per plug-in), a
+         * notice names the resources that differ, not just their types.
+         */
+        private readonly localContents?: () => PluginResources | undefined,
     ) { }
+
+    /** The server's resource lists of the plug-ins that differ, if it has them. */
+    private async serverContents(mine: DataDeclaration, room: RoomData):
+        Promise<PluginResources | undefined> {
+        if (room.pinnedBy !== 'server' || !this.localContents?.()) {
+            return undefined;
+        }
+        const theirs = new Map(room.plugins.map(p => [p.prefix, p.digest]));
+        const differing = mine.plugins.filter(p =>
+            theirs.has(p.prefix) && theirs.get(p.prefix) !== p.digest)
+            .slice(0, MAX_DETAIL_FETCHES);
+        const lists = new Map<string, readonly ResourceDigest[]>();
+        await Promise.all(differing.map(async ({ prefix }) => {
+            try {
+                const response = await this.fetchImpl(serverDataContentsPath
+                    + encodeURIComponent(prefix) + '.json', { cache: 'no-store' });
+                const list = response.ok
+                    ? await response.json() as ResourceDigest[] | null : null;
+                if (list) {
+                    lists.set(prefix, list);
+                }
+            } catch {
+                // Type-level detail only.
+            }
+        }));
+        return lists;
+    }
 
     /** The room `systemId` was last resolved to (the system id itself if never). */
     keyFor(systemId: string): string {
@@ -102,7 +142,10 @@ export class RoomKeys {
                             ? 'server ' + room.fingerprint : 'room ' + systemId;
                         if (!this.told.has(topic)) {
                             this.told.add(topic);
-                            this.notify(describeRoomDataMismatch(mine, room));
+                            this.notify(describeRoomDataMismatch(mine, room, {
+                                mine: this.localContents?.(),
+                                theirs: await this.serverContents(mine, room),
+                            }));
                         }
                     }
                 }

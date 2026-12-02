@@ -435,7 +435,8 @@ const runtime: ClientRuntime = {
     autopilot: undefined,
     // Which room each system entry joins: a room running other game
     // files is not this player's (client/room_keys.ts, docs/byo_data.md).
-    roomKeys: new RoomKeys(simulationGameData.getDataDeclaration(), showDataNotice),
+    roomKeys: new RoomKeys(simulationGameData.getDataDeclaration(), showDataNotice,
+        undefined, () => window.novaBoot?.local?.mount.contents),
 };
 window.novaSim = simulationControl;
 // Harness handle: which room each system entry joined (room_keys.ts).

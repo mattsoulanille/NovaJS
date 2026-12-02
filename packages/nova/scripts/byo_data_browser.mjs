@@ -515,10 +515,85 @@ if (PHASES.includes('multi')) {
     console.log(`  C's room: ${cRoom}; notice: ${JSON.stringify(notice)}`);
     await c.screenshot({ path: path.join(OUT, 'multi_different_files_C.png') });
     check(cRoom !== system && cRoom?.startsWith(system + '#'), 'multi: different files fly in their own data\'s room');
-    check(Boolean(notice?.includes('Only you have: Plug-ins/Starbridge Bay.rez')),
+    check(Boolean(notice?.includes('Only you have: Starbridge Bay')),
         'multi: the player is told which files differ');
     const cSeesA = await c.evaluate(u => window.displayWorld?.entities.has(u), aUuid);
     check(!cSeesA, 'multi: different files do not share a simulation');
+}
+
+// ── converted: a Mac-fork server and a browser on the .rez copy ───────
+if (PHASES.includes('converted')) {
+    // MAC_PORT: a server whose Nova_Data holds Mac resource-fork plug-ins;
+    // CONVERTED_DIR: the same data with every Mac plug-in converted to .rez
+    // (plugconvert -rez; top-level X -> X/X.rez). The two must fingerprint
+    // alike, so the browser lands in the server's own (archived) rooms.
+    const MAC_PORT = process.env.MAC_PORT;
+    const CONVERTED_DIR = process.env.CONVERTED_DIR;
+    if (!MAC_PORT || !CONVERTED_DIR) {
+        throw new Error('Set MAC_PORT and CONVERTED_DIR for the converted phase');
+    }
+    const SERVER = `http://localhost:${MAC_PORT}`;
+    const system = 'nova:130';
+    const files = [];
+    const walk = (abs, rel) => {
+        for (const name of fs.readdirSync(abs)) {
+            if (name.startsWith('.')) {
+                continue;
+            }
+            const full = path.join(abs, name);
+            const r = rel ? `${rel}/${name}` : name;
+            if (fs.statSync(full).isDirectory()) {
+                walk(full, r);
+            } else {
+                files.push({ path: r, url: FILES + serve(full) });
+            }
+        }
+    };
+    walk(CONVERTED_DIR, '');
+    console.log(`converted folder: ${files.length} files, ${(folderBytes(files) / 1e6).toFixed(1)} MB`);
+    const serverData = await (await fetch(`${SERVER}/gameData/dataFingerprint.json`)).json();
+
+    const macBrowser = await launch('macpeer');
+    const macPage = await macBrowser.newPage();
+    watch(macPage, 'server-data peer');
+    await macPage.goto(`${SERVER}/?mute=1&system=${encodeURIComponent(system)}`,
+        { waitUntil: 'domcontentloaded' });
+    await waitKind(macPage, ['inSpace']);
+
+    const rezBrowser = await launch('rezpeer');
+    const rezPage = await rezBrowser.newPage();
+    watch(rezPage, '.rez peer');
+    const cold = await mountAndWait(rezPage,
+        `${SERVER}/?mute=1&byoTestHook&choose&system=${encodeURIComponent(system)}`,
+        'converted', files, ['inSpace']);
+    const boot = await bootTimings(rezPage);
+    measure('converted cold: folder handed over to in space', { ...cold, boot });
+    console.log(`  server ${serverData.fingerprint}, .rez copy ${boot?.local?.fingerprint}`);
+    check(boot?.local?.fingerprint === serverData.fingerprint,
+        'converted: the .rez copy fingerprints exactly as the Mac-fork server');
+    const room = await rezPage.evaluate(s => window.novaRoomKeys?.keyFor(s), system);
+    check(room === system, `converted: the .rez peer joins the server's own room (${room})`);
+    const notice = await rezPage.evaluate(() => document.getElementById('nova-data-notice')?.innerText ?? null);
+    check(notice === null, 'converted: no "different game files" notice');
+    await wait(5000);
+    const shipOf = page => page.evaluate(() => {
+        for (const [uuid, entity] of window.displayWorld?.entities ?? []) {
+            for (const [component] of entity.components) {
+                if (component.name === 'ShipControl') {
+                    return uuid;
+                }
+            }
+        }
+        return null;
+    });
+    const macShip = await shipOf(macPage);
+    const rezShip = await shipOf(rezPage);
+    const rezSeesMac = await rezPage.evaluate(u => window.displayWorld?.entities.has(u), macShip);
+    const macSeesRez = await macPage.evaluate(u => window.displayWorld?.entities.has(u), rezShip);
+    check(rezSeesMac && macSeesRez,
+        'converted: the server-data player and the .rez player see each other');
+    await rezPage.screenshot({ path: path.join(OUT, 'converted_rez_peer.png') });
+    await macPage.screenshot({ path: path.join(OUT, 'converted_server_peer.png') });
 }
 
 for (const { browser, profile } of browsers) {

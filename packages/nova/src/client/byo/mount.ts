@@ -1,14 +1,17 @@
 /**
  * Mounting the player's own EV Nova folder (docs/byo_data.md): read the
- * folder's layout, list its files, and compute the data fingerprint —
- * reading and hashing only files whose (path, size, modification time) the
- * hash cache does not know, so an unchanged folder mounts without reading
- * a byte of it. Nothing is parsed here; the parse worker does that.
+ * folder's layout, list its files, and compute the data fingerprint (a
+ * digest of the resources the loader loads) — reading and digesting only
+ * files whose (path, size, modification time) the cache does not know, so
+ * an unchanged folder mounts without reading a byte of it. Only resource
+ * maps are read here; the parse worker does the parsing.
  */
 import { BlobDataEntry, BlobDataSource } from 'novaparse/data_source';
 import {
-    DataFileHasher, fingerprintDataFiles, planDataFiles, sha256Hex,
+    buildDataContents, DataFileDigester, digestFileBytes, planDataFiles,
+    ResourceDigest, summarizeDataContents,
 } from 'novaparse/data_fingerprint';
+import type { PluginResources } from 'novaparse/data_manifest';
 import type { NovaSubPaths } from 'novaparse/id_space_handler';
 import type { DataFingerprintJson } from '../../common/game_data_routes.js';
 import {
@@ -23,6 +26,8 @@ export interface MountedFolder {
     readonly source: BlobDataSource;
     readonly subPaths: NovaSubPaths;
     readonly fingerprint: DataFingerprintJson;
+    /** Each plug-in's loaded resources (to name the ones that differ). */
+    readonly contents: PluginResources;
     /** How the folder was read (layout notes), for the player. */
     readonly notes: readonly string[];
     /** Plug-ins this browser cannot read (Mac resource-fork files). */
@@ -30,7 +35,7 @@ export interface MountedFolder {
     readonly timings: {
         readonly scanMs: number,
         readonly fingerprintMs: number,
-        /** Files read and hashed (not in the hash cache). */
+        /** Files read and digested (not in the digest cache). */
         readonly hashedFiles: number,
         readonly hashedBytes: number,
         readonly cachedFiles: number,
@@ -61,33 +66,34 @@ export async function mountFolder(picked: DirectoryLike): Promise<MountedFolder>
             keys.set(file.path, hashKey(file.relativePath, size, entry.lastModified ?? 0));
         }
     }
+    // The cache holds each file's resource digests (JSON), so a warm
+    // mount reads no file at all.
     const cached = await loadHashes([...keys.values()]);
     const fresh = new Map<string, string>();
     let hashedFiles = 0;
     let hashedBytes = 0;
-    const hasher: DataFileHasher = async file => {
+    const digester: DataFileDigester = async file => {
         if (file.fork !== 'data') {
             // A Mac resource-fork plug-in: no bytes this browser can read.
             return undefined;
         }
         const key = keys.get(file.path);
-        const entry = source.entry(file.path);
-        if (!key || !entry) {
+        if (!key) {
             return undefined;
         }
-        const size = Number(key.split('\n')[1]);
         const known = cached.get(key);
         if (known !== undefined) {
-            return { size, sha256: known };
+            return JSON.parse(known) as ResourceDigest[] | null ?? undefined;
         }
         const bytes = await source.readFile(file.path, 'data');
-        const sha256 = await sha256Hex(bytes);
-        fresh.set(key, sha256);
+        const digests = await digestFileBytes(bytes);
+        fresh.set(key, JSON.stringify(digests ?? null));
         hashedFiles++;
         hashedBytes += bytes.byteLength;
-        return { size: bytes.byteLength, sha256 };
+        return digests;
     };
-    const { fingerprint, manifest } = await fingerprintDataFiles(plan, hasher);
+    const { fingerprint, manifest, contents } = await summarizeDataContents(
+        await buildDataContents(plan, digester));
     await saveHashes(fresh);
     const done = performance.now();
 
@@ -96,7 +102,14 @@ export async function mountFolder(picked: DirectoryLike): Promise<MountedFolder>
         entries,
         source,
         subPaths,
-        fingerprint: { fingerprint, files: [...manifest.files] },
+        fingerprint: {
+            fingerprint,
+            plugins: manifest.plugins.map(p => ({
+                prefix: p.prefix, count: p.count, digest: p.digest,
+                types: p.types.map(t => ({ ...t })),
+            })),
+        },
+        contents: new Map(contents.map(c => [c.prefix, c.resources])),
         notes: layout.notes,
         unsupported: plan.filter(f => f.fork === 'resource').map(f => f.relativePath),
         timings: {

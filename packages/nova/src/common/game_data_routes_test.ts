@@ -31,7 +31,7 @@ function context(): GameDataRouteContext {
     return {
         gameData: new GameDataAggregator([embeddedObjects()], () => { }),
         systemResources: { has: async () => false, get: async () => ({}) },
-        dataFingerprint: Promise.resolve({ fingerprint: 'f', files: [] }),
+        dataFingerprint: Promise.resolve({ fingerprint: 'f', plugins: [] }),
     };
 }
 
@@ -83,7 +83,7 @@ describe('game-data routes without a framework', () => {
         expect((await handleGameDataRequest(ctx, 'POST', '/gameData/data/batch', '[]'))?.status)
             .toBe(400);
         expect(JSON.parse((await handleGameDataRequest(ctx, 'GET',
-            '/gameData/dataFingerprint.json'))!.body as string)).toEqual({ fingerprint: 'f', files: [] });
+            '/gameData/dataFingerprint.json'))!.body as string)).toEqual({ fingerprint: 'f', plugins: [] });
         expect(await handleGameDataRequest(ctx, 'GET', '/browser_bundle.js')).toBeUndefined();
     });
 });

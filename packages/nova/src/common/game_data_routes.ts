@@ -143,14 +143,12 @@ export async function resolveBatch(
 
 /**
  * The served game-data fingerprint (`/gameData/dataFingerprint.json`):
- * novaparse data_fingerprint.ts's fingerprint and manifest files, which
- * is also exactly what a joinRequest declares (rollback_protocol.ts
+ * novaparse data_fingerprint.ts's fingerprint and per-plug-in summary,
+ * which is also exactly what a joinRequest declares (rollback_protocol.ts
  * DataDeclaration).
  */
-export interface DataFingerprintJson {
-    fingerprint: string;
-    files: { path: string, size: number, sha256?: string }[];
-}
+export type { DataDeclaration as DataFingerprintJson } from "../communication/rollback_protocol.js";
+import type { DataDeclaration as DataFingerprintJson } from "../communication/rollback_protocol.js";
 
 /** A system's resource list source (server/system_resources.ts SystemResourceCache). */
 export interface SystemResourceSource {

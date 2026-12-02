@@ -6,9 +6,9 @@
  *            visit re-reads the same folder after one permission click
  *            (Chrome keeps handles in IndexedDB; the permission itself
  *            lapses when the last tab of the site closes);
- *   hashes   each file's SHA-256 keyed by (path, size, modification
- *            time), so a reload with unchanged files computes the data
- *            fingerprint without reading them again.
+ *   hashes   each file's resource digests keyed by (path, size,
+ *            modification time), so a reload with unchanged files computes
+ *            the data fingerprint without reading them again.
  *
  * Every call degrades to "nothing remembered" when IndexedDB is not
  * available (a private window): the player picks again, the files are
@@ -79,8 +79,9 @@ export async function forgetFolder(): Promise<void> {
     }
 }
 
+/** v2: the value is the file's resource digests (data_fingerprint.ts), as JSON. */
 export function hashKey(path: string, size: number, lastModified: number): string {
-    return `${path}\n${size}\n${lastModified}`;
+    return `v2\n${path}\n${size}\n${lastModified}`;
 }
 
 /** Many hashes in one transaction: key -> hash, for the keys stored. */

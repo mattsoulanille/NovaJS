@@ -4,7 +4,9 @@ import { v4 } from "uuid";
 import { warnThrottled } from "../common/log_throttle.js";
 import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
 import { ArchiveBaseline, canonicalDesyncHash, DataDeclaration, DesyncDump, InputRecord, PROTOCOL_VERSION, RoomSpeed, RoomSpeedState, STATE_HASH_INTERVAL, unwrapRollbackMessage, wrapRollbackMessage } from "./rollback_protocol.js";
-import { describeDataManifestDiff, diffDataManifests } from "novaparse/data_manifest";
+import {
+    DATA_FINGERPRINT_VERSION, describeDataManifestDiff, diffDataManifests,
+} from "novaparse/data_manifest";
 import { liveWireFingerprint } from "./wire_schemas.js";
 import type { InputRefusal, SimulationInput } from "./simulation_input.js";
 import type { RoomRules } from "../nova_plugin/core/index.js";
@@ -742,8 +744,8 @@ export class RollbackRelay {
             return undefined;
         }
         const lines = describeDataManifestDiff(diffDataManifests(
-            { version: 1, files: declared.files },
-            { version: 1, files: room.files }));
+            { version: DATA_FINGERPRINT_VERSION, plugins: declared.plugins },
+            { version: DATA_FINGERPRINT_VERSION, plugins: room.plugins }));
         return `game data differs from this room's (yours ${declared.fingerprint}, `
             + `the room's ${room.fingerprint})`
             + (lines.length > 0 ? ': ' + lines.join('; ') : '');
