@@ -7,6 +7,7 @@ import {
 } from './item_grid.js';
 import { formatAvailableMass, formatMass } from './outfitter.js';
 import { infoDialogName } from './ship_info.js';
+import { shipyardRefusalCaption } from './shipyard.js';
 
 /**
  * The shipyard/outfitter tile caption, the More Info dialog's name strip
@@ -222,5 +223,28 @@ describe('caption strings against the real Nova data', () => {
     it('carries the Long Name the info dialog prints', async () => {
         expect(infoDialogName(await ship('nova:128')))
             .toBe('Sigma Shipyards Alpha class Shuttle');
+    });
+});
+
+describe('shipyard refusal caption', () => {
+    const refused = (reason: string, message = `refused: ${reason}`) =>
+        ({ allowed: false as const, reason, message });
+
+    it('says nothing for an unaffordable hull or an unmet Require, as the '
+        + 'original (reference ryllprices: Viper and IDA Frigate at Ryll)',
+        () => {
+            expect(shipyardRefusalCaption(refused('credits'))).toBe('');
+            expect(shipyardRefusalCaption(refused('require'))).toBe('');
+            expect(shipyardRefusalCaption({ allowed: true })).toBe('');
+        });
+
+    it('keeps the other refusals and the buy-and-keep shortfall', () => {
+        expect(shipyardRefusalCaption(refused('fightersDeployed')))
+            .toBe('refused: fightersDeployed');
+        expect(shipyardRefusalCaption(refused('notAvailableToday')))
+            .toBe('refused: notAvailableToday');
+        // Ship storage's Option-click (a NovaJS enhancement) still says why.
+        expect(shipyardRefusalCaption(refused('credits'), true))
+            .toBe('refused: credits');
     });
 });

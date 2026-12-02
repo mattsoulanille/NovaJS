@@ -97,6 +97,29 @@ export const OWN_SHIP_HINT =
  */
 export const SHIPYARD_CAPTION_ROW = 100;
 
+/**
+ * The caption under the description for a refused hull. The original greys
+ * Buy Ship and says NOTHING for a hull the player cannot afford or whose
+ * Require is unmet (reference "Ryll shipyard prices (ryllprices)": the
+ * Viper at 73,190 with 25,000 credits, the IDA Frigate without its
+ * licences, a blank pane under both), as its outfitter does for the same
+ * two refusals (reference "Outfitter refusal captions"). Other refusals
+ * keep their caption (unmeasured), and so does ship storage's buy-and-keep,
+ * a NovaJS enhancement with no original to match.
+ */
+export function shipyardRefusalCaption(
+    check: { allowed: true } | { allowed: false, reason: string,
+        message: string },
+    keep = false): string {
+    if (check.allowed) {
+        return '';
+    }
+    if (check.reason === 'require' || (check.reason === 'credits' && !keep)) {
+        return '';
+    }
+    return check.message;
+}
+
 export class Shipyard extends Menu<Entity> {
     private pictContainer = new PIXI.Container();
     itemGrid?: ItemGrid<ShipData>;
@@ -582,11 +605,9 @@ export class Shipyard extends Menu<Entity> {
             ? canBuyAndKeep(ship, context) : canBuyShip(ship, context);
         this.buttons.buy.state =
             (stockCheck.allowed && check.allowed) ? 'normal' : 'grey';
-        if (stockCheck.allowed) {
-            this.text.status.text = check.allowed ? '' : check.message;
-        } else {
-            this.text.status.text = stockCheck.message;
-        }
+        this.text.status.text = stockCheck.allowed
+            ? shipyardRefusalCaption(check, keep)
+            : shipyardRefusalCaption(stockCheck);
         // Ship storage's buy-and-keep, said where a buyable hull's denial
         // would otherwise be; for your own class, how to buy it at all.
         this.keepHint.text = ownClass ? OWN_SHIP_HINT : KEEP_HINT;
@@ -756,7 +777,7 @@ export class Shipyard extends Menu<Entity> {
         }
         const stockCheck = canBuyStockShip(newShip, this.stockContext());
         if (!stockCheck.allowed) {
-            this.text.status.text = stockCheck.message;
+            this.text.status.text = shipyardRefusalCaption(stockCheck);
             return undefined;
         }
         const check = keep ? canBuyAndKeep(newShip, context)
@@ -764,7 +785,7 @@ export class Shipyard extends Menu<Entity> {
         if (!check.allowed) {
             // Affordability is already reflected in the greyed Buy
             // button; this covers the keyboard shortcut path too.
-            this.text.status.text = check.message;
+            this.text.status.text = shipyardRefusalCaption(check, keep);
             return undefined;
         }
         return context;
