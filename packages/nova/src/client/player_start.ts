@@ -25,7 +25,7 @@ import {
     playerDiscovery, PlayerShipSelector, CreditsComponent, GameDateComponent,
     ControlledByComponent, StrictPlayComponent, PlayerNamesComponent,
     PlayerNames, derivedShipName, sanitizePlayerName, sanitizeShipName,
-    alwaysDominatedStellars, DominatedComponent,
+    alwaysDominatedStellars, DominatedComponent, newPilotKnownSystems,
 } from '../nova_plugin/player/index.js';
 import { displayName } from '../nova_plugin/core/index.js';
 import { makeShip, OutfitsStateComponent } from '../nova_plugin/ship/index.js';
@@ -42,6 +42,7 @@ import {
     resetSave, restoreClientSaveState, restorePlayerState, savedFleetArmament,
 } from '../nova_plugin/pilot/index.js';
 import { ensurePlayerStateComponents } from '../spaceport/mission_session.js';
+import { systemVisible } from '../spaceport/system_graph_data.js';
 import { clearPilotProfile, loadPilotProfile } from '../title/client_prefs.js';
 import { chooseChar } from '../title/char_choice.js';
 import { getActivePilot, touchPilotBySaveKey } from '../title/pilot_registry.js';
@@ -387,6 +388,26 @@ export async function preparePlayerStart(runtime: ClientRuntime,
         } else {
             console.warn(`Unknown system id '${requestedSystem}'. `
                 + `Using ${systemId}.`);
+        }
+    }
+    if (!save) {
+        // A brand-new pilot already knows its start system and every
+        // system linked to it that it can see, as the original's New
+        // Pilot writes them (discovery.ts newPilotKnownSystems), judged
+        // by the bits the chär's OnStart left. The store is pointed at
+        // this pilot's own key already (see the OnStart note above).
+        try {
+            const start = await gameData.data.System.get(systemId);
+            const links = start.links.filter(link => ids.System.includes(link));
+            const linked = new Map(await Promise.all(links.map(async link =>
+                [link, await gameData.data.System.get(link)] as const)));
+            const bits = ship.components.get(ControlBitsComponent) ?? new Set();
+            for (const id of newPilotKnownSystems(systemId, links,
+                link => systemVisible(linked.get(link)!, bits))) {
+                playerDiscovery.markVisited(id);
+            }
+        } catch (e) {
+            console.warn('Failed to load the start system\'s links:', e);
         }
     }
     return { ship, systemId };

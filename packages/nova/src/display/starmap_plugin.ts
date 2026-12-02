@@ -106,6 +106,8 @@ export class NebulaTestSchedule {
 /** The `window.novaDiscovery` levers (see window_hooks.ts). */
 export interface DiscoveryHooks {
     level(id: string): DiscoveryLevel;
+    /** The record as the player made it (no stacked-copy read-through). */
+    entries(): [string, number][];
     mark(ids: string[], level: DiscoveryLevel): void;
     markAll(level?: DiscoveryLevel): Promise<void>;
 }
@@ -417,6 +419,7 @@ export const StarmapPlugin: Plugin = {
             // against the reference captures' mid-game pilot.
             const discoveryHooks: DiscoveryHooks = {
                 level: (id: string) => discovery.level(id),
+                entries: () => discovery.entries(),
                 mark: (ids: string[], level: DiscoveryLevel) =>
                     discovery.markMany(ids, level),
                 markAll: async (level: DiscoveryLevel = DISCOVERY_LANDED) => {

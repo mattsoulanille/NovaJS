@@ -227,6 +227,38 @@ export function discoveryNCBOperators(access: DiscoveryAccess,
     };
 }
 
+/**
+ * The systems a BRAND-NEW pilot already knows: the start system and every
+ * system it links to that the player can see, all at
+ * {@link DISCOVERY_ENTERED} (the original's
+ * pilot file holds them at exploration 1 the moment New Pilot writes it).
+ *
+ * MEASURED (reference "New pilot's explored systems (newmap)",
+ * 2026-12-02, docs/reference_experiments.md): every pilot the original's
+ * New Pilot made held exactly its start system and that system's hyperlink
+ * neighbours — Fomalhaut + 4, Kania + 5 (Tichel 78 map units away
+ * included, Tenetria 54 away but two jumps not), Moonrise + HJG-1034,
+ * a plug-in chär's Turbulence HQ + 4 — never a second ring, never a
+ * nearby unlinked system. The map then labels all of them and draws their
+ * own neighbours as the dim unexplored rings. Only the creation does
+ * this: entering a system later explores that system alone (a Moonrise
+ * pilot that jumped to HJG-1034 still saw HJG-1034's neighbours as rings).
+ *
+ * A LINK THE PLAYER CANNOT SEE IS LEFT OUT: a Kerella pilot got Procyon 147
+ * (Visibility !b36) and Sol 130 (!(b147 | b305)) but not their hidden
+ * stacked twins 1127 (b25) and 531 (b147 | b305), which Kerella links too.
+ * `visible` is that test (the sÿst Visibility against the new pilot's
+ * control bits). The chär OnStart's `Xxxx` is separate and explores only
+ * the system it names (`X237` gave Kel'ariy and none of its neighbours).
+ *
+ * `links` is the start system's Con slots as the data gives them.
+ */
+export function newPilotKnownSystems(startId: string,
+    links: readonly string[], visible: (systemId: string) => boolean)
+    : string[] {
+    return [...new Set([startId, ...links.filter(visible)])];
+}
+
 /** Test seam: forget which unknown sÿst ids have already been warned about. */
 export function resetDiscoveryNCBWarnings(): void {
     warnedUnknownSystems.clear();
