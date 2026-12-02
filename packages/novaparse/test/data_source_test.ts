@@ -145,11 +145,13 @@ describe("the parser on a browser's bytes", () => {
                 { path: "Plug-ins/Old Mac Plug-in", data: new Uint8Array(0) }]);
             const np = quiet(new NovaParse("", false, undefined, withMacPlugin));
             const report = await np.loadReport;
-            expect(report.skippedFiles).toEqual([jasmine.objectContaining({
+            // (The fixture's "dontparseme.mp3" is listed too, as not game data.)
+            expect(report.skippedFiles.filter(s => !s.notAPlugin)).toEqual([jasmine.objectContaining({
                 path: "Plug-ins/Old Mac Plug-in",
                 resourceForkOnly: true,
             })]);
-            expect(report.skippedFiles[0].reason).toContain("Use the Windows .rez version");
+            expect(report.skippedFiles.find(s => s.resourceForkOnly)?.reason)
+                .toContain("Use the Windows .rez version");
             expect(report.readFiles).toEqual([
                 "Nova Files/Data File 1.ndat",
                 "Plug-ins/Old Mac Plug-in",
