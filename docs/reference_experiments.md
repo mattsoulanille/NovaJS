@@ -39087,6 +39087,97 @@ measured (the strip and row were off screen at 1080).
 (`runs/20261201-233343-ashenmap_win/`, `runs/20261201-235003-ashenmap_full/`
 shots 03-09, the scenarios, pilot and plug-in copies).
 
+### Outfitter bulk-buy limit (qtycap), NOVAREF_OWNER=qtycap: the option-click quantity dialog never offers more than 32000, in the outfitter and the trade center, Buy and Sell; an entry above the offer is refused and the offer put back; the owned count goes on to the item's Max (32767 reached); an oütf Max of 0 or -1 means NONE can be bought ("Can't have any of this item!"), not unlimited (2026-12-01)
+
+**Question** (Matthew, on NovaJS's "Enter quantity: 9999" for an unlimited
+outfit): "Let's allow this to default to 32000 if that's the actual limit
+(or 32767 or whatever it is)." NovaJS clamped the outfitter's prefill at
+`BULK_BUY_LIMIT` 9999, a guess.
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/qc_qtycap.mjs` (new oütf
+560-564 in the free 522-599 gap, with the shared testkit; Kit Port's
+SpecialTech 9000): all weigh nothing, cost 1 credit, ModType 13 (ignored):
+560 QC Max0 (Max 0), 561 QC MaxNeg (Max -1), 562 QC Max32k (Max 32767), 563
+QC Hold (ModType 2 +32000 t, Max 1), 564 QC Pricey (Max 0, 61,035 cr).
+Pilots `scripts/novaref/pilots/qc_rich.json` (Kit Lancer, 200 t hold, at
+Kit Port, 2,000,000,000 credits) and `qc_poor.json` (12,345 credits).
+Window coordinates: grid cells (84|167|250|333, 170), Buy 370,443, Sell
+476,443, Done 582,443, the dialog's Cancel 375,318; trade center Buy
+312,409, Sell 418,409.
+
+| run | action | result |
+|---|---|---|
+| `qc_rich` | select QC Max0 (Max 0), option-click Buy | **no dialog**: Buy greyed, "Can't have any of this item!" |
+| | QC MaxNeg (Max -1), the same | the same: "Can't have any of this item!" |
+| | QC Max32k (Max 32767), option-click Buy | "Enter quantity:" prefilled **32000**, selected |
+| | type 32001, Return | **refused**: nothing bought, the field back to 32000, selected |
+| | type 100000 (six digits accepted), Return; 40000, Return | the same, each time |
+| | Return | **32000 bought**: the tile reads 32000, Sell lit |
+| | option-click Buy | prefilled **767** (the rest of the Max) |
+| | Return | the tile reads **32767**; Buy greyed, "Can't have any more!" |
+| | option-click Sell | prefilled **32000** |
+| | type 32767, Return | refused, 32000 put back; Cancel |
+| | QC Pricey (Max 0), select | "Can't have any of this item!" (its Max, not its price) |
+| | QC Hold, plain Buy; trade center | "Free cargo space: 32200 tons"; the status bar's Free reads **32000** |
+| | option-click Buy (Food, 60 cr) | prefilled **32000** |
+| | Return | 32000 t of food; the list says 200 tons free, but Buy is **greyed** and the status bar's Free reads 0 |
+| | option-click Sell (32000 held) | prefilled 32000; Cancel; Leave |
+| `qc_poor` | QC Max32k, option-click Buy with exactly 12,345 credits | prefilled **12345** |
+
+The pilot written at the Leave holds 32767 of oütf 562, one QC Hold and
+32000 t of food (pilot_summary / readPilot).
+
+**Findings.**
+1. **The dialog's ceiling is 32000**, the same in the outfitter and the
+   trade center and for Buy and Sell: the prefill is min(32000, what the
+   item's checks allow). It is not an owned-count limit: a second dialog
+   offered the 767 left to the Max.
+2. **An entry above the offer is refused**, not clamped, in the outfitter
+   as in the trade center (tradeqty): Return buys nothing and puts the
+   offer back, selected. The field takes at least six digits.
+3. **The owned count reaches the Max**: 32767 of a Max-32767 item, kept in
+   the pilot.
+4. **Max 0 and Max -1 mean "none"**: the item cannot be bought at all
+   ("Can't have any of this item!", Buy greyed). No stock oütf has a Max
+   below 1 (stock uses 9999 or 32000 for "lots"); several plug-ins do
+   (arpia, Dark Kestrel, extra-outfits, More Blasters CHEAT's TripHammer
+   Railgun, Max 0 at TechLevel 11).
+5. **Credits bound the offer below the ceiling**: 12,345 credits offered
+   12345 of a 1-credit item.
+6. **Side finding, a 32000-ton hold.** With a 32,200 t hold the status bar
+   read Free 32000, and with 32000 t aboard the trade center greyed Buy
+   while its own line still said 200 tons free: the hold seems to stop at
+   32000 t (where the cap applies, the hull or the total, not separated).
+7. **Side finding, credits.** The pilot written with 2,000,000,000 credits
+   showed 1610.61M from the first frame; the pulled pilot's credits
+   (1,608,659,967 after 1,952,768 spent) put the start at 1,610,612,735
+   (0x5FFFFFFF): the original seems to cap credits there (not explored).
+
+**NovaJS (main 5240ceb8).** Prefill capped at 9999: **mismatch** (1). The
+outfitter's dialog clamped an over-entry to the max as it was typed and
+bought it: **mismatch** (2). The trade center's prefill had no ceiling:
+mismatch above 32000 t. Max <= 0 is read as unlimited (`effectiveMax`):
+**mismatch** (4). No 32000 t hold cap (6) or credit cap (7): mismatches,
+plug-in-only reach.
+
+**Applied** (branch of this run): `QUANTITY_DIALOG_LIMIT` = 32000
+(`N/spaceport/outfitter_rules.ts`, replacing `BULK_BUY_LIMIT` 9999) bounds
+`maxBuyCount` and `maxSellCount` and the trade center's bulk Buy / Sell;
+the outfitter's dialogs use `overMax: 'reset'` (GUESS beyond the run: a
+mass- or credit-bound offer is refused the same way, as in the trade
+center). NOT applied: Max <= 0 as "none" (the default OutfitData Max is 0
+and dozens of specs and synthesized outfits rely on "unlimited"; a
+separate change), the 32000 t hold and the credit cap.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261201-qtycap/`
+(`runs/20261202-000339-qc_rich/`: `04-max0_optbuy.png`, `06-neg_optbuy.png`
+"Can't have any", `08-k32_optbuy.png` the 32000 offer,
+`09`-`13` the refused entries, `14-k32_bought32000.png`,
+`15-k32_optbuy2.png` the 767, `17-k32_optbuy3.png` 32767 owned,
+`18`-`19` the Sell offer, `22`-`28` the trade center, `pilot-after/`;
+`runs/20261202-002000-qc_poor/03-k32_optbuy.png` the 12345 offer;
+`scen/`, `pilots/`, `build/`, `tools/ask.mjs`).
+
 ## Pending
 
 | id | question | status |

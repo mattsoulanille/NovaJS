@@ -1,0 +1,11 @@
+{
+  "name": "novaref-qc-poor",
+  "_comment": "qtycap (2026-12-01): Kit Lancer (200 t hold) at Kit Port, exactly 12,345 credits, for the 1-credit item's affordability bound.",
+  "edits": {
+    "ship": 703, "stellar": 2100, "credits": 12345, "fuel": 3000,
+    "clearMissions": true, "clearMissionBits": true, "clearLegal": true,
+    "explored": { "2100": 2 }, "missionBits": {},
+    "weapons": { "128": 0 }, "outfits": { "128": 0 },
+    "nickname": "Probe", "shipName": "qc-poor"
+  }
+}
