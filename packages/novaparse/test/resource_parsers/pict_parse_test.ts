@@ -168,6 +168,12 @@ function buildTiff(width: number, height: number, samplesPerPixel: number,
 function buildQuickTimePict(width: number, height: number,
     samplesPerPixel: number, pixels: number[][]): DataView {
     const tiff = buildTiff(width, height, samplesPerPixel, pixels);
+    return buildQuickTimePictOf(width, height, "tiff", 24, tiff);
+}
+
+/** A CompressedQuickTime PICT of `compressor`'s data `tiff`. */
+function buildQuickTimePictOf(width: number, height: number, compressor: string,
+    depth: number, tiff: Bytes): DataView {
     const b = new Bytes();
     pictHeader(b, width, height);
     b.u16(0x8200);
@@ -182,7 +188,7 @@ function buildQuickTimePict(width: number, height: number,
     b.u32(0); // mask size
     // ImageDescription (86 bytes)
     b.u32(86);
-    b.push(0x74, 0x69, 0x66, 0x66); // compressor 'tiff'
+    b.push(...[...compressor].map(c => c.charCodeAt(0))); // compressor
     b.zeros(4 + 2 + 2); // reserved, reserved, dataRefIndex
     b.u16(1); b.u16(1); // version, revision
     b.u32(0x6170706C); // vendor 'appl'
@@ -192,7 +198,7 @@ function buildQuickTimePict(width: number, height: number,
     b.u32(tiff.length); // data size
     b.u16(1); // frame count
     b.zeros(32); // name
-    b.u16(24); // depth
+    b.u16(depth);
     b.u16(0xFFFF); // clutID -1
     tiff.bytes.forEach(v => b.u8(v));
     if (b.length % 2 === 1) {
@@ -201,6 +207,34 @@ function buildQuickTimePict(width: number, height: number,
     b.u16(0x00FF); // eof
     return b.dataView();
 }
+
+describe("PICTParse CompressedQuickTime (16-bit Animation, 'rle ')", () => {
+    it("decodes literal and repeat runs and skips (Ashen Galaxy's title "
+        + "slides, PICT 8030-8032)", () => {
+        const red = 0x7C00, green = 0x03E0, blue = 0x001F;
+        const b = new Bytes();
+        b.u32(0); // chunk size (unread)
+        b.u16(0x0008); // header: a line range follows
+        b.u16(0); b.u16(0); b.u16(2); b.u16(0); // from line 0, 2 lines
+        // Line 0: no skip; 2 literal pixels, then blue twice.
+        b.u8(1); b.u8(2); b.u16(red); b.u16(green); b.u8(0xFE); b.u16(blue); b.u8(0xFF);
+        // Line 1: skip 1 pixel; red; skip 1 more (code 0); green.
+        b.u8(2); b.u8(1); b.u16(red); b.u8(0); b.u8(2); b.u8(1); b.u16(green); b.u8(0xFF);
+        const png = new PICTParse(buildQuickTimePictOf(4, 2, "rle ", 16, b)).PNG;
+        expect([png.width, png.height]).toEqual([4, 2]);
+        expect([...png.data]).toEqual([
+            255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255,
+            0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0, 0, 255, 0, 255,
+        ]);
+    });
+
+    it("refuses another depth", () => {
+        const b = new Bytes();
+        b.u32(0); b.u16(0);
+        expect(() => new PICTParse(buildQuickTimePictOf(1, 1, "rle ", 24, b)).PNG)
+            .toThrowError(/depth 24/);
+    });
+});
 
 describe("PICTParse CompressedQuickTime (embedded TIFF)", () => {
     it("decodes an embedded uncompressed RGB TIFF", () => {
@@ -304,6 +338,37 @@ describe("PICTParse indexed pixmaps (packBitsRect/packBitsRgn)", () => {
 
     it("skips the packBitsRgn mask region before the pixel data", () => {
         expectIndexesDecoded(new PICTParse(buildIndexedPict(true, indexes, colors)).PNG);
+    });
+});
+
+describe("PICTParse version 1", () => {
+    it("reads a 1-bit packBitsRect behind one-byte opcodes (Ashen Galaxy's "
+        + "cursor mask, PICT 8081)", () => {
+        // 70 x 2: rowBytes 10 (packed from 8 up), as the 69-wide mask's.
+        const w = 70;
+        const b = new Bytes();
+        b.u16(0); // size
+        b.rect(2, w); // frame
+        b.push(0x11, 0x01); // versionOp, version 1
+        b.u8(0xA0); b.u16(0x0082); // shortComment: one-byte opcode, 2 bytes
+        b.u8(0x01); b.u16(10); b.rect(2, w); // clipRgn
+        b.u8(0x98); // packBitsRect, straight after (no alignment)
+        b.u16(10); // rowBytes, a BitMap (high bit clear)
+        b.rect(2, w); // bounds
+        b.rect(2, w); b.rect(2, w); // source, destination
+        b.u16(0); // mode
+        // Row 0: a literal run of 10 bytes, 0xF0 then zeros.
+        b.u8(11); b.u8(9); b.push(0xF0); b.zeros(9);
+        // Row 1: a repeat run, 0xFF ten times.
+        b.u8(2); b.push(0xF7, 0xFF);
+        b.u8(0xFF); // end
+        const png = new PICTParse(b.dataView()).PNG;
+        expect([png.width, png.height]).toEqual([w, 2]);
+        const row = (y: number) => [...Array(w).keys()]
+            .map(x => png.data[(y * w + x) * 4] === 0 ? 1 : 0).join("");
+        // 1 is black, 0 white, as in a version 2 BitMap.
+        expect(row(0)).toBe("1111" + "0".repeat(w - 4));
+        expect(row(1)).toBe("1".repeat(w));
     });
 });
 
