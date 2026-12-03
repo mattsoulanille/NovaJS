@@ -191,7 +191,9 @@ each other's NEW ids (a shän in "Polycon Ships 2" draws rlëD 1085 of
 "Polycon Ships 3") and share control bits, so loaded as 12 separate
 plug-ins the parse fails ("Ship nova:153 is not defined"); in
 `Plug-ins/Polycon/` they load. A deliberate difference from the original
-(Matthew's ruling on #389, 2026-12-02).
+(Matthew's ruling on #389, 2026-12-02). When a scenario fails on an id no
+data source defines and its Plug-ins holds several loose data files, the
+picker's error adds that advice (`packFolderHint`, scenario_library.ts).
 Files are listed under the canonical names `Nova Files/...` and
 `Plug-ins/...` whatever the folders are called, so the fingerprint does not
 depend on it.

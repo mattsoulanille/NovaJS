@@ -36,7 +36,7 @@ import {
 import { LocalDataHost } from './local_data_host.js';
 import { fingerprintScenario, listScenario, MountedFolder } from './mount.js';
 import {
-    needsBase, Scenario, ScenarioLibrary, scanLibrary, scenarioLayout,
+    needsBase, packFolderHint, Scenario, ScenarioLibrary, scanLibrary, scenarioLayout,
 } from './scenario_library.js';
 import { BYO_HOST_PARAM } from './sw_protocol.js';
 
@@ -528,6 +528,7 @@ async function mountWithUi(handle: FileSystemDirectoryHandle, allowServerData: b
         const scenario = choice;
         rememberScenario(scenario.id);
         let host: LocalDataHost | undefined;
+        let listedPaths: string[] = [];
         try {
             let base: DirectoryLike | undefined;
             if (needsBase(scenario) && !library.base) {
@@ -546,6 +547,7 @@ async function mountWithUi(handle: FileSystemDirectoryHandle, allowServerData: b
             const listed = await listScenario(scenario.id,
                 scenarioLayout(library, scenario, base));
             mark('listed');
+            listedPaths = listed.entries.map(e => e.path);
             host = new LocalDataHost(listed.source, listed.subPaths);
             if (listed.uncachedFiles > 0) {
                 // Cold: files to read for the fingerprint, so the parse is
@@ -574,7 +576,9 @@ async function mountWithUi(handle: FileSystemDirectoryHandle, allowServerData: b
             host?.dispose();
             console.warn(`Scenario "${scenario.id}" failed to load:`, e);
             failedScenario = scenario.id;
+            const hint = packFolderHint(scenario.id, listedPaths, describeError(e));
             error = `"${scenario.id}" could not be loaded: ${describeError(e)}\n`
+                + (hint ? hint + '\n' : '')
                 + 'Choose another scenario, or another folder.';
         }
     }
