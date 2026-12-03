@@ -42,14 +42,6 @@ export class FolderLayoutError extends Error {
 export interface FolderLayout {
     readonly novaFiles: DirectoryLike;
     readonly plugIns?: DirectoryLike;
-    /**
-     * Load the files lying directly in Plug-ins as ONE plug-in of this name
-     * (as if they were in a folder "Plug-ins/<name>/"), sharing its ids and
-     * Require/Contribute bits. For a game shipped as several plug-in files
-     * (Polycon: 12 files whose ships and graphics refer to each other's new
-     * ids; scenario_library.ts). Folders in Plug-ins stay their own plug-ins.
-     */
-    readonly bundleLoosePlugins?: string;
     /** What the player should know about how the folder was read. */
     readonly notes: readonly string[];
 }
@@ -87,9 +79,7 @@ export async function listFolderFiles(layout: FolderLayout): Promise<BlobDataEnt
                 continue;
             }
             if (child.kind === 'file') {
-                await addFile(child, layout.bundleLoosePlugins === undefined
-                    ? `${PLUG_INS}/${child.name}`
-                    : `${PLUG_INS}/${layout.bundleLoosePlugins}/${child.name}`);
+                await addFile(child, `${PLUG_INS}/${child.name}`);
             } else {
                 for (const inner of await children(child)) {
                     if (inner.kind === 'file') {

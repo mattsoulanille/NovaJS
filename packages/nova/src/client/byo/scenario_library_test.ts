@@ -206,7 +206,13 @@ describe('scenario library', () => {
             'Scenarios': {
                 'Polycon': {
                     'Nova Files': { '.DS_Store': 'x', 'Read Me.txt': 'r', 'Art.gif': 'g' },
-                    'Plug-ins': { 'Polycon Core 1.rez': 'c' },
+                    'Plug-ins': {
+                        // A multi-file pack sits in its own folder, one
+                        // plug-in sharing one namespace (Matthew, #389)...
+                        'Polycon': { 'Polycon Core 1.rez': 'c', 'Polycon Ships 2.rez': 's' },
+                        // ...and a loose file is its own plug-in, as anywhere.
+                        'Extra.rez': 'e',
+                    },
                     'Polycon v1.0 Readme': 'r',
                 },
             },
@@ -215,17 +221,11 @@ describe('scenario library', () => {
         expect(polycon.ownNovaFiles).toBeUndefined();
         expect(polycon.unreadableNovaFiles).toBeFalse();
         expect(needsBase(polycon)).toBeTrue();
-        // ...and its loose plug-in files are ONE plug-in named after it
-        // (their new ids refer to each other's).
-        expect(polycon.bundlesPlugins).toBeTrue();
         expect(await filesOf(listFolderFiles(scenarioLayout(lib, polycon)))).toEqual([
             'Nova Files/Nova Data 1.ndat', 'Nova Files/Nova Music.mp3',
-            'Plug-ins/Polycon/Polycon Core 1.rez',
+            'Plug-ins/Polycon/Polycon Core 1.rez', 'Plug-ins/Polycon/Polycon Ships 2.rez',
+            'Plug-ins/Extra.rez',
         ]);
-        // A scenario with no Nova Files at all keeps its plug-ins apart.
-        const plain = (await scanLibrary(library())).scenarios
-            .find(s => s.id === 'Advanced Launchers')!;
-        expect(plain.bundlesPlugins).toBeFalse();
     });
 
     it('finds a total conversion\'s Nova Files in its app bundle, never listing MacOS', async () => {

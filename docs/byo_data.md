@@ -172,7 +172,7 @@ or base Nova Files, `.nplay`); the choice is remembered per browser
 | Folder or file | Rule |
 |---|---|
 | `Nova Files` (any case) | its own, when the browser can list it AND it holds a data file — and then ONLY its own: a total conversion loads no stock Nova Files underneath (Matthew: "If there's a Nova Files folder, omit the original nova files"); a symlink (`Extra Outfits/Nova Files -> ../../Nova Files`) counts if the browser follows it |
-| a `Nova Files` with no data file (empty, or only what the not-a-plug-in rule skips: `.DS_Store`, readmes, pictures) | the same as none: the base below. Polycon ships an empty one (a `.DS_Store`) beside plug-ins made for the stock game (its readme: install into Nova Plug-ins); read as its own, it was a "total conversion" with no data and Enter Ship failed (Matthew, 2026-12-02). Such a scenario's files lying directly in its Plug-ins load as ONE plug-in named after the scenario (as if in `Plug-ins/Polycon/`): Polycon's 12 files refer to each other's NEW ids (a shän in "Polycon Ships 2" draws rlëD 1085 of "Polycon Ships 3") and share control bits, and separate plug-ins' namespaces split both (the parse failed on "Ship nova:153 is not defined"). Folders in its Plug-ins stay their own plug-ins |
+| a `Nova Files` with no data file (empty, or only what the not-a-plug-in rule skips: `.DS_Store`, readmes, pictures) | the same as none: the base below. Polycon ships an empty one (a `.DS_Store`) beside plug-ins made for the stock game (its readme: install into Nova Plug-ins); read as its own, it was a "total conversion" with no data and Enter Ship failed (Matthew, 2026-12-02). Its Plug-ins load as everywhere else (each file a plug-in, each folder one) |
 | `<name>.app/Contents/Resources/Nova Files` | when there is no usable `Nova Files` beside it, a Nova Files inside an app bundle of the scenario is its own (Ashen Galaxy and Acheron ship so; the bundle named after the scenario first, then by name, so not "Ashen Galaxy CHEAT.app"). Only `Contents/`, `Contents/Resources/` and that folder are listed: never `Contents/MacOS` or the executable |
 | no listable Nova Files | the library's base (P's own); else the base Nova Files the player picked ONCE ("Where is the base game?", remembered in IndexedDB for every scenario that needs it) |
 | `Plug-ins`, `Plug-Ins` (any case), `Nova Plug-ins` | the plug-ins folder: the first that exists, in that order (the EVN Bible calls it the "Nova Plug-Ins" folder); another one present is skipped (logged) |
@@ -185,6 +185,13 @@ or base Nova Files, `.nplay`); the choice is remembered per browser
 Inside the chosen folders, the loader's own rules apply unchanged: Nova
 Files' files; each Plug-ins file is a plug-in; each Plug-ins folder is ONE
 plug-in made of the files directly inside it (Matthew's folder extension).
+**A multi-file pack goes in its own folder in Plug-ins**, so its files share
+one id and Require/Contribute-bit namespace: Polycon's 12 files refer to
+each other's NEW ids (a shän in "Polycon Ships 2" draws rlëD 1085 of
+"Polycon Ships 3") and share control bits, so loaded as 12 separate
+plug-ins the parse fails ("Ship nova:153 is not defined"); in
+`Plug-ins/Polycon/` they load. A deliberate difference from the original
+(Matthew's ruling on #389, 2026-12-02).
 Files are listed under the canonical names `Nova Files/...` and
 `Plug-ins/...` whatever the folders are called, so the fingerprint does not
 depend on it.
@@ -528,13 +535,16 @@ and fresh resync baselines.
   skipped and flies, that the broken one returns to the picker with the
   error and the escape buttons (also on a reload with it remembered), and
   that the other scenarios and "Use the server's data" work from there.
-  Also: Polycon as it is on disk (an empty Nova Files) flies on the base;
-  "Polycon (moved)" (its plug-ins copied into a Nova Files, as Matthew tried)
-  enters space without the stock art; Ashen Galaxy's Nova Files is found in
-  its app bundle (only `Contents/Resources/Nova Files` is copied) and named
-  as Mac files at the picker. The `library` phase has a plug-in pack with an
-  empty Nova Files (a `.DS_Store` and a readme) that loads on the base and
-  flies.
+  Also: Polycon as it is on disk (an empty Nova Files; its 12 files in
+  `Plug-ins/Polycon/`, one plug-in) flies on the base; "Polycon (moved)"
+  (those files copied into a Nova Files, as Matthew tried) enters space
+  without the stock art; Ashen Galaxy and Acheron (their Nova Files, .rez,
+  found in their app bundles: only `Contents/Resources/Nova Files` is
+  copied) load alone with their plug-ins (Acheron's Renegade Enhance) and a
+  new pilot flies; a synthetic "Mac Conversion" (empty data forks in its
+  app's Nova Files) is named as Mac files at the picker. The `library`
+  phase has a plug-in pack with an empty Nova Files (a `.DS_Store` and a
+  readme) that loads on the base and flies.
 * `PHASES=big` times a huge scenario (`BIG_SCENARIO`, default "SuperNova
   Graphics", from `REAL_LIBRARY` on its base Nova Files): scenario pick ->
   title and Enter Ship -> in space, cold and on two warm reloads, with peak
