@@ -28,6 +28,7 @@
 
 
 import { PNG } from "pngjs";
+import { decodeQtAnimation } from "./qt_animation_decode.js";
 import { decodeUncompressedTiff } from "./tiff_decode.js";
 
 const wordSize = 2; // 2 bytes
@@ -63,6 +64,8 @@ class PICTParse {
     xRatio: number;
     pos: number;
     d: DataView;
+    /** A version 1 PICT: one-byte opcodes. */
+    version1 = false;
     constructor(dataView: DataView) {
         this.d = dataView;
         this.pos = 0;
@@ -73,11 +76,24 @@ class PICTParse {
         // Frame of pict
         var frame = this.readQDRect();
 
-        // Version of the PICT. Only version 2 is supported.
+        // A version 1 PICT: versionOp 0x11, version 1, then ONE-byte
+        // opcodes, unaligned, at the frame's own resolution. The format of
+        // older 1-bit masks (Ashen Galaxy's cursor and rollover masks,
+        // PICT 8081 and 8021). Same opcode numbers as version 2's.
+        if (this.d.getUint16(this.pos) === 0x1101) {
+            this.pos += 2;
+            this.version1 = true;
+            this.xRatio = 1;
+            this.yRatio = 1;
+            this.PNG = this.runOpcodes();
+            return;
+        }
+
+        // Version of the PICT: version 2 from here on.
         var vers = this.reaDWord();
 
         if (vers !== 0x1102ff) {
-            throw new Error("Wrong PICT version. Must be version 2");
+            throw new Error("Wrong PICT version. Must be version 1 or 2");
         }
 
         // Expect an extended header
@@ -584,7 +600,8 @@ class PICTParse {
      * A QuickTime-embedded image (see QuickTime 1993 developer guide). The
      * wrapper carries an optional matte and mask, then an ImageDescription
      * naming the compressor, then the compressed data. Nova plug-ins use
-     * the "TIFF (Uncompressed)" codec, which we can decode; anything else
+     * the "TIFF (Uncompressed)" codec, and Ashen Galaxy's title slides
+     * 16-bit "Animation" ('rle '), which we can decode; anything else
      * throws (QuickDraw itself just draws a "QuickTime needed" banner).
      */
     parseCompressedQuickTime(): PNG {
@@ -602,14 +619,19 @@ class PICTParse {
         const descSize = this.reaDWord();
         const compressor = String.fromCharCode(this.readByte(), this.readByte(),
             this.readByte(), this.readByte());
-        if (compressor !== 'tiff') {
+        if (compressor !== 'tiff' && compressor !== 'rle ') {
             throw new Error("Unsupported QuickTime compressor '" + compressor + "'");
         }
+        const width = this.d.getUint16(descStart + 32);
+        const height = this.d.getUint16(descStart + 34);
         this.pos = descStart + 44;
         const dataSize = this.reaDWord();
+        const depth = this.d.getInt16(descStart + 82);
         this.pos = descStart + descSize;
 
-        const png = decodeUncompressedTiff(this.readData(dataSize));
+        const png = compressor === 'tiff'
+            ? decodeUncompressedTiff(this.readData(dataSize))
+            : decodeQtAnimation(this.readData(dataSize), width, height, depth);
         this.pos = end;
         return png;
     }
@@ -699,6 +721,9 @@ class PICTParse {
         return word;
     };
     readOpcode() {
+        if (this.version1) {
+            return this.readByte();
+        }
         this.pos += this.pos % 2;
         return this.readWord();
     };
