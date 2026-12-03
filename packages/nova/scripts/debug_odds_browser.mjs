@@ -409,6 +409,10 @@ if (PARTS.includes('geese')) {
         await editPilotSave(page, BASE, save => {
             save.data.controlBits = [...(save.data.controlBits ?? []),
                 ['nova', 800]];
+            // 635, 636 and 642 are all AvailRating 5: a pilot who could
+            // have taken 635 has at least 5 kill points, and without them
+            // the landing sets the fork but offers neither follow-up.
+            save.data.combatRatings = [['kills', 6]];
             save.data.missions = [['nova:635', {
                 id: 'nova:635', acceptedDay: 0, acceptedAt: 'nova:139',
                 travelPlanet: null, returnPlanet: PLANET,
@@ -423,7 +427,10 @@ if (PARTS.includes('geese')) {
         const before = await playerState();
         await land(PLANET);
         await shot(`4b_michaleen_${fate}_landing`);
-        const landing = await answerPopups();
+        // 636 / 642 cannot be refused; everything else is.
+        const landing = await answerPopups(text =>
+            /regain consciousness/.test(text.replace(/\s+/g, ' '))
+                ? 'accept' : 'refuse');
         await takeOff();
         const after = await playerState();
         return { before, after, landing };
@@ -450,6 +457,12 @@ if (PARTS.includes('geese')) {
         has(killed.after, 804) && !has(killed.after, 805));
     check('Fate second: it set b805 (Michaleen comes home)',
         has(saved.after, 805) && !has(saved.after, 804));
+    check('the same landing offers 636 after b804 and 642 after b805',
+        killed.after.missions.includes('nova:636')
+        && !killed.after.missions.includes('nova:642')
+        && saved.after.missions.includes('nova:642')
+        && !saved.after.missions.includes('nova:636'),
+        `${killed.after.missions.join(',')} / ${saved.after.missions.join(',')}`);
 }
 
 check('no page errors', errors.length === 0, errors.join(' | '));
