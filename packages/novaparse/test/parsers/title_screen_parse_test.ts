@@ -173,6 +173,22 @@ describe("TitleScreenParse", () => {
             sprite.columns * sprite.rows]).toEqual(["pict", 0, 0, 0]);
     });
 
+    it("reads the in-flight cursor, spïn 650: a PICT 8080 and mask 8081 when no "
+        + "rlëD 8080 exists (Ashen Galaxy, Acheron)", async () => {
+            const idSpace = getEmptyNovaResources();
+            const colr = colosseum(idSpace, false);
+            spin(idSpace, 650, 8080, 8081, [23, 23], [3, 3]);
+            picture(idSpace, "PICT", 8080, "ag");
+            picture(idSpace, "PICT", 8081, "ag");
+            expect((await TitleScreenParse(colr, () => { })).cursor).toEqual({
+                source: "pict", image: "ag:8080", mask: "ag:8081",
+                frameWidth: 23, frameHeight: 23, columns: 3, rows: 3,
+            });
+            picture(idSpace, "rlëD", 8080);
+            expect((await TitleScreenParse(colr, () => { })).cursor).toEqual(
+                getDefaultTitleScreenData().cursor);
+        });
+
     describe("on the stock data", () => {
         it("is the built-in stock title, piece for piece", async () => {
             const np = await stockNovaParse();
@@ -184,7 +200,7 @@ describe("TitleScreenParse", () => {
             const stock = await np.data.TitleScreen.get("nova:128");
             const expected = getDefaultTitleScreenData();
             for (const key of ["background", "menuFont", "menuFontSize", "menuBright",
-                "menuDim", "buttons", "logo", "rollover", "slides"] as const) {
+                "menuDim", "buttons", "logo", "rollover", "slides", "cursor"] as const) {
                 expect(stock[key]).withContext(key).toEqual(expected[key] as never);
             }
         });

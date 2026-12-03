@@ -8,6 +8,9 @@ import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
 import { SingletonComponent } from 'nova_ecs/world';
 import * as PIXI from 'pixi.js';
+import {
+    getDefaultTitleScreenData, TITLE_SCREEN_ID, TitleSpriteData,
+} from 'novadatainterface/title_screen_data';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { DisplayAssetDataResource } from '../nova_plugin/core/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
@@ -20,12 +23,12 @@ import {
 } from './screen_size_plugin.js';
 import { Space } from './space_resource.js';
 import { Stage } from './stage_resource.js';
-import { texturesFromFrames } from './textures_from_frames.js';
+import { spinSpriteTextures } from './spin_sprite_textures.js';
 import { JumpFadeSystem } from "./jump_fade_plugin.js";
 
 /**
  * The in-flight game cursor (space/notes.txt): while flying, the OS mouse
- * cursor is replaced with rlëD 8080. It shows the sprite's first frame while
+ * cursor is replaced with spïn 650 (stock rlëD 8080). It shows the sprite's first frame while
  * idle over empty space, ANIMATES through the frames while hovering over
  * something selectable (a ship or a planet — exactly what tap targeting
  * would pick), and FADES into the background once the mouse has sat still
@@ -37,7 +40,49 @@ import { JumpFadeSystem } from "./jump_fade_plugin.js";
  * Purely display-side and player-local: it never touches simulation state.
  */
 
-const CURSOR_RLED = 'nova:8080';
+const CURSOR_SPIN = 650;
+
+/**
+ * The cursor's sprite, spïn 650 as the data reads it (TitleScreenData
+ * .cursor): the stock rlëD 8080, or a PICT 8080 with mask PICT 8081 cut
+ * into its 3x3 grid (Ashen Galaxy, Acheron: they have no rlëD 8080). The
+ * stock one when the data source has no title data (an older server, the
+ * specs' stand-ins).
+ */
+async function cursorSprite(displayAssets: DisplayAssetDataInterface)
+    : Promise<TitleSpriteData> {
+    const fallback = getDefaultTitleScreenData().cursor;
+    const titleScreen = displayAssets.data.TitleScreen;
+    if (!titleScreen) {
+        return fallback;
+    }
+    try {
+        return (await titleScreen.get(TITLE_SCREEN_ID)).cursor ?? fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+/**
+ * A PICT cursor's frames are textures of their own (an rlëD's are the
+ * asset cache's): cut once per page, not at every system transit, where
+ * the display world (and its GameCursor) is rebuilt.
+ */
+const pictCursorFrames = new Map<string, Promise<PIXI.Texture[]>>();
+function cursorTextures(displayAssets: DisplayAssetDataInterface,
+    sprite: TitleSpriteData): Promise<PIXI.Texture[]> {
+    if (sprite.source !== 'pict') {
+        return spinSpriteTextures(displayAssets, sprite);
+    }
+    const key = `${sprite.image}|${sprite.mask}`;
+    let frames = pictCursorFrames.get(key);
+    if (!frames) {
+        frames = spinSpriteTextures(displayAssets, sprite);
+        frames.catch(() => pictCursorFrames.delete(key));
+        pictCursorFrames.set(key, frames);
+    }
+    return frames;
+}
 /** How long each animation frame shows while hovering something selectable. */
 const CURSOR_FRAME_MS = 60;
 /** How long the mouse must sit still before the cursor starts to fade... */
@@ -92,7 +137,7 @@ function hasModalShield(container: PIXI.DisplayObject): boolean {
 export class GameCursor {
     readonly container = new PIXI.Container();
     private readonly sprite = new PIXI.Sprite();
-    /** All frames of the cursor rlëD, in order. */
+    /** All frames of the cursor sprite, in order. */
     textures: PIXI.Texture[] = [];
     readonly built: Promise<void>;
 
@@ -119,15 +164,15 @@ export class GameCursor {
     }
 
     private async build(displayAssets: DisplayAssetDataInterface) {
-        // Same spritesheet path the starfield uses: loading the frames JSON
-        // registers every frame texture with PIXI's cache.
-        let frames;
+        let textures: PIXI.Texture[];
+        let sprite: TitleSpriteData | undefined;
         try {
-            ({ frames } = await displayAssets.data.SpriteSheetFrames.get(CURSOR_RLED));
+            sprite = await cursorSprite(displayAssets);
+            textures = await cursorTextures(displayAssets, sprite);
         } catch (e) {
-            // A data set without the cursor's rlëD: the OS cursor's
+            // A data set without the cursor's picture: the OS cursor's
             // fallback stays, and nothing waits on this.
-            console.warn(`Game cursor: rlëD ${CURSOR_RLED} could not be loaded.`, e);
+            console.warn(`Game cursor: spïn ${CURSOR_SPIN} (${sprite?.image}) could not be loaded.`, e);
             return;
         }
         // The world may have been torn down while the frames loaded; a
@@ -135,7 +180,7 @@ export class GameCursor {
         if (this.container.destroyed) {
             return;
         }
-        this.textures = texturesFromFrames(frames);
+        this.textures = textures;
         this.setFrame(0);
     }
 
