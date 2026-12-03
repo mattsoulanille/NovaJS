@@ -228,7 +228,10 @@ describe('a tap whose press and release land on one tick (#377)', () => {
             await peerA.client.addEntity('ship a',
                 await makeShooter(peerA.world, 'a', 0));
             await peerB.client.addEntity('ship b',
-                await makeShooter(peerB.world, 'b', 0));
+                // Clear of A's line of fire: a shot collides on the tick
+                // it is fired (swept collisions), so A's shots would
+                // strike a B parked on top of A before a step counted them.
+                await makeShooter(peerB.world, 'b', 300));
 
             // A's link to the server: while `lagging`, everything A
             // sends waits, and goes out late in one burst.

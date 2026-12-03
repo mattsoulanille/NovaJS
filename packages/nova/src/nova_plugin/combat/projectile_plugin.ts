@@ -11,7 +11,7 @@ import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
 import { Query } from 'nova_ecs/query';
 import { ReadOnly } from 'nova_ecs/read_only';
-import { MovementPhysicsComponent, MovementStateComponent, MovementType } from 'nova_ecs/plugins/movement_plugin';
+import { MovementPhysicsComponent, MovementStateComponent, MovementSystem, MovementType } from 'nova_ecs/plugins/movement_plugin';
 import { passthroughType, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { System } from 'nova_ecs/system';
@@ -25,7 +25,7 @@ import { IdFactoryResource } from '../core/index.js';
 import { ProvideFromCache } from '../core/index.js';
 import { BlastDamageComponent, BlastIgnoreComponent } from './blast_plugin.js';
 import { plunderArmorFloor } from './plunder_spare.js';
-import { CollisionSystem, CompositeHull, HitboxHullComponent, HitboxHullProvider, hullFromAnimation, hullRadius, HurtboxHullComponent } from '../core/index.js';
+import { CollisionSystem, CompositeHull, HitboxHullComponent, HitboxHullProvider, hullFromAnimation, hullRadius, HurtboxHullComponent, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
 import { CollisionEvent, CollisionHitterComponent, CollisionVulnerabilityComponent } from '../core/index.js';
 import { CreateTime } from '../core/index.js';
 import { DamagedEvent, ZeroArmorEvent } from '../ship/index.js';
@@ -36,7 +36,7 @@ import { ShotEnd } from './submunition_rule.js';
 import { rocketVelocityStep } from '../core/index.js';
 import { engineLimitsOf, roomRulesOf, ShotFamilyBudget, spawnAllowed } from '../core/index.js';
 import { ActiveSecondaryProvider } from './weapon_plugin.js';
-import { BeamCollisionSystem, BeamDamageSystem } from './beam_plugin.js';
+import { BeamCollisionSystem, BeamDamageSystem, BeamSystem } from './beam_plugin.js';
 import { KillCreditSystem } from '../reputation/index.js';
 import { OwnerComponent, SourceComponent, VulnerableToPD } from '../ship/index.js';
 import {
@@ -332,6 +332,10 @@ const ProjectileLifespanSystem = new System({
     // ShipPointDefenseVulnerabilitySystem is a #237 pin (shared: *):
     // ProjectilePlugin registers after FireWeaponPlugin.
     after: [TimeSystem, ShipPointDefenseVulnerabilitySystem],
+    // #237 pin (shared: *): ProjectilePlugin registers before
+    // WeaponPlugin. Carried transitively by ProjectileHurtboxProvider
+    // until that moved after MovementSystem (swept collisions).
+    before: [ActiveSecondaryProvider],
 });
 
 export const ProjectileGuidanceSystem = new System({
@@ -444,15 +448,27 @@ registerSimulationBridgeEvent({
 const ProjectileHurtboxProvider = ProvideFromCache({
     name: "ProjectileHurtboxProvider",
     provided: HurtboxHullComponent,
-    args: [AnimationComponent, SimulationGameDataResource, CollisionHitterComponent, ProjectileComponent] as const,
-    factory: hullFromAnimation,
-    // #237 pins: after ProjectileLifespanSystem (shared: *); before
-    // ActiveSecondaryProvider — that pair no longer shares state (the
-    // providers declare their writes with SetComponent now), but the
-    // edge carries the transitive order. ProjectilePlugin registers
-    // before WeaponPlugin.
-    after: [ProjectileLifespanSystem],
-    before: [ActiveSecondaryProvider],
+    // The wëap's own animation (what ProjectileAnimationProvider makes
+    // the AnimationComponent from), which a shot has from the moment it
+    // is fired; its AnimationComponent comes only on its next tick. On
+    // that first tick UpdateHurtboxHullSystem, finding no animation,
+    // turns the hull's frame 0 to the shot's heading.
+    args: [ProjectileDataComponent, SimulationGameDataResource,
+        CollisionHitterComponent, ProjectileComponent] as const,
+    factory: (data, gameData) => hullFromAnimation(data.animation, gameData),
+    // After MovementSystem and before the hurtbox updater, so a shot
+    // fired THIS tick (WeaponsSystem and every fire control run before
+    // MovementSystem) has its hurtbox for this tick's CollisionSystem:
+    // its swept collision (collisions_plugin.ts, SweptCollider) covers
+    // its first tick of flight from the muzzle. Provided before the
+    // firing systems, a new shot first collided a tick later, from
+    // where its first tick's flight left it, so a fast shot flew
+    // through anything within one tick's flight of the muzzle.
+    // #237 pins (shared: *): after BeamSystem, itself after BayDockRange
+    // and StellarAutoClearanceSystem, the other systems between the move
+    // and the hull updaters; before UpdateHitboxHullSystem.
+    after: [MovementSystem, BeamSystem],
+    before: [UpdateHitboxHullSystem, UpdateHurtboxHullSystem],
 });
 
 /**
@@ -621,14 +637,22 @@ export const ProjectileCollisionSystem = new System({
     events: [CollisionEvent],
     args: [CollisionEvent, Entities, UUID, ProjectileDataComponent,
         Optional(OwnerComponent), Optional(FiringGroupComponent),
-        Optional(TargetComponent), FireSubs, TimeResource, CreateTime,
-        EmitNow, GetWorld, Optional(SourceComponent)] as const,
+        Optional(TargetComponent), FireSubs, TimeResource,
+        Optional(CreateTime), EmitNow, GetWorld,
+        Optional(SourceComponent)] as const,
     step(collision, entities, uuid, projectileData, owner, firingGroup,
-        target, fireSubs, time, createTime, emitNow, world, source) {
+        target, fireSubs, time, stampedCreateTime, emitNow, world, source) {
         const other = entities.get(collision.other);
         if (!other) {
             return;
         }
+        // A shot can collide on the tick it is fired (its hurtbox is
+        // provided after MovementSystem, for the swept test from its
+        // spawn point), before CreateTimeProvider (which runs before the
+        // firing systems) has stamped it: it is that tick's shot, age 0.
+        // Read, not stamped: a shot that survives keeps the stamp it
+        // always got.
+        const createTime = stampedCreateTime ?? time.time;
         const shot: ShotContext = {
             uuid, projectileData, owner, firingGroup, target, source,
             createTime, time, entities, world,
@@ -641,6 +665,20 @@ export const ProjectileCollisionSystem = new System({
         if (!self) {
             console.warn(`Missing projectile ${uuid} that is colliding`);
             return;
+        }
+
+        if (collision.initiator && collision.impact) {
+            // A SWEPT hit (collisions_plugin.ts, SweptCollider): the shot
+            // passed through between ticks and ended the tick beyond its
+            // target. Put it back where it touched, so its explosion,
+            // blast and submunitions start at the hull it hit, not up to
+            // a tick's flight past it. A new Position, never an in-place
+            // edit (determinism rules).
+            const movement = self.components.get(MovementStateComponent);
+            if (movement) {
+                movement.position = new Position(collision.impact.x,
+                    collision.impact.y);
+            }
         }
 
         strikeDamage(shot, collision.other, emitNow);
@@ -900,10 +938,13 @@ const ProjectileBlastSystem = new System({
     args: [ProjectileDataComponent, ProjectileBlastHull, CollisionHitterComponent,
         MovementStateComponent, Optional(OwnerComponent),
         Optional(FiringGroupComponent), Entities,
-        IdFactoryResource, ProjectileExplodeEvent, CreateTime, TimeResource,
-        Optional(SourceComponent)] as const,
+        IdFactoryResource, ProjectileExplodeEvent, Optional(CreateTime),
+        TimeResource, Optional(SourceComponent)] as const,
     step(projectileData, blastHull, hitter, movement, owner, firingGroup,
-        entities, ids, explosion, createTime, time, source) {
+        entities, ids, explosion, stampedCreateTime, time, source) {
+        // Unstamped: it detonated on the tick it was fired (see
+        // ProjectileCollisionSystem).
+        const createTime = stampedCreateTime ?? time.time;
         const blastIgnore = new Set<string>();
         if (explosion.otherUuid) {
             // The projectile already damaged this entity, so

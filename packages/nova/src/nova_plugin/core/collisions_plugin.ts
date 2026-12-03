@@ -6,7 +6,8 @@ import { Vector } from "nova_ecs/datatypes/vector";
 import { Optional } from "nova_ecs/optional";
 import { Plugin } from "nova_ecs/plugin";
 import { ReadOnly } from "nova_ecs/read_only";
-import { MovementStateComponent, MovementSystem } from "nova_ecs/plugins/movement_plugin";
+import { MovementPhysics, MovementPhysicsComponent, MovementState, MovementStateComponent, MovementSystem, MovementType } from "nova_ecs/plugins/movement_plugin";
+import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { ProvideFromCache } from './provide_from_cache.js';
 import { Query } from "nova_ecs/query";
 import { Resource } from "nova_ecs/resource";
@@ -19,6 +20,7 @@ import { getFrameFromMovement } from "../../util/get_frame_and_angle.js";
 import { AnimationComponent } from "./animation_plugin.js";
 import { CollisionEvent, CollisionHitter, CollisionHitterComponent, CollisionVulnerability, CollisionVulnerabilityComponent } from "./collision_interaction.js";
 import { SimulationGameDataResource } from "./game_data_resource.js";
+import { ProjectileComponent } from "./projectile_data.js";
 
 // @types/sat (0.0.35) predates SAT 0.9's getAABBAsBox, which every shape
 // has at runtime (SAT.js: Circle.prototype.getAABBAsBox and
@@ -29,6 +31,8 @@ declare module "sat" {
     }
     interface Circle {
         getAABBAsBox(): SAT.Box;
+        /** SAT 0.9: added to `pos` (Circle constructor sets 0, 0). */
+        offset?: SAT.Vector;
     }
 }
 
@@ -294,6 +298,8 @@ export type RBushEntry = BBox & {
     uuid: string,
     hull: Hull,
     vulnerability: CollisionVulnerability,
+    /** This tick's motion; the box covers where it began (see findCollisions). */
+    displacement?: Displacement,
 };
 
 export const RBushResource = new Resource<RBush<RBushEntry>>("RBushResource");
@@ -393,13 +399,271 @@ export const UpdateHurtboxHullSystem = new System({
 });
 
 /**
- * The tick's collisions, one per unordered pair, in canonical order
- * (initiator, then receiver, by uuid).
+ * How far a collider moved during this tick, in px: its end position
+ * minus where it was when the tick began.
+ */
+export interface Displacement {
+    readonly x: number;
+    readonly y: number;
+}
+
+/**
+ * SWEPT PROJECTILE COLLISIONS: a deliberate departure from the original,
+ * ALWAYS ON (no room rule, no setting; Matthew 2026-12-02: "The original
+ * does not do this, and it's actually quite annoying").
+ *
+ * The original, like NovaJS before this, tested a shot only where it
+ * ended each frame, so a fast shot (a Kinetic Hyperaccelerator's 60 px a
+ * tick at 60 Hz) skipped clean over a small ship that fell between two
+ * of its samples. A projectile now hits anything its hurtbox touched
+ * on the way from where it began the tick to where it ended it.
+ *
+ * Where a collider began the tick is DERIVED, not stored: MovementSystem
+ * is the only thing that moves a collider between the start of its tick
+ * and CollisionSystem (BayDockRange, StellarAutoClearanceSystem,
+ * BeamSystem and the hull updaters, the only systems between the two,
+ * move nothing), and it moves it by exactly `velocity * delta_s` using
+ * the velocity it leaves in MovementState, so that product IS the
+ * tick's displacement (to the last bit of floating-point rounding,
+ * identically on every peer). It needs no new synced state, and it
+ * never sweeps across a discontinuous move: a teleport, a jump arrival,
+ * a respawn or a position wrap all happen BEFORE MovementSystem, so the
+ * sweep only ever reaches back to where the entity was put. A shot fired
+ * this tick (WeaponsSystem and the fire controls run before
+ * MovementSystem) sweeps from its spawn point; a submunition fired
+ * after MovementSystem has not moved and has no hurtbox until next tick.
+ * Only colliders MovementSystem integrates (INERTIAL and INERTIALESS
+ * physics) move; anything else has no displacement.
+ *
+ * Who sweeps: the hurtboxes of PROJECTILES (ProjectileComponent: gun
+ * shots, missiles, submunitions; a bay fighter is a ship, a blast does
+ * not move, a beam is positioned by BeamSystem and keeps its own
+ * rules). Who is swept against: every hitbox, in its own frame of
+ * reference (RELATIVE motion), so point defense meeting a fast missile
+ * head-on hits it even though neither one's path crosses the other's
+ * end position. Proximity fuses (ProjectileProximityFuseSystem) and
+ * blasts keep their end-position rules.
+ */
+export interface SweptCollider {
+    hull: Hull;
+    displacement: Displacement;
+}
+
+// The unit circle's 16 points (k * 22.5 degrees) from square roots
+// alone (correctly rounded on every platform), not Math.cos/sin.
+const CIRCLE_POINTS: readonly (readonly [number, number])[] = (() => {
+    const c45 = Math.SQRT1_2;
+    const c22 = Math.sqrt((1 + c45) / 2);
+    const s22 = Math.sqrt((1 - c45) / 2);
+    const quadrant: [number, number][] = [
+        [1, 0], [c22, s22], [c45, c45], [s22, c22]];
+    const points: [number, number][] = [];
+    for (const [sx, sy] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+        for (const [x, y] of quadrant) {
+            // Rotate the first quadrant by multiples of 90 degrees.
+            points.push(sx === sy ? [sx * x, sy * y] : [sx * y, sy * x]);
+        }
+    }
+    return points;
+})();
+
+/**
+ * A convex shape's vertices in world coordinates, flat (x0, y0, x1, ...),
+ * into `out`. A polygon's are its rotated `calcPoints` plus its position;
+ * a circle is approximated by the regular 16-gon INSCRIBED in it, so a
+ * swept test against it can only miss a graze (by under 2% of the
+ * radius), never invent a hit the circle would not have made.
+ */
+function worldVertices(shape: Shape, out: number[]): number {
+    let n = 0;
+    if (shape instanceof SAT.Circle) {
+        const cx = shape.pos.x + (shape.offset?.x ?? 0);
+        const cy = shape.pos.y + (shape.offset?.y ?? 0);
+        for (const [x, y] of CIRCLE_POINTS) {
+            out[n++] = cx + shape.r * x;
+            out[n++] = cy + shape.r * y;
+        }
+        return n >> 1;
+    }
+    const { pos, calcPoints } = shape;
+    for (let i = 0; i < calcPoints.length; i++) {
+        out[n++] = pos.x + calcPoints[i].x;
+        out[n++] = pos.y + calcPoints[i].y;
+    }
+    return n >> 1;
+}
+
+const sweptA: number[] = [];
+const sweptB: number[] = [];
+
+/**
+ * Projects `count` flat vertices onto (nx, ny); returns min in `range[0]`
+ * and max in `range[1]`.
+ */
+function project(vertices: number[], count: number, nx: number, ny: number,
+    range: [number, number]) {
+    let min = Infinity;
+    let max = -Infinity;
+    for (let i = 0; i < count; i++) {
+        const p = vertices[2 * i] * nx + vertices[2 * i + 1] * ny;
+        if (p < min) {
+            min = p;
+        }
+        if (p > max) {
+            max = p;
+        }
+    }
+    range[0] = min;
+    range[1] = max;
+}
+
+const rangeA: [number, number] = [0, 0];
+const rangeB: [number, number] = [0, 0];
+
+/**
+ * The earliest fraction s of the tick (0 = its start, 1 = its end) at
+ * which convex shape `a`, translated by `-(1 - s) * (dx, dy)` from where
+ * it is now, touches convex shape `b` where it is now; undefined when it
+ * never does during the tick.
+ *
+ * The separating-axis theorem for a translating pair: the Minkowski
+ * difference of two convex polygons has only their own edge normals as
+ * edge normals, so clipping the motion against each of those axes'
+ * overlap slabs is exact (Cyrus-Beck), not a sampling.
+ */
+function sweptShapeTime(a: Shape, b: Shape, dx: number, dy: number):
+    number | undefined {
+    const countA = worldVertices(a, sweptA);
+    const countB = worldVertices(b, sweptB);
+    let enter = 0;
+    let exit = 1;
+    for (let pass = 0; pass < 2; pass++) {
+        const vertices = pass === 0 ? sweptA : sweptB;
+        const count = pass === 0 ? countA : countB;
+        for (let i = 0; i < count; i++) {
+            const j = i + 1 === count ? 0 : i + 1;
+            // The edge's normal; its length does not matter.
+            const nx = vertices[2 * j + 1] - vertices[2 * i + 1];
+            const ny = vertices[2 * i] - vertices[2 * j];
+            if (nx === 0 && ny === 0) {
+                continue;
+            }
+            project(sweptA, countA, nx, ny, rangeA);
+            project(sweptB, countB, nx, ny, rangeB);
+            const v = dx * nx + dy * ny;
+            // a's projection at the start of the tick.
+            const lo = rangeA[0] - v;
+            const hi = rangeA[1] - v;
+            if (v === 0) {
+                if (lo > rangeB[1] || hi < rangeB[0]) {
+                    return undefined;
+                }
+                continue;
+            }
+            // Overlap while lo + s v <= bMax and hi + s v >= bMin.
+            let t0 = (rangeB[0] - hi) / v;
+            let t1 = (rangeB[1] - lo) / v;
+            if (v < 0) {
+                const swap = t0;
+                t0 = t1;
+                t1 = swap;
+            }
+            if (t0 > enter) {
+                enter = t0;
+            }
+            if (t1 < exit) {
+                exit = t1;
+            }
+            if (enter > exit) {
+                return undefined;
+            }
+        }
+    }
+    return enter;
+}
+
+/**
+ * When, as a fraction of the tick, hull `a` moving by `(dx, dy)` relative
+ * to hull `b` (both at their end-of-tick positions and angles) first
+ * touches it; undefined when it does not. See sweptShapeTime.
+ */
+export function sweptHullTime(a: Hull, b: Hull, dx: number, dy: number):
+    number | undefined {
+    let earliest: number | undefined;
+    for (const shapeA of a.shapes) {
+        for (const shapeB of b.shapes) {
+            const time = sweptShapeTime(shapeA, shapeB, dx, dy);
+            if (time !== undefined
+                && (earliest === undefined || time < earliest)) {
+                earliest = time;
+            }
+        }
+    }
+    return earliest;
+}
+
+/** `bbox` grown to cover itself moved back by `displacement`. */
+function sweptAabb(bbox: BBox, displacement: Displacement | undefined): BBox {
+    if (!displacement) {
+        return bbox;
+    }
+    const { x, y } = displacement;
+    return {
+        minX: x > 0 ? bbox.minX - x : bbox.minX,
+        minY: y > 0 ? bbox.minY - y : bbox.minY,
+        maxX: x < 0 ? bbox.maxX - x : bbox.maxX,
+        maxY: y < 0 ? bbox.maxY - y : bbox.maxY,
+    };
+}
+
+/** One of findCollisions' answers. */
+export interface CollisionPair {
+    initiator: string;
+    receiver: string;
+    /**
+     * Set when only the SWEEP found the hit (the end positions do not
+     * overlap): where the initiator touched the receiver, as the
+     * initiator's position moved back along its motion RELATIVE to the
+     * receiver, so it touches the receiver where the receiver is now.
+     */
+    impact?: { x: number, y: number };
+}
+
+interface ChosenPair extends CollisionPair {
+    /**
+     * When in the tick they first touched (see sweptHullTime): 1, the
+     * end of the tick, for an initiator that does not sweep.
+     */
+    time: number;
+}
+
+export type HitboxCollider =
+    readonly [Hull, string, CollisionVulnerability, Displacement?];
+export type HurtboxCollider =
+    readonly [Hull, string, CollisionHitter, Displacement?];
+
+/**
+ * The tick's collisions, one per unordered pair, in canonical order:
+ * by when in the tick the pair first touched (earliest first; a pair
+ * whose initiator does not sweep touches at the end, 1), then by
+ * initiator uuid, then by receiver uuid. Without sweeping hurtboxes this
+ * is the old (initiator, receiver) order exactly.
+ *
+ * A hurtbox with a Displacement SWEEPS (see SweptCollider): when its end
+ * position misses a hitbox, it still hits it if it touched it on its way
+ * there, moving relative to the hitbox (whose own Displacement, when it
+ * has one, is subtracted). Time order makes its CollisionEvents arrive
+ * FIRST ALONG ITS PATH first: a projectile's handler detonates on the
+ * first one it may strike, and the events after that find it gone. It
+ * also settles a race between two sweepers: a point defense round that
+ * met a missile earlier in the tick than the missile reached its ship
+ * destroys it first, whatever their uuids.
  *
  * Only hitboxes go into the R-tree and only hurtboxes query it: a hurtbox
  * can only hit a hitbox, so this is the same candidate set the old
  * both-kinds-in-one-tree sweep found (it discovered every hurtbox->hitbox
  * overlap from both ends), with half the tree and half the searches.
+ * Each box is grown to cover where it was at the start of the tick.
  *
  * Pairs are COLLECTED first and returned in canonical (uuid-sorted)
  * order: discovery order follows query-cache/rbush iteration order, which
@@ -418,17 +682,16 @@ export const UpdateHurtboxHullSystem = new System({
  * debris), so dropping it changes nothing observable.
  */
 export function findCollisions(rbush: RBush<RBushEntry>,
-    hitboxColliders: readonly (readonly [Hull, string, CollisionVulnerability])[],
-    hurtboxColliders: readonly (readonly [Hull, string, CollisionHitter])[]):
-    { initiator: string, receiver: string }[] {
+    hitboxColliders: readonly HitboxCollider[],
+    hurtboxColliders: readonly HurtboxCollider[]): CollisionPair[] {
     rbush.clear();
     if (hitboxColliders.length === 0 || hurtboxColliders.length === 0) {
         return [];
     }
     const hitboxEntries = new Array<RBushEntry>(hitboxColliders.length);
     for (let i = 0; i < hitboxColliders.length; i++) {
-        const [hull, uuid, vulnerability] = hitboxColliders[i];
-        const bbox = hull.bbox;
+        const [hull, uuid, vulnerability, displacement] = hitboxColliders[i];
+        const bbox = sweptAabb(hull.bbox, displacement);
         hitboxEntries[i] = {
             minX: bbox.minX,
             minY: bbox.minY,
@@ -437,14 +700,16 @@ export function findCollisions(rbush: RBush<RBushEntry>,
             uuid,
             hull,
             vulnerability,
+            displacement,
         };
     }
     rbush.load(hitboxEntries);
 
-    const chosen = new Map<string, { initiator: string, receiver: string }>();
+    const chosen = new Map<string, ChosenPair>();
     for (let i = 0; i < hurtboxColliders.length; i++) {
-        const [hurtHull, initiator, hitter] = hurtboxColliders[i];
-        const maybeCollisions = rbush.search(hurtHull.bbox);
+        const [hurtHull, initiator, hitter, sweep] = hurtboxColliders[i];
+        const maybeCollisions = rbush.search(
+            sweptAabb(hurtHull.bbox, sweep));
         for (let j = 0; j < maybeCollisions.length; j++) {
             const other = maybeCollisions[j];
             const receiver = other.uuid;
@@ -468,19 +733,86 @@ export function findCollisions(rbush: RBush<RBushEntry>,
             if (existing && existing.initiator <= initiator) {
                 continue;
             }
-            if (aHitsB(hitter, other.vulnerability)
-                && hurtHull.collides(other.hull)) {
-                chosen.set(collisionPair, { initiator, receiver });
+            if (!aHitsB(hitter, other.vulnerability)) {
+                continue;
             }
+            // The end positions first; the sweep only when they miss.
+            if (hurtHull.collides(other.hull)) {
+                // Timed by the sweep too, for path order: it may have
+                // touched long before the end.
+                chosen.set(collisionPair, {
+                    initiator, receiver,
+                    time: sweep ? sweptHullTime(hurtHull, other.hull,
+                        sweep.x - (other.displacement?.x ?? 0),
+                        sweep.y - (other.displacement?.y ?? 0)) ?? 1 : 1,
+                });
+                continue;
+            }
+            if (!sweep) {
+                continue;
+            }
+            const dx = sweep.x - (other.displacement?.x ?? 0);
+            const dy = sweep.y - (other.displacement?.y ?? 0);
+            if (dx === 0 && dy === 0) {
+                continue;
+            }
+            const time = sweptHullTime(hurtHull, other.hull, dx, dy);
+            if (time === undefined) {
+                continue;
+            }
+            const back = 1 - time;
+            chosen.set(collisionPair, {
+                initiator, receiver, time,
+                impact: {
+                    x: hurtHull.pos.x - back * dx,
+                    y: hurtHull.pos.y - back * dy,
+                },
+            });
         }
     }
     if (chosen.size === 0) {
         return [];
     }
-    return [...chosen.values()].sort((p, q) =>
-        p.initiator < q.initiator ? -1 : p.initiator > q.initiator ? 1 :
-            p.receiver < q.receiver ? -1 : p.receiver > q.receiver ? 1 : 0);
+    const pairs = [...chosen.values()].sort((p, q) =>
+        p.time !== q.time ? p.time - q.time :
+            p.initiator < q.initiator ? -1 : p.initiator > q.initiator ? 1 :
+                p.receiver < q.receiver ? -1 : p.receiver > q.receiver ? 1 : 0);
+    return pairs.map(({ initiator, receiver, impact }) =>
+        impact ? { initiator, receiver, impact } : { initiator, receiver });
 }
+
+/**
+ * What MovementSystem moved a collider by this tick (see SweptCollider),
+ * or undefined when it does not move.
+ */
+function tickDisplacement(movement: MovementState | undefined,
+    physics: MovementPhysics | undefined, deltaS: number):
+    Displacement | undefined {
+    if (!movement || !physics
+        || (physics.movementType !== MovementType.INERTIAL
+            && physics.movementType !== MovementType.INERTIALESS)) {
+        return undefined;
+    }
+    const { x, y } = movement.velocity;
+    if (x === 0 && y === 0) {
+        return undefined;
+    }
+    return { x: x * deltaS, y: y * deltaS };
+}
+
+const ZERO_DISPLACEMENT: Displacement = { x: 0, y: 0 };
+
+const HitboxColliders = new Query([HitboxHullComponent, UUID,
+    CollisionVulnerabilityComponent,
+    ReadOnly(Optional(MovementStateComponent)),
+    ReadOnly(Optional(MovementPhysicsComponent))] as const,
+    'HitboxColliders');
+const HurtboxColliders = new Query([HurtboxHullComponent, UUID,
+    CollisionHitterComponent,
+    ReadOnly(Optional(ProjectileComponent)),
+    ReadOnly(Optional(MovementStateComponent)),
+    ReadOnly(Optional(MovementPhysicsComponent))] as const,
+    'HurtboxColliders');
 
 export const CollisionSystem = new System({
     name: "CollisionSystem",
@@ -489,15 +821,36 @@ export const CollisionSystem = new System({
     // UpdateHurtboxHullSystem, projectiles would collide with one-tick-
     // stale hurtboxes (deterministic, but wrong).
     after: [UpdateHitboxHullSystem, UpdateHurtboxHullSystem],
-    args: [RBushResource,
-        new Query([HitboxHullComponent, UUID, CollisionVulnerabilityComponent] as const),
-        new Query([HurtboxHullComponent, UUID, CollisionHitterComponent] as const),
-        EmitNow, SingletonComponent] as const,
-    step(rbush, hitboxColliders, hurtboxColliders, emit) {
+    args: [RBushResource, HitboxColliders, HurtboxColliders,
+        ReadOnly(TimeResource), EmitNow, SingletonComponent] as const,
+    step(rbush, hitboxRows, hurtboxRows, time, emit) {
+        const deltaS = time.delta_s;
+        const hitboxColliders = new Array<HitboxCollider>(hitboxRows.length);
+        for (let i = 0; i < hitboxRows.length; i++) {
+            const [hull, uuid, vulnerability, movement, physics] =
+                hitboxRows[i];
+            hitboxColliders[i] = [hull, uuid, vulnerability,
+                tickDisplacement(movement, physics, deltaS)];
+        }
+        const hurtboxColliders = new Array<HurtboxCollider>(hurtboxRows.length);
+        for (let i = 0; i < hurtboxRows.length; i++) {
+            const [hull, uuid, hitter, projectile, movement, physics] =
+                hurtboxRows[i];
+            // Only projectiles sweep; one that is not moving still sweeps
+            // (with no motion of its own) against a target that is.
+            hurtboxColliders[i] = [hull, uuid, hitter, projectile
+                ? tickDisplacement(movement, physics, deltaS)
+                ?? ZERO_DISPLACEMENT
+                : undefined];
+        }
         const collisions = findCollisions(rbush, hitboxColliders,
             hurtboxColliders);
-        for (const { initiator, receiver } of collisions) {
-            emit(CollisionEvent, {
+        for (const { initiator, receiver, impact } of collisions) {
+            emit(CollisionEvent, impact ? {
+                other: receiver,
+                initiator: true,
+                impact,
+            } : {
                 other: receiver,
                 initiator: true,
             }, [initiator]);
