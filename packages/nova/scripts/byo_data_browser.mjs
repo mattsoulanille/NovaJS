@@ -354,11 +354,15 @@ async function newPilotIntoSpace(page) {
     // intro_screen.ts, a total conversion's runs for minutes): skip it.
     // skip() ends the pictures; a text page already up waits for its Okay
     // (Return), which White Dwarf's shows at once.
+    // The new-pilot dialog can also still be up when the first Enter
+    // came before it took the keyboard (seen once in the plugins phase):
+    // Enter again.
     const skipIntro = setInterval(() => {
         page.evaluate(() => {
             window.novaIntro?.skip();
-            return window.novaIntro !== undefined;
-        }).then(playing => playing && page.keyboard.press('Enter'))
+            return window.novaIntro !== undefined
+                || document.body.innerText.includes('Create a new pilot');
+        }).then(waiting => waiting && page.keyboard.press('Enter'))
             .catch(() => undefined);
     }, 500);
     try {
