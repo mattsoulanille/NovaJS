@@ -1,3 +1,5 @@
+import { allChancesPass } from './debug_odds_setting.js';
+
 /**
  * The shared per-day "is this on the shelf today?" roll.
  *
@@ -89,8 +91,7 @@ export interface DayRollContext {
 
 /**
  * The day's 0-99 roll for one resource at one stellar in one shop.
- * Exported so the mechanism stays under test while the master switch is
- * off.
+ * Exported so the mechanism stays under test on its own.
  */
 export function dayRoll(shop: DayRollShop, resourceNumber: number,
     context: DayRollContext): number {
@@ -119,7 +120,10 @@ export function passesDayRoll(percent: number, shop: DayRollShop,
     if (percent < 0 || percent >= 100) {
         return true;
     }
-    if (!BUY_RANDOM_DAY_ROLL_ENABLED || context.day === undefined) {
+    // Preferences > Display "All chances 100%" (debug_odds_setting.ts):
+    // the roll passes; the zero above is not a chance and stays refused.
+    if (!BUY_RANDOM_DAY_ROLL_ENABLED || context.day === undefined
+        || allChancesPass()) {
         return true;
     }
     return dayRoll(shop, resourceNumber, context) < percent;

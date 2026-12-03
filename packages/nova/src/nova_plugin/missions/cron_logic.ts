@@ -115,6 +115,13 @@ export interface CronEvaluationOptions {
      * reported unimplemented, as before.
      */
     operators?: CronDisplayOperators;
+    /**
+     * What the set strings' R(a b) picks with (ncb.ts: `a` below 0.5, `b`
+     * otherwise); the `random` argument when absent. The spaceport hands
+     * in the debug "Fate" chooser (spaceport/debug_odds_setting.ts); the
+     * daily Random% activation roll always uses `random`.
+     */
+    fate?(): number;
 }
 
 /** See CronEvaluationOptions.operators. */
@@ -211,6 +218,8 @@ interface CronSetContext {
     /** Qxxx / Mxxx / Nxxx / Txxx / Pxxx, scoped to THIS cron's plug-in. */
     operators?: Pick<NCBSetHooks, 'leaveStellar' | 'moveToSystem'
         | 'renameShip' | 'playSound'>;
+    /** See CronEvaluationOptions.fate. */
+    fate?(): number;
 }
 
 function runCronSetString(expression: string, bits: Set<number>,
@@ -225,7 +234,7 @@ function runCronSetString(expression: string, bits: Set<number>,
             hooks.changeShip = context.changeShip;
         }
         Object.assign(hooks, context.operators);
-        runNCBSet(expression, hooks, random);
+        runNCBSet(expression, hooks, context.fate ?? random);
     } catch (e) {
         if (e instanceof NCBParseError) {
             console.warn('Bad crön set string:', e.message);
@@ -390,7 +399,7 @@ export function runCronsForDays(crons: CronData[], states: CronStates,
     // rank options' required `active` set.
     const {
         ranks, ownedOutfits, outfitExists, discovery, systemExists,
-        changeShip, shipExists, operators,
+        changeShip, shipExists, operators, fate,
     }: CronEvaluationOptions =
         'active' in options ? { ranks: options } : options;
     // Every numeric id in a cron's set string is scoped to the plug-in that
@@ -427,6 +436,7 @@ export function runCronsForDays(crons: CronData[], states: CronStates,
                     changeShip(resolveNumberedResource(id, prefix, shipExists),
                         mode)),
                 operators: cronOperators(operators, prefix, systemExists),
+                fate,
             }];
         }));
     const cronsById = new Map(crons.map(cron => [cron.id, cron]));

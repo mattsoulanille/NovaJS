@@ -38,7 +38,7 @@ import type { DiscoveryHooks, MiniMapHooks } from './display/starmap_plugin.js';
 import type { JumpVisual } from './display/jump_fade_plugin.js';
 import type { GpuParticleSystem } from './display/gpu_particles.js';
 import type { ControlEvent } from './nova_plugin/core/index.js';
-import type { DisplaySettings } from './title/client_prefs.js';
+import type { DisplaySettings, FateSetting } from './title/client_prefs.js';
 import type { Enhancements } from './enhancements.js';
 import type { TitleMusic } from './title/title_music.js';
 import type { TitleScreen } from './title/title_screen.js';
@@ -67,6 +67,13 @@ export interface LiveSettings {
      * a number overrides it for this session only (clamped to 10-150),
      * and `undefined` drops the override. */
     starDensity?: number;
+    /** The debug "All chances 100%" (spaceport/debug_odds_setting.ts):
+     * reads the live value; assigning a boolean overrides it for this
+     * session only, and `undefined` drops the override. */
+    allChances?: boolean;
+    /** The debug "Fate" (spaceport/debug_odds_setting.ts): 'random',
+     * 'first' or 'second', for this session only; `undefined` drops it. */
+    fate?: FateSetting;
 }
 
 declare global {

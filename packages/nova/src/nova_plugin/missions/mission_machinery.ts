@@ -102,6 +102,13 @@ export interface MissionMachineryContext {
     offerContext(): MissionContext;
     random(): number;
     /**
+     * What a set string's R(a b) picks with (ncb.ts: `a` below 0.5, `b`
+     * otherwise); {@link random} when absent. The spaceport hands in the
+     * debug "Fate" chooser (spaceport/debug_odds_setting.ts), so the rest
+     * of `random`'s uses (special ship names) stay random.
+     */
+    fate?(): number;
+    /**
      * Every system and govt (deterministic order) as the per-system legal
      * records see them (reputation/system_records.ts): a CompReward or a
      * PayVal record cleaning changes the systems of a govt (and of its

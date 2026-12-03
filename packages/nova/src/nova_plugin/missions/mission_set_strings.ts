@@ -129,7 +129,7 @@ export function runMissionSetString(machinery: MissionMachineryContext,
     try {
         runNCBSet(expression,
             makeMissionSetHooks(machinery, missionPrefix, outfits, depth),
-            machinery.random);
+            () => machinery.fate ? machinery.fate() : machinery.random());
     } catch (e) {
         if (e instanceof NCBParseError) {
             console.warn('Bad mission set string:', e.message);

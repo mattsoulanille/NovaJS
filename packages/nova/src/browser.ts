@@ -63,6 +63,9 @@ import {
     debugButtonsShown, overrideDebugButtonsShown,
 } from "./display/debug_buttons_setting.js";
 import {
+    allChancesPass, fateSetting, FateSetting, overrideAllChances, overrideFate,
+} from "./spaceport/debug_odds_setting.js";
+import {
     overrideStarDensity, starDensityPerMp,
 } from "./display/star_density_setting.js";
 import { disablePixiAccessibility } from "./display/pixi_accessibility.js";
@@ -261,6 +264,25 @@ Object.defineProperty(window.novaSettings, 'debugButtons', {
     get: (): boolean => debugButtonsShown(),
     set: (next: boolean | undefined) => overrideDebugButtonsShown(
         next === undefined ? undefined : Boolean(next)),
+    configurable: true,
+});
+// The debug odds (spaceport/debug_odds_setting.ts), saved per browser
+// from Preferences > Display. Console / harness:
+// `novaSettings.allChances = true` passes every shop, hire and
+// mission-offer roll, and `novaSettings.fate = 'first' | 'second' |
+// 'random'` steers R(a b) and alternative missions, for this session only
+// (never persisted); `= undefined` drops either override.
+Object.defineProperty(window.novaSettings, 'allChances', {
+    get: (): boolean => allChancesPass(),
+    set: (next: boolean | undefined) => overrideAllChances(
+        next === undefined ? undefined : Boolean(next)),
+    configurable: true,
+});
+Object.defineProperty(window.novaSettings, 'fate', {
+    get: (): FateSetting => fateSetting(),
+    set: (next: FateSetting | undefined) => overrideFate(
+        next === 'first' || next === 'second' || next === 'random'
+            ? next : undefined),
     configurable: true,
 });
 // "Star density" (display/star_density_setting.ts), stars per megapixel,

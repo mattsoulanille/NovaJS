@@ -11,13 +11,16 @@
 
 import {
     bindControl, ControlsOverride, DisplaySettings, GameSettingsOverride,
-    loadDebugButtonsShown, loadOpenAtDeparture, loadPerfStatsEnabled,
-    PilotProfile, primaryControlBinding, saveOpenAtDeparture,
+    FateSetting, loadDebugButtonsShown, loadDebugOdds, loadOpenAtDeparture,
+    loadPerfStatsEnabled, PilotProfile, primaryControlBinding, saveOpenAtDeparture,
     savePerfStatsEnabled,
 } from './client_prefs.js';
 import {
     debugButtonsShown, saveDebugButtonsSetting,
 } from '../display/debug_buttons_setting.js';
+import {
+    allChancesPass, fateSetting, saveDebugOddsSetting,
+} from '../spaceport/debug_odds_setting.js';
 import {
     formatStarDensity, MAX_STAR_DENSITY_PER_MP, MIN_STAR_DENSITY_PER_MP,
     STAR_DENSITY_STEP,
@@ -1078,6 +1081,7 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
         // debug buttons", which also apply at once.
         const perfStatsOnOpen = loadPerfStatsEnabled();
         const debugButtonsOnOpen = loadDebugButtonsShown();
+        const debugOddsOnOpen = loadDebugOdds();
         const starDensityOnOpen = starDensityPerMp();
         const openAtDepartureOnOpen = loadOpenAtDeparture();
 
@@ -1179,6 +1183,11 @@ export function showPreferencesDialog(baseControls: Record<string, unknown>,
             }
             if (loadDebugButtonsShown() !== debugButtonsOnOpen) {
                 saveDebugButtonsSetting(debugButtonsOnOpen);
+            }
+            const debugOddsNow = loadDebugOdds();
+            if (debugOddsNow.allChances !== debugOddsOnOpen.allChances
+                || debugOddsNow.fate !== debugOddsOnOpen.fate) {
+                saveDebugOddsSetting(debugOddsOnOpen);
             }
             if (starDensityPerMp() !== starDensityOnOpen) {
                 saveStarDensitySetting(starDensityOnOpen);
@@ -1570,6 +1579,75 @@ function buildDebugButtonsRow(): HTMLElement {
 }
 
 /**
+ * The Display tab's "All chances 100%" box (spaceport/debug_odds_setting.ts,
+ * Matthew's ruling on Forgejo #388): every shop, hire and mission-offer
+ * roll passes. Beside "Show debug buttons", the other tester's switch.
+ */
+function buildAllChancesRow(): HTMLElement {
+    return buildDisplayCheckboxRow('All chances 100%',
+        'prefs-all-chances',
+        'Debug: the outfitter, shipyard and bar stock everything their '
+        + 'other rules allow, and every mission whose conditions pass is '
+        + 'offered. Boards change from the next system you enter.',
+        allChancesPass(),
+        checked => saveDebugOddsSetting({ allChances: checked }));
+}
+
+/** The "Fate" choices, in the order the menu lists them. */
+const FATE_CHOICES: readonly { value: FateSetting, label: string }[] = [
+    { value: 'random', label: 'Random' },
+    { value: 'first', label: 'Always the first' },
+    { value: 'second', label: 'Always the second' },
+];
+
+/**
+ * The Display tab's "Fate" menu (spaceport/debug_odds_setting.ts): how the
+ * game's own random forks fall — a set string's R(a b), and which of a
+ * group of alternative missions (the Cunjo hunt's two) is on offer.
+ * Saved and applied as it changes; Cancel puts it back.
+ */
+function buildFateRow(): HTMLElement {
+    const wrap = document.createElement('div');
+    const row = document.createElement('div');
+    Object.assign(row.style, {
+        display: 'flex', alignItems: 'center', gap: '10px',
+        margin: '8px 0 2px',
+    } as Partial<CSSStyleDeclaration>);
+    const name = document.createElement('div');
+    name.textContent = 'Fate:';
+    row.appendChild(name);
+    const select = document.createElement('select');
+    select.dataset.testid = 'prefs-fate';
+    Object.assign(select.style, {
+        fontSize: '13px', fontFamily: 'inherit',
+    } as Partial<CSSStyleDeclaration>);
+    for (const choice of FATE_CHOICES) {
+        const option = document.createElement('option');
+        option.value = choice.value;
+        option.textContent = choice.label;
+        select.appendChild(option);
+    }
+    select.value = fateSetting();
+    select.addEventListener('change', () => {
+        const fate = FATE_CHOICES.find(c => c.value === select.value)?.value
+            ?? 'random';
+        saveDebugOddsSetting({ fate });
+    });
+    row.appendChild(select);
+    wrap.appendChild(row);
+    const hint = document.createElement('div');
+    hint.dataset.testid = 'prefs-fate-hint';
+    hint.textContent = 'Debug: where the game picks a story branch at '
+        + 'random (Michaleen\'s fate, McGowan\'s answer, which Cunjo hunt '
+        + 'is offered), take the first or the second every time.';
+    Object.assign(hint.style, {
+        color: '#777', fontSize: '11px', whiteSpace: 'normal',
+    } as Partial<CSSStyleDeclaration>);
+    wrap.appendChild(hint);
+    return wrap;
+}
+
+/**
  * The Display tab's "Star density" slider (display/star_density_setting.ts):
  * stars per megapixel of the flight view, from the fullscreen original's
  * 10 to 150, the windowed original's 49 by default (Matthew 2026-11-30).
@@ -1649,13 +1727,16 @@ function appendDisplayCheckboxRows(wrap: HTMLElement,
         wrap.appendChild(buildPerfStatsRow());
     }
     wrap.appendChild(buildDebugButtonsRow());
+    wrap.appendChild(buildAllChancesRow());
+    wrap.appendChild(buildFateRow());
 }
 
 /**
  * The Display tab: the Fullscreen button, the two scale sliders, "Star
  * density", "Open pilots at their last departure", "Send performance
  * stats" (only when `perfStats`: never under a production server), "Show
- * debug buttons", then the hotkeys that move the scales.
+ * debug buttons", the debug "All chances 100%" and "Fate", then the
+ * hotkeys that move the scales.
  *
  * The sliders apply LIVE (the point of a display setting is seeing what
  * it does), and the client persists each move; Cancel restores whatever

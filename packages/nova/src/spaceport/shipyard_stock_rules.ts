@@ -37,6 +37,7 @@
  */
 import { ShipData } from 'novadatainterface/ship_data';
 import { meetsTechLevel } from './outfitter_rules.js';
+import { allChancesPass } from './debug_odds_setting.js';
 import { evaluateNCBTest, NCBParseError } from '../nova_plugin/ncb/index.js';
 import {
     BUY_RANDOM_DAY_ROLL_ENABLED, dayRoll as sharedDayRoll, DayRollShop,
@@ -186,14 +187,15 @@ function dayRoll(salt: DayRollShop, ship: ShipData,
 /**
  * The hire pool's roll, which is LIVE: it has always rolled, and there is
  * no equivalent of the shipyard's master switch to turn it off. Zero and
- * >= 100 keep their Bible meanings.
+ * >= 100 keep their Bible meanings; the debug "All chances 100%"
+ * (debug_odds_setting.ts) passes everything between.
  */
 function passesDayRollLive(percent: number, salt: DayRollShop,
     ship: ShipData, ctx: ShipyardContext): boolean {
     if (percent <= 0) {
         return false;
     }
-    if (percent >= 100) {
+    if (percent >= 100 || allChancesPass()) {
         return true;
     }
     return dayRoll(salt, ship, ctx) < percent;

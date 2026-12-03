@@ -7,6 +7,7 @@ import {
     DISPLAY_SETTINGS_KEY, loadDisplaySettings, saveDisplaySettings,
     loadPerfStatsEnabled, PERF_STATS_KEY, savePerfStatsEnabled,
     DEBUG_BUTTONS_KEY, loadDebugButtonsShown, saveDebugButtonsShown,
+    DEBUG_ODDS_KEY, DebugOdds, loadDebugOdds, saveDebugOdds,
     STAR_DENSITY_KEY, loadStarDensity, saveStarDensity,
     OPEN_AT_DEPARTURE_KEY, loadOpenAtDeparture, saveOpenAtDeparture,
 } from './client_prefs.js';
@@ -222,6 +223,29 @@ describe('client_prefs', () => {
             expect(loadDebugButtonsShown(store)).toBeTrue();
             saveDebugButtonsShown(false, store);
             expect(loadDebugButtonsShown(store)).toBeFalse();
+        });
+    });
+
+    describe('the debug odds ("All chances 100%", "Fate")', () => {
+        it('are off until switched on, and off for anything unreadable', () => {
+            const off: DebugOdds = { allChances: false, fate: 'random' };
+            expect(loadDebugOdds(new MemoryStorage())).toEqual(off);
+            const store = new MemoryStorage();
+            store.setItem(DEBUG_ODDS_KEY, '{not json');
+            expect(loadDebugOdds(store)).toEqual(off);
+            store.setItem(DEBUG_ODDS_KEY,
+                JSON.stringify({ allChances: 'yes', fate: 'third' }));
+            expect(loadDebugOdds(store)).toEqual(off);
+        });
+
+        it('round-trips', () => {
+            const store = new MemoryStorage();
+            saveDebugOdds({ allChances: true, fate: 'second' }, store);
+            expect(loadDebugOdds(store))
+                .toEqual({ allChances: true, fate: 'second' });
+            saveDebugOdds({ allChances: false, fate: 'first' }, store);
+            expect(loadDebugOdds(store))
+                .toEqual({ allChances: false, fate: 'first' });
         });
     });
 

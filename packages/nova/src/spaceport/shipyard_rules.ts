@@ -42,6 +42,7 @@ import {
 import { DeployedOutfitCounts } from './deployed_outfits.js';
 import { ensurePlayerStateComponents } from './mission_session.js';
 import { OUTFIT_RESALE_FRACTION, outfitPrice } from './outfitter_rules.js';
+import { fateChooser } from './debug_odds_setting.js';
 import {
     floorShopPrice, stellarShipPrice, techMarkdownPercent, UNMODIFIED_PRICE_MOD,
 } from './price_mod.js';
@@ -773,7 +774,8 @@ export function runShipTradeSetStrings(entity: Entity,
                     hooks[name] = () => { };
                 }
             }
-            runNCBSet(expression, hooks, Math.random);
+            // R(a b) follows the debug "Fate" (debug_odds_setting.ts).
+            runNCBSet(expression, hooks, fateChooser(Math.random));
         } catch (error) {
             if (error instanceof NCBParseError) {
                 console.warn(`Bad shïp set string on ${ship.id}:`, error);

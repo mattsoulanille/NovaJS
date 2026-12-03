@@ -15,6 +15,7 @@ import {
     missionMatchesLocation,
     offerAutoAccepts,
 } from '../nova_plugin/missions/index.js';
+import { passesAvailRandom } from './avail_random.js';
 import { MissionSession } from './mission_session.js';
 import { MissionUniverse } from './mission_universe.js';
 
@@ -178,15 +179,9 @@ export function rollOffers(session: MissionSession,
         if (autoAcceptedThisVisit(rolls, mission.id)) {
             continue;
         }
-        if (mission.availRandom < 100) {
-            let roll = rolls?.get(mission.id);
-            if (roll === undefined) {
-                roll = random() * 100;
-                rolls?.set(mission.id, roll);
-            }
-            if (roll >= mission.availRandom) {
-                continue;
-            }
+        // AvailRandom, with the debug odds settings (avail_random.ts).
+        if (!passesAvailRandom(mission, universe.missions, rolls, random)) {
+            continue;
         }
         const offer = makeMissionOffer(mission, ctx);
         if (offer) {

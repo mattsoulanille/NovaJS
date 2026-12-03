@@ -31,6 +31,7 @@ import {
 import { warmChangeShipTargets } from './change_ship_targets.js';
 import { buildChangedShip } from './shipyard_rules.js';
 import { MissionUniverse } from './mission_universe.js';
+import { passesAvailRandom } from './avail_random.js';
 import type { OfferRolls } from './mission_offers.js';
 import {
     shipOffers, ShipOfferTrigger, shipOfferTrigger,
@@ -250,15 +251,10 @@ export async function buildShipMissionOffer(player: Entity, pers: PersData,
     // per visit like the boards' (measured, reference #324 wave 22), and
     // keyed by the MISSION, so every përs in the system linking one
     // mission shares its roll.
-    if (mission.availRandom < 100) {
-        let roll = options.rolls?.get(mission.id);
-        if (roll === undefined) {
-            roll = random() * 100;
-            options.rolls?.set(mission.id, roll);
-        }
-        if (roll >= mission.availRandom) {
-            return null;
-        }
+    // The debug odds settings apply here as on the boards (avail_random.ts).
+    if (!passesAvailRandom(mission, universe.missions, options.rolls,
+        random)) {
+        return null;
     }
     const offer = makeMissionOffer(mission, ctx);
     if (!offer || !offer.acceptable) {

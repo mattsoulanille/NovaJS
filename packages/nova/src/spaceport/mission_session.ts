@@ -34,6 +34,7 @@ import {
 import { missionEventLabel, requestCheckpoint } from './checkpoint_requests.js';
 import { takeShipDoneTextShown } from './ship_done_shown.js';
 import { loadOrSkip } from './skip_failed_loads.js';
+import { fateChooser } from './debug_odds_setting.js';
 import { emptyDeparture, LandedDeparture } from './landed_departure.js';
 import {
     emptySetStringRequests, SetStringRequests,
@@ -156,6 +157,9 @@ export class MissionSession {
             offerContext: () => session.offerContext(),
             // Player-local: only resulting state reaches the sim.
             random: Math.random,
+            // R(a b) in set strings, steered by the debug "Fate"
+            // (debug_odds_setting.ts); random unless it is set.
+            fate: fateChooser(Math.random),
             legalGeography: () => universe.legalGeography(),
             sameStellar: (a, b) => universe.sameStellar(a, b),
             getRank: id => universe.getRank(id),
@@ -932,6 +936,9 @@ export function settleDateAdvance(entity: Entity, days: number,
             ?? []].map(([id, { count }]) => [id, count]));
         runCronsForDays(universe.crons, cronStates, bits,
             fromDay, fromDay + days, Math.random, options.contribute, {
+            // R(a b) in crön set strings, steered by the debug "Fate"
+            // (debug_odds_setting.ts); the daily Random% stays random.
+            fate: fateChooser(Math.random),
             ranks: {
                 active: ranks,
                 // Fallback only: runCronsForDays rescopes ids to each

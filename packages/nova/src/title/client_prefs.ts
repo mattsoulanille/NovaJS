@@ -43,6 +43,13 @@ export const PERF_STATS_KEY = 'novajs:perfStats';
  */
 export const DEBUG_BUTTONS_KEY = 'novajs:debugButtons';
 /**
+ * localStorage key: the two debug odds settings, "All chances 100%" and
+ * "Fate" (Preferences > Display; spaceport/debug_odds_setting.ts).
+ * Machine-local like "Show debug buttons": a tester's convenience on this
+ * browser, not a property of the pilot.
+ */
+export const DEBUG_ODDS_KEY = 'novajs:debugOdds';
+/**
  * localStorage key: the starfield's density in stars per megapixel
  * (Preferences > Display "Star density"; display/star_density_setting.ts).
  * Machine-local like the display scales.
@@ -212,6 +219,37 @@ export function loadDebugButtonsShown(storage?: PrefsStorage): boolean {
 export function saveDebugButtonsShown(shown: boolean,
     storage?: PrefsStorage): void {
     writeJson(DEBUG_BUTTONS_KEY, { shown }, storage);
+}
+
+/** "Fate" (Preferences > Display): how the game's random forks fall. */
+export type FateSetting = 'random' | 'first' | 'second';
+
+/** The debug odds settings as saved (spaceport/debug_odds_setting.ts). */
+export interface DebugOdds {
+    /** "All chances 100%": every shop, hire and mission-offer roll passes. */
+    allChances: boolean;
+    /** "Fate": random, or always the first / second of a random fork. */
+    fate: FateSetting;
+}
+
+/**
+ * The debug odds settings (Preferences > Display). Both OFF ("random")
+ * unless this browser switched them on; anything unreadable is OFF too.
+ */
+export function loadDebugOdds(storage?: PrefsStorage): DebugOdds {
+    const raw = readJson<{ allChances?: unknown, fate?: unknown }>(
+        DEBUG_ODDS_KEY, storage);
+    const fate = raw?.fate;
+    return {
+        allChances: raw?.allChances === true,
+        fate: fate === 'first' || fate === 'second' ? fate : 'random',
+    };
+}
+
+/** Persists the debug odds settings. */
+export function saveDebugOdds(odds: DebugOdds, storage?: PrefsStorage): void {
+    writeJson(DEBUG_ODDS_KEY,
+        { allChances: odds.allChances, fate: odds.fate }, storage);
 }
 
 /**

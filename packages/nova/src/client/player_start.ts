@@ -43,6 +43,7 @@ import {
 } from '../nova_plugin/pilot/index.js';
 import { ensurePlayerStateComponents } from '../spaceport/mission_session.js';
 import { systemVisible } from '../spaceport/system_graph_data.js';
+import { fateChooser } from '../spaceport/debug_odds_setting.js';
 import { clearPilotProfile, loadPilotProfile } from '../title/client_prefs.js';
 import { chooseChar } from '../title/char_choice.js';
 import { getActivePilot, touchPilotBySaveKey } from '../title/pilot_registry.js';
@@ -340,7 +341,9 @@ export async function preparePlayerStart(runtime: ClientRuntime,
                     getRank,
                 }, systemDiscoveryOperators(playerDiscovery,
                     charPrefix, id => startSystemIds.has(id))),
-                Math.random);
+                // R(a b) follows the debug "Fate"
+                // (spaceport/debug_odds_setting.ts).
+                fateChooser(Math.random));
         } catch (e) {
             if (e instanceof NCBParseError) {
                 console.warn('Bad chär OnStart string:', e);
