@@ -51,12 +51,12 @@
  *                not_data_names.ts) is the same as none: Polycon ships an
  *                empty one beside plug-ins that go on the stock game
  *                (Matthew, 2026-12-02), and used alone it was a total
- *                conversion with no data at all. Such a scenario's loose
- *                plug-in files are ONE plug-in, named after the scenario
- *                (FolderLayout.bundleLoosePlugins): Polycon's 12 files
- *                refer to each other's new ids (a shän in "Polycon Ships
- *                2" draws rlëD 1085 of "Polycon Ships 3") and share mission
- *                bits, which separate plug-ins' namespaces would split.
+ *                conversion with no data at all. Its plug-ins load as they
+ *                do everywhere: each loose file its own plug-in, each
+ *                folder one. A game made of several plug-in files that
+ *                refer to each other's new ids goes in its own folder in
+ *                Plug-ins, sharing one namespace (Polycon:
+ *                "Plug-ins/Polycon/"; Matthew's ruling on #389).
  *   APP BUNDLES  only Contents/Resources/Nova Files is looked at: the
  *                bundle's executable and Contents/MacOS are never listed
  *                or read (memory: never read the original's code).
@@ -93,11 +93,6 @@ export interface Scenario {
      * "Nova Files" itself ("Ashen Galaxy.app/Contents/Resources/Nova Files").
      */
     readonly novaFilesPath?: string;
-    /**
-     * Its "Nova Files" is there but holds no data: its plug-in files are
-     * one game made to go on the base (Polycon), loaded as one plug-in.
-     */
-    readonly bundlesPlugins: boolean;
     readonly plugIns?: DirectoryLike;
     /** Entries (plug-in files and folders) in its plug-ins folder. */
     readonly pluginCount: number;
@@ -215,15 +210,10 @@ async function readScenario(folder: DirectoryLike, list: readonly Entry[]):
     let ownNovaFiles: DirectoryLike | undefined;
     let novaFilesPath: string | undefined;
     let unreadableNovaFiles = false;
-    let bundlesPlugins = false;
     const novaList = novaEntry?.kind === 'directory' ? await tryChildren(novaEntry) : undefined;
     if (novaEntry?.kind === 'directory' && novaList && holdsData(novaList)) {
         ownNovaFiles = novaEntry;
-    } else if (novaEntry?.kind === 'directory' && novaList) {
-        bundlesPlugins = true;
-        console.info(`Scenario "${folder.name}": its "${novaEntry.name}" holds no data `
-            + 'files, so its plug-ins go on the base Nova Files, as one plug-in.');
-    } else if (novaEntry) {
+    } else if (novaEntry && !novaList) {
         unreadableNovaFiles = true;
     }
     if (!ownNovaFiles && !unreadableNovaFiles) {
@@ -259,7 +249,6 @@ async function readScenario(folder: DirectoryLike, list: readonly Entry[]):
         ...(ownNovaFiles ? { ownNovaFiles } : {}),
         ...(novaFilesPath ? { novaFilesPath } : {}),
         unreadableNovaFiles,
-        bundlesPlugins,
         ...(plugIns ? { plugIns } : {}),
         pluginCount: pluginEntries.filter(h => !h.name.startsWith('.')).length,
         ...(findDirectory(list, ['pilots']) ? { pilots: findDirectory(list, ['pilots']) } : {}),
@@ -314,7 +303,7 @@ export async function scanLibrary(picked: DirectoryLike): Promise<ScenarioLibrar
             base: picked,
             scenarios: [{
                 id: picked.name, folder: picked, ownNovaFiles: picked,
-                unreadableNovaFiles: false, bundlesPlugins: false, pluginCount: 0,
+                unreadableNovaFiles: false, pluginCount: 0,
                 hasNplay: false, skipped: [],
                 notes: [`You picked the "${picked.name}" folder itself, so no plug-ins `
                     + 'are loaded. To load plug-ins too, pick the folder that holds '
@@ -365,8 +354,6 @@ export function scenarioLayout(library: ScenarioLibrary, scenario: Scenario,
     return {
         novaFiles,
         ...(scenario.plugIns ? { plugIns: scenario.plugIns } : {}),
-        ...(scenario.bundlesPlugins && scenario.plugIns
-            ? { bundleLoosePlugins: scenario.id } : {}),
         notes: scenario.notes,
     };
 }
