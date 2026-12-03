@@ -230,6 +230,16 @@ which the decoder refused, so no ship or asteroid loaded and entering space
 failed; the missing rows are now left clear (`rled_resource.ts`, spec'd).
 With both, EV Classic for Nova flies (harness `real` phase).
 
+**Ashen Galaxy and Acheron** (their Nova Files converted to .rez, 2026-12-02)
+load alone and fly. Ashen Galaxy brought three things NovaJS did not read:
+version 1 PICTs (its 1-bit rollover and cursor masks, PICT 8021 and 8081),
+a QuickTime "Animation" (`'rle '`, 16-bit) image in a PICT (its title
+slide strips, PICT 8030-8032), and a cursor that is a PICT pair rather than
+rlëD 8080 (spïn 650; Acheron's too). All three are read now
+(`pict_parse.ts`, `qt_animation_decode.ts`; the cursor is
+`TitleScreenData.cursor`). Acheron lacks snd 380/381 (cloak) and 600-603
+(title clicks and roll-in), which it does not define: those play nothing.
+
 **Game data that is all Mac resource-fork files** (Ashen Galaxy's and
 Acheron's Nova Files in their apps: `AG Graphics 1` and the rest have empty
 data forks) cannot load in a browser at all. (Acheron used to "load" as the
@@ -540,7 +550,9 @@ and fresh resync baselines.
   Also: Polycon as it is on disk (an empty Nova Files; its 12 files in
   `Plug-ins/Polycon/`, one plug-in) flies on the base; "Polycon (moved)"
   (those files copied into a Nova Files, as Matthew tried) enters space
-  without the stock art; Ashen Galaxy and Acheron (their Nova Files, .rez,
+  without the stock art; "Polycon (loose)" (those files directly in
+  Plug-ins: 12 plug-ins) fails with the one-folder advice at the picker;
+  Ashen Galaxy and Acheron (their Nova Files, .rez,
   found in their app bundles: only `Contents/Resources/Nova Files` is
   copied) load alone with their plug-ins (Acheron's Renegade Enhance) and a
   new pilot flies; a synthetic "Mac Conversion" (empty data forks in its
