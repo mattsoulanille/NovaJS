@@ -78,7 +78,7 @@
  */
 import { isNotDataName } from 'novaparse/not_data_names';
 import type { DirectoryLike, FileLike, FolderLayout } from './folder_layout.js';
-import { FolderLayoutError, NOVA_FILES } from './folder_layout.js';
+import { FolderLayoutError, NOVA_FILES, PLUG_INS } from './folder_layout.js';
 
 export interface Scenario {
     /** Its folder's name: the per-scenario pilots key. */
@@ -325,6 +325,29 @@ export async function scanLibrary(picked: DirectoryLike): Promise<ScenarioLibrar
         ],
         ...(own?.ownNovaFiles ? { base: own.ownNovaFiles } : {}),
     };
+}
+
+/**
+ * Advice for a scenario that failed on an id its data does not define
+ * (`message`) when its Plug-ins holds several loose data files (`paths`:
+ * the loaded files' canonical paths): they may be one game whose files
+ * refer to each other's new ids, which works only from one folder in
+ * Plug-ins, one namespace (Polycon; Matthew's ruling on #389).
+ */
+export function packFolderHint(scenarioId: string, paths: readonly string[],
+    message: string): string | undefined {
+    if (!message.includes('is not defined by any data source')) {
+        return undefined;
+    }
+    const loose = paths.filter(p => p.startsWith(`${PLUG_INS}/`)
+        && !p.slice(PLUG_INS.length + 1).includes('/')
+        && !isNotDataName(p.slice(PLUG_INS.length + 1)));
+    if (loose.length < 2) {
+        return undefined;
+    }
+    return `If the ${loose.length} files in its Plug-ins are one game made of several `
+        + 'files, put them together in a folder inside Plug-ins (such as '
+        + `"Plug-ins/${scenarioId}/"), so that they share their ids.`;
 }
 
 /** Whether `scenario` needs a base Nova Files from outside itself. */

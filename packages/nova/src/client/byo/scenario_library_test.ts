@@ -1,6 +1,6 @@
 import 'jasmine';
 import { DirectoryLike, FileLike, FolderLayoutError, listFolderFiles } from './folder_layout.js';
-import { needsBase, scanLibrary, scenarioLayout } from './scenario_library.js';
+import { needsBase, packFolderHint, scanLibrary, scenarioLayout } from './scenario_library.js';
 
 // Scenario libraries (scenario_library.ts, docs/byo_data.md): the picked
 // folder is one game or a folder of scenarios; the rules for plug-in
@@ -226,6 +226,20 @@ describe('scenario library', () => {
             'Plug-ins/Polycon/Polycon Core 1.rez', 'Plug-ins/Polycon/Polycon Ships 2.rez',
             'Plug-ins/Extra.rez',
         ]);
+    });
+
+    it('suggests one folder in Plug-ins when loose plug-ins miss each other\'s ids', () => {
+        const missing = 'Ship nova:153 is not defined by any data source';
+        const loose = ['Nova Files/Nova Data 1.ndat', 'Plug-ins/Polycon Core 1.rez',
+            'Plug-ins/Polycon Ships 2.rez', 'Plug-ins/Read Me.txt'];
+        expect(packFolderHint('Polycon', loose, missing)).toBe('If the 2 files in its '
+            + 'Plug-ins are one game made of several files, put them together in a folder '
+            + 'inside Plug-ins (such as "Plug-ins/Polycon/"), so that they share their ids.');
+        // Not for another error, one loose file, or files already in a folder.
+        expect(packFolderHint('Polycon', loose, 'Invalid rez format')).toBeUndefined();
+        expect(packFolderHint('Polycon', loose.slice(0, 2), missing)).toBeUndefined();
+        expect(packFolderHint('Polycon', ['Plug-ins/Polycon/Polycon Core 1.rez',
+            'Plug-ins/Polycon/Polycon Ships 2.rez'], missing)).toBeUndefined();
     });
 
     it('finds a total conversion\'s Nova Files in its app bundle, never listing MacOS', async () => {
