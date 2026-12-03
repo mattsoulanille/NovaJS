@@ -811,7 +811,8 @@ if (PHASES.includes('library')) {
     await page.evaluate(a => window.novaByoTest.pickScenario(a), PACK);
     await newPilotIntoSpace(page);
     const packFiles = await page.evaluate(() => window.novaBoot.local.mount.entries.map(e => e.path));
-    check(packFiles.includes('Nova Files/Nova Data 1.ndat') && packFiles.includes('Plug-ins/Nuke Pack/Nuke.rez'),
+    // Its loose plug-in file is a plug-in of its own, as anywhere (#389).
+    check(packFiles.includes('Nova Files/Nova Data 1.ndat') && packFiles.includes('Plug-ins/Nuke.rez'),
         `library: ${PACK} loads the base Nova Files with its plug-in, and flies`);
 }
 
