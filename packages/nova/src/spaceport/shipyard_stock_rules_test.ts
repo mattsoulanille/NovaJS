@@ -133,8 +133,8 @@ describe('shipBuyRandomPasses', () => {
             expect(open).toBeLessThan(160);
         });
 
-    // The roll mechanism itself stays under test while the switch is off,
-    // via the exported buyRandomDayRoll.
+    // The roll mechanism itself stays under test on its own, via the
+    // exported buyRandomDayRoll.
     it('day roll is deterministic: same inputs, same result', () => {
         const ship = makeShip('nova:131', { buyRandom: 45 });
         const a = buyRandomDayRoll(ship, makeContext(ship, {
@@ -199,7 +199,7 @@ describe('canBuyShip', () => {
         expect(check.allowed ? '' : check.reason).toBe('availability');
     });
 
-    it('refuses a never-sold (BuyRandom 0) ship even with the day roll off',
+    it('refuses a never-sold (BuyRandom 0) ship whatever the day roll says',
         () => {
             const ship = makeShip('nova:131', { buyRandom: 0 });
             const check = canBuyShip(ship, makeContext(ship, {

@@ -5,10 +5,11 @@ import {
 
 /**
  * The shared per-day shop roll (oütf BuyRandom, shïp BuyRandom/HireRandom).
- * The master switch is off, so `passesDayRoll` says "offered" for anything
- * with a nonzero percentage; the roll itself is exercised directly, the way
- * shipyard_stock_rules_test does, so the mechanism stays pinned until the
- * switch flips.
+ * The master switch is on (reference ryllprices / R22; Matthew's ruling on
+ * #388), so `passesDayRoll` offers a partial percentage on the days its
+ * roll comes up; the roll itself is exercised directly too, the way
+ * shipyard_stock_rules_test does. The debug "All chances 100%" is
+ * debug_odds_test's.
  */
 describe('day roll', () => {
     const at = (day: number, stellarId: number | null = 128) =>
