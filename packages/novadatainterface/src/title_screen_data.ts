@@ -70,6 +70,13 @@ export interface TitleScreenData extends BaseData {
     rollover: TitleSpriteData & { position: TitlePoint };
     /** spïn 608-610 at cölr Slide1-3 (top-left), upper row first. */
     slides: (TitleSpriteData & { position: TitlePoint })[];
+    /**
+     * spïn 650, the in-flight mouse cursor (display/cursor_plugin.ts): not
+     * on the title, but a reserved spïn read by the same rule. Stock: rlëD
+     * 8080; Ashen Galaxy and Acheron: PICT 8080 with mask PICT 8081, a 3x3
+     * grid of 23x23 frames.
+     */
+    cursor: TitleSpriteData;
 }
 
 /** The cölr the game reads (as INTERFACE_COLORS_ID). */
@@ -111,5 +118,9 @@ export function getDefaultTitleScreenData(): TitleScreenData {
             sprite('pict', 'nova:8031', 351, 64, 10, 337, 462),
             sprite('pict', 'nova:8032', 351, 65, 11, 337, 526),
         ],
+        cursor: {
+            source: 'rled', image: 'nova:8080', mask: '', frameWidth: 23,
+            frameHeight: 23, columns: 3, rows: 3,
+        },
     };
 }
