@@ -9,6 +9,8 @@ export const TITLE_BUTTON_SPINS = [600, 601, 602, 603, 604, 605];
 export const TITLE_LOGO_SPIN = 606;
 export const TITLE_ROLLOVER_SPIN = 607;
 export const TITLE_SLIDE_SPINS = [608, 609, 610];
+/** The in-flight cursor's spïn (stock rlëD 8080). */
+export const CURSOR_SPIN = 650;
 /** The main-menu background. */
 export const TITLE_BACKGROUND_PICT = 8000;
 
@@ -91,5 +93,6 @@ export async function TitleScreenParse(colr: ColrResource,
             colr.rolloverPosition),
         slides: TITLE_SLIDE_SPINS.map((id, i) =>
             at(titleSprite(idSpace, spin(id)), slidePoints[i])),
+        cursor: titleSprite(idSpace, spin(CURSOR_SPIN)),
     };
 }
