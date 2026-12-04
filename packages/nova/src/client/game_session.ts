@@ -525,6 +525,9 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     const autopilot = new Autopilot(controlSinks);
     runtime.autopilot = autopilot;
     const pump = new FramePump(runtime, world, autopilot, stats);
+    // The local ship's turn is drawn from the keys the simulation has been
+    // told, not a round trip late (display/local_turn_prediction.ts).
+    pump.heldControls = bridge => controlRouter.heldBy(bridge);
     const wire = wireWorld(runtime, pump);
 
     await jumpTo(runtime, {

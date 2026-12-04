@@ -123,9 +123,54 @@ export interface MovementTimeLimit {
      * synced entity backward. Absent or 0 keeps the plain skip.
      */
     syncedLeadMs?: number;
+    /**
+     * Display-only: a hook around ONE entity's prediction (nova uses it for
+     * the local player's own ship, display/local_turn_prediction.ts). It is
+     * called on every step of this world for the entity whose uuid it
+     * names, the steps that skip a freshly-synced entity included. Absent
+     * means no hook, the pre-existing behaviour.
+     */
+    predictor?: MovementPredictor;
 }
 export const MovementTimeLimitResource =
     new Resource<MovementTimeLimit>('MovementTimeLimit');
+
+/** See {@link MovementTimeLimit.predictor}. */
+export interface MovementPredictor {
+    /** The entity it predicts, if any. */
+    readonly uuid: string | undefined;
+    /**
+     * Before the step integrates (or skips) the entity. It may set the
+     * entity's CONTROLLED state (turning) the integration then uses.
+     * `synced`: an authoritative snapshot overwrote the state since the
+     * last step.
+     */
+    before(state: MovementState, synced: boolean): void;
+    /**
+     * After it. `frameTime` is the step's own time (clamped like the
+     * integration), whether or not the entity was integrated over it.
+     */
+    after(state: MovementState, physics: MovementPhysics, frameTime: Time,
+        synced: boolean): void;
+    /** The world stepped with prediction disabled (`enabled: false`). */
+    freeze(): void;
+}
+
+function clampTime(time: Time, maxDeltaMs: number): Time {
+    if (time.delta_ms > maxDeltaMs) {
+        return { ...time, delta_ms: maxDeltaMs, delta_s: maxDeltaMs / 1000 };
+    }
+    return time;
+}
+
+function integrate(state: MovementState, physics: MovementPhysics,
+    time: Time, entities: EntityMap) {
+    if (physics.movementType === MovementType.INERTIAL) {
+        inertialControls(state, physics, time, entities);
+    } else if (physics.movementType === MovementType.INERTIALESS) {
+        inertialessControls(state, physics, time, entities);
+    }
+}
 
 export const MovementSystem = new System({
     name: 'movement',
@@ -133,32 +178,33 @@ export const MovementSystem = new System({
         TimeResource, Entities, GetWorld, UUID] as const,
     step(state, physics, time, entities, world, uuid) {
         const limit = world.resources.get(MovementTimeLimitResource);
-        if (limit) {
-            if (!limit.enabled) {
-                return;
-            }
-            if (limit.skipUuids?.has(uuid)) {
-                // Synced this frame: render it where the simulation put
-                // it, advanced only by how stale that snapshot is.
-                const lead = limit.syncedLeadMs ?? 0;
-                if (!(lead > 0)) {
-                    return;
-                }
-                time = { ...time, delta_ms: lead, delta_s: lead / 1000 };
-            }
-            if (time.delta_ms > limit.maxDeltaMs) {
-                time = {
-                    ...time,
-                    delta_ms: limit.maxDeltaMs,
-                    delta_s: limit.maxDeltaMs / 1000,
-                };
-            }
+        if (!limit) {
+            // Simulation worlds: the plain integration, untouched.
+            integrate(state, physics, time, entities);
+            return;
         }
-        if (physics.movementType === MovementType.INERTIAL) {
-            inertialControls(state, physics, time, entities);
-        } else if (physics.movementType === MovementType.INERTIALESS) {
-            inertialessControls(state, physics, time, entities);
+        const predictor = limit.predictor?.uuid === uuid
+            ? limit.predictor : undefined;
+        if (!limit.enabled) {
+            predictor?.freeze();
+            return;
         }
+        const frameTime = clampTime(time, limit.maxDeltaMs);
+        const synced = limit.skipUuids?.has(uuid) ?? false;
+        predictor?.before(state, synced);
+        if (synced) {
+            // Synced this frame: render it where the simulation put
+            // it, advanced only by how stale that snapshot is.
+            const lead = limit.syncedLeadMs ?? 0;
+            if (lead > 0) {
+                integrate(state, physics, clampTime(
+                    { ...time, delta_ms: lead, delta_s: lead / 1000 },
+                    limit.maxDeltaMs), entities);
+            }
+        } else {
+            integrate(state, physics, frameTime, entities);
+        }
+        predictor?.after(state, physics, frameTime, synced);
     },
     after: [TimeSystem],
 });

@@ -18,7 +18,9 @@
  * for the frame in flight (a lift-off mid-await holds a roster it has
  * taken, and the rosters must not be reset underneath it).
  */
-import { MovementTimeLimitResource } from 'nova_ecs/plugins/movement_plugin';
+import {
+    MovementStateComponent, MovementTimeLimitResource,
+} from 'nova_ecs/plugins/movement_plugin';
 import { TimeScaleResource } from 'nova_ecs/plugins/time_plugin';
 import type { World } from 'nova_ecs/world';
 import type * as PIXI from 'pixi.js';
@@ -39,7 +41,11 @@ import {
     advanceDisplayClock, MAX_EXTRAPOLATION_DELTA_MS,
     shouldExtrapolate, snapshotMaxLeadMs,
 } from '../display/movement_extrapolation_plugin.js';
+import {
+    heldTurning, LocalTurnPredictor,
+} from '../display/local_turn_prediction.js';
 import { RoomSpeedResource } from '../display/speed_indicator_plugin.js';
+import type { ControlAction } from '../nova_plugin/core/index.js';
 import { JumpComponent, JumpRouteComponent } from '../nova_plugin/travel/index.js';
 import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
@@ -217,6 +223,13 @@ let activePump: FramePump | undefined;
 export const simulationControl = {
     paused: false,
     pendingSteps: 0,
+    /**
+     * Draw the local ship's turn from the keys
+     * (display/local_turn_prediction.ts). `novaSim.keyTurnPrediction =
+     * false` falls back to plain snapshot extrapolation, for comparing the
+     * two (scripts/turn_overshoot_browser.mjs alternates it).
+     */
+    keyTurnPrediction: true,
     pause() { this.paused = true; },
     resume() { this.paused = false; },
     /** While paused, runs `count` simulation steps on the next frame. */
@@ -379,6 +392,16 @@ export class FramePump {
      * the pump does.
      */
     perf: PerfProbe | undefined;
+    /**
+     * The controls the given simulation bridge has been told are held
+     * (ControlRouter.heldBy), for the local player's turn prediction
+     * (display/local_turn_prediction.ts). Unset: no key prediction, every
+     * ship extrapolated from its snapshot alone.
+     */
+    heldControls: ((bridge: LiveSystem['bridge']) =>
+        ReadonlySet<ControlAction>) | undefined;
+    /** The display's predictor for the local player's own ship. */
+    readonly turnPredictor = new LocalTurnPredictor(SIMULATION_STEP_MS);
 
     constructor(private readonly runtime: ClientRuntime,
         private readonly world: World,
@@ -513,6 +536,16 @@ export class FramePump {
                         lastMovementSyncMs: this.lastMovementSyncMs,
                     });
                     movementLimit.skipUuids = movementSyncedSinceStep;
+                    if (simulationControl.keyTurnPrediction) {
+                        movementLimit.predictor = this.turnPredictor;
+                    } else {
+                        movementLimit.predictor = undefined;
+                        // Re-anchors on the state when turned back on.
+                        this.turnPredictor.freeze();
+                    }
+                    this.turnPredictor.track(localPlayerShipUuid(live.world),
+                        this.liveTurning(live),
+                        this.unsteppedSimMs(frameTime, displaySpeed));
                     movementLimit.syncedLeadMs =
                         this.advanceDisplayClock(frameTime, movementLimit.enabled,
                             displaySpeed);
@@ -569,6 +602,26 @@ export class FramePump {
         });
         this.displaySimTime = clock.simTimeMs;
         return clock.syncedLeadMs;
+    }
+
+    /** The held keys' turning, as the live system's simulation has been
+     * told them (heldTurning), if this pump knows the keys. */
+    private liveTurning(live: LiveSystem): number | undefined {
+        const held = this.heldControls?.(live.bridge);
+        return held && heldTurning(held);
+    }
+
+    /**
+     * The simulation ms accrued but not yet asked for as of `frameTime`:
+     * the carried debt plus what has elapsed since the last pump (a round
+     * trip in flight holds the accrual back), within the catch-up cap.
+     */
+    private unsteppedSimMs(frameTime: number, speed: number): number {
+        const rate = this.pacing?.rate ?? speed;
+        const elapsed = this.lastPumpTime === undefined ? 0
+            : Math.max(0, frameTime - this.lastPumpTime);
+        return Math.min(this.timeDebt + elapsed * rate,
+            SIMULATION_STEP_MS * MAX_CATCHUP_STEPS * speed);
     }
 
     private async pumpSimulationFrame(frameTime: number): Promise<void> {
@@ -654,6 +707,10 @@ export class FramePump {
             const steps = next.steps;
 
             if (steps > 0) {
+                // Every control event sent so far reaches the worker
+                // ahead of this step (one ordered channel).
+                this.turnPredictor.noteRequest(steps * SIMULATION_STEP_MS,
+                    this.liveTurning(live));
                 const stepStart = performance.now();
                 const hostMs = await bridge.step(steps);
                 this.noteStepCost(hostMs ?? performance.now() - stepStart,
@@ -769,6 +826,7 @@ export class FramePump {
         this.displaySimTime = undefined;
         this.lastFrameTime = undefined;
         this.landedSnapshot = undefined;
+        this.turnPredictor.reset();
         this.pacing = undefined;
         this.timeDebt = 0;
         this.msPerStep = undefined;
@@ -829,6 +887,14 @@ export class FramePump {
             onRemove: (uuid, entity) => runtime.fleet.noteRemoved(
                 uuid, entity, localPlayer, serializer, displayWorld.entities),
         });
+        // For the local player's turn prediction: is the simulation
+        // steering the ship by the keys it was told?
+        const playerUuid = localPlayerShipUuid(displayWorld);
+        this.turnPredictor.noteSnapshot(playerUuid,
+            playerUuid !== undefined && movementSyncedSinceStep.has(playerUuid)
+                ? displayWorld.entities.get(playerUuid)?.components
+                    .get(MovementStateComponent)
+                : undefined);
         // For the presentation clock: what instant this snapshot
         // represents, and what the pump knew about it.
         this.landedSnapshot = frame.time ? {

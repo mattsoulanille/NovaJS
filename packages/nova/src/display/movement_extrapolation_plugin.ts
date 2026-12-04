@@ -44,6 +44,10 @@ import {
  * every synced entity backward. The frame pump's presentation clock
  * (advanceDisplayClock below) advances such a snapshot to the display's
  * time; an on-time one is still drawn exactly as the simulation left it.
+ * The LOCAL player's own ship is the exception for its turn: that is drawn
+ * from the keys the simulation has been told, not from the last snapshot's
+ * turn state (display/local_turn_prediction.ts; the frame pump installs it
+ * as MovementTimeLimitResource.predictor).
  * Display-only
  * entities (explosions, debris sparks) carry MovementState but no
  * MovementPhysicsComponent, so the system leaves them alone.

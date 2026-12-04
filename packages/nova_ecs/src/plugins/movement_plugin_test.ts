@@ -6,7 +6,7 @@ import { Vector, VectorLike } from '../datatypes/vector.js';
 import { Entity } from '../entity.js';
 import { System } from '../system.js';
 import { World } from '../world.js';
-import { approachVec, MovementPhysicsComponent, MovementPlugin, MovementStateComponent, MovementSystem, MovementTimeLimitResource, MovementType, teleport } from './movement_plugin.js';
+import { approachVec, MovementPhysicsComponent, MovementPlugin, MovementPredictor, MovementStateComponent, MovementSystem, MovementTimeLimitResource, MovementType, teleport } from './movement_plugin.js';
 import { DeltaResource } from './delta_plugin.js';
 import { TimePlugin } from './time_plugin.js';
 
@@ -316,6 +316,71 @@ describe('Movement Plugin', () => {
         clock.tick(16);
         world.step();
         expect(x(synced)).toBeCloseTo(10 * (0.025 + 0.1), 5);
+    });
+
+    // The display's predictor hook (nova's local turn prediction): around
+    // its ONE entity's integration on every step, the skipped synced steps
+    // too; frozen while prediction is off; nobody else's step.
+    it('calls MovementTimeLimitResource.predictor around its entity only', () => {
+        const calls: string[] = [];
+        const predicted = v4();
+        const other = v4();
+        const limit: { enabled: boolean, maxDeltaMs: number,
+            skipUuids?: Set<string>, syncedLeadMs?: number,
+            predictor?: MovementPredictor } = {
+            enabled: true, maxDeltaMs: 100,
+            predictor: {
+                uuid: predicted,
+                before(state, synced) {
+                    calls.push(`before ${synced} ${state.rotation.angle.toFixed(3)}`);
+                    // It may set the controlled state the step then uses.
+                    state.turning = 1;
+                },
+                after(state, _physics, frameTime, synced) {
+                    calls.push(`after ${synced} ${state.rotation.angle.toFixed(3)} ${frameTime.delta_ms}`);
+                },
+                freeze() {
+                    calls.push('freeze');
+                },
+            },
+        };
+        world.resources.set(MovementTimeLimitResource, limit);
+        for (const uuid of [predicted, other]) {
+            world.entities.set(uuid, new Entity()
+                .addComponent(MovementStateComponent, {
+                    position: new Position(0, 0), accelerating: 0,
+                    rotation: new Angle(0), turnBack: false, turning: 0,
+                    velocity: new Vector(0, 0),
+                })
+                .addComponent(MovementPhysicsComponent, {
+                    acceleration: 100, maxVelocity: 500, turnRate: 1,
+                    movementType: MovementType.INERTIAL,
+                }));
+        }
+        const rotation = (uuid: string) => world.entities.get(uuid)!
+            .components.get(MovementStateComponent)!.rotation.angle;
+
+        world.step();
+        calls.length = 0;
+        clock.tick(50);
+        world.step();
+        expect(calls).toEqual(['before false 0.000', 'after false 0.050 50']);
+        expect(rotation(predicted)).toBeCloseTo(0.05, 6);
+        expect(rotation(other)).toBe(0);
+
+        // Synced (skipped, no lead): still called, with the frame's time.
+        calls.length = 0;
+        limit.skipUuids = new Set([predicted]);
+        clock.tick(20);
+        world.step();
+        expect(calls).toEqual(['before true 0.050', 'after true 0.050 20']);
+
+        // Prediction off.
+        calls.length = 0;
+        limit.enabled = false;
+        clock.tick(20);
+        world.step();
+        expect(calls).toEqual(['freeze']);
     });
 
     it('approachVec approaches a target vector', () => {

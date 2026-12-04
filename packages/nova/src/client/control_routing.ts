@@ -52,6 +52,8 @@ export const ARRIVAL_DECISION_DELAY_MS = 50;
  */
 export const ARRIVAL_GATE_MAX_MS = 5000;
 
+const NOTHING_HELD: ReadonlySet<ControlAction> = new Set();
+
 /**
  * Routes the client's in-space control events: client-local actions are
  * handled first; the rest reach the display world and the UI's control
@@ -183,6 +185,19 @@ export class ControlRouter {
             targets.send(bridge.controlEvents(
                 [{ action: 'hyperjump', state: 'repeat' }]));
         }
+    }
+
+    /**
+     * The actions `bridge` has been told are down: the presses this router
+     * forwarded to it, less their releases. Exactly the held input the
+     * simulation will step with (the display's turn prediction for the
+     * local ship reads it, display/local_turn_prediction.ts); a key a menu
+     * swallowed, or one pressed for an earlier system's bridge, is not in
+     * it.
+     */
+    heldBy(bridge: ControlRouteTargets['bridge']): ReadonlySet<ControlAction> {
+        return bridge !== undefined && bridge === this.heldFor
+            ? this.held : NOTHING_HELD;
     }
 
     /** The window lost focus: the key-ups of keys held now will not
