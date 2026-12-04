@@ -59,6 +59,21 @@ export function toggleFullscreen(doc: FullscreenDocument = document): void {
     });
 }
 
+/**
+ * Leaves fullscreen if the document is in it; does nothing when windowed.
+ * The title's Quit Nova button: a browser tab cannot quit itself, so the
+ * nearest thing to the original's Quit is giving the screen back (Matthew,
+ * 2026-12-03). Leaving needs no user activation; a refusal is logged.
+ */
+export function leaveFullscreen(doc: FullscreenDocument = document): void {
+    if (!isFullscreen(doc)) {
+        return;
+    }
+    Promise.resolve(doc.exitFullscreen?.call(doc)).catch((e: unknown) => {
+        console.warn('Leaving fullscreen refused:', e);
+    });
+}
+
 /** The KeyboardEvent surface the shortcut reads. */
 export type ShortcutKeyEvent = Pick<KeyboardEvent,
     'type' | 'code' | 'repeat' | 'getModifierState' | 'preventDefault'>;

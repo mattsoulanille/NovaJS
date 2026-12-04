@@ -29,6 +29,7 @@ import { playerLeftByHyperspace } from '../client/transit.js';
 import {
     cancelPlayerKill, killedLine, playerKilled, playerKillPending,
 } from '../client/player_death.js';
+import { leaveFullscreen } from '../client/fullscreen.js';
 import { isMuted } from '../client/mute.js';
 import { currentPilotStore } from '../client/pilot_store.js';
 import { isTextEntryActive } from '../input_focus.js';
@@ -1005,12 +1006,14 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                 });
                 break;
             case 'quit':
-                // Deliberately a no-op: a browser tab cannot quit itself
-                // (window.close() is ignored for tabs the script did not
-                // open), and anything else -- reloading, blanking the
-                // page, dropping the sockets -- destroys the session
-                // instead of quitting. The button stays because the
-                // original menu has it.
+                // A browser tab cannot quit itself (window.close() is
+                // ignored for tabs the script did not open), and anything
+                // else -- reloading, blanking the page, dropping the
+                // sockets -- destroys the session instead of quitting. So
+                // Quit leaves fullscreen, the nearest thing (Matthew,
+                // 2026-12-03); windowed it does nothing. The button stays
+                // because the original menu has it.
+                leaveFullscreen();
                 break;
             default:
                 break;

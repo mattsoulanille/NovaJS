@@ -16,7 +16,7 @@ import {
 import {
     browserKeyboardLock, FullscreenButton, FullscreenEventDocument,
     fullscreenShortcutLabel, handleFullscreenKey, installEscapeKeyLock,
-    isMacPlatform, toggleFullscreen, wireFullscreenButton,
+    isMacPlatform, leaveFullscreen, toggleFullscreen, wireFullscreenButton,
 } from './fullscreen.js';
 
 /**
@@ -191,6 +191,33 @@ describe('fullscreen', () => {
             expect(() => toggleFullscreen(doc)).not.toThrow();
             await new Promise(resolve => setTimeout(resolve, 0));
             expect(warn).toHaveBeenCalled();
+        });
+    });
+
+    describe('leaveFullscreen (Quit Nova)', () => {
+        function fakeDoc(fullscreen: boolean) {
+            return {
+                fullscreenElement: fullscreen ? {} : null,
+                documentElement: {
+                    requestFullscreen: jasmine.createSpy('request')
+                        .and.returnValue(Promise.resolve()),
+                },
+                exitFullscreen: jasmine.createSpy('exit')
+                    .and.returnValue(Promise.resolve()),
+            };
+        }
+
+        it('exits fullscreen', () => {
+            const doc = fakeDoc(true);
+            leaveFullscreen(doc);
+            expect(doc.exitFullscreen).toHaveBeenCalled();
+        });
+
+        it('never enters fullscreen from a window', () => {
+            const doc = fakeDoc(false);
+            leaveFullscreen(doc);
+            expect(doc.exitFullscreen).not.toHaveBeenCalled();
+            expect(doc.documentElement.requestFullscreen).not.toHaveBeenCalled();
         });
     });
 
