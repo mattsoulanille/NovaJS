@@ -40319,6 +40319,101 @@ small channels (finding 5's misses); medium for 7 and 8 (one run each).
 (`gen.mjs`, `queue.sh`, and the readers above, run with node from a folder
 whose `node_modules` links a worktree's).
 
+### Unarmed escorts and the attack order (unarmedesc), NOVAREF_OWNER=unarmedesc: an escort that CANNOT SHOOT obeys `f` exactly like an armed one: no weapon at all, a bay alone (fighters aboard or none), only an ammo weapon at 0 rounds, only point defense, under every InherentAI (1-4), with or without an armed escort beside it, on an armed hostile, an unarmed hostile and an unarmed neutral, targeted or not: out of formation within 0.5-1 s and making attack runs straight through the victim (out ~450 px past it, back through) until recalled; the status line is the ordinary one; `v`, `c` and `d` act on it as on an armed escort (2026-12-03)
+
+**Question** (Matthew, 2026-12-03): "I think escorts with no weapons just
+do nothing when you tell them to attack another ship". fnotarget and
+unarmed measured unarmed TARGETS; nothing was known about the player's own
+escorts that cannot shoot.
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/xe_unarmedesc.mjs` on
+fnotarget's scaffold: kit sÿst 2153 Kit Fight Range (no traffic), the
+player (Kit Lancer, no weapon, 30000 / 30000) on Kit Fight Port, ONE
+immobile tough target (Shield / Armor 30000, no recharge) placed by the
+landing offer mïsn 997: the RED Kit Disc Red on UE Far (-260, -190), 322
+px, AI 3 of the always-attacks gövt 362 with one Kit Raider Gun (it shot
+at the player all run), or the YELLOW Kit Disc Yellow on UE Near (200,
+120), 233 px, AI 3 with NO weapon, of gövt 362 (an unarmed hostile:
+yellow corners, fnotarget) or 363 (a neutral). Six hired escorts, one
+colour each, all Speed / Accel 600, Turn 60, 4000 / 4000, InherentAI 3:
+**blue** Kit Disc Blue Fixed (2 x Kit Fixed Gun: the ARMED control; fixed
+guns never fire from a slot), **cyan** no weapon, **magenta** Kit Disc
+Bay with 2 Kit Bay Discs (green, one Kit Raider Gun each), **white** Kit
+Disc Bay with 0 fighters, **orange** only UE Shell (the Raider Gun drawing
+its own ammo, MaxAmmo 10) with 0 rounds, **purple** only UE PD (the Raider
+Gun as point defense, Guidance 9). Case `ai`: every escort but the blue
+control UNARMED, InherentAI cyan 3, magenta 1, white 2, orange 4. Each
+run: land, accept, leave, record; `e` panel; Tab to the target (or not);
+`f`; 22 window shots 3.4 s apart (about 75 s); `e` panel; `c`; 5 shots.
+Every disc tracked by colour in the recording every 0.5 s
+(`tools/track.mjs`, offsets from the player).
+
+| run | target, order | what the escorts did |
+|---|---|---|
+| tarmed_a | armed hostile red, `f` on it | **all six** left formation 0.5 s after `f` (the magenta launched a green fighter at once; the white launched nothing) and flew at the red as one loose pack, through it and out past it off screen, back through it and across the player to ~450 px on the far side, and in again: a pass every ~14 s, for the whole 78 s; `c`: all six back in formation within ~6 s. Panel after: Medium Ships Attack, Warships Attack |
+| tarmedx_a | the same, NO armed control (cyan, magenta, white, orange, purple only) | the same: all five out 0.7 s after `f`, the same passes for 80 s; so the unarmed ones do not just follow an armed one |
+| tunarmed_a | unarmed hostile yellow, `f` on it | all six out 0.7 s after `f`, passes through the yellow every ~14 s for 80 s; `c` back in formation |
+| tunarmedx_a | the same, NO armed control and no bay-2 carrier (cyan, white, orange, purple) | the same: all four out 1 s after `f`, passes through the yellow for 80 s; `c`: back in formation within ~7-14 s |
+| tneutral_a | unarmed NEUTRAL yellow, `f` on it | all six out 0.8 s after `f`, the same passes (the blue's guns took its shield to 99%) |
+| untargeted_a | armed hostile red shooting the player, NOTHING targeted | 23 s with no order: **every escort held its slot** (no one moved; no PD bolt seen from the purple). `f` ("... All ships will attack."): all six out within 1 s after the red, the same passes; `v` 78 s later: they stopped where they were (the white held about 25 px off the red for 24 s); `c`: back in formation within ~17 s; `d`: all six out after the red again within 1 s, passes again |
+| ai_a | armed hostile red, `f` on it; unarmed escorts of InherentAI 3 / 1 / 2 / 4 + the control | all five out 0.7 s after `f`, passes through the red; the AI 4 (orange) turned back sooner on some passes (one sample; the hulls are identical) |
+
+**Findings.**
+1. **An unarmed escort obeys an attack order like an armed one** (every
+   run, every kind: no weapon, a bay with or without fighters, an empty
+   ammo weapon, PD only): it leaves formation within about a second and
+   makes attack runs straight through the victim, overshooting it by a
+   few hundred px and coming back through, for as long as the order
+   stands (75-80 s here); it neither parks beside it nor stays in
+   formation. Matthew's "they just do nothing" does NOT match the
+   original.
+2. **Nothing else changes it**: the victim armed or unarmed, hostile or
+   neutral; targeted or the untargeted `f` (it goes after the ship
+   attacking the player); with or without an armed escort beside it
+   (tarmedx, tunarmedx); InherentAI 1, 2, 3 or 4 (ai).
+3. **The status line is the ordinary one**: "New escort orders
+   assigned:  All ships attacking target." (targeted) and "... All ships
+   will attack." (untargeted), with no special line for escorts that
+   cannot shoot (STR# 2002 has none either).
+4. **A carrier escort launches its fighters on the order**, the bay with
+   none launches nothing (white), and behaves as the others otherwise.
+5. **Hold, formation and defend** act on unarmed escorts as on armed ones:
+   `v` stops them where they are, `c` brings them back to their slots,
+   `d` sends them after the attacker. With no order they hold their slots
+   while the player is shot at.
+
+**NovaJS (main 03397db0): matches** findings 1-5 in what it does: an
+unarmed escort runs the same EscortCommandBehaviorSystem attack arm as an
+armed one (`N/nova_plugin/escorts/escort_command_plugin.ts` steerAttack:
+the standoff is ESCORT_ATTACK_STANDOFF whatever the weapons; only a SUICIDE
+weapon shortens it; isArmed gates the on-sight hostility of TARGETS, never
+an escort's obedience), and the untargeted `f` picks the owner's
+hostiles for it the same way. Headless check
+`packages/nova/scripts/escort_unarmed_attack_browser.mjs` (two unarmed
+Shuttle clones and a stock armed Shuttle, `f` on an immobile buoy 1,800 px
+away): all three took the order, engaged it and closed in together, the
+unarmed ones to 19 and 25 px and the armed one to 18 px, then flew out
+past it; `c` put all three back in formation. The existing
+`escort_untargeted_attack_browser.mjs` with ESCORTS set to the two unarmed
+clones: the clean record kept formation, the criminal record sent them
+2,260 px out after a Sol warship (nova:142) attacking the player. **Not compared:** the shape
+of the attack run (the original's long passes, ~450 px out, every ~14 s,
+for armed and unarmed escorts alike, against NovaJS's turn-and-burn to
+ESCORT_ATTACK_STANDOFF); it is the same for armed escorts, so it is a
+separate question, not this one.
+
+Confidence: high for 1-3 (seven runs, every escort kind in at least five
+of them, the passes in every tracked sample); medium for 4 (one carrier,
+the launch seen in every run it flew in) and 5 (one run).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261203-unarmedesc/`
+(`runs/<case>_a/<ts>-ue_<case>/`: shots, `recording.mp4`,
+`recording.events.json`, `track.txt`; tarmed_a 20261203-222832, tarmedx_a
+20261203-225531, tunarmed_a 20261203-223422, tunarmedx_a 20261203-225841,
+tneutral_a 20261203-224212, untargeted_a 20261203-224758, ai_a
+20261203-225221; `tools/` gen.mjs, queue.sh, track.mjs; `scen/`,
+`pilotspecs/`).
+
 ## Pending
 
 | id | question | status |
