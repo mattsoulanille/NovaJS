@@ -40171,6 +40171,154 @@ output was Built-in Output (default and system) after the runs
 (`audio_after.json`); `novaref recover` ended clean (Matt matches its
 backup, no leftovers).
 
+### Murk and fades (murk), NOVAREF_OWNER=murk: the screen is RGB555; a murky object is drawn at ONE of 32 levels, n = 32 - floor(murk * d^2 / 82944), each 5-bit channel scaled with a floor (floor(src * n / 32)), no dither, no stipple, no haze, with a small background term OR-ed in; the falloff starts at the ship and is gone at 1629 / sqrt(murk) px (163 px at murk 100); cloaks are a different blend, with what is behind the ship (2026-12-03)
+
+**Question** (Matthew, 2026-12-03, with a capture of a ship in murk): "Murk
+looks a bit off in our version, and I think it's because the original has
+some kind of really weird way of making stuff fade out. It's like it's
+removing color bit depth or something. Can we measure what it looks like?
+... If we find a way to reproduce the effect, we can add a toggle."
+
+**Rig** (no kit ids: the run-only, STANDALONE plug-in
+`scripts/novaref/kits/ya_murk.mjs`, installed without the test kit). sÿst
+1900 "Murk Range" (no traffic, asteroids or links) holds 16 decoration
+stellars (spöb 1300-1315, flags 0) at known offsets from the start stellar
+at (0, 0): Forest Moons (Type 22, rlëD 2022, 48x48) every 50 px east
+(60-260) and every 60 px south (70-250); Triple Auroran Stations (Type 60,
+rlëD 2059; meant to be Mars, but Type 60 is spïn 1060) at (d, -d) for
+d = 90 / 150 / 210 / 265 and at (-150, 0), (-290, 0). So ONE window shot
+holds the same sprite at 15 distances. Runs, one per plug-in build (env
+MURK / BG): murk 0, 50, 100 over black; murk 20 over #191900 (Alphara's
+colour), #7b7b7b, #602040, #f80000. Pilot `murk` (the novaref base Shuttle
+at spöb 1300): Enter Ship, rest, three lossless `--window` shots (1 s and
+~2 s apart), then a thrust tap and three shots while drifting. Ships and
+cloaks: pilot `murkesc` (a Fed Patrol Boat with the stock Wraith Cloaking
+Device, two hired Vell-os Arrows that carry it too: run-only override of
+shïp 174), murk 0 (`m0esc`: eight `u` cycles, a shot as soon as possible
+after each press, then one settled) and murk 50 (`m50esc`). Read with
+`tools/locate.mjs` (each probe found to the pixel in the murk-0 shot by
+template match against the decoded rlëD), `levels.mjs` / `bgterm.mjs`
+(per probe, which levels and background terms reproduce EVERY pixel),
+`verify.mjs` (the whole model against a run), `cloakpx.mjs` /
+`shiplevels.mjs` (cloaks).
+
+**Findings.**
+
+1. **The screen is 16-bit.** Every captured pixel is an RGB555 level
+   expanded the usual way (v8 = v5 << 3 | v5 >> 2); a sÿst background of
+   #191900 is drawn #181800. At murk 0 every probe is the rlëD to the
+   pixel. (No colour-depth setting to try: EV Nova 1.1.1.s saved
+   preferences have none, and the game always runs at 16 bits.)
+2. **One level per object, 32 levels, a floor per channel.** At murk 50
+   and 100 over black, every pixel of every probe (53,703 pixels, two
+   runs) is exactly out5 = floor(src5 * n / 32) for one n per probe, the
+   same in R, G and B. The dark parts of a sprite (src5 < 32 / n) drop to
+   black first, which is the "removing colour bit depth" look. No
+   dither, stipple or screen-door: the rest shots 1-2 s apart are
+   identical, and nothing in a probe depends on its screen position.
+3. **The level falls with the square of the distance, from the ship
+   out.** n = 32 - floor(murk * d^2 / K), d the probe's distance from the
+   player in px, fits every probe level of murk 20, 50 and 100 for
+   K in (82,581, 83,333]; 82,944 = 288^2. Diagonal probes at (90, -90) and
+   (150, -150) follow the Euclidean distance (not max(|dx|, |dy|)). There
+   is no clear zone: at murk 50 a moon 60 px out is already at 30/32, and
+   an object is gone at d = sqrt(32 K / murk) = 1629 / sqrt(murk) px:
+   163 px at murk 100, 230 at 50, 364 at 20, 515 at 10, 940 at 3 (the
+   stock minimum). Measured levels: murk 50: 60 px 30, 70 px 30, 110 px 25,
+   127 px 23, 130 px 22, 150 px 19, 160 px 17, 190 px 11, 210 px 6,
+   212 px 5, 250+ px 0; murk 100: 28, 27, 18, 13, 12, 5, 2 and 0 from
+   190 px.
+4. **The background is OR-ed in, not blended.** Over a coloured
+   background each channel is floor(src5 * n / 32) | t, with t a small
+   term of that background channel (one t fits every pixel of a probe:
+   e.g. background 15 at n = 17: every src below 16 gives 7, every src
+   from 16 gives 15). t grows with the loss 32 - n; for background
+   channels 8, 12 and 15 it is exactly min(g5, floor(g5 * (32 - n) / 30))
+   at every level measured; for channels 3 and 4 the original rounds up
+   in 3 of 16 cells (t one more). **A background channel of 0x80 or more
+   contributes nothing**: over #f80000 the probes fade to BLACK (the red
+   channel too), and the gone ones (n = 0) are drawn as black
+   silhouettes on the red. Over every stock background (all channels
+   below 0x20) a gone object is drawn in the background colour.
+5. **The model's error.** With t = min(g5, floor(g5 (32 - n) / 30)) (0 for
+   a channel of 0x80+), `verify.mjs` reproduces 100 % of the probe pixels
+   at murk 50 / 100 over black, 99.99 % over #7b7b7b and over #f80000,
+   95.1 % over #191900 and 87.9 % over #602040; every miss is one 5-bit
+   step in a dark background term (mean error 0.03-0.04 of a step).
+6. **No haze.** Nothing is laid over the space view: the player's ship
+   and every object at 0 px are untouched at murk 100, and the empty
+   background is the sÿst colour exactly.
+7. **Ships.** The player's ship (d = 0) is untouched at murk 50; Matthew's
+   capture of a ship in Alphara has the same look (dark pixels gone,
+   one level). The escorts of `m50esc` sat 52 px out (predicted level
+   31 of 32), too near to test, and their headings differed from the
+   murk-0 run, so ships rest on the shared look, not on a fitted level.
+   (Medium.)
+8. **Cloaks are a different mechanism**: a blend with whatever is behind
+   the ship, not the murk's opaque fade. Cloaked over black space the
+   player's own escorts show at about level 7 of 32 (90 % of one escort's
+   pixels exact at n = 7; 76 % of the other's); over a moon the moon shows
+   through (each channel about 30 / 32 of the moon's) with a faint ghost
+   of the hull, and the player's own cloaked Patrol Boat is invisible
+   over the moon. Shots that landed mid-fade show the moon and the hull
+   mixed with bright speckles (channel values brighter than either: bit
+   mixing, not a linear blend). Not fitted to a formula.
+9. Not measured: explosion and projectile fades, NPC hyperspace
+   arrivals (the player's jump is a one-frame white cut, reference "The
+   hyperspace white flash"), stars (reference "Starfield (starfield)").
+
+**NovaJS before** (main c971c58d): `N/display/system_environment_plugin.ts`
+`murkAlpha`: a smooth container alpha, 1 out to half of
+`FULL_MURK_VANISH_DISTANCE` (120) * 100 / murk px, then linear to 0 at
+that distance (murk 100: clear to 60 px, gone at 120; murk 10: clear to
+600, gone at 1,200; murk 3: gone at 4,000), plus an ambient haze of the
+background colour at alpha 0.3 * murk / 100 over the whole space view.
+
+**NovaJS now** (`N/display/quantized_fade.ts`, wired in `MurkFadeSystem`;
+specs `display/quantized_fade_test.ts`, `display/system_environment_test.ts`,
+`display/ship_animation_alpha_test.ts`; headless check
+`N/scripts/murk_fade_browser.mjs`):
+- The murk's reach is the measured curve in both looks: `murkAlpha` =
+  1 - murk * d^2 / (32 * 82944) (finding 3); the 32-step level of it is
+  `murkLevel`, exact for all 30 measured probe levels.
+- NovaJS Enhancements **"Smooth fades"** (`enhSmoothFades`, default ON):
+  ON keeps the smooth container alpha and the haze (the NovaJS look);
+  OFF draws the original: a `QuantizedFadeFilter` on each part-faded
+  graphic does floor(src5 * n / 32) | t per channel and expands to 8 bits
+  as the RGB555 screen does (findings 2, 4), no haze (6), and a gone
+  object is hidden unless its silhouette colour differs from the
+  background (a channel of 0x80+, finding 4: then drawn dark, as the
+  original). The filter rides only on graphics at levels 1-31; level 32
+  and hidden ones draw without it.
+- Cloaks stay a translucent alpha in both looks (finding 8): with Smooth
+  fades off the cloak's alpha is kept under the murk filter.
+- The target display's thumbnail drops the filter while it borrows the
+  ship's container (it was already drawn at full alpha).
+- Headless (`murk_fade_browser.mjs`, swiftshader, 1280x800): the game's
+  own filter drawing the murk-0 moon at each probe's level and background
+  matches the original's captures in 96.6 % of 69,090 probe pixels (100 %
+  for most probes over black; the misses are finding 5's background
+  term, and stars caught in two crops); strips
+  `figures/probes_<run>.png` (top: the original, bottom: NovaJS).
+  Alphara (murk 20): `figures/alphara_smooth.png` / `alphara_original.png`
+  / `alphara_zoom.png`. Frame time in Kipa (murk 20, ten asteroids) with
+  Smooth fades off was no worse than on (two alternations: 22-37 ms vs
+  45-95 ms a frame under swiftshader, where the full-screen haze is what
+  costs; 0-3 graphics carried the filter); no console errors.
+
+Confidence: high for findings 1-3 and 6 (every pixel of 15 probes in two
+runs, levels repeating to the step in a third); high for the OR structure
+and the 0x80 cut of finding 4, medium for the term's exact rounding at
+small channels (finding 5's misses); medium for 7 and 8 (one run each).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261203-murk/`:
+`runs/<m0|m50|m100|m20bg|m20g15|m20mix|m20r|m0esc|m50esc>/<ts>-*/`
+(`01-rest0.png` ... lossless window shots; `recording.mp4` +
+`recording.events.json` for m0* and m0esc), `build/` (the plug-ins),
+`pilots/` (`murk`, `murkesc` + specs), `scen/`, `figures/`, `tools/`
+(`gen.mjs`, `queue.sh`, and the readers above, run with node from a folder
+whose `node_modules` links a worktree's).
+
 ## Pending
 
 | id | question | status |
@@ -40368,8 +40516,10 @@ cosmetic or rare.
 - **Layout already pinned** from the 1920×1080 captures in
   `ui_screenshots/original_macos_screenshots`.
 - **Deliberate non-fidelity rulings:** one plunder per hulk, the boarding
-  alignment rule, murk distance, and the deployed-fighters trade block.
-  (Player self-repair was one until #383 removed it on 2026-11-27.)
+  alignment rule, and the deployed-fighters trade block. (Player
+  self-repair was one until #383 removed it on 2026-11-27; murk distance
+  was one, a 2026-07-08 playtest tuning against a NovaJS guess, until
+  "Murk and fades (murk)" measured the original's on 2026-12-03.)
 
 ## Side findings
 
