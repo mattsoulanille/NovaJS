@@ -8,7 +8,7 @@ import { FuelComponent } from '../ship/index.js';
 import {
     IonizationComponent, IonizationRechargeSystem, ionSlowdown,
 } from '../ship/index.js';
-import { JumpComponent, JumpSequenceSystem, JUMP_BASE_SPEED, jumpBurnMs } from './jump_plugin.js';
+import { JumpComponent, JumpSequenceSystem, JUMP_BASE_SPEED, jumpBurnMs, jumpRate } from './jump_plugin.js';
 import { ShipControlStateComponent, StrictPlayComponent } from '../player/index.js';
 import { ControlShipSystem } from './ship_controller_plugin.js';
 import { getShipMovementPhysics, ShipPhysicsComponent } from '../ship/index.js';
@@ -172,11 +172,13 @@ export const EffectiveMovementPhysicsSystem = new System({
         // tick) owns the stage machine; this system owns the physics it
         // implies. Only the departure burn boosts physics: arriving
         // ships jump in already at their regular top speed.
+        // The same top speed for every hull: its jump rate (the jump-speed
+        // flags) sets the burn's length, not the speed (jump_plugin THE
+        // JUMP RATE).
         if (jump?.stage === 'accelerating') {
-            const jumpSpeed = JUMP_BASE_SPEED * shipPhysics.jumpSpeedMult;
-            movementPhysics.maxVelocity = jumpSpeed;
-            movementPhysics.acceleration =
-                jumpSpeed / (jumpBurnMs(jump) / 1000);
+            movementPhysics.maxVelocity = JUMP_BASE_SPEED;
+            movementPhysics.acceleration = JUMP_BASE_SPEED
+                / (jumpBurnMs(jump, jumpRate(shipPhysics)) / 1000);
         }
     },
     // Overrides the acceleration ControlShipSystem chose (and the jump

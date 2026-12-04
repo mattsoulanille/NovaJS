@@ -20,7 +20,7 @@ import { DisabledComponent } from "../ship/index.js";
 import { CLOAK_OFF_SOUND, CloakActiveComponent } from "../ship/index.js";
 import { Angle } from "nova_ecs/datatypes/angle";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
-import { HyperspaceArrivalComponent, jumpBrakeDeceleration, jumpStageDelays, JUMP_BRAKE_MIN_DECEL, JUMP_BRAKE_TIME_S, JUMP_BURN_ANGLE, JUMP_STOPPED_SPEED, JUMP_CLOCK_MS, JUMP_MIN_BURN_MS, NPC_DEPARTURE_DEPART_DELAY_MS, NPC_DEPARTURE_SPINUP_DELAY_MS } from "./jump_plugin.js";
+import { HyperspaceArrivalComponent, jumpBrakeDeceleration, jumpBurnMs, jumpRate, jumpStageDelays, jumpTimings, JUMP_BASE_SPEED, npcDepartureTimings, JUMP_BRAKE_MIN_DECEL, JUMP_BRAKE_TIME_S, JUMP_BURN_ANGLE, JUMP_STOPPED_SPEED, JUMP_CLOCK_MS, JUMP_MIN_BURN_MS, NPC_DEPARTURE_DEPART_DELAY_MS, NPC_DEPARTURE_SPINUP_DELAY_MS } from "./jump_plugin.js";
 import { ShipPhysics } from "novadatainterface/ship_data";
 import { PlanetTargetComponent } from "./planet_plugin.js";
 import { ControlledByComponent } from "../player/index.js";
@@ -411,17 +411,25 @@ describe('jump sequence', () => {
     }, 30_000);
 
     // 129 "Warp up.x2" never played on the original, a fast-jumping hull
-    // included: it got 128, faster (its own, shorter, sequence).
-    it('plays the same warp-up for a fast-jumping hull', async () => {
-        const { world, ship } = await makeJumpHarness({ jumpSpeedMult: 1.5 });
+    // included: it got 128, faster, fitted to its own, shorter, sequence
+    // (2.085x: WARP_UP_MS / 1.6).
+    it('plays the same warp-up for a fast-jumping hull, fitted to its '
+        + 'shorter clock', async () => {
+        const { world, ship } = await makeJumpHarness({ jumpSpeedMult: 1.6 });
         ship.components.get(MovementStateComponent)!.position =
             new Position(0, -(JUMP_DISTANCE * 2));
         world.step();
         const { sounds, departure } = recordJumpSounds(world);
 
         pressHyperjump(world);
+        const pressedAt = world.resources.get(TimeResource)!.time;
         stepUntil(world, () => departure.at !== undefined);
         expect(sounds.map(s => s.id)).toEqual([WARP_UP_SOUND]);
+        const { clockMs, warpUpMs } = jumpTimings(1.6);
+        expect(warpUpMs).toBe(Math.round(WARP_UP_MS / 1.6));
+        expect(sounds[0]!.at + sounds[0]!.fitMs!).toBe(pressedAt + clockMs);
+        expect(sounds[0]!.fitMs!).toBeGreaterThan(warpUpMs - SIMULATION_STEP_MS);
+        expect(sounds[0]!.fitMs!).toBeLessThanOrEqual(warpUpMs);
     }, 30_000);
 
     it('times the warp-up from the clock alone', () => {
@@ -1028,6 +1036,10 @@ describe('jump phases (U8, waves 38-39)', () => {
     /** Ticks from the press to the departure (FinishJumpEvent), and the
      * stages seen on the way, in order. */
     function timeJump(world: World, ship: Entity) {
+        return timeJumpWatching(world, ship, () => { });
+    }
+    /** timeJump, calling `watch` after every tick. */
+    function timeJumpWatching(world: World, ship: Entity, watch: () => void) {
         let finished = false;
         world.events.get(FinishJumpEvent).subscribe(() => { finished = true; });
         pressHyperjump(world);
@@ -1041,6 +1053,7 @@ describe('jump phases (U8, waves 38-39)', () => {
             if (stage === 'accelerating') {
                 burnTicks++;
             }
+            watch();
             return finished;
         }) + 1;
         return { ticks, stages, burnTicks };
@@ -1396,15 +1409,111 @@ describe('jump phases (U8, waves 38-39)', () => {
 
     it('an NPC departure keeps the 1 s + 2 s it had; a follower takes the '
         + 'player\'s timing', () => {
-        expect(jumpStageDelays({ vanish: true })).toEqual({
+        expect(jumpStageDelays({ vanish: true }, 1)).toEqual({
             spinupMs: NPC_DEPARTURE_SPINUP_DELAY_MS,
             departMs: NPC_DEPARTURE_DEPART_DELAY_MS,
         });
         expect(NPC_DEPARTURE_SPINUP_DELAY_MS).toBe(1000);
         expect(NPC_DEPARTURE_DEPART_DELAY_MS).toBe(2000);
-        expect(jumpStageDelays({})).toEqual({
+        expect(jumpStageDelays({}, 1)).toEqual({
             spinupMs: JUMP_SPINUP_DELAY_MS,
             departMs: JUMP_DEPART_DELAY_MS,
+        });
+    });
+
+    // THE JUMP RATE (reference "Per-hull jump sequence length
+    // (jumpspeed)"): the original's slow / semi-fast / fast hulls ran the
+    // whole sequence at 0.7 / 1.3 / 1.6 of the normal hull's rate.
+    describe('per hull, at its jump rate (shïp Flags 0x0001 / 0x0002 / '
+        + '0x0004)', () => {
+        it('pins the timings: the clock over the rate, the still part over '
+            + 'its square, the warp-up over the rate', () => {
+            expect(jumpTimings(1)).toEqual({
+                clockMs: JUMP_CLOCK_MS, departMs: JUMP_DEPART_DELAY_MS,
+                spinupMs: JUMP_SPINUP_DELAY_MS, minBurnMs: JUMP_MIN_BURN_MS,
+                warpUpMs: WARP_UP_MS,
+            });
+            // Measured `j` -> flash 6.75 / 3.66 / 3.00 s (4.74 normal),
+            // the still part 2.59 / 0.78 / 0.56 s (1.32 normal), the
+            // warp-up resampled 0.910 / 1.70 / 2.085x (6,078 ms of
+            // sound).
+            expect(jumpTimings(0.7)).toEqual({ clockMs: 6857,
+                departMs: 4000, spinupMs: 571, minBurnMs: 714,
+                warpUpMs: 6667 });
+            expect(jumpTimings(1.3)).toEqual({ clockMs: 3692,
+                departMs: 2864, spinupMs: 308, minBurnMs: 385,
+                warpUpMs: 3590 });
+            expect(jumpTimings(1.6)).toEqual({ clockMs: 3000,
+                departMs: 2453, spinupMs: 250, minBurnMs: 313,
+                warpUpMs: 2917 });
+            expect(6078 / jumpTimings(0.7).warpUpMs).toBeCloseTo(0.91, 2);
+            expect(6078 / jumpTimings(1.3).warpUpMs).toBeCloseTo(1.69, 2);
+            expect(6078 / jumpTimings(1.6).warpUpMs).toBeCloseTo(2.08, 2);
+            // A hull without a rate jumps at the normal one.
+            expect(jumpRate({ jumpSpeedMult: 0 })).toBe(1);
+            expect(jumpRate(undefined)).toBe(1);
+            expect(jumpRate({ jumpSpeedMult: 1.3 })).toBe(1.3);
+        });
+
+        for (const rate of [0.7, 1, 1.3, 1.6]) {
+            it(`at rate ${rate}: departs one clock after the press from `
+                + 'rest, still until the burn\'s slot, the warp-up ending '
+                + 'on the departure, at the common top speed', async () => {
+                const { world, ship } = await restingFacingDestination(
+                    { jumpSpeedMult: rate });
+                const timings = jumpTimings(rate);
+                const warpUps: { at: number, fitMs: number }[] = [];
+                world.events.get(PlayerSoundEvent).subscribe(({ data }) => {
+                    if (data.id === WARP_UP_SOUND && !data.stop) {
+                        warpUps.push({
+                            at: world.resources.get(TimeResource)!.time,
+                            fitMs: data.fitMs!,
+                        });
+                    }
+                });
+                let topSpeed = 0;
+                const movement = ship.components.get(MovementStateComponent)!;
+                const start = world.resources.get(TimeResource)!.time;
+                const { ticks, stages, burnTicks } = timeJumpWatching(world,
+                    ship, () => {
+                        if (ship.components.get(JumpComponent)?.stage
+                            === 'accelerating') {
+                            topSpeed = Math.max(topSpeed,
+                                movement.velocity.length);
+                        }
+                    });
+                const expected = ticksFor(timings.clockMs);
+                expect(ticks).toBeGreaterThanOrEqual(expected - 2);
+                expect(ticks).toBeLessThanOrEqual(expected + 3);
+                expect(stages).toEqual(
+                    ['aligning', 'spinup', 'accelerating', 'arriving']);
+                expect(Math.abs(burnTicks - ticksFor(timings.departMs)))
+                    .toBeLessThanOrEqual(2);
+                expect(warpUps.length).toBe(1);
+                const departAt = warpUps[0]!.at + warpUps[0]!.fitMs;
+                expect(Math.abs(departAt - (start + SIMULATION_STEP_MS
+                    + timings.clockMs))).toBeLessThanOrEqual(SIMULATION_STEP_MS);
+                expect(warpUps[0]!.fitMs).toBeLessThanOrEqual(timings.warpUpMs);
+                expect(warpUps[0]!.fitMs)
+                    .toBeGreaterThan(timings.warpUpMs - SIMULATION_STEP_MS);
+                // Every hull burns to the same hyperspace speed.
+                expect(topSpeed).toBeGreaterThan(JUMP_BASE_SPEED * 0.97);
+                expect(topSpeed).toBeLessThanOrEqual(JUMP_BASE_SPEED + 1e-6);
+            }, 30_000);
+        }
+
+        it('a vanishing NPC departure runs its hold and burn at its rate',
+            () => {
+            expect(npcDepartureTimings(1)).toEqual({
+                spinupMs: 1000, departMs: 2000 });
+            expect(npcDepartureTimings(0.7)).toEqual({
+                spinupMs: 2041, departMs: 2245 });
+            expect(npcDepartureTimings(1.6)).toEqual({
+                spinupMs: 391, departMs: 1484 });
+            expect(jumpStageDelays({ vanish: true }, 1.6))
+                .toEqual(npcDepartureTimings(1.6));
+            expect(jumpBurnMs({ vanish: true, stage: 'accelerating',
+                stageStart: 100 }, 0.7)).toBe(2245);
         });
     });
 

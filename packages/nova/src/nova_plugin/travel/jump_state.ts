@@ -101,8 +101,8 @@ export const JumpStateType = t.intersection([t.type({
      * differs between systems. */
     stageStart: t.number,
     /** Logical time (TimeResource ms) the ship departs at: the fixed
-     * clock (jump_plugin.ts JUMP_CLOCK_MS) started when the ship came to
-     * rest. Set on a player's or a follower's jump, never on a vanishing
+     * clock (jump_plugin.ts JUMP_CLOCK_MS over the hull's jump rate,
+     * jumpTimings) started when the ship came to rest. Set on a player's or a follower's jump, never on a vanishing
      * NPC departure (its phases are not clocked). Cleared at departure
      * with stageStart. ADDITIVE (wave 39, U8). */
     departAt: t.number,

@@ -9,8 +9,12 @@ export interface ShipPhysics extends SpaceObjectPhysics {
     maxTurrets: number;
     // Hyperspace jump behavior (EVN Bible, shïp Flags/Flags2 and oütf
     // ModTypes 23/37):
-    // Multiplier on the "normal" hyperspace jump speed (shïp Flags
-    // 0x0001 = 75%, 0x0002 = 125%, 0x0004 = 150%).
+    // The hull's JUMP RATE: how fast its whole hyperspace jump sequence
+    // runs against a normal hull's (shïp Flags 0x0001 "slow jumping (75%
+    // normal speed)", 0x0002 "semi-fast (125%)", 0x0004 "fast (150%)").
+    // MEASURED on the original: 0.7 / 1.3 / 1.6, not the Bible's figures
+    // (novaparse ship_parse.ts; nova jump_plugin.ts THE JUMP RATE). 1 for
+    // a normal hull.
     jumpSpeedMult: number;
     // shïp Flags2 0x0020, or the "fast jumping" outfit (ModType 37).
     canJumpWithoutSlowing: boolean;

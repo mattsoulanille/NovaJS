@@ -411,7 +411,10 @@ export const JumpFadeSystem = new System({
             }
             let rate: number;
             if (jump?.stage === 'accelerating') {
-                rate = 1000 / jumpBurnMs(jump);
+                // The local player's clocked burn: both its ends are
+                // known, so the hull's jump rate (the nominal burn's
+                // fallback only) is not needed.
+                rate = 1000 / jumpBurnMs(jump, 1);
             } else {
                 // Ships arrive at regular speed with control returned
                 // immediately, so there is no arrival stage to track:

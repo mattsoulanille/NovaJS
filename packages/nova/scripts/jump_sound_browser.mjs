@@ -24,8 +24,16 @@
 // departAt). Screenshots (the warp-up, just after the departure, the
 // arrival) go to OUT. Exit code 1 on a failed check or a console error.
 //
+// PER HULL (reference "Per-hull jump sequence length (jumpspeed)"): SHIPS
+// lists `<shïp id>@<jump rate>` pairs (default: the starting ship, rate
+// 1); each is flown at every room speed (`?ship=`), and the checks use
+// that hull's warp-up, WARP_UP_MS / rate, and its clock, JUMP_CLOCK_MS /
+// rate, timed from the stop (the first tick past 'stopping') to departAt;
+// the burn must top out at the common jump speed (JUMP_BASE_SPEED).
+//
 //   PORT=<server port> node scripts/jump_sound_browser.mjs
 //     [SYSTEM=nova:130] [OUT=<dir>] [SPEEDS=1,2]
+//     [SHIPS=nova:129@1,nova:205@0.7,nova:200@1.3,nova:186@1.6]
 //   (from packages/nova, with `PORT=<port> node dist/server.js` running)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,10 +47,17 @@ if (!PORT) {
 const SYSTEM = process.env.SYSTEM ?? 'nova:130';
 const OUT = process.env.OUT ?? path.join(os.tmpdir(), `nova-jump-sound-${process.pid}`);
 const SPEEDS = (process.env.SPEEDS ?? '1,2').split(',').map(Number);
+const SHIPS = (process.env.SHIPS ?? '@1').split(',').map(entry => {
+    const [ship, rate] = entry.split('@');
+    return { ship: ship || undefined, rate: Number(rate ?? 1) };
+});
 const CHROME = process.env.CHROME_PATH
     ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-/** WARP_UP_MS (nova_plugin/travel/jump_plugin.ts). */
+/** WARP_UP_MS, JUMP_CLOCK_MS, JUMP_BASE_SPEED (nova_plugin/travel/
+ * jump_plugin.ts; jumpTimings rounds each to whole ms). */
 const WARP_UP_MS = 4667;
+const JUMP_CLOCK_MS = 4800;
+const JUMP_BASE_SPEED = 1500;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = (...a) => { if (process.env.DEBUG) console.error(...a); };
 fs.mkdirSync(OUT, { recursive: true });
@@ -151,13 +166,16 @@ function writePcm(chunks, file) {
     return { t0, seconds: n / outRate, rate };
 }
 
-async function run(browser, speed, errors) {
-    const name = `jump_${speed}x`;
+async function run(browser, speed, errors, { ship, rate }) {
+    const name = `jump_${ship ? ship.replace(':', '') + '_' : ''}${speed}x`;
+    const warpUpMs = Math.round(WARP_UP_MS / rate);
+    const clockMs = Math.round(JUMP_CLOCK_MS / rate);
     const page = await browser.newPage();
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     page.on('pageerror', e => errors.push(String(e)));
     await page.evaluateOnNewDocument(installRecorder);
-    await page.goto(`http://localhost:${PORT}/?reset=1&system=${encodeURIComponent(SYSTEM)}`,
+    await page.goto(`http://localhost:${PORT}/?reset=1&system=${encodeURIComponent(SYSTEM)}`
+        + (ship ? `&ship=${encodeURIComponent(ship)}` : ''),
         { waitUntil: 'domcontentloaded', timeout: 120000 });
     await waitInSpace(page);
     if (speed === 2) {
@@ -244,15 +262,30 @@ async function run(browser, speed, errors) {
     const outs = rec.calls.filter(c => c.id === 'nova:130' && c.method === 'play');
     const white = rec.frames.find(f => f.t > pressed.t && f.alpha > 0);
     const up = ups[0], out = outs[0];
-    const expectSpeed = durations.up * 1000 / WARP_UP_MS;
+    const expectSpeed = durations.up * 1000 / warpUpMs;
+    // The clock: from the first frame past the brake to departAt (the
+    // display's mirrored clock: a frame late at most), and the burn's top
+    // speed.
+    const afterPress = rec.frames.filter(f => f.t > pressed.t);
+    const clockStart = afterPress.find(f => f.stage && f.stage !== 'stopping');
+    const clockSeen = clockStart && up?.departAt !== undefined
+        ? up.departAt - clockStart.simT : undefined;
+    const burnTop = Math.max(0, ...afterPress
+        .filter(f => f.stage === 'accelerating').map(f => f.speed ?? 0));
     const checks = {
         oneWarpUp: ups.length === 1,
         fitted: !!up && Math.abs(up.args?.speed - expectSpeed) < 0.01,
         start: !!up && Math.abs((up.args?.start ?? 0) - durations.up * (1 - 1 / speed)) < 1e-6,
         // The clock's last 4.667 s: the display sees it a frame or two late.
         onTheClock: !!up && up.departAt !== undefined
-            && up.departAt - up.simT <= WARP_UP_MS + 1
-            && up.departAt - up.simT > WARP_UP_MS - 100,
+            && up.departAt - up.simT <= warpUpMs + 1
+            && up.departAt - up.simT > warpUpMs - 100,
+        // The hull's clock (the frame sampler sees the stop up to a frame
+        // or two late, at 2x two ticks a frame).
+        hullClock: clockSeen !== undefined && clockSeen <= clockMs + 1
+            && clockSeen > clockMs - 60 * speed,
+        commonTopSpeed: burnTop > JUMP_BASE_SPEED * 0.9
+            && burnTop <= JUMP_BASE_SPEED + 1,
         afterTheBrake: !!up && up.t - pressed.t > 500 / speed,
         oneWarpOut: outs.length === 1 && out.args === null,
         // The departure tick (the display's mirrored clock lags it a tick
@@ -263,7 +296,8 @@ async function run(browser, speed, errors) {
     };
     const ok = Object.values(checks).every(Boolean);
     return {
-        name, ok, checks, roomSpeed: speed, durations, hop,
+        name, ok, checks, roomSpeed: speed, ship, rate, warpUpMs, clockMs,
+        clockSeen, burnTop: Math.round(burnTop), durations, hop,
         audioContext: rec.state,
         press: { cruise: Math.round(pressed.speed) },
         warpUp: up && {
@@ -295,11 +329,14 @@ const browser = await puppeteer.launch({
 const errors = [];
 const results = [];
 try {
-    for (const speed of SPEEDS) {
-        try {
-            results.push(await run(browser, speed, errors));
-        } catch (e) {
-            results.push({ name: `jump_${speed}x`, ok: false, error: String(e).slice(0, 300) });
+    for (const hull of SHIPS) {
+        for (const speed of SPEEDS) {
+            try {
+                results.push(await run(browser, speed, errors, hull));
+            } catch (e) {
+                results.push({ name: `jump_${hull.ship ?? ''}_${speed}x`, ok: false,
+                    error: String(e).slice(0, 300) });
+            }
         }
     }
 } finally {

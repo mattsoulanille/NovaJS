@@ -185,12 +185,30 @@ describe("ShipParse", () => {
                 expect(unflagged.playerFuelRegen).toBe(false);
             });
 
+        it("reads the jump-speed flags as the measured jump rate, the "
+            + "lowest bit winning", async () => {
+            const rate = async (flagsN: number) =>
+                (await parse({ flagsN })).physics.jumpSpeedMult;
+            expect(await rate(0)).toBe(1);
+            expect(await rate(0x0001)).toBe(0.7);
+            expect(await rate(0x0002)).toBe(1.3);
+            expect(await rate(0x0004)).toBe(1.6);
+            // Measured (jumpspeed): 0x0003 / 0x0005 jumped slow, 0x0006
+            // semi-fast.
+            expect(await rate(0x0003)).toBe(0.7);
+            expect(await rate(0x0005)).toBe(0.7);
+            expect(await rate(0x0006)).toBe(1.3);
+            expect(await rate(0x0007)).toBe(0.7);
+            // Neighbouring bits leave it alone.
+            expect(await rate(0x0008 | 0x0010 | 0x0100)).toBe(1);
+        });
+
         it("does not confuse 0x0008 with its neighbours", async () => {
             // 0x0004 is the 150% jump-speed bit, 0x0010 the 10%-armor
             // disable bit.
             const jump = await parse({ flagsN: 0x0004 });
             expect(jump.playerFuelRegen).toBe(false);
-            expect(jump.physics.jumpSpeedMult).toBe(1.5);
+            expect(jump.physics.jumpSpeedMult).toBe(1.6);
             const disable = await parse({ flagsN: 0x0010 });
             expect(disable.playerFuelRegen).toBe(false);
             expect(disable.disableArmorFraction).toBe(0.10);

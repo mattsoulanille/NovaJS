@@ -445,15 +445,23 @@ export async function ShipParse(ship: ShipResource,
         }
     }
 
-    // EVN Bible shïp Flags: slow (75%), semi-fast (125%), and fast
-    // (150%) hyperspace jump speed. The bits are mutually exclusive.
+    // EVN Bible shïp Flags 0x0001 "slow jumping (75% normal speed)",
+    // 0x0002 "semi-fast jumping (125%)", 0x0004 "fast jumping (150%)": the
+    // hull's JUMP RATE, how fast its whole jump sequence runs (nova
+    // jump_plugin.ts THE JUMP RATE). MEASURED on the original (reference
+    // "The hyperspace jump sound (jumpsnd)" and "Per-hull jump sequence
+    // length (jumpspeed)", 2026-12-03): the sequence and the warp-up ran
+    // 0.7 / 1.3 / 1.6 times as fast as a normal hull's (key to flash
+    // 6.75 / 3.66 / 3.00 s against 4.74), not 0.75 / 1.25 / 1.5. With more
+    // than one bit set the LOWEST wins: 0x0003 and 0x0005 jumped slow,
+    // 0x0006 semi-fast (0x0007 slow).
     var jumpSpeedMult = 1;
     if (ship.flagsN & 0x0001) {
-        jumpSpeedMult = 0.75;
+        jumpSpeedMult = 0.7;
     } else if (ship.flagsN & 0x0002) {
-        jumpSpeedMult = 1.25;
+        jumpSpeedMult = 1.3;
     } else if (ship.flagsN & 0x0004) {
-        jumpSpeedMult = 1.5;
+        jumpSpeedMult = 1.6;
     }
 
     // shïp Flags3 0x0002 (EVN Bible ~:2646-2650) means "scoops asteroid

@@ -71,11 +71,14 @@ import { JumpComponent, JumpState, JumpStateType } from "./jump_state.js";
 // A ship still turning burns as soon as the slot is open and it is within
 // JUMP_BURN_ANGLE of the heading, with no hold, finishing the turn under
 // thrust (reference "Jump start angle on a slow hull (U8 leftover), wave
-// 40"); only a ship that is fully turned early holds JUMP_SPINUP_DELAY_MS. The departure itself does not wait for the
-// turn (the arrival heading is the arrival rule's anyway). An NPC's
-// departure (`vanish`) brakes the same way (GUESS: not measured for NPCs),
-// then keeps its own phases: the turn, 1 s still and a 2 s burn
-// (NPC_DEPARTURE_*).
+// 40"); only a ship that is fully turned early holds JUMP_SPINUP_DELAY_MS.
+// The departure itself does not wait for the turn (the arrival heading is
+// the arrival rule's anyway). An NPC's departure (`vanish`) brakes the
+// same way (GUESS: not measured for NPCs), then keeps its own phases: the
+// turn, 1 s still and a 2 s burn (NPC_DEPARTURE_*). All of these are a
+// NORMAL hull's: a slow, semi-fast or fast-jumping hull (shïp Flags
+// 0x0001 / 0x0002 / 0x0004) runs them at its own jump rate (THE JUMP
+// RATE, jumpTimings).
 /** Radius of the no-jump zone around the system center, in pixels. */
 export const JUMP_DISTANCE = 1000;
 /** From the ship down to JUMP_STOPPED_SPEED (at once for one that is
@@ -138,53 +141,140 @@ export const JUMP_MIN_BURN_MS = 500;
 /**
  * The pre-wave-38 tuning, kept for an NPC's DEPARTURE (a `vanish` jump,
  * beginDepartureJump): U8 timed only the player's own jumps, so an NPC
- * leaving the system keeps the timings it had (1 s still, 2 s burn).
- * A FOLLOWER (an escort leaving with its player) takes the player's
- * timings, so a flock still warps out together. See jumpStageDelays.
+ * leaving the system keeps the timings it had (1 s still, 2 s burn) on a
+ * normal hull, scaled by its jump rate like the player's
+ * (npcDepartureTimings). A FOLLOWER (an escort leaving with its player)
+ * takes the player's rules on its own hull's clock. See jumpStageDelays.
  */
 export const NPC_DEPARTURE_SPINUP_DELAY_MS = 1000;
 export const NPC_DEPARTURE_DEPART_DELAY_MS = 2000;
-/** The spin-up and burn lengths of THIS jump: the measured player
- * minimum hold and nominal burn (the fixed clock, jumpDepartsAt, decides
- * the real ones), or the pre-wave-38 ones for a vanishing NPC
- * departure. */
-export function jumpStageDelays(jump: Pick<JumpState, 'vanish'>):
+
+/**
+ * THE JUMP RATE (shïp Flags 0x0001 "slow jumping (75% normal speed)",
+ * 0x0002 "semi-fast (125%)", 0x0004 "fast (150%)": ShipPhysics
+ * .jumpSpeedMult, which the parser sets to the MEASURED rate, 0.7 / 1.3 /
+ * 1.6, see ship_parse.ts). The flag does not change how fast the ship
+ * flies into hyperspace; it changes how long the whole sequence takes.
+ * MEASURED (reference "The hyperspace jump sound (jumpsnd)", finding 5,
+ * and "Per-hull jump sequence length (jumpspeed)", 2026-12-03, the Kit
+ * Lancer from rest, six jumps a class): `j` to the flash 6.75 / 4.74 /
+ * 3.66 / 3.00 s for slow / normal / semi-fast / fast, and the warp-up
+ * resampled 0.910 / 1.3026 / 1.70 / 2.085x, both 1 / 0.7 / 1.3 / 1.6 of
+ * the normal hull's. Inside it, the ship sat still 2.59 / 1.32 / 0.78 /
+ * 0.56 s from the key, about the normal hull's over the rate SQUARED, then
+ * burned to the same top speed (about 1,400 px/s on every hull: the flag
+ * does not scale the hyperspace speed) for the rest. So, for a rate r:
+ *
+ * - the clock: JUMP_CLOCK_MS / r;
+ * - the burn's slot: the time before it, JUMP_CLOCK_MS -
+ *   JUMP_DEPART_DELAY_MS, over r², the rest of the clock is the burn;
+ * - the warp-up: WARP_UP_MS / r, still ending on the departure;
+ * - GUESS, the hold of a ship turned early (JUMP_SPINUP_DELAY_MS) and the
+ *   burn's latest start (JUMP_MIN_BURN_MS): / r, as parts of the clock;
+ * - GUESS, the turn: the hull's own rate (only the Kit Lancer, a fast
+ *   turner, was timed);
+ * - NOT the brake before the clock (MEASURED, jumpspeed: a slow and a fast
+ *   Heavy Shuttle from cruise took as long to brake as the normal one);
+ * - more than one flag: the lowest bit wins (ship_parse.ts, MEASURED);
+ * - a FOLLOWER (an escort) runs its OWN hull's rate (GUESS): a slower one
+ *   is swept when its leader departs (EscortFollowJumpSystem), a faster
+ *   one warps out first; a vanishing NPC departure scales its own phases
+ *   the same way (npcDepartureTimings; GUESS, NPC jumps were not timed).
+ *
+ * Each in whole milliseconds; a normal hull (r = 1) gets the constants
+ * exactly. Pure arithmetic on synced ship data, the same on every peer.
+ */
+export interface JumpTimings {
+    /** From the clock's start to the departure. */
+    clockMs: number,
+    /** The burn's nominal length: its slot opens this long before the
+     * departure. */
+    departMs: number,
+    /** The least hold of a ship turned before the burn's slot. */
+    spinupMs: number,
+    /** The burn starts at the latest this long before the departure. */
+    minBurnMs: number,
+    /** The warp-up's length (it ends on the departure). */
+    warpUpMs: number,
+}
+/** This hull's jump rate: its jumpSpeedMult, 1 if it has none. */
+export function jumpRate(shipPhysics?: { jumpSpeedMult?: number }): number {
+    const rate = shipPhysics?.jumpSpeedMult;
+    return rate !== undefined && rate > 0 ? rate : 1;
+}
+/** The player's (and a follower's) jump timings for a hull jumping at
+ * `rate` (THE JUMP RATE above). */
+export function jumpTimings(rate: number): JumpTimings {
+    const r = rate > 0 ? rate : 1;
+    const clockMs = Math.round(JUMP_CLOCK_MS / r);
+    return {
+        clockMs,
+        departMs: clockMs
+            - Math.round((JUMP_CLOCK_MS - JUMP_DEPART_DELAY_MS) / (r * r)),
+        spinupMs: Math.round(JUMP_SPINUP_DELAY_MS / r),
+        minBurnMs: Math.round(JUMP_MIN_BURN_MS / r),
+        warpUpMs: Math.round(WARP_UP_MS / r),
+    };
+}
+/** A vanishing NPC departure's hold and burn at `rate`, by the player's
+ * rule (GUESS: NPC jumps were not timed): the 3 s from the hold to the
+ * departure over r, the hold over r². */
+export function npcDepartureTimings(rate: number):
     { spinupMs: number, departMs: number } {
-    return jump.vanish
-        ? { spinupMs: NPC_DEPARTURE_SPINUP_DELAY_MS,
-            departMs: NPC_DEPARTURE_DEPART_DELAY_MS }
-        : { spinupMs: JUMP_SPINUP_DELAY_MS, departMs: JUMP_DEPART_DELAY_MS };
+    const r = rate > 0 ? rate : 1;
+    const spinupMs = Math.round(NPC_DEPARTURE_SPINUP_DELAY_MS / (r * r));
+    return {
+        spinupMs,
+        departMs: Math.round((NPC_DEPARTURE_SPINUP_DELAY_MS
+            + NPC_DEPARTURE_DEPART_DELAY_MS) / r) - spinupMs,
+    };
+}
+/** The spin-up and burn lengths of THIS jump on a hull jumping at `rate`:
+ * the player's minimum hold and nominal burn (the fixed clock,
+ * jumpDepartsAt, decides the real ones), or the pre-wave-38 ones for a
+ * vanishing NPC departure. */
+export function jumpStageDelays(jump: Pick<JumpState, 'vanish'>,
+    rate: number): { spinupMs: number, departMs: number } {
+    if (jump.vanish) {
+        return npcDepartureTimings(rate);
+    }
+    const { spinupMs, departMs } = jumpTimings(rate);
+    return { spinupMs, departMs };
 }
 /**
  * When THIS jump departs (logical ms), from a sequence that has reached
  * its timed stages: the fixed clock's `departAt` for a player's or a
- * follower's jump; a vanishing NPC departure's burn start + its 2 s burn.
- * Undefined before either is known.
+ * follower's jump; a vanishing NPC departure's burn start + its burn (at
+ * the hull's `rate`). Undefined before either is known.
  */
 export function jumpDepartsAt(jump: Pick<JumpState,
-    'vanish' | 'departAt' | 'stage' | 'stageStart'>): number | undefined {
+    'vanish' | 'departAt' | 'stage' | 'stageStart'>, rate: number):
+    number | undefined {
     if (jump.vanish) {
         return jump.stage === 'accelerating' && jump.stageStart !== undefined
-            ? jump.stageStart + NPC_DEPARTURE_DEPART_DELAY_MS : undefined;
+            ? jump.stageStart + npcDepartureTimings(rate).departMs
+            : undefined;
     }
     return jump.departAt;
 }
 /**
  * How long THIS jump's departure burn lasts, in ms: from the burn's
  * start (stageStart of 'accelerating') to the departure. The nominal
- * burn when either end is unknown. Never below one millisecond, so the
- * burn acceleration (jumpSpeed / burn) stays finite.
+ * burn at the hull's `rate` when either end is unknown. Never below one
+ * millisecond, so the burn acceleration (jumpSpeed / burn) stays finite.
  */
 export function jumpBurnMs(jump: Pick<JumpState,
-    'vanish' | 'departAt' | 'stage' | 'stageStart'>): number {
-    const departs = jumpDepartsAt(jump);
+    'vanish' | 'departAt' | 'stage' | 'stageStart'>, rate: number): number {
+    const departs = jumpDepartsAt(jump, rate);
     if (departs === undefined || jump.stageStart === undefined) {
-        return jumpStageDelays(jump).departMs;
+        return jumpStageDelays(jump, rate).departMs;
     }
     return Math.max(1, departs - jump.stageStart);
 }
-/** The "normal" hyperspace jump speed, scaled per ship by the shïp
- * resource's jump speed flags (75% / 125% / 150%). */
+/** The hyperspace jump speed (px/s) a burn reaches at the departure, the
+ * same for every hull: the jump-speed flags change the sequence's length,
+ * not this (THE JUMP RATE: the original's slow, normal, semi-fast and
+ * fast hulls all topped out at about 1,400 px/s). */
 export const JUMP_BASE_SPEED = 1500;
 /** NPC traffic jumps in this many seconds of flight (at its regular top
  * speed) outside the no-jump radius (npc_spawn_plugin's jumpInState), and
@@ -265,9 +355,10 @@ const ALIGNED_TOLERANCE = 1e-9;
 // one (0x0001), whose whole sequences are that much shorter or longer,
 // and ends exactly where 130 starts, at the departure (the white flash).
 // 129 never played, whatever the hull's jump speed. Both sounds are as
-// loud as each other. (NovaJS's clock is the normal hull's for every
-// hull, so its warp-up is too; a clock scaled by the jump-speed flag
-// would scale WARP_UP_MS with it.)
+// loud as each other. NovaJS's clock and warp-up scale by the hull's jump
+// rate the same way (jumpTimings: WARP_UP_MS / rate, 0.912 / 1.693 /
+// 2.084x for slow / semi-fast / fast), so the warp-up still ends on the
+// departure.
 export const WARP_UP_SOUND = 'nova:128';
 export const WARP_OUT_SOUND = 'nova:130';
 /** How long the warp-up lasts (simulation ms): it ENDS at the departure,
@@ -282,12 +373,12 @@ export const WARP_OUT_SOUND = 'nova:130';
 export const WARP_UP_MS = 4667;
 
 /** Whether this tick is the one the warp-up starts on: the first at or
- * past `departAt - WARP_UP_MS` (at once if the clock is shorter). Stateless,
- * from the clock alone, so a resimulated tick decides the same. Exported
- * for tests. */
+ * past `departAt - warpUpMs` (the hull's jumpTimings; at once if the clock
+ * is shorter). Stateless, from the clock alone, so a resimulated tick
+ * decides the same. Exported for tests. */
 export function warpUpStartsNow(departAt: number, clockStart: number,
-    now: number, deltaMs: number): boolean {
-    const start = Math.max(clockStart, departAt - WARP_UP_MS);
+    now: number, deltaMs: number, warpUpMs = WARP_UP_MS): boolean {
+    const start = Math.max(clockStart, departAt - warpUpMs);
     return now >= start && now - deltaMs < start;
 }
 
@@ -961,8 +1052,10 @@ export const JumpSequenceSystem = new System({
         overrideControls(movement);
         const target = new Angle(jump.direction);
         // The fixed clock (the module comment) runs every jump but an NPC's
-        // departure.
+        // departure, at the hull's jump rate (jumpTimings).
         const clocked = !jump.vanish;
+        const rate = jumpRate(shipPhysics);
+        const timings = jumpTimings(rate);
 
         // THE JUMP BRAKE (the module comment): an inertial hull sheds speed
         // at its fixed jumpBrakeDeceleration from the first tick until it
@@ -1005,7 +1098,7 @@ export const JumpSequenceSystem = new System({
                 if (movement.velocity.length <= JUMP_STOPPED_SPEED) {
                     jump.stage = 'aligning';
                     if (clocked) {
-                        jump.departAt = time.time + JUMP_CLOCK_MS;
+                        jump.departAt = time.time + timings.clockMs;
                     }
                 }
                 break;
@@ -1015,7 +1108,7 @@ export const JumpSequenceSystem = new System({
                 if (clocked && jump.departAt === undefined) {
                     // A ship that jumps without slowing: the clock starts
                     // with the sequence.
-                    jump.departAt = time.time + JUMP_CLOCK_MS;
+                    jump.departAt = time.time + timings.clockMs;
                 }
                 const misalignment =
                     movement.rotation.distanceTo(target).angle;
@@ -1026,11 +1119,11 @@ export const JumpSequenceSystem = new System({
                 // however far off when the latest start comes (U8 wave
                 // 39). It keeps turning under thrust.
                 const burnDue = clocked && jump.departAt !== undefined
-                    && (time.time >= jump.departAt - JUMP_MIN_BURN_MS
+                    && (time.time >= jump.departAt - timings.minBurnMs
                         || (!aligned
                             && Math.abs(misalignment) <= JUMP_BURN_ANGLE
                             && time.time
-                                >= jump.departAt - JUMP_DEPART_DELAY_MS));
+                                >= jump.departAt - timings.departMs));
                 if (aligned || burnDue) {
                     if (aligned) {
                         movement.turnTo = null;
@@ -1044,16 +1137,16 @@ export const JumpSequenceSystem = new System({
             case 'spinup': {
                 // The hyperdrive charges while the ship holds still: at
                 // least the spin-up delay, and on the fixed clock until
-                // the burn's slot (JUMP_DEPART_DELAY_MS before the
+                // the burn's slot (the hull's departMs before the
                 // departure), but never past its latest start.
                 movement.turnTo = target;
                 const held = time.time - (jump.stageStart ?? time.time);
                 const departAt = clocked ? jump.departAt : undefined;
                 const burnNow = departAt === undefined
-                    ? held >= jumpStageDelays(jump).spinupMs
-                    : time.time >= departAt - JUMP_MIN_BURN_MS
-                        || (held >= JUMP_SPINUP_DELAY_MS
-                            && time.time >= departAt - JUMP_DEPART_DELAY_MS);
+                    ? held >= jumpStageDelays(jump, rate).spinupMs
+                    : time.time >= departAt - timings.minBurnMs
+                        || (held >= timings.spinupMs
+                            && time.time >= departAt - timings.departMs);
                 if (burnNow) {
                     jump.stage = 'accelerating';
                     jump.stageStart = time.time;
@@ -1067,9 +1160,9 @@ export const JumpSequenceSystem = new System({
                 // applied by EffectiveMovementPhysicsSystem (the single
                 // per-tick writer of effective movement physics), which
                 // runs after this system and reads the jump stage.
-                const departsAt = jumpDepartsAt(jump)
+                const departsAt = jumpDepartsAt(jump, rate)
                     ?? (jump.stageStart ?? time.time)
-                        + jumpStageDelays(jump).departMs;
+                        + jumpStageDelays(jump, rate).departMs;
                 if (time.time >= departsAt) {
                     const destination = jump.to;
                     if (jump.vanish) {
@@ -1193,9 +1286,10 @@ export const JumpSequenceSystem = new System({
                 break;
             }
         }
-        // THE WARP-UP (WARP_UP_MS, reference "The hyperspace jump sound
-        // (jumpsnd)"): snd 128 resampled to end exactly at the departure,
-        // started on the fixed clock, so from rest it comes with the press
+        // THE WARP-UP (WARP_UP_MS over the hull's jump rate, reference "The
+        // hyperspace jump sound (jumpsnd)"): snd 128 resampled to end
+        // exactly at the departure, started on the fixed clock, so from
+        // rest it comes with the press
         // and from cruise once the brake is done, whatever turn is left.
         // Display-side: the event touches no simulation state. Self-only:
         // targeted at the ship, and the display plays it for the local
@@ -1203,8 +1297,9 @@ export const JumpSequenceSystem = new System({
         // departure has no clock and no warp-up.
         if (clocked && jump.departAt !== undefined
             && jump.stage !== 'arriving'
-            && warpUpStartsNow(jump.departAt, jump.departAt - JUMP_CLOCK_MS,
-                time.time, time.delta_ms)) {
+            && warpUpStartsNow(jump.departAt,
+                jump.departAt - timings.clockMs,
+                time.time, time.delta_ms, timings.warpUpMs)) {
             emit(PlayerSoundEvent, {
                 id: WARP_UP_SOUND, fitMs: jump.departAt - time.time,
             }, [uuid]);

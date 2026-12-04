@@ -79,8 +79,8 @@ describe("NovaParse", () => {
         expect(s128.physics.mass).toEqual(5678);
         expect(s128.physics.freeMass).toEqual(4234);
         expect(s128.physics.inertialess).toEqual(true);
-        // Flags 0x0004: fast jumping (150% of normal hyperspace speed).
-        expect(s128.physics.jumpSpeedMult).toEqual(1.5);
+        // Flags 0x0004: fast jumping ("150%"; the measured jump rate 1.6).
+        expect(s128.physics.jumpSpeedMult).toEqual(1.6);
         expect(s129.physics.jumpSpeedMult).toEqual(1);
         // Flags2 0x0020: can jump without slowing down.
         expect(s128.physics.canJumpWithoutSlowing).toEqual(false);
