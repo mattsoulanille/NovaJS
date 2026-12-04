@@ -2,8 +2,9 @@
 // (gate_map.ts) and the title screen's rollback view (rollback_screen.ts)
 // all share. Decides WHICH systems exist for the player and what is
 // selected; the geometry lives in starmap_viewport.ts, the painters in
-// starmap_draw.ts / starmap_marks.ts, the pointer wiring in
-// starmap_input.ts and the pure data rules in system_graph_data.ts.
+// starmap_draw.ts / starmap_markers.ts / starmap_marks.ts, the pointer
+// wiring in starmap_input.ts and the pure data rules in
+// system_graph_data.ts.
 import { NebulaData } from "novadatainterface/nebula_data";
 import { SystemData } from "novadatainterface/system_data";
 import * as PIXI from 'pixi.js';
@@ -20,11 +21,15 @@ import {
     SamePlace, settleMiniMapPick,
 } from "./route.js";
 import {
-    drawCurrentSystemCentre, drawGatePickOverlay, drawLinks,
+    CURRENT_SYSTEM_CENTER_COLOR, drawGatePickOverlay, drawLinks,
     drawRouteOverlay, GATE_MAP_LANE_COLOR, LANE_COLOR,
-    drawSystem, installLabelFont, labelFontReady, makeSystemLabel, MapRefusal,
-    systemDotColor,
+    installLabelFont, labelFontReady, makeSystemLabel, MapRefusal,
+    SELECT_COLOR, systemDotColor,
 } from "./starmap_draw.js";
+import {
+    allLabelsShown, FixedSizeLayer, LABEL_OFFSET_X, LABEL_OFFSET_Y,
+    largeMarks, MarkKind, markOffset, markTexture,
+} from "./starmap_markers.js";
 import { drawTerritory, TerritoryOwner, TerritorySite } from "./starmap_borders.js";
 import { bindMapPointer } from "./starmap_input.js";
 import { buildMissionMarks, MissionMarkTextures } from "./starmap_marks.js";
@@ -175,7 +180,7 @@ export interface SystemGraphOptions {
      * non-neighbour inspects nothing (there is no properties column), and
      * the view cannot be dragged or zoomed. The current system is marked
      * by its cyan centre alone, as in mini_map.png, without the full map's
-     * dashed ring.
+     * brackets.
      */
     miniMap?: boolean;
     /**
@@ -224,13 +229,32 @@ export class SystemGraph {
     // Links and the highlighted route live on separate graphics so that
     // selecting a route only redraws the route, not the whole galaxy.
     private readonly linkGraphics: PIXI.Graphics;
+    /** The single-jump route, over the lanes (starmap_draw.ts
+     * drawRouteOverlay). */
     private readonly routeGraphics: PIXI.Graphics;
-    /** The current system's #00adef centre in route mode, ABOVE the dots
-     * (starmap_draw.ts drawCurrentSystemCentre). */
-    private readonly centreGraphics: PIXI.Graphics;
-    /** The hypergate arrows and picker marks, over the dots
-     * (starmap_draw.ts drawGatePickOverlay). */
+    /** The multi-jump route, UNDER the lanes. */
+    private readonly routeUnderGraphics: PIXI.Graphics;
+    /** The hypergate arrows, over the dots (starmap_draw.ts
+     * drawGatePickOverlay). */
     private readonly gateGraphics: PIXI.Graphics;
+    /** The system rings at their fixed screen size (starmap_markers.ts):
+     * each sprite and its colour. */
+    private readonly dotLayer = new FixedSizeLayer();
+    private readonly dots: { sprite: PIXI.Sprite, color: number }[] = [];
+    /** The current system's centre, the brackets and the pinned-waypoint
+     * boxes, over the dots and the gate arrows; redrawn with the route or
+     * the pick. */
+    private readonly markLayer = new FixedSizeLayer();
+    /** The names, by system id. */
+    private readonly labelLayer = new FixedSizeLayer();
+    private readonly labels = new Map<string, PIXI.BitmapText>();
+    /** The active-mission marks, on top. */
+    private readonly missionLayer = new FixedSizeLayer();
+    /** Whether the rings are the large (237 %) ones
+     * (starmap_markers.ts largeMarks). */
+    private largeMarks = false;
+    /** The system the brackets are on, whose name shows at every zoom. */
+    private bracketed?: string;
     private readonly gateRoutes: ReadonlyMap<string, [string, string][]>;
     private readonly borderGraphics: PIXI.Graphics;
     /** The systems that claim territory, kept to repaint the borders at
@@ -374,9 +398,11 @@ export class SystemGraph {
         this.clickTargets = this.pickRepresentativeSystems(
             visibleSystems.filter(s => this.drawn.has(s.id)));
 
+        // Every move of the view re-snaps the fixed-size marks.
+        this.viewMoved.subscribe(() => this.layoutMarks());
         this.linkGraphics = new PIXI.Graphics();
         this.routeGraphics = new PIXI.Graphics();
-        this.centreGraphics = new PIXI.Graphics();
+        this.routeUnderGraphics = new PIXI.Graphics();
         this.gateGraphics = new PIXI.Graphics();
         this.borderGraphics = new PIXI.Graphics();
         this.borderGraphics.visible = false;
@@ -403,6 +429,7 @@ export class SystemGraph {
             // (starmap_nebulae.ts NebulaLayer).
             mapContainer.addChild(this.nebulae.container);
         }
+        mapContainer.addChild(this.routeUnderGraphics);
         mapContainer.addChild(this.linkGraphics);
         mapContainer.addChild(this.routeGraphics);
 
@@ -431,55 +458,149 @@ export class SystemGraph {
         this.links = knownLinks(this.systems, this.discoveryOf);
         this.gateLinks = resolveGateLinks(this.systems, gateLinks);
 
-        // All circles are baked into a single Graphics and all labels share
-        // one bitmap font texture, so drawing the whole galaxy takes a couple
-        // of draw calls instead of ~1300 display objects with distinct
-        // textures. Pan and zoom are transforms on mapContainer, so nothing
-        // here is ever redrawn per frame.
+        // Every ring is a sprite of one of a few shared nearest-neighbour
+        // textures and all labels share one bitmap font texture, so the
+        // whole galaxy batches into a couple of draw calls. Rings and
+        // labels keep their SCREEN size at every zoom, as on the original
+        // (starmap_markers.ts): a zoom re-scales them (layoutForZoom), a
+        // pan only moves mapContainer.
         installLabelFont(this.clickTargets.map(t => t.system));
         // Labels render only when the bitmap font is available (i.e. not in a
         // headless test context, where installLabelFont is a no-op).
         const fontReady = labelFontReady();
-        const circleGraphics = new PIXI.Graphics();
-        const labelContainer = new PIXI.Container();
+        const ringOffset = () => {
+            const o = markOffset('ring', this.largeMarks);
+            return [o, o] as const;
+        };
+        const labelOffset = () => [LABEL_OFFSET_X, LABEL_OFFSET_Y] as const;
         for (const { system, x, y } of this.clickTargets) {
             const discovered = this.discoveryOf(system.id) >= DISCOVERY_ENTERED;
-            drawSystem(circleGraphics, x, y, this.dotColorOf(system));
+            const color = this.dotColorOf(system);
+            const sprite = new PIXI.Sprite(
+                markTexture('ring', this.largeMarks, color));
+            sprite.eventMode = 'none';
+            this.dots.push({ sprite, color });
+            this.dotLayer.add(sprite, x, y, ringOffset);
             // The original labels only the systems the player has entered:
             // in map_zoomed_out_showing_far_away_mission.png every dim
             // #424242 dot is nameless, and every named one is blue or
             // #c6c6c6. A name is knowledge, like the dot's color.
             if (fontReady && discovered) {
-                labelContainer.addChild(makeSystemLabel(system, x, y));
+                const label = makeSystemLabel(system);
+                this.labels.set(system.id, label);
+                this.labelLayer.add(label, x, y, labelOffset);
             }
         }
-        mapContainer.addChild(circleGraphics);
-        // Above the dots, or their black interiors hide it.
-        mapContainer.addChild(this.centreGraphics);
+        mapContainer.addChild(this.dotLayer.container);
         mapContainer.addChild(this.gateGraphics);
-        mapContainer.addChild(labelContainer);
-        const marks = buildMissionMarks(this.systems, this.missionMarks,
-            this.viewedMarks, options.missionMarkTextures);
-        if (marks) {
-            mapContainer.addChild(marks);
-        }
+        // Above the dots, or their black interiors hide the centre.
+        mapContainer.addChild(this.markLayer.container);
+        mapContainer.addChild(this.labelLayer.container);
+        buildMissionMarks(this.systems, this.missionMarks,
+            this.viewedMarks, options.missionMarkTextures, this.missionLayer,
+            () => -markOffset('ring', this.largeMarks));
+        mapContainer.addChild(this.missionLayer.container);
 
         if (options.territoryOf) {
             this.drawBorders(options.territoryOf);
         }
-        drawLinks(this.linkGraphics, this.links, this.laneColor);
+        this.viewport.applyZoom();
+        this.layoutForZoom();
+        this.nebulae?.update(BASE_SCALE * this.viewport.zoom);
+        this.paintBorders();
+    }
+
+    /** One screen px in laid-out units at the current zoom. */
+    private get px(): number {
+        return 1 / this.viewport.zoom;
+    }
+
+    /**
+     * Keeps what the original draws at a fixed SCREEN size fixed through a
+     * zoom (reference "The star map at each zoom level (maprings)"):
+     * re-scales the rings, marks and labels, picks the ring size for the
+     * scale (the large ones at 237 %), names every system only from 100 %
+     * up (the bracketed one always), and redraws the 1 px lanes and the
+     * route and gate pens. A pan only re-snaps the marks
+     * ({@link layoutMarks}).
+     */
+    private layoutForZoom() {
+        const zoom = this.viewport.zoom;
+        const large = largeMarks(BASE_SCALE * zoom);
+        if (large !== this.largeMarks) {
+            this.largeMarks = large;
+            for (const dot of this.dots) {
+                dot.sprite.texture = markTexture('ring', large, dot.color);
+            }
+        }
+        this.layoutMarks();
+        drawLinks(this.linkGraphics, this.links, this.laneColor, this.px);
+        // The marks (refreshing the names), and the route / gate pens.
         if (this.selectable) {
             this.drawSelection();
         } else {
             this.drawRoute();
             if (this.gateLinks.length > 0) {
                 drawGatePickOverlay(this.gateGraphics,
-                    { arrows: this.gateLinks, route: [] });
+                    { arrows: this.gateLinks, route: [] }, this.px);
             }
         }
-        this.viewport.applyZoom();
-        this.nebulae?.update(BASE_SCALE * this.viewport.zoom);
-        this.paintBorders();
+    }
+
+    /** Re-scales the fixed-size layers for the zoom and snaps them to
+     * whole pixels where the map now sits (starmap_markers.ts
+     * FixedSizeLayer): after a zoom and after every move of the view. */
+    private layoutMarks() {
+        const zoom = this.viewport.zoom;
+        const origin = this.viewport.mapContainer.position;
+        for (const layer of [this.dotLayer, this.markLayer, this.labelLayer,
+            this.missionLayer]) {
+            layer.layout(zoom, origin);
+        }
+    }
+
+    /** Shows every name at a scale that names them all, else only the
+     * bracketed system's (starmap_markers.ts allLabelsShown). */
+    private refreshLabels() {
+        const all = allLabelsShown(BASE_SCALE * this.viewport.zoom);
+        const bracketed = this.bracketed;
+        for (const [id, label] of this.labels) {
+            label.visible = all || (bracketed !== undefined
+                && this.samePlace(id, bracketed));
+        }
+    }
+
+    /**
+     * Redraws the fixed-size marks over the dots: the current system's
+     * #00adef centre, the green brackets on `bracketed` and NovaJS's
+     * pinned-waypoint boxes on `boxed`; then the names, which follow the
+     * brackets below 100 %.
+     */
+    private drawMarks(bracketed: SystemData | undefined,
+        boxed: readonly SystemData[]) {
+        this.markLayer.clear();
+        const add = (kind: MarkKind, system: SystemData, color: number) => {
+            const sprite = new PIXI.Sprite(
+                markTexture(kind, this.largeMarks, color));
+            sprite.eventMode = 'none';
+            const [x, y] = scalePos(system.position);
+            const o = markOffset(kind, this.largeMarks);
+            this.markLayer.add(sprite, x, y, () => [o, o]);
+        };
+        for (const system of boxed) {
+            add('box', system, SELECT_COLOR);
+        }
+        const current = this.systems.get(this.currentSystem);
+        if (current) {
+            add('centre', current, CURRENT_SYSTEM_CENTER_COLOR);
+        }
+        if (bracketed) {
+            add('bracket', bracketed, SELECT_COLOR);
+        }
+        this.markLayer.layout(this.viewport.zoom,
+            this.viewport.mapContainer.position);
+        this.bracketed = bracketed?.id;
+        this.refreshLabels();
     }
 
     /**
@@ -520,7 +641,7 @@ export class SystemGraph {
     }
 
     /**
-     * Re-targets the "current system" (the dashed ring, and the origin the
+     * Re-targets the "current system" (its centre, and the origin the
      * route overlay is expanded from) without rebuilding the graph. For
      * viewers that step through many locations over one galaxy — the
      * title screen's rollback view walks a pilot's checkpoints this way.
@@ -565,7 +686,7 @@ export class SystemGraph {
         }
     }
 
-    /** The system the map is drawn from (the dashed ring, the route's
+    /** The system the map is drawn from (the cyan centre, the route's
      * origin). */
     get currentSystemId(): string {
         return this.currentSystem;
@@ -934,6 +1055,7 @@ export class SystemGraph {
     }
 
     private zoomed() {
+        this.layoutForZoom();
         // A nebula's picture is chosen per map scale.
         this.nebulae?.update(BASE_SCALE * this.viewport.zoom);
         this.paintBorders(true);
@@ -1096,6 +1218,7 @@ export class SystemGraph {
      * and the selection brackets on the focused system. */
     private drawSelection() {
         this.routeGraphics.clear();
+        this.routeUnderGraphics.clear();
         if (!this.selectable) {
             this.gateGraphics.clear();
             return;
@@ -1107,12 +1230,12 @@ export class SystemGraph {
         const route = picked === undefined ? []
             : resolveGateLinks(this.systems, this.gateRoutes.get(picked)
                 ?? [[this.currentSystem, picked]]);
-        drawGatePickOverlay(this.gateGraphics, {
-            arrows: this.gateLinks, route,
-            current: this.systems.get(this.currentSystem),
-            picked: this.pickerFocus === undefined ? undefined
-                : this.systems.get(this.pickerFocus),
-        });
+        drawGatePickOverlay(this.gateGraphics,
+            { arrows: this.gateLinks, route }, this.px);
+        // The brackets on the pick (or a system a Find focused), or on the
+        // current system while nothing is (measured, "Gate map, wave 24").
+        this.drawMarks(
+            this.systems.get(this.pickerFocus ?? this.currentSystem), []);
     }
 
     /**
@@ -1196,9 +1319,20 @@ export class SystemGraph {
 
     /**
      * Draws the route overlay (starmap_draw.ts drawRouteOverlay): the
-     * single- and multi-jump routes, pinned waypoints, the current system's
-     * ring and the properties-selection brackets, resolved to the systems
-     * on this map.
+     * single- and multi-jump routes, resolved to the systems on this map,
+     * and the marks over the dots: the current system's centre, the
+     * brackets and the pinned-waypoint boxes.
+     *
+     * The brackets mark the selected system, the one the column shows:
+     * the current system when it is that one or nothing is selected. The
+     * original draws nothing else round the current system: with Spica
+     * selected, Sol has only its #00adef centre (maprings, every zoom;
+     * NovaJS used to ring it with a dashed green circle). On the minimap
+     * there are brackets only on a pick other than the current system,
+     * and no pinned boxes (it cannot edit them). The boxes belong to the
+     * "Map auto-routing" enhancement, whose one shift-click can plot
+     * hops nobody pinned: the original, which pins every hop by hand,
+     * draws none.
      */
     private drawRoute() {
         if (this.selectable) {
@@ -1206,8 +1340,7 @@ export class SystemGraph {
         }
         const multi = expandRoute(this.adj, this.currentSystem, this.pinned,
             this.samePlace, this.passable);
-        drawRouteOverlay(this.routeGraphics, {
-            miniMap: this.miniMap,
+        drawRouteOverlay(this.routeUnderGraphics, this.routeGraphics, {
             // The minimap pales the route's first hop while a pick of its
             // own is the next jump (wave 41).
             paleFirstHop: this.miniMap && this.singleFirst
@@ -1216,15 +1349,14 @@ export class SystemGraph {
             single: this.single === undefined
                 ? undefined : this.systems.get(this.single),
             multi: this.onMap(multi),
-            pinned: this.onMap(this.pinned),
-            info: this.infoSelected !== undefined
-                && this.infoSelected !== this.currentSystem
-                ? this.systems.get(this.infoSelected) : undefined,
-        });
-        this.centreGraphics.clear();
-        const current = this.systems.get(this.currentSystem);
-        if (current) {
-            drawCurrentSystemCentre(this.centreGraphics, current);
-        }
+        }, this.px);
+        const bracketed = this.miniMap
+            ? (this.infoSelected !== this.currentSystem
+                ? this.infoSelected : undefined)
+            : this.infoSelected ?? this.currentSystem;
+        this.drawMarks(
+            bracketed === undefined ? undefined : this.systems.get(bracketed),
+            this.miniMap || !enhancementEnabled('enhMapAutoRoute')
+                ? [] : this.onMap(this.pinned));
     }
 }

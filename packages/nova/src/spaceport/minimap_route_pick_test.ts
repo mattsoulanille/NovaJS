@@ -162,46 +162,64 @@ describe('a minimap pick over a multi-jump route (M2, wave 41)', () => {
         beforeAll(() => installHeadlessPixi());
 
         const byId = new Map(systems.map(s => [s.id, s]));
-        const GREEN = 0x00ff00, PALE = 0xb6b6b6, SINGLE = 0x00b400;
+        const GREEN = 0x00ff00, PALE = 0xb6b6b6, SINGLE = 0x009c00;
 
-        /** [colour, from-x, to-x] of every route stroke, in draw order. */
-        function strokes(miniMap: boolean, paleFirstHop: boolean,
-            single?: string): [number, number, number][] {
-            const g = new PIXI.Graphics();
-            drawRouteOverlay(g, {
-                miniMap, paleFirstHop,
+        /** [colour, from-x, to-x] of every stroke of `graphics`, in draw
+         * order. */
+        function linesOf(...graphics: PIXI.Graphics[])
+            : [number, number, number][] {
+            return graphics.flatMap(g => {
+                // The last moveTo / lineTo path is open until the next draw.
+                (g as unknown as { finishPoly(): void }).finishPoly();
+                return g.geometry.graphicsData
+                    .filter(d => d.lineStyle.visible
+                        && d.shape instanceof PIXI.Polygon
+                        && d.shape.points.length === 4)
+                    .map(d => {
+                        const points = (d.shape as PIXI.Polygon).points;
+                        return [d.lineStyle.color, points[0], points[2]] as
+                            [number, number, number];
+                    });
+            });
+        }
+
+        /** The single jump (over the lanes), then the multi-jump route
+         * (under them). */
+        function strokes(paleFirstHop: boolean, single?: string) {
+            const under = new PIXI.Graphics();
+            const over = new PIXI.Graphics();
+            drawRouteOverlay(under, over, {
+                paleFirstHop,
                 current: byId.get(HUB),
                 single: single === undefined ? undefined : byId.get(single),
                 multi: [EAST, VOID, FAR].map(id => byId.get(id)!),
-                pinned: [],
             });
-            (g as unknown as { finishPoly(): void }).finishPoly();
-            return g.geometry.graphicsData
-                .filter(d => d.lineStyle.visible
-                    && d.shape instanceof PIXI.Polygon
-                    && d.shape.points.length === 4)
-                .map(d => {
-                    const points = (d.shape as PIXI.Polygon).points;
-                    return [d.lineStyle.color, points[0], points[2]];
-                });
+            return linesOf(over, under);
         }
 
-        it('draws the route strong green on the minimap', () => {
-            expect(strokes(true, false).map(([c]) => c))
+        it('draws the route strong green', () => {
+            expect(strokes(false).map(([c]) => c))
                 .toEqual([GREEN, GREEN, GREEN]);
         });
 
         it('pales only the first hop beside a minimap pick', () => {
-            const drawn = strokes(true, true, SW);
+            const drawn = strokes(true, SW);
             expect(drawn.map(([c]) => c)).toEqual([SINGLE, PALE, GREEN, GREEN]);
-            // The pale hop is Hub -> East.
-            expect(drawn[1]![1]).toBe(-1400);
-            expect(drawn[1]![2]).toBe(-1320);
+            // The pale hop is Hub -> East (the 2 px pen half a px right of
+            // the lane, at zoom 1).
+            expect(drawn[1]![1]).toBe(-1399.5);
+            expect(drawn[1]![2]).toBe(-1319.5);
         });
 
         it('never pales the full map\'s route', () => {
-            expect(strokes(false, true, SW).map(([c]) => c))
-                .toEqual([SINGLE, GREEN, GREEN, GREEN]);
+            const graph = new SystemGraph(systems, HUB);
+            graph.setRouteState(pickOnMiniMap(adj, HUB, plotted, SW));
+            const layers = graph as unknown as {
+                routeGraphics: PIXI.Graphics,
+                routeUnderGraphics: PIXI.Graphics,
+            };
+            expect(linesOf(layers.routeGraphics, layers.routeUnderGraphics)
+                .map(([c]) => c)).toEqual([SINGLE, GREEN, GREEN, GREEN]);
         });
     });
 });

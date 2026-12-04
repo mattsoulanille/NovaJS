@@ -7,41 +7,47 @@ import {
 import { installHeadlessPixi } from './headless_pixi_fixture.js';
 import {
     CURRENT_SYSTEM_CENTER_COLOR, GATE_MAP_LANE_COLOR, LANE_COLOR,
-    SYSTEM_INTERIOR_COLOR, SYSTEM_UNEXPLORED_COLOR,
+    SYSTEM_UNEXPLORED_COLOR,
 } from './starmap_draw.js';
+import { markTexture } from './starmap_markers.js';
 import { scalePos } from './starmap_viewport.js';
 import { SystemGraph } from './system_graph.js';
 
-/** A filled circle some layer of the map draws. */
-interface Disc {
+/** A fixed-size mark (starmap_markers.ts) some layer of the map draws. */
+interface Mark {
     layer: number;
+    /** The middle of its sprite, laid-out units. */
     x: number;
     y: number;
-    color: number;
+    texture: PIXI.Texture;
 }
 
-/** Every filled circle in the map's layers, with the layer's draw index
- * (a higher index is drawn later, on top). */
-function discs(graph: SystemGraph): Disc[] {
+/** Every sprite in the map's layers, with the layer's draw index (a higher
+ * index is drawn later, on top). */
+function marks(graph: SystemGraph): Mark[] {
     const map = (graph as unknown as {
         viewport: { mapContainer: PIXI.Container },
     }).viewport.mapContainer;
-    const out: Disc[] = [];
+    const out: Mark[] = [];
     map.children.forEach((child, layer) => {
-        if (!(child instanceof PIXI.Graphics)) {
-            return;
-        }
-        for (const data of child.geometry.graphicsData) {
-            if (data.shape instanceof PIXI.Circle && data.fillStyle.visible) {
+        for (const sprite of (child as PIXI.Container).children ?? []) {
+            if (sprite instanceof PIXI.Sprite) {
                 out.push({
-                    layer, x: data.shape.x, y: data.shape.y,
-                    color: data.fillStyle.color,
+                    layer,
+                    x: sprite.x + sprite.texture.width * sprite.scale.x / 2,
+                    y: sprite.y + sprite.texture.height * sprite.scale.y / 2,
+                    texture: sprite.texture,
                 });
             }
         }
     });
     return out;
 }
+
+/** The marks centred on laid-out (x, y) (a bracket's middle is half a px
+ * off: it centres on the pixel past the ring's centre). */
+const at = (all: Mark[], [x, y]: [number, number]) => all.filter(
+    m => Math.abs(m.x - x) <= 0.5 && Math.abs(m.y - y) <= 0.5);
 
 function system(id: string, position: [number, number],
     links: string[] = []): SystemData {
@@ -64,36 +70,40 @@ describe('the star map\'s current-system centre', () => {
         system('Here', [0, 0], ['There']),
         system('There', [40, 0], ['Here']),
     ];
+    const centre = () => markTexture('centre', false,
+        CURRENT_SYSTEM_CENTER_COLOR);
+    const ring = () => markTexture('ring', false, 0x0000ff);
 
     it('is drawn ABOVE the dots\' black interiors', () => {
-        const graph = new SystemGraph(systems, 'Here',
-            { discoveryOf: entered('Here', 'There') });
-        const [x, y] = scalePos([0, 0]);
-        const all = discs(graph).filter(d => d.x === x && d.y === y);
-        const centre = all.filter(d => d.color === CURRENT_SYSTEM_CENTER_COLOR);
-        const interior = all.filter(d => d.color === SYSTEM_INTERIOR_COLOR);
-        expect(centre.length).toBe(1);
-        expect(interior.length).toBe(1);
-        expect(centre[0].layer).toBeGreaterThan(interior[0].layer);
+        const graph = new SystemGraph(systems, 'Here', {
+            discoveryOf: entered('Here', 'There'),
+            isSystemInhabited: () => true,
+        });
+        const here = at(marks(graph), scalePos([0, 0]));
+        const c = here.filter(m => m.texture === centre());
+        const r = here.filter(m => m.texture === ring());
+        expect(c.length).toBe(1);
+        expect(r.length).toBe(1);
+        expect(c[0]!.layer).toBeGreaterThan(r[0]!.layer);
     });
 
     it('moves with setCurrentSystem', () => {
         const graph = new SystemGraph(systems, 'Here',
             { discoveryOf: entered('Here', 'There') });
         graph.setCurrentSystem('There');
-        const centres = discs(graph)
-            .filter(d => d.color === CURRENT_SYSTEM_CENTER_COLOR);
-        expect(centres.map(d => [d.x, d.y])).toEqual([scalePos([40, 0])]);
+        const centres = marks(graph).filter(m => m.texture === centre());
+        expect(centres.map(m => [m.x, m.y])).toEqual([scalePos([40, 0])]);
     });
 
     it('stays above the dots on the minimap too', () => {
-        const graph = new SystemGraph(systems, 'Here',
-            { discoveryOf: entered('Here', 'There'), miniMap: true });
-        const [x, y] = scalePos([0, 0]);
-        const all = discs(graph).filter(d => d.x === x && d.y === y);
-        const centre = all.find(d => d.color === CURRENT_SYSTEM_CENTER_COLOR)!;
-        const interior = all.find(d => d.color === SYSTEM_INTERIOR_COLOR)!;
-        expect(centre.layer).toBeGreaterThan(interior.layer);
+        const graph = new SystemGraph(systems, 'Here', {
+            discoveryOf: entered('Here', 'There'), miniMap: true,
+            isSystemInhabited: () => true,
+        });
+        const here = at(marks(graph), scalePos([0, 0]));
+        const c = here.find(m => m.texture === centre())!;
+        const r = here.find(m => m.texture === ring())!;
+        expect(c.layer).toBeGreaterThan(r.layer);
     });
 });
 
@@ -139,11 +149,10 @@ describe('the gate map\'s unexplored destination', () => {
             () => {
                 const graph = gateMap();
                 const [x, y] = scalePos(position);
-                const rings = discs(graph)
-                    .filter(d => d.x === x && d.y === y
-                        && d.color !== SYSTEM_INTERIOR_COLOR);
-                expect(rings.map(d => d.color))
-                    .toEqual([SYSTEM_UNEXPLORED_COLOR]);
+                const rings = at(marks(graph), [x, y]).filter(m =>
+                    m.texture === markTexture('ring', false,
+                        SYSTEM_UNEXPLORED_COLOR));
+                expect(rings.length).toBe(1);
                 const picked: string[] = [];
                 graph.infoSelection.subscribe(s => picked.push(s));
                 graph.clickSystem(id);

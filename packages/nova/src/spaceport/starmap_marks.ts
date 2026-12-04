@@ -3,7 +3,8 @@
 import { SystemData } from "novadatainterface/system_data";
 import * as PIXI from 'pixi.js';
 import { MissionMapMark } from "../nova_plugin/missions/index.js";
-import { scalePos, SYSTEM_RADIUS } from "./starmap_viewport.js";
+import { FixedSizeLayer } from "./starmap_markers.js";
+import { scalePos } from "./starmap_viewport.js";
 
 // Active-mission markers use the original game's own icons: the ORANGE
 // cicn 15000 on active-mission destination/ship systems (mission_bbs/
@@ -48,30 +49,32 @@ export interface MissionMarkTextures {
  * Builds the active-mission markers using the original game's own cicn
  * icons: cicn 15000 (orange) on active-mission systems and cicn 15001
  * (green) on the destinations of the mission being viewed in the BBS
- * (mission_bbs/notes.txt). Additive and decorative: meant to be baked into
- * the map container like the circles, so the sprites pan/zoom with them and
- * never intercept clicks. Marks whose system is NCB-hidden (not in
- * `systems`) are skipped; marks on unexplored systems still render. When no
- * icons were preloaded (standalone/test graphs), or there are no marks,
- * nothing is built and undefined is returned.
+ * (mission_bbs/notes.txt). Additive and decorative: added to `layer`, the
+ * map's fixed-size marks (starmap_markers.ts), so the sprites pan with the
+ * map at their native size whatever the zoom, beside a ring whose half
+ * size is `ringHalf()` screen px, and never intercept clicks. Marks whose
+ * system is NCB-hidden (not in `systems`) are skipped; marks on unexplored
+ * systems still render. Nothing is built when no icons were preloaded
+ * (standalone/test graphs) or there are no marks; returns whether
+ * anything was.
  */
 export function buildMissionMarks(systems: ReadonlyMap<string, SystemData>,
     missionMarks: readonly MissionMapMark[],
     viewedMarks: readonly MissionMapMark[],
-    textures: MissionMarkTextures | undefined): PIXI.Container | undefined {
+    textures: MissionMarkTextures | undefined,
+    layer: FixedSizeLayer, ringHalf: () => number): boolean {
     if (!textures) {
-        return undefined;
+        return false;
     }
     if (missionMarks.length === 0 && viewedMarks.length === 0) {
-        return undefined;
+        return false;
     }
-    const container = new PIXI.Container();
     for (const mark of missionMarks) {
         // The orange icon points DOWN-RIGHT (tip at its lower-right
         // corner): it sits above-left of the system dot, aimed at it
         // (mission_bbs/accepted_un_mission_orange_mark...png).
-        placeMarkIcon(container, systems.get(mark.systemId),
-            textures.active, 1);
+        placeMarkIcon(layer, systems.get(mark.systemId),
+            textures.active, 1, ringHalf);
     }
     for (const mark of viewedMarks) {
         // The green icon is the mirrored art pointing DOWN-LEFT (tip at
@@ -79,10 +82,10 @@ export function buildMissionMarks(systems: ReadonlyMap<string, SystemData>,
         // both icons stay legible when a system has an active AND a
         // viewed mission on it (mission_bbs/notes.txt,
         // selected_mission_destination_green_mark.png).
-        placeMarkIcon(container, systems.get(mark.systemId),
-            textures.viewed, 0);
+        placeMarkIcon(layer, systems.get(mark.systemId),
+            textures.viewed, 0, ringHalf);
     }
-    return container;
+    return true;
 }
 
 /** Places one mission-mark cicn sprite beside a system, its pointed tip
@@ -90,11 +93,11 @@ export function buildMissionMarks(systems: ReadonlyMap<string, SystemData>,
  * along. `tipAnchorX` is the tip's corner within the art: 1 = lower-right
  * (the orange down-right arrow, placed above-left of the dot), 0 =
  * lower-left (the green down-left arrow, placed above-right).
- * Non-interactive and unscaled, so it reads at its native size. Nothing is
- * placed for a system that is not on the map. */
-function placeMarkIcon(container: PIXI.Container,
+ * Non-interactive and at its native size. Nothing is placed for a system
+ * that is not on the map. */
+function placeMarkIcon(layer: FixedSizeLayer,
     system: SystemData | undefined,
-    texture: PIXI.Texture, tipAnchorX: number) {
+    texture: PIXI.Texture, tipAnchorX: number, ringHalf: () => number) {
     if (!system) {
         return;
     }
@@ -102,7 +105,8 @@ function placeMarkIcon(container: PIXI.Container,
     const sprite = new PIXI.Sprite(texture);
     sprite.eventMode = 'none';
     sprite.anchor.set(tipAnchorX, 1);
-    const dx = tipAnchorX === 1 ? -SYSTEM_RADIUS : SYSTEM_RADIUS;
-    sprite.position.set(x + dx, y - SYSTEM_RADIUS);
-    container.addChild(sprite);
+    layer.add(sprite, x, y, () => {
+        const r = ringHalf();
+        return [tipAnchorX === 1 ? -r : r, -r];
+    });
 }

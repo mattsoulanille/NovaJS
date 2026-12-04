@@ -69,7 +69,9 @@ export function originalZoomStep(zoom: number,
     return [...ORIGINAL_ZOOM_LEVELS].reverse()
         .find(level => level < zoom - epsilon);
 }
-// Radius of a system's outer circle in laid-out coordinates.
+// The least radius a click on a system reaches, in laid-out coordinates
+// (what the drawn circle's radius was before the rings became fixed-size
+// sprites, starmap_markers.ts; zoomed in, a click still reaches as far).
 export const SYSTEM_RADIUS = 2.7 * BASE_SCALE;
 // How close (in screen pixels) a click must be to a system to select it.
 const CLICK_RADIUS = 12;

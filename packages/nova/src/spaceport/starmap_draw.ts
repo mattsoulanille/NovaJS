@@ -8,9 +8,7 @@
 import { SystemData } from "novadatainterface/system_data";
 import * as PIXI from 'pixi.js';
 import { displayName } from "../nova_plugin/core/index.js";
-import {
-    BASE_SCALE, DEFAULT_ZOOM, scalePos, SYSTEM_RADIUS,
-} from "./starmap_viewport.js";
+import { scalePos } from "./starmap_viewport.js";
 
 /**
  * The star map's hyperspace lanes: 1 px #4a4a4a (sampled at 1:1 on
@@ -63,23 +61,30 @@ export const SYSTEM_INTERIOR_COLOR = 0x000000;
  * the destination's, with a barbed head at the destination (each barb about
  * 6.5 px back and 6.5 px across, i.e. 9 px at 45 degrees). The PICKED lane
  * is drawn white with a 3 px pen (the barbs thicken with it). Widths and
- * the barb are screen px at the map's opening scale (DEFAULT_ZOOM); the map
- * zooms by scaling, so they scale with it, unlike the original's fixed pen.
+ * the barb are screen px at every zoom, the original's fixed pen.
  */
 export const HYPERGATE_LINK_COLOR = 0x00adef;
 export const HYPERGATE_PICKED_COLOR = 0xffffff;
 const HYPERGATE_LINK_WIDTH_PX = 2;
 const HYPERGATE_PICKED_WIDTH_PX = 3;
 const HYPERGATE_BARB_PX = 9;
-// Route colors (map/notes.txt): the multi-jump route is the STRONGER green
-// line; the single-jump route is the WEAKER one.
-const ROUTE_MULTI_COLOR = 0x00ff00;
-const ROUTE_MULTI_WIDTH = 3;
-const ROUTE_SINGLE_COLOR = 0x00b400;
-const ROUTE_SINGLE_WIDTH = 1;
-/** The minimap's route (mini_map.png): a thin (1-2px) green line laid
- * along the grey lane, for both kinds of route. */
-const MINI_ROUTE_WIDTH = 2;
+/**
+ * The multi-jump route, the STRONGER green (map/notes.txt): #00ff00 drawn
+ * with a 2 x 2 px pen UNDER the 1 px lane, so it shows as one green pixel
+ * beside the grey one, right of a steep lane and below a shallow one, at
+ * every zoom (MEASURED, reference "The star map at each zoom level
+ * (maprings)": Sol -> Tau Ceti -> Merrynne at all seven levels, and the
+ * `h` minimap's in mini_map.png).
+ */
+export const ROUTE_MULTI_COLOR = 0x00ff00;
+/**
+ * The single-jump route, the WEAKER green: 1 px #009c00 drawn ON the lane,
+ * replacing its grey, at every zoom (maprings: Sol -> Wolf 359 at 42.1,
+ * 100, 177.7 and 237 %; the 1920 x 1080 map_single_jump_route.png and
+ * the minimap's mini_map.png have the same 44-45 px of #009c00, which is
+ * the 16-bit screen's 5-bit level 19; NovaJS used to draw #00b400).
+ */
+export const ROUTE_SINGLE_COLOR = 0x009c00;
 /**
  * The multi-jump route's first hop on the minimap while a minimap pick is
  * the next jump instead (RouteOverlay.paleFirstHop): a pale grey line on
@@ -89,11 +94,13 @@ const MINI_ROUTE_WIDTH = 2;
  * past East still 13,255,8.
  */
 const MINI_ROUTE_PALE_COLOR = 0xb6b6b6;
-const SELECT_COLOR = 0x00ff00;
+/** The selection brackets' and the pinned-waypoint boxes' green. */
+export const SELECT_COLOR = 0x00ff00;
 /**
  * The filled centre of the CURRENT system's dot: #00adef, sampled on both
  * maps — Sol in govt_borders.png and Tau Ceti in mini_map/mini_map.png
- * (a 4px disc inside the black interior).
+ * (a 4 px disc inside the black interior; 6 px at 237 %:
+ * starmap_markers.ts).
  */
 export const CURRENT_SYSTEM_CENTER_COLOR = 0x00adef;
 const LABEL_FONT_NAME = 'StarmapSystemLabel';
@@ -154,14 +161,13 @@ export function labelFontReady(): boolean {
     return !!PIXI.BitmapFont.available[LABEL_FONT_NAME];
 }
 
-/** A system's name label in the shared bitmap font, beside its dot. */
-export function makeSystemLabel(system: SystemData, x: number, y: number)
-    : PIXI.BitmapText {
+/** A system's name label in the shared bitmap font, at its own (0, 0);
+ * the map places it beside the dot (starmap_markers.ts LABEL_OFFSET_X). */
+export function makeSystemLabel(system: SystemData): PIXI.BitmapText {
     const label = new PIXI.BitmapText(displayName(system.name), {
         fontName: LABEL_FONT_NAME,
         fontSize: LABEL_FONT_SIZE,
     });
-    label.position.set(x + 10, y);
     label.anchor.set(0, 0.5);
     return label;
 }
@@ -294,31 +300,29 @@ export function systemDotColor(explored: boolean,
     }
 }
 
-/** Draws one system dot, its ring `outColor` ({@link systemDotColor}). */
-export function drawSystem(graphics: PIXI.Graphics,
-    x: number, y: number, outColor: number) {
-    graphics.lineStyle(1, outColor);
-    graphics.beginFill(outColor);
-    graphics.drawCircle(x, y, SYSTEM_RADIUS);
-    graphics.beginFill(SYSTEM_INTERIOR_COLOR);
-    graphics.drawCircle(x, y, 1.8 * BASE_SCALE);
-    graphics.endFill();
-}
-
+/** One line from `a`'s centre to `b`'s, `width` laid-out units wide,
+ * shifted by (`dx`, `dy`) laid-out units. */
 export function drawLink(graphics: PIXI.Graphics, a: SystemData, b: SystemData,
-    color = LANE_COLOR, thickness = 1) {
-    graphics.lineStyle(thickness, color);
-    graphics.moveTo(...scalePos(a.position));
-    graphics.lineTo(...scalePos(b.position));
+    color: number, width: number, dx = 0, dy = 0) {
+    const [ax, ay] = scalePos(a.position);
+    const [bx, by] = scalePos(b.position);
+    graphics.lineStyle(width, color);
+    graphics.moveTo(ax + dx, ay + dy);
+    graphics.lineTo(bx + dx, by + dy);
 }
 
-/** Draws the hyperspace lanes. (The gate map's hypergate arrows are a
- * layer of their own, over the dots: {@link drawGatePickOverlay}.) */
+/**
+ * Draws the hyperspace lanes, 1 SCREEN px wide at every zoom as on the
+ * original (maprings: a 1 px #4a4a4a line at all seven levels); `px` is
+ * one screen px in laid-out units (1 / the map's zoom), so the layer is
+ * redrawn when the zoom changes. (The gate map's hypergate arrows are a
+ * layer of their own, over the dots: {@link drawGatePickOverlay}.)
+ */
 export function drawLinks(graphics: PIXI.Graphics,
-    links: readonly [SystemData, SystemData][], color = LANE_COLOR) {
+    links: readonly [SystemData, SystemData][], color = LANE_COLOR, px = 1) {
     graphics.clear();
     for (const [source, dest] of links) {
-        drawLink(graphics, source, dest, color);
+        drawLink(graphics, source, dest, color, px);
     }
 }
 
@@ -346,16 +350,17 @@ export function arrowBarbs(from: readonly [number, number],
     ];
 }
 
-/** One hypergate arrow, `from`'s centre to `to`'s, head at `to`. */
+/** One hypergate arrow, `from`'s centre to `to`'s, head at `to`; `px` is
+ * one screen px in laid-out units. */
 export function drawGateArrow(g: PIXI.Graphics, from: SystemData,
-    to: SystemData, color: number, widthPx: number) {
+    to: SystemData, color: number, widthPx: number, px = 1) {
     const start = scalePos(from.position);
     const tip = scalePos(to.position);
-    const barbs = arrowBarbs(start, tip, HYPERGATE_BARB_PX / DEFAULT_ZOOM);
+    const barbs = arrowBarbs(start, tip, HYPERGATE_BARB_PX * px);
     if (!barbs) {
         return;
     }
-    g.lineStyle(widthPx / DEFAULT_ZOOM, color);
+    g.lineStyle(widthPx * px, color);
     g.moveTo(...start);
     g.lineTo(...tip);
     g.moveTo(...barbs[0]);
@@ -371,110 +376,41 @@ export interface RouteOverlay {
     single?: SystemData;
     /** The expanded multi-jump route, in order, systems on the map only. */
     multi: SystemData[];
-    /** The pinned waypoints that are on the map. */
-    pinned: SystemData[];
-    /** The inspected system, when it is not the current one. */
-    info?: SystemData;
-    /** Paint in the minimap's style (SystemGraphOptions.miniMap): thin
-     * route lines, no pinned-waypoint boxes, and no dashed ring round the
-     * current system. */
-    miniMap?: boolean;
     /** The multi-jump route's first hop is not the next jump (a minimap
-     * pick is: route.ts RouteState.singleFirst): with `miniMap`, that hop
-     * is drawn pale, the rest of the route as usual. */
+     * pick is: route.ts RouteState.singleFirst): that hop is drawn pale,
+     * the rest of the route as usual (the minimap only). */
     paleFirstHop?: boolean;
 }
 
 /**
- * The current system's filled #00adef centre (a 4 px disc inside the dot's
- * black interior). Drawn on a layer ABOVE the dots: drawn under them, the
- * interior covers it (the regular star map hid it until wave 25; every
- * original map shot, e.g. map/borders_off.png at 896..899 x 500..503, has
- * it).
+ * Draws the route lines, 1 screen px = `px` laid-out units (1 / the map's
+ * zoom), into two layers: `under` (beneath the lanes) gets the STRONG
+ * multi-jump route, a 2 px green pen shifted half a px right and down, so
+ * the lane drawn over it leaves one green pixel beside it as on the
+ * original; `over` (above the lanes) gets the WEAK single-jump route, a
+ * 1 px #009c00 line on the lane itself. Both lie under the dots, whose
+ * black interiors cut them at the rings. The marks round the systems
+ * (current centre, brackets, pinned boxes) are starmap_markers.ts sprites.
  */
-export function drawCurrentSystemCentre(g: PIXI.Graphics,
-    system: SystemData) {
-    const [cx, cy] = scalePos(system.position);
-    g.lineStyle(0);
-    g.beginFill(CURRENT_SYSTEM_CENTER_COLOR);
-    g.drawCircle(cx, cy, 1.1 * BASE_SCALE);
-    g.endFill();
-}
-
-/**
- * Draws the route overlay: the WEAK single-jump line, the STRONG
- * multi-jump line over it, pinned-waypoint boxes, the current system's
- * ring, and the properties-selection brackets. The current system's
- * centre is NOT here: this layer sits under the dots, so SystemGraph draws
- * it above them ({@link drawCurrentSystemCentre}).
- */
-export function drawRouteOverlay(g: PIXI.Graphics, route: RouteOverlay) {
-    g.clear();
-    const mini = route.miniMap ?? false;
-
-    // Single-jump route: the weaker green line.
+export function drawRouteOverlay(under: PIXI.Graphics, over: PIXI.Graphics,
+    route: RouteOverlay, px = 1) {
+    under.clear();
+    over.clear();
     if (route.single && route.current) {
-        drawLink(g, route.current, route.single,
-            ROUTE_SINGLE_COLOR, mini ? MINI_ROUTE_WIDTH : ROUTE_SINGLE_WIDTH);
+        drawLink(over, route.current, route.single, ROUTE_SINGLE_COLOR, px);
     }
-
-    // Multi-jump route: the stronger green line, over the single one. On
-    // the minimap its first hop goes pale while a pick there is the next
-    // jump.
+    // On the minimap the route's first hop goes pale while a pick there is
+    // the next jump.
     let prev = route.current;
     route.multi.forEach((system, i) => {
         if (prev) {
-            const pale = mini && i === 0 && (route.paleFirstHop ?? false);
-            drawLink(g, prev, system,
+            const pale = i === 0 && (route.paleFirstHop ?? false);
+            drawLink(under, prev, system,
                 pale ? MINI_ROUTE_PALE_COLOR : ROUTE_MULTI_COLOR,
-                mini ? MINI_ROUTE_WIDTH : ROUTE_MULTI_WIDTH);
+                2 * px, px / 2, px / 2);
         }
         prev = system;
     });
-
-    // Pinned waypoints: a small green box marks each explicitly
-    // selected system (they always stay in the route). Not on the
-    // minimap, which cannot edit them and shows only the route itself.
-    for (const system of mini ? [] : route.pinned) {
-        const [x, y] = scalePos(system.position);
-        const r = SYSTEM_RADIUS + 2;
-        g.lineStyle(1, ROUTE_MULTI_COLOR);
-        g.drawRect(x - r, y - r, 2 * r, 2 * r);
-    }
-
-    // The current system: on the full map a dashed green ring (the
-    // original's marker); its cyan centre is drawn above the dots.
-    if (route.current && !mini) {
-        const [x, y] = scalePos(route.current.position);
-        const r = SYSTEM_RADIUS + 2.5;
-        g.lineStyle(1.2, SELECT_COLOR);
-        const segments = 8;
-        for (let i = 0; i < segments; i++) {
-            const a0 = (i * 2 * Math.PI) / segments;
-            const a1 = a0 + Math.PI / segments;
-            g.moveTo(x + r * Math.cos(a0), y + r * Math.sin(a0));
-            g.arc(x, y, r, a0, a1);
-        }
-    }
-
-    // The inspected system: green corner brackets around it.
-    if (route.info) {
-        drawSelectBrackets(g, route.info);
-    }
-}
-
-/** Green corner brackets around a system: the map's selection mark. */
-function drawSelectBrackets(g: PIXI.Graphics, system: SystemData) {
-    const [x, y] = scalePos(system.position);
-    const r = SYSTEM_RADIUS + 3;
-    const arm = 3;
-    g.lineStyle(1, SELECT_COLOR);
-    for (const [sx, sy] of
-        [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-        g.moveTo(x + sx * r - sx * arm, y + sy * r);
-        g.lineTo(x + sx * r, y + sy * r);
-        g.lineTo(x + sx * r, y + sy * r - sy * arm);
-    }
 }
 
 /** What the gate map's overlay shows, resolved to systems on the map. */
@@ -483,38 +419,25 @@ export interface GatePickOverlay {
     arrows: readonly [SystemData, SystemData][];
     /** The lanes the pick follows, drawn white over the arrows. */
     route: readonly [SystemData, SystemData][];
-    /** The system the gate is in. */
-    current?: SystemData;
-    /** The system the brackets mark, when not the current one: the
-     * picked destination, or a system a Find focused
-     * (SystemGraph.focusedSystem). */
-    picked?: SystemData;
 }
 
 /**
- * Draws the hypergate map's overlay, ABOVE the dots as the original does
+ * Draws the hypergate map's arrows, ABOVE the dots as the original does
  * (its arrow crosses the destination's ring; reference "Gate map, wave
- * 24"): the cyan arrows, the picked route in white over them, the current
- * system's #00adef centre, and the green selection brackets — on the pick
- * (or a system a Find focused), or on the current system while nothing is
- * (all measured).
+ * 24"): the cyan arrows and the picked route in white over them, their
+ * pens and barbs in screen px (`px` laid-out units each) at every zoom,
+ * as the original's fixed pen. The current system's centre and the
+ * brackets are starmap_markers.ts sprites above them.
  */
 export function drawGatePickOverlay(g: PIXI.Graphics,
-    overlay: GatePickOverlay) {
+    overlay: GatePickOverlay, px = 1) {
     g.clear();
     for (const [from, to] of overlay.arrows) {
         drawGateArrow(g, from, to, HYPERGATE_LINK_COLOR,
-            HYPERGATE_LINK_WIDTH_PX);
+            HYPERGATE_LINK_WIDTH_PX, px);
     }
     for (const [from, to] of overlay.route) {
         drawGateArrow(g, from, to, HYPERGATE_PICKED_COLOR,
-            HYPERGATE_PICKED_WIDTH_PX);
-    }
-    if (overlay.current) {
-        drawCurrentSystemCentre(g, overlay.current);
-    }
-    const marked = overlay.picked ?? overlay.current;
-    if (marked) {
-        drawSelectBrackets(g, marked);
+            HYPERGATE_PICKED_WIDTH_PX, px);
     }
 }
