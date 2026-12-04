@@ -7,6 +7,9 @@
 // (FixedSizeLayer). Measured: reference "The star map at each zoom level
 // (maprings)".
 import * as PIXI from 'pixi.js';
+import {
+    DEFAULT_PX_PER_UNIT, ORIGINAL_MAP_SCALES,
+} from './starmap_viewport.js';
 
 /**
  * A pixel pattern, one string a row: '#' the mark's colour, 'o' the opaque
@@ -172,6 +175,26 @@ export const LABEL_OFFSET_X = 6;
 /** The label's vertical offset (its anchor is its middle). */
 export const LABEL_OFFSET_Y = 0;
 
+/**
+ * How far above the exact scale the original's system placement acts, as
+ * a fraction. MEASURED (maprings, every ring of the seven shots against
+ * floor(Sol's + d x scale)): at 177.7 % the exact 16/9 fits every ring,
+ * whole products included (Capella, HJG-1034, Galvan, Porto Rillia at
+ * -160 / -80 px); at every other level a product that is a WHOLE negative
+ * number lands one pixel further left / up (at 100 %, Sanddown 20 units
+ * left of Sol at -21 px, Hannaford 14 up at -15, while Spica 70 down is at
+ * +70: 103 rings at 100 %, 94 at 75 %, 30 at 56.25 %, 18 at 133.3 %, 5 at
+ * 42.1 % only fit this way, none the other way), as if its scale were a
+ * hair over the level's. 237 % has no whole products in view (untested;
+ * treated like the other levels). NovaJS's own smooth-zoom scales between
+ * the levels get none.
+ */
+export function placementBias(pxPerUnit: number): number {
+    const level = ORIGINAL_MAP_SCALES.find(
+        scale => Math.abs(scale - pxPerUnit) < 1e-9);
+    return level === undefined || level === DEFAULT_PX_PER_UNIT ? 0 : 1e-9;
+}
+
 const textureCache = new Map<string, PIXI.Texture>();
 
 /** The nearest-neighbour texture of one mark in one colour. */
@@ -235,16 +258,21 @@ interface FixedItem {
 /**
  * Display objects that keep their SCREEN size while the map container they
  * sit in is zoomed: each is scaled by 1 / zoom and placed at its laid-out
- * point plus a screen-px offset, snapped to a whole pixel of the map's
- * pane so a nearest-neighbour pattern lands texel for pixel (a point half
- * way between two pixels samples every texel edge ambiguously: rows came
- * out doubled and dropped). {@link layout} after every zoom AND pan: the
- * snap depends on where the map container sits.
+ * point plus a screen-px offset, snapped DOWN to a whole pixel of the
+ * map's pane, so a nearest-neighbour pattern lands texel for pixel (a point
+ * half way between two pixels samples every texel edge ambiguously: rows
+ * came out doubled and dropped). Down, as the original places its rings:
+ * on seal (maprings) each ring's centre corner is the FLOOR of Sol's plus
+ * the offset in screen px (Canopus 92.4 px left of Sol at 177.7 %: 93,
+ * Alphara 88.9 px right: 88; 15 systems a level, every level).
+ * {@link layout} after every zoom AND pan: the snap depends on where the
+ * map container sits.
  */
 export class FixedSizeLayer {
     readonly container = new PIXI.Container();
     private readonly items: FixedItem[] = [];
     private zoom = 1;
+    private bias = 0;
     private originX = 0;
     private originY = 0;
 
@@ -268,10 +296,12 @@ export class FixedSizeLayer {
     /**
      * Re-scales and re-places every item for the map's `zoom`, the map
      * container sitting at `origin` in the pane (its position: where the
-     * laid-out (0, 0) is).
+     * laid-out (0, 0) is), the original's placement `bias`
+     * ({@link placementBias}).
      */
-    layout(zoom: number, origin: { x: number, y: number }) {
+    layout(zoom: number, origin: { x: number, y: number }, bias = 0) {
         this.zoom = zoom;
+        this.bias = bias;
         this.originX = origin.x;
         this.originY = origin.y;
         for (const item of this.items) {
@@ -282,8 +312,9 @@ export class FixedSizeLayer {
     private place(item: FixedItem) {
         const [dx, dy] = item.offset();
         const z = this.zoom;
-        const sx = Math.round(this.originX + item.x * z + dx);
-        const sy = Math.round(this.originY + item.y * z + dy);
+        const k = z * (1 + this.bias);
+        const sx = Math.floor(this.originX + item.x * k) + dx;
+        const sy = Math.floor(this.originY + item.y * k) + dy;
         item.display.scale.set(1 / z);
         item.display.position.set((sx - this.originX) / z,
             (sy - this.originY) / z);

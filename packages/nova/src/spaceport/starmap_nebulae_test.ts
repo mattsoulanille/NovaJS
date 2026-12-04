@@ -108,7 +108,7 @@ describe('the star map\'s nebula picture choice', () => {
         expect(nebulaImageFor(HOLPA, 0.421)?.width).toBe(63);
         // L-1551 at 177.7%: 259 px wide; 292 is nearer, but 146 fits.
         expect(nebulaImageFor(L1551, 1.777)?.width).toBe(146);
-        // And at NovaJS's own opening scale (DEFAULT_PX_PER_UNIT 1.77).
+        // And at NovaJS's own opening scale (DEFAULT_PX_PER_UNIT 16/9).
         expect(nebulaImageFor(L1551, BASE_SCALE * DEFAULT_ZOOM)?.width)
             .toBe(146);
         // A picture exactly the target's size fits (Holpa at 100%).

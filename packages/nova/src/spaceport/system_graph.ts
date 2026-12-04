@@ -28,7 +28,7 @@ import {
 } from "./starmap_draw.js";
 import {
     allLabelsShown, FixedSizeLayer, LABEL_OFFSET_X, LABEL_OFFSET_Y,
-    largeMarks, MarkKind, markOffset, markTexture,
+    largeMarks, MarkKind, markOffset, markTexture, placementBias,
 } from "./starmap_markers.js";
 import { drawTerritory, TerritoryOwner, TerritorySite } from "./starmap_borders.js";
 import { bindMapPointer } from "./starmap_input.js";
@@ -553,9 +553,10 @@ export class SystemGraph {
     private layoutMarks() {
         const zoom = this.viewport.zoom;
         const origin = this.viewport.mapContainer.position;
+        const bias = placementBias(BASE_SCALE * zoom);
         for (const layer of [this.dotLayer, this.markLayer, this.labelLayer,
             this.missionLayer]) {
-            layer.layout(zoom, origin);
+            layer.layout(zoom, origin, bias);
         }
     }
 
@@ -598,7 +599,8 @@ export class SystemGraph {
             add('bracket', bracketed, SELECT_COLOR);
         }
         this.markLayer.layout(this.viewport.zoom,
-            this.viewport.mapContainer.position);
+            this.viewport.mapContainer.position,
+            placementBias(BASE_SCALE * this.viewport.zoom));
         this.bracketed = bracketed?.id;
         this.refreshLabels();
     }

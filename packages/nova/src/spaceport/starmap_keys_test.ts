@@ -168,18 +168,18 @@ describe('star map keys (K4, wave 41)', () => {
             // One `=` reaches 237 %, where + greys out and a second does
             // nothing.
             press('globalScaleUp');
-            expect(zoom()).toBeCloseTo(level(2.37), 6);
+            expect(zoom()).toBeCloseTo(level(64 / 27), 6);
             expect(zoomButtons(starmap).zoomIn.state).toBe('grey');
             press('globalScaleUp');
-            expect(zoom()).toBeCloseTo(level(2.37), 6);
+            expect(zoom()).toBeCloseTo(level(64 / 27), 6);
             // Down through every level to 42.1 %, where - greys out.
             const seen: number[] = [];
             for (let i = 0; i < 7; i++) {
                 press('globalScaleDown');
                 seen.push(zoom() * BASE_SCALE);
             }
-            expect(seen.map(s => Number(s.toFixed(3)))).toEqual(
-                [1.77, 1.333, 1, 0.75, 0.562, 0.421, 0.421]);
+            expect(seen.map(s => Number(s.toFixed(4)))).toEqual(
+                [1.7778, 1.3333, 1, 0.75, 0.5625, 0.4219, 0.4219]);
             expect(zoomButtons(starmap).zoomOut.state).toBe('grey');
             expect(zoomButtons(starmap).zoomIn.state).toBe('normal');
             starmap.dismiss();
@@ -189,7 +189,7 @@ describe('star map keys (K4, wave 41)', () => {
         it('takes the same level step on the - / + buttons', async () => {
             const { starmap, shown, zoom } = await openMap();
             zoomButtons(starmap).zoomOut.click.next();
-            expect(zoom()).toBeCloseTo(level(1.333), 6);
+            expect(zoom()).toBeCloseTo(level(4 / 3), 6);
             zoomButtons(starmap).zoomIn.click.next();
             expect(zoom()).toBeCloseTo(DEFAULT_ZOOM, 6);
             starmap.dismiss();
@@ -199,7 +199,7 @@ describe('star map keys (K4, wave 41)', () => {
         it('pans 10 map units an arrow press at every zoom, unbounded',
             async () => {
                 const { starmap, shown, press } = await openMap();
-                for (const [presses, scale] of [[1, 2.37], [6, 0.421]]) {
+                for (const [presses, scale] of [[1, 64 / 27], [6, 27 / 64]]) {
                     for (let i = 0; i < presses!; i++) {
                         press(i === 0 && scale! > 2
                             ? 'globalScaleUp' : 'globalScaleDown');
@@ -219,7 +219,7 @@ describe('star map keys (K4, wave 41)', () => {
                     press('left');
                 }
                 expect(mapPosition(starmap).x - start.x)
-                    .toBeCloseTo(4000 * 0.421, 3);
+                    .toBeCloseTo(4000 * 27 / 64, 3);
                 starmap.dismiss();
                 await shown;
             });
@@ -232,12 +232,12 @@ describe('star map keys (K4, wave 41)', () => {
                         y: number, notched: boolean): void },
                 }).systemGraph;
                 graph.wheelZoom(1 / ZOOM_STEP, 10, 10, true);
-                expect(zoom()).toBeCloseTo(level(1.333), 6);
+                expect(zoom()).toBeCloseTo(level(4 / 3), 6);
                 // Three x 1.1 (1.331) is short of a level; a fourth is one.
                 for (let i = 0; i < 3; i++) {
                     graph.wheelZoom(1.1, 10, 10, false);
                 }
-                expect(zoom()).toBeCloseTo(level(1.333), 6);
+                expect(zoom()).toBeCloseTo(level(4 / 3), 6);
                 graph.wheelZoom(1.1, 10, 10, false);
                 expect(zoom()).toBeCloseTo(DEFAULT_ZOOM, 6);
                 starmap.dismiss();
@@ -270,11 +270,11 @@ describe('star map keys (K4, wave 41)', () => {
 describe('originalZoomStep and PinchLevelStepper', () => {
     it('steps to the neighbouring level, snapping from between two', () => {
         const at = (scale: number) => scale / BASE_SCALE;
-        expect(originalZoomStep(DEFAULT_ZOOM, 1)).toBe(at(2.37));
-        expect(originalZoomStep(DEFAULT_ZOOM, -1)).toBe(at(1.333));
-        expect(originalZoomStep(at(2.37), 1)).toBeUndefined();
-        expect(originalZoomStep(at(0.421), -1)).toBeUndefined();
-        expect(originalZoomStep(at(1.1), 1)).toBe(at(1.333));
+        expect(originalZoomStep(DEFAULT_ZOOM, 1)).toBe(at(64 / 27));
+        expect(originalZoomStep(DEFAULT_ZOOM, -1)).toBe(at(4 / 3));
+        expect(originalZoomStep(at(64 / 27), 1)).toBeUndefined();
+        expect(originalZoomStep(at(27 / 64), -1)).toBeUndefined();
+        expect(originalZoomStep(at(1.1), 1)).toBe(at(4 / 3));
         expect(originalZoomStep(at(1.1), -1)).toBe(at(1));
         expect(ORIGINAL_ZOOM_LEVELS.length).toBe(7);
     });

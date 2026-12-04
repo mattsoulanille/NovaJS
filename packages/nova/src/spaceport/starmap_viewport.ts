@@ -17,15 +17,18 @@ export const ZOOM_STEP = 1.15;
 /**
  * The original's map scale, in screen px per map unit: what the full map
  * OPENS at and what the `h` minimap always draws at (reference_experiments
- * M6). Measured on the test kit's map region (832x604 window), dot centre
- * to dot centre from the hub: 40 units east +71 px, 80 east +142, 60
- * east +106, 50 west -89, 50 south +88, 70 south +124 — a least-squares
- * fit of 1.772, and the 1920x1080 captures agree (Sol->Tichel, 110 units,
- * 195 px). 16/9 = 1.778 looks like a plausible "round" constant, but it
- * predicts +107 and +89 for two of those six where the capture has 106 and
- * 88; 1.77 rounds to every one of them, so the measured value is used.
+ * M6): 16/9. Wave 2 measured, dot centre to dot centre from the hub, 40
+ * units east +71 px, 80 east +142, 60 east +106, 50 west -89, 50 south
+ * +88, 70 south +124, and fitted 1.772, because 16/9 ROUNDED predicts
+ * +107 and +89 for two of them. But the original FLOORS a system's place
+ * (maprings: each ring's centre corner is floor(Sol's + d x scale)), and
+ * floor(16/9 x d) gives all six (106.7 -> 106, 88.9 -> 88, -88.9 -> -89).
+ * Over the 69 rings of the maprings 177.7 % shot 16/9 puts every ring
+ * 1.77 does and 46 more on its pixel, 1.77 none 16/9 misses; the
+ * borderfade fit needed 16/9 too. The seven levels are the powers of 4/3
+ * ({@link ORIGINAL_MAP_SCALES}).
  */
-export const DEFAULT_PX_PER_UNIT = 1.77;
+export const DEFAULT_PX_PER_UNIT = 16 / 9;
 /** {@link DEFAULT_PX_PER_UNIT} as a zoom over the laid-out map. */
 export const DEFAULT_ZOOM = DEFAULT_PX_PER_UNIT / BASE_SCALE;
 /**
@@ -33,13 +36,16 @@ export const DEFAULT_ZOOM = DEFAULT_PX_PER_UNIT / BASE_SCALE;
  * has exactly SEVEN zoom levels, 42.1, 56.2, 75, 100, 133.3, 177.7 and
  * 237 % (the Bible's list; reference "Star-map nebulae (nëbu), wave 53",
  * item 1: five `-` from the opening level reach the last, one `=`
- * reaches 237 %, and the fitted scales are within 0.5 % of these). The
- * opening level is {@link DEFAULT_PX_PER_UNIT}, the measured 1.77 (wave
- * 2), so the map opens exactly on a level. Used with the "Smooth map
- * zoom" enhancement off; on, the zoom is continuous.
+ * reaches 237 %). They are the powers of 4/3, 27/64 .. 64/27: the ring
+ * placements of the maprings shots fit them and not the Bible's rounded
+ * percentages (at 42.1 %, 105 rings on 27/64's pixel and not 0.421's,
+ * none the other way; at 56.25 % 46; at 133.3 % 22), as the borderfade
+ * fit found. The opening level is {@link DEFAULT_PX_PER_UNIT}, so the map
+ * opens exactly on a level. Used with the "Smooth map zoom" enhancement
+ * off; on, the zoom is continuous.
  */
 export const ORIGINAL_MAP_SCALES: readonly number[] = [
-    0.421, 0.562, 0.75, 1, 1.333, DEFAULT_PX_PER_UNIT, 2.37,
+    27 / 64, 9 / 16, 3 / 4, 1, 4 / 3, DEFAULT_PX_PER_UNIT, 64 / 27,
 ];
 /** {@link ORIGINAL_MAP_SCALES} as zooms over the laid-out map. */
 export const ORIGINAL_ZOOM_LEVELS: readonly number[] =
@@ -143,11 +149,27 @@ export class MapViewport {
         return this.zoomLevel;
     }
 
+    /**
+     * The view's middle, in whole pixels: where a centred system's ring
+     * goes. The original centres on a pixel corner (maprings: Sol's ring
+     * at x 350..357, y 260..267 of the 832 x 604 window, centred on
+     * (354, 264)); half a pixel off it (an odd-sized pane), the floored
+     * ring corners (starmap_markers.ts FixedSizeLayer) of every other
+     * system come out a pixel off theirs about half the time.
+     */
+    private get midX(): number {
+        return Math.floor(this.size.x / 2);
+    }
+
+    private get midY(): number {
+        return Math.floor(this.size.y / 2);
+    }
+
     /** Centers a laid-out world point in the viewport at the current zoom. */
     centerOn(worldX: number, worldY: number) {
         this.mapContainer.position.set(
-            this.size.x / 2 - worldX * this.zoomLevel,
-            this.size.y / 2 - worldY * this.zoomLevel,
+            this.midX - worldX * this.zoomLevel,
+            this.midY - worldY * this.zoomLevel,
         );
         this.clampPosition();
     }
@@ -157,8 +179,8 @@ export class MapViewport {
     get centre(): [number, number] {
         const pos = this.mapContainer.position;
         return [
-            (this.size.x / 2 - pos.x) / this.zoomLevel,
-            (this.size.y / 2 - pos.y) / this.zoomLevel,
+            (this.midX - pos.x) / this.zoomLevel,
+            (this.midY - pos.y) / this.zoomLevel,
         ];
     }
 
@@ -173,7 +195,7 @@ export class MapViewport {
      * Zooms by `factor`, keeping the point at (centerX, centerY) in the
      * viewport fixed. If no center is given, zooms around the viewport center.
      */
-    zoomBy(factor: number, centerX = this.size.x / 2, centerY = this.size.y / 2) {
+    zoomBy(factor: number, centerX = this.midX, centerY = this.midY) {
         const oldZoom = this.zoomLevel;
         const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, oldZoom * factor));
         // A view left outside the smooth range by the original's levels
@@ -189,8 +211,8 @@ export class MapViewport {
      * original's levels reach below it), keeping the point at (centerX,
      * centerY) in the viewport fixed.
      */
-    zoomTo(zoom: number, centerX = this.size.x / 2,
-        centerY = this.size.y / 2) {
+    zoomTo(zoom: number, centerX = this.midX,
+        centerY = this.midY) {
         const oldZoom = this.zoomLevel;
         if (!(zoom > 0) || zoom === oldZoom) {
             return;

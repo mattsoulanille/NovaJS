@@ -97,7 +97,8 @@ function paneFrame() {
 /**
  * A shot of the page and of the pane, cropped so Sol's centre lands where
  * the seal shots have it: window (354, 264), the pane's top-left at
- * (122, 52) there, so a 462 x 422 crop from 232 x 212 left / up of Sol.
+ * (122, 52) there, so a 462 x 422 crop from 232 x 212 left / up of Sol
+ * (floored, as the ring's pixel corner is: starmap_markers.ts).
  */
 async function shot(label) {
     await sleep(500);
@@ -110,13 +111,16 @@ async function shot(label) {
         const p = g.viewport.mapContainer.toGlobal(
             { x: s.position[0] * 2, y: s.position[1] * 2 });
         const scale = window.app.view.clientWidth / window.app.screen.width;
-        return { x: p.x * scale, y: p.y * scale };
+        const m = g.viewport.mapContainer;
+        return { x: p.x * scale, y: p.y * scale,
+            origin: [m.position.x, m.position.y, m.scale.x] };
     }, SOL);
-    const clip = { x: Math.round(sol.x) - 232, y: Math.round(sol.y) - 212,
+    const clip = { x: Math.floor(sol.x) - 232, y: Math.floor(sol.y) - 212,
         width: 462, height: 422 };
     const file = path.join(OUT, `map_${label}.png`);
     await page.screenshot({ path: file, clip });
-    console.log(`shot ${file} (Sol at ${sol.x.toFixed(1)}, ${sol.y.toFixed(1)})`);
+    console.log(`shot ${file} (Sol at ${sol.x.toFixed(2)}, ${sol.y.toFixed(2)}; `
+        + `map origin and zoom ${sol.origin.map(v => v.toFixed(4))})`);
 }
 
 /** Sets the zoom to the original's level `pxPerUnit` and waits a frame. */
@@ -137,7 +141,7 @@ async function zoomTo(pxPerUnit) {
     return ms;
 }
 
-/** Mean time of `n` renders of the whole stage with the map open. */
+/** The median time of `n` renders of the whole stage with the map open. */
 function frameTime(n = 30) {
     return page.evaluate(async k => {
         const r = window.app.renderer;
@@ -148,19 +152,22 @@ function frameTime(n = 30) {
             gl.UNSIGNED_BYTE, px);
         r.render(window.app.stage);
         sync();
-        const t0 = performance.now();
+        const times = [];
         for (let i = 0; i < k; i++) {
+            const t0 = performance.now();
             r.render(window.app.stage);
             sync();
+            times.push(performance.now() - t0);
         }
-        return (performance.now() - t0) / k;
+        // The median: other work on the machine shows as outliers.
+        return times.sort((x, y) => x - y)[k >> 1];
     }, n);
 }
 
 /**
  * The smooth zoom's cost (the "Smooth map zoom" enhancement on): 40 wheel
- * steps of x 1.02 in and 40 out, each followed by a frame, and 40 drag
- * pans of 3 px, mean ms a step (the step plus its frame).
+ * steps of x 1.02 in and 40 out, each followed by a frame, and 80 drag
+ * pans of 3 px: the median ms of a step plus its frame.
  */
 function smoothTime() {
     return page.evaluate(async () => {
@@ -175,12 +182,14 @@ function smoothTime() {
         };
         const time = (step) => {
             frame();
-            const t0 = performance.now();
+            const times = [];
             for (let i = 0; i < 80; i++) {
+                const t0 = performance.now();
                 step(i);
                 frame();
+                times.push(performance.now() - t0);
             }
-            return (performance.now() - t0) / 80;
+            return times.sort((x, y) => x - y)[40];
         };
         const zoomMs = time(i => g.zoomBy(i < 40 ? 1.02 : 1 / 1.02));
         const panMs = time(i => g.pan(i % 2 ? 3 : -3, 1));

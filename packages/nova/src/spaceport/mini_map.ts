@@ -11,7 +11,7 @@
 //    (1416,155). Only the map is drawn — lanes, dots, labels, mission
 //    arrows, the route — centred on the current system, at the original
 //    full map's default scale (Sol->Tau Ceti spans the same 18x53 px on
-//    both captures: ~1.77 px per map unit; see MINI_MAP_ZOOM).
+//    both captures: 16/9 px per map unit; see MINI_MAP_ZOOM).
 //  * The route is a thin green line; the current system is marked by its
 //    cyan centre alone (no selection brackets, no pinned
 //    waypoint boxes). A multi-jump route is drawn strong green, clipped at
@@ -65,7 +65,7 @@ import { enhancementEnabled } from '../enhancements.js';
  * The map pane: the frame's inside. 480 px with the outline, as in the
  * 1920x1080 capture. In the original's 832x604 window the box is 208x206
  * at (414, 151) — the same top and the same 16 px gap to the status bar,
- * still ~1.77 px per map unit — so the original shrinks it with the
+ * still 16/9 px per map unit — so the original shrinks it with the
  * window; two data points don't pin that rule, and NovaJS lays the UI out
  * for 1920x1080, so the size stays fixed (reference_experiments R8 item 8).
  */
@@ -77,9 +77,9 @@ export const MINI_MAP_FRAME = MINI_MAP_PANE.x + 2;
 export const MINI_MAP_FRAME_COLOR = 0x080808;
 /**
  * The minimap's zoom over the laid-out map: the original's map scale,
- * ~1.77 px per map unit (Sol->Tichel is 195 px for 110 units on both
- * mini_map.png and the full-map captures) — the same scale the full map
- * opens at (starmap_viewport.ts DEFAULT_PX_PER_UNIT).
+ * 16/9 px per map unit (Sol->Tichel is 195 px for 110 units on both
+ * mini_map.png and the full-map captures, the floor of 195.6) — the same
+ * scale the full map opens at (starmap_viewport.ts DEFAULT_PX_PER_UNIT).
  */
 export const MINI_MAP_ZOOM = DEFAULT_ZOOM;
 /** The frame's top edge, in UI-logical pixels. */

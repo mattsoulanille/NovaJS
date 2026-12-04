@@ -13,9 +13,11 @@ import { BASE_SCALE } from './starmap_viewport.js';
 
 /**
  * The original's map scale (docs/reference_experiments.md, M6): the full
- * map OPENS at ~1.77 px per map unit — measured on the test kit's map
- * region, where every system sits a known distance from the hub — and the
- * `h` minimap draws at the same scale.
+ * map OPENS at 16/9 px per map unit — measured on the test kit's map
+ * region, where every system sits a known distance from the hub (a system
+ * lands on the floor of its distance times the scale: reference "The star
+ * map at each zoom level (maprings)") — and the `h` minimap draws at the
+ * same scale.
  */
 describe('the full star map\'s default zoom', () => {
     beforeAll(() => installHeadlessPixi());
@@ -56,21 +58,21 @@ describe('the full star map\'s default zoom', () => {
         return (graph?.zoom ?? NaN) * BASE_SCALE;
     }
 
-    it('opens at 1.77 px per map unit, not 2', async () => {
+    it('opens at 16/9 px per map unit, not 2', async () => {
         const starmap = new Starmap(displayAssets(),
             gameData() as unknown as SimulationGameDataInterface, HUB,
             new Subject<ControlEvent>());
         await starmap.buildPromise;
         const shown = starmap.show([]);
         await new Promise(resolve => setTimeout(resolve, 0));
-        expect(pxPerUnit(starmap)).toBeCloseTo(1.77, 5);
-        // Map South, 60 units below the hub, measured +106 px.
-        expect(Math.round(60 * pxPerUnit(starmap))).toBe(106);
+        expect(pxPerUnit(starmap)).toBeCloseTo(16 / 9, 5);
+        // Map South, 60 units below the hub, measured +106 px (floored).
+        expect(Math.floor(60 * pxPerUnit(starmap))).toBe(106);
         starmap.dismiss();
         await shown;
     });
 
     it('is the scale the `h` minimap draws at', () => {
-        expect(MINI_MAP_ZOOM * BASE_SCALE).toBeCloseTo(1.77, 5);
+        expect(MINI_MAP_ZOOM * BASE_SCALE).toBeCloseTo(16 / 9, 5);
     });
 });

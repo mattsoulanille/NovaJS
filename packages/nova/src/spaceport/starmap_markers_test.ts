@@ -128,14 +128,36 @@ describe('the star map\'s fixed-size marks (maprings)', () => {
                 expect(Math.abs(s.x - Math.round(s.x))).toBeLessThan(1e-6);
                 expect(Math.abs(s.y - Math.round(s.y))).toBeLessThan(1e-6);
             }
-            // The ring's middle is the system's point to within half a px.
+            // The ring's middle is the system's point, floored.
             const map = layers(graph).viewport.mapContainer;
             const [sx, sy] = scalePos([0, 0]).map(
                 (v, i) => (i ? map.position.y : map.position.x) + v * map.scale.x);
             const sol = sprites(graph).find(s =>
                 s.texture === markTexture('ring', false, 0xc6c6c6)
-                && Math.abs(s.x + 4 - sx!) <= 0.5)!;
-            expect(Math.abs(sol.y + 4 - sy!)).toBeLessThanOrEqual(0.5);
+                && Math.abs(s.x + 4 - Math.floor(sx!)) < 1e-6)!;
+            expect(sol.y + 4).toBeCloseTo(Math.floor(sy!), 6);
+        });
+
+        it('sit a whole negative product a pixel further out, but at '
+            + '177.7 %', () => {
+            // Sol at the view's middle; Tau 10 units left, 30 down.
+            const graph = new SystemGraph(systems, 'Sol');
+            const ringAt = (scale: number) => {
+                graph.zoomTo(scale / 2);
+                graph.centerOn('Sol');
+                const map = layers(graph).viewport.mapContainer;
+                const rings = sprites(graph).filter(s =>
+                    s.texture === markTexture('ring', largeMarks(scale),
+                        0xc6c6c6));
+                const half = largeMarks(scale) ? 6 : 4;
+                return rings.map(r => [Math.round(r.x + half - map.position.x),
+                    Math.round(r.y + half - map.position.y)]);
+            };
+            // 100 %: Tau at (-10, 30) is drawn at (-11, 30) (maprings:
+            // Sanddown 20 left at -21, Spica 70 down at +70).
+            expect(ringAt(1)).toContain([-11, 30]);
+            // 177.7 %: exact, floored: (-17.8, 53.3) -> (-18, 53).
+            expect(ringAt(16 / 9)).toContain([-18, 53]);
         });
 
         it('draw the lanes 1 px wide on screen at every level', () => {
@@ -165,11 +187,11 @@ describe('the star map\'s fixed-size marks (maprings)', () => {
             const screenX = (x: number) => map.position.x + x * map.scale.x;
             expect(of(bracket).length).toBe(1);
             expect(of(bracket)[0]!.x + 6)
-                .toBeCloseTo(Math.round(screenX(0)), 6);
+                .toBeCloseTo(Math.floor(screenX(0)), 6);
             graph.clickSystem('Spica');
             expect(of(bracket).length).toBe(1);
             expect(of(bracket)[0]!.x + 6)
-                .toBeCloseTo(Math.round(screenX(0)), 6);
+                .toBeCloseTo(Math.floor(screenX(0)), 6);
             expect(of(bracket)[0]!.y + 6).toBeGreaterThan(100);
             expect(of(centre).length).toBe(1);
             // Nothing else is drawn round Sol: no Graphics stroke there
