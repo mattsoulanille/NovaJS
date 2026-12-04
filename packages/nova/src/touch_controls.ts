@@ -22,14 +22,148 @@ export interface TouchControlsOptions {
     onMovementInput?: () => void;
 }
 
-/** ?touch=1 / ?touch=0 override detection, for testing on desktop. */
-export function wantsTouchControls(): boolean {
-    const query = new URLSearchParams(window.location.search);
-    const touchParam = query.get('touch');
+/**
+ * When the touch controls appear:
+ * - 'always': at once, when the player first enters space.
+ * - 'onFirstTouch': on the first real touch in flight (and, once shown,
+ *   they hide while the keyboard flies the ship and come back on the
+ *   next touch).
+ * - 'never'.
+ */
+export type TouchControlsMode = 'always' | 'onFirstTouch' | 'never';
+
+/**
+ * Decides the mode. `?touch=1` / `?touch=0` override everything (for
+ * testing on desktop). Otherwise only a device whose PRIMARY pointer is
+ * touch (`(pointer: coarse)`: phones, tablets) shows them at once.
+ * Touch support alone doesn't decide: touchscreen laptops and Chrome on
+ * Linux/Wayland report touch points (maxTouchPoints > 0, ontouchstart)
+ * with a mouse as the main pointer, so those wait for a real touch.
+ */
+export function touchControlsMode(search: string,
+    primaryPointerCoarse: boolean): TouchControlsMode {
+    const touchParam = new URLSearchParams(search).get('touch');
     if (touchParam !== null) {
-        return touchParam !== '0' && touchParam !== 'false';
+        return touchParam !== '0' && touchParam !== 'false'
+            ? 'always' : 'never';
     }
-    return navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+    return primaryPointerCoarse ? 'always' : 'onFirstTouch';
+}
+
+/** Whether the page's primary pointer is coarse (a finger). */
+export function primaryPointerIsCoarse(): boolean {
+    return typeof window.matchMedia === 'function'
+        && window.matchMedia('(pointer: coarse)').matches;
+}
+
+/** A real touch: a finger, not a mouse or a pen. */
+export function isTouchPointer(event: { pointerType: string }): boolean {
+    return event.pointerType === 'touch';
+}
+
+/** The installed controls, as the presence logic drives them. */
+export interface TouchControlsView {
+    /**
+     * Hides or shows the controls. Hiding also turns off a latched fire
+     * button, so nothing keeps firing with no button on screen.
+     */
+    setHidden(hidden: boolean): void;
+}
+
+/**
+ * Whether the touch controls are on screen, per the mode. The controls
+ * are installed (mounted) at most once per page and then stay; in
+ * 'onFirstTouch' mode they hide while the keyboard flies the ship and
+ * come back on the next touch.
+ *
+ * Pointer events arrive through `listen` (capture phase on the document)
+ * and are only observed, never consumed: the touch that brings the
+ * controls up still does what it would have done (tap targeting, ...).
+ */
+export class TouchControlsPresence {
+    private view: TouchControlsView | undefined;
+    private hidden = false;
+    /** Pointers (any type) down now, so a hide never lands mid-press. */
+    private readonly pointersDown = new Set<number>();
+
+    constructor(readonly mode: TouchControlsMode,
+        private readonly mount: () => TouchControlsView) {}
+
+    /** Whether the controls are installed and not hidden. */
+    get shown(): boolean {
+        return this.view !== undefined && !this.hidden;
+    }
+
+    /** Entering space: 'always' mode installs the controls now. */
+    start() {
+        if (this.mode === 'always') {
+            this.show();
+        }
+    }
+
+    pointerDown(event: { pointerId: number, pointerType: string },
+        flying: boolean) {
+        this.pointersDown.add(event.pointerId);
+        if (this.mode === 'onFirstTouch' && flying && isTouchPointer(event)) {
+            this.show();
+        }
+    }
+
+    pointerEnd(event: { pointerId: number }) {
+        this.pointersDown.delete(event.pointerId);
+    }
+
+    /**
+     * The keyboard drove the ship. In 'onFirstTouch' mode the controls
+     * step aside until the next touch (a touchscreen laptop touched once
+     * by accident shouldn't keep them on screen). Not while a pointer is
+     * down: a held stick or fire button keeps its controls.
+     */
+    keyboardFlightInput() {
+        if (this.mode !== 'onFirstTouch' || !this.view || this.hidden
+            || this.pointersDown.size > 0) {
+            return;
+        }
+        this.hidden = true;
+        this.view.setHidden(true);
+    }
+
+    /**
+     * Watches the document's pointers (capture phase, passive: observed,
+     * never consumed) with `flying()` saying whether a touch counts now.
+     * Returns the disposer. Nothing to watch in 'always' / 'never' mode.
+     */
+    listen(target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
+        flying: () => boolean): () => void {
+        if (this.mode !== 'onFirstTouch') {
+            return () => {};
+        }
+        const options = { capture: true, passive: true };
+        const down = (event: Event) =>
+            this.pointerDown(event as PointerEvent, flying());
+        const end = (event: Event) => this.pointerEnd(event as PointerEvent);
+        target.addEventListener('pointerdown', down, options);
+        target.addEventListener('pointerup', end, options);
+        target.addEventListener('pointercancel', end, options);
+        return () => {
+            target.removeEventListener('pointerdown', down, options);
+            target.removeEventListener('pointerup', end, options);
+            target.removeEventListener('pointercancel', end, options);
+            this.pointersDown.clear();
+        };
+    }
+
+    private show() {
+        if (!this.view) {
+            this.view = this.mount();
+            this.hidden = false;
+            return;
+        }
+        if (this.hidden) {
+            this.hidden = false;
+            this.view.setHidden(false);
+        }
+    }
 }
 
 const JOYSTICK_SIZE = 180;
@@ -53,6 +187,11 @@ const STYLE = `
 /* While docked the spaceport UI owns the screen. */
 .nova-docked .nova-touch-cluster,
 .nova-docked .nova-joystick {
+    display: none;
+}
+/* Stepped aside while the keyboard flies the ship (TouchControlsPresence). */
+.nova-touch-cluster.nova-touch-hidden,
+.nova-joystick.nova-touch-hidden {
     display: none;
 }
 .nova-touch-cluster {
@@ -221,8 +360,14 @@ interface TouchButton {
     movement?: boolean,
 }
 
+interface TouchButtonHandle {
+    element: HTMLElement;
+    /** Turns a latched fire off (when the controls hide). */
+    unlatch(): void;
+}
+
 function makeButton(button: TouchButton,
-    options: TouchControlsOptions): HTMLElement {
+    options: TouchControlsOptions): TouchButtonHandle {
     const element = document.createElement('div');
     element.classList.add('nova-touch-button');
     if (button.size === 'small') {
@@ -303,15 +448,25 @@ function makeButton(button: TouchButton,
     element.addEventListener('pointercancel', release);
     // Long-press context menus would interrupt held controls.
     element.addEventListener('contextmenu', event => event.preventDefault());
-    return element;
+    return {
+        element,
+        unlatch() {
+            if (latched) {
+                setLatched(false);
+                sinks.controlEvents([{ action: button.action, state: false }]);
+            }
+        },
+    };
 }
 
-export function installTouchControls(options: TouchControlsOptions): void {
+export function installTouchControls(
+    options: TouchControlsOptions): TouchControlsView {
     const style = document.createElement('style');
     style.textContent = STYLE;
     document.head.appendChild(style);
 
-    document.body.appendChild(makeJoystick(options));
+    const joystick = makeJoystick(options);
+    document.body.appendChild(joystick);
 
     const cluster = document.createElement('div');
     cluster.classList.add('nova-touch-cluster', 'nova-touch-right');
@@ -321,8 +476,20 @@ export function installTouchControls(options: TouchControlsOptions): void {
         { action: 'firePrimary', label: '✹', size: 'large', latchable: true },
         { action: 'fireSecondary', label: '◆', size: 'large', latchable: true },
     ];
-    for (const button of buttons) {
-        cluster.appendChild(makeButton(button, options));
+    const handles = buttons.map(button => makeButton(button, options));
+    for (const handle of handles) {
+        cluster.appendChild(handle.element);
     }
     document.body.appendChild(cluster);
+    return {
+        setHidden(hidden: boolean) {
+            if (hidden) {
+                for (const handle of handles) {
+                    handle.unlatch();
+                }
+            }
+            joystick.classList.toggle('nova-touch-hidden', hidden);
+            cluster.classList.toggle('nova-touch-hidden', hidden);
+        },
+    };
 }

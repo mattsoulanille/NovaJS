@@ -67,9 +67,13 @@ import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { warmChangeShipTargets } from '../spaceport/change_ship_targets.js';
 import { clearShipDoneTextShown } from '../spaceport/ship_done_shown.js';
 import { installCtrlClickGuard, installTapTargeting } from '../tap_targeting.js';
-import { installTouchControls, wantsTouchControls } from '../touch_controls.js';
 import {
-    beginTeardown, dockedShip, enterFailed, enterGame, liveSystem, tornDown,
+    installTouchControls, primaryPointerIsCoarse, TouchControlsPresence,
+    touchControlsMode,
+} from '../touch_controls.js';
+import {
+    beginTeardown, dockedShip, enterFailed, enterGame, isDockedForExit,
+    isInGame, liveSystem, tornDown,
 } from './client_state.js';
 import { ControlRouter } from './control_routing.js';
 import { KeyActions } from './key_actions.js';
@@ -112,7 +116,9 @@ export interface SessionHost {
 // canvas/body and read live state through the runtime, so they are
 // installed exactly once (not per session).
 let tapTargetingInstalled = false;
-let touchControlsInstalled = false;
+let touchPresence: TouchControlsPresence | undefined;
+/** The current session's sinks, which the page-lifetime touch controls drive. */
+let touchSinks: ControlSinks | undefined;
 let turretAimSyncInstalled = false;
 
 /**
@@ -712,6 +718,12 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         if (remainingEvents.some(({ action }) => movementActions.has(action))) {
             autopilot.cancel();
         }
+        // The keyboard flies the ship: on a mouse-first device the touch
+        // controls step aside until the next touch. First, so a latched
+        // touch fire turns off before this key's own events go in.
+        if (event.type === 'keydown') {
+            touchPresence?.keyboardFlightInput();
+        }
         emitControlEvents(remainingEvents);
     }
     document.addEventListener('keydown', handleControlEvent);
@@ -722,15 +734,32 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     });
 
     // Like tap targeting: the on-screen touch controls live on the
-    // persistent body and drive live state through the runtime, so
-    // install them once.
-    if (wantsTouchControls() && !touchControlsInstalled) {
-        touchControlsInstalled = true;
-        installTouchControls({
-            sinks: controlSinks,
-            onMovementInput: () => runtime.autopilot?.cancel(),
-        });
+    // persistent body and are installed at most once. A phone or tablet
+    // (coarse primary pointer) gets them now; a mouse-first device with
+    // a touchscreen (a touchscreen laptop, Chrome on Linux/Wayland) on
+    // its first touch in flight (touch_controls.ts). They drive the
+    // CURRENT session's sinks, so a re-entry from the title doesn't
+    // leave them talking to a torn-down session.
+    touchSinks = controlSinks;
+    sessionDisposers.push(() => {
+        if (touchSinks === controlSinks) {
+            touchSinks = undefined;
+        }
+    });
+    if (!touchPresence) {
+        touchPresence = new TouchControlsPresence(
+            touchControlsMode(window.location.search, primaryPointerIsCoarse()),
+            () => installTouchControls({
+                sinks: {
+                    controlEvents: events => touchSinks?.controlEvents(events),
+                    analogControl: control => touchSinks?.analogControl(control),
+                },
+                onMovementInput: () => runtime.autopilot?.cancel(),
+            }));
     }
+    touchPresence.start();
+    sessionDisposers.push(touchPresence.listen(document,
+        () => isInGame(state.state) && !isDockedForExit(state.state)));
 
     // The one Enhancements toggle the simulation sees: "Accurate turret
     // aim" (nova_plugin/player/turret_aim.ts). Every insertion stamps the
