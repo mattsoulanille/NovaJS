@@ -531,6 +531,10 @@ function arriveInertialess(movement: MovementState, physics: ArrivePhysics,
     return false;
 }
 
+/** steerBuzz's default: it burns while its nose is within this of the
+ * heading it wants (radians). */
+export const BUZZ_THRUST_TOLERANCE = 0.6;
+
 /**
  * Flies straight at `goal` at TOP SPEED and through it, never braking: an
  * interceptor BUZZING a ship (mode 'scan'; contraband_scan.ts counts the
@@ -540,10 +544,13 @@ function arriveInertialess(movement: MovementState, physics: ArrivePhysics,
  * behaviour after a scan (scanhover)"). An inertial hull steers its
  * velocity onto the line as steerArrive's cruise does (the velocity error
  * plus a pull at the goal); an inertialess one points its nose at the
- * goal. No PRNG.
+ * goal. It burns while its nose is within `thrustTolerance` of the heading
+ * it wants (BUZZ_THRUST_TOLERANCE; a player escort's attack run holds a
+ * narrower one, ESCORT_RUN_THRUST_TOLERANCE in escort_command_plugin.ts).
+ * No PRNG.
  */
 export function steerBuzz(movement: MovementState, physics: ArrivePhysics,
-    goal: Position) {
+    goal: Position, thrustTolerance = BUZZ_THRUST_TOLERANCE) {
     const toGoal = goal.subtract(movement.position);
     movement.turnBack = false;
     if (toGoal.length < 1e-6) {
@@ -564,7 +571,7 @@ export function steerBuzz(movement: MovementState, physics: ArrivePhysics,
     }
     movement.turnTo = heading;
     const misalignment = movement.rotation.distanceTo(heading).angle;
-    movement.accelerating = Math.abs(misalignment) < 0.6 ? 1 : 0;
+    movement.accelerating = Math.abs(misalignment) < thrustTolerance ? 1 : 0;
 }
 
 /**

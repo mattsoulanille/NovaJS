@@ -197,14 +197,20 @@ describe('bay fighters out of ammo (real data)', () => {
                 ship.components.set(GovtComponent, { id: FEDERATION });
                 ship.components.set(TargetComponent, { target: 'victim' });
             });
+            // Every Viper launched over the watch, not only the ones still
+            // out at its end: their attack runs take them through the
+            // victim's point-defense turret (the stock Fed Carrier's Quad
+            // Light Blaster Turret), which can shoot one down.
+            const seen = new Set<string>();
             for (let i = 0; i < 40 * TICKS_PER_S; i++) {
                 step();
-                for (const [, viper] of wingsOf(VIPER)) {
+                for (const [uuid, viper] of wingsOf(VIPER)) {
+                    seen.add(uuid);
                     expect(viper.components.get(EscortCommandComponent)
                         ?.command).not.toBe('returnToBay');
                 }
             }
-            expect(wingsOf(VIPER).length).toBeGreaterThan(0);
+            expect(seen.size).toBeGreaterThan(1);
         }, 120_000);
 
     it('the player\'s own Anaconda goes home when dry, and an attack order '

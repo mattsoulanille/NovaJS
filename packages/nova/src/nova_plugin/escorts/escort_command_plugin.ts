@@ -1,3 +1,4 @@
+import { ShipPhysics } from 'novadatainterface/ship_data';
 import { ProjectileWeaponData, WeaponData } from 'novadatainterface/weapon_data';
 import { Entities, GetEntity, UUID } from 'nova_ecs/arg_types';
 import { Angle } from 'nova_ecs/datatypes/angle';
@@ -7,8 +8,8 @@ import { Entity } from 'nova_ecs/entity';
 import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
 import {
-    MovementPhysicsComponent, MovementState, MovementStateComponent,
-    MovementSystem,
+    MovementPhysics, MovementPhysicsComponent, MovementState,
+    MovementStateComponent, MovementSystem,
 } from 'nova_ecs/plugins/movement_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
@@ -41,7 +42,8 @@ import { JumpComponent, JumpRouteReconcileSystem } from '../travel/index.js';
 import { chooseNearest, FormationComponent, formationsIn, isPacifiedToward, nextFormationSlot, NpcComponent, NpcSteeringSystem, RCS_ACCEL_FRACTION } from '../npc/index.js';
 import { contrabandDetectedBy, NpcPlunderBoardSystem, ShootAllWeaponsComponent } from '../npc/index.js';
 import {
-    brakeInertialess, inertialessPhysics, SteeringPhysics, steerInertialessTo,
+    brakeInertialess, inertialessPhysics, SteeringPhysics, steerBuzz,
+    steerInertialessTo,
 } from '../npc/index.js';
 import {
     LegalRecordsComponent, LegalRecordsState, LocalLaw, localLawIn,
@@ -111,9 +113,16 @@ import { outOfAmmo } from '../npc/index.js';
 /** defend: engage iff-hostile ships that come within this distance of
  * the escort. Matthew wants to tune this. */
 export const DEFEND_RADIUS = 1000;
-/** Attacking escorts stop thrusting toward their victim inside this
- * range (same standoff feel as NPC warships). */
+/** An INERTIALESS attacking escort holds this far off its victim
+ * (steerAttack; GUESS, unmeasured). An inertial one makes attack runs
+ * through it instead (MEASURED, reference unarmedesc). */
 export const ESCORT_ATTACK_STANDOFF = 250;
+/** An inertial escort on an attack run burns only with its nose within
+ * this of the heading it wants (radians): the reference's kit escorts
+ * (180°/s) coasted straight for 0.9-1.0 s past the victim before braking
+ * on the same line, which a 0.25 rad window gives ((π - 0.25) / π = 0.92
+ * s); steerBuzz's own 0.6 rad cut the run ~40 px short. */
+export const ESCORT_RUN_THRUST_TOLERANCE = 0.25;
 /** Attacking escorts only fire within this range of their victim. */
 export const ESCORT_FIRE_RANGE = 1200;
 /** holdPosition counts as "stopped" below this speed (px/s); under it
@@ -787,11 +796,36 @@ function generalAttackVictim(current: string | undefined,
 }
 
 /**
- * Point-and-thrust pursuit of a target (attack/defend engagements).
+ * An escort's flight on its victim (attack and defend engagements): ATTACK
+ * RUNS straight through it.
  *
- * The escort stops closing at its standoff — normally
- * ESCORT_ATTACK_STANDOFF, but shorter for a ship whose killing blow only
- * lands closer than that (see attackStandoff) — and coasts on from there.
+ * MEASURED, reference "Unarmed escorts and the attack order (unarmedesc)"
+ * (seven runs, every escort kind, armed or not, any InherentAI, the victim
+ * armed or unarmed, hostile or neutral, targeted or not, and `d`): every
+ * escort flew at the victim at top speed, straight THROUGH it, on out past
+ * it, turned, and came back through on the same line, for as long as the
+ * order stood; none ever parked beside it. The kit escorts (Speed / Accel
+ * 600, Turn 60: 262 px/s, ~100 px/s², 180°/s) on an anchored disc passed
+ * within ~15 px of it every ~7.2 s and went out ~585-625 px past it each
+ * way; frame by frame (tarmed_a, 21-25 s) a pass was a straight coast
+ * for 0.9-1.0 s, while the nose came round (π / turn rate), then a
+ * straight burn back that stopped it ~3.4 s after the pass and flew it
+ * back through. That is the escort burning only once its nose is (nearly)
+ * round: no curl, no stand-off.
+ *
+ * So an inertial escort flies steerBuzz's buzz at the victim: its velocity
+ * steered onto the line to it at its EFFECTIVE top speed (an AI
+ * afterburner's included: npc_afterburner.ts raises maxVelocity), and the
+ * burn only within ESCORT_RUN_THRUST_TOLERANCE of the heading it wants.
+ * The run's length comes out of the hull alone: about speed × π / turn
+ * rate of coast plus speed² / (2 × acceleration) of braking past the
+ * victim (escort_attack_runs_test.ts: the kit hull ~585 px out, a pass
+ * every ~6.85 s). A slow, huge hull (the stock Leviathan: 45 px/s,
+ * 9 px/s², 30°/s) makes long, slow runs: before this it held a 250 px
+ * standoff and, with its victim already that close, only ever got a
+ * moment's burn at the edge of it and crept about at a few px/s (Matthew,
+ * 2026-12-03: "escorts with no weapons just do nothing when you tell them
+ * to attack another ship ... leviathan").
  *
  * An INERTIALESS escort (`inertialess`: its effective physics) cannot
  * coast: released thrust keeps its speed and the nose on the victim takes
@@ -800,13 +834,14 @@ function generalAttackVictim(current: string | undefined,
  * turn from, then matches the victim's velocity there, nose (and guns) on
  * it (steerInertialessTo): it holds its range rather than circling. A
  * SUICIDE ship (the Intelligent EMP Torpedo) closes on the victim itself
- * instead, as its inertial twin coasts in: stopping at its warhead's
- * reach it would only creep up on the edge of it and never fire. GUESS:
- * the original's inertialess escorts were not measured.
+ * instead: stopping at its warhead's reach it would only creep up on the
+ * edge of it and never fire. GUESS: the original's inertialess escorts
+ * were not measured (the unarmedesc escorts were all inertial).
  */
 function steerAttack(movement: MovementState, target: MovementState,
     weapons: Iterable<readonly [string, WeaponState]>, delta_s: number,
-    inertialess?: SteeringPhysics) {
+    physics: ShipPhysics, movementPhysics?: MovementPhysics) {
+    const inertialess = inertialessPhysics(movementPhysics, physics);
     if (inertialess) {
         const toTarget = target.position.subtract(movement.position);
         const suicide = shortestSuicideReachOfStates(weapons) !== undefined;
@@ -818,11 +853,12 @@ function steerAttack(movement: MovementState, target: MovementState,
             });
         return;
     }
-    const standoff = attackStandoff(weapons);
-    const toTarget = target.position.subtract(movement.position);
-    movement.turnTo = toTarget.angle;
-    movement.turnBack = false;
-    movement.accelerating = toTarget.length > standoff ? 1 : 0;
+    steerBuzz(movement, {
+        acceleration: movementPhysics?.acceleration ?? physics.acceleration,
+        turnRate: physics.turnRate,
+        speed: movementPhysics?.maxVelocity ?? physics.speed,
+    }, Position.fromVectorLike(target.position),
+        ESCORT_RUN_THRUST_TOLERANCE);
 }
 
 /**
@@ -1283,8 +1319,7 @@ export const EscortCommandBehaviorSystem = new System({
                     if (alive && !victim!.components.has(DisabledComponent)) {
                         target.target = command.target;
                         steerAttack(movement, victimMovement!, weapons,
-                            time.delta_s,
-                            inertialessPhysics(movementPhysics, physics));
+                            time.delta_s, physics, movementPhysics);
                         fireAt(command.target);
                         return;
                     }
@@ -1328,7 +1363,7 @@ export const EscortCommandBehaviorSystem = new System({
                 command.untargeted = true;
                 target.target = victimUuid;
                 steerAttack(movement, victimMovement, weapons, time.delta_s,
-                    inertialessPhysics(movementPhysics, physics));
+                    physics, movementPhysics);
                 fireAt(victimUuid);
                 return;
             }
@@ -1371,7 +1406,7 @@ export const EscortCommandBehaviorSystem = new System({
                 }
                 target.target = command.target;
                 steerAttack(movement, engagedMovement, weapons, time.delta_s,
-                    inertialessPhysics(movementPhysics, physics));
+                    physics, movementPhysics);
                 fireAt(command.target!);
                 return;
             }
