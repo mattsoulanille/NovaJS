@@ -39976,6 +39976,201 @@ is the copy), `stock_novafiles_md5_{before,after}.txt`, `setup_tc.json`,
 The game-written pilot `sfanew` stays in seal's Pilots folder (novaref
 does not manage it).
 
+### The hyperspace jump sound (jumpsnd), NOVAREF_OWNER=jumpsnd: the player's jump plays snd 128 "Warp up" RESAMPLED to fill the jump clock, 1.30x (4.67 s) on a normal hull, from the press at rest (after the brake from cruise) to the departure, where snd 130 "Warp out" takes over at its own rate on the white flash and rings 2.5 s into the new system; the hull's jump-speed flag changes the whole sequence's length and the warp-up's rate with it (slow 0.91x / 6.69 s, semi-fast 1.70x / 3.56 s, fast 2.08x / 2.92 s); snd 129 "Warp up.x2" never played; both sounds are equally loud; NPC jumps around the player were silent (2026-12-03)
+
+**Question** (Matthew, 2026-12-03): "sound for jumping at 2x speed is
+definitely wrong. At 1x, it also seems wrong, slightly. Maybe the wrong
+snd? Maybe the wrong speed?"
+
+**Data.** The data's hyperspace sounds (Nova Sounds): snd 128 "Warp up"
+(22,050 Hz, 6.078 s: a rising whine, quiet for its first 1.5 s, then a
+plateau whose pitch climbs from about 450 to 850 Hz, ending at full level
+with no fade), 129 "Warp up.x2" (44,100 Hz, 4.209 s: a different take of
+a similar sweep, not 128 time-compressed: 128's pieces match it at NCC
+0.2-0.6 only) and 130 "Warp out" (22,050 Hz, 2.522 s: a loud low boom
+that decays to nothing).
+
+**Rig** (`scripts/novaref/kits/js_jumpsnd.mjs`: run-only copies of the
+Kit Lancer, shïp 703, with ONE jump-speed flag set, overriding the kit's
+hull from a `zz_` plug-in that loads after it; no new ids). Recorded with
+sound (BlackHole, the microphone never) at 60 fps, keys frame-stamped.
+- `js_normal` / `js_slow` / `js_semifast` / `js_fast`: the inertialess
+  Kit Lancer (Flags 0, 0x0001, 0x0002, 0x0004) in the empty Kit Chain
+  (sÿst 1469-1472, wave 44) from its start decoration; six cycles of `\
+  j`, Down held from 2.5 s to 7.5 s (ignored in the sequence; it stops the
+  hull the moment it arrives, outside the zone), 3.5 s of quiet. Each jump
+  starts at rest; the destinations alternate, so some need a half turn.
+- `js_cruise`: the inertial stock Heavy Shuttle (shïp 129) at Kit Jump A
+  Start (sÿst 1387, wave 38), Up held 2.5 s, then `\ j` tapped every
+  0.5 s: the first jump brakes from cruise (jumpbrake), the next three
+  start at the arrival, coasting inward at top speed.
+- `js_npc`: a Kit Lancer parked at Earth 90 s (traffic, a fight, a Vell-os
+  reinforcement fleet jumping in); `js_a11`: wave 41's A11 rig (Kit
+  Respawn Linked: AI 1 traders hover at the central port, then jump out
+  about 1,000 px away and others jump in), the player on the port 120 s.
+
+Analysis (`tools/`): the white flash per frame (`frames.mjs`); every snd
+cross-correlated (`analysis/snd_match.mjs`; `npcwarp.mjs` adds 128 played
+1.30x); a playback-rate scan (`ratescan.mjs`: 128 / 129 resampled by k,
+NCC of the first 1.2-3 s) and a TIME WARP fit (`timewarp.mjs`: each 0.15 s
+piece of the snd, played at k, located in the audio; a straight line
+through the pieces at NCC >= 0.85 gives the start, the rate and how much
+of the sound played, typically 20-27 pieces at NCC 0.93-0.99);
+`summary.mjs` per jump. Times are video times; the audio is muxed onto
+the video's clock (novaref README "Audio").
+
+| run (jump speed) | jumps | `j` to the flash | warp-up | its rate (sound length / played) | warp-up start after `j` | warp-up end vs warp-out start | warp-out start vs the white frame |
+|---|---|---|---|---|---|---|---|
+| js_normal (Flags 0) | 6 | 4.73-4.76 s | 128 | **1.300-1.305** (median 1.3026; two fits with fewer pieces 1.296 / 1.312): 4.67 s | +5..+53 ms (median 24) | -31..-6 ms | -46..-24 ms |
+| js_fast (0x0004, 150%) | 6 | 2.98-3.02 s | 128 | **2.068-2.089** (median 2.085): 2.92 s | +12..+57 ms | -27..-4 ms | -38..-26 ms |
+| js_semifast (0x0002, 125%) | 6 | 3.65-3.68 s | 128 | **1.67-1.72** (about 1.70; 9-15 pieces): 3.56 s | -6..+42 ms | -52..+10 ms | -49..-33 ms |
+| js_slow (0x0001, 75%) | 6 | 6.73-6.77 s | 128 | **0.908-0.918** (median 0.910): 6.69 s | +6..+47 ms | -26..+1 ms | -35..-30 ms |
+| js_cruise (Heavy Shuttle) | 4 | 6.67 s from cruise; 7.0 s chained | 128 | **1.3026** (three; one 1.317): 4.67 s | **1.95 s** after the first `j` (the brake), 2.3 s after each arrival | -36..-25 ms | -29..-22 ms |
+
+**Findings.**
+1. **The warp-up is snd 128, resampled to fill the jump clock.** Every
+   one of the 28 player jumps played 128 (and only 128: 129 matched
+   nothing: at its own rate in every run, scanned at 0.5-2.5x in the
+   normal run and 0.8-2.4x in the fast one) at a rate that made it last
+   exactly up to the departure: 1.3026x on a normal hull, so
+   4.666 s, about 4.6 semitones above its recorded pitch. The pitch is
+   constant through the sound (the time-warp lines fit with a residual of
+   a few tens of ms at most): one rate, not a ramp.
+2. **When it starts:** from rest, with the press (within about 1-3
+   frames of the key, before the ship has moved; also when the ship has a
+   half turn to make: the clock does not wait for the turn). From cruise,
+   NOT at the press: the Heavy Shuttle's warp-up came 1.95 s after `j`,
+   when the jump brake had it down to the stop speed and the fixed clock
+   started (jumpbrake), and it still lasted 4.67 s at 1.3026x. So the
+   sound is tied to the clock, not to the key.
+3. **It is not cut short and does not overrun:** its last piece (at 5.7
+   of 6.08 s, the last the fit can place) lands where expected, and it
+   ends where 130 starts (typically 5-30 ms before it, at most 52 ms
+   before or 10 ms after); 130 starts 20-50 ms before the white
+   frame shows on the recording (the screen lags the sound by about two
+   frames). Nothing loops, nothing plays twice.
+4. **The warp-out is snd 130 at its own rate** (time-warp k = 1.0006-1.0009
+   in three jumps, the recording clock's own offset) and plays whole,
+   2.52 s, over the new system.
+5. **The jump-speed flag scales the whole sequence**, and the warp-up's
+   rate with it: `j` to the flash 6.75 / 4.74 / 3.66 / 3.00 s for slow /
+   normal / semi-fast / fast (the warp-up 6.69 / 4.67 / 3.56 / 2.92 s,
+   0.910 / 1.303 / 1.70 / 2.085x). Against the normal hull that is 1.43 /
+   0.76 / 0.62 of the time, NOT the flags' 1/0.75 / 1/1.25 / 1/1.5 (1.33 /
+   0.80 / 0.67). Wave 38's 4.8 s clock (U8) is the normal hull's.
+6. **Loudness:** 128 and 130 come out at the same gain (snd_match:
+   0.23-0.31 for 128 played 1.30x, 0.30-0.33 for 130, every run): neither
+   is turned down against the other.
+7. **NPC jumps made no sound** in either NPC run: in Kit Respawn Linked
+   (120 s, several traders jumping out about 1,000 px from the player and
+   others jumping in) the audio was SILENT throughout (RMS below 0.001 in
+   every second), and at Earth (90 s, a fight, a reinforcement fleet
+   jumping in) neither 128 (at 1x or 1.30x), 129 nor 130 matched at NCC
+   0.25. Not observed: an NPC jumping out ON screen.
+8. Side: `\` (select the next system) plays a short beep, about 0.3 s
+   at 1.5 kHz, that is no stock snd at its own rate (not identified).
+
+Confidence: high for 1-4 and 6 (28 jumps, 20-27 matched pieces each at
+NCC 0.93-0.99); medium for the semi-fast rate (fewer pieces matched) and
+for 7 (traders only, off screen).
+
+**NovaJS before (main 03397db0).** `nova_plugin/travel/jump_plugin.ts`
+played snd 128 at its own rate (129 for a hull with jumpSpeedMult > 1)
+from the moment the ship was turned onto its heading (stage `spinup`,
+after the brake AND the turn), clipped it at the ARRIVAL (the first tick
+in the destination, after the load) and played 130 there. At 1x the
+warp-up was 4.6 semitones flat, began a little late and lost its last 1.3
+s (or more: the load); 130 came after the load. At 2x the 2.4 s sequence
+heard only the first ~2.2 s of 128 at its own pitch, the quiet start of
+the ramp, then the cut: the "definitely wrong" 2x.
+
+**Applied (868cd53d).** `jump_plugin.ts`: `WARP_UP_MS` = 4,667 (the
+measured length); JumpSequenceSystem emits the warp-up once, on the tick
+the clock reaches `departAt - WARP_UP_MS` (`warpUpStartsNow`, stateless),
+as `PlayerSoundEvent { id: 'nova:128', fitMs }` with `fitMs` the
+simulation ms left to the departure; no 129 (`WARP_UP_FAST_SOUND` and
+`warpUpSound` are gone); no sound at the arrival. NovaJS's fixed clock
+(JUMP_CLOCK_MS, 4,800, timed from the key on the recordings, input lag
+included) is a little longer than the warp-up, so the warp-up starts
+133 ms into it (8 ticks; the original's started 5-53 ms after the key),
+which keeps the measured pitch exactly (6.078 / 4.667 = 1.3024x) and the
+end on the departure. `SoundEventData.fitMs` (core/sound_plugin.ts) is a
+new optional field of the bridged sound events; `display/sound_plugin.ts`
+`fittedPlayback` plays such a sound at (its length / fitMs) and at a room
+speed above 1x starts it `length x (1 - 1/speed)` seconds in. The warp-out
+is the display's: `display/jump_fade_plugin.ts`'s FinishJumpEvent
+subscription (the local player's departure) stops 128 and plays 130 at
+once through `playLocalShipSound` (a PlayerSoundEvent on the departure
+tick would be lost: the ship leaves the display world in that frame).
+`disabled_plugin.ts` clips the warp-up whenever a jump it cancels has
+not arrived. NPC jumps stay silent (finding 7 matches).
+
+Two departures from the original, with reasons:
+- **The warp-out at the departure, before the white frame.** On the
+  original the departure IS the flash (no load). NovaJS draws its white
+  frame on the destination's first frame, after the load (0.4-1 s in the
+  headless runs), with the ship flying on over the old system's stars in
+  between ('flash' mode). The warp-out is tied to the departure, so the
+  two sounds still join with no gap as they do on the original; the bang
+  then comes ahead of the white by the load's length.
+- **2x (a NovaJS feature: the original has none).** The 2x sequence
+  passes in 2.33 s of real time, half the warp-up's 4.67 s at its 1x
+  pitch. Chosen: keep the 1x pitch and anchor the END on the departure,
+  skipping the first half (the room speed comes from the display clock's
+  TimeScale). Why: every other sound keeps its pitch at 2x, and fitting
+  the warp-up to 2.33 s would play it 2.6x, an octave above the 1x
+  warp-up (the original does pitch a FAST-jumping hull's warp-up up, but
+  that is a slower or faster drive, not a faster game); cutting it at
+  the departure (the old 2x) stops the sweep halfway and leaves only its
+  quiet ramp; letting it ring on would bury the warp-out. What is lost is
+  the quiet first half of the build-up; what is kept is the climb into the
+  flash and the join with the warp-out. The warp-out plays whole at its
+  own rate, as at 1x. Nothing is doubled.
+
+Specs: `jump_plugin_test.ts` ("plays the warp-up on the jump clock,
+fitted to end at the departure", "starts the warp-up once a moving ship
+has braked, not at the press", "plays the same warp-up for a
+fast-jumping hull", "times the warp-up from the clock alone", "arrives at
+regular speed, silently, and returns control", "clips the warp-up sound
+instead of leaving it ringing"), `sound_plugin_test.ts` ("a fitted sound
+(the warp-up)": 1x, 2x, unfitted, fallbacks; "plays and stops a local
+ship sound at once, without a step").
+
+**Headless check** (`packages/nova/scripts/jump_sound_browser.mjs`, own
+server, `--mute-audio`, Sol -> nova:162 from cruise at 180 px/s, the mixed
+output captured with a ScriptProcessor on @pixi/sound's compressor):
+
+| room speed | 128 play | 128 options | sim ms before the departure | 130 play | captured audio (time-warp fit) |
+|---|---|---|---|---|---|
+| 1x | 2,383 ms after `j` (after the brake: the ship at 51 px/s, stage aligning) | speed 1.3024, start 0 | 4,650 (the display hears it a tick late) | at the departure (the 128 stop and the 130 play in the same call) | 128 at **1.3024x** from its first piece to its last (29 pieces, NCC >= 0.994); its projected end 86 ms past 130's start, where the departure's stop ends it (11 ms in an earlier run: the display's frame timing); 130 whole at 1.0x |
+| 2x | 1,319 ms after `j` | speed 1.3024, start 3.039 s | 4,633 | at the departure, 2.24 s after 128 | 128 at **1.3024x** from 3.1 s of the sound to its end (14 pieces, NCC >= 0.994; nothing before 2.9 s), its projected end 87 ms past 130's start; 130 whole at 1.0x |
+
+The two sounds come out equally loud, as on seal (matched-filter gains
+0.067 for 128 and 0.069 for 130; seal 0.23-0.31 and 0.30-0.33 at its own
+volume). The white frame showed 622 / 538 ms after the warp-out (the
+load). Both runs passed every check; no console errors. Screenshots:
+`jump_{1x,2x}_{warpup,departed,arrived}.png` in the agent's scratch
+folder (not kept).
+
+Not changed (a separate rule, reported): NovaJS runs ONE clock for every
+hull (JUMP_CLOCK_MS), where the original's sequence is 6.75 / 3.66 / 3.00
+s for slow / semi-fast / fast-jumping hulls (finding 5). The warp-up
+follows NovaJS's clock (it lasts WARP_UP_MS whatever the hull); a clock
+scaled by the flag should scale WARP_UP_MS with it.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261203-jumpsnd/`
+(`runs/20261203-221448-js_normal`, `-221918-js_fast`, `-223134-js_slow`
+(`-222208-js_slow` is the open-pilot flake), `-224520-js_semifast`,
+`-222550-js_cruise`, `-222238-js_npc`, `-223725-js_a11`: `recording.mp4`
+with sound, `recording.audio.mka`, `recording.events.json`,
+`audio22050.f32`, `frames.csv`, `flashes.json`, `warpfit.json`; `tools/`
+(`gen.mjs`, `queue*.sh`, `analyze.sh`, `frames.mjs`, `warpfit.mjs`,
+`ratescan.mjs`, `timewarp.mjs`, `summary.mjs`, `gain.mjs`, `npcwarp.mjs`,
+`x2check.mjs`), `scen/`, `plugins/`, `pilots/`, `recover.json`). Seal's
+output was Built-in Output (default and system) after the runs
+(`audio_after.json`); `novaref recover` ended clean (Matt matches its
+backup, no leftovers).
+
 ## Pending
 
 | id | question | status |
