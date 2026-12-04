@@ -40715,6 +40715,77 @@ runs and jsp_l3); `tools/` (`gen.mjs`, `queue.sh`, `vel.mjs`, `curves.mjs`,
 jumpsnd's js_chain / js_hs), `recover.json`). `novaref recover` ended clean
 (Matt matches its backup, no leftovers).
 
+### Escort attack runs (escortruns): the shape of an escort's attack, read off the unarmedesc tracks: straight through the victim at top speed, a coast of pi / turn rate while the nose comes round, a straight brake back on the same line, ~585-625 px out past an anchored victim and a pass every ~7.2 s for the kit escorts; NovaJS's 250 px standoff replaced by these runs (2026-12-03)
+
+**Question** (Matthew, 2026-12-03): "I think escorts with no weapons just
+do nothing when you tell them to attack another ship. Example weaponless
+large ship is leviathan 31d model." unarmedesc showed every escort, armed
+or not, makes attack runs on `f`; this reads the SHAPE of those runs from
+its recordings (no new reference runs).
+
+**Data.** unarmedesc's `track.txt` files (offsets from the player every
+0.5 s; the player and the anchored red disc sit still, so they are world
+offsets) and a 0.1 s re-track of tarmed_a 20.8-25.2 s (its
+`tools/track.mjs --every 3`). Kit escorts: Speed / Accel 600, Turn 60
+(262 px/s measured, NovaJS's conversion 270 px/s, ~108 px/s², 180°/s).
+
+**Findings.**
+1. **A run is a straight line through the victim and back.** The blue
+   control (tarmed_a) passed the red disc at 21.0 s (18 px off its
+   centre) at its top speed (~263 px/s), kept that speed on the same line
+   to ~22.0 s, then slowed on the SAME line (x-velocity per 0.5 s: 186,
+   156, 126, 86, 58, 10 px/s: ~85-110 px/s²) to a stop at 24.4 s, ~585 px
+   past the disc, and flew back down the same line: the way out and the way
+   back lay within ~10 px of each other. So it coasts 0.9-1.0 s after the
+   pass (pi / 180°/s = 1.0 s: the nose coming round), then burns straight
+   back: no curl, no stand-off.
+2. **The apex is the hull's coast plus its braking distance**: 262 x
+   1.0 + 262² / (2 x ~100) = ~600 px; measured 583-625 px for the six
+   escorts (585, 583, 625, 587, 599 at 24.5 s; 591 at 39.0 s), measured
+   from the disc rather than unarmedesc's "~450 px" from the player's
+   side of it. The far-side
+   apex is off screen; the time spent there (6.7 s) matches the near
+   side's (7.2 s).
+3. **Period**: passes through the disc at 21.0, 28.0, 35.3, 42.5, 49.8,
+   56.8 s: one every ~7.2 s (a run each way every ~14 s), for the whole
+   75-80 s.
+4. **Armed or not, any InherentAI**: the five unarmed escorts flew the
+   same passes as the armed blue one in every run (one loose pack); ai_a's
+   AI 4 orange turned back sooner on some passes (one sample). Only one
+   hull was flown, so a dependence on speed, turn or size is the model
+   above, not a measurement. (fastlead's at_a0, the same hulls, read
+   "300-500 px past it" off a screen that crops at ~315 px.)
+
+**NovaJS before** (main fa63fcec, `N/nova_plugin/escorts/escort_command_plugin.ts`
+steerAttack): point at the victim, thrust only beyond ESCORT_ATTACK_STANDOFF
+(250 px), coast inside it. The kit hull in a spec made passes every 6.45 s
+but only ~310 px out (thrusting while its nose came round curled it back).
+A slow hull whose victim was already inside 250 px barely moved: the
+stock Leviathan (nova:131: no weapon, 45 px/s, 9 px/s², 30°/s) 240 px from
+an anchored buoy turned its nose to it and, in 60 s, moved 82 px in all and
+never came closer than 181 px (headless, below): Matthew's "do nothing".
+NPC (non-escort) attackers use the same 250 px rule (npc_steering.ts
+ATTACK_STANDOFF); several references record the original's NPC passes
+going further out (~350-400 px, "a separate gap"), so it was not reused.
+
+**NovaJS now**: an inertial escort's attack and defend engagements fly
+steerBuzz (`N/nova_plugin/npc/npc_steering.ts`, the scan buzz: velocity
+steered onto the line to the victim at its effective top speed, through
+it, never braking) with the burn only inside ESCORT_RUN_THRUST_TOLERANCE
+(0.25 rad of the heading it wants: the 0.9-1.0 s coast of finding 1).
+Spec `N/nova_plugin/escorts/escort_attack_runs_test.ts` (the kit hull,
+armed and unarmed: ~585 px out, a pass every ~6.85 s, out and back within
+18 px of one line; a Leviathan-like hull 200 px from its victim makes
+passes every ~21 s, ~360 px out). Inertialess escorts keep their standoff
+(unmeasured: unarmedesc's escorts were all inertial). Headless
+`N/scripts/escort_attack_runs_browser.mjs` (the stock Leviathan, a Raven
+player, the anchored AR Buoy plug-in): targeted `f` 240 px off the buoy:
+passes at 7.9, 28.8 and 49.7 s, ~360 px out each side, on one line;
+before, the 82 px of creep above.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261203-unarmedesc/`
+(as unarmedesc).
+
 ## Pending
 
 | id | question | status |
