@@ -6,7 +6,7 @@ import { World } from "nova_ecs/world";
 import { getIntegrationGameData, getSyntheticGameData } from "../../communication/simulation_test_fixture.js";
 import { GameDataAggregator } from "../../server/parsing/game_data_aggregator.js";
 import { completeEntity } from "../spawn/index.js";
-import { FinishJump, FinishJumpEvent, JumpComponent, JumpRouteComponent, hopIsUnflyableFromHere, reconcileRouteOnArrival, PLAYER_JUMP_ARRIVAL_MARGIN_S, JUMP_DEPART_DELAY_MS, JUMP_DISTANCE, JUMP_SPINUP_DELAY_MS, WARP_OUT_SOUND, WARP_UP_FAST_SOUND, WARP_UP_SOUND } from "./jump_plugin.js";
+import { FinishJump, FinishJumpEvent, JumpComponent, JumpRouteComponent, hopIsUnflyableFromHere, reconcileRouteOnArrival, PLAYER_JUMP_ARRIVAL_MARGIN_S, JUMP_DEPART_DELAY_MS, JUMP_DISTANCE, JUMP_SPINUP_DELAY_MS, WARP_UP_MS, WARP_UP_SOUND, warpUpStartsNow } from "./jump_plugin.js";
 import { makeShip } from "../ship/index.js";
 import { makeSystem, SIMULATION_STEP_MS } from "../make_system.js";
 import { applyControlEvents } from "../player/index.js";
@@ -19,6 +19,7 @@ import { Entity } from "nova_ecs/entity";
 import { DisabledComponent } from "../ship/index.js";
 import { CLOAK_OFF_SOUND, CloakActiveComponent } from "../ship/index.js";
 import { Angle } from "nova_ecs/datatypes/angle";
+import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { HyperspaceArrivalComponent, jumpBrakeDeceleration, jumpStageDelays, JUMP_BRAKE_MIN_DECEL, JUMP_BRAKE_TIME_S, JUMP_BURN_ANGLE, JUMP_STOPPED_SPEED, JUMP_CLOCK_MS, JUMP_MIN_BURN_MS, NPC_DEPARTURE_DEPART_DELAY_MS, NPC_DEPARTURE_SPINUP_DELAY_MS } from "./jump_plugin.js";
 import { ShipPhysics } from "novadatainterface/ship_data";
 import { PlanetTargetComponent } from "./planet_plugin.js";
@@ -328,56 +329,118 @@ describe('jump sequence', () => {
             .toEqual(initialFuel - FUEL_PER_JUMP);
     }, 30_000);
 
-    it('plays the warp-up sound when the ship is ready to jump', async () => {
+    /** Every PlayerSoundEvent, with the simulation time it was emitted
+     * at and its targets; and the departure's time (FinishJumpEvent). */
+    function recordJumpSounds(world: World) {
+        const sounds: { id: string, stop?: boolean, fitMs?: number,
+            at: number, targets: string[] }[] = [];
+        const departure: { at?: number } = {};
+        world.events.get(PlayerSoundEvent).subscribe(({ data, entities }) => {
+            sounds.push({
+                id: data.id, stop: data.stop, fitMs: data.fitMs,
+                at: world.resources.get(TimeResource)!.time,
+                targets: (entities ?? []).map(
+                    e => typeof e === 'string' ? e : e.uuid),
+            });
+        });
+        world.events.get(FinishJumpEvent).subscribe(() => {
+            departure.at = world.resources.get(TimeResource)!.time;
+        });
+        return { sounds, departure };
+    }
+
+    // Reference "The hyperspace jump sound (jumpsnd)": snd 128 resampled
+    // to fill the jump clock, ending exactly at the departure.
+    it('plays the warp-up on the jump clock, fitted to end at the departure',
+        async () => {
         const { world, ship } = await makeJumpHarness();
         const movement = ship.components.get(MovementStateComponent)!;
         movement.position = new Position(0, -(JUMP_DISTANCE * 2));
         world.step();
+        const { sounds, departure } = recordJumpSounds(world);
 
-        const sounds: string[] = [];
-        const targets: (string | undefined)[] = [];
-        world.events.get(PlayerSoundEvent).subscribe(({ data, entities }) => {
-            sounds.push(data.id);
-            targets.push(...(entities ?? []).map(
-                e => typeof e === 'string' ? e : e.uuid));
-        });
+        pressHyperjump(world);
+        const pressedAt = world.resources.get(TimeResource)!.time;
+        const jump = ship.components.get(JumpComponent)!;
+        // From rest the clock starts with the press.
+        expect(jump.departAt).toBe(pressedAt + JUMP_CLOCK_MS);
+        stepUntil(world, () => departure.at !== undefined);
+
+        expect(sounds.length).toBe(1);
+        const [warpUp] = sounds;
+        expect(warpUp!.id).toBe(WARP_UP_SOUND);
+        expect(warpUp!.stop).toBeUndefined();
+        // Self-only: targeted at the jumping ship, which the display
+        // plays for the local player's ship alone.
+        expect(warpUp!.targets).toEqual([SHIP_UUID]);
+        // WARP_UP_MS before the departure, to the tick...
+        const lead = JUMP_CLOCK_MS - WARP_UP_MS;
+        expect(warpUp!.at - pressedAt).toBeGreaterThanOrEqual(lead);
+        expect(warpUp!.at - pressedAt).toBeLessThan(lead + SIMULATION_STEP_MS);
+        // ...fitted to the rest of the clock, which ends at the departure.
+        expect(warpUp!.at + warpUp!.fitMs!).toBe(pressedAt + JUMP_CLOCK_MS);
+        expect(departure.at! - (warpUp!.at + warpUp!.fitMs!))
+            .toBeGreaterThanOrEqual(0);
+        expect(departure.at! - (warpUp!.at + warpUp!.fitMs!))
+            .toBeLessThan(SIMULATION_STEP_MS);
+    }, 30_000);
+
+    it('starts the warp-up once a moving ship has braked, not at the press',
+        async () => {
+        const { world, ship } = await makeJumpHarness();
+        const movement = ship.components.get(MovementStateComponent)!;
+        movement.position = new Position(0, -(JUMP_DISTANCE * 2));
+        movement.velocity = new Vector(150, 0);
+        world.step();
+        const { sounds, departure } = recordJumpSounds(world);
 
         pressHyperjump(world);
         const jump = ship.components.get(JumpComponent)!;
-        // Silent while stopping and turning...
+        // Silent through the whole brake (the original's cruise jumps:
+        // the warp-up came about 2 s after the key, 4.67 s before the
+        // warp-out).
         stepUntil(world, () => jump.stage !== 'stopping');
         expect(sounds).toEqual([]);
-        // ...and starts the moment the ship is stopped and aligned
-        // (entering spinup), not when the burn begins.
-        stepUntil(world, () => jump.stage === 'spinup');
-        expect(sounds).toContain(WARP_UP_SOUND);
-        expect(sounds).not.toContain(WARP_UP_FAST_SOUND);
-        // Warp sounds are player-only: emitted targeted at the jumping
-        // ship, and the display plays them only for the local player's
-        // ship (see the display sound plugin's PlayerSoundSystem).
-        expect(targets).toEqual([SHIP_UUID]);
+        const clockStart = jump.departAt! - JUMP_CLOCK_MS;
+        stepUntil(world, () => departure.at !== undefined);
+        expect(sounds.map(s => s.id)).toEqual([WARP_UP_SOUND]);
+        expect(sounds[0]!.at - clockStart)
+            .toBeGreaterThanOrEqual(JUMP_CLOCK_MS - WARP_UP_MS);
+        expect(sounds[0]!.at + sounds[0]!.fitMs!)
+            .toBe(clockStart + JUMP_CLOCK_MS);
     }, 30_000);
 
-    it('plays the double-speed warp-up for fast-jumping ships', async () => {
-        const { world, ship } = await makeJumpHarness();
-        const movement = ship.components.get(MovementStateComponent)!;
-        movement.position = new Position(0, -(JUMP_DISTANCE * 2));
-        const physics = ship.components.get(ShipPhysicsComponent)!;
-        ship.components.set(ShipPhysicsComponent,
-            { ...physics, jumpSpeedMult: 1.5 });
+    // 129 "Warp up.x2" never played on the original, a fast-jumping hull
+    // included: it got 128, faster (its own, shorter, sequence).
+    it('plays the same warp-up for a fast-jumping hull', async () => {
+        const { world, ship } = await makeJumpHarness({ jumpSpeedMult: 1.5 });
+        ship.components.get(MovementStateComponent)!.position =
+            new Position(0, -(JUMP_DISTANCE * 2));
         world.step();
-
-        const sounds: string[] = [];
-        world.events.get(PlayerSoundEvent).subscribe(({ data }) => {
-            sounds.push(data.id);
-        });
+        const { sounds, departure } = recordJumpSounds(world);
 
         pressHyperjump(world);
-        const jump = ship.components.get(JumpComponent)!;
-        stepUntil(world, () => jump.stage === 'spinup');
-        expect(sounds).toContain(WARP_UP_FAST_SOUND);
-        expect(sounds).not.toContain(WARP_UP_SOUND);
+        stepUntil(world, () => departure.at !== undefined);
+        expect(sounds.map(s => s.id)).toEqual([WARP_UP_SOUND]);
     }, 30_000);
+
+    it('times the warp-up from the clock alone', () => {
+        const step = SIMULATION_STEP_MS;
+        const departAt = 10_000;
+        const clockStart = departAt - JUMP_CLOCK_MS;
+        const start = departAt - WARP_UP_MS;
+        // The first tick at or past the start, and only that one.
+        expect(warpUpStartsNow(departAt, clockStart, start - 1, step))
+            .toBeFalse();
+        expect(warpUpStartsNow(departAt, clockStart, start, step)).toBeTrue();
+        expect(warpUpStartsNow(departAt, clockStart, start + step / 2, step))
+            .toBeTrue();
+        expect(warpUpStartsNow(departAt, clockStart, start + step, step))
+            .toBeFalse();
+        // A clock shorter than the warp-up starts it at once.
+        expect(warpUpStartsNow(departAt, departAt - 1000, departAt - 1000,
+            step)).toBeTrue();
+    });
 
     it('respects the jump distance modifier from outfits', async () => {
         const { world, ship } = await makeJumpHarness();
@@ -393,7 +456,7 @@ describe('jump sequence', () => {
         expect(ship.components.get(JumpComponent)).toBeDefined();
     }, 30_000);
 
-    it('arrives at regular speed, clips the warp-up, and returns control',
+    it('arrives at regular speed, silently, and returns control',
         async () => {
         const { gameData, world, ship, destinationId } =
             await makeJumpHarness();
@@ -431,12 +494,9 @@ describe('jump sequence', () => {
             [{ action: 'turnLeft', state: 'start' }]);
         // The first destination tick finishes the jump outright:
         destWorld.step();
-        // ...the warp-up is clipped so it doesn't ring out over the
-        // new system, and the warp-out plays...
-        expect(sounds).toContain(
-            jasmine.objectContaining({ id: WARP_UP_SOUND, stop: true }));
-        expect(sounds).toContain(
-            jasmine.objectContaining({ id: WARP_OUT_SOUND }));
+        // ...silently: the warp-up ended and the warp-out started at the
+        // departure (the display's, display/jump_fade_plugin.ts)...
+        expect(sounds).toEqual([]);
         // ...the sequence is over...
         expect(jumpedShip.components.has(JumpComponent)).toBeFalse();
         // ...and the ship is far enough outside the no-jump zone to
@@ -671,22 +731,20 @@ describe('a disabled player\'s jump is cancelled', () => {
         stepUntil(world, () =>
             ship.components.get(JumpComponent)?.stage === 'spinup');
 
-        // The warp-up starts when the ship finishes aligning and is only
-        // ever stopped by the arrival that now will not happen.
+        // The warp-up runs on the jump clock up to the departure that now
+        // will not happen.
         const sounds: Array<{ id: string, stop?: boolean }> = [];
         world.events.get(PlayerSoundEvent).subscribe(
             ({ data }) => sounds.push(data));
         disable(ship);
         world.step();
 
-        const physics = ship.components.get(ShipPhysicsComponent)!;
-        const warpUp = physics.jumpSpeedMult > 1
-            ? WARP_UP_FAST_SOUND : WARP_UP_SOUND;
-        expect(sounds).toContain(
-            jasmine.objectContaining({ id: warpUp, stop: true }));
-        // And the arrival sound is emphatically NOT played: nothing
-        // arrived anywhere.
-        expect(sounds.map(sound => sound.id)).not.toContain(WARP_OUT_SOUND);
+        expect(sounds).toEqual([{ id: WARP_UP_SOUND, stop: true }]);
+        // And nothing starts it again: the jump is over.
+        for (let i = 0; i < 400; i++) {
+            world.step();
+        }
+        expect(sounds).toEqual([{ id: WARP_UP_SOUND, stop: true }]);
     }, 30_000);
 
     it('does not start a jump for a ship disabled before it presses',

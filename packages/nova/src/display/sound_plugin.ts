@@ -16,7 +16,7 @@ import { WeaponsStateComponent } from '../nova_plugin/ship/index.js';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { PREWARM_UI_SOUNDS, UiSoundEvent } from './ui_sound.js';
 import { SoundStartLimiter } from './sound_limiter.js';
-import { TimeResource } from 'nova_ecs/plugins/time_plugin';
+import { TimeResource, TimeScaleResource } from 'nova_ecs/plugins/time_plugin';
 import {
     defaultSimulationTime, SimulationTimeResource,
 } from './simulation_time.js';
@@ -194,19 +194,60 @@ function startPixiLoop(sound: Sound, volume: number): LoopVoice | undefined {
 }
 
 /**
- * Plays `id` once. Not while the context is auto-paused (window blurred):
+ * How a sound fitted to a span of simulation time (SoundEventData.fitMs)
+ * plays: at `speed`, its length over fitMs (so it would span exactly
+ * fitMs at 1x), starting `start` seconds into it.
+ *
+ * AT 1X the whole sound plays from its beginning and ends fitMs later:
+ * the original's warp-up, which it resamples to fill the jump sequence
+ * up to the departure (reference "The hyperspace jump sound (jumpsnd)":
+ * snd 128, 6.08 s, played 1.30x for a normal hull and 2.08x for a
+ * fast-jumping one, ending each time on the warp-out).
+ *
+ * ABOVE 1X (the room speed, a NovaJS feature the original lacks) the same
+ * span of simulation time passes in 1/roomSpeed of the real time. The
+ * rate stays the 1x one, because every other sound keeps its pitch at 2x
+ * too; pitching this one to fit would put the hyperdrive an octave up.
+ * Its END stays where the original puts it, on the departure, where the
+ * warp-out takes over, so the BEGINNING is skipped: at 2x the second half
+ * plays, the top of the rising sweep into the flash. Neither cut at the
+ * departure (the sweep would stop halfway, the old 2x sound) nor rung on
+ * over the warp-out: the quiet first half of the build-up is the part
+ * least missed. Exported for tests.
+ */
+export function fittedPlayback(durationS: number, fitMs: number,
+    roomSpeed: number): { speed: number, start: number } {
+    if (!(durationS > 0) || !(fitMs > 0)) {
+        return { speed: 1, start: 0 };
+    }
+    const scale = roomSpeed > 1 ? roomSpeed : 1;
+    return {
+        speed: durationS * 1000 / fitMs,
+        start: durationS * (1 - 1 / scale),
+    };
+}
+
+/**
+ * Plays `id` once, fitted to `fit.fitMs` of simulation time when given
+ * (fittedPlayback). Not while the context is auto-paused (window blurred):
  * nothing would be heard, every such play would hold an instance on the
  * suspended context — draining the pool that keeps loops off fresh
  * instances (startPixiLoop) — and the whole backlog would burst out at
  * once on focus.
  */
 function playOneShot(id: string, displayAssets: DisplayAssetDataInterface,
-    volume: number, limiter: SoundStartLimiter, frame: number) {
+    volume: number, limiter: SoundStartLimiter, frame: number,
+    fit?: { fitMs: number, roomSpeed: number }) {
     const maybeSound = displayAssets.data.Sound.getCached(id);
     if (maybeSound && !audioPaused(maybeSound)
         && limiter.allow(id, frame)) {
         maybeSound.volume = volume;
-        maybeSound.play();
+        if (fit) {
+            maybeSound.play(fittedPlayback(maybeSound.duration, fit.fitMs,
+                fit.roomSpeed));
+        } else {
+            maybeSound.play();
+        }
     }
 }
 
@@ -238,15 +279,17 @@ function stopSound(id: string, displayAssets: DisplayAssetDataInterface) {
 }
 
 /** The bridged channels: one-shots play, stops stop, loops are noted. */
-function handleBridgedSound({ id, loop, stop }: SoundEventData,
+function handleBridgedSound({ id, loop, stop, fitMs }: SoundEventData,
     displayAssets: DisplayAssetDataInterface, volume: number,
-    limiter: SoundStartLimiter, frame: number, loopEvents: Set<string>) {
+    limiter: SoundStartLimiter, frame: number, loopEvents: Set<string>,
+    roomSpeed = 1) {
     if (stop) {
         stopSound(id, displayAssets);
     } else if (loop) {
         loopEvents.add(id);
     } else {
-        playOneShot(id, displayAssets, volume, limiter, frame);
+        playOneShot(id, displayAssets, volume, limiter, frame,
+            fitMs === undefined ? undefined : { fitMs, roomSpeed });
     }
 }
 
@@ -271,24 +314,50 @@ const SoundSystem = new System({
 });
 
 /**
- * Plays sounds meant only for the local player's own ship (hyperspace
- * warp-up/warp-out). PlayerSoundEvent is emitted targeted at the
- * originating ship, so this system runs only when that ship carries
- * the local PlayerShipSelector marker — other ships' jumps are silent
- * here, the same filter the jump flash overlay uses. Exported for
- * tests.
+ * Plays sounds meant only for the local player's own ship (the hyperspace
+ * warp-up, the cloak's, boarding). PlayerSoundEvent is emitted targeted
+ * at the originating ship, so this system runs only when that ship
+ * carries the local PlayerShipSelector marker — other ships' jumps are
+ * silent here, the same filter the jump flash overlay uses. A fitted
+ * sound (the warp-up) reads the room speed off the display clock's scale
+ * (frame_pump.ts applyDisplaySpeed). Exported for tests.
  */
 export const PlayerSoundSystem = new System({
     name: 'PlayerSoundSystem',
     events: [PlayerSoundEvent],
     args: [PlayerSoundEvent, DisplayAssetDataResource, VolumeResource,
         SoundLimiterResource, TimeResource, LoopEventsResource,
-        PlayerShipSelector] as const,
-    step(sound, displayAssets, {volume}, limiter, time, loopEvents) {
+        Optional(TimeScaleResource), PlayerShipSelector] as const,
+    step(sound, displayAssets, {volume}, limiter, time, loopEvents,
+        timeScale) {
         handleBridgedSound(sound, displayAssets, volume, limiter, time.time,
-            loopEvents);
+            loopEvents, timeScale?.scale ?? 1);
     }
 });
+
+/**
+ * Plays (or stops) a sound of the local player's own ship AT ONCE, from
+ * display code that is not a system: the hyperspace departure, which the
+ * display hears as a FinishJumpEvent subscription in the frame that
+ * removes the ship (display/jump_fade_plugin.ts). A PlayerSoundEvent
+ * emitted on that tick would be lost: an event-listening system resolves
+ * its target at the display world's next flush, by when the ship is gone
+ * (communication/apply_simulation_frame.ts). Not while landed is moot (a
+ * landed ship does not jump). Does nothing in a world without the sound
+ * plugin.
+ */
+export function playLocalShipSound(world: World, sound: SoundEventData) {
+    const displayAssets = world.resources.get(DisplayAssetDataResource);
+    const volume = world.resources.get(VolumeResource);
+    const limiter = world.resources.get(SoundLimiterResource);
+    const loopEvents = world.resources.get(LoopEventsResource);
+    if (!displayAssets || !volume || !limiter || !loopEvents) {
+        return;
+    }
+    const frame = world.resources.get(TimeResource)?.time ?? 0;
+    handleBridgedSound(sound, displayAssets, volume.volume, limiter, frame,
+        loopEvents, world.resources.get(TimeScaleResource)?.scale ?? 1);
+}
 
 /**
  * Plays the local UI/space sounds (interface beeps, first-hostile,

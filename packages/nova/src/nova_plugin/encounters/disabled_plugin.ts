@@ -31,7 +31,7 @@ import { escortDisabledLeavesFleetCargo } from '../ship/index.js';
 import { ControlShipSystem } from '../travel/index.js';
 import { ShipDataComponent, ShipPhysicsComponent, StellarDefenderComponent } from '../ship/index.js';
 import {
-    JumpComponent, JumpRouteComponent, JumpSequenceSystem, warpUpSound,
+    JumpComponent, JumpRouteComponent, JumpSequenceSystem, WARP_UP_SOUND,
 } from '../travel/index.js';
 import { PlayerSoundEvent } from '../core/index.js';
 import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
@@ -287,7 +287,7 @@ export const JumpDisableCancelSystem = new System({
     args: [DisabledComponent, JumpComponent, MovementStateComponent,
         ShipPhysicsComponent, Optional(JumpRouteComponent), GetEntity, UUID,
         Emit] as const,
-    step(_disabled, jump, movement, shipPhysics, jumpRoute, entity, uuid,
+    step(_disabled, jump, movement, _shipPhysics, jumpRoute, entity, uuid,
         emit) {
         entity.components.delete(JumpComponent);
         // Stopped dead, exactly as the original does.
@@ -314,14 +314,15 @@ export const JumpDisableCancelSystem = new System({
             && jumpRoute.route[0] !== jump.to) {
             jumpRoute.route.unshift(jump.to);
         }
-        // Clip the warp-up. It starts when the ship finishes aligning and
-        // is only ever stopped by the arrival that now will not happen, so
-        // without this it rings on over a ship that is dead in space.
-        // Self-only, like every warp sound: the display plays it for the
-        // local player's own ship and nobody else's.
-        if (jump.stage === 'spinup' || jump.stage === 'accelerating') {
-            emit(PlayerSoundEvent,
-                { id: warpUpSound(shipPhysics), stop: true }, [uuid]);
+        // Clip the warp-up. It starts on the jump clock (a few frames
+        // after a press from rest) and runs to the departure that now
+        // will not happen, so without this it rings on over a ship that
+        // is dead in space. Before it has started there is nothing to
+        // clip, and stopping nothing is harmless. Self-only, like every
+        // warp sound: the display plays it for the local player's own ship
+        // and nobody else's.
+        if (jump.stage !== 'arriving') {
+            emit(PlayerSoundEvent, { id: WARP_UP_SOUND, stop: true }, [uuid]);
         }
     },
     // No TimeSystem edge: this reads no clock. The two edges it does

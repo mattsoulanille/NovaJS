@@ -1,6 +1,6 @@
 import "jasmine";
 import { Entity } from "nova_ecs/entity";
-import { TimePlugin, useFixedTimestep } from "nova_ecs/plugins/time_plugin";
+import { TimePlugin, TimeScaleResource, useFixedTimestep } from "nova_ecs/plugins/time_plugin";
 import { World } from "nova_ecs/world";
 import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data.js";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
@@ -13,7 +13,9 @@ import { PlayerShipSelector } from "../nova_plugin/player/index.js";
 import { WeaponsState, WeaponsStateComponent } from "../nova_plugin/ship/index.js";
 import { loopDemand } from "./looping_sounds.js";
 import { SimulationTimeResource } from "./simulation_time.js";
-import { LoopingSounds, restartLoops, SoundPlugin } from "./sound_plugin.js";
+import {
+    fittedPlayback, LoopingSounds, playLocalShipSound, restartLoops, SoundPlugin,
+} from "./sound_plugin.js";
 import { DockedShip, DockedShipResource } from "./docked_ship.js";
 import { SOUND_EXPLOSION_LOOP, UiSoundEvent } from "./ui_sound.js";
 
@@ -388,6 +390,76 @@ describe('display sound plugin', () => {
             { id: 'nova:128', stop: true }, [OTHER_UUID]);
         world.step();
         expect(stopped).toEqual([]);
+    });
+
+    // Reference "The hyperspace jump sound (jumpsnd)": the warp-up (snd
+    // 128, 6.078 s) resampled to fill the 4.667 s up to the departure.
+    describe('a fitted sound (the warp-up)', () => {
+        const WARP_UP = 'nova:128';
+        const LENGTH_S = 6.078;
+        async function fittedWorld(roomSpeed?: number) {
+            const env = await makeSoundWorld();
+            const sound = env.world.resources.get(DisplayAssetDataResource)!
+                .data.Sound.getCached(WARP_UP) as unknown as
+                { duration: number };
+            sound.duration = LENGTH_S;
+            if (roomSpeed !== undefined) {
+                env.world.resources.set(TimeScaleResource,
+                    { scale: roomSpeed });
+            }
+            return env;
+        }
+
+        it('plays faster, from its start, to last fitMs at 1x', async () => {
+            const { world, plays } = await fittedWorld();
+            world.emit(PlayerSoundEvent, { id: WARP_UP, fitMs: 4667 },
+                [PLAYER_UUID]);
+            world.step();
+            expect(plays.length).toBe(1);
+            const { speed, start } = plays[0]!.arg as
+                { speed: number, start: number };
+            expect(speed).toBeCloseTo(1.3024, 3);
+            expect(start).toBe(0);
+        });
+
+        it('keeps the 1x pitch at 2x and skips the first half', async () => {
+            const { world, plays } = await fittedWorld(2);
+            world.emit(PlayerSoundEvent, { id: WARP_UP, fitMs: 4667 },
+                [PLAYER_UUID]);
+            world.step();
+            const { speed, start } = plays[0]!.arg as
+                { speed: number, start: number };
+            expect(speed).toBeCloseTo(1.3024, 3);
+            expect(start).toBeCloseTo(LENGTH_S / 2, 6);
+            // What is left lasts half the simulation span: it still ends
+            // at the departure.
+            expect((LENGTH_S - start) / speed).toBeCloseTo(4.667 / 2, 3);
+        });
+
+        it('plays an unfitted sound as it always did', async () => {
+            const { world, plays } = await fittedWorld(2);
+            world.emit(PlayerSoundEvent, { id: WARP_UP }, [PLAYER_UUID]);
+            world.step();
+            expect(plays[0]!.arg).toBeUndefined();
+        });
+
+        it('falls back to a plain play without a length', () => {
+            expect(fittedPlayback(0, 4667, 1)).toEqual({ speed: 1, start: 0 });
+            expect(fittedPlayback(6, 0, 1)).toEqual({ speed: 1, start: 0 });
+            // Below 1x (never offered) nothing is skipped.
+            expect(fittedPlayback(6, 3000, 0.5)).toEqual({ speed: 2, start: 0 });
+        });
+    });
+
+    // The departure's warp-out (display/jump_fade_plugin.ts): played from
+    // a subscription in the frame that removes the ship, so at once.
+    it('plays and stops a local ship sound at once, without a step',
+        async () => {
+        const { world, played, stopped } = await makeSoundWorld();
+        playLocalShipSound(world, { id: 'nova:128', stop: true });
+        playLocalShipSound(world, { id: 'nova:130' });
+        expect(stopped).toEqual(['nova:128']);
+        expect(played).toEqual(['nova:130']);
     });
 
     // The per-frame cap, through the real plugin rather than the pure

@@ -10,7 +10,7 @@ import * as PIXI from 'pixi.js';
 import { Subscription } from 'rxjs';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { DisplayAssetDataResource, SimulationGameDataResource } from '../nova_plugin/core/index.js';
-import { FinishJumpEvent, JumpComponent, jumpBurnMs, WARP_OUT_SOUND, WARP_UP_FAST_SOUND, WARP_UP_SOUND } from '../nova_plugin/travel/index.js';
+import { FinishJumpEvent, JumpComponent, jumpBurnMs, WARP_OUT_SOUND, WARP_UP_SOUND } from '../nova_plugin/travel/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { ShipComponent } from '../nova_plugin/ship/index.js';
 import {
@@ -18,6 +18,7 @@ import {
     startJumpStarfield,
 } from './jump_starfield.js';
 import { PixiAppResource } from './pixi_app_resource.js';
+import { playLocalShipSound } from './sound_plugin.js';
 import { ShipBaseSetAnimationSystem } from "./ship_animation_plugin.js";
 import type { StatusBar } from './status_bar.js';
 import { statusBarIdForShip } from './status_bar_interface.js';
@@ -544,6 +545,15 @@ export const JumpFadePlugin: Plugin = {
                 if (!data.entity.components.has(PlayerShipSelector)) {
                     return;
                 }
+                // The hyperspace sounds hand over here, at the departure
+                // (the white flash): the warp-up, fitted to end now, is
+                // stopped in case it runs a little long, and the warp-out
+                // starts (reference "The hyperspace jump sound (jumpsnd)":
+                // 130 started where 128 ended, 20-45 ms before the white
+                // frame showed, in every jump). It rings on over the load
+                // and the new system, as the original's does.
+                playLocalShipSound(world, { id: WARP_UP_SOUND, stop: true });
+                playLocalShipSound(world, { id: WARP_OUT_SOUND });
                 if (jumpVisualSetting.mode === 'flash') {
                     departIntoHyperspace(world, data.uuid);
                 } else {
@@ -581,7 +591,7 @@ export const JumpFadePlugin: Plugin = {
         // Warm the hyperspace sounds so the first jump is audible (the
         // display sound system plays from the cache).
         const displayAssets = world.resources.get(DisplayAssetDataResource);
-        for (const id of [WARP_UP_SOUND, WARP_UP_FAST_SOUND, WARP_OUT_SOUND]) {
+        for (const id of [WARP_UP_SOUND, WARP_OUT_SOUND]) {
             displayAssets?.data.Sound.get(id).catch(
                 e => console.warn(`Failed to load jump sound ${id}`, e));
         }

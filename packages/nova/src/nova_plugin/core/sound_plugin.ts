@@ -19,6 +19,16 @@ export interface SoundEventData {
     /** Stop any current playback of this sound instead of playing it
      * (e.g. clipping the warp-up at the hyperspace transition). */
     stop?: boolean,
+    /** Play the sound resampled so that it lasts exactly this many
+     * SIMULATION milliseconds from the tick that emitted it: its playback
+     * rate is (its length) / fitMs, so a longer sound plays faster and
+     * higher. The hyperspace warp-up (jump_plugin.ts): the original
+     * resamples snd 128 to fill the jump sequence, from the press to the
+     * departure (reference "The hyperspace jump sound (jumpsnd)"). At a
+     * room speed above 1x the display keeps that rate and skips the
+     * sound's beginning instead, so it still ENDS on time
+     * (display/sound_plugin.ts fittedPlayback). */
+    fitMs?: number,
 }
 export const SoundEvent = new EcsEvent<SoundEventData>('SoundEvent');
 export const SoundEventType = t.intersection([
@@ -28,12 +38,13 @@ export const SoundEventType = t.intersection([
     t.partial({
         loop: t.boolean,
         stop: t.boolean,
+        fitMs: t.number,
     }),
 ]);
 
 /**
  * A sound heard only by the emitting ship's own pilot (the hyperspace
- * warp sounds). Emit it targeted at the ship: the display plays it
+ * warp-up, the cloak's). Emit it targeted at the ship: the display plays it
  * only when a target entity is the local player's ship, so every
  * peer's sim emits identically but each client hears only its own
  * ship. Untargeted SoundEvent remains the everyone-hears channel

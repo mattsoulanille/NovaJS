@@ -255,21 +255,40 @@ export const HyperspaceArrivalComponent =
 
 const ALIGNED_TOLERANCE = 1e-9;
 
-// The engine's hyperspace sounds live at fixed snd resource ids in the
-// original game data: 128 "Warp up", 129 "Warp up.x2", 130 "Warp out".
-// The EVN Bible does not document how the two warp-up variants are
-// chosen; the ".x2" name indicates a double-speed variant of the same
-// sound, so ships with an above-normal jump speed (the semi-fast/fast
-// jumping shïp flags) play it here.
+// THE HYPERSPACE SOUNDS (reference "The hyperspace jump sound
+// (jumpsnd)", 2026-12-03, recorded on the original with sound): the data
+// has 128 "Warp up" (6.08 s), 129 "Warp up.x2" (4.21 s) and 130 "Warp
+// out" (2.52 s). The player's jump plays 128, RESAMPLED to fill the jump
+// clock: it starts as the clock starts (at the press from rest; after the
+// brake from cruise), runs 1.30x (4.67 s) on a normal hull, 2.08x (2.92 s)
+// on a fast-jumping one (shïp Flags 0x0004) and 0.91x (6.69 s) on a slow
+// one (0x0001), whose whole sequences are that much shorter or longer,
+// and ends exactly where 130 starts, at the departure (the white flash).
+// 129 never played, whatever the hull's jump speed. Both sounds are as
+// loud as each other. (NovaJS's clock is the normal hull's for every
+// hull, so its warp-up is too; a clock scaled by the jump-speed flag
+// would scale WARP_UP_MS with it.)
 export const WARP_UP_SOUND = 'nova:128';
-export const WARP_UP_FAST_SOUND = 'nova:129';
 export const WARP_OUT_SOUND = 'nova:130';
+/** How long the warp-up lasts (simulation ms): it ENDS at the departure,
+ * so it starts this long before it. MEASURED (jumpsnd): 128 ran 4.666 s
+ * (rate 1.3026, 6.078 s of sound) from its start to the warp-out in 10
+ * jumps, from rest and from cruise; the same pitch whatever the brake or
+ * the turn. The fixed clock is a little longer (JUMP_CLOCK_MS, timed from
+ * the KEY on the original's recordings, its input lag included), so the
+ * warp-up starts JUMP_CLOCK_MS - WARP_UP_MS after the clock does: a few
+ * frames, where the original starts it within about two frames of the
+ * key. Keeping the measured length keeps the measured pitch. */
+export const WARP_UP_MS = 4667;
 
-/** The warp-up sound this ship uses, exported so the cancel path
- * (disabled_plugin) can clip the same one the sequence started. */
-export function warpUpSound(shipPhysics: { jumpSpeedMult: number }) {
-    return shipPhysics.jumpSpeedMult > 1
-        ? WARP_UP_FAST_SOUND : WARP_UP_SOUND;
+/** Whether this tick is the one the warp-up starts on: the first at or
+ * past `departAt - WARP_UP_MS` (at once if the clock is shorter). Stateless,
+ * from the clock alone, so a resimulated tick decides the same. Exported
+ * for tests. */
+export function warpUpStartsNow(departAt: number, clockStart: number,
+    now: number, deltaMs: number): boolean {
+    const start = Math.max(clockStart, departAt - WARP_UP_MS);
+    return now >= start && now - deltaMs < start;
 }
 
 /**
@@ -903,10 +922,11 @@ function overrideControls(movement: MovementState) {
  * jump heading instead of popping out of existence mid-turn. The two
  * flows differ only in the terminal — see JumpStateType's `vanish`.
  *
- * SOUNDS are self-only: the warp-up/warp-out PlayerSoundEvents below are
- * targeted at the jumping ship, and the display's PlayerSoundSystem
- * requires PlayerShipSelector, which only ever sits on the local
- * player's own ship. An NPC's jump is therefore silent for everyone,
+ * SOUNDS are self-only: the warp-up PlayerSoundEvent below is targeted at
+ * the jumping ship, and the display's PlayerSoundSystem requires
+ * PlayerShipSelector, which only ever sits on the local player's own
+ * ship; the warp-out is the display's, at the local player's departure
+ * (jump_fade_plugin.ts). An NPC's jump is therefore silent for everyone,
  * on every peer.
  */
 export const JumpSequenceSystem = new System({
@@ -1018,17 +1038,6 @@ export const JumpSequenceSystem = new System({
                     }
                     jump.stage = burnDue ? 'accelerating' : 'spinup';
                     jump.stageStart = time.time;
-                    // The warp-up sound starts the moment the ship is
-                    // ready to jump: stopped (for ships that must
-                    // stop) and pointing at the destination. Sounds
-                    // are display-side; emitting the event does not
-                    // touch simulation state. Warp sounds are only
-                    // heard by the jumping ship's own pilot: targeted
-                    // at the ship, and the display plays them only for
-                    // the local player's ship.
-                    emit(PlayerSoundEvent, {
-                        id: warpUpSound(shipPhysics),
-                    }, [uuid]);
                 }
                 break;
             }
@@ -1162,14 +1171,13 @@ export const JumpSequenceSystem = new System({
             case 'arriving': {
                 // The first tick in the destination system. The ship
                 // arrives already at its regular top speed, so there is
-                // no hyperspace speed to bleed off: clip the warp-up
-                // (it must not ring out over the new system), play the
-                // warp-out, and hand control straight back — a held
-                // jump key can start the route's next jump on the very
-                // next tick.
-                emit(PlayerSoundEvent,
-                    { id: warpUpSound(shipPhysics), stop: true }, [uuid]);
-                emit(PlayerSoundEvent, { id: WARP_OUT_SOUND }, [uuid]);
+                // no hyperspace speed to bleed off: hand control straight
+                // back — a held jump key can start the route's next jump
+                // on the very next tick. (No sound here: the warp-up ended
+                // and the warp-out started at the DEPARTURE, which on the
+                // original is the white flash; the display plays the
+                // warp-out from the departure's FinishJumpEvent,
+                // display/jump_fade_plugin.ts.)
                 entity.components.delete(JumpComponent);
                 // Out of hyperspace outside the no-jump zone: the next
                 // press decides whether a key held through the arrival
@@ -1184,6 +1192,22 @@ export const JumpSequenceSystem = new System({
                 }
                 break;
             }
+        }
+        // THE WARP-UP (WARP_UP_MS, reference "The hyperspace jump sound
+        // (jumpsnd)"): snd 128 resampled to end exactly at the departure,
+        // started on the fixed clock, so from rest it comes with the press
+        // and from cruise once the brake is done, whatever turn is left.
+        // Display-side: the event touches no simulation state. Self-only:
+        // targeted at the ship, and the display plays it for the local
+        // player's own ship alone (a follower's is never heard). An NPC's
+        // departure has no clock and no warp-up.
+        if (clocked && jump.departAt !== undefined
+            && jump.stage !== 'arriving'
+            && warpUpStartsNow(jump.departAt, jump.departAt - JUMP_CLOCK_MS,
+                time.time, time.delta_ms)) {
+            emit(PlayerSoundEvent, {
+                id: WARP_UP_SOUND, fitMs: jump.departAt - time.time,
+            }, [uuid]);
         }
     },
     // Determinism rule 4: this stage machine reads time.time/time.delta_s
