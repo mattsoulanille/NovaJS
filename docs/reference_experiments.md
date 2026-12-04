@@ -40589,6 +40589,132 @@ quirk); the quirk's cause is unknown and 237 % untested for it.
 `detail_<level>.png` x3 round Sol), `side/timing_*.json`, the pilot
 `maprings_sol.rsrc`.
 
+### Per-hull jump sequence length (jumpspeed), NOVAREF_OWNER=jumpspeed: the jump-speed flag is a JUMP RATE of 0.7 / 1.3 / 1.6 (not the Bible's 75 / 125 / 150 %) that scales the clock after the brake; the still part before the burn goes with the rate squared, the hyperspace top speed is the same on every hull, the brake from cruise does not scale, and with more than one flag the lowest bit wins (2026-12-03)
+
+**Question** (the hub, after jumpsnd's finding 5): how does each phase of
+the jump scale with shïp Flags 0x0001 / 0x0002 / 0x0004 (the whole clock or
+only the burn; the turn, the brake, the arrival), and what of a hull with
+more than one of them? No stock or installed plug-in hull sets two (126
+hulls carry one).
+
+**Rig.** (a) jumpsnd's own recordings (js_normal / js_slow / js_semifast /
+js_fast, 23 jumps from rest), re-read for the SHIP'S SPEED: the star field's
+shift per frame (`tools/vel.mjs`: star points voted between consecutive
+frames, the route overlay and the ship masked), per jump relative to `j`
+(`tools/curves.mjs`), fitted with "still until t0, then a straight ramp at
+slope a to a cap" (`tools/fit.mjs`). (b) New seal runs
+(`scripts/novaref/kits/js_jumpspeed.mjs`, run-only overrides, no new ids,
+`zz_` plug-ins after the test kit): `jsp_l3` / `l5` / `l6` / `l7`, the Kit
+Lancer with Flags 0x0003 / 0x0005 / 0x0006 / 0x0007, four jumps each like
+js_normal; `jsp_hs_slow` / `jsp_hs_fast`, the stock Heavy Shuttle (shïp
+129, Flags 0x0120) with 0x0001 / 0x0004 added, flown like js_cruise (Up 2.5
+s, then `\ j` every 0.4 s: one jump from cruise, then chained ones), 60
+fps with sound. Flashes from jumpsnd's `frames.mjs`.
+
+| hull (rate) | `j` to the flash | still from `j` (fit t0) | ramp slope | top speed | top speed reached | then to the flash |
+|---|---|---|---|---|---|---|
+| slow 0x0001 | 6.73-6.77 s | 2.29-2.62 s (median 2.59) | 7.0 px/frame/s | about 21.5 px/frame | 5.8 s | about 0.9 s |
+| normal | 4.73-4.76 s | 1.20-1.37 s (median 1.32) | 10.5 | about 23.5 | 3.5 s | about 1.2 s |
+| semi-fast 0x0002 | 3.65-3.68 s | 0.53-0.84 s (median 0.78) | 12.25 | about 21.5 | 2.55 s | about 1.1 s |
+| fast 0x0004 | 2.98-3.02 s | 0.40-0.58 s (median 0.56) | 16.0 | about 22.5 | 1.97 s | about 1.0 s |
+
+(px/frame at 60 fps: 23.5 is about 1,400 px/s; a single jump's cap scatters
+18.5-25.5 with about 13 stars on screen.)
+
+| run | Flags | `j` to the flash | reads as |
+|---|---|---|---|
+| jsp_l3 | 0x0003 | 6.73-6.77 s (4 jumps) | slow |
+| jsp_l5 | 0x0005 | 6.73-6.75 s | slow |
+| jsp_l6 | 0x0006 | 3.66-3.68 s | semi-fast |
+| jsp_l7 | 0x0007 | 6.73-6.76 s | slow |
+| js_cruise (jumpsnd) | Heavy Shuttle, normal | 6.67 s from cruise; 7.0 s chained | brake about 1.9 s + 4.74 |
+| jsp_hs_slow | + 0x0001 | 8.65 s from cruise; 9.08 s chained | brake about 1.9 s + the slow 6.75 |
+| jsp_hs_fast | + 0x0004 | 4.89 s from cruise; 5.6 s chained | brake about 1.9 s + the fast 3.00 |
+
+**Findings.**
+1. **A rate, not the Bible's percentages.** Against the normal hull the
+   whole sequence runs 0.70 / 1.30 / 1.60 times as fast: `j` to the flash
+   is 4.69 s / r plus about 50 ms of input lag (6.75 / 3.66 / 2.98 s
+   predicted, 6.73-6.77 / 3.65-3.68 / 2.98-3.02 measured), and the
+   warp-up's resampling (jumpsnd) is 0.6986 / 1.305 / 1.6007 times the
+   normal 1.3026x. The Bible's 75 / 125 / 150 % fit neither.
+2. **The still part goes with the rate squared**: 2.59 / 1.32 / 0.78 /
+   0.56 s from `j` to the first movement, the normal 1.32 over r^1.8-2.0
+   (1.32 / r^2: 2.69 / 0.78 / 0.52). The rest of the clock is the burn.
+3. **The hyperspace top speed is the same on every hull** (about 1,400
+   px/s on the star field), reached 0.9-1.2 s before the flash; the ramp's
+   slope goes roughly with the rate (0.67 / 1.17 / 1.52 of the normal's),
+   so the flag sets how soon, not how fast.
+4. **More than one flag: the lowest bit wins** (0x0001 over 0x0002 over
+   0x0004): 0x0003, 0x0005 and 0x0007 jumped slow, 0x0006 semi-fast.
+5. **The brake from cruise does not scale**: the slow and the fast Heavy
+   Shuttle took as long from cruise to their clock as the normal one
+   (about 1.9 s; a brake scaled by the rate would have given 9.5 / 4.2 s
+   from cruise to the flash).
+6. Not measured: the turn inside the clock on a slow-turning flagged hull
+   (the Kit Lancer turns at once), NPC jumps (none timed), escorts.
+
+Confidence: high for 1, 4 and 5 (every jump within 50 ms of the rule);
+medium for 2 and 3 (the star-field speed is coarse: about 13 stars a frame,
+whole-pixel steps; slow's start came 0.1-0.3 s before 1.32 / r^2).
+
+**NovaJS before (main fa63fcec).** One clock for every hull (JUMP_CLOCK_MS
+4,800, its burn's slot 3,400 ms before the departure, the warp-up 4,667
+ms), and a jump speed of 1,500 px/s TIMES the flag's 0.75 / 1.25 / 1.5
+(`jumpSpeedMult`, from the Bible).
+
+**Applied (61ad01af).** `novaparse ship_parse.ts`: `jumpSpeedMult` is the
+measured rate, 0.7 / 1.3 / 1.6, the lowest bit winning. `jump_plugin.ts`
+THE JUMP RATE / `jumpTimings(rate)`: the clock JUMP_CLOCK_MS / r (6,857 /
+4,800 / 3,692 / 3,000 ms), the still part (JUMP_CLOCK_MS -
+JUMP_DEPART_DELAY_MS) / r^2 (2,857 / 1,400 / 828 / 547 ms; the burn is the
+rest: 4,000 / 3,400 / 2,864 / 2,453 ms), the warp-up WARP_UP_MS / r (6,667
+/ 4,667 / 3,590 / 2,917 ms: 0.912 / 1.302 / 1.693 / 2.084x, still ending on
+the departure; the 2x rule unchanged), and, as GUESSES, the hold of a ship
+turned early and the burn's latest start / r; the brake and the turn
+unscaled. `afterburner_plugin.ts`: every hull burns to JUMP_BASE_SPEED
+(1,500 px/s); the flag no longer scales it. Followers run their own hull's
+rate (a slower escort is swept at its leader's departure, as before) and a
+vanishing NPC departure scales its 1 s + 2 s the same way
+(`npcDepartureTimings`; GUESSES: the flags belong to the hull, and NPC
+jumps were not timed). No synced schema changed (the same `departAt`,
+derived from synced ship data), so PROTOCOL_VERSION 8 stands.
+
+Specs: `jump_plugin_test.ts` ("per hull, at its jump rate": the timings
+pinned; at rate 0.7 / 1 / 1.3 / 1.6 the departure one clock after the press
+from rest, the burn's length, the warp-up's fit and the common top speed;
+the NPC departure; "plays the same warp-up for a fast-jumping hull, fitted
+to its shorter clock"), `ship_parse_test.ts` ("reads the jump-speed flags
+as the measured jump rate, the lowest bit winning").
+
+**Headless check** (`packages/nova/scripts/jump_sound_browser.mjs`, now
+with `SHIPS=<shïp>@<rate>`: own server, `--mute-audio`, Sol -> nova:162
+from cruise in four stock inertial hulls, each at 1x and 2x):
+
+| hull (rate) | room speed | clock seen (stop to departAt) | 128 play: speed, start | sim ms before the departure | burn's top speed |
+|---|---|---|---|---|---|
+| Heavy Shuttle nova:129 (1) | 1x / 2x | 4,783 / 4,750 of 4,800 ms | 1.3024, 0 / 3.039 s | 4,633 / 4,650 | 1,491 / 1,471 px/s |
+| Argosy nova:205 (0.7) | 1x / 2x | 6,840 / 6,857 of 6,857 | 0.9130, 0 / 3.039 | 6,657 / 6,624 | 1,497 / 1,491 |
+| Star Liner nova:200 (1.3) | 1x / 2x | 3,692 / 3,675 of 3,692 | 1.6999, 0 / 3.039 | 3,575 / 3,575 | 1,500 / 1,459 |
+| Zephyr nova:186 (1.6) | 1x / 2x | 3,000 / 3,000 of 3,000 | 2.0838, 0 / 3.039 | 2,917 / 2,900 | 1,496 / 1,482 |
+
+Every run: one warp-up, after the brake (the ship at about 54 px/s),
+fitted to that hull's WARP_UP_MS / r and ending on the departure, one
+warp-out at the departure, the burn topping out at the common speed; no
+console errors. (The display samples the clock's start a frame late at
+most.) Screenshots `jump_<hull>_{1x,2x}_{warpup,departed,arrived}.png` in
+the agent's scratch folder (not kept).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261203-jumpspeed/`
+(`runs/20261203-231329-jsp_l3`, `-231502-jsp_l5`, `-231635-jsp_l6`,
+`-231809-jsp_l7`, `-231942-jsp_hs_slow`, `-232135-jsp_hs_fast`:
+`recording.mp4` with sound, `recording.events.json`, `frames.csv`,
+`flashes.json`; `fits/` (the star-field speed per jump of jumpsnd's four
+runs and jsp_l3); `tools/` (`gen.mjs`, `queue.sh`, `vel.mjs`, `curves.mjs`,
+`fit.mjs`, `stockflags.mjs`), `scen/`, `plugins/`, `pilots/` (copies of
+jumpsnd's js_chain / js_hs), `recover.json`). `novaref recover` ended clean
+(Matt matches its backup, no leftovers).
+
 ## Pending
 
 | id | question | status |
