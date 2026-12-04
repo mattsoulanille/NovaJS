@@ -1,0 +1,18 @@
+{
+  "name": "novaref-maprings-sol",
+  "_comment": "maprings (2026-12-03): the stock Shuttle landed on Earth (spöb 128, sÿst 130 Sol), every system explored but Tau Ceti (143), Wolf 359 (162), McMurdo (157) and Archenar (142), so the Sol area shows explored rings of each colour, dim unexplored rings and their missing labels.",
+  "edits": {
+    "ship": 128,
+    "stellar": 128,
+    "credits": 1000000,
+    "fuel": 3000,
+    "clearMissions": true,
+    "clearMissionBits": true,
+    "clearLegal": true,
+    "exploreAll": true,
+    "explored": { "143": 0, "162": 0, "157": 0, "142": 0 },
+    "missionBits": {},
+    "nickname": "Probe",
+    "shipName": "maprings-sol"
+  }
+}

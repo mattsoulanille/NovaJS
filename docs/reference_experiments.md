@@ -40414,6 +40414,181 @@ tneutral_a 20261203-224212, untargeted_a 20261203-224758, ai_a
 20261203-225221; `tools/` gen.mjs, queue.sh, track.mjs; `scen/`,
 `pilotspecs/`).
 
+### The star map at each zoom level (maprings), NOVAREF_OWNER=maprings: a system is the same 8 x 8 px, 1 px ring at every zoom from 42.1 % to 177.7 % and a 12 x 12, 2 px ring only at 237 %; the current system's centre, the brackets and the names keep their pixel size too; names show only from 100 % up (below it only the selected system's); lanes and routes are 1 px at every zoom; nothing is anti-aliased; a system lands on the FLOOR of its distance times the scale, and the scales are the exact powers of 4/3 (2026-12-03)
+
+**Question** (Matthew, 2026-12-03): "the map grey / colored circles around
+systems seem too large currently. Can we try to make it look like the same
+proportion as the very pixelated original map? We should also look at all
+the zoom levels, since I think they're rendered differently from each
+other." For each zoom level, the system dot and ring sizes, ring line
+width, lane width, label font / size / offset, the scale, and how each is
+drawn (anti-aliased or not, filled or outline, the colours).
+
+**Rig.** Stock data, no plug-in. Pilot `pilots/maprings_sol.json` (the
+Shuttle landed on Earth in Sol, every system explored but Tau Ceti 143,
+Wolf 359 162, McMurdo 157 and Archenar 142, clean records); scenario
+`scenarios/maprings_interactive.json` (Enter Ship, then hand-driven).
+832 x 604 window; `m` opens the map at 177.7 % centred on Sol (the ring
+centred on window (354, 264)). Shift-clicks on Tau Ceti and Merrynne
+plotted Sol -> Tau Ceti -> Merrynne (a third on Vega added nothing), a
+plain click selected Spica; then one `=` (237 %) and `-` down through
+133.3, 100, 75, 56.25 and 42.1 %, a lossless shot at each. Then Clear
+Route, Tab (the single jump to Wolf 359, unexplored) and shots at 42.1, 100,
+237 and 177.7 %. **There is no separate full-screen map**: run full
+screen (1920 x 1080, map/borders_off.png) the stock map is the same 600 x
+512 dialog, and its Sol ring is pixel for pixel the windowed one.
+Measured per zoom on 16 systems a level (`tools/measure.mjs`: each ring's
+connected pixels round its predicted spot; `rings_measured.txt`) and on
+every stock system in view (`tools/scalefit.mjs`, below).
+
+**Findings** (window px; "corner" = the point between a ring's middle
+pixels):
+
+| zoom (px / unit) | ring | its line | current system's centre | brackets | names | Sol -> Spica (70 units) |
+|---|---|---|---|---|---|---|
+| 237 % (64/27) | **12 x 12**, 60 lit px | **2 px** | **6 x 6** disc, 32 px | **17 x 17** | every explored system | 165 px |
+| 177.7 % (16/9) | 8 x 8, 20 lit px | 1 px | 4 x 4 disc, 12 px | 13 x 13 | every explored system | 124 |
+| 133.3 % (4/3) | 8 x 8 | 1 px | 4 x 4 | 13 x 13 | every explored system | 93 |
+| 100 % (1) | 8 x 8 | 1 px | 4 x 4 | 13 x 13 | every explored system | 70 |
+| 75 % (3/4) | 8 x 8 | 1 px | 4 x 4 | 13 x 13 | **only the selected (bracketed) system** | 52 |
+| 56.25 % (9/16) | 8 x 8 | 1 px | 4 x 4 | 13 x 13 | only the selected | 39 |
+| 42.1 % (27/64) | 8 x 8 | 1 px | 4 x 4 | 13 x 13 | only the selected | 29 (Gateway 100 down: 42) |
+
+1. **The ring is a pixel pattern, not a scaled circle.** Every ring of
+   every colour (#0000ff, #c6c6c6, the unexplored #424242, the refusing
+   #ff6300) at 42.1-177.7 % is the same 8 x 8 outline: rows of 4, 2, 2,
+   2, 2, 2, 2, 4 lit pixels (`..####..`, `.#....#.`, `#......#` x 4, ...),
+   20 px. At 237 % it is 12 x 12 with a 2 px line, 60 px (rows 4, 8, 3+3,
+   2+2, 2+2 x 4, 2+2, 3+3, 8, 4). Inside the line it is OPAQUE BLACK: the
+   lanes stop at the ring, and where two rings overlap (Hannaford 14 units
+   above Sol at 42.1 / 56.25 %) the later one's black cuts the earlier.
+   Only these two sizes exist: the 5 levels from 42.1 to 133.3 % draw
+   exactly what 177.7 % does, so the map gets denser, not smaller.
+2. **The current system** is only its #00adef centre inside the ring: a
+   4 x 4 disc with the corners off (`.##.`, `####`, `####`, `.##.`) in
+   the ring's columns / rows 2-5; 6 x 6 at 237 % (rows 4, 6, 6, 6, 6, 4).
+   Nothing else marks it: with Spica selected, Sol has no green at all.
+3. **The brackets** (#00ff00) mark the SELECTED system (the current one
+   when the map opens on it): four corners of two 4 px arms each, the
+   corner pixel cut, a 13 x 13 box with a 3 px gap mid-side round the
+   small ring (centred on the pixel right of / below the ring's corner,
+   cols cx-6 .. cx+6), 17 x 17 with a 7 px gap at 237 %. On Wolf 359
+   (unexplored) after Tab, the same.
+4. **Names** are white, a Geneva-like bitmap face with no smoothing
+   (only #ffffff pixels), capitals 7 px tall from 3 px above the ring's
+   corner to 3 px below, the first glyph column 7 px right of the corner,
+   at every level that shows them (the name does NOT move out with the
+   237 % ring). From 100 % up every explored system is named (unexplored
+   rings never are); at 75 % and below only the selected system is, the
+   current one included only when it is the selected one (Sol unnamed at
+   75 % with Spica selected; named at 42.1 % when selected, wave 53's
+   `ov_sol`).
+5. **Lanes** are 1 px #4a4a4a at every level, unsmoothed (Bresenham
+   steps). **The multi-jump route** is #00ff00 drawn with a 2 x 2 pen
+   UNDER the lane: one green pixel beside the grey one, right of a steep
+   lane, below a shallow one (Sol -> Tau Ceti, Tau Ceti -> Merrynne at all
+   seven levels). **The single jump** is 1 px #009c00 drawn ON the lane,
+   replacing its grey (Sol -> Wolf 359 at 42.1, 100, 177.7 and 237 %; the
+   1920 x 1080 map_single_jump_route.png and mini_map.png have the same
+   44-45 px of #009c00, the 16-bit screen's level 19).
+6. **Placement: floor, exact powers of 4/3.** Each ring's corner is
+   floor(Sol's + d x s) in each axis (d the map-unit offset): at 177.7 %
+   Canopus (-52, 4) at -93 (-92.4), Alphara (50, 70) at +88 (88.9),
+   Hannaford (0, -14) at -25 (-24.9). With floor, 16/9 fits wave 2's six
+   hub distances (106.7 -> 106, 88.9 -> 88), which a ROUNDED 16/9 did not
+   and which is why wave 2 fitted 1.77. Over every stock system in the
+   pane (`scalefit.mjs`), the exact powers of 4/3 put on their pixel every
+   ring the Bible's rounded scales do, plus 46 more at 177.7 % (16/9 vs
+   1.77), 22 at 133.3 %, 46 at 56.25 % and 105 at 42.1 % (27/64 vs 0.421),
+   and the rounded scales none the exact ones miss. One more quirk: at
+   every level but 177.7 % a product that is a WHOLE NEGATIVE number lands
+   one pixel further out (100 %: Sanddown 20 left of Sol at -21, Hannaford
+   14 up at -15, Spica 70 down at +70), as if the scale were a hair over
+   the level's: modelled as x (1 + 1e-9), it puts 103 more rings on their
+   pixel at 100 %, 94 at 75 %, 30 at 56.25 %, 18 at 133.3 %, 5 at 42.1 %,
+   and none the other way; at 177.7 % the exact value is right (Capella,
+   HJG-1034, Galvan, Porto Rillia at whole -160 / -80 px). 237 % shows no
+   whole products (untested).
+7. **Nothing is anti-aliased**: every ring, lane, route, bracket, centre
+   and name pixel is one of the palette colours above, no blends.
+
+**NovaJS before (main 03397db0).** The map drew every system as a 5.4-unit
+circle (2.7 x BASE_SCALE) plus a 1-unit line in the map container, so it
+SCALED with the zoom: about 10.6 px across at the opening zoom (the
+original 8), 14 px at 237 %, 2.5-4 px at 42.1-75 %, all anti-aliased
+(`N/spaceport/starmap_draw.ts drawSystem`); the black interior was 3.6
+units, so the coloured part was a thick soft band. The names (a 10 px
+Geneva bitmap font) and the lanes (1 laid-out unit) scaled the same way:
+names 4 px tall at 42.1 % and shown at every zoom, lanes 0.4 px faint at
+42.1 %. The route was a 3-unit #00ff00 line OVER the lane (2.7 px), the
+single jump #00b400; the current system had a dashed green ring round it
+as well as its centre, the brackets were 1-unit strokes, and the view
+centred half a pixel off on an odd-sized pane. The seven levels were the
+Bible's rounded 0.421 .. 2.37, the opening one 1.77.
+
+**NovaJS after (this change).** `N/spaceport/starmap_markers.ts`: the
+measured patterns (ring small / large with its black inside, the centre,
+the brackets) as nearest-neighbour textures, one per colour, drawn as
+sprites counter-scaled against the zoom (`FixedSizeLayer`) and placed at
+floor(origin + d x s x (1 + bias)) (`placementBias`: 1e-9 on the
+original's levels but 16/9), re-laid out on every zoom and pan; the large
+patterns above the midpoint of 177.7 and 237 % (`largeMarks`), the names
+only from (75 + 100) / 2 % up or on the bracketed system
+(`allLabelsShown`), 6 px right of the corner (the font's 1 px bearing
+makes the glyph start at 7). `N/spaceport/system_graph.ts`: the lanes,
+the route pens and the gate arrows redrawn in screen px at each zoom; the
+multi-jump route a 2 px pen half a px right / down UNDER the lanes, the
+single jump 1 px #009c00 over them; brackets on the selected system (the
+current one when nothing else is), no dashed ring; the mission arrows
+placed at their native size beside the ring; NovaJS's pinned-waypoint
+boxes only with the "Map auto-routing" enhancement on (the original pins
+every hop by hand and draws none). `N/spaceport/starmap_viewport.ts`: the
+levels are 27/64 .. 64/27 and the opening scale 16/9; the view centres on
+a whole pixel. The smooth zoom (the enhancement's default) uses the same
+marks between levels.
+
+Headless Chrome against a stock-data server, 832 x 604, the same pilot
+state, Sol on the same pixel, each pane beside seal's
+(`packages/nova/scripts/map_rings_browser.mjs`): ring-colour pixels of seal's crop that
+NovaJS has the same, before -> after: 237 % blue 94.7 -> 99.2 %, grey
+98.7 -> 98.5 % (but before drew 2,741 blue px where seal has 1,546;
+after 1,534); 177.7 % 95.3 -> 97.3 % (2,310 blue px -> 752, seal 768);
+133.3 % 68 -> 95 %; 100 % 11 -> 91 %; 75 % 0 -> 99.8 %; 56.25 % 0 -> 99.5 %;
+42.1 % 0 -> 99.9 %; the current system's centre 0-83 % -> 100 % at every
+level. What is left: the names are NovaJS's vector Geneva 10 px (8 rows,
+greyscale edges) against the original's 7-row bitmap face, so where a
+name runs into a neighbour's ring the pixels differ; and the lanes'
+Bresenham steps differ by a pixel here and there (47-78 % of the lane
+pixels exact).
+
+**Rendering cost** (headless swiftshader, the whole stage, medians over
+30 frames; the machine was shared, so runs scatter by 2x): a frame of the
+open map at 42.1 %, the whole galaxy in view, 144-196 ms before, 27-39 ms
+after; at 177.7 % 24-103 -> 51-81; a smooth-zoom step plus its frame 76-81
+-> 25-34 ms; a drag-pan step plus frame 46-61 -> 26-58; the graph's build
+plus first frame 48-113 -> 28-65 ms (the first build 224-722 -> 97-243).
+Every ring is a sprite of a shared texture (one batch) where the old dot
+layer was ~16,000 circle vertices; no pre-rendering per level was needed.
+A zoom now redraws the ~1,000-segment lane layer (1 screen px), which a
+pan does not.
+
+Confidence: high for the sizes, patterns, colours, name rule and floor
+placement (16 systems x 7 levels measured by hand-written flood fills,
+plus every stock system in view for the scales and the whole-product
+quirk); the quirk's cause is unknown and 237 % untested for it.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261203-maprings/`:
+`20261203-221230-maprings_interactive/` (`02-z178_open.png`,
+`03-z178_route.png`, `04-z178_route_sel.png`, `05-z237.png`,
+`06-z133.png`, `07-z100.png`, `08-z075.png`, `09-z056.png`,
+`10-z042.png`, `11-single_z042.png` .. `14-single_z178.png`),
+`rings_measured.txt`, `tools/` (`measure.mjs`, `scalefit.mjs`,
+`dump.mjs`, `runs.mjs`, `compare.mjs`, `side.sh`, `ask.mjs`,
+`timings.mjs`),
+`side/{before,after}/` (`side_<level>.png` seal | NovaJS panes,
+`detail_<level>.png` x3 round Sol), `side/timing_*.json`, the pilot
+`maprings_sol.rsrc`.
+
 ## Pending
 
 | id | question | status |

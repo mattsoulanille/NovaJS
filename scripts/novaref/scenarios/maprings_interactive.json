@@ -1,0 +1,14 @@
+{
+ "name": "maprings_interactive",
+ "_comment": "maprings (2026-12-03): the star map's rings, dots, lanes, labels, route and markers at all seven zoom levels around Sol. Stock data, no plug-in: pilots/maprings_sol.json. Enter Ship, then hand-driven steps (loops/interactive.mjs, inbox ~/.local/share/novaref/inbox/maprings.jsonl) until {\"done\":true}.",
+ "pilot": { "as": "novaref-scenario" },
+ "steps": [
+  { "keys": "e wait 4000" },
+  { "move": true },
+  { "shot": "start", "window": true },
+  { "script": "../loops/interactive.mjs",
+    "args": { "inbox": "~/.local/share/novaref/inbox/maprings.jsonl", "maxMs": 1500000 } },
+  { "shot": "end", "window": true }
+ ],
+ "pull": false
+}
