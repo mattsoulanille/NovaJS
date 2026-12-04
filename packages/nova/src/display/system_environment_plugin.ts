@@ -16,6 +16,8 @@ import { ShipAnimationSystem, ShipBaseSetAnimationSystem } from "./ship_animatio
 import { PixiAppResource } from "./pixi_app_resource.js";
 import { StarfieldResource, StarfieldSystem } from "./starfield_plugin.js";
 import { DisplayRoot, WorldLayer } from "./stage_resource.js";
+import { applyGraphicFade, murkVisibility } from "./quantized_fade.js";
+import { enhancementEnabled } from "../enhancements.js";
 
 /**
  * Per-system visual environment: background colour and murk.
@@ -55,25 +57,17 @@ export function effectiveMurk(murk: MurkState): number {
 }
 
 /**
- * The distance (in Nova pixels) beyond which objects vanish entirely under
- * full (100) murk. Lower murk scales this range up proportionally.
- * (Playtesting judged the original 300 too weak by 2-3x.)
- */
-export const FULL_MURK_VANISH_DISTANCE = 120;
-
-/**
  * How much of an object murk leaves visible at a given distance from the
- * player's ship, as an alpha in [0, 1].
- *
- * Objects vanish completely at
- *     vanish = FULL_MURK_VANISH_DISTANCE * (100 / murk)
- * so the vanishing range is inversely proportional to the effective murk
- * (murk 100 -> 120px, murk 50 -> 240px, murk -> 0 -> unbounded). The nearer
- * half of that range renders fully; alpha then falls linearly to zero across
- * the outer half:
- *     alpha = 1                             for d <= vanish / 2
- *     alpha = (vanish - d) / (vanish / 2)   for vanish / 2 < d < vanish
- *     alpha = 0                             for d >= vanish
+ * player's ship, as an alpha in [0, 1]:
+ *     alpha = 1 - murk * d^2 / (32 * 82944)
+ * MEASURED (reference "Murk and fades (murk)", 2026-12-03): the original
+ * fades an object in 32 steps, 32 - floor(murk * d^2 / 82944), with no
+ * clear zone around the ship, gone at d = 1629 / sqrt(murk) px (163 px
+ * at murk 100, 230 at 50, 515 at 10, 940 at the stock minimum 3); this is
+ * the same curve without the steps (quantized_fade.ts murkLevel; the
+ * Smooth fades enhancement picks which one is drawn). It replaced a
+ * NovaJS guess (a clear half and a linear outer half, gone at
+ * 120 * 100 / murk px) that kept low-murk systems far too clear.
  *
  * Because the renderer background is already the system's background colour,
  * fading alpha toward zero blends the object into that colour with no
@@ -81,19 +75,7 @@ export const FULL_MURK_VANISH_DISTANCE = 120;
  * effective murk, which extends the vanishing range and softens the falloff.
  */
 export function murkAlpha(distance: number, murk: MurkState): number {
-    const m = effectiveMurk(murk);
-    if (m <= 0) {
-        return 1;
-    }
-    const vanish = FULL_MURK_VANISH_DISTANCE * (100 / m);
-    const clear = vanish / 2;
-    if (distance <= clear) {
-        return 1;
-    }
-    if (distance >= vanish) {
-        return 0;
-    }
-    return (vanish - distance) / (vanish - clear);
+    return murkVisibility(distance, effectiveMurk(murk));
 }
 
 /**
@@ -126,7 +108,9 @@ export function starfieldMurkAlpha(_factor: number, murk: MurkState): number {
  * The strongest alpha of the ambient haze overlay: a background-coloured
  * sheet over the whole scene whose alpha is murk / 100 * this. It supplies
  * the "there's dust here" atmosphere; the per-object distance fade does the
- * gameplay-relevant hiding.
+ * gameplay-relevant hiding. A NovaJS addition: the original has no haze
+ * (measured: a ship beside the player is drawn to the pixel at murk 100),
+ * so it shows only with Smooth fades on.
  */
 export const AMBIENT_HAZE_MAX_ALPHA = 0.3;
 
@@ -135,6 +119,10 @@ export const AMBIENT_HAZE_MAX_ALPHA = 0.3;
  * resizing.
  */
 const HAZE_SIZE = 16384;
+
+/** The system's background colour from its sÿst resource (0x000000 if zero). */
+export const SystemBackgroundColorResource =
+    new Resource<number>('SystemBackgroundColor');
 
 /** The ambient haze overlay. Module-private: not part of the murk API. */
 const MurkHazeResource = new Resource<PIXI.Graphics>('MurkHaze');
@@ -173,6 +161,10 @@ export const MurkCentreResource = new Resource<MurkCentre>('MurkCentre');
  * ObjectDrawSystem so pooled graphics reacquired by new entities pick up
  * the right alpha immediately.
  *
+ * Drawn through applyGraphicFade (quantized_fade.ts): a plain container
+ * alpha with Smooth fades on, else the original's 32-step fade filter
+ * (the container alpha then stays 1).
+ *
  * Alpha ownership: this system owns every graphic's CONTAINER alpha.
  * Systems that fade specific entities further (e.g. DebrisDrawSystem)
  * write the child sprite alphas instead; PIXI multiplies alpha down
@@ -187,20 +179,24 @@ export const MurkCentreResource = new Resource<MurkCentre>('MurkCentre');
 export const MurkFadeSystem = new System({
     name: 'MurkFadeSystem',
     args: [MurkResource, MurkCentreResource, AnimationGraphicComponent,
-        MovementStateComponent, PlayerPositionQuery] as const,
-    step(murk, centre, graphic, movementState, players) {
+        MovementStateComponent, PlayerPositionQuery,
+        Optional(SystemBackgroundColorResource)] as const,
+    step(murk, centre, graphic, movementState, players, background) {
         const player = players[0];
         if (player) {
             // Position is immutable, so keeping the reference is safe.
             centre.position = player[0].position;
         }
+        const smooth = enhancementEnabled('enhSmoothFades');
         if (!centre.position) {
-            graphic.container.alpha = graphic.cloakAlpha;
+            applyGraphicFade(graphic, 1, graphic.cloakAlpha, background ?? 0,
+                smooth);
             return;
         }
         const distance = movementState.position
             .subtract(centre.position).length;
-        graphic.container.alpha = murkAlpha(distance, murk) * graphic.cloakAlpha;
+        applyGraphicFade(graphic, murkAlpha(distance, murk),
+            graphic.cloakAlpha, background ?? 0, smooth);
     },
     after: [ObjectDrawSystem, ShipAnimationSystem],
     // #156 pin (shared: AnimationGraphic).
@@ -222,7 +218,8 @@ const MurkAmbienceSystem = new System({
         PlayerShipSelector] as const,
     step(murk, haze, starfield) {
         const m = effectiveMurk(murk);
-        haze.alpha = (m / 100) * AMBIENT_HAZE_MAX_ALPHA;
+        haze.alpha = enhancementEnabled('enhSmoothFades')
+            ? (m / 100) * AMBIENT_HAZE_MAX_ALPHA : 0;
         if (starfield && starfield.container.visible &&
             appliedStarfieldMurk.get(starfield) !== m) {
             appliedStarfieldMurk.set(starfield, m);
@@ -265,10 +262,6 @@ function playerMurkClear(outfits: OutfitsState,
     gameData: SimulationGameDataInterface): number | undefined {
     return sumOutfitField(outfits, gameData, o => o.murkClear);
 }
-
-/** The system's background colour from its sÿst resource (0x000000 if zero). */
-export const SystemBackgroundColorResource =
-    new Resource<number>('SystemBackgroundColor');
 
 /**
  * Which display world currently owns `app.renderer.background.color`.
@@ -363,7 +356,8 @@ export const SystemEnvironmentPlugin: Plugin = {
             haze.beginFill(systemData.backgroundColor, 1);
             haze.drawRect(0, 0, HAZE_SIZE, HAZE_SIZE);
             haze.endFill();
-            haze.alpha = (effectiveMurk(murkState) / 100) * AMBIENT_HAZE_MAX_ALPHA;
+            haze.alpha = enhancementEnabled('enhSmoothFades')
+                ? (effectiveMurk(murkState) / 100) * AMBIENT_HAZE_MAX_ALPHA : 0;
             worldLayer.addChild(haze);
             world.resources.set(MurkHazeResource, haze);
             world.addSystem(MurkAmbienceSystem);

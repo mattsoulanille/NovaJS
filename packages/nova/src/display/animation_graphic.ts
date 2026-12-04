@@ -1,5 +1,6 @@
 import * as PIXI from "pixi.js";
 import type { CloakFadeTrack } from "./cloak_fade.js";
+import { detachFade, QuantizedFadeFilter } from "./quantized_fade.js";
 import { Animation, BlinkPattern } from "novadatainterface/animation";
 import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data.js";
 import { SpriteSheetSprite } from "./sprite_sheet_sprite.js";
@@ -182,6 +183,7 @@ export class AnimationGraphic {
         // The container's alpha (murk fade) and scale (debris chunk
         // scale) may have been changed.
         this.container.alpha = 1;
+        detachFade(this);
         this.cloakAlpha = 1;
         this.cloakFade = undefined;
         this.container.scale.set(1);
@@ -209,6 +211,11 @@ export class AnimationGraphic {
      * fades together.
      */
     cloakAlpha = 1;
+
+    /** The original-look fade (quantized_fade.ts) MurkFadeSystem attaches
+     * while the graphic is part faded with Smooth fades off; made on first
+     * use and kept for the graphic's life. */
+    fadeFilter: QuantizedFadeFilter | undefined = undefined;
 
     /** The ship's cloak fade (cloak_fade.ts), kept by ShipAnimationSystem
      * from frame to frame; cleared when a pooled graphic is reused. */

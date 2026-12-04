@@ -52,7 +52,8 @@ export type EnhancementKey =
     | 'enhMassExpansionCaption'
     | 'enhFixedStarfield'
     | 'enhRespawn'
-    | 'enhNovaStyleDialogs';
+    | 'enhNovaStyleDialogs'
+    | 'enhSmoothFades';
 
 /** One row of the NovaJS Enhancements dialog. */
 export interface EnhancementSpec {
@@ -289,6 +290,21 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'buttons.',
         original: 'They are white Mac OS alerts with the EV Nova icon and '
             + 'Aqua buttons.',
+    },
+    {
+        // display/quantized_fade.ts applyGraphicFade, read by
+        // MurkFadeSystem (system_environment_plugin.ts). Matthew
+        // 2026-12-03: "Murk looks a bit off ... It's like it's removing
+        // color bit depth ... If we find a way to reproduce the effect, we
+        // can add a toggle." Reference "Murk and fades (murk)". The murk's
+        // reach is the measured one either way.
+        key: 'enhSmoothFades',
+        label: 'Smooth fades',
+        novajs: 'Murk and cloaks fade ships, planets and asteroids '
+            + 'smoothly, under a faint haze of the system\'s colour.',
+        original: 'Fades step through 32 levels at 16-bit colour, each '
+            + 'colour rounded down, so the dark parts of a sprite drop out '
+            + 'first; no haze.',
     },
     {
         // Sim state on the player's own ship, stamped by every insertion

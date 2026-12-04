@@ -426,6 +426,7 @@ export class TargetPane {
                 const prevPivotY = shipContainer.pivot.y;
                 const prevVisible = shipContainer.visible;
                 const prevAlpha = shipContainer.alpha;
+                const prevFilters = shipContainer.filters;
                 // The live container is borrowed for the thumbnail (and
                 // may be culled offscreen: ObjectDrawSystem hides what is
                 // out of view), so everything setTransform resets, and its
@@ -441,8 +442,11 @@ export class TargetPane {
                 // thumbnail dimmed with murk and vanished with a cloak
                 // (Matthew 2026-11-29: "Ship target scan seems to dim with
                 // murk"). The pane is a sensor readout, not a view of
-                // space: draw the ship at full alpha.
+                // space: draw the ship at full alpha. With Smooth fades
+                // off the fade is a filter (quantized_fade.ts) instead, so
+                // that comes off too.
                 shipContainer.alpha = 1;
+                shipContainer.filters = null;
                 try {
                     this.renderer.render(shipContainer, { renderTexture });
                 } finally {
@@ -453,6 +457,7 @@ export class TargetPane {
                     shipContainer.pivot.set(prevPivotX, prevPivotY);
                     shipContainer.visible = prevVisible;
                     shipContainer.alpha = prevAlpha;
+                    shipContainer.filters = prevFilters;
                 }
             }
             this.sprite.texture = renderTexture;

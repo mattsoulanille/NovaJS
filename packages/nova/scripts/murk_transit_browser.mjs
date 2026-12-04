@@ -6,7 +6,7 @@
  * every drawn frame (requestAnimationFrame), the client state, whether
  * the player's ship is in the display world, the system's effective murk
  * and haze alpha, and FAR: how many space objects beyond the murk's
- * vanishing range (FULL_MURK_VANISH_DISTANCE * 100 / murk, measured from
+ * vanishing range (sqrt(32 * 82944 / murk) px, measured from
  * the camera's focus) are drawn at more than half alpha. With murk applied
  * FAR is 0; a frame with FAR > 0 is a frame on which the murk is gone.
  *
@@ -129,7 +129,8 @@ function installSampler(exitAfter) {
                 let player = false;
                 let far = 0;
                 let farMax = 0;
-                const vanish = m > 0 ? 120 * 100 / m : Infinity;
+                // Gone at sqrt(32 * 82944 / murk) px (quantized_fade.ts murkLevel).
+                const vanish = m > 0 ? Math.sqrt(32 * 82944 / m) : Infinity;
                 for (const entity of world.entities.values()) {
                     const c = byName(entity.components);
                     // The local player's ship (PlayerShipSelector is not

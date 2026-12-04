@@ -17,7 +17,6 @@ import { DisplayRoot } from "./stage_resource.js";
 import {
     applySystemBackground,
     effectiveMurk,
-    FULL_MURK_VANISH_DISTANCE,
     MurkCentreResource,
     murkAlpha,
     MurkFadeSystem,
@@ -97,29 +96,25 @@ describe("murkAlpha", () => {
         expect(murkAlpha(0, murk(100))).toBe(1);
     });
 
-    it("renders the nearer half of the vanishing range fully", () => {
-        // At murk 100 the vanishing range is FULL_MURK_VANISH_DISTANCE.
-        const vanish = FULL_MURK_VANISH_DISTANCE;
-        expect(murkAlpha(vanish / 2, murk(100))).toBe(1);
+    // Measured (reference "Murk and fades (murk)"): 32 - floor(murk d^2 /
+    // 82944) of 32 steps; murkAlpha is the same curve without the steps.
+    it("starts fading at once and is gone at 1629 / sqrt(murk) px", () => {
+        expect(murkAlpha(10, murk(100))).toBeLessThan(1);
+        expect(murkAlpha(160, murk(100))).toBeGreaterThan(0);
+        expect(murkAlpha(163, murk(100))).toBe(0);
+        expect(murkAlpha(229, murk(50))).toBeGreaterThan(0);
+        expect(murkAlpha(231, murk(50))).toBe(0);
     });
 
-    it("fades linearly to zero across the outer half", () => {
-        const vanish = FULL_MURK_VANISH_DISTANCE;
-        expect(murkAlpha(vanish * 3 / 4, murk(100))).toBeCloseTo(0.5);
-        expect(murkAlpha(vanish, murk(100))).toBe(0);
-        expect(murkAlpha(vanish * 2, murk(100))).toBe(0);
-    });
-
-    it("scales the vanishing range inversely with murk", () => {
-        // Murk 50 sees twice as far as murk 100.
-        const vanish50 = FULL_MURK_VANISH_DISTANCE * 2;
-        expect(murkAlpha(vanish50 / 2, murk(50))).toBe(1);
-        expect(murkAlpha(vanish50, murk(50))).toBe(0);
-        expect(murkAlpha(vanish50 * 3 / 4, murk(50))).toBeCloseTo(0.5);
+    it("falls with the square of the distance", () => {
+        // murk 50 at 160 px: 50 * 25600 / 82944 = 15.43 of 32 steps lost.
+        expect(murkAlpha(160, murk(50))).toBeCloseTo(1 - 15.432 / 32, 3);
+        expect(1 - murkAlpha(200, murk(50)))
+            .toBeCloseTo((1 - murkAlpha(100, murk(50))) * 4, 6);
     });
 
     it("extends visibility when an outfit reduces murk", () => {
-        const distance = FULL_MURK_VANISH_DISTANCE * 1.5;
+        const distance = 200;
         // Invisible at murk 100, but visible with a 50-point reduction.
         expect(murkAlpha(distance, murk(100))).toBe(0);
         expect(murkAlpha(distance, murk(100, 50))).toBeGreaterThan(0);
@@ -156,8 +151,8 @@ describe("starfieldMurkAlpha", () => {
 });
 
 describe("MurkFadeSystem", () => {
-    // Murk 100: everything past FULL_MURK_VANISH_DISTANCE is gone.
-    const FAR = FULL_MURK_VANISH_DISTANCE * 3;
+    // Murk 100: everything past 163 px is gone.
+    const FAR = 500;
     let world: World;
     let player: Entity;
     let npc: Entity;
@@ -201,7 +196,7 @@ describe("MurkFadeSystem", () => {
             world.step();
             expect(graphic.container.alpha).toBe(0);
             // Another object right where the ship docked stays in view.
-            npc.components.set(MovementStateComponent, at(10, 0));
+            npc.components.set(MovementStateComponent, at(0, 0));
             world.step();
             expect(graphic.container.alpha).toBe(1);
         });
@@ -211,7 +206,7 @@ describe("MurkFadeSystem", () => {
         world.step();
         world.entities.delete("player");
         world.step();
-        player.components.set(MovementStateComponent, at(FAR - 10, 0));
+        player.components.set(MovementStateComponent, at(FAR, 0));
         world.entities.set("player", player);
         world.step();
         expect(graphic.container.alpha).toBe(1);
@@ -219,7 +214,7 @@ describe("MurkFadeSystem", () => {
 
     it("multiplies in the cloak fade", () => {
         world.entities.set("player", player);
-        npc.components.set(MovementStateComponent, at(10, 0));
+        npc.components.set(MovementStateComponent, at(0, 0));
         graphic.cloakAlpha = 0.25;
         world.step();
         expect(graphic.container.alpha).toBe(0.25);

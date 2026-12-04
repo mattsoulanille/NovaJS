@@ -133,9 +133,9 @@ async function alphaWorld({ murk, withMurkSystem = true, murkSystemFirst = false
     return { world, player, addShip };
 }
 
-// At murk 100 objects vanish at 120 px and are clear to 60 px, so 100 px
-// out is 1/3 visible (see murkAlpha).
-const MURK_ALPHA_AT_100 = 1 / 3;
+// At murk 100, 100 px out loses 100 * 100^2 / 82944 = 12.06 of 32 steps
+// (see murkAlpha, reference "Murk and fades (murk)").
+const MURK_ALPHA_AT_100 = 1 - 100 * 100 * 100 / (82944 * 32);
 
 describe('ship alpha: murk composed with cloak', () => {
     it('fades an uncloaked ship into the murk with distance', async () => {
@@ -148,9 +148,9 @@ describe('ship alpha: murk composed with cloak', () => {
         expect(graphic.cloakAlpha).toEqual(1);
     });
 
-    it('leaves a nearby ship fully visible', async () => {
+    it('leaves a ship at the player\'s spot fully visible', async () => {
         const { world, addShip } = await alphaWorld({ murk: 100 });
-        const graphic = addShip('ship', 30);
+        const graphic = addShip('ship', 0);
         world.step();
         expect(graphic.container.alpha).toEqual(1);
     });
