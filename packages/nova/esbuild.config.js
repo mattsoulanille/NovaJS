@@ -139,6 +139,9 @@ const settingsFiles = fs.readdirSync(path.join(__dirname, 'settings'))
 const shellFiles = [
     '/', '/boot_bundle.js', '/browser_bundle.js',
     '/simulation_bridge_browser_worker_bundle.js', '/byo_data_worker_bundle.js',
+    // Smooth ship rotation's worker (display/smooth_rotation.ts): offline it
+    // would otherwise fall back to the residual rotation for good.
+    '/smooth_rotation_worker_bundle.js',
     '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
     ...settingsFiles,
 ];
