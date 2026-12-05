@@ -19,8 +19,12 @@
  * worker (smooth_rotation_worker.ts), from whatever sheets the client has
  * loaded (nothing is precomputed into the repo, so BYO game data works).
  * The gap a ship is drawn in is computed first; the rest of its sheet
- * follows in the background, nearest gaps first. One job at a time, so a
- * weak machine gives up one core at most. Each finished gap is a handful
+ * follows in the background, nearest gaps first. One job at a time, and
+ * the background fill rests as long as it works, so a weak machine gives
+ * up half a core to it (a 64-frame hull takes 3-6 s of worker time,
+ * measured in node). The main thread only turns results into textures
+ * (about 0.1 ms a gap) and hands each sheet over once (an ImageBitmap
+ * copy). Each finished gap is a handful
  * of small textures (one per layer and set, cropped to what is opaque),
  * uploaded when first drawn. Display-only: the simulation, collision
  * hulls and determinism never see any of it.
@@ -187,6 +191,11 @@ export class SmoothRotationGroup {
         };
     }
 
+    /** Whether a drawn sprite is waiting for `gap`. */
+    isUrgent(gap: number): boolean {
+        return this.gaps.get(gap) === 'urgent';
+    }
+
     /** Whether `gap` still waits for the backend. */
     isQueued(gap: number): boolean {
         const state = this.gaps.get(gap);
@@ -272,6 +281,8 @@ export interface SmoothRotationBackend {
     loadSheet(layer: SmoothLayerSource): Promise<void>;
     run(job: GapJob): Promise<GapResult>;
     forget(sheets: string[]): void;
+    /** Main-thread time the backend itself has spent, if it keeps count. */
+    readonly mainThreadMs?: number;
 }
 
 /** Above this many bytes of in-betweens, idle groups are dropped. */
@@ -288,6 +299,8 @@ export class SmoothRotationScheduler {
     private readonly urgent: Array<[SmoothRotationGroup, number]> = [];
     private readonly background: Array<[SmoothRotationGroup, number]> = [];
     private running = false;
+    /** Resting after a background job: only urgent work may start. */
+    private resting = false;
     readonly groups = new Map<string, SmoothRotationGroup>();
     /** False once the backend said it cannot run: no in-betweens at all. */
     available = true;
@@ -317,7 +330,8 @@ export class SmoothRotationScheduler {
     }
 
     private next(): [SmoothRotationGroup, number] | undefined {
-        while (this.urgent.length > 0 || this.background.length > 0) {
+        while (this.urgent.length > 0
+            || (!this.resting && this.background.length > 0)) {
             const item = this.urgent.pop() ?? this.background.shift()!;
             const [group, gap] = item;
             // Stale entries (a background gap since asked for urgently,
@@ -339,6 +353,7 @@ export class SmoothRotationScheduler {
         }
         this.running = true;
         const [group, gap] = item;
+        const urgent = group.isUrgent(gap);
         group.markRunning(gap);
         const started = this.now();
         void (async () => {
@@ -369,6 +384,18 @@ export class SmoothRotationScheduler {
                 group.fail(gap);
             } finally {
                 this.running = false;
+                // Background work runs at most half the time (it rests as
+                // long as it worked), so filling in a new hull's sheet
+                // never takes a whole core from a weak machine's page;
+                // a gap being drawn is never kept waiting.
+                const worked = this.now() - started;
+                if (!urgent && worked > 0) {
+                    this.resting = true;
+                    setTimeout(() => {
+                        this.resting = false;
+                        this.pump();
+                    }, worked);
+                }
                 this.pump();
             }
         })();
@@ -431,6 +458,7 @@ export class SmoothRotationScheduler {
             jobsDone: this.jobsDone,
             meanJobMs: this.jobsDone ? this.jobMs / this.jobsDone : 0,
             mainThreadMs: this.finishMs,
+            sheetMainThreadMs: this.backend.mainThreadMs ?? 0,
             maxMainThreadMs: this.maxFinishMs,
         };
     }
@@ -483,6 +511,8 @@ export class SmoothRotationWorkerClient implements SmoothRotationBackend {
         resolve: (r: GapResult) => void, reject: (e: Error) => void,
     }>();
     private nextId = 1;
+    /** Main-thread time spent handing sheets to the worker. */
+    mainThreadMs = 0;
 
     constructor(url: string) {
         this.worker = new Worker(url, { type: 'module' });
@@ -519,8 +549,11 @@ export class SmoothRotationWorkerClient implements SmoothRotationBackend {
                 if (!source) {
                     throw new Error(`no pixels for sheet ${layer.image.id}`);
                 }
-                const bitmap = await createImageBitmap(source,
-                    { premultiplyAlpha: 'none' });
+                const t0 = performance.now();
+                const pending = createImageBitmap(source);
+                const t1 = performance.now();
+                const bitmap = await pending;
+                const t2 = performance.now();
                 const rects = layer.textures.map(t => ({
                     x: t.frame.x, y: t.frame.y,
                     width: t.frame.width, height: t.frame.height,
@@ -528,6 +561,7 @@ export class SmoothRotationWorkerClient implements SmoothRotationBackend {
                 this.worker.postMessage({
                     kind: 'sheet', id: layer.image.id, bitmap, rects,
                 }, [bitmap]);
+                this.mainThreadMs += t1 - t0 + performance.now() - t2;
             })();
             this.sent.set(layer.image.id, sent);
             sent.catch(() => this.sent.delete(layer.image.id));
