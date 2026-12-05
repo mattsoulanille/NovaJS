@@ -19,7 +19,7 @@ import {
 } from './animation_graphic_plugin.js';
 import { AnimationGraphicPoolResource } from './animation_graphic_pool.js';
 import { CameraFocus, Space } from './space_resource.js';
-import { ShipComponent, ShipType } from '../nova_plugin/ship/ship_plugin.js';
+import { ShipComponent, ShipType } from '../nova_plugin/ship/index.js';
 
 /**
  * A projectile is drawn AT THE MUZZLE (maintainer's ruling): on the display
