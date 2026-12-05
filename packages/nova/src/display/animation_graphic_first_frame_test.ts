@@ -19,6 +19,7 @@ import {
 } from './animation_graphic_plugin.js';
 import { AnimationGraphicPoolResource } from './animation_graphic_pool.js';
 import { CameraFocus, Space } from './space_resource.js';
+import { ShipComponent, ShipType } from '../nova_plugin/ship/ship_plugin.js';
 
 /**
  * A projectile is drawn AT THE MUZZLE (maintainer's ruling): on the display
@@ -179,5 +180,34 @@ describe('a projectile whose uuid is re-minted for another weapon', () => {
             const pool = world.resources.get(AnimationGraphicPoolResource)!;
             expect(pool.acquire(missile)).toBeUndefined();
             expect(pool.acquire(blaster)).toBe(old);
+        });
+});
+
+describe('the heading style a graphic is handed out with', () => {
+    it('is the ship way (Smooth ship rotation) for a ship and the '
+        + 'residual rotation for a shot', async () => {
+            const { world, space, frames } = await displayWorld();
+            const hull = animation('hull');
+            await frames.get(hull.images.baseImage!.id);
+            const ship = projectile(hull, 0, 0);
+            ship.components.delete(ProjectileComponent);
+            ship.components.set(ShipComponent,
+                { id: 'hull' } as unknown as ShipType);
+            world.entities.set('ship:0', ship);
+            world.step();
+            const graphic = drawn(ship, space)!;
+            expect(graphic.shipRotation).toBeTrue();
+            expect([...graphic.sprites.values()]
+                .every(s => s.rotationStyle === 'ship')).toBeTrue();
+
+            const blaster = animation('blaster');
+            await frames.get(blaster.images.baseImage!.id);
+            const shot = projectile(blaster, 0, 0);
+            world.entities.set('shot:0', shot);
+            world.step();
+            const shotGraphic = drawn(shot, space)!;
+            expect(shotGraphic.shipRotation).toBeFalse();
+            expect([...shotGraphic.sprites.values()]
+                .every(s => s.rotationStyle === 'residual')).toBeTrue();
         });
 });

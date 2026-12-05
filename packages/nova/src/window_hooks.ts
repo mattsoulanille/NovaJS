@@ -37,6 +37,7 @@ import type { Starmap } from './spaceport/starmap.js';
 import type { DiscoveryHooks, MiniMapHooks } from './display/starmap_plugin.js';
 import type { JumpVisual } from './display/jump_fade_plugin.js';
 import type { GpuParticleSystem } from './display/gpu_particles.js';
+import type { SmoothRotationScheduler } from './display/smooth_rotation.js';
 import type { ControlEvent } from './nova_plugin/core/index.js';
 import type { DisplaySettings, FateSetting } from './title/client_prefs.js';
 import type { Enhancements } from './enhancements.js';
@@ -90,6 +91,13 @@ declare global {
         /** The current display-scale layout (display/display_scale.ts). */
         novaScaleLayout?: () => ScaleLayout;
         /** The display-scale preferences, live. */
+        /** Smooth ship rotation's in-between cache
+         * (display/smooth_rotation.ts): progress and memory, and the
+         * scheduler itself for the harnesses. */
+        novaSmoothRotation?: {
+            stats(): ReturnType<SmoothRotationScheduler['stats']> | undefined;
+            scheduler(): SmoothRotationScheduler | undefined;
+        };
         novaDisplayScale?: {
             get(): DisplaySettings,
             set(next: Partial<DisplaySettings>): DisplaySettings,

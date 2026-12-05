@@ -121,6 +121,8 @@ function buildSilhouette(silhouette: Silhouette, animation: Animation,
         graphic.container.filters = [makeGrey()];
         graphic.container.zIndex = ZIndex.SHIP;
         graphic.container.visible = false;
+        // A ship's silhouette: its heading the ship way (smooth_rotation.ts).
+        graphic.shipRotation = true;
         graphic.rotation = silhouette.heading;
         silhouette.graphic = graphic;
         space.addChild(graphic.container);

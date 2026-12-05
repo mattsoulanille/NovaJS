@@ -32,6 +32,17 @@ await esbuild.build({
     }
 });
 
+// Smooth ship rotation worker bundle (display/smooth_rotation.ts): the
+// optical-flow in-betweens are computed off the main thread.
+await esbuild.build({
+    entryPoints: [path.join(__dirname, 'src/display/smooth_rotation_worker.ts')],
+    outfile: path.join(__dirname, 'dist/src/display/smooth_rotation_worker_bundle.js'),
+    bundle: true,
+    sourcemap: true,
+    platform: 'browser',
+    format: 'esm',
+});
+
 // Nova Parse Worker bundle
 await esbuild.build({
     entryPoints: [path.join(__dirname, 'src/server/parsing/nova_parse_worker.ts')],

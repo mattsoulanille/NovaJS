@@ -6,9 +6,25 @@ import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data
 import { texturesFromFrames } from "./textures_from_frames.js";
 import { mod } from "../util/mod.js";
 import { getFrameAndAngle } from "../util/get_frame_and_angle.js";
+import { enhancementEnabled } from "../enhancements.js";
+import type { SmoothRotationLink } from "./smooth_rotation_link.js";
+import { smoothHeading } from "./smooth_rotation.js";
 
 
 const TWO_PI = 2 * Math.PI;
+
+/**
+ * How a sprite draws a heading between two of its sheet's frames:
+ * 'residual' rotates the nearer frame by the remainder (projectiles,
+ * asteroids, anything that is not a ship); 'ship' follows the Smooth ship
+ * rotation enhancement (smooth_rotation.ts): flow in-betweens when on,
+ * the original's snap to the nearest frame when off.
+ */
+export type RotationStyle = 'residual' | 'ship';
+
+/** What the rotation setter actually did ('fallback': a ship whose
+ * in-between is not made yet, drawn the residual way meanwhile). */
+type AppliedRotation = 'residual' | 'snap' | 'smooth' | 'fallback';
 
 export class SpriteSheetSprite {
     readonly pixiSprite = new PIXI.Sprite();
@@ -32,7 +48,16 @@ export class SpriteSheetSprite {
     private lastRotationSet?: AnimationImageIndex;
     private lastRotationFrame = -1;
     private lastPixiRotation = NaN;
+    private lastTexture?: PIXI.Texture;
+    private lastApplied?: AppliedRotation;
     size = { x: 0, y: 0 };
+    /** See {@link RotationStyle}; set per graphic (AnimationGraphic
+     * .shipRotation). */
+    rotationStyle: RotationStyle = 'residual';
+    /** The shän layer this sprite draws and the in-betweens its graphic
+     * shares, for the 'ship' style. */
+    layerName = '';
+    smoothLink?: SmoothRotationLink;
 
     constructor({ displayAssets, image }: { displayAssets: DisplayAssetDataInterface, image: AnimationImage }) {
         this.displayAssets = displayAssets;
@@ -152,29 +177,90 @@ export class SpriteSheetSprite {
         }
         // Divide rotation equally among the available rotation textures
         angle = mod(angle, TWO_PI);
+        const style = this.rotationStyle === 'residual' ? 'residual'
+            : enhancementEnabled('enhSmoothShipRotation') ? 'smooth' : 'snap';
         if (this.wrappedRotation === angle
             && this.lastRotationSet === this.textureSet
             && this.wrappedFrame === this.lastRotationFrame
             && this.pixiSprite.rotation === this.lastPixiRotation
-            && this.pixiSprite.texture === this.textures[this.wrappedFrame]) {
+            && this.pixiSprite.texture === this.lastTexture
+            // (A destroyed texture, e.g. a dropped in-between, has none.)
+            && this.lastTexture?.baseTexture
+            // A ship still waiting for its in-between ('fallback') looks
+            // again every frame.
+            && this.lastApplied === style) {
+            if (style === 'smooth') {
+                this.smoothLink?.group()?.touch();
+            }
             return;
         }
         const count = this.textureSet.length;
-
-        // Center the textures around the rotations they
-        // best represent instead of having them offset to the right.
-        let r = getFrameAndAngle(angle, count);
-        const textureSetLocalIndex = r.frame;
-        this.frame = textureSetLocalIndex + this.textureSet.start;
-        this.pixiSprite.rotation = r.angle;
+        let applied: AppliedRotation = style;
+        if (style === 'smooth') {
+            applied = this.applySmooth(angle) ? 'smooth' : 'fallback';
+        }
+        if (style === 'snap') {
+            const r = getFrameAndAngle(angle, count);
+            this.frame = r.frame + this.textureSet.start;
+            this.pixiSprite.rotation = 0;
+        } else if (applied !== 'smooth') {
+            // Center the textures around the rotations they
+            // best represent instead of having them offset to the right.
+            const r = getFrameAndAngle(angle, count);
+            this.frame = r.frame + this.textureSet.start;
+            this.pixiSprite.rotation = r.angle;
+        }
         this.wrappedRotation = angle;
         this.lastRotationSet = this.textureSet;
         this.lastRotationFrame = this.wrappedFrame;
         this.lastPixiRotation = this.pixiSprite.rotation;
+        this.lastTexture = this.pixiSprite.texture;
+        this.lastApplied = applied;
+    }
+
+    /**
+     * Draws `angle` from the flow in-betweens: the sheet frame itself on a
+     * frame's own position, else the in-between, unrotated. False when
+     * this sprite has no in-betweens or this gap's are not made yet (the
+     * caller then draws the residual way).
+     */
+    private applySmooth(angle: number): boolean {
+        const group = this.smoothLink?.group();
+        const count = this.textureSet.length;
+        if (!group || group.framesPer !== count || !this.textures) {
+            return false;
+        }
+        const start = this.textureSet.start;
+        const { gap, sub } = smoothHeading(angle, count, group.steps);
+        if (sub === 0) {
+            this.frame = start + gap;
+            this.pixiSprite.rotation = 0;
+            return true;
+        }
+        const texture = group.texture(this.layerName, start, gap, sub);
+        if (!texture) {
+            return false;
+        }
+        // The nearer sheet frame, for anything that reads `frame`.
+        this.wrappedFrame = start
+            + (2 * sub < group.steps ? gap : (gap + 1) % count);
+        this.pixiSprite.texture = texture;
+        this.pixiSprite.rotation = 0;
+        return true;
     }
 
     get rotation() {
         return this.wrappedRotation;
+    }
+
+    /** The sheet this sprite draws (its shän layer's image). */
+    get animationImage(): AnimationImage {
+        return this.image;
+    }
+
+    /** The sheet's frame textures, once loaded. */
+    get frameTextures(): readonly PIXI.Texture[] | undefined {
+        return this.textures;
     }
 
     static getFactory(displayAssets: DisplayAssetDataInterface) {

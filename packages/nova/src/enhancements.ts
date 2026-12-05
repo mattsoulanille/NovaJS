@@ -53,7 +53,8 @@ export type EnhancementKey =
     | 'enhFixedStarfield'
     | 'enhRespawn'
     | 'enhNovaStyleDialogs'
-    | 'enhSmoothFades';
+    | 'enhSmoothFades'
+    | 'enhSmoothShipRotation';
 
 /** One row of the NovaJS Enhancements dialog. */
 export interface EnhancementSpec {
@@ -307,6 +308,21 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'first; no haze.',
     },
     {
+        // display/smooth_rotation.ts, read by SpriteSheetSprite's
+        // rotation setter for ship graphics only. Matthew 2026-12-05:
+        // "we just rotate the sprite to interpolate, but this looks awful
+        // on a ship like the Pegasus ... Can we do a better interpolation
+        // method, maybe with some kind of pixel flow estimation". The
+        // original snaps to the nearest frame (no interpolation at all).
+        key: 'enhSmoothShipRotation',
+        label: 'Smooth ship rotation',
+        novajs: 'A turning ship shows in-between frames made from its own '
+            + 'sprites, about 2.5 degrees apart, so it turns smoothly '
+            + 'without rocking.',
+        original: 'A ship shows the nearest of its 36 or 64 headings, '
+            + 'stepping 10 or 5.6 degrees at a time.',
+    },
+    {
         // Sim state on the player's own ship, stamped by every insertion
         // (nova_plugin/player/respawn.ts; ship/death_plugin.ts
         // PlayerDeathSystem); the death sequence and the trip to the
@@ -419,6 +435,11 @@ export function overrideEnhancements(next: Partial<Enhancements>): void {
 
 /** Every enhancement's live state (stored values plus overrides). */
 export function currentEnhancements(): Enhancements {
+    return { ...storedEnhancements(), ...overrides };
+}
+
+/** The stored values (no overrides), read once and cached. */
+function storedEnhancements(): Enhancements {
     if (!cache) {
         let stored: StoredEnhancements | undefined;
         try {
@@ -428,11 +449,12 @@ export function currentEnhancements(): Enhancements {
         }
         cache = resolveEnhancements(stored);
     }
-    return { ...cache, ...overrides };
+    return cache;
 }
 
 /** Whether one enhancement is on right now. Cheap enough to call per
- * frame or per event: the stored values are read once and cached. */
+ * frame, per sprite (Smooth ship rotation does): the stored values are
+ * read once and cached, and nothing is allocated. */
 export function enhancementEnabled(key: EnhancementKey): boolean {
-    return overrides[key] ?? currentEnhancements()[key];
+    return overrides[key] ?? storedEnhancements()[key];
 }

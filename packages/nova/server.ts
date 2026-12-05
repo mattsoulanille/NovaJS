@@ -108,6 +108,18 @@ app.get("/title_music.mp3", (_req, res) => {
     });
 });
 
+// The Smooth ship rotation worker (src/display/smooth_rotation.ts
+// SMOOTH_ROTATION_WORKER_URL), a module worker bundled beside the browser
+// bundle; no-cache like the bundles (setup_routes.ts), before the
+// catch-all.
+for (const file of ["smooth_rotation_worker_bundle.js",
+    "smooth_rotation_worker_bundle.js.map"]) {
+    const filePath = path.join(__dirname, "src/display", file);
+    app.get("/" + file, (_req, res) => {
+        res.set('Cache-Control', 'no-cache').sendFile(filePath);
+    });
+}
+
 // The Galactic Racing Network's race movies (the dësc MovieFile field's
 // "Race N.mov"), straight from the same folder: src/server/movie_route.ts.
 registerMovieRoute(app, path.join(novaDataPath, "Nova Files"));

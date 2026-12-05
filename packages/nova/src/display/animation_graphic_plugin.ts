@@ -72,6 +72,9 @@ const AnimationGraphicLoader = ProvideAsync({
  * died) and in the entity's draw layer.
  */
 function prepareGraphic(graphic: AnimationGraphic, entity: Entity) {
+    // A ship's headings follow Smooth ship rotation (smooth_rotation.ts);
+    // shots, rocks and the rest keep the residual rotation.
+    graphic.shipRotation = entity.components.has(ShipComponent);
     const movement = entity.components.get(MovementStateComponent);
     if (movement) {
         graphic.container.position.x = movement.position.x;

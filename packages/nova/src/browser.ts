@@ -87,6 +87,7 @@ import {
 import { runTitle } from "./title/title_flow.js";
 import { loadButtonLabels } from "./spaceport/button_labels.js";
 import { liveSystem } from "./client/client_state.js";
+import { sharedSmoothRotationScheduler } from "./display/smooth_rotation.js";
 import "./window_hooks.js";
 
 
@@ -244,6 +245,12 @@ function setDisplaySettings(next: Partial<DisplaySettings>): DisplaySettings {
     return { ...displaySettings };
 }
 window.novaDisplayScale = { get: getDisplaySettings, set: setDisplaySettings };
+// Smooth ship rotation (display/smooth_rotation.ts): `novaSmoothRotation
+// .stats()` shows how far the in-betweens are and what they cost.
+window.novaSmoothRotation = {
+    stats: () => sharedSmoothRotationScheduler()?.stats(),
+    scheduler: () => sharedSmoothRotationScheduler(),
+};
 
 // The NovaJS Enhancements toggles (enhancements.ts) read the ACTIVE
 // pilot's settings; the registry clears their cache on every write, so a

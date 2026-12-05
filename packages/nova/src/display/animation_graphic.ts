@@ -5,6 +5,7 @@ import { Animation, BlinkPattern } from "novadatainterface/animation";
 import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data.js";
 import { SpriteSheetSprite } from "./sprite_sheet_sprite.js";
 import { ShipMotionDisplayState } from "./ship_motion_display.js";
+import { SmoothRotationLink } from "./smooth_rotation_link.js";
 
 /**
  * An AnimationGraphic is responsible for managing all the PIXI Sprites
@@ -245,6 +246,42 @@ export class AnimationGraphic {
         for (const sprite of this.sprites.values()) {
             sprite.setFramesToUse(frames);
         }
+    }
+
+    private smoothLink?: SmoothRotationLink;
+    private wrappedShipRotation = false;
+
+    /**
+     * Whether this graphic is a ship's, whose headings follow the Smooth
+     * ship rotation enhancement (smooth_rotation.ts) on every layer
+     * together; otherwise (projectiles, asteroids, planets) the nearer
+     * frame is rotated by the remainder. Set whenever the graphic is
+     * handed to an entity (it may be pooled), once built.
+     */
+    get shipRotation(): boolean {
+        return this.wrappedShipRotation;
+    }
+
+    set shipRotation(ship: boolean) {
+        if (ship && !this.smoothLink && this.built) {
+            const layers = [];
+            for (const [name, sprite] of this.sprites) {
+                const textures = sprite.frameTextures;
+                if (textures) {
+                    layers.push({
+                        name, image: sprite.animationImage, textures,
+                    });
+                }
+            }
+            this.smoothLink = new SmoothRotationLink(layers);
+        }
+        this.wrappedShipRotation = ship;
+        for (const [name, sprite] of this.sprites) {
+            sprite.rotationStyle = ship ? 'ship' : 'residual';
+            sprite.layerName = name;
+            sprite.smoothLink = ship ? this.smoothLink : undefined;
+        }
+        this.rotation = this.wrappedRotation;
     }
 
     get rotation() {
