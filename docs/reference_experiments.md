@@ -40572,6 +40572,23 @@ layer was ~16,000 circle vertices; no pre-rendering per level was needed.
 A zoom now redraws the ~1,000-segment lane layer (1 screen px), which a
 pan does not.
 
+**Follow-up (map-ring-offset, 2026-12-05).** Matthew, on a Retina Mac:
+"Systems are very small and sometimes not properly connected." The ring
+textures were buffer textures, which take `PIXI.settings.RESOLUTION`
+(devicePixelRatio x the global scale): at devicePixelRatio 2 the 8 x 8
+ring was 4 x 4 pane px (12 x 12 -> 6 x 6 at 237 %) and still offset -4
+(-6), so every ring sat a constant 2 (3) pane px up-left of its lanes
+(his shot: 6 device px at 237 %). Any global scale but 100 % did the
+same at devicePixelRatio 1. Now the textures are one texel a map px, a
+"map px" being one of the original's screen pixels drawn as a whole
+square of round(device px per pane px) device px (crisp; at a fractional
+125 / 150 % UI scale the marks are a little smaller / larger than the
+pane round them), placed by the same floor rule on that grid, and the
+lanes, route lines and gate arrows END on the same corners (an odd-width
+pen half a device px right / down), so they are redrawn on a pan too.
+`N/spaceport/starmap_markers.ts` MapPixelGrid / DeviceFrameContainer;
+specs in starmap_markers_test.ts "on any screen".
+
 Confidence: high for the sizes, patterns, colours, name rule and floor
 placement (16 systems x 7 levels measured by hand-written flood fills,
 plus every stock system in view for the scales and the whole-product
