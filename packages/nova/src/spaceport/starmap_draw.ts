@@ -61,7 +61,8 @@ export const SYSTEM_INTERIOR_COLOR = 0x000000;
  * the destination's, with a barbed head at the destination (each barb about
  * 6.5 px back and 6.5 px across, i.e. 9 px at 45 degrees). The PICKED lane
  * is drawn white with a 3 px pen (the barbs thicken with it). Widths and
- * the barb are screen px at every zoom, the original's fixed pen.
+ * the barb are map px (the original's screen px) at every zoom, the
+ * original's fixed pen.
  */
 export const HYPERGATE_LINK_COLOR = 0x00adef;
 export const HYPERGATE_PICKED_COLOR = 0xffffff;
@@ -300,29 +301,52 @@ export function systemDotColor(explored: boolean,
     }
 }
 
-/** One line from `a`'s centre to `b`'s, `width` laid-out units wide,
+/**
+ * Where the map's pens put a system and how wide a map pixel is, in
+ * laid-out units: the map's pixel grid (starmap_markers.ts MapPixelGrid),
+ * so the lanes and the route lines end on the corner the system's ring
+ * centres on.
+ */
+export interface PenGrid {
+    /** The laid-out point a pen `width` map px wide ends on at
+     * `system`. */
+    end(system: SystemData, width?: number): [number, number];
+    /** One map px in laid-out units. */
+    readonly px: number;
+}
+
+/** Each system's exact laid-out point, one laid-out unit a map px: the
+ * pens without a map round them (specs). */
+export const EXACT_PENS: PenGrid = {
+    end: system => scalePos(system.position),
+    px: 1,
+};
+
+/** One line from `a`'s centre to `b`'s on `grid`, `width` map px wide,
  * shifted by (`dx`, `dy`) laid-out units. */
 export function drawLink(graphics: PIXI.Graphics, a: SystemData, b: SystemData,
-    color: number, width: number, dx = 0, dy = 0) {
-    const [ax, ay] = scalePos(a.position);
-    const [bx, by] = scalePos(b.position);
-    graphics.lineStyle(width, color);
+    color: number, width: number, grid: PenGrid = EXACT_PENS, dx = 0,
+    dy = 0) {
+    const [ax, ay] = grid.end(a, width);
+    const [bx, by] = grid.end(b, width);
+    graphics.lineStyle(width * grid.px, color);
     graphics.moveTo(ax + dx, ay + dy);
     graphics.lineTo(bx + dx, by + dy);
 }
 
 /**
- * Draws the hyperspace lanes, 1 SCREEN px wide at every zoom as on the
- * original (maprings: a 1 px #4a4a4a line at all seven levels); `px` is
- * one screen px in laid-out units (1 / the map's zoom), so the layer is
- * redrawn when the zoom changes. (The gate map's hypergate arrows are a
- * layer of their own, over the dots: {@link drawGatePickOverlay}.)
+ * Draws the hyperspace lanes, 1 map px wide at every zoom as on the
+ * original (maprings: a 1 px #4a4a4a line at all seven levels), ring
+ * centre to ring centre on `grid`; so the layer is redrawn when the zoom
+ * or the pan changes. (The gate map's hypergate arrows are a layer of
+ * their own, over the dots: {@link drawGatePickOverlay}.)
  */
 export function drawLinks(graphics: PIXI.Graphics,
-    links: readonly [SystemData, SystemData][], color = LANE_COLOR, px = 1) {
+    links: readonly [SystemData, SystemData][], color = LANE_COLOR,
+    grid: PenGrid = EXACT_PENS) {
     graphics.clear();
     for (const [source, dest] of links) {
-        drawLink(graphics, source, dest, color, px);
+        drawLink(graphics, source, dest, color, 1, grid);
     }
 }
 
@@ -350,12 +374,14 @@ export function arrowBarbs(from: readonly [number, number],
     ];
 }
 
-/** One hypergate arrow, `from`'s centre to `to`'s, head at `to`; `px` is
- * one screen px in laid-out units. */
+/** One hypergate arrow `widthPx` map px wide, `from`'s centre to `to`'s on
+ * `grid`, head at `to`. */
 export function drawGateArrow(g: PIXI.Graphics, from: SystemData,
-    to: SystemData, color: number, widthPx: number, px = 1) {
-    const start = scalePos(from.position);
-    const tip = scalePos(to.position);
+    to: SystemData, color: number, widthPx: number,
+    grid: PenGrid = EXACT_PENS) {
+    const px = grid.px;
+    const start = grid.end(from, widthPx);
+    const tip = grid.end(to, widthPx);
     const barbs = arrowBarbs(start, tip, HYPERGATE_BARB_PX * px);
     if (!barbs) {
         return;
@@ -383,31 +409,38 @@ export interface RouteOverlay {
 }
 
 /**
- * Draws the route lines, 1 screen px = `px` laid-out units (1 / the map's
- * zoom), into two layers: `under` (beneath the lanes) gets the STRONG
- * multi-jump route, a 2 px green pen shifted half a px right and down, so
- * the lane drawn over it leaves one green pixel beside it as on the
- * original; `over` (above the lanes) gets the WEAK single-jump route, a
- * 1 px #009c00 line on the lane itself. Both lie under the dots, whose
- * black interiors cut them at the rings. The marks round the systems
- * (current centre, brackets, pinned boxes) are starmap_markers.ts sprites.
+ * Draws the route lines in map px on `grid` into two layers: `under`
+ * (beneath the lanes) gets the STRONG multi-jump route, a 2 px green pen
+ * on the lane shifted half a px right and down, so the lane drawn over it
+ * leaves one green pixel beside it as on the original; `over` (above the
+ * lanes) gets the WEAK single-jump route, a 1 px #009c00 line on the lane
+ * itself. Both lie under the dots, whose black interiors cut them at the
+ * rings. The marks round the systems (current centre, brackets, pinned
+ * boxes) are starmap_markers.ts sprites.
  */
 export function drawRouteOverlay(under: PIXI.Graphics, over: PIXI.Graphics,
-    route: RouteOverlay, px = 1) {
+    route: RouteOverlay, grid: PenGrid = EXACT_PENS) {
     under.clear();
     over.clear();
     if (route.single && route.current) {
-        drawLink(over, route.current, route.single, ROUTE_SINGLE_COLOR, px);
+        drawLink(over, route.current, route.single, ROUTE_SINGLE_COLOR, 1,
+            grid);
     }
     // On the minimap the route's first hop goes pale while a pick there is
     // the next jump.
+    const px = grid.px;
     let prev = route.current;
     route.multi.forEach((system, i) => {
         if (prev) {
             const pale = i === 0 && (route.paleFirstHop ?? false);
-            drawLink(under, prev, system,
-                pale ? MINI_ROUTE_PALE_COLOR : ROUTE_MULTI_COLOR,
-                2 * px, px / 2, px / 2);
+            // The lane's own line, half a px over: its ends are the
+            // lane's (a 1 px pen's), not a 2 px pen's.
+            const [ax, ay] = grid.end(prev, 1);
+            const [bx, by] = grid.end(system, 1);
+            under.lineStyle(2 * px,
+                pale ? MINI_ROUTE_PALE_COLOR : ROUTE_MULTI_COLOR);
+            under.moveTo(ax + px / 2, ay + px / 2);
+            under.lineTo(bx + px / 2, by + px / 2);
         }
         prev = system;
     });
@@ -425,19 +458,19 @@ export interface GatePickOverlay {
  * Draws the hypergate map's arrows, ABOVE the dots as the original does
  * (its arrow crosses the destination's ring; reference "Gate map, wave
  * 24"): the cyan arrows and the picked route in white over them, their
- * pens and barbs in screen px (`px` laid-out units each) at every zoom,
- * as the original's fixed pen. The current system's centre and the
- * brackets are starmap_markers.ts sprites above them.
+ * pens and barbs in map px on `grid` at every zoom, as the original's
+ * fixed pen. The current system's centre and the brackets are
+ * starmap_markers.ts sprites above them.
  */
 export function drawGatePickOverlay(g: PIXI.Graphics,
-    overlay: GatePickOverlay, px = 1) {
+    overlay: GatePickOverlay, grid: PenGrid = EXACT_PENS) {
     g.clear();
     for (const [from, to] of overlay.arrows) {
         drawGateArrow(g, from, to, HYPERGATE_LINK_COLOR,
-            HYPERGATE_LINK_WIDTH_PX, px);
+            HYPERGATE_LINK_WIDTH_PX, grid);
     }
     for (const [from, to] of overlay.route) {
         drawGateArrow(g, from, to, HYPERGATE_PICKED_COLOR,
-            HYPERGATE_PICKED_WIDTH_PX, px);
+            HYPERGATE_PICKED_WIDTH_PX, grid);
     }
 }

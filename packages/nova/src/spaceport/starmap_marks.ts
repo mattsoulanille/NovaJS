@@ -52,7 +52,7 @@ export interface MissionMarkTextures {
  * (mission_bbs/notes.txt). Additive and decorative: added to `layer`, the
  * map's fixed-size marks (starmap_markers.ts), so the sprites pan with the
  * map at their native size whatever the zoom, beside a ring whose half
- * size is `ringHalf()` screen px, and never intercept clicks. Marks whose
+ * size is `ringHalf()` map px, and never intercept clicks. Marks whose
  * system is NCB-hidden (not in `systems`) are skipped; marks on unexplored
  * systems still render. Nothing is built when no icons were preloaded
  * (standalone/test graphs) or there are no marks; returns whether

@@ -22,13 +22,14 @@ import {
 } from "./route.js";
 import {
     CURRENT_SYSTEM_CENTER_COLOR, drawGatePickOverlay, drawLinks,
-    drawRouteOverlay, GATE_MAP_LANE_COLOR, LANE_COLOR,
+    drawRouteOverlay, GATE_MAP_LANE_COLOR, GatePickOverlay, LANE_COLOR,
     installLabelFont, labelFontReady, makeSystemLabel, MapRefusal,
-    SELECT_COLOR, systemDotColor,
+    RouteOverlay, SELECT_COLOR, systemDotColor,
 } from "./starmap_draw.js";
 import {
-    allLabelsShown, FixedSizeLayer, LABEL_OFFSET_X, LABEL_OFFSET_Y,
-    largeMarks, MarkKind, markOffset, markTexture, placementBias,
+    allLabelsShown, DeviceFrame, DeviceFrameContainer, FixedSizeLayer,
+    LABEL_OFFSET_X, LABEL_OFFSET_Y, largeMarks, MapPixelGrid, MarkKind,
+    markOffset, markTexture, placementBias, UNIT_FRAME,
 } from "./starmap_markers.js";
 import { drawTerritory, TerritoryOwner, TerritorySite } from "./starmap_borders.js";
 import { bindMapPointer } from "./starmap_input.js";
@@ -210,7 +211,19 @@ export interface SystemGraphOptions {
 const BORDER_REPAINT_MS = 150;
 
 export class SystemGraph {
-    readonly container = new PIXI.Container();
+    /** The pane, which follows where it lands on the screen's pixels
+     * ({@link setDeviceFrame}). */
+    readonly container: PIXI.Container = new DeviceFrameContainer(
+        frame => this.setDeviceFrame(frame));
+    /** Where the pane sits on the screen's device pixels: 1:1 until it is
+     * first drawn (starmap_markers.ts MapPixelGrid). */
+    private device: DeviceFrame = UNIT_FRAME;
+    /** The resolved route lines and gate arrows, redrawn on the map's
+     * pixel grid at every move of the view (layoutMarks). */
+    private routeLines: RouteOverlay = { multi: [] };
+    private gateArrows: GatePickOverlay = { arrows: [], route: [] };
+    /** The grid the lanes were last drawn on (layoutMarks). */
+    private pensKey?: string;
     /** Emits the plainly-clicked system (route mode), or the picked one
      * (destination-picker mode), for the properties panel. */
     readonly infoSelection = new Subject<string>();
@@ -510,9 +523,23 @@ export class SystemGraph {
         this.paintBorders();
     }
 
-    /** One screen px in laid-out units at the current zoom. */
-    private get px(): number {
-        return 1 / this.viewport.zoom;
+    /** The map's pixel grid where the view and the pane now are
+     * (starmap_markers.ts MapPixelGrid). */
+    private grid(): MapPixelGrid {
+        const zoom = this.viewport.zoom;
+        return new MapPixelGrid(zoom, this.viewport.mapContainer.position,
+            placementBias(BASE_SCALE * zoom), this.device);
+    }
+
+    /**
+     * Puts the map's pixels on the screen's for a pane at `frame` on the
+     * device pixels (starmap_markers.ts MapPixelGrid): before each render
+     * that finds the pane moved or rescaled (DeviceFrameContainer), and
+     * from specs.
+     */
+    setDeviceFrame(frame: DeviceFrame) {
+        this.device = frame;
+        this.layoutMarks();
     }
 
     /**
@@ -521,7 +548,7 @@ export class SystemGraph {
      * re-scales the rings, marks and labels, picks the ring size for the
      * scale (the large ones at 237 %), names every system only from 100 %
      * up (the bracketed one always), and redraws the 1 px lanes and the
-     * route and gate pens. A pan only re-snaps the marks
+     * route and gate pens. A pan re-snaps the marks and redraws the pens
      * ({@link layoutMarks}).
      */
     private layoutForZoom() {
@@ -534,29 +561,47 @@ export class SystemGraph {
             }
         }
         this.layoutMarks();
-        drawLinks(this.linkGraphics, this.links, this.laneColor, this.px);
-        // The marks (refreshing the names), and the route / gate pens.
+        // The marks, refreshing the names.
         if (this.selectable) {
             this.drawSelection();
         } else {
             this.drawRoute();
-            if (this.gateLinks.length > 0) {
-                drawGatePickOverlay(this.gateGraphics,
-                    { arrows: this.gateLinks, route: [] }, this.px);
-            }
         }
     }
 
-    /** Re-scales the fixed-size layers for the zoom and snaps them to
-     * whole pixels where the map now sits (starmap_markers.ts
-     * FixedSizeLayer): after a zoom and after every move of the view. */
+    /**
+     * Re-scales the fixed-size layers for the zoom and snaps them to the
+     * map's pixels where the map and the pane now sit (starmap_markers.ts
+     * FixedSizeLayer), and redraws the lanes, the route and the gate
+     * arrows to the same corners: after a zoom, after every move of the
+     * view and when the pane moves on the screen's pixels. The pens only
+     * when the grid moved: a zoom lays out twice (layoutForZoom, then its
+     * viewMoved).
+     */
     private layoutMarks() {
-        const zoom = this.viewport.zoom;
-        const origin = this.viewport.mapContainer.position;
-        const bias = placementBias(BASE_SCALE * zoom);
+        const grid = this.grid();
         for (const layer of [this.dotLayer, this.markLayer, this.labelLayer,
             this.missionLayer]) {
-            layer.layout(zoom, origin, bias);
+            layer.layout(grid);
+        }
+        const origin = this.viewport.mapContainer.position;
+        const d = this.device;
+        const key = [grid.zoom, origin.x, origin.y, d.scale, d.x, d.y]
+            .join(' ');
+        if (key === this.pensKey) {
+            return;
+        }
+        this.pensKey = key;
+        drawLinks(this.linkGraphics, this.links, this.laneColor, grid);
+        if (this.selectable) {
+            drawGatePickOverlay(this.gateGraphics, this.gateArrows, grid);
+        } else {
+            drawRouteOverlay(this.routeUnderGraphics, this.routeGraphics,
+                this.routeLines, grid);
+            if (this.gateLinks.length > 0) {
+                drawGatePickOverlay(this.gateGraphics,
+                    { arrows: this.gateLinks, route: [] }, grid);
+            }
         }
     }
 
@@ -598,9 +643,7 @@ export class SystemGraph {
         if (bracketed) {
             add('bracket', bracketed, SELECT_COLOR);
         }
-        this.markLayer.layout(this.viewport.zoom,
-            this.viewport.mapContainer.position,
-            placementBias(BASE_SCALE * this.viewport.zoom));
+        this.markLayer.layout(this.grid());
         this.bracketed = bracketed?.id;
         this.refreshLabels();
     }
@@ -1232,8 +1275,8 @@ export class SystemGraph {
         const route = picked === undefined ? []
             : resolveGateLinks(this.systems, this.gateRoutes.get(picked)
                 ?? [[this.currentSystem, picked]]);
-        drawGatePickOverlay(this.gateGraphics,
-            { arrows: this.gateLinks, route }, this.px);
+        this.gateArrows = { arrows: this.gateLinks, route };
+        drawGatePickOverlay(this.gateGraphics, this.gateArrows, this.grid());
         // The brackets on the pick (or a system a Find focused), or on the
         // current system while nothing is (measured, "Gate map, wave 24").
         this.drawMarks(
@@ -1342,7 +1385,7 @@ export class SystemGraph {
         }
         const multi = expandRoute(this.adj, this.currentSystem, this.pinned,
             this.samePlace, this.passable);
-        drawRouteOverlay(this.routeUnderGraphics, this.routeGraphics, {
+        this.routeLines = {
             // The minimap pales the route's first hop while a pick of its
             // own is the next jump (wave 41).
             paleFirstHop: this.miniMap && this.singleFirst
@@ -1351,7 +1394,9 @@ export class SystemGraph {
             single: this.single === undefined
                 ? undefined : this.systems.get(this.single),
             multi: this.onMap(multi),
-        }, this.px);
+        };
+        drawRouteOverlay(this.routeUnderGraphics, this.routeGraphics,
+            this.routeLines, this.grid());
         const bracketed = this.miniMap
             ? (this.infoSelected !== this.currentSystem
                 ? this.infoSelected : undefined)

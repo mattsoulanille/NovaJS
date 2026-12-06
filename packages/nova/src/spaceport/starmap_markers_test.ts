@@ -6,7 +6,8 @@ import {
     CURRENT_SYSTEM_CENTER_COLOR, ROUTE_SINGLE_COLOR, SELECT_COLOR,
 } from './starmap_draw.js';
 import {
-    allLabelsShown, largeMarks, markTexture, patternCells,
+    allLabelsShown, DeviceFrame, devicePxPerMapPx, largeMarks, MapPixelGrid,
+    MarkKind, markTexture, patternCells,
 } from './starmap_markers.js';
 import { ORIGINAL_MAP_SCALES, scalePos } from './starmap_viewport.js';
 import { SystemGraph } from './system_graph.js';
@@ -199,6 +200,207 @@ describe('the star map\'s fixed-size marks (maprings)', () => {
             const g = layers(graph).routeGraphics;
             (g as unknown as { finishPoly(): void }).finishPoly();
             expect(g.geometry.graphicsData.length).toBe(0);
+        });
+
+        /**
+         * The map on a scaled or Retina screen (Matthew, 2026-12-05, a
+         * devicePixelRatio 2 Mac: every ring a quarter of its size and
+         * drawn from the corner it should centre on, so a constant few px
+         * up-left of its lanes). Device frames: 1:1 (the original's
+         * window); 2:1 (Retina, or a 200 % UI scale), on a whole and on a
+         * half device px; 3:1; and the fractional 1.25, 1.5 and 2.5
+         * (125 % / 150 % UI scales).
+         */
+        describe('on any screen', () => {
+            const FRAMES: DeviceFrame[] = [
+                { scale: 1, x: 126, y: 54 },
+                { scale: 2, x: 252, y: 108 },
+                { scale: 2, x: 860.5, y: 403.25 },
+                { scale: 3, x: 858, y: 372 },
+                { scale: 1.25, x: 237.5, y: 90 },
+                { scale: 1.5, x: 364.5, y: 127.5 },
+                { scale: 2.5, x: 715, y: 280.4 },
+            ];
+
+            /** A sprite's rect in DEVICE px. */
+            function deviceRect(graph: SystemGraph, frame: DeviceFrame,
+                s: { x: number, y: number, w: number, h: number }) {
+                return {
+                    x: frame.x + s.x * frame.scale,
+                    y: frame.y + s.y * frame.scale,
+                    w: s.w * frame.scale,
+                    h: s.h * frame.scale,
+                };
+            }
+
+            /** Every lane end in device px: the lane graphics' segments. */
+            function laneEnds(graph: SystemGraph, frame: DeviceFrame,
+                g: PIXI.Graphics) {
+                (g as unknown as { finishPoly(): void }).finishPoly();
+                const map = layers(graph).viewport.mapContainer;
+                const ends: [number, number][] = [];
+                for (const d of g.geometry.graphicsData) {
+                    const pts = (d.shape as PIXI.Polygon).points;
+                    for (let i = 0; i + 1 < pts.length; i += 2) {
+                        ends.push([
+                            frame.x + (map.position.x + pts[i]!
+                                * map.scale.x) * frame.scale,
+                            frame.y + (map.position.y + pts[i + 1]!
+                                * map.scale.x) * frame.scale,
+                        ]);
+                    }
+                }
+                return ends;
+            }
+
+            it('make each map px a whole square of device px', () => {
+                expect(FRAMES.map(f => devicePxPerMapPx(f.scale)))
+                    .toEqual([1, 2, 2, 3, 1, 2, 3]);
+                expect(devicePxPerMapPx(0.5)).toBe(1);
+            });
+
+            it('draw the rings 8 (12) map px, on whole device px, '
+                + 'centred on their lanes\' ends, at every zoom', () => {
+                const graph = new SystemGraph(systems, 'Sol');
+                for (const frame of FRAMES) {
+                    const n = devicePxPerMapPx(frame.scale);
+                    graph.setDeviceFrame(frame);
+                    for (const scale of LEVELS) {
+                        graph.zoomTo(scale / 2);
+                        graph.pan(0.37, -0.81);
+                        const what = `x${frame.scale} at (${frame.x}, `
+                            + `${frame.y}), ${scale}`;
+                        const large = largeMarks(scale);
+                        const half = (large ? 6 : 4) * n;
+                        const rings = sprites(graph).filter(s =>
+                            s.texture === markTexture('ring', large,
+                                0xc6c6c6))
+                            .map(s => deviceRect(graph, frame, s));
+                        expect(rings.length).withContext(what).toBe(5);
+                        for (const r of rings) {
+                            expect(r.w).withContext(what)
+                                .toBeCloseTo(2 * half, 6);
+                            expect(r.h).withContext(what)
+                                .toBeCloseTo(2 * half, 6);
+                            expect(Math.abs(r.x - Math.round(r.x)))
+                                .withContext(what).toBeLessThan(1e-6);
+                            expect(Math.abs(r.y - Math.round(r.y)))
+                                .withContext(what).toBeLessThan(1e-6);
+                        }
+                        // Each lane ends on a ring's centre corner; an
+                        // odd-width (1 device px) pen half a px right /
+                        // down of it.
+                        const nudge = n % 2 === 1 ? 0.5 : 0;
+                        const ends = laneEnds(graph, frame,
+                            layers(graph).linkGraphics);
+                        // Sol-Tau, Sol-Wolf, Tau-Merr: 6 ends.
+                        expect(ends.length).withContext(what).toBe(6);
+                        for (const [x, y] of ends) {
+                            const ring = rings.find(r =>
+                                Math.abs(r.x + half + nudge - x) < 1e-6
+                                && Math.abs(r.y + half + nudge - y) < 1e-6);
+                            expect(ring).withContext(`${what}: lane end `
+                                + `(${x}, ${y})`).toBeDefined();
+                        }
+                        // The lanes are one map px wide.
+                        const g = layers(graph).linkGraphics;
+                        for (const d of g.geometry.graphicsData) {
+                            expect(d.lineStyle.width * scale / 2
+                                * frame.scale).withContext(what)
+                                .toBeCloseTo(n, 6);
+                        }
+                    }
+                }
+            });
+
+            it('centre the current system\'s centre and the brackets on '
+                + 'the ring', () => {
+                const graph = new SystemGraph(systems, 'Sol');
+                for (const frame of FRAMES) {
+                    const n = devicePxPerMapPx(frame.scale);
+                    graph.setDeviceFrame(frame);
+                    for (const scale of [27 / 64, 16 / 9, 64 / 27]) {
+                        graph.zoomTo(scale / 2);
+                        graph.centerOn('Sol');
+                        const large = largeMarks(scale);
+                        const of = (kind: MarkKind, color: number) =>
+                            sprites(graph).filter(s => s.texture
+                                === markTexture(kind, large, color))
+                                .map(s => deviceRect(graph, frame, s))
+                                .map(r => [r.x + r.w / 2, r.y + r.h / 2]);
+                        const [ring] = of('ring', 0xc6c6c6)
+                            .filter(([x, y]) => Math.abs(x! - frame.x
+                                - 228 * frame.scale) < 3 * n
+                                && Math.abs(y! - frame.y
+                                    - 209 * frame.scale) < 3 * n);
+                        const what = `x${frame.scale}, ${scale}`;
+                        expect(ring).withContext(what).toBeDefined();
+                        const centres = of('centre',
+                            CURRENT_SYSTEM_CENTER_COLOR);
+                        expect(centres.length).withContext(what).toBe(1);
+                        expect(centres[0]![0]!).withContext(what)
+                            .toBeCloseTo(ring![0]!, 6);
+                        expect(centres[0]![1]!).withContext(what)
+                            .toBeCloseTo(ring![1]!, 6);
+                        // The brackets are an odd size: centred on the
+                        // map px right of / below the corner.
+                        const [bx, by] = of('bracket', SELECT_COLOR)[0]!;
+                        expect(bx! - n / 2).withContext(what)
+                            .toBeCloseTo(ring![0]!, 6);
+                        expect(by! - n / 2).withContext(what)
+                            .toBeCloseTo(ring![1]!, 6);
+                    }
+                }
+            });
+
+            it('keep the original\'s floored place in a 1:1 frame', () => {
+                // The 1:1 frame at the pane's own origin is the original's
+                // rule: floor(origin + d x k).
+                const graph = new SystemGraph(systems, 'Sol');
+                graph.setDeviceFrame({ scale: 1, x: 0, y: 0 });
+                graph.zoomTo(16 / 9 / 2);
+                graph.pan(0.5, 17.3);
+                const map = layers(graph).viewport.mapContainer;
+                const [sx, sy] = scalePos([-10, 30]).map((v, i) =>
+                    (i ? map.position.y : map.position.x) + v * map.scale.x);
+                const tau = sprites(graph).filter(s =>
+                    s.texture === markTexture('ring', false, 0xc6c6c6))
+                    .find(s => Math.abs(s.x + 4 - Math.floor(sx!)) < 1e-6);
+                expect(tau).toBeDefined();
+                expect(tau!.y + 4).toBeCloseTo(Math.floor(sy!), 6);
+            });
+
+            it('follow the pane when it moves on the screen', () => {
+                const grid = (frame: DeviceFrame) =>
+                    new MapPixelGrid(16 / 9 / 2, { x: 10.3, y: 20.6 }, 0,
+                        frame);
+                for (const frame of FRAMES) {
+                    const n = devicePxPerMapPx(frame.scale);
+                    const [cx, cy] = grid(frame).corner(17, -43);
+                    // Device px: a whole multiple of the map px from the
+                    // pane's (rounded) device origin.
+                    const dx = frame.x + cx * frame.scale - Math.round(frame.x);
+                    const dy = frame.y + cy * frame.scale - Math.round(frame.y);
+                    expect(Math.abs(dx / n - Math.round(dx / n)))
+                        .toBeLessThan(1e-9);
+                    expect(Math.abs(dy / n - Math.round(dy / n)))
+                        .toBeLessThan(1e-9);
+                }
+            });
+
+            it('are drawn from one texel a map px whatever PIXI\'s default '
+                + 'resolution', () => {
+                const saved = PIXI.settings.RESOLUTION;
+                PIXI.settings.RESOLUTION = 2;
+                try {
+                    // A colour no other spec has made a texture of.
+                    const t = markTexture('ring', false, 0x123457);
+                    expect(t.baseTexture.resolution).toBe(1);
+                    expect([t.width, t.height]).toEqual([8, 8]);
+                } finally {
+                    PIXI.settings.RESOLUTION = saved;
+                }
+            });
         });
 
         it('draw the single jump 1 px #009c00', () => {

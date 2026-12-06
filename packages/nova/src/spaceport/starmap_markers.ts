@@ -5,10 +5,14 @@
 // map's positions scale; so NovaJS draws them as nearest-neighbour sprites
 // of those exact patterns, counter-scaled against the map container's zoom
 // (FixedSizeLayer). Measured: reference "The star map at each zoom level
-// (maprings)".
+// (maprings)". A "map px" is one of the original's screen pixels: the
+// original was measured in an unscaled window, and NovaJS draws its pane
+// at the UI's scale, so a map px is that many device px (MapPixelGrid).
+import { SystemData } from "novadatainterface/system_data";
 import * as PIXI from 'pixi.js';
+import type { PenGrid } from './starmap_draw.js';
 import {
-    DEFAULT_PX_PER_UNIT, ORIGINAL_MAP_SCALES,
+    DEFAULT_PX_PER_UNIT, ORIGINAL_MAP_SCALES, scalePos,
 } from './starmap_viewport.js';
 
 /**
@@ -127,7 +131,7 @@ function boxPattern(size: number): Pattern {
 
 /**
  * Where a pattern's top-left pixel sits from the system's laid-out point,
- * in screen px: the ring's centre is the CORNER between its middle pixels
+ * in map px ({@link MapPixelGrid}): the ring's centre is the CORNER between its middle pixels
  * (Sol at 177.7 %: x 350..357, centred on 354.0), and the brackets centre
  * on the pixel right / below that corner (348..360).
  */
@@ -162,7 +166,7 @@ export function allLabelsShown(pxPerUnit: number): boolean {
 }
 
 /**
- * The name label's offset from the system's point, in screen px. On the
+ * The name label's offset from the system's point, in map px. On the
  * original the first glyph column is 7 px right of the ring's centre and
  * the capitals' top 3 px above it, at every zoom (Sol, Spica and the rest
  * at 177.7 and 237 % alike: the label does not move out with the larger
@@ -210,8 +214,8 @@ export function markTexture(kind: MarkKind, large: boolean,
     return texture;
 }
 
-/** The top-left offset (screen px) of a mark's pattern from its system's
- * point. */
+/** The top-left offset (map px) of a mark's pattern from its system's
+ * corner ({@link MapPixelGrid.corner}). */
 export function markOffset(kind: MarkKind, large: boolean): number {
     return PATTERNS[kind][large ? 'large' : 'small'][1];
 }
@@ -242,41 +246,174 @@ function patternTexture(pattern: Pattern, color: number): PIXI.Texture {
             pixels.set([0, 0, 0, 255], i);
         }
     }));
+    // One texel a map pixel, whatever the display: a buffer texture
+    // otherwise takes PIXI.settings.RESOLUTION, which browser.ts sets to
+    // devicePixelRatio x the global scale, and at 2 the 8 x 8 ring came
+    // out a 4 x 4 one, drawn from the corner it should centre on (Matthew,
+    // 2026-12-05: "systems are very small and sometimes not properly
+    // connected", a Retina screen).
     return PIXI.Texture.fromBuffer(pixels, width, height,
-        { scaleMode: PIXI.SCALE_MODES.NEAREST });
+        { scaleMode: PIXI.SCALE_MODES.NEAREST, resolution: 1 });
 }
 
-/** One display object kept at a fixed screen size at a laid-out point. */
+/**
+ * Where the map's pane sits on the screen's DEVICE pixels: `scale` device
+ * px per pane px (the renderer's resolution, devicePixelRatio x the global
+ * scale, times the UI scale and any other scale above the pane) and the
+ * pane's top-left in device px.
+ */
+export interface DeviceFrame {
+    readonly scale: number;
+    readonly x: number;
+    readonly y: number;
+}
+
+/** A pane drawn 1:1 at the device's origin: the frame before the first
+ * render, and the headless specs'. */
+export const UNIT_FRAME: DeviceFrame = { scale: 1, x: 0, y: 0 };
+
+/** Whether two frames place the map's pixels alike. */
+export function sameFrame(a: DeviceFrame, b: DeviceFrame | undefined)
+    : boolean {
+    return b !== undefined && Math.abs(a.scale - b.scale) < 1e-9
+        && Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+}
+
+/**
+ * How many device px wide one map px is in a frame of `scale` device px
+ * per pane px: the scale rounded to a whole number, at least 1, so each
+ * pixel of a mark's pattern is a whole square of device pixels and the
+ * marks and lanes stay as crisp as the original's. The pane's own scale
+ * may be fractional (a 125 % or 150 % UI scale); the map's pixels then
+ * come out a little smaller or larger than the pane round them (at 1.5,
+ * 2 device px, a third larger; at 1.25, 1, a fifth smaller), where a
+ * fractional texel would draw some of a ring's lines one device px wide
+ * and the rest two. At a whole scale (devicePixelRatio 1 or 2 with the
+ * scales at 100 %, or 200 %) the map is the original's, scaled whole.
+ */
+export function devicePxPerMapPx(scale: number): number {
+    return Math.max(1, Math.round(scale));
+}
+
+/**
+ * The map's pixel grid for one zoom, pan and {@link DeviceFrame}: where
+ * the fixed-size marks and the pens' ends go, in the pane (pane px) and in
+ * the map container (laid-out units, the container's own coordinates).
+ *
+ * The rule is the original's (maprings): a system's marks centre on a
+ * pixel CORNER, the floor of its pane position, origin + d x scale x
+ * (1 + bias) ({@link placementBias}), counted in map px from the pane's
+ * top-left, which is first put on a whole device pixel. In a 1:1 frame
+ * that is floor(origin + d x k) exactly; in a 2:1 one each map px is a
+ * 2 x 2 block of device pixels. Lanes and route lines END on the same
+ * corner ({@link end}), so they meet in the ring's middle at every zoom,
+ * UI scale and devicePixelRatio.
+ */
+export class MapPixelGrid implements PenGrid {
+    /** Device px per map px ({@link devicePxPerMapPx}). */
+    readonly devicePx: number;
+    /** One map px in pane px. */
+    readonly unit: number;
+    /** One map px in laid-out units (the map container's). */
+    readonly px: number;
+    private readonly k: number;
+    /** Map px per pane px. */
+    private readonly mapPxPerPanePx: number;
+    private readonly originX: number;
+    private readonly originY: number;
+
+    /**
+     * `zoom` the map container's scale, `origin` its position in the pane
+     * (where the laid-out (0, 0) is), `bias` the original's placement
+     * bias ({@link placementBias}), `device` where the pane sits on the
+     * screen's pixels.
+     */
+    constructor(readonly zoom = 1,
+        origin: { readonly x: number, readonly y: number } = { x: 0, y: 0 },
+        bias = 0, readonly device: DeviceFrame = UNIT_FRAME) {
+        this.devicePx = devicePxPerMapPx(device.scale);
+        this.unit = this.devicePx / device.scale;
+        this.px = this.unit / zoom;
+        this.k = zoom * (1 + bias);
+        this.mapPxPerPanePx = device.scale / this.devicePx;
+        this.originX = origin.x;
+        this.originY = origin.y;
+    }
+
+    /** The pane-px corner the marks of the laid-out point (x, y) centre
+     * on. */
+    corner(x: number, y: number): [number, number] {
+        return [this.axis(this.originX + x * this.k, this.device.x),
+            this.axis(this.originY + y * this.k, this.device.y)];
+    }
+
+    private axis(pane: number, deviceOrigin: number): number {
+        const ratio = this.mapPxPerPanePx;
+        const mapPx = Math.floor(ratio === 1 ? pane : pane * ratio);
+        const device = Math.round(deviceOrigin) + mapPx * this.devicePx;
+        return (device - deviceOrigin) / this.device.scale;
+    }
+
+    /** A pane point in laid-out units. */
+    private laidOut(paneX: number, paneY: number): [number, number] {
+        return [(paneX - this.originX) / this.zoom,
+            (paneY - this.originY) / this.zoom];
+    }
+
+    /** Where a display object `dx`, `dy` map px from the corner of the
+     * laid-out point (x, y) goes, in laid-out units. */
+    place(x: number, y: number, dx = 0, dy = 0): [number, number] {
+        const [cx, cy] = this.corner(x, y);
+        return this.laidOut(cx + dx * this.unit, cy + dy * this.unit);
+    }
+
+    /**
+     * Where a pen `width` map px wide ends at `system`, in laid-out units:
+     * on its corner, so a 2-device-px lane covers the pixel row each side
+     * of it, as the ring does; a pen an ODD number of device px wide
+     * cannot straddle the corner evenly and goes half a device px right /
+     * down, onto the pixels right of / below the corner (the 1 px lanes of
+     * the 1:1 original).
+     */
+    end(system: SystemData, width = 1): [number, number] {
+        const [x, y] = scalePos(system.position);
+        const [cx, cy] = this.corner(x, y);
+        const nudge = (width * this.devicePx) % 2 === 1
+            ? 0.5 / this.device.scale : 0;
+        return this.laidOut(cx + nudge, cy + nudge);
+    }
+}
+
+/** One display object kept at a fixed size at a laid-out point. */
 interface FixedItem {
     display: PIXI.Container;
     x: number;
     y: number;
-    /** Screen-px offset from the point, re-read at each layout. */
+    /** Map-px offset from the point's corner, re-read at each layout. */
     offset: () => readonly [number, number];
 }
 
 /**
- * Display objects that keep their SCREEN size while the map container they
- * sit in is zoomed: each is scaled by 1 / zoom and placed at its laid-out
- * point plus a screen-px offset, snapped DOWN to a whole pixel of the
- * map's pane, so a nearest-neighbour pattern lands texel for pixel (a point
- * half way between two pixels samples every texel edge ambiguously: rows
- * came out doubled and dropped). Down, as the original places its rings:
- * on seal (maprings) each ring's centre corner is the FLOOR of Sol's plus
- * the offset in screen px (Canopus 92.4 px left of Sol at 177.7 %: 93,
- * Alphara 88.9 px right: 88; 15 systems a level, every level).
- * {@link layout} after every zoom AND pan: the snap depends on where the
- * map container sits.
+ * Display objects that keep their size in MAP px while the map container
+ * they sit in is zoomed: each is scaled by one map px over the zoom and
+ * placed at its laid-out point's corner plus a map-px offset
+ * ({@link MapPixelGrid}), so a nearest-neighbour pattern lands one texel
+ * on each whole block of device pixels (a point half way between two
+ * pixels samples every texel edge ambiguously: rows came out doubled and
+ * dropped). The corner is the original's: on seal (maprings) each ring's
+ * centre corner is the FLOOR of Sol's plus the offset in screen px
+ * (Canopus 92.4 px left of Sol at 177.7 %: 93, Alphara 88.9 px right: 88;
+ * 15 systems a level, every level). {@link layout} after every zoom AND
+ * pan, and whenever the pane moves on the screen's pixels: the snap
+ * depends on where the map container and the pane sit.
  */
 export class FixedSizeLayer {
     readonly container = new PIXI.Container();
     private readonly items: FixedItem[] = [];
-    private zoom = 1;
-    private bias = 0;
-    private originX = 0;
-    private originY = 0;
+    private grid = new MapPixelGrid();
 
-    /** Adds `display` at laid-out (x, y), `offset` screen px from it. */
+    /** Adds `display` at laid-out (x, y), `offset` map px from its
+     * corner. */
     add(display: PIXI.Container, x: number, y: number,
         offset: () => readonly [number, number] = () => [0, 0]) {
         const item = { display, x, y, offset };
@@ -293,17 +430,9 @@ export class FixedSizeLayer {
         }
     }
 
-    /**
-     * Re-scales and re-places every item for the map's `zoom`, the map
-     * container sitting at `origin` in the pane (its position: where the
-     * laid-out (0, 0) is), the original's placement `bias`
-     * ({@link placementBias}).
-     */
-    layout(zoom: number, origin: { x: number, y: number }, bias = 0) {
-        this.zoom = zoom;
-        this.bias = bias;
-        this.originX = origin.x;
-        this.originY = origin.y;
+    /** Re-scales and re-places every item on `grid`. */
+    layout(grid: MapPixelGrid) {
+        this.grid = grid;
         for (const item of this.items) {
             this.place(item);
         }
@@ -311,12 +440,40 @@ export class FixedSizeLayer {
 
     private place(item: FixedItem) {
         const [dx, dy] = item.offset();
-        const z = this.zoom;
-        const k = z * (1 + this.bias);
-        const sx = Math.floor(this.originX + item.x * k) + dx;
-        const sy = Math.floor(this.originY + item.y * k) + dy;
-        item.display.scale.set(1 / z);
-        item.display.position.set((sx - this.originX) / z,
-            (sy - this.originY) / z);
+        item.display.scale.set(this.grid.px);
+        item.display.position.set(...this.grid.place(item.x, item.y, dx, dy));
+    }
+}
+
+/**
+ * A container that reports, just before it renders, where it sits on the
+ * screen's device pixels ({@link DeviceFrame}) whenever that changed: the
+ * first frame it is on screen, a window resize that moves it, a change of
+ * the UI or global scale or of devicePixelRatio. `onFrame` may move its
+ * children; their transforms are brought up to date before they draw.
+ * Renders into a texture (a snapshot of the screen) report nothing.
+ */
+export class DeviceFrameContainer extends PIXI.Container {
+    private frame?: DeviceFrame;
+
+    constructor(private readonly onFrame: (frame: DeviceFrame) => void) {
+        super();
+    }
+
+    override render(renderer: PIXI.Renderer) {
+        if (this.visible && this.renderable && this.worldAlpha > 0
+            && !renderer.renderTexture?.current) {
+            const t = this.worldTransform;
+            const r = renderer.resolution;
+            const frame = { scale: t.a * r, x: t.tx * r, y: t.ty * r };
+            if (frame.scale > 0 && !sameFrame(frame, this.frame)) {
+                this.frame = frame;
+                this.onFrame(frame);
+                for (const child of this.children) {
+                    child.updateTransform();
+                }
+            }
+        }
+        super.render(renderer);
     }
 }
