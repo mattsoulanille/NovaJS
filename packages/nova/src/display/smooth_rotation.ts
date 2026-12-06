@@ -258,10 +258,18 @@ function makeTextures(rect: PixelRect, frameWidth: number,
     if (rect.width === 0 || rect.height === 0) {
         return new Array<PIXI.Texture>(count).fill(PIXI.Texture.EMPTY);
     }
+    // One texel a sheet pixel, as the sheet's own frames (resolution 1,
+    // smoothRotationGroupFor): a buffer texture otherwise takes
+    // PIXI.settings.RESOLUTION, which browser.ts sets to devicePixelRatio
+    // x the global scale. At 2 the base came out half the size of the
+    // frames cut from it, every gap failed ("frame does not fit inside
+    // the base Texture") and no in-between was ever made on a Retina
+    // screen; at 1.25 the same; at any value it would draw them 1/R size.
     const base = PIXI.BaseTexture.fromBuffer(pixels, rect.width,
         rect.height * count, {
             alphaMode: PIXI.ALPHA_MODES.PMA,
             scaleMode: PIXI.SCALE_MODES.LINEAR,
+            resolution: 1,
         });
     const out: PIXI.Texture[] = [];
     for (let i = 0; i < count; i++) {
@@ -483,7 +491,13 @@ export function smoothRotationGroupFor(scheduler: SmoothRotationScheduler,
     for (const layer of layers) {
         if (layer.image.frames.normal?.length !== framesPer
             || layer.textures.length < framesPer
-            || layer.textures.length % framesPer !== 0) {
+            || layer.textures.length % framesPer !== 0
+            // The worker reads frame rects as sheet pixels and the
+            // in-betweens are made one texel a sheet pixel, which holds
+            // for a sheet PIXI loaded at resolution 1 (every sheet: its
+            // URL has no @2x); any other keeps the residual rotation
+            // rather than drawing at the wrong size.
+            || layer.textures.some(t => t.baseTexture.resolution !== 1)) {
             return undefined;
         }
     }

@@ -19,12 +19,16 @@ function image(id: string, framesPer: number): AnimationImage {
 }
 
 function layer(name: string, id: string, framesPer: number, frames = framesPer,
-    size = 8): SmoothLayerSource {
+    size = 8, resolution = 1): SmoothLayerSource {
     const textures = [];
-    const base = PIXI.BaseTexture.fromBuffer(new Uint8Array(4), 1, 1);
+    // As the game's sheets: loaded from a URL without @2x, resolution 1;
+    // `size` x `size` frames (pixels at resolution 1).
+    const px = size * resolution;
+    const base = PIXI.BaseTexture.fromBuffer(new Uint8Array(px * px * 4),
+        px, px, { resolution });
     for (let i = 0; i < frames; i++) {
         textures.push(new PIXI.Texture(base,
-            new PIXI.Rectangle(0, 0, 1, 1), new PIXI.Rectangle(0, 0, size, size)));
+            new PIXI.Rectangle(0, 0, size, size)));
     }
     return { name, image: image(id, framesPer), textures };
 }
@@ -142,6 +146,15 @@ describe('smooth_rotation', () => {
                 layer('baseImage', 'b', 16),
             ])).toBeUndefined();
         });
+
+        it('refuses a sheet PIXI holds at another resolution than 1', () => {
+            const scheduler = new SmoothRotationScheduler(new FakeBackend(),
+                () => 0);
+            expect(smoothRotationGroupFor(scheduler, [
+                layer('baseImage', 'b', 36),
+                layer('glowImage', 'g', 36, 36, 8, 2),
+            ])).toBeUndefined();
+        });
     });
 
     describe('SmoothRotationGroup + scheduler', () => {
@@ -206,6 +219,45 @@ describe('smooth_rotation', () => {
             }
             expect(group.bytes).toBe(4 * 3 * 4 * 4 * 3);
         });
+
+        // browser.ts sets PIXI.settings.RESOLUTION to devicePixelRatio x
+        // the global scale; a buffer texture made without its own
+        // resolution took it, and every gap failed on a Retina screen.
+        for (const resolution of [2, 1.25, 1.5, 2.5]) {
+            it(`makes in-betweens the sheet frames' size at a display `
+                + `resolution of ${resolution}`, async () => {
+                const saved = PIXI.settings.RESOLUTION;
+                PIXI.settings.RESOLUTION = resolution;
+                try {
+                    const backend = new FakeBackend();
+                    const scheduler = new SmoothRotationScheduler(backend,
+                        () => 0);
+                    const sheet = layer('baseImage', 'b', 36);
+                    const group = smoothRotationGroupFor(scheduler, [sheet])!;
+                    expect(group).toBeDefined();
+                    group.texture('baseImage', 0, 3, 1);
+                    await settle();
+                    await backend.answer();
+                    expect(scheduler.stats().jobsDone).toBe(1);
+                    for (const sub of [1, 2, 3]) {
+                        const t = group.texture('baseImage', 0, 3, sub)!;
+                        expect(t).toBeDefined();
+                        expect(t.baseTexture.resolution).toBe(1);
+                        expect(t.baseTexture.width).toBe(3);
+                        expect(t.baseTexture.height).toBe(4 * 3);
+                        // Drawn (anchor 0.5) over the same box as a
+                        // sheet frame: 8 x 8.
+                        expect(sheet.textures[0].width).toBe(8);
+                        expect(t.width).toBe(sheet.textures[0].width);
+                        expect(t.height).toBe(sheet.textures[0].height);
+                        expect(t.trim.width).toBe(3);
+                        expect(t.trim.height).toBe(4);
+                    }
+                } finally {
+                    PIXI.settings.RESOLUTION = saved;
+                }
+            });
+        }
 
         it('takes base set 0\'s flow for a layer set the hull lacks', async () => {
             const backend = new FakeBackend();
