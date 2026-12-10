@@ -525,13 +525,15 @@ export const WeaponsSystem = new System({
                     }
                     const shot = weapon.fireFromEntity(uuid, true,
                         weaponTarget);
+                    // No early break on a refused or targetless shot:
+                    // every fireFromEntity call advances the weapon's
+                    // exit-point cursor (synced WeaponState.exitIndex)
+                    // and, past the aim, draws the inaccuracy roll from
+                    // the seeded Random BEFORE fire() checks the shot
+                    // cap. Stopping the loop early skips those, which
+                    // changes every later draw whenever the cap is full
+                    // (the 'original' limits rule's 128 shots, routinely).
                     if (!shot) {
-                        if (weapon.capRefused
-                            || ('guidance' in weapon.data
-                                && (weapon.data.guidance === 'pointDefense'
-                                    || weapon.data.guidance === 'pointDefenseBeam'))) {
-                            break;
-                        }
                         continue;
                     }
                     if (usesAmmo) {
