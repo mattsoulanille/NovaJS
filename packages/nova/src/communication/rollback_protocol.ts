@@ -1703,6 +1703,29 @@ export const STATE_HASH_INTERVAL = 60;
 //    does NOT keep the two builds apart; the build-stamp handshake
 //    (common/version_handshake.ts) does. Hashes recorded by older builds
 //    (desync dumps, traces) are not comparable with this build's.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes; perf PR #392): WIRE SNAPSHOT CONTENTS shrink
+//    with no schema change. Hit/hurt/blast hulls are no longer carried
+//    (they were resting geometry) and neither are, on projectiles, their
+//    Projectile id, Guidance, MovementPhysics, CollisionHitter,
+//    CollisionVulnerability, VulnerableToPD, AnimationComponent (with a
+//    CreateTime) and an undamaged PD-vulnerable shot's Shield/Armor; on
+//    beams their CollisionHitter; on asteroids their DecoyTarget: the
+//    restoring world re-derives every one (core/entity_factory.ts
+//    conditional derivers; hulls posed from MovementState). New marker
+//    components ProxFuse (projectiles with a proximity fuse) and
+//    BlastRadius (a projectile blast's radius) are wire-derived or carried
+//    as plain JSON. CreateTime and Source now cross only through their
+//    serializer-registered codecs. Sim-state changes alongside: planets
+//    and other non-ships no longer carry IonizationColor or TargetIndex,
+//    so every room's desync-hash input changes. A snapshot from an older
+//    build restored by this one, or the reverse, would fork (an older
+//    build cannot rebuild what is now omitted). The derived wire schema
+//    fingerprint does NOT move (still b0a92eee3ec74ddd), so the schema
+//    join gate cannot tell the builds apart; the build-version handshake
+//    (common/version_handshake.ts shouldAdmitClient) is what keeps them
+//    out of one room.
 
 export const PROTOCOL_VERSION = 8;
 
