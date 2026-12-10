@@ -22,7 +22,7 @@ import { isInFlock } from "./flock.js";
 import { SimulationGameDataResource, SystemIdResource } from "../core/index.js";
 import { selectNearestHostile } from "./hostility.js";
 import { PlayerShipSelector } from "../player/index.js";
-import { ShipComponent, ShipDataComponent } from "../ship/index.js";
+import { ShipComponent, ShipDataComponent, VulnerableToPD } from "../ship/index.js";
 import { CloakControlSystem, Target, TargetComponent } from "../ship/index.js";
 import { ReturnToQueueSystem } from "../core/index.js";
 import { AggressionSweepSystem } from "./aggression_plugin.js";
@@ -243,9 +243,15 @@ const TargetRemovedSystem = new System({
     events: [DeleteEvent],
     args: [UUID, GetEntity, RunQuery, Emit] as const,
     step(uuid, entity, runQuery, emit) {
+        // Only something a TargetComponent can name: a ship, a decoy
+        // (asteroid), a stellar, or a point defense candidate (a
+        // PD-vulnerable missile is what a PD round's TargetComponent
+        // names: fireFromEntity sets it to the chosen prey). Anything
+        // else (a blaster bolt, a beam, a blast) is never a target.
         if (!entity.components.has(ShipComponent)
             && !entity.components.has(DecoyTargetComponent)
-            && !entity.components.has(PlanetDataComponent)) {
+            && !entity.components.has(PlanetDataComponent)
+            && !entity.components.has(VulnerableToPD)) {
             return;
         }
         const withTarget = runQuery(TargetsWithUuidQuery);
