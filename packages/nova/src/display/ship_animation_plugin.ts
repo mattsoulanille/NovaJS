@@ -3,7 +3,9 @@ import { Optional } from "nova_ecs/optional";
 import { Plugin } from "nova_ecs/plugin";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { Query } from "nova_ecs/query";
+import { Resource } from "nova_ecs/resource";
 import { System } from "nova_ecs/system";
+import { SingletonComponent } from "nova_ecs/world";
 import { ShipAnimationMode } from "novadatainterface/animation";
 import { AnimationComponent, SimulationGameDataResource } from '../nova_plugin/core/index.js';
 import { BeamDataComponent } from "../nova_plugin/combat/index.js";
@@ -167,6 +169,28 @@ export const ActiveBeamsQuery = new Query(
     [SourceComponent, BeamDataComponent] as const, 'ActiveBeamsQuery');
 
 /**
+ * Per-frame set of ship UUIDs that currently have at least one active beam,
+ * built ONCE per frame by {@link ActiveBeamSourcesSystem} so
+ * {@link ShipAnimationSystem} tests beam firing in O(1) per ship (`O(S + B)`
+ * instead of `O(S * B)`).
+ */
+export const ActiveBeamSourcesResource =
+    new Resource<Set<string>>('ActiveBeamSources');
+
+export const ActiveBeamSourcesSystem = new System({
+    name: 'ActiveBeamSourcesSystem',
+    args: [ActiveBeamsQuery, ActiveBeamSourcesResource,
+        SingletonComponent] as const,
+    step(activeBeams, sources) {
+        sources.clear();
+        for (let i = 0; i < activeBeams.length; i++) {
+            sources.add(activeBeams[i]![0]);
+        }
+    },
+    after: [FirstHostileBeepSystem],
+});
+
+/**
  * Whether any beam fired by this ship is still being emitted.
  *
  * Beams keep firing (for their shot duration) after the fire key is
@@ -298,10 +322,11 @@ export const ShipAnimationSystem = new System({
         Optional(IonizationColorComponent), Optional(CloakActiveComponent),
         Optional(DisabledComponent), PlayerScannerQuery, GetEntity, UUID,
         ActiveBeamsQuery, LocalPlayerQuery, Entities,
-        Optional(SimulationTimeResource)] as const,
+        Optional(SimulationTimeResource),
+        Optional(ActiveBeamSourcesResource)] as const,
     step(ship, weaponStates, gameData, animation, time, ionized, ionizationColor,
         cloakActive, disabled, playerScanners, entity, uuid, activeBeams,
-        localPlayers, entities, simTime) {
+        localPlayers, entities, simTime, activeBeamSources) {
         // For now, always hide the ship's shield. Tracker issue: flash
         // the shän shieldImage when the shields take a hit.
         const shield = animation.sprites.get('shieldImage');
@@ -313,23 +338,29 @@ export const ShipAnimationSystem = new System({
         // Destroyer's muzzle flashes) on top of the hull each time it
         // ACTUALLY emits a shot, then fade it back out at the shän's
         // WeapDecay rate. Real emission, never the held trigger: see
-        // shouldShowFiringAnimation. The overlay
-        // is an additive sprite in the same graphic as the base image, so
-        // ObjectDrawSystem's rotation write and (for multi-set ships like
-        // the Manticore) ShipBaseSetAnimationSystem's selectBaseSet keep
-        // it frame-aligned with the hull for free.
+        // shouldShowFiringAnimation.
         if (animation.sprites.has('weapImage')) {
-            const useFiringAnimation = (id: string) =>
-                gameData.data.Weapon.getCached(id)?.useFiringAnimation;
-            const realFire = latestRealFire(weaponStates, useFiringAnimation);
+            let realFire: number | undefined;
+            for (const [id, weaponState] of weaponStates) {
+                const lastFired = weaponState.lastFired;
+                if (lastFired === undefined
+                    || !gameData.data.Weapon.getCached(id)?.useFiringAnimation) {
+                    continue;
+                }
+                if (realFire === undefined || lastFired > realFire) {
+                    realFire = lastFired;
+                }
+            }
             // First frame for this graphic: adopt the ship's current shot
             // clock as the baseline instead of treating it as a new shot,
             // so a ship that fired before it came on screen arrives dark.
             const lastSeenFire = animation.weaponFireSeen
                 ? animation.lastWeaponFired : realFire;
-            const firing = shouldShowFiringAnimation(
-                uuid, weaponStates, useFiringAnimation, activeBeams,
-                lastSeenFire);
+            const beamFiring = activeBeamSources !== undefined
+                ? activeBeamSources.has(uuid)
+                : beamActiveFor(uuid, activeBeams);
+            const firing = beamFiring
+                || (realFire !== undefined && realFire !== lastSeenFire);
             animation.lastWeaponFired = realFire;
             animation.weaponFireSeen = true;
             animation.weaponFlashAlpha = advanceWeaponFlash(
@@ -341,12 +372,15 @@ export const ShipAnimationSystem = new System({
         // Flash the running lights per the ship's shän blink pattern (steady,
         // square strobe, triangle pulse, or random). A per-ship phase offset
         // from the uuid keeps a fleet of identical ships from blinking in
-        // unison. A disabled ship's lights go dark entirely (dead in space;
-        // EVN Bible ship disabling). Display-only; no sim state involved.
+        // unison (cached on the graphic so we never hash the UUID again).
         const runningLights = animation.sprites.get('lightImage');
         if (runningLights) {
+            if (animation.blinkPhaseUuid !== uuid) {
+                animation.blinkPhaseUuid = uuid;
+                animation.blinkPhase = blinkPhaseFromUuid(uuid);
+            }
             const light = runningLightState(
-                animation.blink, time.time, blinkPhaseFromUuid(uuid));
+                animation.blink, time.time, animation.blinkPhase!);
             runningLights.pixiSprite.visible = !disabled && light.visible;
             runningLights.pixiSprite.alpha = light.alpha;
         }
@@ -425,10 +459,13 @@ export const ShipAnimationSystem = new System({
         // covers worlds without murk at all (no SystemEnvironmentPlugin).
         animation.cloakAlpha = cloakAlpha;
         animation.container.alpha = cloakAlpha;
+        if (animation.addContainer) {
+            animation.addContainer.alpha = cloakAlpha;
+        }
     },
     // #156 pin (shared: *): ShipAnimationPlugin registers after
     // UiSoundTriggersPlugin.
-    after: [FirstHostileBeepSystem],
+    after: [FirstHostileBeepSystem, ActiveBeamSourcesSystem],
 });
 
 /**
@@ -582,11 +619,15 @@ export const ShipBaseSetAnimationSystem = new System({
 export const ShipAnimationPlugin: Plugin = {
     name: "ShipAnimationPlugin",
     build(world) {
+        world.resources.set(ActiveBeamSourcesResource, new Set<string>());
+        world.addSystem(ActiveBeamSourcesSystem);
         world.addSystem(ShipAnimationSystem);
         world.addSystem(ShipBaseSetAnimationSystem);
     },
     remove(world) {
+        world.removeSystem(ActiveBeamSourcesSystem);
         world.removeSystem(ShipAnimationSystem);
         world.removeSystem(ShipBaseSetAnimationSystem);
+        world.resources.delete(ActiveBeamSourcesResource);
     }
 }

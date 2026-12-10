@@ -1,7 +1,7 @@
 /**
- * Draw order inside the `Space` container (which has
- * `sortableChildren = true`, so children sort by `zIndex`; equal zIndex
- * keeps insertion order).
+ * Draw order inside the `Space` container. `Space` uses pre-ordered static
+ * layer containers (`SpaceLayers` in `space_resource.ts`) mapped from these
+ * constants so draw order is fixed at zero per-frame sort cost.
  *
  * The rule the layers encode: **weapon effects draw ABOVE every ship,
  * including the player's own.** A beam or a shot leaving a big hull —

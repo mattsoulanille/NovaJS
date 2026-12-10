@@ -1,14 +1,19 @@
 import * as PIXI from 'pixi.js';
 import { getDefaultInterfaceColorsData, INTERFACE_COLORS_ID, InterfaceColorsData } from 'novadatainterface/interface_colors_data';
+import { GetEntity, UUID } from 'nova_ecs/arg_types';
+import { Entity } from 'nova_ecs/entity';
 import { Plugin } from 'nova_ecs/plugin';
+import { Query } from 'nova_ecs/query';
 import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { SingletonComponent, World } from 'nova_ecs/world';
+import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { DisplayAssetDataResource, SimulationGameDataResource } from '../nova_plugin/core/index.js';
 import { BayFighterComponent, escortParent } from '../nova_plugin/escorts/index.js';
 import {
-    escortCategoryOf, EscortCommandComponent, MissionShipComponent, PlayerShipSelector,
+    escortCategoryOf, EscortCommandComponent, MissionShipComponent,
+    PlayerEscortComponent, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import { ShipComponent, ShipDataComponent, TargetComponent } from '../nova_plugin/ship/index.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
@@ -39,7 +44,8 @@ export interface EscortPanelState {
      * Runs the self-close timer on by `deltaMs` of display time, then
      * re-derives the panel's rows, visibility and colours (every frame).
      */
-    update(deltaMs: number): void;
+    update(deltaMs: number, playerUuid?: string,
+        candidates?: Iterable<Entity>): void;
     /** The rows as last drawn (the window hook reads them). */
     rows(): EscortPanelRow[];
     /** Takes the panel off the stage for good (plugin removal). */
@@ -57,22 +63,26 @@ const TEXT_INSET = 3;
 /** The title's vertical centre (centred in the band above row 1). */
 const TITLE_Y = 14;
 
-/** The local player's DIRECT escorts in this display world: the ships its
- * orders reach (escort_command_plugin's escortParent). */
-export function playerEscortEntries(world: World): EscortPanelEntry[] {
-    let player: string | undefined;
-    for (const [uuid, entity] of world.entities) {
-        if (entity.components.has(PlayerShipSelector)) {
-            player = uuid;
-            break;
-        }
-    }
+const LocalPlayerQuery = new Query([UUID, PlayerShipSelector] as const);
+const EscortCommandQuery = new Query([GetEntity, EscortCommandComponent] as const);
+const MissionEscortQuery = new Query([GetEntity, MissionShipComponent] as const);
+const PlayerEscortQuery = new Query([GetEntity, PlayerEscortComponent] as const);
+
+function buildEscortEntries(
+    player: string | undefined,
+    candidates: Iterable<Entity>,
+    gameData: SimulationGameDataInterface | undefined,
+): EscortPanelEntry[] {
     if (player === undefined) {
         return [];
     }
-    const gameData = world.resources.get(SimulationGameDataResource);
     const entries: EscortPanelEntry[] = [];
-    for (const [, entity] of world.entities) {
+    const seen = new Set<Entity>();
+    for (const entity of candidates) {
+        if (seen.has(entity)) {
+            continue;
+        }
+        seen.add(entity);
         // A mission's protect-the-player escort is listed too, under its
         // hull's category, reading Formation while it protects (no order:
         // no component). Reference "Mission escorts and bay-fighter hails,
@@ -97,6 +107,26 @@ export function playerEscortEntries(world: World): EscortPanelEntry[] {
         });
     }
     return entries;
+}
+
+/** The local player's DIRECT escorts in this display world: the ships its
+ * orders reach (escort_command_plugin's escortParent). */
+export function playerEscortEntries(world: World): EscortPanelEntry[] {
+    let player: string | undefined;
+    for (const [uuid, entity] of world.entities) {
+        if (entity.components.has(PlayerShipSelector)) {
+            player = uuid;
+            break;
+        }
+    }
+    if (player === undefined) {
+        return [];
+    }
+    return buildEscortEntries(
+        player,
+        world.entities.values(),
+        world.resources.get(SimulationGameDataResource),
+    );
 }
 
 /** The local player's current target (its uuid), if any. */
@@ -207,13 +237,31 @@ class EscortPanelView {
 /**
  * Keeps the panel drawn and placed, and its self-close timer running on
  * the display world's own clock (client-local UI; the simulation never
- * sees the panel). See EscortPanelState.update.
+ * sees the panel). Uses targeted ECS queries instead of scanning all entities.
  */
 const DrawEscortPanel = new System({
     name: 'DrawEscortPanel',
-    args: [EscortPanelResource, TimeResource, SingletonComponent] as const,
-    step(state, time) {
-        state.update(time.delta_ms);
+    args: [EscortPanelResource, TimeResource, LocalPlayerQuery,
+        EscortCommandQuery, MissionEscortQuery, PlayerEscortQuery,
+        SingletonComponent] as const,
+    step(state, time, players, escortCommands, missionShips, playerEscorts) {
+        const playerUuid = players[0]?.[0];
+        // Only collect candidate entities when the panel is actually open.
+        if (!state.controller.open) {
+            state.update(time.delta_ms);
+            return;
+        }
+        const candidates: Entity[] = [];
+        for (let i = 0; i < escortCommands.length; i++) {
+            candidates.push(escortCommands[i]![0]);
+        }
+        for (let i = 0; i < missionShips.length; i++) {
+            candidates.push(missionShips[i]![0]);
+        }
+        for (let i = 0; i < playerEscorts.length; i++) {
+            candidates.push(playerEscorts[i]![0]);
+        }
+        state.update(time.delta_ms, playerUuid, candidates);
     },
 });
 
@@ -290,7 +338,7 @@ export const EscortPanelPlugin: Plugin = {
                 stage.removeChild(view.container);
                 view.destroy();
             },
-            update(deltaMs) {
+            update(deltaMs, playerUuid, candidates) {
                 // Landing removes the ship from the world; the panel goes
                 // with it rather than reappearing over the next launch.
                 if (world.resources.get(DockedShipResource)?.current) {
@@ -307,8 +355,11 @@ export const EscortPanelPlugin: Plugin = {
                 if (!view.container.visible) {
                     return;
                 }
-                rows = escortPanelRows(playerEscortEntries(world),
-                    controller.strings);
+                const entries = candidates !== undefined
+                    ? buildEscortEntries(playerUuid, candidates,
+                        world.resources.get(SimulationGameDataResource))
+                    : playerEscortEntries(world);
+                rows = escortPanelRows(entries, controller.strings);
                 view.render(rows, controller.selectedRow);
             },
         });

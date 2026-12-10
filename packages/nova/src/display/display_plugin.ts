@@ -20,6 +20,7 @@ import { GateSilhouettePlugin } from "./gate_silhouette_plugin.js";
 import { GateMapPlugin } from "./gate_map_plugin.js";
 import { JumpFadePlugin } from "./jump_fade_plugin.js";
 import { ParticlesPlugin } from "./particles_plugin.js";
+import { PackedProjectilePlugin } from "./packed_projectile_renderer.js";
 import { PlanetCornersPlugin } from "./planet_corners_plugin.js";
 import { ProjectileFadePlugin } from "./projectile_fade_plugin.js";
 import { ProjectileSpinPlugin } from "./projectile_spin_plugin.js";
@@ -40,7 +41,9 @@ import { SpaceportPlugin } from "./spaceport_plugin.js";
 import { BoardingDisplayPlugin } from "./boarding_plugin.js";
 import { MissionShipDonePlugin } from "./mission_ship_done_plugin.js";
 import { ShipMissionOfferPlugin } from "./ship_mission_offer_plugin.js";
-import { CameraFocus, Space } from "./space_resource.js";
+import {
+    CameraFocus, createSpaceLayers, destroySpaceLayers, Space, SpaceLayersResource,
+} from "./space_resource.js";
 import { DisplayRoot, Stage, WorldLayer } from "./stage_resource.js";
 import { starfield } from "./starfield_plugin.js";
 import { SystemEnvironmentPlugin } from "./system_environment_plugin.js";
@@ -123,12 +126,13 @@ export const Display: Plugin = {
         root.addChild(worldLayer, stage);
         const space = new PIXI.Container();
         space.name = 'Space';
-        space.sortableChildren = true;
+        const spaceLayers = createSpaceLayers(space);
         worldLayer.addChild(space);
         world.resources.set(DisplayRoot, root);
         world.resources.set(WorldLayer, worldLayer);
         world.resources.set(Stage, stage);
         world.resources.set(Space, space);
+        world.resources.set(SpaceLayersResource, spaceLayers);
         // Seeded before AnimationGraphicPlugin/StatusBarPlugin add the draw
         // systems that read it; CenterShipSystem refreshes it each frame.
         world.resources.set(CameraFocus, { x: 0, y: 0 });
@@ -171,6 +175,7 @@ export const Display: Plugin = {
         await add(EscortPanelPlugin);
         await add(AnimationPlugin);
         await add(AnimationGraphicPlugin);
+        await add(PackedProjectilePlugin);
         world.addSystem(CenterShipSystem);
         await add(TargetCornersPlugin);
         await add(ParticlesPlugin);
@@ -277,6 +282,7 @@ export const Display: Plugin = {
 
         world.removeSystem(CenterShipSystem);
 
+        await remove(PackedProjectilePlugin);
         await remove(AnimationGraphicPlugin);
         await remove(AnimationPlugin);
         await remove(EscortPanelPlugin);
@@ -296,6 +302,9 @@ export const Display: Plugin = {
         }
         const root = world.resources.get(DisplayRoot);
         root?.removeChildren();
+        if (space) {
+            destroySpaceLayers(space);
+        }
         // The four layer containers are this world's own: destroy them
         // (WITHOUT children — every plugin above has taken its objects
         // down, and anything still parented here is somebody else's, e.g.
@@ -309,6 +318,7 @@ export const Display: Plugin = {
         world.resources.delete(WorldLayer);
         world.resources.delete(Stage);
         world.resources.delete(Space);
+        world.resources.delete(SpaceLayersResource);
         world.resources.delete(CameraFocus);
     }
 };

@@ -28,7 +28,7 @@ import { wrapNearestDelta } from "nova_ecs/datatypes/position";
 import { AnimationGraphic } from "./animation_graphic.js";
 import { AnimationGraphicPool, AnimationGraphicPoolResource } from "./animation_graphic_pool.js";
 import { WorldScreenSize } from "./screen_size_plugin.js";
-import { CameraFocus, Space } from "./space_resource.js";
+import { addLayerForZIndex, CameraFocus, layerForZIndex, Space } from "./space_resource.js";
 import { ZIndex } from "./z_index.js";
 import {
     afterburnerEngaged, engineGlowAlpha, GlowDrive, glowDrive,
@@ -79,6 +79,10 @@ function prepareGraphic(graphic: AnimationGraphic, entity: Entity) {
     if (movement) {
         graphic.container.position.x = movement.position.x;
         graphic.container.position.y = movement.position.y;
+        if (graphic.addContainer) {
+            graphic.addContainer.position.x = movement.position.x;
+            graphic.addContainer.position.y = movement.position.y;
+        }
         graphic.rotation = movement.rotation.angle;
     }
 
@@ -97,6 +101,8 @@ function prepareGraphic(graphic: AnimationGraphic, entity: Entity) {
         graphic.container.zIndex = ZIndex.DEBRIS;
     } else if (entity.components.has(PlanetComponent)) {
         graphic.container.zIndex = ZIndex.PLANET;
+    } else {
+        graphic.container.zIndex = ZIndex.BACKDROP;
     }
     return graphic;
 }
@@ -145,14 +151,35 @@ export const AnimationGraphicSyncLoader = new System({
     before: [AnimationGraphicLoader],
 });
 
-// Attaches a graphic to the space container and makes it visible. Pooled
-// graphics stay attached (hidden) to the space container when their entity
-// dies, so skip addChild for them to avoid removeChild/addChild splicing.
+// Attaches a graphic to its fixed layer in the space container and makes it
+// visible. Pooled graphics stay attached (hidden) to their layer when their
+// entity dies, so skip addChild for them when already in the target layer to
+// avoid removeChild/addChild splicing.
 function attachGraphic(graphic: AnimationGraphic, space: PIXI.Container) {
-    if (graphic.container.parent !== space) {
-        space.addChild(graphic.container);
+    const targetLayer = layerForZIndex(space, graphic.container.zIndex);
+    if (graphic.container.parent !== targetLayer) {
+        targetLayer.addChild(graphic.container);
     }
     graphic.container.visible = true;
+    if (graphic.addContainer) {
+        const addLayer = addLayerForZIndex(space, graphic.container.zIndex);
+        if (graphic.addContainer.parent !== addLayer) {
+            addLayer.addChild(graphic.addContainer);
+        }
+        graphic.addContainer.visible = true;
+    }
+}
+
+function detachGraphic(graphic: AnimationGraphic) {
+    graphic.container.parent?.removeChild(graphic.container);
+    graphic.addContainer?.parent?.removeChild(graphic.addContainer);
+}
+
+function hideGraphic(graphic: AnimationGraphic) {
+    graphic.container.visible = false;
+    if (graphic.addContainer) {
+        graphic.addContainer.visible = false;
+    }
 }
 
 // Add the graphic to the PIXI container in a synchronous system. Othewise,
@@ -168,9 +195,9 @@ export const AnimationGraphicProvider = Provide({
             attachGraphic(graphic, space);
         } else {
             console.log(`Not adding graphic for ${uuid} since it is no longer in the system`);
-            // The graphic may be a pooled one that is still attached to the
-            // space container. Detach it since nothing will clean it up.
-            space.removeChild(graphic.container);
+            // The graphic may be a pooled one that is still attached to a
+            // space layer container. Detach it since nothing will clean it up.
+            detachGraphic(graphic);
         }
         return graphic;
     },
@@ -229,8 +256,10 @@ export const ObjectDrawSystem = new System({
         // player's own ship (the focus) resolves to its literal position.
         const dx = wrapNearestDelta(movementState.position.x - cameraFocus.x);
         const dy = wrapNearestDelta(movementState.position.y - cameraFocus.y);
-        graphic.container.position.x = cameraFocus.x + dx;
-        graphic.container.position.y = cameraFocus.y + dy;
+        const drawX = cameraFocus.x + dx;
+        const drawY = cameraFocus.y + dy;
+        graphic.container.position.x = drawX;
+        graphic.container.position.y = drawY;
 
         if (worldScreenSize) {
             const scale = Math.max(
@@ -243,6 +272,20 @@ export const ObjectDrawSystem = new System({
             graphic.container.visible =
                 Math.abs(dx) <= worldScreenSize.x * 0.5 + radius
                 && Math.abs(dy) <= worldScreenSize.y * 0.5 + radius;
+        }
+
+        if (graphic.addContainer) {
+            graphic.addContainer.position.x = drawX;
+            graphic.addContainer.position.y = drawY;
+            graphic.addContainer.visible = graphic.container.visible;
+            graphic.addContainer.scale.x = graphic.container.scale.x;
+            graphic.addContainer.scale.y = graphic.container.scale.y;
+        }
+
+        // Early-return for culled offscreen entities: skip rotation, glow,
+        // banking, and afterburner display math completely.
+        if (!graphic.container.visible) {
+            return;
         }
 
         // Skip ship bank/glow smoothing allocations for non-turning,
@@ -329,17 +372,17 @@ export const AnimationGraphicCleanup = new System({
     events: [DeleteEvent],
     args: [AnimationGraphicComponent, AnimationGraphicPoolResource,
         Space] as const,
-    step: (graphic, pool, space) => {
+    step: (graphic, pool, _space) => {
         // The pool keys the graphic by what it was BUILT from, not by the
         // entity's current AnimationComponent — those can differ (see
         // AnimationGraphicPool.release).
         if (pool.release(graphic)) {
-            // Keep the graphic attached to the space container but hidden so
+            // Keep the graphic attached to its layer container but hidden so
             // that reusing it does not pay for removeChild / addChild, which
             // splice the container's children array.
-            graphic.container.visible = false;
+            hideGraphic(graphic);
         } else {
-            space.removeChild(graphic.container);
+            detachGraphic(graphic);
         }
     }
 });
@@ -387,9 +430,9 @@ export const AnimationGraphicAnimationChangeSystem = new System({
         }
         const pool = originalIfDraft(poolResource);
         if (pool.release(graphicNow)) {
-            graphicNow.container.visible = false;
+            hideGraphic(graphicNow);
         } else {
-            originalIfDraft(space).removeChild(graphicNow.container);
+            detachGraphic(graphicNow);
         }
         entity.components.delete(AnimationGraphicComponent);
         entity.components.delete(AnimationGraphicLoadedComponent);

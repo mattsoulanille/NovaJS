@@ -4,6 +4,7 @@ import { Component } from "nova_ecs/component";
 import { Entity } from "nova_ecs/entity";
 import { Optional } from "nova_ecs/optional";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
+import { Query } from "nova_ecs/query";
 import { System } from "nova_ecs/system";
 import * as PIXI from "pixi.js";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
@@ -472,14 +473,17 @@ export const CARGO_READOUT_PERIOD_MS = 200;
 
 const CargoReadoutTime = new Component<{ lastTime: number }>('CargoReadoutTime');
 
+const PlayerEscortsQuery = new Query(
+    [UUID, GetEntity, PlayerEscortComponent] as const);
+
 export const DrawStatusBarCargo = new System({
     name: 'DrawStatusBarCargo',
     args: [StatusBarResource, Optional(CargoComponent), Optional(CreditsComponent),
         ShipComponent, Optional(OutfitsStateComponent),
-        SimulationGameDataResource, Entities, UUID,
+        SimulationGameDataResource, PlayerEscortsQuery, UUID,
         Optional(CargoReadoutTime), TimeResource, GetEntity,
         Optional(MissionsComponent), PlayerShipSelector] as const,
-    step(statusBar, cargo, credits, ship, outfits, gameData, entities, uuid,
+    step(statusBar, cargo, credits, ship, outfits, gameData, escortRows, uuid,
         readoutTime, { time }, entity, missions) {
         // First draw immediately (a fresh player entity has no stamp, a
         // freshly rebuilt pane shows placeholders), then at most once per
@@ -492,12 +496,22 @@ export const DrawStatusBarCargo = new System({
         if (capacity === undefined) {
             return; // Ship/outfit data not cached yet.
         }
+        const ownedEscorts: [string, Entity][] = [];
+        for (let i = 0; i < escortRows.length; i++) {
+            const [escortUuid, escortEntity, escort] = escortRows[i]!;
+            if (escort.player === uuid) {
+                ownedEscorts.push([escortUuid, escortEntity]);
+            }
+        }
+        if (ownedEscorts.length > 1) {
+            ownedEscorts.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+        }
         // The FLEET's cargo, not just this hull's (Matthew's ruling; see
         // spaceport/fleet_cargo.ts's sumFleetCargo).
         const fleet = sumFleetCargo([
             { cargo, capacity },
             ...fleetCargoMembers(
-                playerEscortEntities(entities, uuid), gameData),
+                ownedEscorts.map(([, e]) => e), gameData),
         ]);
         const { free, lines, special } =
             cargoDisplayOf(fleet.cargo, fleet.capacity, gameData, {

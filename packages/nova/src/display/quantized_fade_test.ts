@@ -1,4 +1,5 @@
 import "jasmine";
+import { installHeadlessPixi } from "../spaceport/headless_pixi_fixture.js";
 import {
     applyGraphicFade, backgroundTerm, FadeTarget, fadeChannel, fadedOutColor,
     fadeLevel, murkLevel, murkVisibility, QuantizedFadeFilter,
@@ -97,6 +98,7 @@ describe("fadedOutColor", () => {
 });
 
 describe("applyGraphicFade", () => {
+    beforeAll(() => installHeadlessPixi());
     const target = (): FadeTarget =>
         ({ container: { alpha: 1, filters: null } });
 

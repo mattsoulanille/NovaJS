@@ -17,7 +17,7 @@ import { TargetComponent } from "../nova_plugin/ship/index.js";
 import { mod } from "../util/mod.js";
 import { AnimationGraphicComponent, ObjectDrawSystem, TumbleDrawSystem } from "./animation_graphic_plugin.js";
 import { defaultSimulationTime, SimulationTimeResource } from "./simulation_time.js";
-import { Space } from "./space_resource.js";
+import { layerForZIndex, Space } from "./space_resource.js";
 import { ZIndex } from "./z_index.js";
 
 
@@ -263,7 +263,8 @@ export const TargetCornersPlugin: Plugin = {
         }
 
         const targetCorners = new TargetCorners(displayAssets);
-        space.addChild(targetCorners.container);
+        layerForZIndex(space, targetCorners.container.zIndex)
+            .addChild(targetCorners.container);
         world.resources.set(TargetCornersResource, targetCorners);
         world.addSystem(DrawTargetCornersSystem);
         world.addSystem(SweepTargetCornersSystem);

@@ -222,6 +222,33 @@ export function advanceEmission(accumulator: number, rate: number,
 }
 
 /**
+ * Allocation-free in-place version of {@link advanceEmission}: mutates
+ * `state.accumulator` directly and returns the integer number of particles
+ * to emit this step.
+ */
+export function advanceEmissionInPlace(
+    state: { accumulator: number },
+    rate: number,
+    deltaSeconds: number,
+    maxPerStep = MAX_TRAIL_PARTICLES_PER_STEP,
+): number {
+    if (!(rate > 0) || !(deltaSeconds > 0)) {
+        if (!Number.isFinite(state.accumulator)) {
+            state.accumulator = 0;
+        }
+        return 0;
+    }
+    let acc = state.accumulator + rate * deltaSeconds;
+    if (!Number.isFinite(acc)) {
+        state.accumulator = 0;
+        return 0;
+    }
+    const owed = Math.floor(acc);
+    state.accumulator = acc - owed;
+    return owed < maxPerStep ? owed : maxPerStep;
+}
+
+/**
  * Emits one step of a projectile's trail, spread evenly along the
  * segment it covered since the last step rather than dumped at its
  * current position. The emitter this replaced spawned every particle at

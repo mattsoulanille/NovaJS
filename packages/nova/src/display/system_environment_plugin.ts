@@ -1,4 +1,4 @@
-import type { Position } from "nova_ecs/datatypes/position";
+import { Position, wrapNearestDelta } from "nova_ecs/datatypes/position";
 import { Optional } from "nova_ecs/optional";
 import { Plugin } from "nova_ecs/plugin";
 import { MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
@@ -16,7 +16,9 @@ import { ShipAnimationSystem, ShipBaseSetAnimationSystem } from "./ship_animatio
 import { PixiAppResource } from "./pixi_app_resource.js";
 import { StarfieldResource, StarfieldSystem } from "./starfield_plugin.js";
 import { DisplayRoot, WorldLayer } from "./stage_resource.js";
-import { applyGraphicFade, murkVisibility } from "./quantized_fade.js";
+import {
+    applyGraphicFade, FADE_LEVELS, MURK_DISTANCE_UNIT_SQ, murkVisibility,
+} from "./quantized_fade.js";
 import { enhancementEnabled } from "../enhancements.js";
 
 /**
@@ -187,16 +189,33 @@ export const MurkFadeSystem = new System({
             // Position is immutable, so keeping the reference is safe.
             centre.position = player[0].position;
         }
-        const smooth = enhancementEnabled('enhSmoothFades');
-        if (!centre.position) {
-            applyGraphicFade(graphic, 1, graphic.cloakAlpha, background ?? 0,
-                smooth);
+        if (graphic.container.visible === false) {
             return;
         }
-        const distance = movementState.position
-            .subtract(centre.position).length;
-        applyGraphicFade(graphic, murkAlpha(distance, murk),
-            graphic.cloakAlpha, background ?? 0, smooth);
+        const effMurk = effectiveMurk(murk);
+        const cloakAlpha = graphic.cloakAlpha;
+        // Fast path: clear system + uncloaked + already at full alpha with no
+        // fade filter attached (covers >95% of frames with zero work).
+        if (effMurk === 0 && cloakAlpha === 1
+            && graphic.container.alpha === 1
+            && !(graphic.container.filters?.length)
+            && (!graphic.addContainer
+                || (graphic.addContainer.alpha === 1
+                    && !(graphic.addContainer.filters?.length)))) {
+            return;
+        }
+        const smooth = enhancementEnabled('enhSmoothFades');
+        const centrePos = centre.position;
+        if (!centrePos || effMurk === 0) {
+            applyGraphicFade(graphic, 1, cloakAlpha, background ?? 0, smooth);
+            return;
+        }
+        const dx = wrapNearestDelta(movementState.position.x - centrePos.x);
+        const dy = wrapNearestDelta(movementState.position.y - centrePos.y);
+        const lost = effMurk * (dx * dx + dy * dy)
+            / (MURK_DISTANCE_UNIT_SQ * FADE_LEVELS);
+        const mAlpha = lost <= 0 ? 1 : lost >= 1 ? 0 : 1 - lost;
+        applyGraphicFade(graphic, mAlpha, cloakAlpha, background ?? 0, smooth);
     },
     after: [ObjectDrawSystem, ShipAnimationSystem],
     // #156 pin (shared: AnimationGraphic).

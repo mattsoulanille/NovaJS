@@ -91,6 +91,169 @@ type GapState = 'queued' | 'urgent' | 'running' | 'done' | 'failed';
 /** In-between textures of one gap: layer -> set start -> textures. */
 type GapTextures = Map<string, Map<number, PIXI.Texture[]>>;
 
+/** Maximum completed gaps committed (atlas-blitted + GPU-uploaded) per frame. */
+export const MAX_GAPS_PER_FRAME = 4;
+/** Maximum atlas texture dimension (px) per page. */
+const MAX_ATLAS_DIM = 2048;
+/** 1px gutter between packed frames so LINEAR filtering never bleeds across cells. */
+const ATLAS_PADDING = 1;
+
+class LayerAtlasPage {
+    readonly width: number;
+    readonly height: number;
+    readonly rgba: Uint8Array;
+    readonly baseTexture: PIXI.BaseTexture;
+    private cursorX = 0;
+    private cursorY = 0;
+    private rowHeight = 0;
+    dirty = false;
+
+    constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+        this.rgba = new Uint8Array(width * height * 4);
+        // Resolution 1: one texel per sheet pixel (see Retina comment below).
+        this.baseTexture = PIXI.BaseTexture.fromBuffer(
+            this.rgba, width, height, {
+                alphaMode: PIXI.ALPHA_MODES.PMA,
+                scaleMode: PIXI.SCALE_MODES.LINEAR,
+                resolution: 1,
+            });
+    }
+
+    /**
+     * Reserves a `(w, h)` slot on this page using shelf packing, or returns
+     * null if this page does not have enough space left.
+     */
+    allocate(w: number, h: number): { x: number, y: number } | null {
+        const pw = w + ATLAS_PADDING;
+        const ph = h + ATLAS_PADDING;
+        if (this.cursorX + w > this.width) {
+            this.cursorX = 0;
+            this.cursorY += this.rowHeight;
+            this.rowHeight = 0;
+        }
+        if (this.cursorY + h > this.height || w > this.width) {
+            return null;
+        }
+        const x = this.cursorX;
+        const y = this.cursorY;
+        this.cursorX += pw;
+        if (ph > this.rowHeight) {
+            this.rowHeight = ph;
+        }
+        return { x, y };
+    }
+
+    /** Copies one cropped sub-frame's premultiplied RGBA pixels into `(dx, dy)`. */
+    blit(src: Uint8Array, srcByteOffset: number, w: number, h: number,
+        dx: number, dy: number): void {
+        const rowBytes = w * 4;
+        const dstStride = this.width * 4;
+        let dstOff = (dy * this.width + dx) * 4;
+        let srcOff = srcByteOffset;
+        for (let row = 0; row < h; row++) {
+            this.rgba.set(src.subarray(srcOff, srcOff + rowBytes), dstOff);
+            srcOff += rowBytes;
+            dstOff += dstStride;
+        }
+        this.dirty = true;
+    }
+
+    flush(): void {
+        if (this.dirty) {
+            this.baseTexture.update();
+            this.dirty = false;
+        }
+    }
+
+    dispose(): void {
+        this.baseTexture.destroy();
+    }
+}
+
+function nextPow2(n: number): number {
+    let p = 1;
+    while (p < n) {
+        p <<= 1;
+    }
+    return p;
+}
+
+/**
+ * Per-(hull, layer) texture atlas packing every completed gap's in-between
+ * frames into a single shared `PIXI.BaseTexture` (spilling to a second page
+ * only if a giant multi-set hull exceeds 2048x2048). Replaces 108-192 separate
+ * BaseTextures per hull with 1 so PIXI keeps batching ships together.
+ */
+class LayerAtlas {
+    private readonly pages: LayerAtlasPage[] = [];
+    private readonly pageW: number;
+    private readonly pageH: number;
+
+    constructor(maxFrameW: number, maxFrameH: number, estimatedFrames: number) {
+        const cw = Math.max(1, maxFrameW) + ATLAS_PADDING;
+        const ch = Math.max(1, maxFrameH) + ATLAS_PADDING;
+        const estArea = Math.max(1, estimatedFrames) * cw * ch;
+        const side = Math.min(MAX_ATLAS_DIM,
+            Math.max(64, nextPow2(Math.ceil(Math.sqrt(estArea))),
+                nextPow2(cw), nextPow2(ch)));
+        const cols = Math.max(1, Math.floor(side / cw));
+        const rows = Math.ceil(Math.max(1, estimatedFrames) / cols);
+        this.pageW = side;
+        this.pageH = Math.min(MAX_ATLAS_DIM,
+            Math.max(64, nextPow2(rows * ch), nextPow2(ch)));
+    }
+
+    pack(rect: PixelRect, frameWidth: number, frameHeight: number,
+        pixels: Uint8Array, count: number): PIXI.Texture[] {
+        if (rect.width === 0 || rect.height === 0) {
+            return new Array<PIXI.Texture>(count).fill(PIXI.Texture.EMPTY);
+        }
+        const out: PIXI.Texture[] = new Array(count);
+        const frameBytes = rect.width * rect.height * 4;
+        for (let i = 0; i < count; i++) {
+            let page = this.pages[this.pages.length - 1];
+            let slot = page?.allocate(rect.width, rect.height) ?? null;
+            if (!slot) {
+                const pw = Math.min(MAX_ATLAS_DIM,
+                    Math.max(this.pageW, nextPow2(rect.width + ATLAS_PADDING)));
+                const ph = Math.min(MAX_ATLAS_DIM,
+                    Math.max(this.pageH, nextPow2(rect.height + ATLAS_PADDING)));
+                page = new LayerAtlasPage(pw, ph);
+                this.pages.push(page);
+                slot = page.allocate(rect.width, rect.height);
+                if (!slot) {
+                    out[i] = PIXI.Texture.EMPTY;
+                    continue;
+                }
+            }
+            page!.blit(pixels, i * frameBytes, rect.width, rect.height,
+                slot.x, slot.y);
+            out[i] = new PIXI.Texture(
+                page!.baseTexture,
+                new PIXI.Rectangle(slot.x, slot.y, rect.width, rect.height),
+                new PIXI.Rectangle(0, 0, frameWidth, frameHeight),
+                new PIXI.Rectangle(rect.x, rect.y, rect.width, rect.height),
+            );
+        }
+        return out;
+    }
+
+    flush(): void {
+        for (let i = 0; i < this.pages.length; i++) {
+            this.pages[i]!.flush();
+        }
+    }
+
+    dispose(): void {
+        for (let i = 0; i < this.pages.length; i++) {
+            this.pages[i]!.dispose();
+        }
+        this.pages.length = 0;
+    }
+}
+
 /**
  * The in-betweens of one ship graphic's layers (shared by every graphic
  * of the same animation). Created by {@link smoothRotationGroupFor}.
@@ -99,6 +262,7 @@ export class SmoothRotationGroup {
     readonly steps: number;
     private readonly gaps = new Map<number, GapState>();
     private readonly textures = new Map<number, GapTextures>();
+    private readonly atlases = new Map<string, LayerAtlas>();
     lastUsed = 0;
     bytes = 0;
     private queuedAll = false;
@@ -109,6 +273,28 @@ export class SmoothRotationGroup {
         readonly layers: readonly SmoothLayerSource[],
         private readonly scheduler: SmoothRotationScheduler) {
         this.steps = subStepsPerGap(framesPer);
+    }
+
+    private atlasFor(layerName: string): LayerAtlas {
+        let atlas = this.atlases.get(layerName);
+        if (atlas) {
+            return atlas;
+        }
+        const source = this.layers.find(l => l.name === layerName);
+        let maxW = 8;
+        let maxH = 8;
+        let sets = 1;
+        if (source && source.textures.length > 0) {
+            sets = Math.max(1, Math.floor(source.textures.length / this.framesPer));
+            for (const t of source.textures) {
+                if (t.width > maxW) maxW = t.width;
+                if (t.height > maxH) maxH = t.height;
+            }
+        }
+        atlas = new LayerAtlas(maxW, maxH,
+            this.framesPer * sets * (this.steps - 1));
+        this.atlases.set(layerName, atlas);
+        return atlas;
     }
 
     /**
@@ -206,7 +392,7 @@ export class SmoothRotationGroup {
         this.gaps.set(gap, 'running');
     }
 
-    /** Stores a finished gap's in-betweens as textures. */
+    /** Stores a finished gap's in-betweens packed into each layer's shared atlas. */
     finish(gap: number, result: GapResult) {
         if (this.disposed) {
             return;
@@ -214,13 +400,15 @@ export class SmoothRotationGroup {
         const byLayer: GapTextures = new Map();
         const count = this.steps - 1;
         for (const layer of result.layers) {
+            const atlas = this.atlasFor(layer.name);
             const bySet = new Map<number, PIXI.Texture[]>();
             for (const entry of layer.entries) {
-                bySet.set(entry.start, makeTextures(entry.rect,
+                bySet.set(entry.start, atlas.pack(entry.rect,
                     entry.frameWidth, entry.frameHeight, entry.pixels,
                     count));
                 this.bytes += entry.pixels.byteLength;
             }
+            atlas.flush();
             byLayer.set(layer.name, bySet);
         }
         this.textures.set(gap, byLayer);
@@ -231,54 +419,28 @@ export class SmoothRotationGroup {
         this.gaps.set(gap, 'failed');
     }
 
-    /** Frees every texture; the group can be rebuilt from scratch. */
+    /** Frees every texture and layer atlas; the group can be rebuilt from scratch. */
     dispose() {
         this.disposed = true;
         for (const byLayer of this.textures.values()) {
             for (const bySet of byLayer.values()) {
                 for (const textures of bySet.values()) {
-                    const base = textures[0]?.baseTexture;
-                    if (base && textures[0] !== PIXI.Texture.EMPTY) {
-                        for (const t of textures) {
+                    for (const t of textures) {
+                        if (t !== PIXI.Texture.EMPTY) {
                             t.destroy(false);
                         }
-                        base.destroy();
                     }
                 }
             }
         }
+        for (const atlas of this.atlases.values()) {
+            atlas.dispose();
+        }
+        this.atlases.clear();
         this.textures.clear();
         this.gaps.clear();
         this.bytes = 0;
     }
-}
-
-function makeTextures(rect: PixelRect, frameWidth: number,
-    frameHeight: number, pixels: Uint8Array, count: number): PIXI.Texture[] {
-    if (rect.width === 0 || rect.height === 0) {
-        return new Array<PIXI.Texture>(count).fill(PIXI.Texture.EMPTY);
-    }
-    // One texel a sheet pixel, as the sheet's own frames (resolution 1,
-    // smoothRotationGroupFor): a buffer texture otherwise takes
-    // PIXI.settings.RESOLUTION, which browser.ts sets to devicePixelRatio
-    // x the global scale. At 2 the base came out half the size of the
-    // frames cut from it, every gap failed ("frame does not fit inside
-    // the base Texture") and no in-between was ever made on a Retina
-    // screen; at 1.25 the same; at any value it would draw them 1/R size.
-    const base = PIXI.BaseTexture.fromBuffer(pixels, rect.width,
-        rect.height * count, {
-            alphaMode: PIXI.ALPHA_MODES.PMA,
-            scaleMode: PIXI.SCALE_MODES.LINEAR,
-            resolution: 1,
-        });
-    const out: PIXI.Texture[] = [];
-    for (let i = 0; i < count; i++) {
-        out.push(new PIXI.Texture(base,
-            new PIXI.Rectangle(0, i * rect.height, rect.width, rect.height),
-            new PIXI.Rectangle(0, 0, frameWidth, frameHeight),
-            new PIXI.Rectangle(rect.x, rect.y, rect.width, rect.height)));
-    }
-    return out;
 }
 
 /** Runs gap jobs somewhere (the worker; a fake in the specs). */
@@ -306,6 +468,12 @@ const IDLE_BEFORE_EVICTION_MS = 10_000;
 export class SmoothRotationScheduler {
     private readonly urgent: Array<[SmoothRotationGroup, number]> = [];
     private readonly background: Array<[SmoothRotationGroup, number]> = [];
+    private readonly pendingFinishes: Array<{
+        group: SmoothRotationGroup, gap: number, result: GapResult, started: number,
+    }> = [];
+    private frameCommitted = 0;
+    private frameWindowMs = -Infinity;
+    private rafScheduled = false;
     private running = false;
     /** Resting after a background job: only urgent work may start. */
     private resting = false;
@@ -375,18 +543,8 @@ export class SmoothRotationScheduler {
                     await this.backend.loadSheet(layer);
                 }
                 const result = await this.backend.run(group.job(gap));
-                const finishing = this.now();
-                group.finish(gap, result);
-                const finished = this.now();
-                this.finishMs += finished - finishing;
-                this.maxFinishMs = Math.max(this.maxFinishMs,
-                    finished - finishing);
-                this.jobsDone++;
-                this.jobMs += finishing - started;
-                if (group.complete) {
-                    this.forgetSheets(group);
-                }
-                this.evict();
+                this.pendingFinishes.push({ group, gap, result, started });
+                this.drainPendingFinishes();
             } catch (e) {
                 console.warn('Smooth rotation: a gap failed', e);
                 group.fail(gap);
@@ -407,6 +565,46 @@ export class SmoothRotationScheduler {
                 this.pump();
             }
         })();
+    }
+
+    /**
+     * Commits completed worker gap results into their layer atlases, budgeted
+     * to at most {@link MAX_GAPS_PER_FRAME} gaps per animation frame so a burst
+     * of turning ships never spikes frame time past 8.33 ms.
+     */
+    private drainPendingFinishes() {
+        const hasRaf = typeof requestAnimationFrame === 'function';
+        const now = this.now();
+        if (now - this.frameWindowMs >= 8) {
+            this.frameWindowMs = now;
+            this.frameCommitted = 0;
+        }
+        while (this.pendingFinishes.length > 0
+            && (!hasRaf || this.frameCommitted < MAX_GAPS_PER_FRAME)) {
+            const next = this.pendingFinishes.shift()!;
+            const finishing = this.now();
+            next.group.finish(next.gap, next.result);
+            const finished = this.now();
+            this.finishMs += finished - finishing;
+            this.maxFinishMs = Math.max(this.maxFinishMs,
+                finished - finishing);
+            this.jobsDone++;
+            this.jobMs += finishing - next.started;
+            this.frameCommitted++;
+            if (next.group.complete) {
+                this.forgetSheets(next.group);
+            }
+            this.evict();
+        }
+        if (this.pendingFinishes.length > 0 && hasRaf && !this.rafScheduled) {
+            this.rafScheduled = true;
+            requestAnimationFrame(() => {
+                this.rafScheduled = false;
+                this.frameCommitted = 0;
+                this.frameWindowMs = this.now();
+                this.drainPendingFinishes();
+            });
+        }
     }
 
     /** Lets the backend drop a finished group's sheets unless another

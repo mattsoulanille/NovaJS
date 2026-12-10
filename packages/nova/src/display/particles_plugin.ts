@@ -1,5 +1,8 @@
 import { ParticleConfig } from "novadatainterface/weapon_data";
+import { GetEntity } from "nova_ecs/arg_types";
 import { Component } from "nova_ecs/component";
+import { wrapNearestDelta } from "nova_ecs/datatypes/position";
+import { Optional } from "nova_ecs/optional";
 import { Plugin } from "nova_ecs/plugin";
 import { MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
 import { TimeResource, TimeSystem } from "nova_ecs/plugins/time_plugin";
@@ -9,12 +12,14 @@ import { System } from "nova_ecs/system";
 import { SingletonComponent } from "nova_ecs/world";
 import { AsteroidBreakEvent, ProjectileCollisionEvent } from '../nova_plugin/combat/index.js';
 import { ProjectileDataComponent } from "../nova_plugin/core/index.js";
+import { VIEWPORT_CULL_PADDING_PX } from "./animation_graphic_plugin.js";
 import { GpuParticleSystem, PARTICLE_CAPACITY } from "./gpu_particles.js";
 import {
-    advanceEmission, BurstConfig, dustBurst, spawnBurst, spawnTrailSegment,
-    TRAIL_EMIT_HZ, weaponBurst,
+    advanceEmissionInPlace, BurstConfig, dustBurst, spawnBurst,
+    spawnTrailSegment, TRAIL_EMIT_HZ, weaponBurst,
 } from "./particle_effects.js";
-import { CameraFocus, Space } from "./space_resource.js";
+import { WorldScreenSize } from "./screen_size_plugin.js";
+import { CameraFocus, layerForZIndex, Space } from "./space_resource.js";
 import { ZIndex } from "./z_index.js";
 import { SweepTargetCornersSystem } from "./target_corners_plugin.js";
 
@@ -91,18 +96,33 @@ interface TrailEmission {
 const TrailEmissionComponent =
     new Component<TrailEmission>('TrailEmissionComponent');
 
-const TrailEmissionProvider = Provide({
+const TrailEmissionCheckedComponent =
+    new Component<boolean>('TrailEmissionCheckedComponent');
+
+/**
+ * Only attaches `TrailEmissionComponent` to projectiles whose weapon data
+ * actually emits trail particles (`count > 0`), so non-trailing shots never
+ * enter `TrailEmissionSystem`'s archetype.
+ */
+const TrailEmissionProvider = new System({
     name: "TrailEmissionProvider",
-    provided: TrailEmissionComponent,
-    args: [TrailParticlesComponent, MovementStateComponent] as const,
-    factory(particleConfig, movementState): TrailEmission {
-        return {
+    args: [TrailParticlesComponent, MovementStateComponent,
+        Optional(TrailEmissionCheckedComponent), GetEntity] as const,
+    step(particleConfig, movementState, checked, entity) {
+        if (checked) {
+            return;
+        }
+        entity.components.set(TrailEmissionCheckedComponent, true);
+        if (!(particleConfig.count > 0)) {
+            return;
+        }
+        entity.components.set(TrailEmissionComponent, {
             config: weaponBurst(particleConfig),
             rate: particleConfig.count * TRAIL_EMIT_HZ,
             accumulator: 0,
             lastX: movementState.position.x,
             lastY: movementState.position.y,
-        };
+        });
     },
     // #156 pin (shared: entity).
     after: [HitParticlesProvider],
@@ -115,7 +135,7 @@ const TrailEmissionProvider = Provide({
  * freezes animations), rebased to seconds since the first frame: epoch
  * milliseconds do not survive the float32 trip to the GPU.
  */
-const ParticleTimeSystem = new System({
+export const ParticleTimeSystem = new System({
     name: "ParticleTimeSystem",
     args: [ParticleSystemResource, ParticleTimeOriginResource, TimeResource,
         CameraFocus, SingletonComponent] as const,
@@ -135,13 +155,25 @@ const ParticleTimeSystem = new System({
 export const TrailEmissionSystem = new System({
     name: "TrailEmissionSystem",
     args: [MovementStateComponent, TrailEmissionComponent,
-        ParticleSystemResource, TimeResource] as const,
+        ParticleSystemResource, TimeResource, Optional(CameraFocus),
+        Optional(WorldScreenSize)] as const,
     // So this frame's particles are stamped with this frame's clock.
     after: [ParticleTimeSystem],
-    step({ position }, trail, particles, time) {
-        const { count, accumulator } = advanceEmission(
-            trail.accumulator, trail.rate, time.delta_s);
-        trail.accumulator = accumulator;
+    step({ position }, trail, particles, time, cameraFocus, worldScreenSize) {
+        if (worldScreenSize && cameraFocus) {
+            const dx = wrapNearestDelta(position.x - cameraFocus.x);
+            const dy = wrapNearestDelta(position.y - cameraFocus.y);
+            if (Math.abs(dx) > worldScreenSize.x * 0.5 + VIEWPORT_CULL_PADDING_PX
+                || Math.abs(dy) > worldScreenSize.y * 0.5 + VIEWPORT_CULL_PADDING_PX) {
+                // Offscreen: keep last position fresh so re-entry doesn't
+                // streak across the screen, and don't burn ring-buffer slots.
+                trail.accumulator = 0;
+                trail.lastX = position.x;
+                trail.lastY = position.y;
+                return;
+            }
+        }
+        const count = advanceEmissionInPlace(trail, trail.rate, time.delta_s);
         if (count > 0) {
             spawnTrailSegment(particles, trail.config, count,
                 trail.lastX, trail.lastY, position.x, position.y);
@@ -196,7 +228,7 @@ export const ParticlesPlugin: Plugin = {
         // emits them, and raising the whole mesh to put hit sparks over
         // ships would drag the trails up with them.
         particles.zIndex = ZIndex.BACKDROP;
-        space.addChild(particles);
+        layerForZIndex(space, ZIndex.BACKDROP).addChild(particles);
         world.resources.set(ParticleSystemResource, particles);
         world.resources.set(ParticleTimeOriginResource, {});
 
@@ -224,9 +256,8 @@ export const ParticlesPlugin: Plugin = {
         world.removeSystem(AsteroidBreakParticlesSystem);
 
         const particles = world.resources.get(ParticleSystemResource);
-        const space = world.resources.get(Space);
         if (particles) {
-            space?.removeChild(particles);
+            particles.parent?.removeChild(particles);
             particles.destroy();
         }
         world.resources.delete(ParticleSystemResource);

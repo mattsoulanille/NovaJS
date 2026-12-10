@@ -41,12 +41,15 @@ export function afterSimulationFrames(world: World, frames = 2,
     timeoutMs = 1000): Promise<void> {
     return new Promise(resolve => {
         const start = Date.now();
-        let last = world.resources.get(SimulationTimeResource);
+        const initial = world.resources.get(SimulationTimeResource);
+        let lastFrame = initial?.frame;
+        let lastTime = initial?.time;
         let seen = 0;
         const poll = () => {
             const now = world.resources.get(SimulationTimeResource);
-            if (now !== last) {
-                last = now;
+            if (now && (now.frame !== lastFrame || now.time !== lastTime)) {
+                lastFrame = now.frame;
+                lastTime = now.time;
                 seen++;
             }
             if (seen >= frames || Date.now() - start >= timeoutMs) {

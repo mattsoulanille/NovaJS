@@ -2,6 +2,7 @@ import { Emit, Entities, GetEntity, UUID } from 'nova_ecs/arg_types';
 import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { Query } from 'nova_ecs/query';
 import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
 import { World } from 'nova_ecs/world';
@@ -161,20 +162,23 @@ const JumpReadyBeepSystem = new System({
     after: [DisabledBeepSystem],
 });
 
+const AllShipsQuery = new Query([UUID, GetEntity, ShipComponent] as const);
+
 // A ship turned hostile to you while none was hostile before. Reuses the
 // exact hostility rule the target corners use (styleForTarget), evaluated
 // over every ship in the system, so the cue flips hostile exactly when the
 // corners would.
 export const FirstHostileBeepSystem = new System({
     name: 'FirstHostileBeep',
-    args: [Entities, SimulationGameDataResource, SimulationTimeResource,
-        UiSoundTriggerStateResource, UUID, GetEntity, Emit,
-        PlayerShipSelector, Optional(SystemIdResource)] as const,
-    step(entities, gameData, simulationTime, state, playerUuid, playerEntity,
-        emit, _player, systemId) {
+    args: [Entities, AllShipsQuery, SimulationGameDataResource,
+        SimulationTimeResource, UiSoundTriggerStateResource, UUID, GetEntity,
+        Emit, PlayerShipSelector, Optional(SystemIdResource)] as const,
+    step(entities, ships, gameData, simulationTime, state, playerUuid,
+        playerEntity, emit, _player, systemId) {
         let anyHostile = false;
-        for (const [uuid, entity] of entities) {
-            if (uuid === playerUuid || !entity.components.has(ShipComponent)) {
+        for (let i = 0; i < ships.length; i++) {
+            const [uuid, entity] = ships[i]!;
+            if (uuid === playerUuid) {
                 continue;
             }
             if (styleForTarget(uuid, entity, playerUuid, playerEntity,

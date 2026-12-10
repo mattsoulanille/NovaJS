@@ -1,13 +1,13 @@
 import 'jasmine';
 import { ParticleConfig } from 'novadatainterface/weapon_data';
 import {
-    FRAMES_PER_SECOND, PARTICLE_BLOCK_SIZE, PARTICLE_STRIDE_BYTES,
-    ParticleBudget, ParticleRing, ParticleSpawn,
+    DirtyUploadRanges, FRAMES_PER_SECOND, PARTICLE_BLOCK_SIZE,
+    PARTICLE_STRIDE_BYTES, ParticleBudget, ParticleRing, ParticleSpawn,
 } from './gpu_particles.js';
 import {
-    advanceEmission, BurstConfig, dustBurst, MAX_TRAIL_PARTICLES_PER_STEP,
-    PARTICLE_VELOCITY_SCALE, SPARK_HALF_SIZE, spawnBurst, spawnTrailSegment,
-    TRAIL_EMIT_HZ, weaponBurst,
+    advanceEmission, advanceEmissionInPlace, BurstConfig, dustBurst,
+    MAX_TRAIL_PARTICLES_PER_STEP, PARTICLE_VELOCITY_SCALE, SPARK_HALF_SIZE,
+    spawnBurst, spawnTrailSegment, TRAIL_EMIT_HZ, weaponBurst,
 } from './particle_effects.js';
 
 const FLOATS_PER_PARTICLE = PARTICLE_STRIDE_BYTES / 4;
@@ -119,6 +119,29 @@ describe('ParticleRing', () => {
         ring.spawn(spawnRecord(), 0);
         ring.spawn(spawnRecord(), 0);
         expect(ring.takeDirtyRange()).toEqual({ start: 0, count: 4 });
+    });
+
+    it('splits a wrapped batch into two targeted ranges in takeDirtyRanges', () => {
+        const ring = new ParticleRing(16);
+        const out: DirtyUploadRanges = {
+            rangeCount: 0, start0: 0, count0: 0, start1: 0, count1: 0,
+        };
+        for (let i = 0; i < 14; i++) {
+            ring.spawn(spawnRecord(), 0);
+        }
+        expect(ring.takeDirtyRanges(out)).toBe(1);
+        expect(out.start0).toBe(0);
+        expect(out.count0).toBe(14);
+        // Write slots 14, 15, 0, 1: wraps around the end into two slices.
+        for (let i = 0; i < 4; i++) {
+            ring.spawn(spawnRecord(), 0);
+        }
+        expect(ring.takeDirtyRanges(out)).toBe(2);
+        expect(out.start0).toBe(14);
+        expect(out.count0).toBe(2);
+        expect(out.start1).toBe(0);
+        expect(out.count1).toBe(2);
+        expect(ring.takeDirtyRanges(out)).toBe(0);
     });
 });
 
@@ -321,6 +344,14 @@ describe('advanceEmission', () => {
     it('recovers from a non-finite accumulator instead of spreading NaN', () => {
         expect(advanceEmission(NaN, 60, 1 / 60)).toEqual({ count: 0, accumulator: 0 });
         expect(advanceEmission(NaN, 0, 1 / 60).accumulator).toEqual(0);
+    });
+
+    it('advanceEmissionInPlace mutates state without allocating', () => {
+        const state = { accumulator: 0 };
+        expect(advanceEmissionInPlace(state, 60, 1 / 120)).toBe(0);
+        expect(state.accumulator).toBeCloseTo(0.5, 10);
+        expect(advanceEmissionInPlace(state, 60, 1 / 120)).toBe(1);
+        expect(state.accumulator).toBeCloseTo(0, 10);
     });
 });
 

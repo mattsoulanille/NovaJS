@@ -15,6 +15,17 @@ import { SmoothRotationLink } from "./smooth_rotation_link.js";
 export class AnimationGraphic {
     // AnimationGraphic is not a Drawable since it doesn't draw a state.
     readonly container = new PIXI.Container();
+    /**
+     * Optional companion container holding ADD-blend layers (`glowImage`,
+     * `lightImage`, `weapImage`) split from NORMAL hull layers (`baseImage`,
+     * `altImage`) so all ships' hulls batch together in `shipBase` and all
+     * ships' additive glows/lights/flashes batch together in `shipAdd`.
+     * Only created when an animation has both NORMAL and ADD layers.
+     */
+    addContainer?: PIXI.Container;
+    /** Cached running-light blink phase derived from the entity's UUID. */
+    blinkPhase?: number;
+    blinkPhaseUuid?: string;
     protected readonly displayAssets: DisplayAssetDataInterface;
     readonly sprites = new Map<string, SpriteSheetSprite>();
     private wrappedProgress = 0;
@@ -130,6 +141,28 @@ export class AnimationGraphic {
         this.blink = animation.blink;
         this.weapDecay = animation.weapDecay;
         let allLoaded = true;
+        // Detect whether this animation mixes NORMAL and ADD blend layers
+        // (ships: baseImage/altImage NORMAL + glowImage/lightImage/weapImage
+        // ADD). Splitting them into separate base & add containers lets PIXI
+        // batch all ships' hulls together and all ships' additive overlays
+        // together instead of flushing WebGL twice per ship.
+        let hasNormal = false;
+        let hasAdd = false;
+        for (const imageName in animation.images) {
+            const image = animation.images[imageName];
+            if (!image) {
+                continue;
+            }
+            if (image.blendMode === PIXI.BLEND_MODES.ADD) {
+                hasAdd = true;
+            } else {
+                hasNormal = true;
+            }
+        }
+        const splitAdd = hasNormal && hasAdd;
+        if (splitAdd) {
+            this.addContainer = new PIXI.Container();
+        }
         for (const imageName in animation.images) {
             const image = animation.images[imageName];
             if (!image) {
@@ -144,7 +177,11 @@ export class AnimationGraphic {
             });
 
             this.sprites.set(imageName, sprite);
-            this.container.addChild(sprite.pixiSprite);
+            if (splitAdd && image.blendMode === PIXI.BLEND_MODES.ADD) {
+                this.addContainer!.addChild(sprite.pixiSprite);
+            } else {
+                this.container.addChild(sprite.pixiSprite);
+            }
             promises.push(sprite.buildPromise);
             allLoaded &&= sprite.loaded;
         }
@@ -184,9 +221,15 @@ export class AnimationGraphic {
         // The container's alpha (murk fade) and scale (debris chunk
         // scale) may have been changed.
         this.container.alpha = 1;
+        if (this.addContainer) {
+            this.addContainer.alpha = 1;
+            this.addContainer.scale.set(1);
+        }
         detachFade(this);
         this.cloakAlpha = 1;
         this.cloakFade = undefined;
+        this.blinkPhase = undefined;
+        this.blinkPhaseUuid = undefined;
         this.container.scale.set(1);
         this.wrappedProgress = 0;
         this.foldProgress = 0;

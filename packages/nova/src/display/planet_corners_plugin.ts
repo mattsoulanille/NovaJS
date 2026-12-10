@@ -7,7 +7,7 @@ import { DisplayAssetDataResource } from '../nova_plugin/core/index.js';
 import { PlanetTargetComponent } from '../nova_plugin/travel/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { AnimationGraphicComponent, ObjectDrawSystem } from './animation_graphic_plugin.js';
-import { Space } from './space_resource.js';
+import { layerForZIndex, Space } from './space_resource.js';
 import { cornersSweepSystem, TargetCorners } from "./target_corners_plugin.js";
 import { BeamDisplaySystem } from "./beam_display_plugin.js";
 
@@ -63,7 +63,8 @@ export const PlanetCornersPlugin: Plugin = {
         }
 
         const targetCorners = new TargetCorners(displayAssets, 'planetCorners');
-        space.addChild(targetCorners.container);
+        layerForZIndex(space, targetCorners.container.zIndex)
+            .addChild(targetCorners.container);
         world.resources.set(PlanetCornersResource, targetCorners);
         world.addSystem(DrawPlanetCornersSystem);
         world.addSystem(SweepPlanetCornersSystem);

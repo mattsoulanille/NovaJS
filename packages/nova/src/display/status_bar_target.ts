@@ -449,6 +449,40 @@ export class TargetPane {
                 shipContainer.filters = null;
                 try {
                     this.renderer.render(shipContainer, { renderTexture });
+                    const addContainer = shipGraphic.addContainer;
+                    if (addContainer) {
+                        const addPrevX = addContainer.position.x;
+                        const addPrevY = addContainer.position.y;
+                        const addPrevScaleX = addContainer.scale.x;
+                        const addPrevScaleY = addContainer.scale.y;
+                        const addPrevRot = addContainer.rotation;
+                        const addPrevSkewX = addContainer.skew.x;
+                        const addPrevSkewY = addContainer.skew.y;
+                        const addPrevPivotX = addContainer.pivot.x;
+                        const addPrevPivotY = addContainer.pivot.y;
+                        const addPrevVisible = addContainer.visible;
+                        const addPrevAlpha = addContainer.alpha;
+                        const addPrevFilters = addContainer.filters;
+                        addContainer.setTransform();
+                        addContainer.position.x = shipGraphic.size.x / 2;
+                        addContainer.position.y = shipGraphic.size.y / 2;
+                        addContainer.visible = true;
+                        addContainer.alpha = 1;
+                        addContainer.filters = null;
+                        try {
+                            this.renderer.render(addContainer,
+                                { renderTexture, clear: false });
+                        } finally {
+                            addContainer.position.set(addPrevX, addPrevY);
+                            addContainer.scale.set(addPrevScaleX, addPrevScaleY);
+                            addContainer.rotation = addPrevRot;
+                            addContainer.skew.set(addPrevSkewX, addPrevSkewY);
+                            addContainer.pivot.set(addPrevPivotX, addPrevPivotY);
+                            addContainer.visible = addPrevVisible;
+                            addContainer.alpha = addPrevAlpha;
+                            addContainer.filters = addPrevFilters;
+                        }
+                    }
                 } finally {
                     shipContainer.position.set(prevX, prevY);
                     shipContainer.scale.set(prevScaleX, prevScaleY);

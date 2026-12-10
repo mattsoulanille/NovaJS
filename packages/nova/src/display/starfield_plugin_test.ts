@@ -4,10 +4,10 @@ import * as PIXI from 'pixi.js';
 import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
 import { STAR_DENSITY, STAR_FACTOR_RANGE, Starfield } from './starfield_plugin.js';
 
-/** The star sprites attached to the starfield's container. */
+/** The visible star sprites attached to the starfield's container. */
 function sprites(starfield: Starfield) {
     return starfield.container.children.filter(
-        (c): c is PIXI.Sprite => c instanceof PIXI.Sprite);
+        (c): c is PIXI.Sprite => c instanceof PIXI.Sprite && c.visible);
 }
 
 /** PIXI.Texture.WHITE is 16 px, so the field has a 17 px margin per side. */
@@ -255,7 +255,7 @@ describe('Starfield, world-anchored ("Fixed starfield", the default)', () => {
         starfield.draw(new Vector(110, 50));
         let moved = 0;
         stars.forEach((s, i) => {
-            if (s.sprite.parent !== starfield.container) {
+            if (s.sprite.parent !== starfield.container || !s.sprite.visible) {
                 return;
             }
             moved++;

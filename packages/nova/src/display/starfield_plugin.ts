@@ -67,12 +67,23 @@ export interface Star {
     /** World-anchored field: the star's place on its parallax plane. */
     ax: number,
     ay: number,
+    /** World-anchored field: draw() generation that last marked this star visible. */
+    seen?: number,
 }
 
 interface AnchoredCell {
     stars: Star[],
     /** The draw() generation that last looked at this cell. */
     seen: number,
+}
+
+/**
+ * Packs `(slice, cx, cy)` into an exact IEEE-754 integer key (36 bits: 4-bit
+ * slice + 16-bit cx + 16-bit cy) so anchored cell lookups allocate zero strings.
+ */
+function anchoredCellKey(slice: number, cx: number, cy: number): number {
+    const coord = (((cx & 0xffff) << 16) | (cy & 0xffff)) >>> 0;
+    return slice * 0x100000000 + coord;
 }
 
 /**
@@ -139,9 +150,10 @@ export class Starfield {
     private random: () => number;
 
     // The world-anchored field.
-    private cells = new Map<string, AnchoredCell>();
-    /** The stars the last draw() attached. */
+    private cells = new Map<number, AnchoredCell>();
+    /** Double-buffered visible star lists (swapped each frame, zero allocs). */
     private visibleStars: Star[] = [];
+    private nextVisibleStars: Star[] = [];
 
     constructor({ textures, density, positionFactorRange, seed,
         anchored = true }: StarfieldArgs) {
@@ -198,7 +210,8 @@ export class Starfield {
     /** Takes every star off the container and forgets the anchored cells. */
     private detachAll() {
         this.container.removeChildren();
-        this.visibleStars = [];
+        this.visibleStars.length = 0;
+        this.nextVisibleStars.length = 0;
         this.cells.clear();
     }
 
@@ -257,7 +270,7 @@ export class Starfield {
 
     /** The stars of one world-anchored cell, dealt once and cached. */
     private anchoredCell(slice: number, cx: number, cy: number): AnchoredCell {
-        const key = `${slice},${cx},${cy}`;
+        const key = anchoredCellKey(slice, cx, cy);
         let cell = this.cells.get(key);
         if (cell) {
             return cell;
@@ -276,7 +289,7 @@ export class Starfield {
             const ax = (cx + random()) * ANCHORED_CELL;
             const ay = (cy + random()) * ANCHORED_CELL;
             stars.push({ sprite: this.newSprite(texture, factor), factor,
-                u: 0, v: 0, key: 0, ax, ay });
+                u: 0, v: 0, key: 0, ax, ay, seen: 0 });
         }
         cell = { stars, seen: -1 };
         this.cells.set(key, cell);
@@ -294,7 +307,9 @@ export class Starfield {
         const marginX = Math.abs(shipPos.x) * sliceWidth + this.fudge;
         const marginY = Math.abs(shipPos.y) * sliceWidth + this.fudge;
         const generation = ++this.generation;
-        const nowVisible: Star[] = [];
+        const nextVisible = this.nextVisibleStars;
+        nextVisible.length = 0;
+        const container = this.container;
         for (let slice = 0; slice < ANCHORED_SLICES; slice++) {
             // The slice's fastest speed: every star in it is drawn at
             // a - ship * speed with speed in (top - sliceWidth, top].
@@ -307,7 +322,9 @@ export class Starfield {
                 for (let cy = cy0; cy <= cy1; cy++) {
                     const cell = this.anchoredCell(slice, cx, cy);
                     cell.seen = generation;
-                    for (const star of cell.stars) {
+                    const cellStars = cell.stars;
+                    for (let i = 0; i < cellStars.length; i++) {
+                        const star = cellStars[i]!;
                         const speed = 1 - star.factor;
                         const sx = star.ax - shipPos.x * speed;
                         const sy = star.ay - shipPos.y * speed;
@@ -316,26 +333,39 @@ export class Starfield {
                             continue;
                         }
                         // Whole pixels, like the original's.
-                        star.sprite.position.x = Math.floor(sx);
-                        star.sprite.position.y = Math.floor(sy);
-                        if (star.sprite.parent !== this.container) {
-                            this.container.addChild(star.sprite);
+                        const sprite = star.sprite;
+                        sprite.position.x = Math.floor(sx);
+                        sprite.position.y = Math.floor(sy);
+                        if (sprite.parent !== container) {
+                            container.addChild(sprite);
                         }
-                        nowVisible.push(star);
+                        sprite.visible = true;
+                        star.seen = generation;
+                        nextVisible.push(star);
                     }
                 }
             }
         }
-        const visible = new Set(nowVisible);
-        for (const star of this.visibleStars) {
-            if (!visible.has(star)) {
-                this.container.removeChild(star.sprite);
+        const prevVisible = this.visibleStars;
+        for (let i = 0; i < prevVisible.length; i++) {
+            const star = prevVisible[i]!;
+            if (star.seen !== generation) {
+                star.sprite.visible = false;
             }
         }
-        this.visibleStars = nowVisible;
+        // Swap double-buffered lists (zero array or Set allocation per frame).
+        this.visibleStars = nextVisible;
+        this.nextVisibleStars = prevVisible;
         if (this.cells.size > ANCHORED_CACHE_LIMIT) {
             for (const [key, cell] of this.cells) {
                 if (cell.seen !== generation) {
+                    const cellStars = cell.stars;
+                    for (let i = 0; i < cellStars.length; i++) {
+                        const sprite = cellStars[i]!.sprite;
+                        if (sprite.parent === container) {
+                            container.removeChild(sprite);
+                        }
+                    }
                     this.cells.delete(key);
                 }
             }

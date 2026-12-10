@@ -18,7 +18,7 @@ import { AnimationGraphic } from './animation_graphic.js';
 import { ObjectDrawSystem } from './animation_graphic_plugin.js';
 import { gateEntered } from './gate_animation_plugin.js';
 import { defaultSimulationTime, SimulationTimeResource } from './simulation_time.js';
-import { CameraFocus, Space } from './space_resource.js';
+import { CameraFocus, layerForZIndex, Space } from './space_resource.js';
 import { ZIndex } from './z_index.js';
 
 /**
@@ -125,7 +125,7 @@ function buildSilhouette(silhouette: Silhouette, animation: Animation,
         graphic.shipRotation = true;
         graphic.rotation = silhouette.heading;
         silhouette.graphic = graphic;
-        space.addChild(graphic.container);
+        layerForZIndex(space, ZIndex.SHIP).addChild(graphic.container);
     };
     if (graphic.built) {
         finish();

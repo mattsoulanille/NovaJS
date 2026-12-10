@@ -1,22 +1,39 @@
-import { Animation, AnimationImage } from "novadatainterface/animation";
+import { Animation } from "novadatainterface/animation";
 import { Resource } from "nova_ecs/resource";
 import { AnimationGraphic } from "./animation_graphic.js";
+
+const poolKeyCache = new WeakMap<Animation, string>();
 
 /**
  * Identifies which AnimationGraphics are interchangeable. Two animations with
  * the same key draw with the same sprite sheets and blend modes, so a graphic
  * built for one can be reused for the other.
+ *
+ * Cached per `Animation` instance in a WeakMap so repeated acquire/release
+ * calls avoid `Object.entries().filter().map().sort().join()` allocations.
  */
 export function animationPoolKey(animation: Animation): string {
-    const images = Object.entries(animation.images)
+    const cached = poolKeyCache.get(animation);
+    if (cached !== undefined) {
+        return cached;
+    }
+    const images = animation.images;
+    const parts: string[] = [];
+    for (const name in images) {
+        const image = images[name];
         // Undefined slots (a shän with no weapImage, say) contribute
         // nothing, exactly like an absent key — a graphic built without
         // an overlay must never be reused for one that needs it.
-        .filter((entry): entry is [string, AnimationImage] => Boolean(entry[1]))
-        .map(([name, image]) => `${name}=${image.id}/${image.blendMode}`)
-        .sort()
-        .join(',');
-    return `${animation.id}|${images}`;
+        if (image) {
+            parts.push(`${name}=${image.id}/${image.blendMode}`);
+        }
+    }
+    if (parts.length > 1) {
+        parts.sort();
+    }
+    const key = `${animation.id}|${parts.join(',')}`;
+    poolKeyCache.set(animation, key);
+    return key;
 }
 
 /**
@@ -30,7 +47,7 @@ export function animationPoolKey(animation: Animation): string {
 export class AnimationGraphicPool {
     private readonly pools = new Map<string, AnimationGraphic[]>();
 
-    constructor(readonly maxPerKey = 64) { }
+    constructor(readonly maxPerKey = 512) { }
 
     acquire(animation: Animation): AnimationGraphic | undefined {
         return this.pools.get(animationPoolKey(animation))?.pop();

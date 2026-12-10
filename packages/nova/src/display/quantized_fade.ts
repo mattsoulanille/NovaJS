@@ -206,6 +206,10 @@ export interface FadeTarget {
         alpha: number;
         filters: PIXI.Filter[] | null;
     };
+    readonly addContainer?: {
+        alpha: number;
+        filters: PIXI.Filter[] | null;
+    };
     fadeFilter?: QuantizedFadeFilter;
 }
 
@@ -226,20 +230,31 @@ export interface FadeTarget {
 export function applyGraphicFade(graphic: FadeTarget, murkAlpha: number,
     cloakAlpha: number, background: number, smooth: boolean) {
     const container = graphic.container;
+    const addContainer = graphic.addContainer;
     if (smooth) {
         detachFade(graphic);
-        container.alpha = murkAlpha * cloakAlpha;
+        const alpha = murkAlpha * cloakAlpha;
+        container.alpha = alpha;
+        if (addContainer) {
+            addContainer.alpha = alpha;
+        }
         return;
     }
     const level = fadeLevel(murkAlpha);
     if (level >= FADE_LEVELS) {
         detachFade(graphic);
         container.alpha = cloakAlpha;
+        if (addContainer) {
+            addContainer.alpha = cloakAlpha;
+        }
         return;
     }
     if (level <= 0 && fadedOutColor(background) === screenColor(background)) {
         detachFade(graphic);
         container.alpha = 0;
+        if (addContainer) {
+            addContainer.alpha = 0;
+        }
         return;
     }
     const filter = graphic.fadeFilter ??= new QuantizedFadeFilter();
@@ -248,14 +263,27 @@ export function applyGraphicFade(graphic: FadeTarget, murkAlpha: number,
         container.filters = [filter];
     }
     container.alpha = cloakAlpha;
+    if (addContainer) {
+        if (addContainer.filters?.length !== 1 || addContainer.filters[0] !== filter) {
+            addContainer.filters = [filter];
+        }
+        addContainer.alpha = cloakAlpha;
+    }
 }
 
 /** Takes a graphic's fade filter off (a pooled graphic's reset, smooth
  * fades turned on). */
 export function detachFade(graphic: FadeTarget) {
     const filter = graphic.fadeFilter;
-    if (filter && graphic.container.filters?.includes(filter)) {
+    if (!filter) {
+        return;
+    }
+    if (graphic.container.filters?.includes(filter)) {
         const rest = graphic.container.filters.filter(f => f !== filter);
         graphic.container.filters = rest.length ? rest : null;
+    }
+    if (graphic.addContainer?.filters?.includes(filter)) {
+        const rest = graphic.addContainer.filters.filter(f => f !== filter);
+        graphic.addContainer.filters = rest.length ? rest : null;
     }
 }

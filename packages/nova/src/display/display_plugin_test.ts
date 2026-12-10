@@ -6,7 +6,7 @@ import { AnimationPlugin } from "../nova_plugin/core/index.js";
 import { MovementExtrapolationPlugin } from "./movement_extrapolation_plugin.js";
 import { ScreenSizePlugin } from "./screen_size_plugin.js";
 import { DisplayRoot, Stage, WorldLayer } from "./stage_resource.js";
-import { Space } from "./space_resource.js";
+import { Space, SpaceLayers, SpaceLayersResource } from "./space_resource.js";
 
 describe("Display plugin", () => {
     it("installs AnimationPlugin before AnimationGraphicPlugin", async () => {
@@ -92,6 +92,7 @@ describe("Display plugin", () => {
                 worldLayer: set.get(WorldLayer) as PIXI.Container,
                 stage: set.get(Stage) as PIXI.Container,
                 space: set.get(Space) as PIXI.Container,
+                spaceLayers: set.get(SpaceLayersResource) as SpaceLayers,
             };
         }
 
@@ -114,6 +115,25 @@ describe("Display plugin", () => {
                 const { worldLayer, stage } = await buildLayers();
                 expect(worldLayer.scale.x).toBe(1);
                 expect(stage.scale.x).toBe(1);
+            });
+
+        it('replaces space.sortableChildren with pre-ordered static layer containers',
+            async () => {
+                const { space, spaceLayers } = await buildLayers();
+                expect(space.sortableChildren).toBeFalse();
+                expect(space.children).toEqual([
+                    spaceLayers.planet,
+                    spaceLayers.backdrop,
+                    spaceLayers.debris,
+                    spaceLayers.asteroid,
+                    spaceLayers.shipBase,
+                    spaceLayers.shipAdd,
+                    spaceLayers.playerShipBase,
+                    spaceLayers.playerShipAdd,
+                    spaceLayers.projectile,
+                    spaceLayers.beam,
+                    spaceLayers.overlay,
+                ]);
             });
     });
 

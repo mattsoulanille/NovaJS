@@ -211,6 +211,15 @@ export interface ParticleSpawn {
     additive: boolean;
 }
 
+/** Reusable scratch struct holding 0, 1, or 2 dirty slot slices for upload. */
+export interface DirtyUploadRanges {
+    rangeCount: number;
+    start0: number;
+    count0: number;
+    start1: number;
+    count1: number;
+}
+
 /**
  * The ring buffer of birth records: the pure, PIXI-free half of the
  * system. Owns the interleaved vertex data and the dirty range, and
@@ -226,9 +235,16 @@ export class ParticleRing {
     private cursor = 0;
     /** Total spawns ever, for stats and for tests of wrap behaviour. */
     private spawnCount = 0;
-    /** Inclusive slot range written since the last `takeDirtyRange`. */
+    /** Inclusive slot range written since the last `takeDirtyRange` (union). */
     private dirtyLo = -1;
     private dirtyHi = -1;
+    /**
+     * Exact sequential start slot and count written since the last upload, so
+     * `takeDirtyRanges` can split a ring wrap into two targeted uploads
+     * instead of re-uploading the entire buffer.
+     */
+    private dirtyStart = -1;
+    private dirtyCount = 0;
 
     constructor(capacity = PARTICLE_CAPACITY) {
         this.capacity = capacity;
@@ -281,6 +297,12 @@ export class ParticleRing {
 
         this.dirtyLo = this.dirtyLo < 0 ? slot : Math.min(this.dirtyLo, slot);
         this.dirtyHi = this.dirtyHi < 0 ? slot : Math.max(this.dirtyHi, slot);
+        if (this.dirtyCount === 0) {
+            this.dirtyStart = slot;
+            this.dirtyCount = 1;
+        } else if (this.dirtyCount < this.capacity) {
+            this.dirtyCount++;
+        }
         this.cursor = (slot + 1) % this.capacity;
         this.spawnCount++;
         return slot;
@@ -289,9 +311,7 @@ export class ParticleRing {
     /**
      * The contiguous slot range written since the last call, or null if
      * nothing was written. A batch of spawns that wrapped past the end
-     * of the ring yields a range covering both pieces — correct, and
-     * rare enough (once per `capacity` spawns) not to be worth two
-     * uploads.
+     * of the ring yields a range covering both pieces.
      */
     takeDirtyRange(): { start: number, count: number } | null {
         if (this.dirtyLo < 0) {
@@ -300,7 +320,48 @@ export class ParticleRing {
         const range = { start: this.dirtyLo, count: this.dirtyHi - this.dirtyLo + 1 };
         this.dirtyLo = -1;
         this.dirtyHi = -1;
+        this.dirtyStart = -1;
+        this.dirtyCount = 0;
         return range;
+    }
+
+    /**
+     * Writes 0, 1, or 2 non-overlapping dirty slot ranges into `out` and
+     * clears dirty tracking (zero allocations). When spawns wrap past the end
+     * of the ring, emits `[start..capacity]` and `[0..remainder]` instead of
+     * forcing a full-ring 360 KB upload.
+     */
+    takeDirtyRanges(out: DirtyUploadRanges): number {
+        const count = this.dirtyCount;
+        if (count === 0) {
+            out.rangeCount = 0;
+            return 0;
+        }
+        const start = this.dirtyStart;
+        const capacity = this.capacity;
+        this.dirtyLo = -1;
+        this.dirtyHi = -1;
+        this.dirtyStart = -1;
+        this.dirtyCount = 0;
+
+        if (count >= capacity) {
+            out.rangeCount = 1;
+            out.start0 = 0;
+            out.count0 = capacity;
+            return 1;
+        }
+        const firstCount = Math.min(count, capacity - start);
+        out.start0 = start;
+        out.count0 = firstCount;
+        const remainder = count - firstCount;
+        if (remainder > 0) {
+            out.rangeCount = 2;
+            out.start1 = 0;
+            out.count1 = remainder;
+            return 2;
+        }
+        out.rangeCount = 1;
+        return 1;
     }
 
     /** True if anything has been written since the last upload. */
@@ -428,6 +489,9 @@ export class GpuParticleSystem extends PIXI.Container {
     private readonly instanceBuffer: PIXI.Buffer;
     private readonly shader: PIXI.Shader;
     private readonly state: PIXI.State;
+    private readonly dirtyRanges: DirtyUploadRanges = {
+        rangeCount: 0, start0: 0, count0: 0, start1: 0, count1: 0,
+    };
 
     constructor(capacity = PARTICLE_CAPACITY) {
         super();
@@ -514,8 +578,8 @@ export class GpuParticleSystem extends PIXI.Container {
      * moved forward to tell PIXI the buffer is already current.
      */
     private flush(renderer: PIXI.Renderer) {
-        const range = this.ring.takeDirtyRange();
-        if (!range) {
+        const rangeCount = this.ring.takeDirtyRanges(this.dirtyRanges);
+        if (rangeCount === 0) {
             return;
         }
         const buffer = this.instanceBuffer;
@@ -528,10 +592,15 @@ export class GpuParticleSystem extends PIXI.Container {
         }
         const gl = renderer.gl;
         renderer.buffer.bind(buffer);
-        gl.bufferSubData(buffer.type, range.start * PARTICLE_STRIDE_BYTES,
-            this.ring.bytes.subarray(
-                range.start * PARTICLE_STRIDE_BYTES,
-                (range.start + range.count) * PARTICLE_STRIDE_BYTES));
+        const r = this.dirtyRanges;
+        const off0 = r.start0 * PARTICLE_STRIDE_BYTES;
+        gl.bufferSubData(buffer.type, off0,
+            this.ring.bytes.subarray(off0, (r.start0 + r.count0) * PARTICLE_STRIDE_BYTES));
+        if (rangeCount === 2) {
+            const off1 = r.start1 * PARTICLE_STRIDE_BYTES;
+            gl.bufferSubData(buffer.type, off1,
+                this.ring.bytes.subarray(off1, (r.start1 + r.count1) * PARTICLE_STRIDE_BYTES));
+        }
         glBuffer.updateID = buffer._updateID;
     }
 
