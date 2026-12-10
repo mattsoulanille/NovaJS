@@ -1693,6 +1693,16 @@ export const STATE_HASH_INTERVAL = 60;
 //    record is the only carrier. The derived wire schema fingerprint
 //    changes (afeb5b1a771ca132 -> b0a92eee3ec74ddd), and the join gate
 //    keeps older and newer builds apart.
+//
+//    Also under 8, no further bump: the desync hash FUNCTION changes
+//    (nova_ecs world_hash.ts hashWorld streams each entity's state into
+//    FNV-1a as typed binary instead of hashing its JSON text), so every
+//    STATE_HASH_INTERVAL hash differs from an older build's for the same
+//    world. World state, every message kind and the wire schema are
+//    unchanged: the fingerprint stays b0a92eee3ec74ddd, so the schema gate
+//    does NOT keep the two builds apart; the build-stamp handshake
+//    (common/version_handshake.ts) does. Hashes recorded by older builds
+//    (desync dumps, traces) are not comparable with this build's.
 
 export const PROTOCOL_VERSION = 8;
 
