@@ -1,5 +1,5 @@
 import { Entity } from "nova_ecs/entity";
-import { Emit, Entities, UUID } from "nova_ecs/arg_types";
+import { Emit, Entities, GetEntity, RunQuery, UUID } from "nova_ecs/arg_types";
 import { Component } from "nova_ecs/component";
 import { DeleteEvent, EcsEvent } from "nova_ecs/events";
 import { Optional } from "nova_ecs/optional";
@@ -10,7 +10,9 @@ import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { Provide } from "nova_ecs/provide";
 import { Query } from "nova_ecs/query";
 import { System } from "nova_ecs/system";
-import { World } from "nova_ecs/world";
+import { SingletonComponent, World } from "nova_ecs/world";
+import { PlanetDataComponent } from "../travel/index.js";
+import { DecoyTargetComponent } from "./jamming_plugin.js";
 import { ExplodingComponent } from "../ship/index.js";
 import { findControlledEntity, ShipControlEvent, ShipControlStateComponent } from "../player/index.js";
 import { CloakActiveComponent, CloakScannerComponent, isTargetable } from "../ship/index.js";
@@ -31,7 +33,7 @@ export const TargetIndexComponent = new Component<{ index: number }>('TargetInde
 export const TargetIndexProvider = Provide({
     name: "TargetIndexProvider",
     provided: TargetIndexComponent,
-    args: [] as const,
+    args: [ShipComponent] as const,
     factory: () => ({ index: -1 }),
     // #237 pin (shared: TargetIndexComponent): TargetPlugin registers
     // after AggressionPlugin.
@@ -234,20 +236,30 @@ export function applySetTarget(world: World, peerId: string | undefined,
     target.target = targetUuid;
 }
 
+const TargetsWithUuidQuery = new Query([TargetComponent, UUID] as const, 'TargetsWithUuidQuery');
 export const TargetRemovedEvent = new EcsEvent<string>('TargetRemovedEvent');
 const TargetRemovedSystem = new System({
     name: 'TargetRemovedSystem',
     events: [DeleteEvent],
-    args: [UUID, new Query([TargetComponent, UUID] as const), Emit] as const,
-    step(uuid, withTarget, emit) {
+    args: [UUID, GetEntity, RunQuery, Emit] as const,
+    step(uuid, entity, runQuery, emit) {
+        if (!entity.components.has(ShipComponent)
+            && !entity.components.has(DecoyTargetComponent)
+            && !entity.components.has(PlanetDataComponent)) {
+            return;
+        }
+        const withTarget = runQuery(TargetsWithUuidQuery);
         const targetRemoved: string[] = [];
-        for (const [target, targeterUuid] of withTarget) {
+        for (let i = 0; i < withTarget.length; i++) {
+            const [target, targeterUuid] = withTarget[i];
             if (target.target === uuid) {
                 target.target = undefined;
                 targetRemoved.push(targeterUuid);
             }
         }
-        emit(TargetRemovedEvent, uuid, targetRemoved);
+        if (targetRemoved.length > 0) {
+            emit(TargetRemovedEvent, uuid, targetRemoved);
+        }
     },
     // #237 pin (shared: TargetComponent): among the DeleteEvent handlers,
     // after core's ReturnToQueue.
@@ -302,15 +314,30 @@ export const DropCloakedTargetSystem = new System({
 const ExplodingShipsQuery = new Query([UUID, ExplodingComponent] as const);
 export const DropExplodingTargetSystem = new System({
     name: 'DropExplodingTarget',
-    args: [TargetComponent, ExplodingShipsQuery] as const,
-    step(target, explodingShips) {
-        if (!target.target) {
+    args: [SingletonComponent, ExplodingShipsQuery, RunQuery] as const,
+    step(_singleton, explodingShips, runQuery) {
+        if (explodingShips.length === 0) {
             return;
         }
-        for (const [uuid] of explodingShips) {
-            if (uuid === target.target) {
+        const withTarget = runQuery(TargetsWithUuidQuery);
+        if (explodingShips.length === 1) {
+            const explodingUuid = explodingShips[0][0];
+            for (let i = 0; i < withTarget.length; i++) {
+                const target = withTarget[i][0];
+                if (target.target === explodingUuid) {
+                    target.target = undefined;
+                }
+            }
+            return;
+        }
+        const exploding = new Set<string>();
+        for (let i = 0; i < explodingShips.length; i++) {
+            exploding.add(explodingShips[i][0]);
+        }
+        for (let i = 0; i < withTarget.length; i++) {
+            const target = withTarget[i][0];
+            if (target.target !== undefined && exploding.has(target.target)) {
                 target.target = undefined;
-                return;
             }
         }
     },

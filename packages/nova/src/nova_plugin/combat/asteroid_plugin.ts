@@ -28,11 +28,11 @@ import {
 } from '../ship/index.js';
 import { loadWithRetries } from '../core/index.js';
 import { CollisionEvent, CollisionHitterComponent, CollisionVulnerabilityComponent } from '../core/index.js';
-import { CompositeHull, HitboxHullComponent, HurtboxHullComponent, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
+import { CompositeHull, HitboxHullComponent, HurtboxHullComponent, poseHullFromMovement, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
 import {
     DamagedEvent, KNOCKBACK_PER_IMPACT, knockbackDirection,
 } from '../ship/index.js';
-import { registerEntityDeriver } from '../core/index.js';
+import { registerConditionalDeriver, registerEntityDeriver } from '../core/index.js';
 import {
     AsteroidComponent, AsteroidType, DebrisComponent, DebrisType,
 } from '../core/index.js';
@@ -705,6 +705,47 @@ export const AsteroidPlugin: Plugin = {
             requires: [AsteroidComponent],
             derive: (entity, gameData) => deriveAsteroidData(
                 gameData, entity.components.get(AsteroidComponent)!),
+        });
+        registerConditionalDeriver(world, {
+            name: 'AsteroidHitboxDeriver',
+            apply(entity, gameData) {
+                if (entity.components.has(HitboxHullComponent)
+                    || !entity.components.has(AsteroidComponent)) {
+                    return false;
+                }
+                const data = entity.components.get(AsteroidDataComponent);
+                if (!data) {
+                    return false;
+                }
+                const hull = new CompositeHull([
+                    new SAT.Circle(new SAT.Vector(0, 0),
+                        asteroidRadius(gameData, data)),
+                ]);
+                const movement = entity.components.get(MovementStateComponent);
+                if (movement) {
+                    poseHullFromMovement(hull, movement);
+                }
+                entity.components.set(HitboxHullComponent, hull);
+                return true;
+            },
+        });
+        registerConditionalDeriver(world, {
+            name: 'DebrisHurtboxDeriver',
+            apply(entity) {
+                if (entity.components.has(HurtboxHullComponent)
+                    || !entity.components.has(DebrisComponent)) {
+                    return false;
+                }
+                const hull = new CompositeHull([
+                    new SAT.Circle(new SAT.Vector(0, 0), DEBRIS_RADIUS),
+                ]);
+                const movement = entity.components.get(MovementStateComponent);
+                if (movement) {
+                    poseHullFromMovement(hull, movement);
+                }
+                entity.components.set(HurtboxHullComponent, hull);
+                return true;
+            },
         });
 
         world.addSystem(AsteroidMotionSystem);

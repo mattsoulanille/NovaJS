@@ -34,7 +34,11 @@ export const spatialBroadphase = { enabled: true };
  */
 export class ToroidalGrid {
     readonly cellsPerAxis: number;
-    private readonly cells = new Map<number, number[]>();
+    private readonly head: Int32Array;
+    private readonly tail: Int32Array;
+    private next: Int32Array;
+    private readonly touched: Int32Array;
+    private touchedCount = 0;
     /** Items with a non-finite coordinate: in every answer. */
     private readonly unplaced: number[] = [];
     private count = 0;
@@ -48,6 +52,12 @@ export class ToroidalGrid {
         if (!Number.isInteger(this.cellsPerAxis)) {
             throw new Error(`ToroidalGrid cell size ${cellSize} does not divide ${WORLD_SIZE}`);
         }
+        const totalCells = this.cellsPerAxis * this.cellsPerAxis;
+        this.head = new Int32Array(totalCells);
+        this.head.fill(-1);
+        this.tail = new Int32Array(totalCells);
+        this.touched = new Int32Array(totalCells);
+        this.next = new Int32Array(256);
     }
 
     /** How many items have been inserted since the last clear. */
@@ -56,7 +66,12 @@ export class ToroidalGrid {
     }
 
     clear() {
-        this.cells.clear();
+        const head = this.head;
+        const touched = this.touched;
+        for (let i = 0; i < this.touchedCount; i++) {
+            head[touched[i]] = -1;
+        }
+        this.touchedCount = 0;
         this.unplaced.length = 0;
         this.count = 0;
     }
@@ -69,16 +84,25 @@ export class ToroidalGrid {
     /** Adds an item at (x, y) and returns its index (0, 1, 2, ...). */
     insert(x: number, y: number): number {
         const index = this.count++;
+        if (index >= this.next.length) {
+            const grown = new Int32Array(this.next.length * 2);
+            grown.set(this.next);
+            this.next = grown;
+        }
+        this.next[index] = -1;
         if (!Number.isFinite(x) || !Number.isFinite(y)) {
             this.unplaced.push(index);
             return index;
         }
         const key = this.cell(x) * this.cellsPerAxis + this.cell(y);
-        const bucket = this.cells.get(key);
-        if (bucket) {
-            bucket.push(index);
+        const head = this.head;
+        if (head[key] === -1) {
+            head[key] = index;
+            this.tail[key] = index;
+            this.touched[this.touchedCount++] = key;
         } else {
-            this.cells.set(key, [index]);
+            this.next[this.tail[key]] = index;
+            this.tail[key] = index;
         }
         return index;
     }
@@ -108,15 +132,18 @@ export class ToroidalGrid {
             }
             return out;
         }
+        const head = this.head;
+        const next = this.next;
         let sources = 0;
         for (let cx = loX; cx <= hiX; cx++) {
             const row = mod(cx, n) * n;
             for (let cy = loY; cy <= hiY; cy++) {
-                const bucket = this.cells.get(row + mod(cy, n));
-                if (bucket) {
+                let idx = head[row + mod(cy, n)];
+                if (idx !== -1) {
                     sources++;
-                    for (let i = 0; i < bucket.length; i++) {
-                        out.push(bucket[i]);
+                    while (idx !== -1) {
+                        out.push(idx);
+                        idx = next[idx];
                     }
                 }
             }

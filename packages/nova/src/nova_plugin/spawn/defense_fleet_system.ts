@@ -14,7 +14,7 @@ import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { Query } from 'nova_ecs/query';
 import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
-import { World } from 'nova_ecs/world';
+import { SingletonComponent, World } from 'nova_ecs/world';
 import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
 import { IdFactoryResource, SimulationGameDataResource } from '../core/index.js';
 import { NpcComponent, SystemHoldComponent } from '../npc/index.js';
@@ -234,9 +234,12 @@ function launchDefender(world: World, planetUuid: string,
  */
 export const DefenseFleetSystem = new System({
     name: 'DefenseFleetSystem',
-    args: [FleetPlanetsQuery, DefendersQuery, PlayerShipsQuery, TimeResource,
-        Optional(DefenseFleetsResource), Entities, GetWorld, Emit] as const,
-    step(planets, defenders, players, time, staged, entities, world, emit) {
+    args: [SingletonComponent, FleetPlanetsQuery, DefendersQuery, PlayerShipsQuery,
+        TimeResource, Optional(DefenseFleetsResource), Entities, GetWorld, Emit] as const,
+    step(_singleton, planets, defenders, players, time, staged, entities, world, emit) {
+        if (planets.length === 0) {
+            return;
+        }
         const present = new Set(players.map(([uuid]) => uuid));
         for (const [planetUuid, planet, planetData, fleet, movement]
             of planets) {

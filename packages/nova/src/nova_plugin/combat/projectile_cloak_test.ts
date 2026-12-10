@@ -26,7 +26,7 @@ import {
 import { makeSystem } from '../make_system.js';
 import { loadWeaponsGameData } from '../spawn/index.js';
 import { OwnerComponent, WeaponConstructors } from './fire_weapon_plugin.js';
-import { DEFAULT_MISSILE_GUIDANCE, MissileGuidanceResource } from './guidance.js';
+import { DEFAULT_MISSILE_GUIDANCE, Guidance, GuidanceComponent, MissileGuidanceResource } from './guidance.js';
 import {
     deriveEntityComponents, ProjectileDataComponent, SimulationGameDataResource,
 } from '../core/index.js';
@@ -75,6 +75,7 @@ describe('ProjectileGuidanceSystem vs cloak', () => {
         world.entities.set('missile', new Entity()
             .addComponent(MovementStateComponent, missileMovement)
             .addComponent(TargetComponent, { target: 'target' })
+            .addComponent(GuidanceComponent, { guidance: Guidance.firstOrder })
             .addComponent(ProjectileDataComponent, projectileData));
     });
 

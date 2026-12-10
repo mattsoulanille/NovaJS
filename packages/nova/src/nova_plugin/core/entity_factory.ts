@@ -32,6 +32,22 @@ export interface EntityDeriver<Data = unknown> {
 export const EntityDeriversResource =
     new Resource<EntityDeriver[]>('EntityDerivers');
 
+/**
+ * A conditional / multi-component derivation hook run by
+ * `deriveEntityComponents` (e.g. wire-derived hulls and conditional tags).
+ * Kept separate from `EntityDeriversResource` because `EntityDeriversResource`
+ * represents unconditional `requires -> provided` invariants checked by
+ * `wire_snapshot_test`'s `outstandingDerivers`.
+ */
+export interface ConditionalEntityDeriver {
+    name: string;
+    /** Returns true if it attached any component to `entity`. */
+    apply: (entity: Entity, gameData: SimulationGameDataInterface) => boolean;
+}
+
+export const ConditionalDeriversResource =
+    new Resource<ConditionalEntityDeriver[]>('ConditionalDerivers');
+
 /** Registers a deriver, creating the registry resource if needed. */
 export function registerEntityDeriver<Data>(world: World, deriver: EntityDeriver<Data>) {
     let derivers = world.resources.get(EntityDeriversResource);
@@ -40,6 +56,17 @@ export function registerEntityDeriver<Data>(world: World, deriver: EntityDeriver
         world.resources.set(EntityDeriversResource, derivers);
     }
     derivers.push(deriver as EntityDeriver);
+}
+
+/** Registers a conditional deriver run by `deriveEntityComponents`. */
+export function registerConditionalDeriver(
+    world: World, deriver: ConditionalEntityDeriver) {
+    let derivers = world.resources.get(ConditionalDeriversResource);
+    if (!derivers) {
+        derivers = [];
+        world.resources.set(ConditionalDeriversResource, derivers);
+    }
+    derivers.push(deriver);
 }
 
 /**
@@ -55,37 +82,76 @@ export function registerEntityDeriver<Data>(world: World, deriver: EntityDeriver
  * AHEAD of the live one, and the two worlds fork from that tick (#134).
  */
 export function deriveEntityComponents(world: World, entity: Entity) {
-    const derivers = world.resources.get(EntityDeriversResource) ?? [];
+    const derivers = world.resources.get(EntityDeriversResource);
+    const conditionalDerivers = world.resources.get(ConditionalDeriversResource);
+    const dLen = derivers !== undefined ? derivers.length : 0;
+    const cLen = conditionalDerivers !== undefined ? conditionalDerivers.length : 0;
+    const totalCount = dLen + cLen;
+    if (totalCount === 0) {
+        return;
+    }
+    if (entity._derivedVersion === entity._structVersion
+        && entity._derivedWorld === world
+        && entity._derivedCount === totalCount) {
+        return;
+    }
     const gameData = world.resources.get(SimulationGameDataResource);
     if (!gameData) {
         return;
     }
+    const comps = entity.components;
     // Run to a fixpoint so derivers can depend on each other's outputs
     // regardless of registration order.
-    const warned = new Set<string>();
+    let warned: Set<string> | undefined;
     let progressed = true;
     while (progressed) {
         progressed = false;
-        for (const deriver of derivers) {
-            if (entity.components.has(deriver.provided)) {
-                continue;
-            }
-            if (!deriver.requires.every(component => entity.components.has(component))) {
-                continue;
-            }
-            const value = deriver.derive(entity, gameData);
-            if (value === undefined) {
-                // Requirements are met but the data is missing: a cache
-                // miss, which completeEntity's loading should prevent.
-                if (!warned.has(deriver.name)) {
-                    warned.add(deriver.name);
-                    console.warn(`Deriver ${deriver.name} could not derive `
-                        + `${deriver.provided.name}: game data not loaded`);
+        if (derivers !== undefined) {
+            for (let i = 0; i < dLen; i++) {
+                const deriver = derivers[i]!;
+                if (comps.has(deriver.provided)) {
+                    continue;
                 }
-                continue;
+                const reqs = deriver.requires;
+                let hasAll = true;
+                for (let r = 0; r < reqs.length; r++) {
+                    if (!comps.has(reqs[r]!)) {
+                        hasAll = false;
+                        break;
+                    }
+                }
+                if (!hasAll) {
+                    continue;
+                }
+                const value = deriver.derive(entity, gameData);
+                if (value === undefined) {
+                    // Requirements are met but the data is missing: a cache
+                    // miss, which completeEntity's loading should prevent.
+                    if (warned === undefined) {
+                        warned = new Set<string>();
+                    }
+                    if (!warned.has(deriver.name)) {
+                        warned.add(deriver.name);
+                        console.warn(`Deriver ${deriver.name} could not derive `
+                            + `${deriver.provided.name}: game data not loaded`);
+                    }
+                    continue;
+                }
+                comps.set(deriver.provided, value);
+                progressed = true;
             }
-            entity.components.set(deriver.provided, value);
-            progressed = true;
         }
+        if (conditionalDerivers !== undefined) {
+            for (let i = 0; i < cLen; i++) {
+                if (conditionalDerivers[i]!.apply(entity, gameData)) {
+                    progressed = true;
+                }
+            }
+        }
+    }
+    if (warned === undefined) {
+        entity._derivedVersion = entity._structVersion;
+        entity._derivedWorld = world;
+        entity._derivedCount = totalCount;
     }
 }

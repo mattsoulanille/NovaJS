@@ -3,15 +3,15 @@ import { Animation } from 'novadatainterface/animation';
 import { Gettable } from 'novadatainterface/gettable';
 import { isNovaIDNotFoundError } from 'novadatainterface/nova_id_not_found_error';
 import { WeaponData } from 'novadatainterface/weapon_data';
-import { Emit, EmitFunction, Entities, GetEntity, RunQuery, RunQueryFunction, UUID } from 'nova_ecs/arg_types';
+import { ArgsToData, Emit, EmitFunction, Entities, GetEntity, GetWorld, RunQuery, RunQueryFunction, UUID } from 'nova_ecs/arg_types';
 import { Component } from 'nova_ecs/component';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Random, RandomResource } from 'nova_ecs/plugins/random_plugin';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
-import { IdFactory, IdFactoryResource, StagedWeaponIds } from '../core/index.js';
-import { EntityMap } from 'nova_ecs/entity_map';
+import { IdFactory, IdFactoryResource, spatialBroadphase, StagedWeaponIds, ToroidalGrid } from '../core/index.js';
+import { EntityMap, EntityMapWithEvents } from 'nova_ecs/entity_map';
 import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
 import { DeltaResource } from 'nova_ecs/plugins/delta_plugin';
@@ -23,7 +23,7 @@ import { Query } from 'nova_ecs/query';
 import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
 import { DefaultMap } from 'nova_ecs/utils';
-import { SingletonComponent } from 'nova_ecs/world';
+import { SingletonComponent, World } from 'nova_ecs/world';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
 // FIRST among the local imports, and deliberately: the leaf module that
 // holds OwnerComponent/SourceComponent/VulnerableToPD, which everything
@@ -266,10 +266,126 @@ const SubsQuery = new Query([WeaponEntries, MovementStateComponent, Optional(Sub
 const ConstructorQuery = new Query([Entities, Emit, WeaponEntries,
     RandomResource, IdFactoryResource, TimeResource,
     SimulationGameDataResource, Optional(SystemIdResource),
-    SingletonComponent] as const);
+    GetWorld, SingletonComponent] as const);
 
 const PointDefenseQuery = new Query([MovementStateComponent, Optional(OwnerComponent),
     UUID, Optional(TargetComponent), GetEntity, VulnerableToPD] as const);
+
+const SubTargetShipsQuery = new Query([UUID, ShipComponent,
+    MovementStateComponent, GetEntity] as const, 'SubTargetShipsQuery');
+
+type PointDefenseRow = ArgsToData<[typeof PointDefenseQuery]>[0][number];
+
+interface PointDefenseIndex {
+    serial: number;
+    dirty: boolean;
+    rows: PointDefenseRow[];
+    seen: Set<string>;
+    grid: ToroidalGrid;
+    near: number[];
+}
+
+const pointDefenseIndices = new WeakMap<World, PointDefenseIndex>();
+
+/**
+ * Marks the per-world point-defense spatial index dirty after movement has
+ * updated positions in place (so any out-of-step fireFromEntity calls before
+ * the next world.step() see the moved positions).
+ */
+export function invalidatePointDefenseIndex(world: World) {
+    const index = pointDefenseIndices.get(world);
+    if (index) {
+        index.dirty = true;
+    }
+}
+
+function getPointDefenseIndex(
+    world: World,
+    entities: EntityMap,
+    runQuery: RunQueryFunction): PointDefenseIndex {
+    let index = pointDefenseIndices.get(world);
+    if (!index) {
+        index = {
+            serial: -1,
+            dirty: true,
+            rows: [],
+            seen: new Set<string>(),
+            grid: new ToroidalGrid(250),
+            near: [],
+        };
+        pointDefenseIndices.set(world, index);
+        const tracked = index;
+        if (entities instanceof EntityMapWithEvents) {
+            const onCandidateAdded = (uuid: string, entity: Entity) => {
+                if (tracked.serial !== world.stepSerial || tracked.dirty) {
+                    return;
+                }
+                if (!entity.components.has(VulnerableToPD)) {
+                    return;
+                }
+                if (tracked.seen.has(uuid)) {
+                    tracked.dirty = true;
+                    return;
+                }
+                const movement = entity.components.get(MovementStateComponent);
+                if (!movement) {
+                    return;
+                }
+                tracked.seen.add(uuid);
+                tracked.rows.push([
+                    movement,
+                    entity.components.get(OwnerComponent),
+                    uuid,
+                    entity.components.get(TargetComponent),
+                    entity,
+                    undefined,
+                ]);
+                tracked.grid.insert(movement.position.x, movement.position.y);
+            };
+            entities.events.setAlways.subscribe(([uuid, entity]) => {
+                onCandidateAdded(uuid, entity);
+            });
+            entities.events.addComponent.subscribe(([uuid, entity, comp]) => {
+                if (comp === VulnerableToPD || comp === MovementStateComponent) {
+                    onCandidateAdded(uuid, entity);
+                }
+            });
+            entities.events.changeComponentAlways.subscribe(([uuid, entity, comp]) => {
+                if (tracked.serial !== world.stepSerial || tracked.dirty) {
+                    return;
+                }
+                if (comp === VulnerableToPD) {
+                    onCandidateAdded(uuid, entity);
+                } else if (comp === MovementStateComponent
+                    && entity.components.has(VulnerableToPD)) {
+                    tracked.dirty = true;
+                }
+            });
+            entities.events.deleteComponent.subscribe(([uuid, , comp]) => {
+                if (tracked.serial === world.stepSerial && !tracked.dirty
+                    && (comp === VulnerableToPD || comp === MovementStateComponent)
+                    && tracked.seen.has(uuid)) {
+                    tracked.dirty = true;
+                }
+            });
+        }
+    }
+    if (index.serial !== world.stepSerial || index.dirty) {
+        const queried = runQuery(PointDefenseQuery);
+        index.rows.length = 0;
+        index.seen.clear();
+        index.grid.clear();
+        for (let i = 0; i < queried.length; i++) {
+            const row = queried[i];
+            index.rows.push(row);
+            index.seen.add(row[2]);
+            index.grid.insert(row[0].position.x, row[0].position.y);
+        }
+        index.serial = world.stepSerial;
+        index.dirty = false;
+    }
+    return index;
+}
 
 /**
  * Attaches (and removes) the point defense marker on SHIPS, from the
@@ -336,6 +452,7 @@ export abstract class WeaponEntry {
      * reputation/local_law.ts). Constant for the world's lifetime.
      */
     protected systemId: string | undefined;
+    protected world: World;
     protected abstract pointDefenseRangeSquared: number;
     /**
      * Whether the last fireFromEntity was refused by the room's engine
@@ -353,7 +470,7 @@ export abstract class WeaponEntry {
     constructor(public data: WeaponData, protected runQuery: RunQueryFunction) {
         let weaponEntries: Gettable<WeaponEntry | undefined>;
         [this.entities, this.emit, weaponEntries, this.random, this.ids,
-            this.time, this.gameData, this.systemId] =
+            this.time, this.gameData, this.systemId, this.world] =
             runQuery(ConstructorQuery)[0];
         if ('submunitions' in this.data) {
             for (const sub of this.data.submunitions) {
@@ -469,19 +586,19 @@ export abstract class WeaponEntry {
         const candidates: (PointDefenseCandidate
             & { movement: MovementState })[] = [];
         const range = Math.sqrt(this.pointDefenseRangeSquared);
-        for (const [movement, candidateOwner, uuid, candidateTarget, entity]
-            of this.runQuery(PointDefenseQuery)) {
+        const consider = (row: PointDefenseRow) => {
+            const [movement, candidateOwner, uuid, candidateTarget, entity] = row;
             // Far candidates are rejected without building the offset;
             // the exact test below decides the rest.
             const position = movement.position;
             if (certainlyBeyond(position.x, exitPoint.x, range)
                 || certainlyBeyond(position.y, exitPoint.y, range)) {
-                continue;
+                return;
             }
             const distanceSquared =
                 position.subtract(exitPoint).lengthSquared;
             if (distanceSquared > this.pointDefenseRangeSquared) {
-                continue;
+                return;
             }
             const isShip = entity.components.has(ShipComponent);
             if (isShip) {
@@ -498,7 +615,7 @@ export abstract class WeaponEntry {
                     // shïp Flags2 0x0004 (A13 wave 41; GUESS for PD).
                     || entity.components.get(ShipDataComponent)
                         ?.untargetable) {
-                    continue;
+                    return;
                 }
             }
             candidates.push({
@@ -523,6 +640,23 @@ export abstract class WeaponEntry {
                     source, coverRule, getEntity),
                 movement,
             });
+        };
+        if (spatialBroadphase.enabled) {
+            const index = getPointDefenseIndex(
+                this.world, this.entities, this.runQuery);
+            const near = index.grid.near(
+                exitPoint.x, exitPoint.y, range, index.near);
+            for (let k = 0; k < near.length; k++) {
+                const row = index.rows[near[k]];
+                if (!this.entities.has(row[2])) {
+                    continue;
+                }
+                consider(row);
+            }
+        } else {
+            for (const row of this.runQuery(PointDefenseQuery)) {
+                consider(row);
+            }
         }
 
         return selectPointDefenseTarget(candidates, {
@@ -728,13 +862,11 @@ export abstract class WeaponEntry {
         const myScanner = viewerEntity.components.get(CloakScannerComponent);
         const getEntity = (uuid: string) => this.entities.get(uuid);
         let best: { uuid: string, offset: Vector, d2: number } | undefined;
-        for (const [uuid, entity] of this.entities) {
-            if (uuid === ownerUuid || !entity.components.has(ShipComponent)) {
+        for (const [uuid, , movement, entity] of this.runQuery(SubTargetShipsQuery)) {
+            if (uuid === ownerUuid) {
                 continue;
             }
-            const movement = entity.components.get(MovementStateComponent);
-            if (!movement
-                || entity.components.has(ExplodingComponent)
+            if (entity.components.has(ExplodingComponent)
                 || entity.components.has(DisabledComponent)
                 || !isTargetable(entity.components.get(CloakActiveComponent),
                     myScanner)

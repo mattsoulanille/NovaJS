@@ -26,7 +26,7 @@ import { SimulationGameDataInterface } from '../../client/gamedata/simulation_ga
 import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
 import { deriveEntityComponents, SimulationGameDataResource } from '../core/index.js';
 import { OutfitsStateComponent, refreshShipPhysics, ShipPhysicsComponent } from '../ship/index.js';
-import { HitboxHullComponent, HurtboxHullComponent } from '../core/index.js';
+import { HitboxHullComponent, HurtboxHullComponent, registerConditionalDeriver } from '../core/index.js';
 import { CollisionEvent, CollisionHitterComponent, CollisionSystem, CollisionVulnerabilityComponent, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
 import { EscortCommandComponent, findControlledEntity } from '../player/index.js';
 import { ExitPointData } from '../combat/index.js';
@@ -1165,6 +1165,23 @@ export const BayPlugin: Plugin = {
         world.addComponent(BayFighterComponent);
         deltaMaker.addComponent(BayFighterComponent, {
             componentType: BayFighter,
+        });
+
+        registerConditionalDeriver(world, {
+            name: 'ReturningFighterHurtboxDeriver',
+            apply(entity) {
+                if (entity.components.has(HurtboxHullComponent)
+                    || !entity.components.has(CollectableEscortComponent)
+                    || !entity.components.has(CollisionHitterComponent)) {
+                    return false;
+                }
+                const hitbox = entity.components.get(HitboxHullComponent);
+                if (!hitbox) {
+                    return false;
+                }
+                entity.components.set(HurtboxHullComponent, hitbox);
+                return true;
+            },
         });
 
         world.addSystem(ReturnAI);

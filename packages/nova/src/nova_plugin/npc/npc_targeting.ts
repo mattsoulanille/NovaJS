@@ -228,8 +228,17 @@ export function aimedAt(victim: string, damager: Entity,
  * skipping them and resumes hostility. (The flock half keeps what the
  * reprieve did when an escort's hit was recorded as the player's.)
  */
+function alreadyProvoked(npc: NpcState, source: string): boolean {
+    return npc.aggressor === source
+        && npc.aggressorSince !== undefined
+        && npc.pacifiedFrom === undefined;
+}
+
 function provoke(npc: NpcState, source: string,
     getEntity: (uuid: string) => Entity | undefined, now: number): void {
+    if (alreadyProvoked(npc, source)) {
+        return;
+    }
     if (npc.aggressor !== source || npc.aggressorSince === undefined) {
         npc.aggressorSince = now;
     }
@@ -263,37 +272,6 @@ export const FleetFollowersQuery = new Query([FormationComponent,
 export const PiracyPoliceQuery = new Query([NpcComponent, UUID,
     MovementStateComponent, Optional(GovtComponent),
     Optional(EscortCommandComponent), Optional(DisabledComponent)] as const);
-
-/**
- * An attack on `leader` provokes its FLEET ESCORTS as if it had hit them
- * (reference "P1 wave 13", see NpcAggressionSystem): every NPC holding a
- * formation slot on it (FormationComponent.leader, the npc_spawn fleet
- * escorts) records the same `source` the leader did, with the same bribe
- * rule. The aggressor is the one the leader's hit resolved to, so the
- * player-side rule carries over: a hit by the player's escort sets the
- * fleet on that escort, not on the player.
- *
- * Not a ship under an escort command (a bay fighter in formation on its
- * carrier, a player's hired escort): its brain is the escort command
- * framework, which never reads NpcComponent's aggressor.
- *
- * Only direct followers, and only from the leader down: a hit on an
- * escort provokes that escort alone (the other direction was not
- * measured). Synced components only, the same value written to each
- * follower, so the iteration order changes nothing and every peer agrees.
- */
-function provokeFleet(leader: string, source: string,
-    followers: ReadonlyArray<readonly [{ leader: string }, NpcState, string,
-        unknown]>,
-    getEntity: (uuid: string) => Entity | undefined, now: number): void {
-    for (const [formation, followerNpc, followerUuid, command] of followers) {
-        if (formation.leader !== leader || command !== undefined
-            || followerUuid === source) {
-            continue;
-        }
-        provoke(followerNpc, source, getEntity, now);
-    }
-}
 
 /**
  * Records who last damaged an NPC. The damager of a DamagedEvent is
@@ -421,15 +399,49 @@ export const NpcAggressionSystem = new System({
             }
             const now = time.time;
             provoke(npc, source, getEntity, now);
-            provokeFleet(uuid, source, followers, getEntity, now);
+            // Index fleet followers by leader once per hit (only when
+            // needed) so provokeFleet + provokeAll is O(S) instead of O(S^2).
+            let followersByLeader: Map<string, Array<readonly [NpcState, string]>> | undefined;
+            const provokeLeaderFleet = (leader: string) => {
+                if (followers.length === 0) {
+                    return;
+                }
+                if (!followersByLeader) {
+                    followersByLeader = new Map();
+                    for (let i = 0; i < followers.length; i++) {
+                        const [formation, followerNpc, followerUuid, command] = followers[i];
+                        if (command !== undefined) {
+                            continue;
+                        }
+                        let list = followersByLeader.get(formation.leader);
+                        if (!list) {
+                            list = [];
+                            followersByLeader.set(formation.leader, list);
+                        }
+                        list.push([followerNpc, followerUuid]);
+                    }
+                }
+                const list = followersByLeader.get(leader);
+                if (!list) {
+                    return;
+                }
+                for (let i = 0; i < list.length; i++) {
+                    const [followerNpc, followerUuid] = list[i];
+                    if (followerUuid !== source) {
+                        provoke(followerNpc, source, getEntity, now);
+                    }
+                }
+            };
+            provokeLeaderFleet(uuid);
             const getGovt = (id: string) => gameData.data.Govt.getCached(id);
             const provokeAll = (ships: readonly string[]) => {
-                for (const ship of ships) {
+                for (let i = 0; i < ships.length; i++) {
+                    const ship = ships[i];
                     const shipNpc = entities.get(ship)
                         ?.components.get(NpcComponent);
                     if (shipNpc) {
                         provoke(shipNpc, source, getEntity, now);
-                        provokeFleet(ship, source, followers, getEntity, now);
+                        provokeLeaderFleet(ship);
                     }
                 }
             };

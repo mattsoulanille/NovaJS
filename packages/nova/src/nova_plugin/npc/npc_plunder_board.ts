@@ -1,10 +1,11 @@
 import * as t from 'io-ts';
-import { Emit, Entities } from 'nova_ecs/arg_types';
+import { Emit, Entities, GetEntity, UUID } from 'nova_ecs/arg_types';
 import { Entity } from 'nova_ecs/entity';
 import { EcsEvent } from 'nova_ecs/events';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { RandomResource } from 'nova_ecs/plugins/random_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
+import { Query } from 'nova_ecs/query';
 import { System } from 'nova_ecs/system';
 import { SingletonComponent } from 'nova_ecs/world';
 import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
@@ -96,17 +97,28 @@ function endBoardRun(npc: NpcState) {
  * first wins, on every peer, always — and the PRNG draw for the credits is
  * taken in that same sorted order, so every peer draws alike.
  */
+const NpcPlunderBoardQuery = new Query(
+    [NpcComponent, UUID, GetEntity] as const, 'NpcPlunderBoardQuery');
+
 export const NpcPlunderBoardSystem = new System({
     name: 'NpcPlunderBoardSystem',
-    args: [SingletonComponent, Entities, TimeResource, RandomResource,
-        Emit] as const,
-    step(_singleton, entities, time, random, emit) {
-        for (const uuid of [...entities.keys()].sort()) {
-            const boarder = entities.get(uuid);
-            const npc = boarder?.components.get(NpcComponent);
-            if (!boarder || !npc || npc.mode !== 'board') {
-                continue;
+    args: [SingletonComponent, Entities, NpcPlunderBoardQuery, TimeResource,
+        RandomResource, Emit] as const,
+    step(_singleton, entities, npcs, time, random, emit) {
+        const boarders: Array<[string, NpcState, Entity]> = [];
+        for (let i = 0; i < npcs.length; i++) {
+            const [npc, uuid, entity] = npcs[i];
+            if (npc.mode === 'board') {
+                boarders.push([uuid, npc, entity]);
             }
+        }
+        if (boarders.length === 0) {
+            return;
+        }
+        if (boarders.length > 1) {
+            boarders.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+        }
+        for (const [uuid, npc, boarder] of boarders) {
             const prizeUuid = npc.boardTarget;
             const prize = prizeUuid !== undefined
                 ? entities.get(prizeUuid) : undefined;

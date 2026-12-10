@@ -1,9 +1,11 @@
 import * as t from 'io-ts';
-import { Emit, Entities } from 'nova_ecs/arg_types';
+import { Emit, Entities, GetEntity, UUID } from 'nova_ecs/arg_types';
+import { Entity } from 'nova_ecs/entity';
 import { EcsEvent } from 'nova_ecs/events';
 import { Optional } from 'nova_ecs/optional';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
+import { Query } from 'nova_ecs/query';
 import { System } from 'nova_ecs/system';
 import { SingletonComponent } from 'nova_ecs/world';
 import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
@@ -20,7 +22,7 @@ import {
     buzzable, ContrabandScannedComponent, contrabandAboard, needsScan,
     scannable, scannedMarker,
 } from './contraband_target.js';
-import { NpcComponent } from './npc_component.js';
+import { NpcComponent, NpcState } from './npc_component.js';
 import { NpcFireControlSystem } from './npc_fire_control.js';
 import { NpcPlunderBoardSystem } from './npc_plunder_board.js';
 import { NpcSteeringSystem } from './npc_steering.js';
@@ -156,24 +158,30 @@ registerSimulationBridgeEvent({ event: ContrabandScanEvent });
  * insertion and one restored from a wire snapshot; sorted order does not
  * (NpcPlunderBoardSystem's reasoning). No PRNG.
  */
+const ContrabandScanNpcQuery = new Query(
+    [NpcComponent, UUID, GetEntity] as const, 'ContrabandScanNpcQuery');
+
 export const ContrabandScanSystem = new System({
     name: 'ContrabandScanSystem',
-    args: [SingletonComponent, Entities, Emit, TimeResource,
-        SimulationGameDataResource, Optional(SystemIdResource)] as const,
-    step(_singleton, entities, emit, time, gameData, systemId) {
-        const scanning: string[] = [];
-        for (const [uuid, entity] of entities) {
-            if (entity.components.get(NpcComponent)?.mode === 'scan') {
-                scanning.push(uuid);
+    args: [SingletonComponent, Entities, ContrabandScanNpcQuery, Emit,
+        TimeResource, SimulationGameDataResource,
+        Optional(SystemIdResource)] as const,
+    step(_singleton, entities, npcs, emit, time, gameData, systemId) {
+        const scanning: Array<[string, NpcState, Entity]> = [];
+        for (let i = 0; i < npcs.length; i++) {
+            const [npc, uuid, entity] = npcs[i];
+            if (npc.mode === 'scan') {
+                scanning.push([uuid, npc, entity]);
             }
         }
         if (scanning.length === 0) {
             return;
         }
+        if (scanning.length > 1) {
+            scanning.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+        }
         const law = localLawIn(gameData, systemId);
-        for (const uuid of scanning.sort()) {
-            const scanner = entities.get(uuid)!;
-            const npc = scanner.components.get(NpcComponent)!;
+        for (const [uuid, npc, scanner] of scanning) {
             const giveUp = () => {
                 npc.mode = undefined;
                 delete npc.scanTarget;

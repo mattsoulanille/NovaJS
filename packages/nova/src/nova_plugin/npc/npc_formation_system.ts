@@ -1,4 +1,4 @@
-import { Entities, GetEntity, UUID } from 'nova_ecs/arg_types';
+import { Entities, GetEntity, GetWorld, UUID } from 'nova_ecs/arg_types';
 import { Optional } from 'nova_ecs/optional';
 import {
     MovementPhysicsComponent, MovementStateComponent, MovementSystem,
@@ -7,6 +7,7 @@ import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { Query } from 'nova_ecs/query';
 import { ShipData } from 'novadatainterface/ship_data';
 import { System } from 'nova_ecs/system';
+import { World } from 'nova_ecs/world';
 import {
     BayFighterComponent, CloakActiveComponent, CloakComponent,
     DisabledComponent, isCloaked,
@@ -68,15 +69,76 @@ export function formationMembers(
         other.leader === leader && disabled === undefined);
 }
 
+interface FormationGroupInfo {
+    rankBySlot: Map<number, number>;
+    count: number;
+    maxSiblingFrameWidth: number;
+}
+
+interface FormationGroupCache {
+    serial: number;
+    allFormations: unknown;
+    byLeader: Map<string, FormationGroupInfo>;
+}
+
+const formationGroupCaches = new WeakMap<World, FormationGroupCache>();
+
+function formationGroupFor(
+    world: World,
+    allFormations: ReadonlyArray<readonly [Formation, ShipData | undefined,
+        unknown, unknown]>,
+    leader: string): FormationGroupInfo | undefined {
+    let cache = formationGroupCaches.get(world);
+    if (!cache || cache.serial !== world.stepSerial
+        || cache.allFormations !== allFormations) {
+        const grouped = new Map<string, {
+            entries: Array<readonly [number, boolean]>;
+            maxSiblingFrameWidth: number;
+        }>();
+        for (let i = 0; i < allFormations.length; i++) {
+            const [other, shipData, fighter, disabled] = allFormations[i];
+            if (disabled !== undefined) {
+                continue;
+            }
+            let bucket = grouped.get(other.leader);
+            if (!bucket) {
+                bucket = { entries: [], maxSiblingFrameWidth: 0 };
+                grouped.set(other.leader, bucket);
+            }
+            bucket.entries.push([other.slot, fighter !== undefined]);
+            const w = shipData?.spriteFrameWidth ?? 0;
+            if (w > bucket.maxSiblingFrameWidth) {
+                bucket.maxSiblingFrameWidth = w;
+            }
+        }
+        const byLeader = new Map<string, FormationGroupInfo>();
+        for (const [leaderId, bucket] of grouped) {
+            const ranked = formationRanks(bucket.entries);
+            const rankBySlot = new Map<number, number>();
+            for (let i = 0; i < ranked.length; i++) {
+                rankBySlot.set(ranked[i], i);
+            }
+            byLeader.set(leaderId, {
+                rankBySlot,
+                count: ranked.length,
+                maxSiblingFrameWidth: bucket.maxSiblingFrameWidth,
+            });
+        }
+        cache = { serial: world.stepSerial, allFormations, byLeader };
+        formationGroupCaches.set(world, cache);
+    }
+    return cache.byLeader.get(leader);
+}
+
 export const FormationSystem = new System({
     name: 'FormationSystem',
     args: [FormationComponent, MovementStateComponent, ShipPhysicsComponent,
         Optional(NpcComponent), Optional(EscortCommandComponent),
         Optional(EscortLandingComponent), Optional(JumpComponent),
         Optional(DisabledComponent), Optional(MovementPhysicsComponent),
-        AllFormationsQuery, TimeResource, Entities, GetEntity, UUID] as const,
+        AllFormationsQuery, TimeResource, Entities, GetEntity, GetWorld, UUID] as const,
     step(formation, movement, physics, npc, escortCommand, landing, jump,
-        disabled, movementPhysics, allFormations, time, entities, entity) {
+        disabled, movementPhysics, allFormations, time, entities, entity, world) {
         // The carry holds only on a tick steerFormation carries it: every
         // other path (the bails below, the lost leader) leaves it off.
         const wasCarried = formation.carried === true;
@@ -150,20 +212,17 @@ export const FormationSystem = new System({
         // count's layout.
         // Disabled followers hold no station (formationMembers): this one
         // returned above, and its disabled siblings do not count.
-        const siblings = formationMembers(allFormations, formation.leader);
-        const siblingSlots = formationRanks(siblings.map(
-            ([other, , fighter]) => [other.slot, fighter !== undefined] as const));
-        const rank = siblingSlots.indexOf(formation.slot);
+        const group = formationGroupFor(world, allFormations, formation.leader);
+        const rank = group?.rankBySlot.get(formation.slot) ?? -1;
+        const siblingCount = group?.count ?? 0;
         // The step of the V scales with the LARGEST sprite frame among
         // the leader and every ship in its formation (reference F1b), so
         // it is recomputed from the live group: an escort joining or
         // leaving re-spaces everyone. Max over synced hull ids, so order
         // independent and the same on every peer.
-        let frameWidth = leaderEntity?.components.get(ShipDataComponent)
-            ?.spriteFrameWidth ?? 0;
-        for (const [, shipData] of siblings) {
-            frameWidth = Math.max(frameWidth, shipData?.spriteFrameWidth ?? 0);
-        }
+        const frameWidth = Math.max(
+            leaderEntity?.components.get(ShipDataComponent)?.spriteFrameWidth ?? 0,
+            group?.maxSiblingFrameWidth ?? 0);
         // Base acceleration and turn rate (not the per-tick effective
         // physics): afterburners must not boost the RCS budget. The
         // turn is the uncharged whole-degree one the hull flies by
@@ -214,7 +273,7 @@ export const FormationSystem = new System({
             physics.acceleration, time.delta_s,
             rank < 0 ? formation.slot : rank,
             unchargedTurnRate(physics.turnRate),
-            formationSpacing(frameWidth), siblingSlots.length,
+            formationSpacing(frameWidth), siblingCount,
             movementPhysics);
         if (formation.carried) {
             delete formation.joining;

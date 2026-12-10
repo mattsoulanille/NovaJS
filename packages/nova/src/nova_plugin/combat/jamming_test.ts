@@ -37,6 +37,7 @@ import {
     SystemInterferenceResource,
 } from './jamming_plugin.js';
 import { ProjectileDataComponent } from '../core/index.js';
+import { Guidance, GuidanceComponent } from './guidance.js';
 import { SourceComponent } from './fire_weapon_plugin.js';
 import { TargetComponent } from '../ship/index.js';
 
@@ -462,6 +463,7 @@ function makeMissile(targetId: string | undefined,
     };
     const missile = new Entity('missile')
         .addComponent(ProjectileDataComponent, data)
+        .addComponent(GuidanceComponent, { guidance: Guidance.firstOrder })
         .addComponent(MovementStateComponent, movement(0, 0))
         .addComponent(TargetComponent, { target: targetId });
     return missile;

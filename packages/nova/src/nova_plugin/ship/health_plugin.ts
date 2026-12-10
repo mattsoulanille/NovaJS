@@ -64,20 +64,24 @@ const disableSuspendedStats = new Set<Component<Stat>>(
 const uncappedStats = new Set<Component<Stat>>([IonizationComponent]);
 
 function rechargeSystem(statComponent: Component<Stat>, after: System[]) {
+    const isDisableSuspended = disableSuspendedStats.has(statComponent);
+    const isUncapped = uncappedStats.has(statComponent);
     return new System({
         name: `${statComponent.name}Recharge`,
         args: [statComponent, TimeResource,
             Optional(DisabledComponent), Optional(ExplodingComponent)] as const,
         step(stat, time, disabled, exploding) {
-            if ((disabled || exploding !== undefined)
-                && disableSuspendedStats.has(statComponent)) {
+            if (stat.recharge === 0 && stat.current >= stat.min && stat.current <= stat.max) {
+                return;
+            }
+            if (isDisableSuspended && (disabled || exploding !== undefined)) {
                 // No recharge, but still clamp to [min, max]: damage
                 // subtraction (DamageSystem) is unbounded and normally
                 // relies on this step's clamping.
                 stat.step(0);
                 return;
             }
-            if (uncappedStats.has(statComponent) && stat.max > 0) {
+            if (isUncapped && stat.max > 0) {
                 stat.stepUncapped(time.delta_s);
                 return;
             }

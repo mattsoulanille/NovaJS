@@ -15,7 +15,7 @@ import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { Query } from 'nova_ecs/query';
 import { System } from 'nova_ecs/system';
 import SAT from "sat";
-import { CollisionSystem, CompositeHull, HitboxHullComponent, HurtboxHullComponent, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
+import { CollisionSystem, CompositeHull, HitboxHullComponent, HurtboxHullComponent, poseHullFromMovement, registerConditionalDeriver, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
 import { CollisionEvent, CollisionHitterComponent } from '../core/index.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
@@ -29,7 +29,7 @@ import { DamagedEvent } from '../ship/index.js';
 import { applyExitPoint, ExitPointData } from './exit_point.js';
 import { FireSubs, liveTargetMovement, WeaponConstructors, WeaponEntry } from './fire_weapon_plugin.js';
 import { ShotEnd } from './submunition_rule.js';
-import { engineLimitsOf, roomRulesOf, spawnAllowed } from '../core/index.js';
+import { engineLimitsOf, liveComponentCount, roomRulesOf, spawnAllowed } from '../core/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
 import { disabledCancelsImmunity, FiringGroupComponent, firingImmune, immuneToPlayerPassesThrough, victimFiringGroup } from '../ship/index.js';
 import { GovtComponent } from '../core/index.js';
@@ -38,7 +38,7 @@ import { zeroOrderGuidance } from './guidance.js';
 import { SoundEvent } from '../core/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { intervalElapsed, WeaponsSystem } from './weapon_plugin.js';
-import { DropCloakedTargetSystem, TargetIndexProvider } from './target_plugin.js';
+import { DropCloakedTargetSystem, DropExplodingTargetSystem, TargetIndexProvider } from './target_plugin.js';
 import { ControlledByComponent, SetControlledShipSystem } from '../player/index.js';
 import { StellarAutoClearanceSystem } from '../travel/index.js';
 
@@ -137,8 +137,16 @@ export const BeamStateType: t.Type<BeamState> = t.exact(t.partial({
 
 const BeamSubsQuery = new Query([MovementStateComponent] as const);
 
-/** Every beam alive in the world (the beam caps count these). */
-const LiveBeams = new Query([BeamDataComponent] as const, 'LiveBeams');
+export function makeBeamHull(data: BeamWeaponData): CompositeHull {
+    const { width, length } = data.beamAnimation;
+    const beamPoly = new SAT.Polygon(new SAT.Vector(0, 0), [
+        new SAT.Vector(-width / 2, 0),
+        new SAT.Vector(-width / 2, -length),
+        new SAT.Vector(width / 2, -length),
+        new SAT.Vector(width / 2, 0),
+    ]);
+    return new CompositeHull([beamPoly]);
+}
 
 class BeamWeaponEntry extends WeaponEntry {
     declare data: BeamWeaponData;
@@ -178,18 +186,11 @@ class BeamWeaponEntry extends WeaponEntry {
         aimOffset = 0, submunition = false): Entity | undefined {
         // The beam table is full for this kind of spawn: the new beam is
         // refused (engine_limits.ts).
-        if (!spawnAllowed(this.runQuery(LiveBeams).length,
+        if (!spawnAllowed(liveComponentCount(this.entities, BeamDataComponent),
             engineLimitsOf(this.entities).beams, submunition)) {
             this.capRefused = true;
             return undefined;
         }
-        const { width, length } = this.data.beamAnimation;
-        const beamPoly = new SAT.Polygon(new SAT.Vector(0, 0), [
-            new SAT.Vector(-width / 2, 0),
-            new SAT.Vector(-width / 2, -length),
-            new SAT.Vector(width / 2, -length),
-            new SAT.Vector(width / 2, 0),
-        ]);
 
         const beam = new Entity()
             .setName(this.data.name)
@@ -202,7 +203,7 @@ class BeamWeaponEntry extends WeaponEntry {
                 turning: 0,
             }).addComponent(CollisionHitterComponent, {
                 hitTypes: this.hitTypes,
-            }).addComponent(HurtboxHullComponent, new CompositeHull([beamPoly])
+            }).addComponent(HurtboxHullComponent, makeBeamHull(this.data)
             ).addComponent(BeamStateComponent, {
                 exitPointData,
                 pointToTarget: this.data.guidance === "beamTurret" ||
@@ -420,130 +421,102 @@ export const BeamResetSystem = new System({
     // DropCloakedTarget pin: it reads the whole entity map (Entities, for
     // the own-flock lock), so the pair needs an order; this is the one
     // registration gave it.
-    after: [TargetIndexProvider, DropCloakedTargetSystem],
+    after: [TargetIndexProvider, DropCloakedTargetSystem, DropExplodingTargetSystem],
 });
 
-// Based on: https://stackoverflow.com/questions/563198/how-do-you-detect-where-two-line-segments-intersect
-function getIntersection(r0: Vector, r1: Vector, a0: Vector, a1: Vector): number {
-    const s1 = r1.subtract(r0);
-    const s2 = a1.subtract(a0);
-
-    const s = (-s1.y * (r0.x - a0.x) + s1.x * (r0.y - a0.y)) / (-s2.x * s1.y + s1.x * s2.y);
-    const t = (s2.x * (r0.y - a0.y) - s2.y * (r0.x - a0.x)) / (-s2.x * s1.y + s1.x * s2.y);
-
-    if (s >= 0 && s <= 1 && t >= 0 && t <= 1) {
-        // Collision detected
-        return t; // t is the distance along the ray (fraction of beam length if ray is beam segment)
-    }
-
-    return Infinity; // No collision
-}
-
-// Point-in-convex-polygon test using the sign of the cross products between
-// each edge and the vector from the edge start to the point. For a convex
-// polygon whose vertices are given in a consistent winding order, the point is
-// inside iff all cross products share the same sign (points on an edge count as
-// inside). Deterministic and cheap - no trig, just multiplies and adds.
-// `points` must already be in world space (rotation + position applied).
-function pointInConvexPolygon(point: Vector, points: Vector[]): boolean {
-    if (points.length < 3) {
-        return false;
-    }
-    let hasPositive = false;
-    let hasNegative = false;
-    for (let i = 0; i < points.length; i++) {
-        const p1 = points[i];
-        const p2 = points[(i + 1) % points.length];
-        const edge = p2.subtract(p1);
-        const toPoint = point.subtract(p1);
-        const cross = edge.x * toPoint.y - edge.y * toPoint.x;
-        if (cross > 0) {
-            hasPositive = true;
-        } else if (cross < 0) {
-            hasNegative = true;
-        }
-        if (hasPositive && hasNegative) {
-            // Point is on the outer side of at least one edge.
-            return false;
-        }
-    }
-    return true;
-}
-
-// Computes the fraction along the beam (0..1) at which the beam first hits the
-// given hull, or Infinity if it does not. `shapes` are the hull's component SAT
-// shapes (a hull may be decomposed into several convex polygons and/or circles).
-// A beam whose origin (`start`) lies inside ANY component shape PASSES THROUGH
-// the whole hull (Infinity) unless the beam is aimed at that hull
-// (`aimedAtHull`), which it then hits at once at the origin (fraction 0);
-// otherwise the beam segment `start`->`end` is raycast against every component
-// and the nearest crossing is returned.
-//
-// Reference "Stray shots and hostility (strayshot)" and its backlog follow-up:
-// on the original a fixed beam fired with nothing targeted from inside a
-// bystander passed through it (eight pulses, its shield never moved), while
-// the player's TURRET beam held on the ship it started inside, his target,
-// took its shield (0.5 s: 100 -> 97 %, 2 s: 94 %). Whether a FIXED beam fired
-// at its own target from inside it hits is a GUESS (taken as aimed: hits).
 export function beamHullHitFraction(start: Vector, end: Vector,
     shapes: readonly (SAT.Polygon | SAT.Circle)[],
     aimedAtHull = false): number {
     const originInside = aimedAtHull ? 0 : Infinity;
-    const beamVector = end.subtract(start);
+    const sx = start.x;
+    const sy = start.y;
+    const dx = end.x - sx;
+    const dy = end.y - sy;
     let minT = Infinity;
-    for (const shape of shapes) {
-        // Check each edge of the polygon
+    for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
+        const shape = shapes[sIdx];
         if (shape instanceof SAT.Polygon) {
-            const points = shape.points.map(
-                v => Vector.fromVectorLike(v)
-                    .rotate(shape.angle)
-                    .add(shape.pos));
+            // SAT.Polygon maintains rotated vertices in calcPoints (relative to
+            // shape.pos), so world coordinates are calcPoints[i] + shape.pos
+            // with zero trig and zero Vector allocations.
+            const calc = shape.calcPoints;
+            const n = calc.length;
+            const ox = shape.pos.x;
+            const oy = shape.pos.y;
 
-            // A beam that originates inside this convex component hits at
-            // its origin when aimed at the hull and passes through it
-            // otherwise. (A ray starting inside a convex polygon only crosses
-            // the exit edge, so the edge raycast below would report the exit
-            // point instead.)
-            if (pointInConvexPolygon(start, points)) {
-                return originInside;
+            // Point-in-convex-polygon test in pure scalar math.
+            if (n >= 3) {
+                let hasPositive = false;
+                let hasNegative = false;
+                let inside = true;
+                for (let i = 0; i < n; i++) {
+                    const p1 = calc[i];
+                    const p2 = calc[i + 1 === n ? 0 : i + 1];
+                    const ex = p2.x - p1.x;
+                    const ey = p2.y - p1.y;
+                    const tx = sx - (p1.x + ox);
+                    const ty = sy - (p1.y + oy);
+                    const cross = ex * ty - ey * tx;
+                    if (cross > 0) {
+                        hasPositive = true;
+                    } else if (cross < 0) {
+                        hasNegative = true;
+                    }
+                    if (hasPositive && hasNegative) {
+                        inside = false;
+                        break;
+                    }
+                }
+                if (inside) {
+                    return originInside;
+                }
             }
 
-            for (let i = 0; i < points.length; i++) {
-                const p1 = points[i];
-                const p2 = points[(i + 1) % points.length];
-                const t = getIntersection(start, end, p1, p2);
-                if (t < minT) {
+            // Ray-segment intersection against each polygon edge in pure scalars.
+            for (let i = 0; i < n; i++) {
+                const p1 = calc[i];
+                const p2 = calc[i + 1 === n ? 0 : i + 1];
+                const a0x = p1.x + ox;
+                const a0y = p1.y + oy;
+                const s2x = p2.x - p1.x;
+                const s2y = p2.y - p1.y;
+                const denom = -s2x * dy + dx * s2y;
+                const rx = sx - a0x;
+                const ry = sy - a0y;
+                const s = (-dy * rx + dx * ry) / denom;
+                const t = (s2x * ry - s2y * rx) / denom;
+                if (s >= 0 && s <= 1 && t >= 0 && t <= 1 && t < minT) {
                     minT = t;
                 }
             }
         } else if (shape instanceof SAT.Circle) {
-            // Ray circle intersection
-            // Math based on: https://math.stackexchange.com/questions/311921/get-location-of-vector-circle-intersection
             const r = shape.r;
-            const c = new Vector(shape.pos.x, shape.pos.y);
-            const d = beamVector; // Direction vector (full length)
-            const f = start.subtract(c);
+            const fx = sx - shape.pos.x;
+            const fy = sy - shape.pos.y;
+            const fDotF = fx * fx + fy * fy;
+            const rSq = r * r;
 
             // Beam origin inside the circle: as for a polygon above.
-            if (f.dot(f) <= r * r) {
+            if (fDotF <= rSq) {
                 return originInside;
             }
 
-            const a = d.dot(d);
-            const b = 2 * f.dot(d);
-            const q = f.dot(f) - r * r;
+            const a = dx * dx + dy * dy;
+            const b = 2 * (fx * dx + fy * dy);
+            const q = fDotF - rSq;
 
             const discriminant = b * b - 4 * a * q;
             if (discriminant >= 0) {
                 const sqrtDisc = Math.sqrt(discriminant);
-                const t1 = (-b - sqrtDisc) / (2 * a);
-                const t2 = (-b + sqrtDisc) / (2 * a);
+                const inv2a = 1 / (2 * a);
+                const t1 = (-b - sqrtDisc) * inv2a;
+                const t2 = (-b + sqrtDisc) * inv2a;
 
-                if (t1 >= 0 && t1 <= 1) {
-                    if (t1 < minT) minT = t1;
+                if (t1 >= 0 && t1 <= 1 && t1 < minT) {
+                    minT = t1;
                 }
-                if (t2 >= 0 && t2 <= 1) {
-                    if (t2 < minT) minT = t2;
+                if (t2 >= 0 && t2 <= 1 && t2 < minT) {
+                    minT = t2;
                 }
             }
         }
@@ -723,6 +696,49 @@ export const BeamPlugin: Plugin = {
         world.resources.get(SerializerResource)?.addComponent(
             BeamStateComponent, BeamStateType);
         weaponConstructors.set('BeamWeaponData', BeamWeaponEntry);
+
+        registerConditionalDeriver(world, {
+            name: 'BeamCollisionHitterDeriver',
+            apply(entity) {
+                if (entity.components.has(CollisionHitterComponent)) {
+                    return false;
+                }
+                const beamData = entity.components.get(BeamDataComponent);
+                if (!beamData) {
+                    return false;
+                }
+                let hitType = 'normal';
+                if (beamData.guidance === 'pointDefenseBeam') {
+                    hitType = 'pointDefense';
+                }
+                if (beamData.planetType) {
+                    hitType = 'planetType';
+                }
+                entity.components.set(CollisionHitterComponent, {
+                    hitTypes: new Set([hitType]),
+                });
+                return true;
+            },
+        });
+        registerConditionalDeriver(world, {
+            name: 'BeamHurtboxDeriver',
+            apply(entity) {
+                if (entity.components.has(HurtboxHullComponent)) {
+                    return false;
+                }
+                const beamData = entity.components.get(BeamDataComponent);
+                if (!beamData) {
+                    return false;
+                }
+                const hull = makeBeamHull(beamData);
+                const movement = entity.components.get(MovementStateComponent);
+                if (movement) {
+                    poseHullFromMovement(hull, movement);
+                }
+                entity.components.set(HurtboxHullComponent, hull);
+                return true;
+            },
+        });
 
         world.addSystem(BeamResetSystem);
         world.addSystem(BeamSystem);

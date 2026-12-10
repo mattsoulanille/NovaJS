@@ -1,5 +1,6 @@
-import { Component } from 'nova_ecs/component';
+import { Component, UnknownComponent } from 'nova_ecs/component';
 import { Entity } from 'nova_ecs/entity';
+import { EntityMap, EntityMapWithEvents } from 'nova_ecs/entity_map';
 import { LimitsRule, roomRulesOf } from './room_rules.js';
 
 /**
@@ -128,7 +129,7 @@ export const ENGINE_LIMITS: Readonly<Record<LimitsRule, EngineLimits>> = {
         ships: { others: 55, total: 64 },
     },
     novajs: {
-        shots: { soft: 256, hard: 512, refusalReloads: false },
+        shots: { soft: 4096, hard: 5120, refusalReloads: false },
         beams: { soft: 128, hard: 256, refusalReloads: false },
         familyBudget: 256,
         ships: { others: 110, total: 128 },
@@ -152,6 +153,73 @@ export function engineLimitsOf(
 export function spawnAllowed(alive: number, caps: SpawnCaps,
     submunition: boolean): boolean {
     return alive < (submunition ? caps.soft : caps.hard);
+}
+
+/**
+ * O(1) live count of entities carrying `component` in `entities`, maintained
+ * via `EntityMapWithEvents` subscriptions. Avoids rebuilding a full ECS query
+ * result array on every spawn in a volley (which was O(spawns x live)).
+ * Pure derived cache (never snapshotted); stays exact across clear(),
+ * restoreWorld(), and restoreWireWorldSnapshot() via setAlways / delete.
+ */
+const liveComponentCounters =
+    new WeakMap<EntityMap, Map<UnknownComponent, Set<string>>>();
+
+export function liveComponentCount(
+    entities: EntityMap, component: UnknownComponent): number {
+    if (!(entities instanceof EntityMapWithEvents)) {
+        let count = 0;
+        for (const [, entity] of entities) {
+            if (entity.components.has(component)) {
+                count++;
+            }
+        }
+        return count;
+    }
+    let byComponent = liveComponentCounters.get(entities);
+    if (!byComponent) {
+        byComponent = new Map();
+        liveComponentCounters.set(entities, byComponent);
+    }
+    let live = byComponent.get(component);
+    if (!live) {
+        live = new Set<string>();
+        for (const [uuid, entity] of entities) {
+            if (entity.components.has(component)) {
+                live.add(uuid);
+            }
+        }
+        byComponent.set(component, live);
+        const tracked = live;
+        entities.events.setAlways.subscribe(([uuid, entity]) => {
+            if (entity.components.has(component)) {
+                tracked.add(uuid);
+            } else {
+                tracked.delete(uuid);
+            }
+        });
+        entities.events.delete.subscribe((deleted) => {
+            for (const [uuid] of deleted) {
+                tracked.delete(uuid);
+            }
+        });
+        entities.events.addComponent.subscribe(([uuid, , added]) => {
+            if (added === component) {
+                tracked.add(uuid);
+            }
+        });
+        entities.events.changeComponentAlways.subscribe(([uuid, , changed]) => {
+            if (changed === component) {
+                tracked.add(uuid);
+            }
+        });
+        entities.events.deleteComponent.subscribe(([uuid, , removed]) => {
+            if (removed === component) {
+                tracked.delete(uuid);
+            }
+        });
+    }
+    return live.size;
 }
 
 /**

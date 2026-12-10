@@ -4,7 +4,7 @@ import { SeekerFlags, JammingVulnerabilities, ProjectileWeaponData }
     from 'novadatainterface/weapon_data';
 import { Entities, GetEntity, UUID } from 'nova_ecs/arg_types';
 import { Angle } from 'nova_ecs/datatypes/angle';
-import { Position } from 'nova_ecs/datatypes/position';
+import { Position, wrapNearestDelta } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Component } from 'nova_ecs/component';
 import { Entity } from 'nova_ecs/entity';
@@ -17,11 +17,14 @@ import { DeltaResource } from 'nova_ecs/plugins/delta_plugin';
 import { Random, RandomResource } from 'nova_ecs/plugins/random_plugin';
 import { Query } from 'nova_ecs/query';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
+import { ReadOnly } from 'nova_ecs/read_only';
+import { GuidanceComponent } from './guidance.js';
 import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
+import { SingletonComponent } from 'nova_ecs/world';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
 import { SimulationGameDataResource } from '../core/index.js';
-import { registerEntityDeriver } from '../core/index.js';
+import { AsteroidComponent, registerConditionalDeriver, registerEntityDeriver } from '../core/index.js';
 import { Govt, GovtComponent } from '../core/index.js';
 import { DisabledComponent, OutfitsState, OutfitsStateComponent, ShipComponent }
     from '../ship/index.js';
@@ -30,7 +33,7 @@ import { ProvideFromCache } from '../core/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { DisableCreditSystem } from '../reputation/index.js';
-import { certainlyBeyond } from '../core/index.js';
+import { certainlyBeyond, spatialBroadphase, ToroidalGrid } from '../core/index.js';
 
 /**
  * ============================================================================
@@ -700,29 +703,144 @@ const JammingProvider = ProvideFromCache({
  * random numbers. It runs after the decision so a rock near the launch point
  * captures the missile on its launch tick, before its first aim.
  */
+const GuidedMissilesQuery = new Query([
+    MovementStateComponent, TargetComponent, ProjectileDataComponent,
+    ReadOnly(GuidanceComponent), Optional(JamDecisionComponent), GetEntity,
+    UUID,
+] as const, 'GuidedMissilesQuery');
+
+// Reusable per-step broadphase scratch for MissileJammingSystem (cleared every step).
+const decoyGrid = new ToroidalGrid(100);
+const decoyNearScratch: number[] = [];
+let decoyCap = 256;
+let decoyX = new Float64Array(decoyCap);
+let decoyY = new Float64Array(decoyCap);
+
+function ensureDecoyCapacity(n: number) {
+    if (n <= decoyCap) {
+        return;
+    }
+    while (decoyCap < n) {
+        decoyCap *= 2;
+    }
+    decoyX = new Float64Array(decoyCap);
+    decoyY = new Float64Array(decoyCap);
+}
+
+type DecoyFinder = (from: Position, range: number, heading?: Angle, halfAngle?: number) => string | undefined;
+
 export const MissileJammingSystem = new System({
     name: 'MissileJammingSystem',
-    args: [MovementStateComponent, TargetComponent, ProjectileDataComponent,
-        Optional(JamDecisionComponent), GetEntity, UUID, Entities,
-        RandomResource, SystemInterferenceResource, DecoyQuery] as const,
+    args: [SingletonComponent, GuidedMissilesQuery, DecoyQuery, Entities,
+        RandomResource, SystemInterferenceResource] as const,
     // No longer reads the clock; TimeSystem stays in `after` so the system
     // order is unchanged. JammingProvider is a #237 pin (shared: *).
     after: [TimeSystem, JammingProvider],
-    step(movement, targetRef, projectileData, decision, self, uuid, entities,
-        random, systemInterference, decoys) {
-        // Only guided missiles can be jammed or decoyed. Vulnerabilities are
-        // "ignored if the weapon is not a guided weapon" (Bible).
-        if (projectileData.guidance !== 'guided') {
+    step(_singleton, missiles, decoys, entities, random, systemInterference) {
+        const missileCount = missiles.length;
+        if (missileCount === 0) {
             return;
         }
-        // Decided once, for life: no re-roll and no re-acquisition.
-        if (!decision) {
-            decideJam(movement, targetRef.target, projectileData, self, uuid,
-                entities, random, systemInterference.interference, decoys);
-        }
-        if (projectileData.seeker.decoyedByAsteroids) {
-            captureByAsteroid(movement, projectileData.seeker, self, entities,
-                decoys);
+        const decoyCount = decoys.length;
+        let gridBuilt = false;
+
+        const findDecoy: DecoyFinder = (from, range, heading, halfAngle) => {
+            if (decoyCount === 0) {
+                return undefined;
+            }
+            if (!spatialBroadphase.enabled) {
+                return nearestDecoy(decoys, from, range,
+                    heading !== undefined && halfAngle !== undefined
+                        ? { heading, halfAngle } : undefined);
+            }
+            if (!gridBuilt) {
+                gridBuilt = true;
+                decoyGrid.clear();
+                ensureDecoyCapacity(decoyCount);
+                for (let i = 0; i < decoyCount; i++) {
+                    const pos = decoys[i][2].position;
+                    decoyX[i] = pos.x;
+                    decoyY[i] = pos.y;
+                    decoyGrid.insert(pos.x, pos.y);
+                }
+            }
+            const near = decoyGrid.near(from.x, from.y, range, decoyNearScratch);
+            const nearCount = near.length;
+            if (nearCount === 0) {
+                return undefined;
+            }
+            const fx = from.x;
+            const fy = from.y;
+            const rangeSq = range * range;
+            const padRangeSq = (range * (1 + 1e-9) + 1e-6) ** 2;
+            const cone = heading !== undefined && halfAngle !== undefined
+                ? { heading, halfAngle } : undefined;
+            let bestId: string | undefined;
+            let bestWeight = -Infinity;
+            let bestDistSq = Infinity;
+            for (let k = 0; k < nearCount; k++) {
+                const idx = near[k];
+                const dx = wrapNearestDelta(decoyX[idx] - fx);
+                const dy = wrapNearestDelta(decoyY[idx] - fy);
+                if (dx * dx + dy * dy > padRangeSq) {
+                    continue;
+                }
+                const [id, decoy, movement] = decoys[idx];
+                const offset = movement.position.subtract(from);
+                const distSq = offset.lengthSquared;
+                if (distSq > rangeSq) {
+                    continue;
+                }
+                if (cone && !inCone(offset, cone)) {
+                    continue;
+                }
+                const weight = decoy.weight;
+                const better = weight > bestWeight
+                    || (weight === bestWeight && distSq < bestDistSq)
+                    || (weight === bestWeight && distSq === bestDistSq
+                        && (bestId === undefined || id < bestId));
+                if (better) {
+                    bestId = id;
+                    bestWeight = weight;
+                    bestDistSq = distSq;
+                }
+            }
+            return bestId;
+        };
+
+        const interference = systemInterference.interference;
+        for (let m = 0; m < missileCount; m++) {
+            const [movement, targetRef, projectileData, _guidance, decision,
+                self, uuid] = missiles[m];
+            // Only guided missiles can be jammed or decoyed. Vulnerabilities are
+            // "ignored if the weapon is not a guided weapon" (Bible).
+            if (projectileData.guidance !== 'guided') {
+                continue;
+            }
+            // Decided once, for life: no re-roll and no re-acquisition.
+            if (!decision) {
+                decideJam(movement, targetRef.target, projectileData, self, uuid,
+                    entities, random, interference, findDecoy);
+            }
+            if (decoyCount > 0 && projectileData.seeker.decoyedByAsteroids) {
+                // Read fresh only if decideJam may have retargeted this tick.
+                const target = decision
+                    ? targetRef.target
+                    : self.components.get(TargetComponent)?.target;
+                if (target !== undefined) {
+                    const targetIsDecoy =
+                        entities.get(target)?.components.has(DecoyTargetComponent) === true;
+                    if (!targetIsDecoy) {
+                        const rock = findDecoy(movement.position,
+                            ASTEROID_DECOY_CAPTURE_RANGE,
+                            movement.rotation, ASTEROID_DECOY_CAPTURE_HALF_ANGLE);
+                        if (rock) {
+                            self.components.set(TargetComponent, { target: rock });
+                            self.components.set(JamDecisionComponent, { steer: 'track' });
+                        }
+                    }
+                }
+            }
         }
     },
 });
@@ -735,7 +853,7 @@ export const MissileJammingSystem = new System({
 function decideJam(movement: { position: Position, rotation: Angle },
     target: string | undefined, projectileData: ProjectileWeaponData,
     self: Entity, uuid: string, entities: EntityMap, random: Random,
-    interference: number, decoys: Iterable<DecoyCandidate>) {
+    interference: number, findDecoy: DecoyFinder) {
     if (!target) {
         return;
     }
@@ -767,40 +885,13 @@ function decideJam(movement: { position: Position, rotation: Angle },
         effJam, rolls);
     const reaction = decideJamReaction(jammed, reactionRoll, seeker);
     self.components.set(JamDecisionComponent, {
-        steer: applyJamReaction(reaction, self, uuid, movement, decoys),
+        steer: applyJamReactionWithFinder(reaction, self, uuid, movement, findDecoy),
     });
 }
 
-/**
- * Rule 4 (Seeker 0x0002 without or with jamming): the first tick a rock ahead
- * of the missile is within ASTEROID_DECOY_CAPTURE_RANGE, and its target is
- * not already a rock, retarget onto the nearest such rock and track it for
- * good, whatever the jam decision said. Draws no random numbers.
- */
-function captureByAsteroid(movement: { position: Position, rotation: Angle },
-    seeker: SeekerFlags, self: Entity, entities: EntityMap,
-    decoys: Iterable<DecoyCandidate>) {
-    // Read fresh: the jam decision may have just retargeted the missile.
-    const target = self.components.get(TargetComponent)?.target;
-    const targetIsDecoy = target !== undefined
-        && entities.get(target)?.components.has(DecoyTargetComponent) === true;
-    const rock = asteroidCapture(seeker, target, targetIsDecoy,
-        movement.position, movement.rotation, decoys);
-    if (!rock) {
-        return;
-    }
-    self.components.set(TargetComponent, { target: rock });
-    self.components.set(JamDecisionComponent, { steer: 'track' });
-}
-
-/**
- * Carries out a missile's reaction: retargets it if the reaction says so, and
- * returns how guidance should steer it from now on. Kept separate so the
- * decision stays pure and testable.
- */
-export function applyJamReaction(reaction: JamReaction, self: Entity,
+function applyJamReactionWithFinder(reaction: JamReaction, self: Entity,
     uuid: string, movement: { position: Position, rotation: Angle },
-    decoys: Iterable<DecoyCandidate>): JamSteer {
+    findDecoy: DecoyFinder): JamSteer {
     switch (reaction.kind) {
         case 'none':
             return 'track';
@@ -816,8 +907,9 @@ export function applyJamReaction(reaction: JamReaction, self: Entity,
         }
         case 'retargetDecoy': {
             // Ahead of it only: the capture cone (rule 3).
-            const decoy = nearestDecoy(decoys, movement.position,
-                DECOY_DISTRACTION_RANGE, captureCone(movement.rotation));
+            const decoy = findDecoy(movement.position,
+                DECOY_DISTRACTION_RANGE,
+                movement.rotation, ASTEROID_DECOY_CAPTURE_HALF_ANGLE);
             if (decoy) {
                 self.components.set(TargetComponent, { target: decoy });
                 return 'track';
@@ -831,6 +923,20 @@ export function applyJamReaction(reaction: JamReaction, self: Entity,
         case 'flyStraight':
             return 'flyStraight';
     }
+}
+
+/**
+ * Carries out a missile's reaction: retargets it if the reaction says so, and
+ * returns how guidance should steer it from now on. Kept separate so the
+ * decision stays pure and testable.
+ */
+export function applyJamReaction(reaction: JamReaction, self: Entity,
+    uuid: string, movement: { position: Position, rotation: Angle },
+    decoys: Iterable<DecoyCandidate>): JamSteer {
+    return applyJamReactionWithFinder(reaction, self, uuid, movement,
+        (from, range, heading, halfAngle) => nearestDecoy(decoys, from, range,
+            heading !== undefined && halfAngle !== undefined
+                ? { heading, halfAngle } : undefined));
 }
 
 export const JammingPlugin: Plugin = {
@@ -881,6 +987,17 @@ export const JammingPlugin: Plugin = {
             derive: (entity, gameData) => deriveJamming(
                 entity.components.get(OutfitsStateComponent)!, gameData,
                 entity.components.get(ShipComponent)?.id),
+        });
+        registerConditionalDeriver(world, {
+            name: 'AsteroidDecoyDeriver',
+            apply(entity) {
+                if (entity.components.has(DecoyTargetComponent)
+                    || !entity.components.has(AsteroidComponent)) {
+                    return false;
+                }
+                entity.components.set(DecoyTargetComponent, { weight: 1 });
+                return true;
+            },
         });
         world.addSystem(JammingProvider);
         world.addSystem(MissileJammingSystem);

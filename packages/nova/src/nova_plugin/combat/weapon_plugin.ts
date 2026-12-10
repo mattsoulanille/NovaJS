@@ -525,7 +525,16 @@ export const WeaponsSystem = new System({
                     }
                     const shot = weapon.fireFromEntity(uuid, true,
                         weaponTarget);
-                    if (shot && usesAmmo) {
+                    if (!shot) {
+                        if (weapon.capRefused
+                            || ('guidance' in weapon.data
+                                && (weapon.data.guidance === 'pointDefense'
+                                    || weapon.data.guidance === 'pointDefenseBeam'))) {
+                            break;
+                        }
+                        continue;
+                    }
+                    if (usesAmmo) {
                         const spent = consumeAmmo(ammoType, outfits, fuel,
                             gameData);
                         refreshAfterSpend(entities, uuid, gameData, spent);

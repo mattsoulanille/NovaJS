@@ -3,9 +3,11 @@ import { Component } from "nova_ecs/component";
 import { StepEvent } from "nova_ecs/events";
 import { Optional } from "nova_ecs/optional";
 import { ChangeEvents } from "nova_ecs/provide";
+import { Query } from "nova_ecs/query";
 import { ReadOnly } from "nova_ecs/read_only";
 import { Resource } from "nova_ecs/resource";
 import { System, SystemArgs } from "nova_ecs/system";
+import { Without as WithoutArg } from "nova_ecs/without";
 import { defaultWireSendPolicy } from "../../communication/wire_send_policy.js";
 
 type Without<T, K> = Pick<T, Exclude<keyof T, K>>;
@@ -73,7 +75,7 @@ export function ProvideFromCache<Data, Args extends readonly ArgTypes[]>(
     { name, provided, update, factory, args, before, after }: ProvideFromCacheArgs<Data, Args>) {
     const updateEvents = [...update ?? []].map(component => ChangeEvents.get(component));
 
-    return new System({
+    const system = new System({
         name,
         events: [StepEvent, ...updateEvents],
         before, after,
@@ -101,4 +103,12 @@ export function ProvideFromCache<Data, Args extends readonly ArgTypes[]>(
             setComponent(value);
         }
     });
+    // On broadcast StepEvents, exclude already-provided entities via
+    // excludedBinSet so steady-state providers visit 0 entities per tick.
+    system.stepQuery = new Query(
+        [WithoutArg(provided), SetComponent(provided), Optional(StepEvent),
+            ReadOnly(Optional(CacheMissPolicyResource)), UUID, ...args] as const,
+        name,
+    );
+    return system;
 }

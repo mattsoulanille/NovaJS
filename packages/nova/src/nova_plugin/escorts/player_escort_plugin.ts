@@ -921,11 +921,30 @@ export function drawsEscortWage(escort: Entity, player: string): boolean {
  * an unconditional `set` every step would put a fresh array into every
  * rollback snapshot and wire baseline for a value that almost never moves.
  */
+const PayrollEscortsQuery = new Query(
+    [PlayerEscortComponent, ShipComponent, GetEntity] as const,
+    'PayrollEscortsQuery');
+
 export const EscortPayrollSystem = new System({
     name: 'EscortPayroll',
-    args: [UUID, GetEntity, ControlledByComponent, Entities] as const,
-    step(uuid, entity, _controlledBy, entities) {
-        const ships = escortsOnPayroll(entities, uuid);
+    args: [UUID, GetEntity, ControlledByComponent, PayrollEscortsQuery] as const,
+    step(uuid, entity, _controlledBy, escorts) {
+        const ships: string[] = [];
+        for (let i = 0; i < escorts.length; i++) {
+            const [marker, ship, escort] = escorts[i];
+            if (marker.player !== uuid) {
+                continue;
+            }
+            if (escort.components.has(MissionShipComponent)
+                || escort.components.has(BayFighterComponent)
+                || escortProvenance(escort) === 'captured') {
+                continue;
+            }
+            ships.push(ship.id);
+        }
+        if (ships.length > 1) {
+            ships.sort();
+        }
         const previous = entity.components.get(EscortPayrollComponent);
         if (previous && previous.length === ships.length
             && previous.every((id, i) => id === ships[i])) {

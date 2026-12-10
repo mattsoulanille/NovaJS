@@ -1,4 +1,5 @@
-import { MovementPhysicsComponent, MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
+import { ProjectileWeaponData } from "novadatainterface/weapon_data";
+import { MovementPhysics, MovementPhysicsComponent, MovementState, MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
 import { MultiplayerData } from "nova_ecs/plugins/multiplayer_plugin";
 import { RandomResource } from "nova_ecs/plugins/random_plugin";
 import { SnapshotPolicies, SnapshotPoliciesResource } from "nova_ecs/plugins/snapshot_plugin";
@@ -8,40 +9,60 @@ import { World } from "nova_ecs/world";
 import {
     AnimationComponent, AsteroidComponent, CollisionHitterComponent,
     CollisionVulnerabilityComponent, ControlState, CreateTime, DebrisComponent,
-    decodeHull, encodeHull, GovtComponent, HitboxHullComponent,
+    GovtComponent, HitboxHullComponent,
     HurtboxHullComponent, IdFactoryResource, ProjectileBlastHull,
-    ProjectileComponent, ProjectileDataComponent, ShotFamilyBudget, Stat,
-    TumbleAnimationComponent,
+    ProjectileComponent, ProjectileDataComponent, RoomRulesComponent,
+    ShotFamilyBudget, Stat, TumbleAnimationComponent,
 } from "./core/index.js";
 import {
-    AsteroidDataComponent, BlastDoneComponent, DecoyTargetComponent,
-    defaultWeaponLocalState, GuidanceComponent, JamDecisionComponent,
-    JammingComponent, SubCounts, TargetIndexComponent,
-    WeaponsComponent,
+    ActiveSecondaryWeapon, AsteroidDataComponent, AsteroidFieldComponent,
+    BeamDataComponent, BeamStateComponent, BlastDoneComponent,
+    BlastRadiusComponent, DecoyTargetComponent, defaultWeaponLocalState,
+    GuidanceComponent, JamDecisionComponent, JammingComponent,
+    ProxFuseComponent, SubCounts, TargetIndexComponent, WeaponsComponent,
 } from "./combat/index.js";
 import {
-    ArmorComponent, BlastDamageComponent, BlastIgnoreComponent,
-    Cargo, CargoComponent, CloakComponent, CloakScannerComponent,
-    ExplodingComponent, FiringGroupComponent, FuelComponent,
-    ImmuneToPlayerComponent,
-    IonizationColorComponent, IonizationComponent, IsIonizedComponent,
-    OutfitsState, OutfitsStateComponent, OwnerComponent, RepairComponent,
-    ShieldComponent, ShipComponent, ShipDataComponent, ShipExplosionComponent,
-    ShipPhysicsComponent, SourceComponent, TargetComponent,
-    VulnerableToPD, WeaponsState, WeaponsStateComponent,
+    AppliedOutfitsComponent, ArmorComponent, BlastDamageComponent,
+    BlastIgnoreComponent, BoardedComponent, BoardingComponent, Cargo,
+    CargoComponent, CloakActiveComponent, CloakComponent,
+    CloakScannerComponent, DisabledComponent, ExplodingComponent,
+    FiringGroupComponent, FoldStateComponent, FuelComponent,
+    ImmuneToPlayerComponent, IonizationColorComponent, IonizationComponent,
+    IsIonizedComponent, OutfitsState, OutfitsStateComponent, OwnerComponent,
+    RepairComponent, ShieldComponent, ShipComponent, ShipDataComponent,
+    ShipExplosionComponent, ShipPhysicsComponent, SourceComponent,
+    StellarDefenderComponent, TargetComponent, VulnerableToPD, WeaponsState,
+    WeaponsStateComponent,
 } from "./ship/index.js";
-import { IffComponent } from "./reputation/index.js";
 import {
-    AnalogControlComponent, EscortCommandComponent, ShipControlStateComponent,
+    CombatRatingComponent, DamageAttributionComponent, IffComponent,
+    LegalRecordsComponent,
+} from "./reputation/index.js";
+import {
+    AnalogControlComponent, ControlledByComponent, CreditsComponent,
+    EscortCommandComponent, EscortIdentityComponent, EscortOrdersComponent,
+    EscortPayrollComponent, MissionShipComponent, PlayerEscortComponent,
+    PlayerShipSelector, ShipControlStateComponent,
 } from "./player/index.js";
 import {
-    PlanetComponent, PlanetDataComponent, PlanetTargetComponent,
+    HyperspaceArrivalComponent, JumpComponent, PlanetComponent,
+    PlanetDataComponent, PlanetTargetComponent,
 } from "./travel/index.js";
-import { BayFighterComponent, ReturnWhenTargetRemovedComponent } from "./escorts/index.js";
 import {
-    ChooseRandomTargetComponent, DeathAIComponent, FollowComponent,
+    BayFighterComponent, CollectableEscortComponent,
+    ReturnComponent, ReturnWhenTargetRemovedComponent,
+} from "./escorts/index.js";
+import {
+    AggressionComponent, ChooseRandomTargetComponent,
+    ContrabandScannedComponent, DeathAIComponent, FollowComponent,
     FormationComponent, NpcComponent, ShootAllWeaponsComponent,
+    SystemHoldComponent,
 } from "./npc/index.js";
+import {
+    ActiveRanksComponent, AggressionSuppressGovtsComponent,
+    ControlBitsComponent,
+} from "./ncb/index.js";
+import { NpcSpawnerComponent, PersComponent } from "./spawn/index.js";
 import { ReturnToQueueComponent } from "./core/index.js";
 import { SingletonComponent } from "nova_ecs/world";
 
@@ -76,6 +97,7 @@ export function configureSnapshotPolicies(world: World) {
     policies.set(PlanetDataComponent, { policy: 'share' });
     policies.set(AsteroidDataComponent, { policy: 'share' });
     policies.set(ProjectileDataComponent, { policy: 'share' });
+    policies.set(BeamDataComponent, { policy: 'share' });
     policies.set(AnimationComponent, { policy: 'share' });
     // ExplosionDataComponent has no policy on purpose (ruling #272): no
     // simulation entity carries it — explosions are display-only
@@ -117,9 +139,16 @@ export function configureSnapshotPolicies(world: World) {
     // codec path.
     policies.set(RepairComponent, { policy: 'skip' });
 
-    // Enum-valued; effectively immutable.
+    // Enum-valued / tag markers; effectively immutable.
     policies.set(GuidanceComponent, { policy: 'share' });
+    policies.set(ProxFuseComponent, { policy: 'share' });
+    policies.set(BlastRadiusComponent, { policy: 'share' });
     policies.set(SingletonComponent, { policy: 'share' });
+    policies.set(AppliedOutfitsComponent, { policy: 'share' });
+    policies.set(RoomRulesComponent, { policy: 'share' });
+    policies.set(PlayerShipSelector, { policy: 'share' });
+    policies.set(ReturnComponent, { policy: 'share' });
+    policies.set(CollectableEscortComponent, { policy: 'share' });
     // Static decoy weight (asteroids); never mutated.
     policies.set(DecoyTargetComponent, { policy: 'share' });
 
@@ -137,13 +166,18 @@ export function configureSnapshotPolicies(world: World) {
         policy: 'clone',
         clone: map => map.cloneWith(),
     });
-    policies.set(CollisionHitterComponent, {
-        policy: 'clone',
-        clone: hitter => ({ hitTypes: new Set(hitter.hitTypes) }),
-    });
+    // CollisionHitter.hitTypes is never mutated after construction.
+    policies.set(CollisionHitterComponent, { policy: 'share' });
     policies.set(CollisionVulnerabilityComponent, {
-        policy: 'clone',
-        clone: vulnerability => ({ vulnerableTo: new Set(vulnerability.vulnerableTo) }),
+        policy: 'shareIf',
+        // Projectiles and asteroids never mutate their vulnerability sets;
+        // ships do (bay_plugin's ReturnVulnerabilitySystem toggles 'return_escorts').
+        shareIf: entity => entity.components.has(ProjectileDataComponent)
+            || entity.components.has(AsteroidComponent),
+        fallback: {
+            policy: 'clone',
+            clone: vulnerability => ({ vulnerableTo: new Set(vulnerability.vulnerableTo) }),
+        },
     });
     policies.set(BlastIgnoreComponent, {
         policy: 'clone',
@@ -199,25 +233,134 @@ export function configureSnapshotPolicies(world: World) {
         policy: 'clone' as const,
         clone: <T extends object>(data: T): T => ({ ...data }),
     };
-    const cloneStat = {
-        policy: 'clone' as const,
-        clone: (s: Stat) => new Stat({
-            current: s.current,
-            max: s.max,
-            min: s.min,
-            recharge: s.recharge,
-        }),
+    const compactStat = {
+        policy: 'compact' as const,
+        save: (s: Stat): unknown => {
+            const cur = s.current;
+            const max = s.max;
+            const min = s.min;
+            const rech = s.recharge;
+            // Undamaged zero-recharge stats (all PD-vulnerable missiles in
+            // flight) pack to a single primitive number — zero heap allocations.
+            if (cur === max && min === 0 && rech === 0
+                && !Object.is(cur, -0) && !Object.is(max, -0)
+                && !Object.is(min, -0) && !Object.is(rech, -0)) {
+                return max;
+            }
+            return { current: cur, max, min, recharge: rech };
+        },
+        restore: (saved: unknown): Stat => {
+            if (typeof saved === 'number') {
+                return new Stat({ current: saved, max: saved, min: 0, recharge: 0 });
+            }
+            const o = saved as { current: number, max: number, min: number, recharge: number };
+            return new Stat({
+                current: o.current,
+                max: o.max,
+                min: o.min,
+                recharge: o.recharge,
+            });
+        },
+        restoreInPlace: (existing: Stat, saved: unknown) => {
+            if (typeof saved === 'number') {
+                if (existing.current === saved && existing.max === saved
+                    && existing.min === 0 && existing.recharge === 0
+                    && !Object.is(existing.current, -0) && !Object.is(existing.max, -0)
+                    && !Object.is(existing.min, -0) && !Object.is(existing.recharge, -0)) {
+                    existing.lastSent = 0;
+                    return;
+                }
+                existing.getDelta();
+                existing.applyDelta({ current: saved, max: saved, min: 0, recharge: 0 });
+                existing.lastSent = 0;
+                return;
+            }
+            const o = saved as { current: number, max: number, min: number, recharge: number };
+            existing.getDelta();
+            existing.applyDelta(o);
+            existing.lastSent = 0;
+        },
     };
     // Position, Vector, and Angle are immutable value objects (readonly
-    // coordinates/angle, never mutated in place), so a shallow copy of
+    // coordinates/angle, never mutated in place), so a fast inline copy of
     // MovementState detaches the record while preserving bit-exact values
     // (including -0 and non-finite numbers) with zero codec overhead.
-    policies.set(MovementStateComponent, shallowClone);
-    policies.set(MovementPhysicsComponent, shallowClone);
-    policies.set(ShieldComponent, cloneStat);
-    policies.set(ArmorComponent, cloneStat);
-    policies.set(FuelComponent, cloneStat);
-    policies.set(IonizationComponent, cloneStat);
+    policies.set(MovementStateComponent, {
+        policy: 'clone',
+        clone: (s: MovementState): MovementState => {
+            if (s.turnTo === undefined && s.targetSpeed === undefined
+                && s.teleportCount === undefined) {
+                return {
+                    position: s.position,
+                    velocity: s.velocity,
+                    rotation: s.rotation,
+                    turning: s.turning,
+                    turnBack: s.turnBack,
+                    accelerating: s.accelerating,
+                };
+            }
+            const copy: MovementState = {
+                position: s.position,
+                velocity: s.velocity,
+                rotation: s.rotation,
+                turning: s.turning,
+                turnBack: s.turnBack,
+                accelerating: s.accelerating,
+            };
+            if (s.turnTo !== undefined) copy.turnTo = s.turnTo;
+            if (s.targetSpeed !== undefined) copy.targetSpeed = s.targetSpeed;
+            if (s.teleportCount !== undefined) copy.teleportCount = s.teleportCount;
+            return copy;
+        },
+        restoreInPlace: (existing: MovementState, saved: MovementState) => {
+            existing.position = saved.position;
+            existing.velocity = saved.velocity;
+            existing.rotation = saved.rotation;
+            existing.turning = saved.turning;
+            existing.turnBack = saved.turnBack;
+            existing.accelerating = saved.accelerating;
+            if (saved.turnTo !== undefined) {
+                existing.turnTo = saved.turnTo;
+            } else if (existing.turnTo !== undefined) {
+                delete existing.turnTo;
+            }
+            if (saved.targetSpeed !== undefined) {
+                existing.targetSpeed = saved.targetSpeed;
+            } else if (existing.targetSpeed !== undefined) {
+                delete existing.targetSpeed;
+            }
+            if (saved.teleportCount !== undefined) {
+                existing.teleportCount = saved.teleportCount;
+            } else if (existing.teleportCount !== undefined) {
+                delete existing.teleportCount;
+            }
+        },
+    });
+    policies.set(MovementPhysicsComponent, {
+        policy: 'shareIf',
+        // Projectile MovementPhysics is immutable after spawn; ships rewrite
+        // theirs every tick in EffectiveMovementPhysicsSystem.
+        shareIf: entity => entity.components.has(ProjectileDataComponent),
+        fallback: {
+            policy: 'clone',
+            clone: (p: MovementPhysics): MovementPhysics => ({
+                maxVelocity: p.maxVelocity,
+                turnRate: p.turnRate,
+                acceleration: p.acceleration,
+                movementType: p.movementType,
+            }),
+            restoreInPlace: (existing: MovementPhysics, saved: MovementPhysics) => {
+                existing.maxVelocity = saved.maxVelocity;
+                existing.turnRate = saved.turnRate;
+                existing.acceleration = saved.acceleration;
+                existing.movementType = saved.movementType;
+            },
+        },
+    });
+    policies.set(ShieldComponent, compactStat);
+    policies.set(ArmorComponent, compactStat);
+    policies.set(FuelComponent, compactStat);
+    policies.set(IonizationComponent, compactStat);
     policies.set(VulnerableToPD, { policy: 'share' });
     policies.set(IsIonizedComponent, { policy: 'share' });
     policies.set(IonizationColorComponent, shallowClone);
@@ -227,11 +370,27 @@ export function configureSnapshotPolicies(world: World) {
     policies.set(ProjectileComponent, { policy: 'share' });
     policies.set(FiringGroupComponent, { policy: 'share' });
     policies.set(OwnerComponent, { policy: 'share' });
-    policies.set(AsteroidComponent, shallowClone);
+    policies.set(AsteroidComponent, {
+        policy: 'clone',
+        clone: d => ({ id: d.id, health: d.health }),
+        restoreInPlace: (existing, saved) => {
+            existing.id = saved.id;
+            existing.health = saved.health;
+        },
+    });
     policies.set(DebrisComponent, shallowClone);
-    policies.set(TargetComponent, shallowClone);
+    policies.set(TargetComponent, {
+        policy: 'compact',
+        save: d => d.target,
+        restore: saved => ({ target: saved as string | undefined }),
+        restoreInPlace: (existing, saved) => {
+            existing.target = saved as string | undefined;
+        },
+    });
     policies.set(PlanetTargetComponent, shallowClone);
-    policies.set(JamDecisionComponent, shallowClone);
+    // JamDecisionComponent is always replaced via components.set(), never
+    // mutated in place.
+    policies.set(JamDecisionComponent, { policy: 'share' });
     policies.set(JammingComponent, {
         policy: 'clone',
         clone: d => [d[0], d[1], d[2], d[3]] as [number, number, number, number],
@@ -274,6 +433,89 @@ export function configureSnapshotPolicies(world: World) {
             return copy;
         },
     });
+    // Fast in-memory rollback policies for remaining hot beam, ship, and
+    // singleton components (avoids slow io-ts encode/decode per tick).
+    policies.set(BeamStateComponent, {
+        policy: 'clone',
+        clone: d => ({ ...d }),
+        restoreInPlace: (existing, saved) => {
+            existing.pointToTarget = saved.pointToTarget;
+            existing.exitPointData = saved.exitPointData;
+            existing.hitDist = saved.hitDist;
+            existing.targetHit = saved.targetHit;
+            existing.aimOffset = saved.aimOffset;
+            existing.countRate = saved.countRate;
+        },
+    });
+    policies.set(DisabledComponent, shallowClone);
+    policies.set(CloakActiveComponent, shallowClone);
+    policies.set(FoldStateComponent, shallowClone);
+    policies.set(ActiveSecondaryWeapon, shallowClone);
+    policies.set(ControlledByComponent, shallowClone);
+    policies.set(DamageAttributionComponent, shallowClone);
+    policies.set(MissionShipComponent, shallowClone);
+    policies.set(PlayerEscortComponent, shallowClone);
+    policies.set(EscortIdentityComponent, shallowClone);
+    policies.set(EscortOrdersComponent, shallowClone);
+    policies.set(EscortPayrollComponent, {
+        policy: 'clone',
+        clone: ships => [...ships],
+    });
+    policies.set(StellarDefenderComponent, shallowClone);
+    policies.set(PersComponent, shallowClone);
+    policies.set(JumpComponent, shallowClone);
+    policies.set(HyperspaceArrivalComponent, shallowClone);
+    policies.set(SystemHoldComponent, shallowClone);
+    policies.set(ContrabandScannedComponent, {
+        policy: 'clone',
+        clone: s => s.found ? { ...s, found: [...s.found] } : { ...s },
+    });
+    policies.set(BoardedComponent, shallowClone);
+    policies.set(BoardingComponent, shallowClone);
+    policies.set(CreditsComponent, shallowClone);
+    policies.set(CombatRatingComponent, shallowClone);
+    policies.set(ControlBitsComponent, {
+        policy: 'clone',
+        clone: set => new Set(set),
+    });
+    policies.set(ActiveRanksComponent, {
+        policy: 'clone',
+        clone: set => new Set(set),
+    });
+    policies.set(AggressionSuppressGovtsComponent, {
+        policy: 'clone',
+        clone: set => new Set(set),
+    });
+    policies.set(LegalRecordsComponent, {
+        policy: 'clone',
+        clone: map => new Map(map),
+    });
+    policies.set(AggressionComponent, {
+        policy: 'clone',
+        clone: map => {
+            const copy = new Map();
+            for (const [id, entry] of map) {
+                copy.set(id, { ...entry });
+            }
+            return copy;
+        },
+    });
+    policies.set(AsteroidFieldComponent, {
+        policy: 'clone',
+        clone: field => ({ ...field, types: [...field.types] }),
+    });
+    policies.set(NpcSpawnerComponent, {
+        policy: 'clone',
+        // `entries` and `persEntries` are immutable genesis tables; only the
+        // mutable fields and arrival queue need copying.
+        clone: spawner => ({
+            ...spawner,
+            ...(spawner.spawnBits ? { spawnBits: [...spawner.spawnBits] } : {}),
+            ...(spawner.gateArrivals
+                ? { gateArrivals: spawner.gateArrivals.map(a => ({ ...a })) }
+                : {}),
+        }),
+    });
 
     // --- Wire snapshots (server archive, late join, desync resync) ---
     // Serializer-registered components cross the wire through their
@@ -281,15 +523,15 @@ export function configureSnapshotPolicies(world: World) {
     // wire codec here, or are marked wire-derived: the restoring world
     // rebuilds them (per-step scratch recomputed before use, local
     // machinery, or completeEntity-derived data).
-    // Hulls cross the wire as resting geometry (see encodeHull).
-    const hullWire = {
-        encode: encodeHull,
-        decode: (encoded: unknown) =>
-            decodeHull(encoded as Parameters<typeof decodeHull>[0]),
-    };
-    policies.setWire(HitboxHullComponent, hullWire);
-    policies.setWire(HurtboxHullComponent, hullWire);
-    policies.setWire(ProjectileBlastHull, hullWire);
+    // Hulls and conditional projectile tags are deterministically rebuilt
+    // on restore by conditional derivers (core/entity_factory.ts), cutting
+    // wire snapshot size by ~85%+.
+    policies.setWireDerived(HitboxHullComponent);
+    policies.setWireDerived(HurtboxHullComponent);
+    policies.setWireDerived(ProjectileBlastHull);
+    policies.setWireDerived(ProxFuseComponent);
+    policies.setWireDerived(ProjectileComponent);
+    policies.setWireDerived(GuidanceComponent);
     // The queue is this world's own pool machinery.
     policies.setWireDerived(ReturnToQueueComponent);
     // Static shared röid data; the restoring world re-derives it from
@@ -297,12 +539,50 @@ export function configureSnapshotPolicies(world: World) {
     policies.setWireDerived(AsteroidDataComponent);
     // The restoring world's singleton already carries its marker.
     policies.setWireDerived(SingletonComponent);
+    // Per-entity conditional wire-derived components: omitted on projectiles,
+    // beams, and asteroids where they are 100% deterministic functions of
+    // ProjectileDataComponent / BeamDataComponent / AsteroidComponent, while
+    // preserved on ships, blasts, bay fighters, debris, and custom decoys.
+    policies.setWireDerivedIf(MovementPhysicsComponent,
+        has => has(ProjectileDataComponent));
+    policies.setWireDerivedIf(CollisionHitterComponent,
+        has => has(ProjectileDataComponent) || has(BeamDataComponent));
+    policies.setWireDerivedIf(CollisionVulnerabilityComponent,
+        has => has(ProjectileDataComponent));
+    policies.setWireDerivedIf(VulnerableToPD,
+        has => has(ProjectileDataComponent));
+    policies.setWireDerivedIf(AnimationComponent,
+        has => has(ProjectileDataComponent) && has(CreateTime));
+    policies.setWireDerivedIf(DecoyTargetComponent,
+        has => has(AsteroidComponent));
+    // Undamaged PD-vulnerable projectiles carry their stock full Shield/Armor;
+    // omit from wire snapshots and re-derive on restore (damaged missiles still
+    // cross the wire with their exact remaining health).
+    policies.setWireDerivedIf(ShieldComponent, (has, get) => {
+        if (!has(ProjectileDataComponent)) return false;
+        const data = get(ProjectileDataComponent) as ProjectileWeaponData | undefined;
+        const s = get(ShieldComponent) as Stat | undefined;
+        if (!data || !s || !data.vulnerableTo.includes('pointDefense')) return false;
+        return Object.is(s.current, data.physics.shield)
+            && Object.is(s.max, data.physics.shield)
+            && Object.is(s.min, 0)
+            && Object.is(s.recharge, data.physics.shieldRecharge);
+    });
+    policies.setWireDerivedIf(ArmorComponent, (has, get) => {
+        if (!has(ProjectileDataComponent)) return false;
+        const data = get(ProjectileDataComponent) as ProjectileWeaponData | undefined;
+        const s = get(ArmorComponent) as Stat | undefined;
+        if (!data || !s || !data.vulnerableTo.includes('pointDefense')) return false;
+        return Object.is(s.current, data.physics.armor)
+            && Object.is(s.max, data.physics.armor)
+            && Object.is(s.min, 0)
+            && Object.is(s.recharge, data.physics.armorRecharge);
+    });
 
-    // Plain JSON-safe values.
-    policies.setWire(CreateTime, passthroughWire<number>());
-    policies.setWire(SourceComponent, passthroughWire<string>());
+    // Plain JSON-safe values. (CreateTime and SourceComponent are
+    // serializer-registered and cross through their typed Avro codecs.)
     policies.setWire(BlastDamageComponent, passthroughWire());
-    policies.setWire(GuidanceComponent, passthroughWire());
+    policies.setWire(BlastRadiusComponent, passthroughWire<number>());
     policies.setWire(DecoyTargetComponent, passthroughWire());
     policies.setWire(ExplodingComponent, passthroughWire<number>());
     policies.setWire(TargetIndexComponent, passthroughWire());

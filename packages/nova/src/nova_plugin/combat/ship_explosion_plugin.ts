@@ -8,7 +8,7 @@ import { System } from 'nova_ecs/system';
 import SAT from 'sat';
 import { BlastDamageComponent, BlastIgnoreComponent } from '../ship/index.js';
 import { CollisionHitterComponent } from '../core/index.js';
-import { CompositeHull, HurtboxHullComponent } from '../core/index.js';
+import { CompositeHull, HurtboxHullComponent, poseHullFromMovement, registerConditionalDeriver } from '../core/index.js';
 import { DeathEvent, PlayerDeathSystem } from '../ship/index.js';
 import { IdFactoryResource } from '../core/index.js';
 import { DeathAISystem } from '../npc/index.js';
@@ -83,6 +83,16 @@ import { ShipDataComponent } from '../ship/index.js';
  * made — every peer spawns an identical blast on the same tick.
  */
 
+function makeShipExplosionHull(mass: number): CompositeHull {
+    const reach = shipExplosionReach(mass);
+    return new CompositeHull([new SAT.Polygon(new SAT.Vector(0, 0), [
+        new SAT.Vector(-reach, -reach),
+        new SAT.Vector(reach, -reach),
+        new SAT.Vector(reach, reach),
+        new SAT.Vector(-reach, reach),
+    ])]);
+}
+
 export const ShipExplosionBlastSystem = new System({
     name: 'ShipExplosionBlastSystem',
     events: [DeathEvent],
@@ -96,7 +106,6 @@ export const ShipExplosionBlastSystem = new System({
         IdFactoryResource, UUID] as const,
     step(shipData, movement, entities, ids, uuid) {
         const mass = shipData.physics.mass;
-        const reach = shipExplosionReach(mass);
         const blast = new Entity(`${shipData.name} Explosion`)
             .addComponent(BlastDamageComponent, shipExplosionDamage(mass))
             .addComponent(ShipExplosionComponent, { mass })
@@ -104,13 +113,7 @@ export const ShipExplosionBlastSystem = new System({
             .addComponent(BlastIgnoreComponent, new Set([uuid]))
             // The axis-aligned square of half-side `reach`, in the order
             // SAT.Box.toPolygon lists a box's corners.
-            .addComponent(HurtboxHullComponent, new CompositeHull(
-                [new SAT.Polygon(new SAT.Vector(0, 0), [
-                    new SAT.Vector(-reach, -reach),
-                    new SAT.Vector(reach, -reach),
-                    new SAT.Vector(reach, reach),
-                    new SAT.Vector(-reach, reach),
-                ])]))
+            .addComponent(HurtboxHullComponent, makeShipExplosionHull(mass))
             .addComponent(CollisionHitterComponent, {
                 hitTypes: new Set(['normal', 'pointDefense']),
             })
@@ -129,6 +132,25 @@ export const ShipExplosionBlastSystem = new System({
 export const ShipExplosionPlugin: Plugin = {
     name: 'ShipExplosionPlugin',
     build(world) {
+        registerConditionalDeriver(world, {
+            name: 'ShipExplosionHurtboxDeriver',
+            apply(entity) {
+                if (entity.components.has(HurtboxHullComponent)) {
+                    return false;
+                }
+                const explosion = entity.components.get(ShipExplosionComponent);
+                if (!explosion) {
+                    return false;
+                }
+                const hull = makeShipExplosionHull(explosion.mass);
+                const movement = entity.components.get(MovementStateComponent);
+                if (movement) {
+                    poseHullFromMovement(hull, movement);
+                }
+                entity.components.set(HurtboxHullComponent, hull);
+                return true;
+            },
+        });
         world.addSystem(ShipExplosionBlastSystem);
     },
     remove(world) {

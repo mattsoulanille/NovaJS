@@ -75,6 +75,8 @@ function weapon(id: string, subs: SubmunitionType[] = [],
         guidance: 'unguided',
         exitType: 'center',
         submunitions: subs,
+        vulnerableTo: [],
+        proxRadius: 0,
     };
 }
 

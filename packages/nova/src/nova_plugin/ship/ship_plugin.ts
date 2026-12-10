@@ -490,7 +490,7 @@ const ShipIonizationProvider = shipStatSystem(
 const ShipIonizationColorProvider = Provide({
     name: "ShipIonizationColorProvider",
     provided: IonizationColorComponent,
-    args: [] as const,
+    args: [ShipComponent] as const,
     factory() {
         return { color: DEFAULT_IONIZE_COLOR };
     },
