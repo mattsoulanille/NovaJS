@@ -452,10 +452,15 @@ export function beamHullHitFraction(start: Vector, end: Vector,
                 for (let i = 0; i < n; i++) {
                     const p1 = calc[i];
                     const p2 = calc[i + 1 === n ? 0 : i + 1];
-                    const ex = p2.x - p1.x;
-                    const ey = p2.y - p1.y;
-                    const tx = sx - (p1.x + ox);
-                    const ty = sy - (p1.y + oy);
+                    // Edges from WORLD vertices, as the Vector-based test
+                    // this replaced computed them: (p2 + o) - (p1 + o) is
+                    // not bit-identical to p2 - p1 in floating point.
+                    const p1x = p1.x + ox;
+                    const p1y = p1.y + oy;
+                    const ex = (p2.x + ox) - p1x;
+                    const ey = (p2.y + oy) - p1y;
+                    const tx = sx - p1x;
+                    const ty = sy - p1y;
                     const cross = ex * ty - ey * tx;
                     if (cross > 0) {
                         hasPositive = true;
@@ -478,8 +483,9 @@ export function beamHullHitFraction(start: Vector, end: Vector,
                 const p2 = calc[i + 1 === n ? 0 : i + 1];
                 const a0x = p1.x + ox;
                 const a0y = p1.y + oy;
-                const s2x = p2.x - p1.x;
-                const s2y = p2.y - p1.y;
+                // World-space edge (see the inside test above).
+                const s2x = (p2.x + ox) - a0x;
+                const s2y = (p2.y + oy) - a0y;
                 const denom = -s2x * dy + dx * s2y;
                 const rx = sx - a0x;
                 const ry = sy - a0y;
@@ -508,9 +514,10 @@ export function beamHullHitFraction(start: Vector, end: Vector,
             const discriminant = b * b - 4 * a * q;
             if (discriminant >= 0) {
                 const sqrtDisc = Math.sqrt(discriminant);
-                const inv2a = 1 / (2 * a);
-                const t1 = (-b - sqrtDisc) * inv2a;
-                const t2 = (-b + sqrtDisc) * inv2a;
+                // Divide (not multiply by a reciprocal): bit-identical to
+                // the raycast this replaced.
+                const t1 = (-b - sqrtDisc) / (2 * a);
+                const t2 = (-b + sqrtDisc) / (2 * a);
 
                 if (t1 >= 0 && t1 <= 1 && t1 < minT) {
                     minT = t1;
