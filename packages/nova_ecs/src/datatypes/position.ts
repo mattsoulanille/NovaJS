@@ -8,10 +8,12 @@ export const BOUNDARY = 10000;
 /** The full toroidal world extent on each axis (positions wrap over this). */
 export const WORLD_SIZE = BOUNDARY * 2;
 
+// No in-range fast path (unlike Angle.mod): the mod arithmetic rounds even
+// an in-range n to the ulp of values up to 2 * WORLD_SIZE, so returning n
+// unchanged moves the low bits of nearly every Position the simulation
+// builds, and the simulation no longer steps bit-identically to builds that
+// round.
 function wrap(n: number): number {
-    if (n >= -BOUNDARY && n < BOUNDARY) {
-        return n === 0 ? 0 : n;
-    }
     return mod((n + BOUNDARY), WORLD_SIZE) - BOUNDARY;
 }
 

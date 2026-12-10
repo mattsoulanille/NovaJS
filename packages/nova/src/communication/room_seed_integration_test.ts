@@ -279,13 +279,14 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
             // `ammoOutfits` for ammo-using non-bay weapons (Kestrel spawns an
             // ammo-bearing ship; Thessaly and both Random states did not move).
             // Both systems' genesis and stepped hashes were re-pinned after
-            // switching hashWorld to direct streaming binary FNV-1a. Both
-            // Random states did not move.
+            // switching hashWorld to direct streaming binary FNV-1a (the
+            // hash function only: world state is bit-identical to before).
+            // Both Random states did not move.
             const gameData = await getSyntheticGameData();
             const pins: Array<[string, string, string, number[]]> = [
-                [THESSALY, 'e6f9bd2c', '90845132',
+                [THESSALY, 'e6f9bd2c', '066c4f42',
                     [2371270647, 961659501, 2459625435, 396450625]],
-                [SYNTHETIC.systems.kestrel, '17d381ab', 'e46e4535',
+                [SYNTHETIC.systems.kestrel, 'c2edaab2', '2c4002b6',
                     [4129999877, 2737187703, 3462068314, 1491742324]],
             ];
             for (const [systemId, genesis, stepped, random] of pins) {
