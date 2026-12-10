@@ -175,6 +175,60 @@ interface CapturedEntity {
 }
 /** How many rollback-machinery events the black-box ring retains. */
 const ROLLBACK_LOG_CAPACITY = 64;
+/**
+ * Maximum estimated serialized size for a desyncDump message. Kept comfortably
+ * below the 16 MiB WebSocket payload limit (socket_channel_server.ts) so large
+ * battles with thousands of projectiles never trigger a 1009 disconnect.
+ */
+const DESYNC_DUMP_MAX_BYTES = 10 * 1024 * 1024;
+/** Entity count above which desyncDump caps checkpoint history to recent ticks. */
+const DESYNC_DUMP_HEAVY_ENTITY_THRESHOLD = 500;
+/** Max checkpoints kept in a desyncDump for heavy battles (> 500 entities). */
+const DESYNC_DUMP_HEAVY_MAX_CHECKPOINTS = 6;
+
+function estimateJsonBytes(value: unknown, limit: number): number {
+    if (value === null || value === undefined) {
+        return 4;
+    }
+    switch (typeof value) {
+        case 'boolean':
+            return value ? 4 : 5;
+        case 'number':
+            return 12;
+        case 'string':
+            return value.length + 2;
+        case 'object': {
+            if (Array.isArray(value)) {
+                let bytes = 2;
+                for (let i = 0; i < value.length; i++) {
+                    bytes += estimateJsonBytes(value[i], limit - bytes) + 1;
+                    if (bytes > limit) {
+                        return bytes;
+                    }
+                }
+                return bytes;
+            }
+            let bytes = 2;
+            const obj = value as Record<string, unknown>;
+            for (const key in obj) {
+                if (!Object.prototype.hasOwnProperty.call(obj, key)) {
+                    continue;
+                }
+                const v = obj[key];
+                if (v === undefined) {
+                    continue;
+                }
+                bytes += key.length + 4 + estimateJsonBytes(v, limit - bytes);
+                if (bytes > limit) {
+                    return bytes;
+                }
+            }
+            return bytes;
+        }
+        default:
+            return 8;
+    }
+}
 
 /** A monotonic wall clock for the perf counters (worker, main thread and
  * node alike). Telemetry only: never read by the simulation. */
@@ -216,7 +270,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * is unchanged.
      */
     private eventsForwardedThrough = -1;
-    private frameEncoder = new DeltaFrameEncoder();
+    private frameEncoder: DeltaFrameEncoder;
     private rollback: RollbackSimulation<InputRecord[]>;
     /** Inputs that apply at the next stepped tick (or, for what
      * takeTickInputs holds back, a later one). */
@@ -443,7 +497,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             stagingMaxAttempts = STAGING_MAX_ATTEMPTS,
             stagingRetryMs = STAGING_RETRY_MS,
             identityGraceMs = IDENTITY_GRACE_MS,
-            initialSpeedVote }: {
+            initialSpeedVote,
+            packProjectiles = true }: {
                 resyncCooldownMs?: number,
                 resyncJoinTimeoutMs?: number,
                 resyncRetryMs?: number,
@@ -452,8 +507,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 stagingRetryMs?: number,
                 identityGraceMs?: number,
                 initialSpeedVote?: SpeedVote,
+                packProjectiles?: boolean,
             } = {},
     ) {
+        this.frameEncoder = new DeltaFrameEncoder({ packProjectiles });
         this.identityGraceMs = identityGraceMs;
         this.resyncCooldownMs = resyncCooldownMs;
         this.resyncJoinTimeoutMs = resyncJoinTimeoutMs;
@@ -1382,12 +1439,28 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         this.lastDumpTick = this.rollback.tick;
-        const checkpoints = [...this.checkpointSnapshots]
-            .sort(([a], [b]) => a - b)
-            .map(([tick, snapshot]) => ({
-                tick,
-                snapshot: wireSnapshotOfSnapshot(this.world, snapshot),
-            }));
+        const sortedSnapshots = [...this.checkpointSnapshots]
+            .sort(([a], [b]) => a - b);
+        const checkpoints: { tick: number, snapshot: ReturnType<typeof wireSnapshotOfSnapshot> }[] = [];
+        const heavyWorld = this.world.entities.size > DESYNC_DUMP_HEAVY_ENTITY_THRESHOLD;
+        const maxCount = heavyWorld ? DESYNC_DUMP_HEAVY_MAX_CHECKPOINTS : sortedSnapshots.length;
+        const rollbackLog = [...this.rollbackLog];
+        let usedBytes = estimateJsonBytes(rollbackLog, DESYNC_DUMP_MAX_BYTES) + 256;
+        for (let i = sortedSnapshots.length - 1; i >= 0 && checkpoints.length < maxCount; i--) {
+            const [tick, snapshot] = sortedSnapshots[i]!;
+            if (!heavyWorld && snapshot.entities.length > DESYNC_DUMP_HEAVY_ENTITY_THRESHOLD
+                && checkpoints.length >= DESYNC_DUMP_HEAVY_MAX_CHECKPOINTS) {
+                break;
+            }
+            const wireSnapshot = wireSnapshotOfSnapshot(this.world, snapshot);
+            const entryBytes = estimateJsonBytes(wireSnapshot, DESYNC_DUMP_MAX_BYTES - usedBytes) + 32;
+            if (usedBytes + entryBytes > DESYNC_DUMP_MAX_BYTES) {
+                break;
+            }
+            usedBytes += entryBytes;
+            checkpoints.push({ tick, snapshot: wireSnapshot });
+        }
+        checkpoints.reverse();
         const dump: DesyncDump = {
             tick: this.rollback.tick,
             ...(desyncTick !== undefined ? { desyncTick } : {}),
@@ -1396,7 +1469,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 : typeof process === 'object'
                     ? `node ${process.version}` : 'unknown',
             checkpoints,
-            rollbackLog: [...this.rollbackLog],
+            rollbackLog,
         };
         communicator.sendMessage(
             wrapRollbackMessage({ kind: 'desyncDump', dump }), server);
@@ -2120,6 +2193,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         this.schedule({ kind: 'nebulaExplored', record });
     }
 
+    stepAndSnapshot(count = 1): { hostMs: number; frame: SimulationFrame } {
+        const start = perfNow();
+        this.step(count);
+        const hostMs = perfNow() - start;
+        const frame = this.snapshot();
+        return { hostMs, frame };
+    }
+
     snapshot(): SimulationFrame {
         const started = perfNow();
         try {
@@ -2166,7 +2247,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // for — a tick it did not belong to.
         this.eventsForwardedThrough = this.rollback.tick;
         this.steppingTick = undefined;
-        const { added, changed, removed } =
+        const { added, changed, removed, packedProjectiles } =
             this.frameEncoder.encode(this.world, this.serializer);
 
         const speedState = this.roomClock.speedState;
@@ -2184,6 +2265,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             added,
             changed,
             removed,
+            ...(packedProjectiles ? { packedProjectiles } : {}),
             time: this.world.resources.get(TimeResource),
             events,
             pacing: this.roomClock.pacing(this.rollback.tick),

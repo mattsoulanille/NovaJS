@@ -13,6 +13,9 @@ import { wrapNearestDelta } from 'nova_ecs/datatypes/position';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import type { World } from 'nova_ecs/world';
 import { ENTITY_COUNT_KEYS, EntityCounts } from '../common/perf_stats.js';
+import {
+    PACKED_PROJECTILE_STRIDE, ProjectileRenderStoreResource,
+} from '../communication/packed_render_frame.js';
 import { cameraCentre } from '../display/display_plugin.js';
 import { ParticleSystemResource } from '../display/particles_plugin.js';
 import {
@@ -123,6 +126,33 @@ export function countDisplayEntities(world: World,
             if (onScreenKind >= 0) {
                 out[onScreenKind]++;
             }
+        }
+    }
+    const packed = world.resources.get(ProjectileRenderStoreResource);
+    if (packed && packed.count > 0) {
+        const count = packed.count;
+        out[I.projectiles] += count;
+        out[I.entities] += count;
+        out[I.missiles] += packed.missileCount;
+        if (view && focus) {
+            const data = packed.data;
+            const limit = Math.min(count * PACKED_PROJECTILE_STRIDE, data.length);
+            const fx = focus.x;
+            const fy = focus.y;
+            const left = view.left;
+            const right = view.right;
+            const top = view.top;
+            const bottom = view.bottom;
+            let onScreen = 0;
+            for (let i = 0; i < limit; i += PACKED_PROJECTILE_STRIDE) {
+                const dx = wrapNearestDelta(data[i]! - fx);
+                const dy = wrapNearestDelta(data[i + 1]! - fy);
+                if (dx >= left && dx <= right && dy >= top && dy <= bottom) {
+                    onScreen++;
+                }
+            }
+            out[I.onScreenProjectiles] += onScreen;
+            out[I.onScreenEntities] += onScreen;
         }
     }
     const particles = world.resources.get(ParticleSystemResource);

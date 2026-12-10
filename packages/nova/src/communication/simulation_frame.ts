@@ -1,10 +1,16 @@
 import { current, isDraft } from 'immer';
 import * as t from 'io-ts';
 import { UnknownComponent } from "nova_ecs/component";
+import { Angle } from "nova_ecs/datatypes/angle";
+import { MovementState, MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
 import { EncodedComponentList, EncodedEntity, Serializer } from "nova_ecs/plugins/serializer_plugin";
 import { cloneEncoded, SnapshotPoliciesResource } from "nova_ecs/plugins/snapshot_plugin";
-import { Time } from "nova_ecs/plugins/time_plugin";
+import { Time, TimeResource } from "nova_ecs/plugins/time_plugin";
 import { World } from "nova_ecs/world";
+import { CreateTime, ProjectileDataComponent } from "../nova_plugin/core/index.js";
+import {
+    PACKED_PROJECTILE_STRIDE, PackedProjectilesPacket, projectileIdKey,
+} from "./packed_render_frame.js";
 import { EncodedSimulationBridgeEvent, EncodedSimulationBridgeEventType } from "./simulation_bridge_events.js";
 import { RoomSpeed, RoomSpeedType } from "./rollback_protocol.js";
 import { WireTick } from "./simulation_input.js";
@@ -78,6 +84,12 @@ export interface SimulationFrame {
     added: [string, EncodedEntity][];
     changed: [string, EntityDelta][];
     removed: string[];
+    /**
+     * Zero-copy transferable render-lane packet for live projectiles.
+     * Present when the encoder packs projectiles instead of emitting them
+     * through `added`/`changed`/`removed`.
+     */
+    packedProjectiles?: PackedProjectilesPacket;
     time?: Time;
     events: EncodedSimulationBridgeEvent[];
     pacing?: SimulationPacing;
@@ -93,7 +105,7 @@ export interface SimulationFrame {
 }
 
 /** The entity part of a frame: everything but time, events and pacing. */
-export type EntityFrame = Pick<SimulationFrame, 'added' | 'changed' | 'removed'>;
+export type EntityFrame = Pick<SimulationFrame, 'added' | 'changed' | 'removed' | 'packedProjectiles'>;
 
 /**
  * Codecs for the frame shapes above. The frame crosses the worker
@@ -210,10 +222,6 @@ function isPlainObjectOrClass(value: object): boolean {
     return true;
 }
 
-function isImmutableRaw(data: unknown, policy: string | undefined): boolean {
-    return typeof data !== 'object' || data === null || policy === 'share';
-}
-
 function snapshotSentValue(encoded: unknown, isImmutable: boolean): {
     encoded: unknown, jsonFallback?: string,
 } {
@@ -269,9 +277,127 @@ function tryCopyPlainInPlace(dst: unknown, src: unknown, depth: number): boolean
 }
 
 function encodeWithCodec(codec: { encode(a: unknown): unknown }, data: unknown): unknown {
-    return codec.encode(
-        typeof data === 'object' && data !== null && isDraft(data)
-            ? current(data) : data);
+    const raw = typeof data === 'object' && data !== null && isDraft(data)
+        ? current(data) : data;
+    if (codec === MovementState) {
+        return encodeMovementStateFast(raw as MovementState);
+    }
+    return codec.encode(raw);
+}
+
+function encodeMovementStateFast(m: MovementState): Record<string, unknown> {
+    const out: Record<string, unknown> = {
+        position: { x: m.position.x, y: m.position.y },
+        velocity: { x: m.velocity.x, y: m.velocity.y },
+        rotation: { angle: m.rotation.angle },
+        turning: m.turning,
+        turnBack: m.turnBack,
+        accelerating: m.accelerating,
+    };
+    if (m.turnTo !== undefined) {
+        out.turnTo = m.turnTo instanceof Angle ? { angle: m.turnTo.angle } : m.turnTo;
+    }
+    if (m.targetSpeed !== undefined) {
+        out.targetSpeed = m.targetSpeed;
+    }
+    if (m.teleportCount !== undefined) {
+        out.teleportCount = m.teleportCount;
+    }
+    return out;
+}
+
+function jsonNumEqual(a: number, b: number): boolean {
+    return a === b || (!Number.isFinite(a) && !Number.isFinite(b));
+}
+
+function movementStateMatchesEncoded(prev: Record<string, unknown>, m: MovementState): boolean {
+    const pos = prev.position as { x: number; y: number } | undefined;
+    const vel = prev.velocity as { x: number; y: number } | undefined;
+    const rot = prev.rotation as { angle: number } | undefined;
+    if (!pos || !vel || !rot
+        || !jsonNumEqual(pos.x, m.position.x)
+        || !jsonNumEqual(pos.y, m.position.y)
+        || !jsonNumEqual(vel.x, m.velocity.x)
+        || !jsonNumEqual(vel.y, m.velocity.y)
+        || !jsonNumEqual(rot.angle, m.rotation.angle)
+        || !jsonNumEqual(prev.turning as number, m.turning)
+        || prev.turnBack !== m.turnBack
+        || !jsonNumEqual(prev.accelerating as number, m.accelerating)) {
+        return false;
+    }
+    const turnTo = m.turnTo;
+    if (turnTo === undefined) {
+        if (prev.turnTo !== undefined) {
+            return false;
+        }
+    } else if (turnTo === null || typeof turnTo === 'string') {
+        if (prev.turnTo !== turnTo) {
+            return false;
+        }
+    } else if (turnTo instanceof Angle) {
+        const prevTurnTo = prev.turnTo as { angle?: number } | null | undefined;
+        if (typeof prevTurnTo !== 'object' || prevTurnTo === null
+            || typeof prevTurnTo.angle !== 'number'
+            || !jsonNumEqual(prevTurnTo.angle, turnTo.angle)) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    if (m.targetSpeed === undefined) {
+        if (prev.targetSpeed !== undefined) {
+            return false;
+        }
+    } else if (typeof prev.targetSpeed !== 'number'
+        || !jsonNumEqual(prev.targetSpeed, m.targetSpeed)) {
+        return false;
+    }
+    if (m.teleportCount === undefined) {
+        if (prev.teleportCount !== undefined) {
+            return false;
+        }
+    } else if (typeof prev.teleportCount !== 'number'
+        || !jsonNumEqual(prev.teleportCount, m.teleportCount)) {
+        return false;
+    }
+    return true;
+}
+
+function copyMovementStateIntoEncoded(prev: Record<string, unknown>, m: MovementState): void {
+    const pos = prev.position as { x: number; y: number };
+    pos.x = m.position.x;
+    pos.y = m.position.y;
+    const vel = prev.velocity as { x: number; y: number };
+    vel.x = m.velocity.x;
+    vel.y = m.velocity.y;
+    const rot = prev.rotation as { angle: number };
+    rot.angle = m.rotation.angle;
+    prev.turning = m.turning;
+    prev.turnBack = m.turnBack;
+    prev.accelerating = m.accelerating;
+    if (m.turnTo !== undefined) {
+        if (m.turnTo instanceof Angle) {
+            if (typeof prev.turnTo === 'object' && prev.turnTo !== null) {
+                (prev.turnTo as { angle: number }).angle = m.turnTo.angle;
+            } else {
+                prev.turnTo = { angle: m.turnTo.angle };
+            }
+        } else {
+            prev.turnTo = m.turnTo;
+        }
+    } else if ('turnTo' in prev) {
+        delete prev.turnTo;
+    }
+    if (m.targetSpeed !== undefined) {
+        prev.targetSpeed = m.targetSpeed;
+    } else if ('targetSpeed' in prev) {
+        delete prev.targetSpeed;
+    }
+    if (m.teleportCount !== undefined) {
+        prev.teleportCount = m.teleportCount;
+    } else if ('teleportCount' in prev) {
+        delete prev.teleportCount;
+    }
 }
 
 /**
@@ -362,6 +488,18 @@ function jsonEquivalent(a: unknown, b: unknown, inArray: boolean): boolean | und
     return countA === countB;
 }
 
+export interface DeltaFrameEncoderOptions {
+    /**
+     * When true, entities carrying ProjectileDataComponent bypass the ECS
+     * delta stream and are packed directly into a flat transferable
+     * Float32Array (`packedProjectiles`). Defaults to false for direct
+     * encoder callers and tests; SimulationBridgeHost enables it by default.
+     */
+    packProjectiles?: boolean;
+}
+
+const INITIAL_PACKED_CAPACITY = 256;
+
 /**
  * Encodes a world's serializer-registered state as a delta against the
  * state this encoder last sent: entities never sent arrive in full,
@@ -371,6 +509,13 @@ function jsonEquivalent(a: unknown, b: unknown, inArray: boolean): boolean | und
 export class DeltaFrameEncoder {
     private lastSent = new Map<string, SentEntityRecord>();
     private epoch = 0;
+    private readonly packProjectiles: boolean;
+    private packedScratch = new Float32Array(INITIAL_PACKED_CAPACITY * PACKED_PROJECTILE_STRIDE);
+    private readonly weaponIndexMap = new Map<string, number>();
+
+    constructor(options: DeltaFrameEncoderOptions = {}) {
+        this.packProjectiles = options.packProjectiles ?? false;
+    }
 
     encode(world: World, serializer: Serializer): EntityFrame {
         const policies = world.resources.get(SnapshotPoliciesResource)?.components;
@@ -379,9 +524,57 @@ export class DeltaFrameEncoder {
         const changed: [string, EntityDelta][] = [];
         const epoch = ++this.epoch;
 
+        const packProjectiles = this.packProjectiles;
+        const simTimeMs = packProjectiles ? (world.resources.get(TimeResource)?.time ?? 0) : 0;
+        let packedCount = 0;
+        let missileCount = 0;
+        let weaponIds: string[] | undefined;
+        let scratch = this.packedScratch;
+        const weaponIndexMap = this.weaponIndexMap;
+        if (packProjectiles) {
+            weaponIndexMap.clear();
+            weaponIds = [];
+        }
+
         for (const [uuid, entity] of world.entities) {
             if (uuid === "singleton") {
                 continue;
+            }
+            if (packProjectiles) {
+                const projData = entity.components.get(ProjectileDataComponent);
+                if (projData) {
+                    const movement = entity.components.get(MovementStateComponent);
+                    if (movement) {
+                        const offset = packedCount * PACKED_PROJECTILE_STRIDE;
+                        if (offset + PACKED_PROJECTILE_STRIDE > scratch.length) {
+                            const next = new Float32Array(scratch.length * 2);
+                            next.set(scratch);
+                            scratch = next;
+                            this.packedScratch = next;
+                        }
+                        const weaponId = projData.id;
+                        let weaponIdx = weaponIndexMap.get(weaponId);
+                        if (weaponIdx === undefined) {
+                            weaponIdx = weaponIds!.length;
+                            weaponIndexMap.set(weaponId, weaponIdx);
+                            weaponIds!.push(weaponId);
+                        }
+                        const createTime = entity.components.get(CreateTime);
+                        scratch[offset] = movement.position.x;
+                        scratch[offset + 1] = movement.position.y;
+                        scratch[offset + 2] = movement.velocity.x;
+                        scratch[offset + 3] = movement.velocity.y;
+                        scratch[offset + 4] = movement.rotation.angle;
+                        scratch[offset + 5] = createTime !== undefined ? simTimeMs - createTime : 0;
+                        scratch[offset + 6] = weaponIdx;
+                        scratch[offset + 7] = projectileIdKey(uuid);
+                        packedCount++;
+                        if (projData.proxRadius > 0) {
+                            missileCount++;
+                        }
+                    }
+                    continue;
+                }
             }
             const previous = this.lastSent.get(uuid);
 
@@ -395,7 +588,8 @@ export class DeltaFrameEncoder {
                     }
                     const encoded = encodeWithCodec(codec, data);
                     encodedComponents.push([component.name, encoded]);
-                    const isImmutable = isImmutableRaw(data, policies?.get(component)?.policy);
+                    const isImmutable = typeof data !== 'object' || data === null
+                        || policies?.get(component)?.policy === 'share';
                     const stored = snapshotSentValue(encoded, isImmutable);
                     components.set(component, {
                         epoch: 1,
@@ -439,10 +633,27 @@ export class DeltaFrameEncoder {
 
                 if (prevEntry) {
                     prevEntry.epoch = compEpoch;
-                    const isImmutable = isImmutableRaw(data, policies?.get(component)?.policy);
+                    const isImmutable = typeof data !== 'object' || data === null
+                        || policies?.get(component)?.policy === 'share';
                     if (isImmutable && prevEntry.hasImmutableRaw
                         && prevEntry.codec === codec
                         && Object.is(prevEntry.raw, data)) {
+                        continue;
+                    }
+                    if (codec === MovementState && prevEntry.codec === MovementState
+                        && prevEntry.jsonFallback === undefined
+                        && !prevEntry.hasImmutableRaw && !isImmutable
+                        && typeof prevEntry.encoded === 'object' && prevEntry.encoded !== null) {
+                        const rawMovement = (isDraft(data) ? current(data) : data) as MovementState;
+                        const prevObj = prevEntry.encoded as Record<string, unknown>;
+                        if (movementStateMatchesEncoded(prevObj, rawMovement)) {
+                            continue;
+                        }
+                        copyMovementStateIntoEncoded(prevObj, rawMovement);
+                        if (!delta) {
+                            delta = { changed: [], removed: [] };
+                        }
+                        delta.changed.push([component.name, encodeMovementStateFast(rawMovement)]);
                         continue;
                     }
                     const encoded = encodeWithCodec(codec, data);
@@ -486,7 +697,8 @@ export class DeltaFrameEncoder {
                         delta.changed.push([component.name, encoded]);
                     }
                 } else {
-                    const isImmutable = isImmutableRaw(data, policies?.get(component)?.policy);
+                    const isImmutable = typeof data !== 'object' || data === null
+                        || policies?.get(component)?.policy === 'share';
                     const encoded = encodeWithCodec(codec, data);
                     const stored = snapshotSentValue(encoded, isImmutable);
                     prevComponents.set(component, {
@@ -527,6 +739,24 @@ export class DeltaFrameEncoder {
                 removed.push(uuid);
                 this.lastSent.delete(uuid);
             }
+        }
+
+        if (packProjectiles) {
+            const packedData = packedCount > 0
+                ? scratch.slice(0, packedCount * PACKED_PROJECTILE_STRIDE)
+                : new Float32Array(0);
+            return {
+                added,
+                changed,
+                removed,
+                packedProjectiles: {
+                    count: packedCount,
+                    simTimeMs,
+                    data: packedData,
+                    weaponIds: weaponIds!,
+                    missileCount,
+                },
+            };
         }
 
         return { added, changed, removed };

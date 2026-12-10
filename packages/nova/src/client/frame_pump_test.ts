@@ -1,11 +1,15 @@
 import 'jasmine';
+import { Entity } from 'nova_ecs/entity';
 import { MovementTimeLimitResource } from 'nova_ecs/plugins/movement_plugin';
 import { TimePlugin, TimeResource, TimeScaleResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { MAX_EXTRAPOLATION_DELTA_MS } from '../display/movement_extrapolation_plugin.js';
 import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
+import { PlayerShipSelector } from '../nova_plugin/player/index.js';
+import { JumpComponent, JumpRouteComponent } from '../nova_plugin/travel/index.js';
 import {
-    advanceSimulationDebt, applyDisplaySpeed, STEP_BATCH_BUDGET_MS, stepBatchCap,
+    advanceSimulationDebt, applyDisplaySpeed, displayPlayerJumping,
+    displayPlayerNextHop, STEP_BATCH_BUDGET_MS, stepBatchCap,
     updateWithoutDrawing,
 } from './frame_pump.js';
 import { Ticker, UPDATE_PRIORITY } from 'pixi.js';
@@ -236,5 +240,39 @@ describe('applyDisplaySpeed (#371 R2)', () => {
         } finally {
             jasmine.clock().uninstall();
         }
+    });
+});
+
+describe('cached player ship queries in FramePump', () => {
+    it('resolves displayPlayerNextHop and displayPlayerJumping via cached query', () => {
+        const displayWorld = new World('player query test');
+        expect(displayPlayerNextHop(displayWorld)).toBeUndefined();
+        expect(displayPlayerJumping(displayWorld)).toBeFalse();
+
+        const player = new Entity('player')
+            .addComponent(PlayerShipSelector, undefined)
+            .addComponent(JumpRouteComponent, { route: ['nova:129', 'nova:130'] });
+        displayWorld.entities.set('player-uuid', player);
+
+        expect(displayPlayerNextHop(displayWorld)).toBe('nova:129');
+        expect(displayPlayerJumping(displayWorld)).toBeFalse();
+
+        player.components.set(JumpComponent, {
+            to: 'nova:131',
+            stage: 'spinning',
+            timer: 0,
+            vanish: false,
+        } as never);
+        expect(displayPlayerNextHop(displayWorld)).toBe('nova:131');
+        expect(displayPlayerJumping(displayWorld)).toBeTrue();
+
+        player.components.set(JumpComponent, {
+            to: 'nova:131',
+            stage: 'arriving',
+            timer: 0,
+            vanish: false,
+        } as never);
+        expect(displayPlayerNextHop(displayWorld)).toBe('nova:129');
+        expect(displayPlayerJumping(displayWorld)).toBeFalse();
     });
 });

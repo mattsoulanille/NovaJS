@@ -4,6 +4,9 @@ import { Entity } from 'nova_ecs/entity';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { World } from 'nova_ecs/world';
 import { ENTITY_COUNT_KEYS, EntityCounts } from '../common/perf_stats.js';
+import {
+    PACKED_PROJECTILE_STRIDE, ProjectileRenderStore, ProjectileRenderStoreResource,
+} from '../communication/packed_render_frame.js';
 import { ParticleSystemResource } from '../display/particles_plugin.js';
 import {
     DisplayScaleResource, WorldScreenSize,
@@ -141,5 +144,43 @@ describe('countDisplayEntities', () => {
         expect(read(countDisplayEntities(world, out, box)).particles)
             .toBe(512);
         expect(particlesSpawnedTotal(world)).toBe(9000);
+    });
+
+    it('includes packed projectiles, missiles, and on-screen packed projectiles from ProjectileRenderStoreResource', () => {
+        const baseline = read(countDisplayEntities(world, out, box)).entities;
+        const store = new ProjectileRenderStore();
+        const data = new Float32Array(3 * PACKED_PROJECTILE_STRIDE);
+        // 0: on-screen at camera focus (1000, 1000)
+        data[0] = 1000;
+        data[1] = 1000;
+        // 1: on-screen right at edge (1000 + 400 + ON_SCREEN_MARGIN, 1000)
+        data[PACKED_PROJECTILE_STRIDE] = 1000 + 400 + ON_SCREEN_MARGIN;
+        data[PACKED_PROJECTILE_STRIDE + 1] = 1000;
+        // 2: off-screen (5000, 5000)
+        data[2 * PACKED_PROJECTILE_STRIDE] = 5000;
+        data[2 * PACKED_PROJECTILE_STRIDE + 1] = 5000;
+        store.update({
+            count: 3,
+            simTimeMs: 100,
+            data,
+            weaponIds: ['nova:128', 'nova:129'],
+            missileCount: 2,
+        });
+        world.resources.set(ProjectileRenderStoreResource, store);
+
+        const counts = read(countDisplayEntities(world, out, box));
+        expect(counts.projectiles).toBe(3);
+        expect(counts.missiles).toBe(2);
+        expect(counts.onScreenProjectiles).toBe(2);
+        expect(counts.entities).toBe(baseline + 3);
+        expect(counts.onScreenEntities).toBe(2);
+
+        // Without camera, total counts remain accurate and on-screen counts are 0.
+        world.resources.delete(CameraFocus);
+        const noCam = read(countDisplayEntities(world, out, box));
+        expect(noCam.projectiles).toBe(3);
+        expect(noCam.missiles).toBe(2);
+        expect(noCam.onScreenProjectiles).toBe(0);
+        expect(noCam.onScreenEntities).toBe(0);
     });
 });

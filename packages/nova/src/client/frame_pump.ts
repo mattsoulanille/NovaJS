@@ -18,9 +18,12 @@
  * for the frame in flight (a lift-off mid-await holds a roster it has
  * taken, and the rosters must not be reset underneath it).
  */
+import { GetEntity, RunQuery, UUID } from 'nova_ecs/arg_types';
+import type { Entity } from 'nova_ecs/entity';
 import {
     MovementStateComponent, MovementTimeLimitResource,
 } from 'nova_ecs/plugins/movement_plugin';
+import { Query } from 'nova_ecs/query';
 import { TimeScaleResource } from 'nova_ecs/plugins/time_plugin';
 import type { World } from 'nova_ecs/world';
 import type * as PIXI from 'pixi.js';
@@ -53,7 +56,7 @@ import { dockedShip, liveSystem, LiveSystem } from './client_state.js';
 import { runDockingFrame } from './docking.js';
 import { FrameBacklog } from './frame_backlog.js';
 import {
-    flushCarriedJumpEscorts, flushLandedEscorts, localPlayerShipUuid,
+    flushCarriedJumpEscorts, flushLandedEscorts,
 } from './fleet_ledger.js';
 import type { PerfProbe } from './perf_telemetry.js';
 import { onResyncFailed } from './resync_failure.js';
@@ -263,14 +266,26 @@ export const simulationControl = {
 };
 export type SimulationControl = typeof simulationControl;
 
-function getDisplayPlayerJumpRoute(displayWorld: World): string[] | undefined {
-    for (const entity of displayWorld.entities.values()) {
-        if (!entity.components.has(PlayerShipSelector)) {
-            continue;
+const DisplayPlayerShipQuery = new Query([PlayerShipSelector, UUID, GetEntity] as const);
+
+function displayPlayerShipEntry(
+    displayWorld: World,
+): readonly [undefined, string, Entity] | undefined {
+    const runQuery = displayWorld.resources.get(RunQuery);
+    if (runQuery) {
+        return runQuery(DisplayPlayerShipQuery)[0];
+    }
+    for (const [uuid, entity] of displayWorld.entities) {
+        if (entity.components.has(PlayerShipSelector)) {
+            return [undefined, uuid, entity];
         }
-        return entity.components.get(JumpRouteComponent)?.route;
     }
     return undefined;
+}
+
+function getDisplayPlayerJumpRoute(displayWorld: World): string[] | undefined {
+    return displayPlayerShipEntry(displayWorld)?.[2]
+        .components.get(JumpRouteComponent)?.route;
 }
 
 /**
@@ -280,17 +295,15 @@ function getDisplayPlayerJumpRoute(displayWorld: World): string[] | undefined {
  * names no system.
  */
 export function displayPlayerNextHop(displayWorld: World): string | undefined {
-    for (const entity of displayWorld.entities.values()) {
-        if (!entity.components.has(PlayerShipSelector)) {
-            continue;
-        }
-        const jump = entity.components.get(JumpComponent);
-        if (jump && jump.stage !== 'arriving') {
-            return jump.vanish ? undefined : jump.to || undefined;
-        }
-        return entity.components.get(JumpRouteComponent)?.route[0];
+    const entity = displayPlayerShipEntry(displayWorld)?.[2];
+    if (!entity) {
+        return undefined;
     }
-    return undefined;
+    const jump = entity.components.get(JumpComponent);
+    if (jump && jump.stage !== 'arriving') {
+        return jump.vanish ? undefined : jump.to || undefined;
+    }
+    return entity.components.get(JumpRouteComponent)?.route[0];
 }
 
 /**
@@ -300,14 +313,12 @@ export function displayPlayerNextHop(displayWorld: World): string | undefined {
  * tick's 'arriving' stage is not: the jump is over by then.
  */
 export function displayPlayerJumping(displayWorld: World): boolean {
-    for (const entity of displayWorld.entities.values()) {
-        if (!entity.components.has(PlayerShipSelector)) {
-            continue;
-        }
-        const jump = entity.components.get(JumpComponent);
-        return jump !== undefined && jump.stage !== 'arriving';
+    const entity = displayPlayerShipEntry(displayWorld)?.[2];
+    if (!entity) {
+        return false;
     }
-    return false;
+    const jump = entity.components.get(JumpComponent);
+    return jump !== undefined && jump.stage !== 'arriving';
 }
 
 function routesEqual(a?: string[], b?: string[]): boolean {
@@ -543,7 +554,7 @@ export class FramePump {
                         // Re-anchors on the state when turned back on.
                         this.turnPredictor.freeze();
                     }
-                    this.turnPredictor.track(localPlayerShipUuid(live.world),
+                    this.turnPredictor.track(displayPlayerShipEntry(live.world)?.[1],
                         this.liveTurning(live),
                         this.unsteppedSimMs(frameTime, displaySpeed));
                     movementLimit.syncedLeadMs =
@@ -712,10 +723,18 @@ export class FramePump {
                 this.turnPredictor.noteRequest(steps * SIMULATION_STEP_MS,
                     this.liveTurning(live));
                 const stepStart = performance.now();
-                const hostMs = await bridge.step(steps);
+                let hostMs: number | undefined;
+                let frame: SimulationFrame;
+                if (typeof bridge.stepAndSnapshot === 'function') {
+                    const result = await bridge.stepAndSnapshot(steps);
+                    hostMs = result.hostMs;
+                    frame = result.frame;
+                } else {
+                    hostMs = await bridge.step(steps);
+                    frame = await bridge.snapshot();
+                }
                 this.noteStepCost(hostMs ?? performance.now() - stepStart,
                     steps);
-                const frame = await bridge.snapshot();
                 this.perf?.notePump(performance.now() - stepStart, steps,
                     frame.pacing?.behindTicks, hostMs ?? undefined);
                 if (liveSystem(runtime.state.state) !== live) {
@@ -880,7 +899,7 @@ export class FramePump {
         // the ship in the world, or the docked one; between
         // worlds the marker's own player is trusted and the take
         // filters.
-        const localPlayer = localPlayerShipUuid(displayWorld)
+        const localPlayer = displayPlayerShipEntry(displayWorld)?.[1]
             ?? dockedShip(runtime.state.state)?.uuid;
         applySimulationFrame(frame, serializer, displayWorld, {
             emitEvents: true,
@@ -889,11 +908,11 @@ export class FramePump {
         });
         // For the local player's turn prediction: is the simulation
         // steering the ship by the keys it was told?
-        const playerUuid = localPlayerShipUuid(displayWorld);
+        const playerEntry = displayPlayerShipEntry(displayWorld);
+        const playerUuid = playerEntry?.[1];
         this.turnPredictor.noteSnapshot(playerUuid,
             playerUuid !== undefined && movementSyncedSinceStep.has(playerUuid)
-                ? displayWorld.entities.get(playerUuid)?.components
-                    .get(MovementStateComponent)
+                ? playerEntry?.[2].components.get(MovementStateComponent)
                 : undefined);
         // For the presentation clock: what instant this snapshot
         // represents, and what the pump knew about it.
@@ -926,49 +945,47 @@ export class FramePump {
      */
     private prefetchJumpDestination(displayWorld: World): void {
         const { gameData, displayAssetData } = this.runtime;
-        for (const entity of displayWorld.entities.values()) {
-            if (!entity.components.has(PlayerShipSelector)) {
-                continue;
-            }
-            const jump = entity.components.get(JumpComponent);
-            // A VANISHING jump is a ship leaving the world, not
-            // travelling (see JumpStateType): its `to` is the
-            // VANISH_DESTINATION sentinel and names no system to load.
-            // The `!destination` half also catches the sentinel on its
-            // own, which is why it is falsy — it stays as the belt-and-
-            // braces guard against ever asking the game data for the
-            // empty system id.
-            const destination = jump?.to;
-            if (!jump || jump.vanish || !destination
-                || jump.stage === 'arriving'
-                || this.prefetchedSystemId === destination) {
-                return;
-            }
-            this.prefetchedSystemId = destination;
-            void (async () => {
-                try {
-                    const system = await gameData.data.System.get(destination);
-                    await Promise.all([
-                        ...system.links.map(link =>
-                            gameData.data.System.get(link)),
-                        ...system.planets.map(async planetId => {
-                            const planet =
-                                await gameData.data.Planet.get(planetId);
-                            await Promise.all(
-                                Object.values(planet.animation.images).flatMap(
-                                    image => image ? [
-                                        displayAssetData.data.SpriteSheetFrames
-                                            .get(image.id),
-                                        displayAssetData.data.SpriteSheetImage
-                                            .get(image.id),
-                                    ] : []));
-                        }),
-                    ]);
-                } catch (e) {
-                    console.warn(`Failed to prefetch system ${jump.to}`, e);
-                }
-            })();
+        const entity = displayPlayerShipEntry(displayWorld)?.[2];
+        if (!entity) {
             return;
         }
+        const jump = entity.components.get(JumpComponent);
+        // A VANISHING jump is a ship leaving the world, not
+        // travelling (see JumpStateType): its `to` is the
+        // VANISH_DESTINATION sentinel and names no system to load.
+        // The `!destination` half also catches the sentinel on its
+        // own, which is why it is falsy — it stays as the belt-and-
+        // braces guard against ever asking the game data for the
+        // empty system id.
+        const destination = jump?.to;
+        if (!jump || jump.vanish || !destination
+            || jump.stage === 'arriving'
+            || this.prefetchedSystemId === destination) {
+            return;
+        }
+        this.prefetchedSystemId = destination;
+        void (async () => {
+            try {
+                const system = await gameData.data.System.get(destination);
+                await Promise.all([
+                    ...system.links.map(link =>
+                        gameData.data.System.get(link)),
+                    ...system.planets.map(async planetId => {
+                        const planet =
+                            await gameData.data.Planet.get(planetId);
+                        await Promise.all(
+                            Object.values(planet.animation.images).flatMap(
+                                image => image ? [
+                                    displayAssetData.data.SpriteSheetFrames
+                                        .get(image.id),
+                                    displayAssetData.data.SpriteSheetImage
+                                        .get(image.id),
+                                ] : []));
+                    }),
+                ]);
+            } catch (e) {
+                console.warn(`Failed to prefetch system ${jump.to}`, e);
+            }
+        })();
     }
 }

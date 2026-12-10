@@ -81,6 +81,27 @@ export class AsyncSimulationBridgeClient {
         return typeof hostMs === 'number' ? hostMs : undefined;
     }
 
+    /**
+     * Combined step + snapshot in one worker RPC round trip, falling back to
+     * separate `step` + `snapshot` calls for mock hosts that only implement
+     * the base interface.
+     */
+    async stepAndSnapshot(count = 1): Promise<{ hostMs: number | undefined; frame: SimulationFrame }> {
+        const combinedHost = this.host as AsyncSimulationBridgeHostApi & {
+            stepAndSnapshot?: (count?: number) => Promise<{ hostMs?: number; frame: SimulationFrame }>;
+        };
+        if (typeof combinedHost.stepAndSnapshot === 'function') {
+            const result = await this.guard(() => combinedHost.stepAndSnapshot!(count));
+            return {
+                hostMs: typeof result.hostMs === 'number' ? result.hostMs : undefined,
+                frame: result.frame,
+            };
+        }
+        const hostMs = await this.step(count);
+        const frame = await this.snapshot();
+        return { hostMs, frame };
+    }
+
     async catchUpToRoomClock(): Promise<number> {
         return await this.guard(() => this.host.catchUpToRoomClock());
     }

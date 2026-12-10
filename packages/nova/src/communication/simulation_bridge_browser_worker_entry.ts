@@ -177,12 +177,26 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         return performance.now() - start;
     }
 
+    async stepAndSnapshot(count?: number): Promise<{ hostMs: number; frame: SimulationFrame }> {
+        const result = this.requireBridge().stepAndSnapshot(count);
+        const packed = result.frame.packedProjectiles;
+        if (packed && packed.data.byteLength > 0) {
+            return Comlink.transfer(result, [packed.data.buffer]);
+        }
+        return result;
+    }
+
     async catchUpToRoomClock() {
         return await this.requireBridge().catchUpToRoomClock();
     }
 
     async snapshot(): Promise<SimulationFrame> {
-        return this.requireBridge().snapshot();
+        const frame = this.requireBridge().snapshot();
+        const packed = frame.packedProjectiles;
+        if (packed && packed.data.byteLength > 0) {
+            return Comlink.transfer(frame, [packed.data.buffer]);
+        }
+        return frame;
     }
 
     async addEntity(uuid: string, entity: EncodedEntity) {

@@ -43,6 +43,26 @@ export class SimulationBridgeClient {
         this.host.step(count);
     }
 
+    stepAndSnapshot(count = 1): { hostMs: number; frame: SimulationFrame } {
+        const combinedHost = this.host as SimulationBridgeHostApi & {
+            stepAndSnapshot?: (count?: number) => { hostMs: number; frame: SimulationFrame };
+        };
+        if (typeof combinedHost.stepAndSnapshot === 'function') {
+            const result = combinedHost.stepAndSnapshot(count);
+            return {
+                hostMs: result.hostMs,
+                frame: structuredClone(result.frame),
+            };
+        }
+        const start = globalThis.performance?.now() ?? Date.now();
+        this.host.step(count);
+        const hostMs = (globalThis.performance?.now() ?? Date.now()) - start;
+        return {
+            hostMs,
+            frame: structuredClone(this.host.snapshot()),
+        };
+    }
+
     catchUpToRoomClock() {
         return this.host.catchUpToRoomClock();
     }

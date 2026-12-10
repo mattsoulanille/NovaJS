@@ -1,13 +1,22 @@
 import { isLeft } from "fp-ts/lib/Either.js";
 import { UnknownComponent } from "nova_ecs/component";
+import { Angle } from "nova_ecs/datatypes/angle";
+import { Position } from "nova_ecs/datatypes/position";
+import { Vector } from "nova_ecs/datatypes/vector";
 import { Entity } from "nova_ecs/entity";
-import { MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
+import { MovementState, MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
 import { Serializer } from "nova_ecs/plugins/serializer_plugin";
+import { Time } from "nova_ecs/plugins/time_plugin";
 import { World } from "nova_ecs/world";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
 import type { FrameBudget } from "../client/frame_slice.js";
 import { SimulationTimeResource } from "../display/simulation_time.js";
-import { stageEncodedComponentsGameData } from "../nova_plugin/core/index.js";
+import {
+    GAME_DATA_REF_COMPONENTS, GameDataRefs, GameDataTable, stageGameDataRefs,
+} from "../nova_plugin/core/index.js";
+import {
+    PackedProjectilesPacket, ProjectileRenderStore, ProjectileRenderStoreResource,
+} from "./packed_render_frame.js";
 import { EntityDelta, SimulationFrame } from "./simulation_frame.js";
 import { emitSimulationBridgeEvent } from "./simulation_bridge_events.js";
 
@@ -50,6 +59,147 @@ export const movementSyncedSinceStep = new Set<string>();
 /** Entities/components already warned about, so decode failures log once. */
 export const warnedUnsyncableEntities = new Set<string>();
 
+function applyMovementStateInPlace(existing: MovementState, next: MovementState): void {
+    existing.position = next.position;
+    existing.velocity = next.velocity;
+    existing.rotation = next.rotation;
+    existing.turning = next.turning;
+    existing.turnBack = next.turnBack;
+    existing.accelerating = next.accelerating;
+    if (next.turnTo !== undefined) {
+        existing.turnTo = next.turnTo;
+    } else if ('turnTo' in existing) {
+        delete existing.turnTo;
+    }
+    if (next.targetSpeed !== undefined) {
+        existing.targetSpeed = next.targetSpeed;
+    } else if ('targetSpeed' in existing) {
+        delete existing.targetSpeed;
+    }
+    if (next.teleportCount !== undefined) {
+        existing.teleportCount = next.teleportCount;
+    } else if ('teleportCount' in existing) {
+        delete existing.teleportCount;
+    }
+}
+
+/**
+ * Fast-path decoder for the standard MovementState wire shape: avoids io-ts
+ * `t.intersection`/`t.union` allocations on every moving entity every frame,
+ * and mutates an existing `MovementState` object in place when present so
+ * `displayEntity.components.set` doesn't fire QueryCache invalidations.
+ * Returns false if `encoded` does not match the fast shape (caller falls back
+ * to `serializer.decodeComponent`).
+ */
+function tryApplyMovementStateFast(displayEntity: Entity, encoded: unknown): boolean {
+    if (typeof encoded !== 'object' || encoded === null) {
+        return false;
+    }
+    const raw = encoded as Record<string, unknown>;
+    const pos = raw.position as Record<string, unknown> | null | undefined;
+    const vel = raw.velocity as Record<string, unknown> | null | undefined;
+    const rot = raw.rotation as Record<string, unknown> | null | undefined;
+    if (typeof pos !== 'object' || pos === null
+        || typeof pos.x !== 'number' || typeof pos.y !== 'number'
+        || typeof vel !== 'object' || vel === null
+        || typeof vel.x !== 'number' || typeof vel.y !== 'number'
+        || typeof rot !== 'object' || rot === null
+        || typeof rot.angle !== 'number'
+        || typeof raw.turning !== 'number'
+        || typeof raw.turnBack !== 'boolean'
+        || typeof raw.accelerating !== 'number') {
+        return false;
+    }
+    const rawTurnTo = raw.turnTo;
+    let turnTo: Angle | string | null | undefined;
+    if (rawTurnTo === undefined || rawTurnTo === null || typeof rawTurnTo === 'string') {
+        turnTo = rawTurnTo;
+    } else if (typeof rawTurnTo === 'object'
+        && typeof (rawTurnTo as Record<string, unknown>).angle === 'number') {
+        turnTo = new Angle((rawTurnTo as { angle: number }).angle);
+    } else {
+        return false;
+    }
+    const rawTargetSpeed = raw.targetSpeed;
+    if (rawTargetSpeed !== undefined && typeof rawTargetSpeed !== 'number') {
+        return false;
+    }
+    const rawTeleportCount = raw.teleportCount;
+    if (rawTeleportCount !== undefined && typeof rawTeleportCount !== 'number') {
+        return false;
+    }
+    const existing = displayEntity.components.get(MovementStateComponent);
+    if (existing) {
+        existing.position = new Position(pos.x, pos.y);
+        existing.velocity = new Vector(vel.x, vel.y);
+        existing.rotation = new Angle(rot.angle);
+        existing.turning = raw.turning;
+        existing.turnBack = raw.turnBack;
+        existing.accelerating = raw.accelerating;
+        if (turnTo !== undefined) {
+            existing.turnTo = turnTo;
+        } else if ('turnTo' in existing) {
+            delete existing.turnTo;
+        }
+        if (rawTargetSpeed !== undefined) {
+            existing.targetSpeed = rawTargetSpeed;
+        } else if ('targetSpeed' in existing) {
+            delete existing.targetSpeed;
+        }
+        if (rawTeleportCount !== undefined) {
+            existing.teleportCount = rawTeleportCount;
+        } else if ('teleportCount' in existing) {
+            delete existing.teleportCount;
+        }
+    } else {
+        const state: MovementState = {
+            position: new Position(pos.x, pos.y),
+            velocity: new Vector(vel.x, vel.y),
+            rotation: new Angle(rot.angle),
+            turning: raw.turning,
+            turnBack: raw.turnBack,
+            accelerating: raw.accelerating,
+        };
+        if (turnTo !== undefined) {
+            state.turnTo = turnTo;
+        }
+        if (rawTargetSpeed !== undefined) {
+            state.targetSpeed = rawTargetSpeed;
+        }
+        if (rawTeleportCount !== undefined) {
+            state.teleportCount = rawTeleportCount;
+        }
+        displayEntity.components.set(MovementStateComponent, state);
+    }
+    return true;
+}
+
+function applySimulationTime(displayWorld: World, time: Time): void {
+    const existing = displayWorld.resources.get(SimulationTimeResource);
+    if (existing) {
+        existing.time = time.time;
+        existing.delta_ms = time.delta_ms;
+        existing.delta_s = time.delta_s;
+        existing.frame = time.frame;
+    } else {
+        displayWorld.resources.set(SimulationTimeResource, {
+            time: time.time,
+            delta_ms: time.delta_ms,
+            delta_s: time.delta_s,
+            frame: time.frame,
+        });
+    }
+}
+
+function applyPackedProjectiles(displayWorld: World, packet: PackedProjectilesPacket): void {
+    let store = displayWorld.resources.get(ProjectileRenderStoreResource);
+    if (!store) {
+        store = new ProjectileRenderStore();
+        displayWorld.resources.set(ProjectileRenderStoreResource, store);
+    }
+    store.update(packet);
+}
+
 function syncEntityToDisplay(uuid: string, encodedEntity: unknown, serializer: Serializer, displayWorld: World) {
     const decoded = serializer.decode(encodedEntity);
     if (isLeft(decoded)) {
@@ -76,9 +226,16 @@ function syncEntityToDisplay(uuid: string, encodedEntity: unknown, serializer: S
     const nextComponents = new Set<UnknownComponent>(syncedEntity.components.keys());
 
     for (const [component, data] of syncedEntity.components) {
-        displayEntity.components.set(component, data);
         if (component === (MovementStateComponent as UnknownComponent)) {
+            const existing = displayEntity.components.get(MovementStateComponent);
+            if (existing) {
+                applyMovementStateInPlace(existing, data as MovementState);
+            } else {
+                displayEntity.components.set(component, data);
+            }
             movementSyncedSinceStep.add(uuid);
+        } else {
+            displayEntity.components.set(component, data);
         }
     }
 
@@ -105,9 +262,22 @@ function applyEntityDelta(uuid: string, delta: EntityDelta, serializer: Serializ
         displayEntity.name = delta.name;
     }
 
-    const synced = syncedComponents.get(uuid) ?? new Set<UnknownComponent>();
-    syncedComponents.set(uuid, synced);
-    for (const [componentName, encoded] of delta.changed) {
+    let synced = syncedComponents.get(uuid);
+    if (!synced) {
+        synced = new Set<UnknownComponent>();
+        syncedComponents.set(uuid, synced);
+    }
+    const movementComp = MovementStateComponent as UnknownComponent;
+    for (let i = 0; i < delta.changed.length; i++) {
+        const [componentName, encoded] = delta.changed[i]!;
+        if (componentName === 'MovementState'
+            && serializer.componentsByName.get('MovementState') === movementComp
+            && serializer.componentTypes.get(movementComp) === MovementState
+            && tryApplyMovementStateFast(displayEntity, encoded)) {
+            synced.add(movementComp);
+            movementSyncedSinceStep.add(uuid);
+            continue;
+        }
         const decoded = serializer.decodeComponent(componentName, encoded);
         if (!decoded) {
             continue;
@@ -121,13 +291,22 @@ function applyEntityDelta(uuid: string, delta: EntityDelta, serializer: Serializ
             continue;
         }
         const [component, data] = decoded.right;
-        displayEntity.components.set(component, data);
-        synced.add(component);
-        if (component === (MovementStateComponent as UnknownComponent)) {
+        if (component === movementComp) {
+            const existing = displayEntity.components.get(MovementStateComponent);
+            if (existing) {
+                applyMovementStateInPlace(existing, data as MovementState);
+            } else {
+                displayEntity.components.set(component, data);
+            }
+            synced.add(component);
             movementSyncedSinceStep.add(uuid);
+        } else {
+            displayEntity.components.set(component, data);
+            synced.add(component);
         }
     }
-    for (const componentName of delta.removed) {
+    for (let i = 0; i < delta.removed.length; i++) {
+        const componentName = delta.removed[i]!;
         const component = serializer.componentsByName.get(componentName);
         if (!component) {
             continue;
@@ -135,6 +314,61 @@ function applyEntityDelta(uuid: string, delta: EntityDelta, serializer: Serializ
         displayEntity.components.delete(component);
         synced.delete(component);
     }
+}
+
+const ANIMATION_OWNER_TABLES: Record<string, GameDataTable> = {
+    ship: 'Ship',
+    planet: 'Planet',
+    weapon: 'Weapon',
+    asteroid: 'Asteroid',
+    asteroidDebris: 'Asteroid',
+};
+
+const RESOLVED_VOID: Promise<void> = Promise.resolve();
+
+function collectUncachedRefs(
+    gameData: SimulationGameDataInterface,
+    components: readonly (readonly [string, unknown, ...unknown[]])[],
+    into: GameDataRefs | undefined,
+): GameDataRefs | undefined {
+    for (let i = 0; i < components.length; i++) {
+        const entry = components[i]!;
+        const kind = GAME_DATA_REF_COMPONENTS.get(entry[0]);
+        if (kind === undefined) {
+            continue;
+        }
+        const encoded = entry[1];
+        if (typeof encoded !== 'object' || encoded === null) {
+            continue;
+        }
+        let table: GameDataTable | undefined;
+        let id: unknown;
+        if (kind === 'animation') {
+            const ref = encoded as { owner?: string, id?: unknown };
+            table = ref.owner !== undefined ? ANIMATION_OWNER_TABLES[ref.owner] : undefined;
+            id = ref.id;
+        } else {
+            table = kind;
+            id = (encoded as { id?: unknown }).id;
+        }
+        if (table === undefined || typeof id !== 'string') {
+            continue;
+        }
+        const cache = gameData.data?.[table];
+        if (!cache || (typeof cache.getCached === 'function' && cache.getCached(id) !== undefined)) {
+            continue;
+        }
+        if (!into) {
+            into = new Map();
+        }
+        let ids = into.get(table);
+        if (!ids) {
+            ids = new Set();
+            into.set(table, ids);
+        }
+        ids.add(id);
+    }
+    return into;
 }
 
 /**
@@ -145,12 +379,41 @@ function applyEntityDelta(uuid: string, delta: EntityDelta, serializer: Serializ
  * cache is its own. Call before every apply — a cache miss at apply
  * time drops the component with a warning.
  */
-export async function stageSimulationFrameGameData(gameData: SimulationGameDataInterface,
+export function stageSimulationFrameGameData(gameData: SimulationGameDataInterface,
     frame: SimulationFrame): Promise<void> {
-    await stageEncodedComponentsGameData(gameData, [
-        ...frame.added.map(([, entity]) => entity.components),
-        ...frame.changed.map(([, delta]) => delta.changed),
-    ]);
+    let refs: GameDataRefs | undefined;
+    for (let i = 0; i < frame.added.length; i++) {
+        refs = collectUncachedRefs(gameData, frame.added[i]![1].components, refs);
+    }
+    for (let i = 0; i < frame.changed.length; i++) {
+        refs = collectUncachedRefs(gameData, frame.changed[i]![1].changed, refs);
+    }
+    if (frame.packedProjectiles) {
+        const weaponCache = gameData.data?.Weapon;
+        if (weaponCache) {
+            const weaponIds = frame.packedProjectiles.weaponIds;
+            for (let i = 0; i < weaponIds.length; i++) {
+                const id = weaponIds[i]!;
+                if (typeof weaponCache.getCached === 'function'
+                    && weaponCache.getCached(id) !== undefined) {
+                    continue;
+                }
+                if (!refs) {
+                    refs = new Map();
+                }
+                let ids = refs.get('Weapon');
+                if (!ids) {
+                    ids = new Set();
+                    refs.set('Weapon', ids);
+                }
+                ids.add(id);
+            }
+        }
+    }
+    if (!refs) {
+        return RESOLVED_VOID;
+    }
+    return stageGameDataRefs(gameData, refs);
 }
 
 export function applySimulationFrame(frame: SimulationFrame,
@@ -206,6 +469,10 @@ export function applySimulationFrame(frame: SimulationFrame,
         displayWorld.entities.delete(uuid);
     }
 
+    if (frame.packedProjectiles) {
+        applyPackedProjectiles(displayWorld, frame.packedProjectiles);
+    }
+
     // The simulation's time (frame.time) is NOT copied into the display
     // world's TimeResource: the simulation runs on fixed, 0-based
     // logical time, while the display world keeps wall-clock time for
@@ -213,7 +480,7 @@ export function applySimulationFrame(frame: SimulationFrame,
     // display systems that compare against sim-clock timestamps on
     // components (e.g. debris expiry).
     if (frame.time) {
-        displayWorld.resources.set(SimulationTimeResource, frame.time);
+        applySimulationTime(displayWorld, frame.time);
     }
 }
 
@@ -248,7 +515,10 @@ export async function applySimulationFrameSliced(
         syncedComponents.delete(uuid);
         displayWorld.entities.delete(uuid);
     }
+    if (frame.packedProjectiles) {
+        applyPackedProjectiles(displayWorld, frame.packedProjectiles);
+    }
     if (frame.time) {
-        displayWorld.resources.set(SimulationTimeResource, frame.time);
+        applySimulationTime(displayWorld, frame.time);
     }
 }

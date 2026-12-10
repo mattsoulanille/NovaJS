@@ -111,4 +111,43 @@ describe('AsyncSimulationBridgeClient close', () => {
         const client = new AsyncSimulationBridgeClient(host, fakeSerializer);
         expect((await client.status()).tick).toBe(7);
     });
+
+    it('uses host.stepAndSnapshot when available and falls back to step+snapshot otherwise', async () => {
+        const fakeFrame = { added: [], changed: [], removed: [], events: [] };
+        let combinedCalls = 0;
+        const combinedHost = {
+            ...makeHangingHost(),
+            stepAndSnapshot: async (count = 1) => {
+                combinedCalls += count;
+                return { hostMs: 1.5, frame: fakeFrame };
+            },
+        } as unknown as AsyncSimulationBridgeHostApi;
+        const combinedClient = new AsyncSimulationBridgeClient(combinedHost, fakeSerializer);
+        const res = await combinedClient.stepAndSnapshot(2);
+        expect(combinedCalls).toBe(2);
+        expect(res).toEqual({ hostMs: 1.5, frame: fakeFrame });
+
+        // Legacy mock host without stepAndSnapshot falls back cleanly.
+        const order: string[] = [];
+        const legacyHost = {
+            ...makeHangingHost(),
+            step: async (count = 1) => { order.push(`step:${count}`); return 0.75; },
+            snapshot: async () => { order.push('snapshot'); return fakeFrame; },
+        } as unknown as AsyncSimulationBridgeHostApi;
+        const legacyClient = new AsyncSimulationBridgeClient(legacyHost, fakeSerializer);
+        const fallback = await legacyClient.stepAndSnapshot(3);
+        expect(order).toEqual(['step:3', 'snapshot']);
+        expect(fallback).toEqual({ hostMs: 0.75, frame: fakeFrame });
+
+        // In-flight stepAndSnapshot rejects cleanly on close().
+        const hangingCombined = {
+            ...makeHangingHost(),
+            stepAndSnapshot: () => new Promise<never>(() => { }),
+        } as unknown as AsyncSimulationBridgeHostApi;
+        const hangingClient = new AsyncSimulationBridgeClient(hangingCombined, fakeSerializer);
+        const pending = hangingClient.stepAndSnapshot(1);
+        await hangingClient.close();
+        await expectAsync(pending).toBeRejectedWithError(
+            SimulationBridgeClosedError, 'Simulation bridge closed');
+    });
 });

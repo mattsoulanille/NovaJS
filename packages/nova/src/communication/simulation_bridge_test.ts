@@ -25,7 +25,14 @@ import {
 } from '../nova_plugin/travel/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { ProjectileCollisionEvent, ProjectileCollisionEventType } from '../nova_plugin/combat/index.js';
-import { SoundEvent, SoundEventType } from '../nova_plugin/core/index.js';
+import { SoundEvent, SoundEventType, CreateTime, ProjectileDataComponent } from '../nova_plugin/core/index.js';
+import {
+    PACKED_PROJECTILE_STRIDE, ProjectileRenderStoreResource, projectileIdKey,
+} from './packed_render_frame.js';
+import { SimulationTimeResource } from '../display/simulation_time.js';
+import {
+    stageSimulationFrameGameData,
+} from './apply_simulation_frame.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { emitSimulationBridgeEvent } from './simulation_bridge_events.js';
@@ -1348,6 +1355,229 @@ describe('SimulationBridge', () => {
             } finally {
                 relay.close();
             }
+        });
+    });
+
+    describe('packed binary projectile render lane and zero-churn apply', () => {
+        beforeEach(() => {
+            syncedComponents.clear();
+            warnedUnsyncableEntities.clear();
+            movementSyncedSinceStep.clear();
+        });
+
+        it('packs ProjectileDataComponent entities into packedProjectiles and skips ECS delta churn', () => {
+            const blaster = { id: 'nova:128', proxRadius: 0 } as never;
+            const missile = { id: 'nova:129', proxRadius: 24 } as never;
+            const shotA = new Entity('blaster-shot')
+                .addComponent(ProjectileDataComponent, blaster)
+                .addComponent(MovementStateComponent, {
+                    position: new Position(100, -50),
+                    velocity: new Vector(400, 200),
+                    rotation: new Angle(1.25),
+                    turning: 0, turnBack: false, accelerating: 0,
+                })
+                .addComponent(CreateTime, 100);
+            const shotB = new Entity('missile-shot')
+                .addComponent(ProjectileDataComponent, missile)
+                .addComponent(MovementStateComponent, {
+                    position: new Position(-30, 80),
+                    velocity: new Vector(-100, 50),
+                    rotation: new Angle(-0.5),
+                    turning: 0, turnBack: false, accelerating: 0,
+                })
+                .addComponent(CreateTime, 150);
+            const ship = new Entity('ship').addComponent(FooComponent, { x: 42 });
+
+            world.resources.get(TimeResource)!.time = 250;
+            world.entities.set('nova:128:projectile:10', shotA);
+            world.entities.set('nova:128:projectile:11', shotB);
+            world.entities.set('ship-1', ship);
+
+            const frame = client.snapshot();
+            // Only the ship crosses the ECS delta stream; projectiles stay out.
+            expect(frame.added.map(([uuid]) => uuid)).toEqual(['ship-1']);
+            expect(frame.changed).toEqual([]);
+            expect(frame.removed).toEqual([]);
+
+            const packed = frame.packedProjectiles!;
+            expect(packed).toBeDefined();
+            expect(packed.count).toBe(2);
+            expect(packed.simTimeMs).toBe(250);
+            expect(packed.missileCount).toBe(1);
+            expect(packed.weaponIds).toEqual(['nova:128', 'nova:129']);
+            expect(packed.data.length).toBe(2 * PACKED_PROJECTILE_STRIDE);
+            // Slot 0 (shotA)
+            expect(packed.data[0]).toBeCloseTo(100, 3);
+            expect(packed.data[1]).toBeCloseTo(-50, 3);
+            expect(packed.data[2]).toBeCloseTo(400, 3);
+            expect(packed.data[3]).toBeCloseTo(200, 3);
+            expect(packed.data[4]).toBeCloseTo(1.25, 4);
+            expect(packed.data[5]).toBeCloseTo(150, 3);
+            expect(packed.data[6]).toBe(0);
+            expect(packed.data[7]).toBe(projectileIdKey('nova:128:projectile:10'));
+            // Slot 1 (shotB)
+            expect(packed.data[PACKED_PROJECTILE_STRIDE + 6]).toBe(1);
+            expect(packed.data[PACKED_PROJECTILE_STRIDE + 7])
+                .toBe(projectileIdKey('nova:128:projectile:11'));
+
+            // Applying populates ProjectileRenderStoreResource without creating ECS entities.
+            const displayWorld = new World('display');
+            applySimulationFrame(frame, client.getSerializer(), displayWorld);
+            expect(displayWorld.entities.has('ship-1')).toBeTrue();
+            expect(displayWorld.entities.has('nova:128:projectile:10')).toBeFalse();
+            const store = displayWorld.resources.get(ProjectileRenderStoreResource)!;
+            expect(store).toBeDefined();
+            expect(store.count).toBe(2);
+            expect(store.missileCount).toBe(1);
+            expect(store.version).toBe(1);
+
+            // When all projectiles vanish, the next snapshot updates store.count to 0.
+            world.entities.delete('nova:128:projectile:10');
+            world.entities.delete('nova:128:projectile:11');
+            const emptyFrame = client.snapshot();
+            expect(emptyFrame.removed).toEqual([]);
+            expect(emptyFrame.packedProjectiles?.count).toBe(0);
+            applySimulationFrame(emptyFrame, client.getSerializer(), displayWorld);
+            expect(store.count).toBe(0);
+            expect(store.missileCount).toBe(0);
+            expect(store.version).toBe(2);
+        });
+
+        it('mutates SimulationTimeResource and MovementStateComponent in place on deltas', async () => {
+            const displayWorld = new World('display');
+            const entity = new Entity('ship').addComponent(MovementStateComponent, {
+                position: new Position(10, 20),
+                velocity: new Vector(5, -5),
+                rotation: new Angle(0.5),
+                turning: 1,
+                turnBack: false,
+                accelerating: 1,
+                turnTo: new Angle(1.0),
+                targetSpeed: 100,
+                teleportCount: 1,
+            });
+            await client.addEntity('ship-uuid', entity);
+            client.step();
+            applySimulationFrame(client.snapshot(), client.getSerializer(), displayWorld);
+
+            const initialTimeRef = displayWorld.resources.get(SimulationTimeResource)!;
+            const initialMoveRef = displayWorld.entities.get('ship-uuid')!
+                .components.get(MovementStateComponent)!;
+            expect(initialMoveRef.turnTo).toEqual(jasmine.any(Angle));
+            expect(initialMoveRef.targetSpeed).toBe(100);
+            expect(initialMoveRef.teleportCount).toBe(1);
+
+            // Update MovementState and clear optional fields.
+            movementSyncedSinceStep.clear();
+            world.entities.get('ship-uuid')!.components.set(MovementStateComponent, {
+                position: new Position(30, 40),
+                velocity: new Vector(15, 25),
+                rotation: new Angle(-0.25),
+                turning: 0,
+                turnBack: true,
+                accelerating: 0,
+            });
+            client.step();
+            const nextFrame = client.snapshot();
+            applySimulationFrame(nextFrame, client.getSerializer(), displayWorld);
+
+            // Both resource and MovementState keep their object identity (no QueryCache wipe).
+            expect(displayWorld.resources.get(SimulationTimeResource)).toBe(initialTimeRef);
+            expect(initialTimeRef.frame).toBe(nextFrame.time!.frame);
+            const updatedMoveRef = displayWorld.entities.get('ship-uuid')!
+                .components.get(MovementStateComponent)!;
+            expect(updatedMoveRef).toBe(initialMoveRef);
+            expect(updatedMoveRef.position.x).toBe(30);
+            expect(updatedMoveRef.position.y).toBe(40);
+            expect(updatedMoveRef.velocity.x).toBe(15);
+            expect(updatedMoveRef.velocity.y).toBe(25);
+            expect(updatedMoveRef.rotation.angle).toBeCloseTo(-0.25, 6);
+            expect(updatedMoveRef.turnBack).toBeTrue();
+            expect(updatedMoveRef.turnTo).toBeUndefined();
+            expect(updatedMoveRef.targetSpeed).toBeUndefined();
+            expect(updatedMoveRef.teleportCount).toBeUndefined();
+            expect(movementSyncedSinceStep.has('ship-uuid')).toBeTrue();
+        });
+
+        it('stageSimulationFrameGameData stages uncached weaponIds from packedProjectiles and skips cached ones', async () => {
+            const loaded: string[] = [];
+            const cached = new Set<string>(['nova:128']);
+            const fakeGameData = {
+                ids: Promise.resolve({}),
+                data: {
+                    Weapon: {
+                        getCached: (id: string) => cached.has(id) ? { id } : undefined,
+                        get: async (id: string) => {
+                            loaded.push(id);
+                            cached.add(id);
+                            return { id };
+                        },
+                    },
+                },
+            } as never;
+            const frame = {
+                added: [],
+                changed: [],
+                removed: [],
+                events: [],
+                packedProjectiles: {
+                    count: 2,
+                    simTimeMs: 0,
+                    data: new Float32Array(2 * PACKED_PROJECTILE_STRIDE),
+                    weaponIds: ['nova:128', 'nova:129'],
+                    missileCount: 0,
+                },
+            };
+            await stageSimulationFrameGameData(fakeGameData, frame);
+            expect(loaded).toEqual(['nova:129']);
+            // Second call with everything cached triggers zero loads.
+            await stageSimulationFrameGameData(fakeGameData, frame);
+            expect(loaded).toEqual(['nova:129']);
+        });
+
+        it('stepAndSnapshot advances steps and returns hostMs + frame in one call', () => {
+            const { hostMs, frame } = client.stepAndSnapshot(3);
+            expect(hostMs).toBeGreaterThanOrEqual(0);
+            expect(frame.time?.frame).toBe(3);
+            const counters = client.perfCounters();
+            expect(counters.stepCalls).toBe(1);
+            expect(counters.ticks).toBe(3);
+            expect(counters.snapshotCalls).toBe(1);
+        });
+
+        it('caps desyncDump checkpoints on heavy worlds so payload stays below 12 MiB', () => {
+            const communicator = new MockCommunicator('client');
+            world.resources.set(CommunicatorResource, communicator);
+            const sentDumps: { checkpoints: { tick: number }[] }[] = [];
+            const origSend = communicator.sendMessage.bind(communicator);
+            communicator.sendMessage = (msg, dest) => {
+                const unwrapped = unwrapRollbackMessage(msg);
+                if (unwrapped?.kind === 'desyncDump') {
+                    sentDumps.push(unwrapped.dump);
+                }
+                origSend(msg, dest);
+            };
+            const host = new SimulationBridgeHost(world, makeFakeSimulationData());
+            // Add > 500 entities so the heavy-world guard engages.
+            for (let i = 0; i < 600; i++) {
+                world.entities.set(`e-${i}`, new Entity(`e-${i}`).addComponent(FooComponent, { x: i }));
+            }
+            // Step across 10 checkpoint intervals (STATE_HASH_INTERVAL = 60 -> 600 ticks).
+            host.step(600);
+            communicator.messages.next({
+                source: 'server',
+                message: wrapRollbackMessage({ kind: 'desyncDumpRequest' }),
+            });
+            expect(sentDumps.length).toBe(1);
+            const dump = sentDumps[0]!;
+            // Capped at 6 newest checkpoints in ascending tick order.
+            expect(dump.checkpoints.length).toBeLessThanOrEqual(6);
+            expect(dump.checkpoints.length).toBeGreaterThan(0);
+            expect(dump.checkpoints[dump.checkpoints.length - 1]!.tick).toBe(600);
+            for (let i = 1; i < dump.checkpoints.length; i++) {
+                expect(dump.checkpoints[i]!.tick).toBeGreaterThan(dump.checkpoints[i - 1]!.tick);
+            }
+            expect(JSON.stringify(dump).length).toBeLessThan(12 * 1024 * 1024);
         });
     });
 });
