@@ -1,6 +1,7 @@
 import * as crypto from 'crypto';
 import type * as express from 'express';
 import * as fs from 'fs';
+import { promisify } from 'util';
 import * as zlib from 'zlib';
 
 export type SupportedEncoding = 'br' | 'gzip';
@@ -148,6 +149,22 @@ function compressSync(
     });
 }
 
+const brotliCompressAsync = promisify(zlib.brotliCompress);
+const gzipAsync = promisify(zlib.gzip);
+
+/** compressSync's static-asset settings, on zlib's thread pool. */
+function compressStaticAsync(raw: Buffer, encoding: SupportedEncoding): Promise<Buffer> {
+    if (encoding === 'br') {
+        return brotliCompressAsync(raw, {
+            params: {
+                [zlib.constants.BROTLI_PARAM_QUALITY]: STATIC_BROTLI_QUALITY,
+                [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
+            },
+        });
+    }
+    return gzipAsync(raw, { level: STATIC_GZIP_LEVEL });
+}
+
 /**
  * Immutable payload with lazily computed, cached Brotli and gzip buffers and
  * representation-specific ETags. Once compressed for an encoding, every
@@ -196,6 +213,47 @@ export class CompressedPayload {
             this.gzip = compressed.length < this.raw.length ? compressed : null;
         }
         return this.gzip ?? undefined;
+    }
+
+    private readonly compressing = new Map<SupportedEncoding, Promise<void>>();
+
+    /**
+     * Fills the `encoding` cache OFF the event loop (zlib's thread pool).
+     * The first request for a big payload otherwise compresses it inline:
+     * measured, a cold 14 MB browser_bundle.js.map held the whole server
+     * (the room relay included) for 0.8-1.0 s, the 3.5 MB preloadData
+     * ~60 ms. Concurrent first requests share one compression.
+     */
+    async prepare(encoding: SupportedEncoding | undefined): Promise<void> {
+        if (!encoding || !this.compressible
+            || this.raw.length < MIN_COMPRESS_BYTES
+            || (encoding === 'br' ? this.br : this.gzip) !== undefined) {
+            return;
+        }
+        let pending = this.compressing.get(encoding);
+        if (!pending) {
+            pending = compressStaticAsync(this.raw, encoding).then(compressed => {
+                const kept = compressed.length < this.raw.length ? compressed : null;
+                if (encoding === 'br') {
+                    this.br = kept;
+                } else {
+                    this.gzip = kept;
+                }
+            }, () => {
+                // Left uncached: send() compresses synchronously instead.
+            }).finally(() => this.compressing.delete(encoding));
+            this.compressing.set(encoding, pending);
+        }
+        await pending;
+    }
+
+    /** {@link send}, after compressing for the request off the event loop. */
+    async sendAsync(req: express.Request, res: express.Response,
+        cacheControl: string): Promise<void> {
+        if (this.compressible) {
+            await this.prepare(chooseEncoding(req.headers['accept-encoding']));
+        }
+        this.send(req, res, cacheControl);
     }
 
     send(req: express.Request, res: express.Response, cacheControl: string): void {
@@ -310,7 +368,7 @@ export class CompressedFileCache {
 
         const cached = this.entries.get(filePath);
         if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-            cached.payload.send(req, res, cacheControl);
+            await cached.payload.sendAsync(req, res, cacheControl);
             return;
         }
 
@@ -330,7 +388,7 @@ export class CompressedFileCache {
             size: stat.size,
             payload,
         });
-        payload.send(req, res, cacheControl);
+        await payload.sendAsync(req, res, cacheControl);
     }
 }
 

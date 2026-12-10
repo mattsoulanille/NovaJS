@@ -240,7 +240,7 @@ class GameDataServer {
             // requestFulfiller.
             try {
                 const payload = await this.getPreloadDataPayload();
-                payload.send(req, res, DATA_CACHE_CONTROL);
+                await payload.sendAsync(req, res, DATA_CACHE_CONTROL);
             } catch (e) {
                 if (!res.headersSent) {
                     res.status(500).send({ error: 'Failed to get preload data' });
@@ -501,7 +501,7 @@ class GameDataServer {
         res: express.Response): Promise<void> {
         try {
             const payload = await this.getControlBitNamespacesPayload();
-            payload.send(req, res, DATA_CACHE_CONTROL);
+            await payload.sendAsync(req, res, DATA_CACHE_CONTROL);
         } catch (e) {
             if (!res.headersSent) {
                 res.status(500).send("Failed to get control bit namespaces");
@@ -548,7 +548,7 @@ class GameDataServer {
         // Express 4 does not catch async rejections; see requestFulfiller.
         try {
             const payload = await this.getIdsPayload();
-            payload.send(req, res, DATA_CACHE_CONTROL);
+            await payload.sendAsync(req, res, DATA_CACHE_CONTROL);
         } catch (e) {
             if (!res.headersSent) {
                 res.status(500).send("Failed to get ids");

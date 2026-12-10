@@ -12,7 +12,7 @@ import {
 import { Gettable } from 'novadatainterface/gettable';
 import { GameDataInterface } from 'novadatainterface/game_data_interface';
 import { NovaIDNotFoundError } from 'novadatainterface/nova_id_not_found_error';
-import { chooseEncoding } from './http_compression.js';
+import { chooseEncoding, CompressedPayload } from './http_compression.js';
 import { resolveBatch, BatchResponse, setupRoutes, isValidResourceId } from './setup_routes.js';
 
 // A minimal GameDataInterface whose gettables are backed by the maps
@@ -618,5 +618,32 @@ describe('HTTP compression and caching', () => {
             const parsed = JSON.parse(zlib.gunzipSync(resp.body).toString('utf8'));
             expect(parsed.Ship.big.data).toEqual(bigPayload.Ship['nova:128']);
         });
+    });
+});
+
+describe('CompressedPayload.prepare', () => {
+    it('compresses off the event loop once, then serves the cached buffer', async () => {
+        const raw = Buffer.from(JSON.stringify(
+            Array.from({ length: 2000 }, (_, i) => ({ id: i, name: `ship ${i % 7}` }))));
+        const payload = new CompressedPayload(raw, 'application/json; charset=utf-8');
+        // Concurrent first requests share one compression.
+        await Promise.all([payload.prepare('br'), payload.prepare('br'),
+            payload.prepare('gzip')]);
+        const br = payload.getEncoded('br')!;
+        expect(payload.getEncoded('br')).toBe(br);
+        expect(zlib.brotliDecompressSync(br)).toEqual(raw);
+        expect(zlib.gunzipSync(payload.getEncoded('gzip')!)).toEqual(raw);
+        expect(payload.cachedBytes).toBe(raw.length + br.length
+            + payload.getEncoded('gzip')!.length);
+    });
+
+    it('does nothing for an incompressible type or no encoding', async () => {
+        const raw = Buffer.alloc(4096, 1);
+        const png = new CompressedPayload(raw, 'image/png');
+        await png.prepare('br');
+        expect(png.getEncoded('br')).toBeUndefined();
+        const json = new CompressedPayload(raw, 'application/json');
+        await json.prepare(undefined);
+        expect(json.cachedBytes).toBe(raw.length);
     });
 });
