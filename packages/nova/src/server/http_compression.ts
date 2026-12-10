@@ -20,8 +20,17 @@ const STATIC_GZIP_LEVEL = 6;
 const DYNAMIC_BROTLI_QUALITY = 4;
 const DYNAMIC_GZIP_LEVEL = 1;
 
-/** Standard Cache-Control for static/immutable game data routes. */
-export const DATA_CACHE_CONTROL = 'public, max-age=3600';
+/**
+ * Cache-Control for the game-data and settings routes: revalidate on every
+ * use (a matching ETag answers 304 with no body), as before compression.
+ * These URLs are NOT immutable: the same `/gameData/data/Ship/nova:128.json`
+ * or `/preloadData.json` changes whenever a deploy changes the parse (or
+ * the server's plug-ins change), while the bundles are revalidated every
+ * load. A `max-age` here ran new code on up to an hour-old data — wrong
+ * fields for the code, and in multiplayer one peer on stale ship/outfit
+ * data and another on fresh: a desync.
+ */
+export const DATA_CACHE_CONTROL = 'no-cache';
 /**
  * Revalidate-every-load Cache-Control for index.html and JS bundles so
  * browsers pick up new builds immediately (304 keeps it fast when unchanged).

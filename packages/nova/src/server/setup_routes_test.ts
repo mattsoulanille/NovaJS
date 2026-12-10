@@ -527,7 +527,7 @@ describe('HTTP compression and caching', () => {
             expect(brResp.headers['content-encoding']).toBe('br');
             expect(brResp.headers['vary']).toContain('Accept-Encoding');
             expect(brResp.headers['content-type']).toContain('application/json');
-            expect(brResp.headers['cache-control']).toBe('public, max-age=3600');
+            expect(brResp.headers['cache-control']).toBe('no-cache');
             expect(brResp.headers['etag']).toBeDefined();
             const rawJson = JSON.stringify(bigPayload);
             expect(brResp.body.length).toBeLessThan(rawJson.length / 4);
@@ -562,7 +562,7 @@ describe('HTTP compression and caching', () => {
             expect(wavResp.headers['content-type']).toBe('audio/wav');
             expect(wavResp.headers['content-encoding']).toBe('br');
             expect(wavResp.headers['vary']).toContain('Accept-Encoding');
-            expect(wavResp.headers['cache-control']).toBe('public, max-age=3600');
+            expect(wavResp.headers['cache-control']).toBe('no-cache');
             expect(wavResp.body.length).toBeLessThan(wavBytes.byteLength / 4);
             expect(zlib.brotliDecompressSync(wavResp.body).length).toBe(wavBytes.byteLength);
 
@@ -572,8 +572,14 @@ describe('HTTP compression and caching', () => {
             expect(pngResp.status).toBe(200);
             expect(pngResp.headers['content-type']).toBe('image/png');
             expect(pngResp.headers['content-encoding']).toBeUndefined();
-            expect(pngResp.headers['cache-control']).toBe('public, max-age=3600');
+            expect(pngResp.headers['cache-control']).toBe('no-cache');
             expect(pngResp.body.length).toBe(pngBytes.byteLength);
+            // Revalidated, not trusted for an hour: the same URL serves
+            // new bytes after a deploy changes the parse.
+            const pngAgain = await rawHttpRequest(`${baseUrl}/gameData/data/PictImage/logo.png`, {
+                headers: { 'If-None-Match': String(pngResp.headers['etag']) },
+            });
+            expect(pngAgain.status).toBe(304);
         });
 
         it('serves JS bundles compressed with Cache-Control: no-cache and 304 support', async () => {

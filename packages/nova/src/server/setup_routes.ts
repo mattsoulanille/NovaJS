@@ -271,7 +271,7 @@ class GameDataServer {
             );
         });
         this.app.use(settingsPrefix,
-            express.static(this.settingsDir, { maxAge: '1h' }));
+            express.static(this.settingsDir));
 
         //        // This has to be here or else sourcemaps don't work!
         //        const staticPath = path.join(this.appRoot, "build", "static");
@@ -426,10 +426,11 @@ class GameDataServer {
                     const contentType = req.path.endsWith('.png') || IMAGE_DATA_TYPES.has(name)
                         ? 'image/png'
                         : 'application/octet-stream';
-                    res.setHeader('Content-Type', contentType);
-                    res.setHeader('Cache-Control', DATA_CACHE_CONTROL);
-                    res.setHeader('Content-Length', raw.length);
-                    res.status(200).end(raw);
+                    // Uncompressed, but with an ETag (as express's
+                    // res.send gave it) so a no-cache revalidation of an
+                    // unchanged image is a bodiless 304.
+                    new CompressedPayload(raw, contentType, false)
+                        .send(req, res, DATA_CACHE_CONTROL);
                 }
                 return;
             }
