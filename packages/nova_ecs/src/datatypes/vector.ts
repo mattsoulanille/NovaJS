@@ -29,7 +29,7 @@ export const VectorType = new t.Type<Vector, VectorLike>(
 );
 
 export class Vector implements VectorLike {
-    [immerable] = true;
+    declare readonly [immerable]: boolean;
     readonly x: number;
     readonly y: number;
 
@@ -52,24 +52,20 @@ export class Vector implements VectorLike {
         return new Vector(x, y) as this;
     }
 
-    private apply(other: VectorLike, f: (a: number, b: number) => number): this {
-        return this.factory(f(this.x, other.x), f(this.y, other.y));
-    }
-
     add(other: VectorLike) {
-        return this.apply(other, (a, b) => a + b);
+        return this.factory(this.x + other.x, this.y + other.y);
     }
 
     subtract(other: VectorLike) {
-        return this.apply(other, (a, b) => a - b);
+        return this.factory(this.x - other.x, this.y - other.y);
     }
 
     times(other: VectorLike) {
-        return this.apply(other, (a, b) => a * b);
+        return this.factory(this.x * other.x, this.y * other.y);
     }
 
     div(other: VectorLike) {
-        return this.apply(other, (a, b) => a / b);
+        return this.factory(this.x / other.x, this.y / other.y);
     }
 
     dot(other: VectorLike) {
@@ -136,6 +132,7 @@ export class Vector implements VectorLike {
         return new Angle(Math.atan2(this.x, -this.y));
     }
 }
+(Vector.prototype as { [immerable]: boolean })[immerable] = true;
 
 export const AngleType = new t.Type<Angle, AngleLike>(
     'Angle',
@@ -153,7 +150,7 @@ export const AngleType = new t.Type<Angle, AngleLike>(
 export type AngleLike = t.TypeOf<typeof AngleLike>;
 
 export class Angle implements AngleLike {
-    [immerable] = true;
+    declare readonly [immerable]: boolean;
     readonly angle: number;
 
     constructor(angle: number) {
@@ -223,3 +220,4 @@ export class Angle implements AngleLike {
         );
     }
 }
+(Angle.prototype as { [immerable]: boolean })[immerable] = true;

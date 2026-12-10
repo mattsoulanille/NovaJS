@@ -1,19 +1,42 @@
 import { Either, isLeft, isRight, left, Right, right } from "fp-ts/lib/Either.js";
-import { ArgsToData, ArgTypes, QueryResults } from "./arg_types.js";
-import { UnknownComponent } from "./component.js";
+import { ArgModifier } from "./arg_modifier.js";
+import { ArgsToData, ArgTypes, Components, GetEntity, QueryResults, SetComponentArg, UUID } from "./arg_types.js";
+import { BinSetC } from "./bin_set.js";
+import { Component, UnknownComponent } from "./component.js";
 import { Entity } from "./entity.js";
 import { EntityMapWithEvents } from "./entity_map.js";
 import { DeleteEvent, EcsEvent, StepEvent } from "./events.js";
 import { Query } from "./query.js";
-import { UnknownResource } from "./resource.js";
+import { unwrapReadOnly } from "./read_only.js";
+import { Resource, UnknownResource } from "./resource.js";
 import { ResourceMapWrapped } from "./resource_map.js";
 import { DefaultMap } from "./utils.js";
 import { World } from "./world.js";
 
+/** @internal Fast slot resolution context provided by World (omitted in standalone QueryCache unit tests). */
+export interface FastArgContext {
+    readonly resources: ResourceMapWrapped;
+    readonly nameComponentMap: ReadonlyMap<string, UnknownComponent>;
+}
+
+const SLOT_COMPONENT = 0;
+const SLOT_RESOURCE = 1;
+const SLOT_UUID = 2;
+const SLOT_GET_ENTITY = 3;
+const SLOT_OPTIONAL_COMPONENT = 4;
+const SLOT_WITHOUT_COMPONENT = 5;
+const SLOT_NESTED_QUERY = 6;
+const SLOT_COMPONENTS_MAP = 7;
+const SLOT_SET_COMPONENT = 8;
+const SLOT_ECS_EVENT = 9;
+const SLOT_OPTIONAL_EVENT = 10;
+const SLOT_OPTIONAL_RESOURCE = 11;
+const SLOT_FALLBACK = 12;
 
 interface QueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes[]> {
     readonly valid: boolean;
     unsubscribe: () => void;
+    count(): number;
     getResultForEntity(entity: Entity,
         event?: readonly [EcsEvent<unknown>, unknown]): Either<undefined, ArgsToData<Args>>;
     getResult(args?: {
@@ -34,15 +57,6 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
      * peer that rolled back. Appends in order are the common case and
      * cost nothing; only an out-of-order join marks the map for a
      * re-sort at the next refill (`members()`).
-     *
-     * Cost of that re-sort: O(k log k) over the k members plus a fresh
-     * Map, paid at most once per getResult after a dirtying join. A
-     * query whose membership churns in alternating order every tick
-     * (e.g. a target acquired and dropped across ships) can therefore
-     * re-sort per tick; bounded by the query's size and, measured on
-     * the 600-step determinism run, not visible. If a hot query ever
-     * shows up here, an ordered structure (or inserting at the sorted
-     * position) replaces the sort without changing the order contract.
      */
     private entities: Map<string, Entity>;
     /** Highest insertionOrder ever appended; a join below it is out of order. */
@@ -50,23 +64,94 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
     private orderDirty = false;
     private entityResults = new Map<Entity, ArgsToData<Args>>();
     private resources: Map<UnknownResource, unknown>;
-    private wrappedResult: ArgsToData<Args>[] = []
+    private wrappedResult: ArgsToData<Args>[] = [];
     private resultValid = false;
+    /** @internal Current designated component bucket in QueryCache (if any). */
+    designatedComponent: UnknownComponent | undefined;
+    private readonly slotKinds: Uint8Array | undefined;
+    private readonly slotTargets: unknown[] | undefined;
     unsubscribe: () => void;
 
     constructor(private queryCache: QueryCache,
         readonly query: Query,
         private getArg: World['getArg'],
         entities: EntityMapWithEvents,
-        resources: ResourceMapWrapped) {
+        resources: ResourceMapWrapped,
+        private readonly fastCtx?: FastArgContext) {
         // The world map is already in insertionOrder.
-        this.entities = new Map([...entities].filter(
-            ([, entity]) => query.supportsEntity(entity)));
-        for (const entity of this.entities.values()) {
-            this.maxOrder = entity.insertionOrder;
+        this.entities = new Map();
+        for (const [uuid, entity] of entities) {
+            if (query.supportsEntity(entity)) {
+                this.entities.set(uuid, entity);
+                this.maxOrder = entity.insertionOrder;
+            }
         }
-        this.resources = new Map([...resources].filter(
-            ([resource]) => query.referencedResources.has(resource)));
+        this.resources = new Map();
+        for (const resource of query.referencedResources) {
+            if (resources.has(resource)) {
+                this.resources.set(resource, resources.get(resource));
+            }
+        }
+
+        if (fastCtx !== undefined) {
+            const args = query.args;
+            const len = args.length;
+            const kinds = new Uint8Array(len);
+            const targets = new Array<unknown>(len);
+            for (let i = 0; i < len; i++) {
+                const a = unwrapReadOnly(args[i]!);
+                if (a instanceof Component) {
+                    kinds[i] = SLOT_COMPONENT;
+                    targets[i] = a;
+                } else if (a instanceof Resource) {
+                    kinds[i] = SLOT_RESOURCE;
+                    targets[i] = a;
+                } else if (a === UUID) {
+                    kinds[i] = SLOT_UUID;
+                } else if (a === GetEntity) {
+                    kinds[i] = SLOT_GET_ENTITY;
+                } else if (a instanceof Query) {
+                    kinds[i] = SLOT_NESTED_QUERY;
+                    targets[i] = a;
+                } else if (a === Components) {
+                    kinds[i] = SLOT_COMPONENTS_MAP;
+                } else if (a instanceof SetComponentArg) {
+                    kinds[i] = SLOT_SET_COMPONENT;
+                    targets[i] = a.component;
+                } else if (a instanceof EcsEvent) {
+                    kinds[i] = SLOT_ECS_EVENT;
+                    targets[i] = a;
+                } else if (a instanceof ArgModifier) {
+                    if (a.excludedComponent !== undefined) {
+                        kinds[i] = SLOT_WITHOUT_COMPONENT;
+                        targets[i] = a.excludedComponent;
+                    } else if (a.optionalTarget !== undefined) {
+                        const opt = unwrapReadOnly(a.optionalTarget);
+                        if (opt instanceof Component) {
+                            kinds[i] = SLOT_OPTIONAL_COMPONENT;
+                            targets[i] = opt;
+                        } else if (opt instanceof EcsEvent) {
+                            kinds[i] = SLOT_OPTIONAL_EVENT;
+                            targets[i] = opt;
+                        } else if (opt instanceof Resource) {
+                            kinds[i] = SLOT_OPTIONAL_RESOURCE;
+                            targets[i] = opt;
+                        } else {
+                            kinds[i] = SLOT_FALLBACK;
+                            targets[i] = args[i];
+                        }
+                    } else {
+                        kinds[i] = SLOT_FALLBACK;
+                        targets[i] = args[i];
+                    }
+                } else {
+                    kinds[i] = SLOT_FALLBACK;
+                    targets[i] = args[i];
+                }
+            }
+            this.slotKinds = kinds;
+            this.slotTargets = targets;
+        }
 
         // Entity and component events are dispatched by the QueryCache,
         // which routes each component event only to the entries whose
@@ -111,14 +196,9 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
             this.queryCache.unregister(this);
             resourceSubscription.unsubscribe();
             resourceDeleteSubscription.unsubscribe();
-        }
+        };
     }
 
-    // The former per-(entity, query) `supportedQueries` memo is gone:
-    // supportsEntity is a BinSet subset test (a few integer ops), which
-    // profiles faster than the Map get/set churn the memo cost — the
-    // memo was also cleared on every component add/delete, so churn-
-    // heavy workloads (submunitions) mostly missed it.
     private supported(entity: Entity) {
         return this.query.supportsEntity(entity);
     }
@@ -153,14 +233,20 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
     }
 
     onEntitySet(uuid: string, entity: Entity) {
+        const prev = this.entities.get(uuid);
         if (this.supported(entity)) {
-            if (this.entities.get(uuid) === entity) {
+            if (prev === entity) {
                 return;
             }
             this.addMember(uuid, entity);
-        } else if (!this.entities.delete(uuid)) {
+        } else if (prev === undefined) {
             // Was not a member and still is not: nothing changed.
             return;
+        } else {
+            this.entities.delete(uuid);
+        }
+        if (prev !== undefined) {
+            this.entityResults.delete(prev);
         }
         this.entityResults.delete(entity);
         this.resultValid = false;
@@ -179,23 +265,48 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
     onComponentAdded(uuid: string, entity: Entity) {
         if (this.supported(entity)) {
             this.addMember(uuid, entity);
+            this.entityResults.delete(entity); // for `Optional` etc.
+            this.resultValid = false;
+        } else if (this.entities.delete(uuid)) {
+            // Excluded component added to an existing member.
+            this.entityResults.delete(entity);
+            this.resultValid = false;
         }
-        this.entityResults.delete(entity); // for `Optional` etc.
-        this.resultValid = false;
     }
 
     onComponentChanged(entity: Entity) {
+        if (this.entities.get(entity.uuid) !== entity) {
+            return;
+        }
         this.entityResults.delete(entity);
         this.resultValid = false;
     }
 
     onComponentDeleted(uuid: string, entity: Entity,
         component: UnknownComponent) {
-        if (this.query.components.has(component) && !this.supported(entity)) {
-            this.entities.delete(uuid);
+        if (this.query.components.has(component)) {
+            if (this.entities.delete(uuid)) {
+                this.entityResults.delete(entity);
+                this.resultValid = false;
+            }
+        } else if (this.query.excludedBinSet !== undefined
+            && this.query.excludedComponents.has(component)) {
+            if (this.supported(entity)) {
+                this.addMember(uuid, entity);
+                this.entityResults.delete(entity);
+                this.resultValid = false;
+            }
+        } else if (this.entities.get(uuid) === entity) {
+            this.entityResults.delete(entity);
+            this.resultValid = false;
         }
-        this.entityResults.delete(entity);
-        this.resultValid = false;
+    }
+
+    count(): number {
+        if (this.query.exactMemberCount) {
+            return this.entities.size;
+        }
+        return this.getResult().length;
     }
 
     private getTupleForEntity(entity: Entity, isStep: boolean,
@@ -205,23 +316,103 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
             const cached = this.entityResults.get(entity);
             if (cached !== undefined) {
                 if (refreshNestedQueries) {
-                    for (const arg of this.query.queries) {
-                        this.queryCache.get(arg).getResult();
+                    const nested = this.query.queries;
+                    for (let i = 0; i < nested.length; i++) {
+                        this.queryCache.get(nested[i]!).getResult();
                     }
                 }
                 return cached;
             }
         }
         try {
-            const args = this.query.args;
-            const len = args.length;
+            const kinds = this.slotKinds;
+            const len = this.query.args.length;
             const rightResults = new Array<unknown>(len);
-            for (let i = 0; i < len; i++) {
-                const res = this.getArg(args[i], entity, event);
-                if (isLeft(res)) {
-                    return undefined;
+            if (kinds !== undefined) {
+                const targets = this.slotTargets!;
+                const fastCtx = this.fastCtx!;
+                const components = entity.components;
+                const resources = fastCtx.resources;
+                for (let i = 0; i < len; i++) {
+                    switch (kinds[i]) {
+                        case SLOT_COMPONENT: {
+                            const comp = targets[i] as UnknownComponent;
+                            const val = components.get(comp);
+                            if (val === undefined && !components.has(comp)) {
+                                return undefined;
+                            }
+                            rightResults[i] = val;
+                            break;
+                        }
+                        case SLOT_RESOURCE: {
+                            const res = targets[i] as UnknownResource;
+                            const val = resources.get(res);
+                            if (val === undefined && !resources.has(res)) {
+                                throw new Error(`Missing resource ${String(res)}`);
+                            }
+                            rightResults[i] = val;
+                            break;
+                        }
+                        case SLOT_UUID:
+                            rightResults[i] = entity.uuid;
+                            break;
+                        case SLOT_GET_ENTITY:
+                            rightResults[i] = entity;
+                            break;
+                        case SLOT_OPTIONAL_COMPONENT:
+                            rightResults[i] = components.get(targets[i] as UnknownComponent);
+                            break;
+                        case SLOT_WITHOUT_COMPONENT:
+                            if (components.has(targets[i] as UnknownComponent)) {
+                                return undefined;
+                            }
+                            rightResults[i] = undefined;
+                            break;
+                        case SLOT_NESTED_QUERY:
+                            rightResults[i] = this.queryCache.get(targets[i] as Query).getResult();
+                            break;
+                        case SLOT_COMPONENTS_MAP:
+                            rightResults[i] = fastCtx.nameComponentMap;
+                            break;
+                        case SLOT_SET_COMPONENT: {
+                            const comp = targets[i] as UnknownComponent;
+                            rightResults[i] = (data: unknown) => {
+                                entity.components.set(comp, data);
+                            };
+                            break;
+                        }
+                        case SLOT_ECS_EVENT:
+                            if (event === undefined || event[0] !== targets[i]) {
+                                return undefined;
+                            }
+                            rightResults[i] = event[1];
+                            break;
+                        case SLOT_OPTIONAL_EVENT:
+                            rightResults[i] = (event !== undefined && event[0] === targets[i])
+                                ? event[1] : undefined;
+                            break;
+                        case SLOT_OPTIONAL_RESOURCE:
+                            rightResults[i] = resources.get(targets[i] as UnknownResource);
+                            break;
+                        default: {
+                            const res = this.getArg(targets[i] as ArgTypes, entity, event);
+                            if (isLeft(res)) {
+                                return undefined;
+                            }
+                            rightResults[i] = res.right;
+                            break;
+                        }
+                    }
                 }
-                rightResults[i] = res.right;
+            } else {
+                const args = this.query.args;
+                for (let i = 0; i < len; i++) {
+                    const res = this.getArg(args[i], entity, event);
+                    if (isLeft(res)) {
+                        return undefined;
+                    }
+                    rightResults[i] = res.right;
+                }
             }
             const result = rightResults as unknown as ArgsToData<Args>;
             if (isStep) {
@@ -328,8 +519,9 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         // a `ReadOnly(new Query(...))` arg resolves to the same cached
         // results as the bare query (World.getArg unwraps the
         // wrapper), so it must invalidate the same way.
-        for (const nested of this.query.queries) {
-            if (!this.queryCache.get(nested).valid) {
+        const nested = this.query.queries;
+        for (let i = 0; i < nested.length; i++) {
+            if (!this.queryCache.get(nested[i]!).valid) {
                 return false;
             }
         }
@@ -349,6 +541,10 @@ class CachelessQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTy
     }
 
     unsubscribe = () => { };
+
+    count(): number {
+        return this.getResult().length;
+    }
 
     getResultForEntity(entity: Entity,
         event?: readonly [EcsEvent<unknown>, unknown]): Either<undefined, ArgsToData<Args>> {
@@ -393,76 +589,89 @@ type QueryArgsList = readonly ArgTypes[];
 export class QueryCache extends DefaultMap<Query, QueryCacheEntry> {
     /**
      * Component-indexed event dispatch. Entity-level events (an entity
-     * set or deleted) go to every entry, but component events — by far
-     * the most frequent, since every component write on every entity
-     * emits one — go only to the entries whose staleness set
-     * (query.referencedComponents) contains that component. Entries
-     * with an unknown staleness set (`null`) are wildcards and receive
-     * every component event, preserving the old conservative behavior.
-     * This replaces per-entry subscriptions, which made every component
-     * write cost O(number of cached queries).
+     * set or deleted) go to matchAllEntries plus the designated buckets
+     * of the entity's components, while component events go only to the
+     * entries whose staleness set (query.referencedComponents) contains
+     * that component.
      */
     /** Entries whose query requires no components: candidates for
      * every entity set/delete. */
     private matchAllEntries = new Set<CachedQueryCacheEntry>();
     /** Non-empty queries, indexed under ONE designated required
-     * component: an entity that lacks it can neither become a member
-     * nor have one of the entry's cached tuples. */
+     * component (dynamically chosen as the rarest required component):
+     * an entity that lacks it can neither become a member nor have one
+     * of the entry's cached tuples. */
     private designatedEntries =
         new Map<UnknownComponent, Set<CachedQueryCacheEntry>>();
+    /** Approximate live entity count per component (indexed by BinSetC bit). */
+    private componentCounts: number[] = [];
     /** Mirror of the world's entity map, one event behind its own
-     * subscription: gives the setAlways handler the entity object a
-     * uuid previously mapped, which the event does not carry. */
+     * subscription: gives the set handler the entity object a uuid
+     * previously mapped. */
     private shadowEntities = new Map<string, Entity>();
     private wildcardEntries = new Set<CachedQueryCacheEntry>();
     private componentEntries =
-        new DefaultMap<UnknownComponent, Set<CachedQueryCacheEntry>>(
-            () => new Set());
+        new Map<UnknownComponent, Set<CachedQueryCacheEntry>>();
+    private readonly getArgFn: World['getArg'];
 
-    constructor(entities: EntityMapWithEvents, resources: ResourceMapWrapped, getArg: World['getArg']) {
-        super((query: Query) => new CachedQueryCacheEntry(this, query, getArg, entities, resources));
+    constructor(entities: EntityMapWithEvents, resources: ResourceMapWrapped,
+        getArg: World['getArg'], fastCtx?: FastArgContext) {
+        super((query: Query) =>
+            new CachedQueryCacheEntry(this, query, getArg, entities, resources, fastCtx));
+        this.getArgFn = getArg;
         for (const [uuid, entity] of entities) {
             this.shadowEntities.set(uuid, entity);
-        }
-        entities.events.setAlways.subscribe(([uuid, entity]) => {
-            const previous = this.shadowEntities.get(uuid);
-            if (previous === entity) {
-                // Same object re-set: membership and cached tuples are
-                // keyed by identity, so nothing can change (every entry
-                // would early-out).
-                return;
-            }
-            this.shadowEntities.set(uuid, entity);
-            for (const entry of this.matchAllEntries) {
-                entry.onEntitySet(uuid, entity);
-            }
             for (const component of entity.components.keys()) {
-                const bucket = this.designatedEntries.get(component);
-                if (bucket === undefined) continue;
-                for (const entry of bucket) {
+                this.incComponentCount(component);
+            }
+        }
+        entities._addFastListener({
+            onEntitySet: (uuid, entity) => {
+                const previous = this.shadowEntities.get(uuid);
+                if (previous === entity) {
+                    // Same object re-set: membership and cached tuples are
+                    // keyed by identity, so nothing can change (every entry
+                    // would early-out).
+                    return;
+                }
+                this.shadowEntities.set(uuid, entity);
+                if (previous !== undefined) {
+                    for (const component of previous.components.keys()) {
+                        this.decComponentCount(component);
+                    }
+                }
+                for (const component of entity.components.keys()) {
+                    this.incComponentCount(component);
+                }
+                for (const entry of this.matchAllEntries) {
                     entry.onEntitySet(uuid, entity);
                 }
-            }
-            if (previous !== undefined) {
-                // The uuid previously mapped a different entity object
-                // (e.g. a rollback snapshot restore): entries that held
-                // the OLD entity must drop it even though the new one
-                // does not select them. A member always carries all of
-                // its query's components (membership is maintained
-                // eagerly on component deletes), so sweeping the old
-                // entity's current components reaches every such entry.
-                for (const component of previous.components.keys()) {
+                for (const component of entity.components.keys()) {
                     const bucket = this.designatedEntries.get(component);
                     if (bucket === undefined) continue;
                     for (const entry of bucket) {
                         entry.onEntitySet(uuid, entity);
                     }
                 }
-            }
-        });
-        entities.events.delete.subscribe(vals => {
-            for (const [uuid, entity] of vals) {
+                if (previous !== undefined) {
+                    // The uuid previously mapped a different entity object
+                    // (e.g. a rollback snapshot restore): entries that held
+                    // the OLD entity must drop it even though the new one
+                    // does not select them.
+                    for (const component of previous.components.keys()) {
+                        const bucket = this.designatedEntries.get(component);
+                        if (bucket === undefined) continue;
+                        for (const entry of bucket) {
+                            entry.onEntitySet(uuid, entity);
+                        }
+                    }
+                }
+            },
+            onEntityDeleted: (uuid, entity) => {
                 this.shadowEntities.delete(uuid);
+                for (const component of entity.components.keys()) {
+                    this.decComponentCount(component);
+                }
                 for (const entry of this.matchAllEntries) {
                     entry.onEntityDeleted(uuid, entity);
                 }
@@ -473,53 +682,134 @@ export class QueryCache extends DefaultMap<Query, QueryCacheEntry> {
                         entry.onEntityDeleted(uuid, entity);
                     }
                 }
-            }
-        });
-        entities.events.addComponent.subscribe(([uuid, entity, component]) => {
-            for (const entry of this.componentEntries.get(component)) {
-                entry.onComponentAdded(uuid, entity);
-            }
-            for (const entry of this.wildcardEntries) {
-                entry.onComponentAdded(uuid, entity);
-            }
-        });
-        entities.events.changeComponentAlways.subscribe(([, entity, component]) => {
-            for (const entry of this.componentEntries.get(component)) {
-                entry.onComponentChanged(entity);
-            }
-            for (const entry of this.wildcardEntries) {
-                entry.onComponentChanged(entity);
-            }
-        });
-        entities.events.deleteComponent.subscribe(([uuid, entity, component]) => {
-            for (const entry of this.componentEntries.get(component)) {
-                entry.onComponentDeleted(uuid, entity, component);
-            }
-            for (const entry of this.wildcardEntries) {
-                entry.onComponentDeleted(uuid, entity, component);
-            }
+            },
+            onComponentAdded: (uuid, entity, component) => {
+                this.incComponentCount(component);
+                const entries = this.componentEntries.get(component);
+                if (entries !== undefined) {
+                    for (const entry of entries) {
+                        entry.onComponentAdded(uuid, entity);
+                    }
+                }
+                for (const entry of this.wildcardEntries) {
+                    entry.onComponentAdded(uuid, entity);
+                }
+            },
+            onComponentChanged: (_uuid, entity, component) => {
+                const entries = this.componentEntries.get(component);
+                if (entries !== undefined) {
+                    for (const entry of entries) {
+                        entry.onComponentChanged(entity);
+                    }
+                }
+                for (const entry of this.wildcardEntries) {
+                    entry.onComponentChanged(entity);
+                }
+            },
+            onComponentDeleted: (uuid, entity, component) => {
+                this.decComponentCount(component);
+                const entries = this.componentEntries.get(component);
+                if (entries !== undefined) {
+                    for (const entry of entries) {
+                        entry.onComponentDeleted(uuid, entity, component);
+                    }
+                }
+                for (const entry of this.wildcardEntries) {
+                    entry.onComponentDeleted(uuid, entity, component);
+                }
+            },
         });
     }
 
-    // Entity set/delete dispatch (see the constructor) sweeps
-    // matchAllEntries plus the designated bucket of each component the
-    // entity carries. Membership needs ALL of a query's required
-    // components, so an entry indexed under a designated component the
-    // entity lacks can neither gain the entity as a member nor hold a
-    // cached tuple for it (tuples only exist for entities that were
-    // members at fill time, and eager maintenance removes both on the
-    // component-indexed delete path).
+    private getComponentCount(component: UnknownComponent): number {
+        const bit = BinSetC.getBit(component);
+        return bit < this.componentCounts.length ? this.componentCounts[bit]! : 0;
+    }
+
+    private incComponentCount(component: UnknownComponent): void {
+        const bit = BinSetC.getBit(component);
+        while (this.componentCounts.length <= bit) {
+            this.componentCounts.push(0);
+        }
+        const next = ++this.componentCounts[bit]!;
+        if (next === 256 || next === 1024 || next === 4096) {
+            this.rebucketComponent(component, next);
+        }
+    }
+
+    private decComponentCount(component: UnknownComponent): void {
+        const bit = BinSetC.getBit(component);
+        if (bit < this.componentCounts.length && this.componentCounts[bit]! > 0) {
+            this.componentCounts[bit]--;
+        }
+    }
+
+    /**
+     * When a component grows large (e.g. MovementStateComponent with 5,000+
+     * projectiles), move multi-component queries out of its designated bucket
+     * into their rarest required component (e.g. ShipComponent, BeamComponent).
+     */
+    private rebucketComponent(component: UnknownComponent, currentCount: number): void {
+        const bucket = this.designatedEntries.get(component);
+        if (bucket === undefined || bucket.size === 0) {
+            return;
+        }
+        let toMove: [CachedQueryCacheEntry, UnknownComponent][] | undefined;
+        for (const entry of bucket) {
+            const comps = entry.query.components;
+            if (comps.size <= 1) {
+                continue;
+            }
+            let best = component;
+            let bestCount = currentCount;
+            for (const c of comps) {
+                const count = this.getComponentCount(c);
+                if (count < bestCount) {
+                    bestCount = count;
+                    best = c;
+                }
+            }
+            if (best !== component) {
+                if (toMove === undefined) {
+                    toMove = [];
+                }
+                toMove.push([entry, best]);
+            }
+        }
+        if (toMove !== undefined) {
+            for (let i = 0; i < toMove.length; i++) {
+                const [entry, best] = toMove[i]!;
+                bucket.delete(entry);
+                let targetBucket = this.designatedEntries.get(best);
+                if (targetBucket === undefined) {
+                    targetBucket = new Set();
+                    this.designatedEntries.set(best, targetBucket);
+                }
+                targetBucket.add(entry);
+                entry.designatedComponent = best;
+            }
+        }
+    }
+
     register(entry: CachedQueryCacheEntry) {
         const components = entry.query.components;
         if (components.size === 0) {
             this.matchAllEntries.add(entry);
         } else {
-            const designated: UnknownComponent =
-                components.values().next().value!;
-            let bucket = this.designatedEntries.get(designated);
+            let designated: UnknownComponent | undefined;
+            let bestCount = Infinity;
+            for (const c of components) {
+                const count = this.getComponentCount(c);
+                if (count < bestCount) {
+                    bestCount = count;
+                    designated = c;
+                }
+            }
+            entry.designatedComponent = designated;
+            let bucket = this.designatedEntries.get(designated!);
             if (bucket === undefined) {
                 bucket = new Set();
-                this.designatedEntries.set(designated, bucket);
+                this.designatedEntries.set(designated!, bucket);
             }
             bucket.add(entry);
         }
@@ -528,26 +818,81 @@ export class QueryCache extends DefaultMap<Query, QueryCacheEntry> {
             this.wildcardEntries.add(entry);
         } else {
             for (const component of referenced) {
-                this.componentEntries.get(component).add(entry);
+                let set = this.componentEntries.get(component);
+                if (set === undefined) {
+                    set = new Set();
+                    this.componentEntries.set(component, set);
+                }
+                set.add(entry);
             }
         }
     }
 
     unregister(entry: CachedQueryCacheEntry) {
         this.matchAllEntries.delete(entry);
-        const components = entry.query.components;
-        if (components.size > 0) {
-            const designated: UnknownComponent =
-                components.values().next().value!;
-            this.designatedEntries.get(designated)?.delete(entry);
+        if (entry.designatedComponent !== undefined) {
+            this.designatedEntries.get(entry.designatedComponent)?.delete(entry);
+            entry.designatedComponent = undefined;
         }
         this.wildcardEntries.delete(entry);
         const referenced = entry.query.referencedComponents;
         if (referenced !== null) {
             for (const component of referenced) {
-                this.componentEntries.get(component).delete(entry);
+                this.componentEntries.get(component)?.delete(entry);
             }
         }
+    }
+
+    /**
+     * Number of matching entities for `query`, in O(1) without rebuilding
+     * `wrappedResult` whenever `query.exactMemberCount` holds.
+     */
+    count(query: Query): number {
+        return this.get(query).count();
+    }
+
+    /**
+     * Evaluate `query` directly on `entities` without allocating a
+     * `CachedQueryCacheEntry` (used for DeleteEvent-only systems so they
+     * never pollute `matchAllEntries`).
+     */
+    runOnEntities<Args extends QueryArgsList>(
+        query: Query<Args>,
+        entities: Iterable<Entity>,
+        event?: readonly [EcsEvent<unknown>, unknown],
+    ): QueryResults<Query<Args>> {
+        if (this.has(query)) {
+            return this.get(query).getResult({ entities, event });
+        }
+        const results: QueryResults<Query<Args>> = [];
+        const args = query.args;
+        const len = args.length;
+        for (const entity of entities) {
+            if (!query.supportsEntity(entity)) {
+                continue;
+            }
+            const tuple = new Array<unknown>(len);
+            let ok = true;
+            try {
+                for (let i = 0; i < len; i++) {
+                    const res = this.getArgFn(args[i], entity, event);
+                    if (isLeft(res)) {
+                        ok = false;
+                        break;
+                    }
+                    tuple[i] = res.right;
+                }
+            } catch (e) {
+                if (e instanceof Error) {
+                    e.message = `${e.message} at query ${query.name}`;
+                }
+                throw e;
+            }
+            if (ok) {
+                results.push(tuple as unknown as ArgsToData<Args>);
+            }
+        }
+        return results;
     }
 
     override get<Args extends QueryArgsList>(query: Query<Args>): QueryCacheEntry<Args> {

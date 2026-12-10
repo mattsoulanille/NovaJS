@@ -1635,9 +1635,8 @@ describe('Input-driven rooms', () => {
         // record rests on.
         const { snapshotWorld, wireSnapshotWorld, wireSnapshotOfSnapshot } =
             await import('nova_ecs/plugins/snapshot_plugin');
-        expect(JSON.stringify(
-            wireSnapshotOfSnapshot(peerA.world, snapshotWorld(peerA.world))))
-            .toEqual(JSON.stringify(wireSnapshotWorld(peerA.world)));
+        expect(wireSnapshotOfSnapshot(peerA.world, snapshotWorld(peerA.world)))
+            .toEqual(wireSnapshotWorld(peerA.world));
     }, 240_000);
 
     describe('a peer whose room traffic arrives late (the 2026-11-27 nova:129 desyncs)', () => {

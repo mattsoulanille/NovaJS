@@ -11,6 +11,7 @@ import { Query } from './query.js';
 import { QueryCache } from './query_cache.js';
 import { Resource } from './resource.js';
 import { ResourceMapWrapped } from './resource_map.js';
+import { Without } from './without.js';
 import { World } from './world.js';
 
 const FooComponent = new Component<{ x: number }>('FooComponent');
@@ -329,6 +330,73 @@ describe('query cache', () => {
 
             e1.components.delete(FooComponent);
             expect(cached.getResult()[0]![0]!.length).toBe(0);
+        });
+    });
+
+    describe('Without(Component), queryCount, and dynamic re-bucketing', () => {
+        it('tracks Without(Component) membership dynamically in world order', () => {
+            const world = new World();
+            const q = new Query([FooComponent, Without(BarComponent)] as const);
+            const a = new Entity().addComponent(FooComponent, { x: 1 });
+            const b = new Entity()
+                .addComponent(FooComponent, { x: 2 })
+                .addComponent(BarComponent, { y: 'excluded' });
+            const c = new Entity().addComponent(FooComponent, { x: 3 });
+
+            world.entities.set('a', a);
+            world.entities.set('b', b);
+            world.entities.set('c', c);
+
+            expect(world.queryCount(q)).toBe(2);
+            expect(world.resources.get(entities as never)).toBeUndefined();
+
+            // Adding Bar excludes 'a' immediately.
+            a.components.set(BarComponent, { y: 'now excluded' });
+            expect(world.queryCount(q)).toBe(1);
+
+            // Removing Bar from 'b' and 'a' re-includes them in world insertion order.
+            b.components.delete(BarComponent);
+            a.components.delete(BarComponent);
+            expect(world.queryCount(q)).toBe(3);
+
+            // Verify order via a system step.
+            const seen: number[] = [];
+            const queryCacheDirect = new Query([FooComponent, Without(BarComponent)] as const);
+            const results = (world as unknown as {
+                queries: QueryCache
+            }).queries.get(queryCacheDirect).getResult();
+            for (const [foo] of results) {
+                seen.push(foo.x);
+            }
+            expect(seen).toEqual([1, 2, 3]);
+        });
+
+        it('keeps query membership accurate after dynamic re-bucketing (>256 entities)', () => {
+            const world = new World();
+            const q = new Query([FooComponent, BarComponent] as const);
+            // Register query while both components have count 0 (bucketed under Foo).
+            expect(world.queryCount(q)).toBe(0);
+
+            // Add 300 Foo-only entities (crosses 256 threshold -> re-buckets under Bar)
+            // and 5 Foo+Bar entities interspersed.
+            for (let i = 0; i < 300; i++) {
+                const e = new Entity().addComponent(FooComponent, { x: i });
+                if (i % 60 === 0) {
+                    e.addComponent(BarComponent, { y: `bar-${i}` });
+                }
+                world.entities.set(`e-${i}`, e);
+            }
+            expect(world.queryCount(q)).toBe(5);
+
+            // Spawn and delete another Foo+Bar entity after re-bucketing.
+            const extra = new Entity()
+                .addComponent(FooComponent, { x: 999 })
+                .addComponent(BarComponent, { y: 'extra' });
+            world.entities.set('extra', extra);
+            expect(world.queryCount(q)).toBe(6);
+
+            world.entities.delete('extra');
+            expect(world.queryCount(q)).toBe(5);
         });
     });
 });

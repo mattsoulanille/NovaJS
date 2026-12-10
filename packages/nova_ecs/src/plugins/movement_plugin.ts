@@ -156,9 +156,16 @@ export interface MovementPredictor {
     freeze(): void;
 }
 
+const scratchClampedTime: Time = { time: 0, delta_s: 0, delta_ms: 0, frame: 0 };
+const scratchLeadTime: Time = { time: 0, delta_s: 0, delta_ms: 0, frame: 0 };
+
 function clampTime(time: Time, maxDeltaMs: number): Time {
     if (time.delta_ms > maxDeltaMs) {
-        return { ...time, delta_ms: maxDeltaMs, delta_s: maxDeltaMs / 1000 };
+        scratchClampedTime.time = time.time;
+        scratchClampedTime.delta_ms = maxDeltaMs;
+        scratchClampedTime.delta_s = maxDeltaMs / 1000;
+        scratchClampedTime.frame = time.frame;
+        return scratchClampedTime;
     }
     return time;
 }
@@ -197,9 +204,16 @@ export const MovementSystem = new System({
             // it, advanced only by how stale that snapshot is.
             const lead = limit.syncedLeadMs ?? 0;
             if (lead > 0) {
-                integrate(state, physics, clampTime(
-                    { ...time, delta_ms: lead, delta_s: lead / 1000 },
-                    limit.maxDeltaMs), entities);
+                const clampedLead = lead > limit.maxDeltaMs ? limit.maxDeltaMs : lead;
+                if (scratchLeadTime.delta_ms !== clampedLead
+                    || scratchLeadTime.time !== time.time
+                    || scratchLeadTime.frame !== time.frame) {
+                    scratchLeadTime.time = time.time;
+                    scratchLeadTime.delta_ms = clampedLead;
+                    scratchLeadTime.delta_s = clampedLead / 1000;
+                    scratchLeadTime.frame = time.frame;
+                }
+                integrate(state, physics, scratchLeadTime, entities);
             }
         } else {
             integrate(state, physics, frameTime, entities);
@@ -219,7 +233,9 @@ function inertialControls(state: MovementState, physics: MovementPhysics,
             state.rotation.getUnitVector()
                 .normalize(state.accelerating * physics.acceleration * time.delta_s));
     }
-    state.velocity = state.velocity.shortenToLength(physics.maxVelocity);
+    if (Number.isFinite(physics.maxVelocity)) {
+        state.velocity = state.velocity.shortenToLength(physics.maxVelocity);
+    }
 
     // Velocity
     updatePosition(state, time);
@@ -244,10 +260,11 @@ function inertialessControls(state: MovementState, physics: MovementPhysics,
     // Speed ABOVE the throttle's (a knockback push) goes faster still:
     // INERTIALESS_SHED_PER_ACCELERATION in all, the realign's share
     // included.
-    const excess = state.velocity.length - state.targetSpeed;
+    const velLen = state.velocity.length;
+    const excess = velLen - state.targetSpeed;
     if (excess > 0) {
         state.velocity = state.velocity.shortenToLength(Math.max(
-            state.targetSpeed, state.velocity.length
+            state.targetSpeed, velLen
             - physics.acceleration * time.delta_s
             * (INERTIALESS_SHED_PER_ACCELERATION
                 - INERTIALESS_REALIGN_PER_ACCELERATION)));
@@ -296,7 +313,10 @@ export const INERTIALESS_REALIGN_PER_ACCELERATION = 2;
 export const INERTIALESS_SHED_PER_ACCELERATION = 4;
 
 function updatePosition(state: MovementState, time: Time) {
-    state.position = state.position.add(state.velocity.scale(time.delta_s));
+    state.position = new Position(
+        state.position.x + state.velocity.x * time.delta_s,
+        state.position.y + state.velocity.y * time.delta_s,
+    );
 }
 function handleTurning(state: MovementState, physics: MovementPhysics,
     time: Time, entities: EntityMap) {
@@ -322,8 +342,30 @@ function handleTurning(state: MovementState, physics: MovementPhysics,
         }
     }
 
-    state.rotation = state.rotation
-        .add(state.turning * physics.turnRate * time.delta_s);
+    if (state.turning !== 0) {
+        state.rotation = state.rotation
+            .add(state.turning * physics.turnRate * time.delta_s);
+    }
+}
+
+let cachedPowFn = Math.pow;
+const pow12Cache = new Map<number, number>();
+function pow12(maxDelta: number): number {
+    if (Math.pow !== cachedPowFn) {
+        cachedPowFn = Math.pow;
+        pow12Cache.clear();
+    }
+    let result = pow12Cache.get(maxDelta);
+    if (result === undefined) {
+        // Math.pow, not `**`: the native exponentiation operator bypasses the
+        // deterministic Math.pow patch (see deterministic_math.ts).
+        result = Math.pow(maxDelta, 1.2);
+        if (pow12Cache.size >= 64) {
+            pow12Cache.clear();
+        }
+        pow12Cache.set(maxDelta, result);
+    }
+    return result;
 }
 
 export function approachVec<T extends Vector>(target: T, current: T, maxDelta: number): T {
@@ -331,9 +373,7 @@ export function approachVec<T extends Vector>(target: T, current: T, maxDelta: n
         return target;
     }
     const difference = target.subtract(current);
-    // Math.pow, not `**`: the native exponentiation operator bypasses the
-    // deterministic Math.pow patch (see deterministic_math.ts).
-    if (difference.lengthSquared < Math.pow(maxDelta, 1.2)) {
+    if (difference.lengthSquared < pow12(maxDelta)) {
         return target;
     }
 

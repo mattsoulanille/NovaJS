@@ -15,6 +15,7 @@ export class SetType<Value, ValueEncode>
     extends t.Type<Set<Value>, ValueEncode[], unknown> {
     readonly _tag = 'NovaSetType' as const;
     constructor(readonly type: t.Type<Value, ValueEncode>) {
+        const arrayType = t.array(type);
         super(
             `Set<${type.name}>`,
             // `every`, not an initial-value-less `reduce`: reduce throws on
@@ -22,7 +23,7 @@ export class SetType<Value, ValueEncode>
             (u): u is Set<Value> => u instanceof Set
                 && [...u].every(u => type.is(u)),
             (i, context) => {
-                const decoded = t.array(type).validate(i, context);
+                const decoded = arrayType.validate(i, context);
                 if (isLeft(decoded)) {
                     return decoded;
                 }

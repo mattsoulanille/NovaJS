@@ -4,9 +4,11 @@ import { EcsEvent, StepEvent } from "./events.js";
 import { SyncSubscription } from "./event_map.js";
 import { Optional } from "./optional.js";
 import { Plugin } from "./plugin.js";
+import { Query } from "./query.js";
 import { Resource } from "./resource.js";
 import { System, SystemArgs } from "./system.js";
 import { DefaultMap } from "./utils.js";
+import { Without as WithoutArg } from "./without.js";
 
 export const ChangeEvents = new DefaultMap<Component<any>, EcsEvent<true>>(
     component => new EcsEvent(`${component.name} changed`));
@@ -22,7 +24,7 @@ type ProvideArgs<Data, Args extends readonly ArgTypes[]> =
 export function Provide<Data, Args extends readonly ArgTypes[]>({ name, provided, update, factory, args, before, after }: ProvideArgs<Data, Args>) {
     const updateEvents = [...update ?? []].map(component => ChangeEvents.get(component));
 
-    return new System({
+    const system = new System({
         name,
         events: [StepEvent, ...updateEvents],
         before, after,
@@ -39,6 +41,13 @@ export function Provide<Data, Args extends readonly ArgTypes[]>({ name, provided
             setComponent(providedValue);
         }
     });
+    // On broadcast StepEvents, exclude already-provided entities via
+    // excludedBinSet so steady-state providers visit 0 entities per tick.
+    system.stepQuery = new Query(
+        [WithoutArg(provided), SetComponent(provided), Optional(StepEvent), ...args] as const,
+        name,
+    );
+    return system;
 }
 
 // Keeps track of whether entity change events are being re-emitted into
@@ -58,10 +67,19 @@ export const ProvidePlugin: Plugin = {
         // outfitter, fire_weapon_plugin WeaponsComponentProvider); the
         // tracker issue on Provide re-derivation covers doing better.
         if (!world.resources.has(ChangeEventsSubscription)) {
-            const unsubscribe = world.entities.events.changeComponent.subscribe(
-                ([uuid, _entity, component]) => {
-                    world.emit(ChangeEvents.get(component), true, [uuid]);
-                });
+            const unsubscribe = world.entities._addFastListener({
+                onComponentChanged(uuid, _entity, component, silent) {
+                    if (silent) {
+                        return;
+                    }
+                    const changeEvent = Map.prototype.get.call(
+                        ChangeEvents, component) as EcsEvent<true> | undefined;
+                    if (changeEvent !== undefined
+                        && world._shouldEmitChangeEvent(changeEvent)) {
+                        world.emit(changeEvent, true, [uuid]);
+                    }
+                }
+            });
             world.resources.set(ChangeEventsSubscription, unsubscribe);
         }
     }

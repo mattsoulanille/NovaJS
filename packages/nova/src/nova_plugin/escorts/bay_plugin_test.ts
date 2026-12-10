@@ -9,6 +9,7 @@ import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { RandomResource } from 'nova_ecs/plugins/random_plugin';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { System } from 'nova_ecs/system';
 import { SingletonComponent, World } from 'nova_ecs/world';
 import { getIntegrationGameData } from '../../communication/simulation_test_fixture.js';
@@ -796,13 +797,14 @@ describe('the lost-fighter refund (issue #258)', () => {
             const client = new SimulationBridgeClient(host,
                 world.resources.get(SerializerResource)!);
             client.step(3);
+            const beforeRefundTick = world.resources.get(TimeResource)!.frame;
             await client.refundFighter(
                 { carrier: CARRIER_UUID, bayWeaponId: BAY_ID });
-            client.step(); // The record lands on tick 4.
-            expect(outfitCount(carrier, FIGHTER_A_ID)).toBe(2);
+            client.step(); // The record lands after beforeRefundTick.
+            expect(outfitCount(world.entities.get(CARRIER_UUID)!, FIGHTER_A_ID)).toBe(2);
 
-            // A late record for tick 3 arrives: the host rolls back past
-            // the refund's tick and re-lives it. The refund is re-applied
+            // A late record for beforeRefundTick arrives: the host rolls back
+            // past the refund's tick and re-lives it. The refund is re-applied
             // from the input log on the restored state — one round, not
             // two.
             communicator.messages.next({
@@ -810,13 +812,13 @@ describe('the lost-fighter refund (issue #258)', () => {
                 message: wrapRollbackMessage({
                     kind: 'inputs',
                     record: {
-                        peerId: 'other peer', tick: 3,
+                        peerId: 'other peer', tick: beforeRefundTick,
                         inputs: [{ kind: 'setTarget', target: null }],
                     },
                 }),
             });
             client.step(2);
-            expect(outfitCount(carrier, FIGHTER_A_ID)).toBe(2);
+            expect(outfitCount(world.entities.get(CARRIER_UUID)!, FIGHTER_A_ID)).toBe(2);
         });
 });
 

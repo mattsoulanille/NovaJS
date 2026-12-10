@@ -1,13 +1,15 @@
 import { isDraft, original } from "immer";
 import { ArgsToData, ArgTypes, GetEntity, UUID } from "./arg_types.js";
-import { AsyncSystem } from "./async_system.js";
+import { AsyncSystem, AsyncSystemResource, OptionalStepEvent } from "./async_system.js";
 import { Component } from "./component.js";
 import { DeleteEvent, StepEvent } from "./events.js";
 import { Optional } from "./optional.js";
 import { ChangeEvents, ProvidePlugin, Without } from "./provide.js";
+import { Query } from "./query.js";
 import { Resource } from "./resource.js";
 import { System, SystemArgs } from "./system.js";
 import { Plugin } from "./plugin.js";
+import { Without as WithoutArg } from "./without.js";
 
 type AsyncProviderData =
     Map<string /* provider system name */,
@@ -28,7 +30,7 @@ export type ProvideAsyncArgs<Data, Args extends readonly ArgTypes[]> =
 export function ProvideAsync<Data, Args extends readonly ArgTypes[]>({ name, provided, update, factory, args, before, after, onError }: ProvideAsyncArgs<Data, Args>) {
     const updateEvents = [...update ?? []].map(component => ChangeEvents.get(component));
 
-    return new AsyncSystem({
+    const system = new AsyncSystem({
         name,
         events: [StepEvent, ...updateEvents],
         before, after,
@@ -93,6 +95,16 @@ export function ProvideAsync<Data, Args extends readonly ArgTypes[]>({ name, pro
             }
         }
     });
+    // On broadcast StepEvents, exclude already-provided entities via
+    // excludedBinSet; World.runEvent also drains AsyncSystemData.pendingPatches
+    // so patches from recently completed runs are still applied.
+    system.stepQuery = new Query(
+        [AsyncSystemResource, UUID, OptionalStepEvent,
+            WithoutArg(provided), AsyncProviderResource, UUID,
+            GetEntity, Optional(StepEvent), ...args] as const,
+        name,
+    );
+    return system;
 }
 
 export function originalIfDraft<T>(val: T): T {
@@ -118,6 +130,7 @@ export const ProvideAsyncPlugin: Plugin = {
     build: (world) => {
         world.addPlugin(ProvidePlugin); // for component change events.
         world.resources.set(AsyncProviderResource, new Map());
-        world.addSystem(AsyncProviderCleanup);
+        // AsyncProviderCleanup is lazily added by World.addSystem when a
+        // ProvideAsync system is actually registered.
     }
 }

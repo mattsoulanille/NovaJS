@@ -108,4 +108,22 @@ describe('hashWorld', () => {
             'a: only in first world',
         ]);
     });
+
+    it('treats omitted optional properties identically to explicit undefined', () => {
+        const OptType = t.intersection([
+            t.type({ a: t.number }),
+            t.partial({ b: t.string }),
+        ]);
+        const OptComponent = new Component<{ a: number; b?: string }>('Opt');
+
+        const w1 = makeWorld();
+        w1.resources.get(SerializerResource)!.addComponent(OptComponent, OptType);
+        w1.entities.set('e', new Entity('e').addComponent(OptComponent, { a: 1 }));
+
+        const w2 = makeWorld();
+        w2.resources.get(SerializerResource)!.addComponent(OptComponent, OptType);
+        w2.entities.set('e', new Entity('e').addComponent(OptComponent, { a: 1, b: undefined }));
+
+        expect(hashWorld(w1).hash).toEqual(hashWorld(w2).hash);
+    });
 });

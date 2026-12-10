@@ -49,14 +49,28 @@ export class ArgModifier<Args extends readonly ArgTypes[], Result> {
      * closure fetches fresh on every call).
      */
     readonly resolvesDirectly: boolean;
-    constructor({ query, transform, extraComponents, reaches }: {
+    /**
+     * When set (by `Without(Component)`), this modifier excludes any entity
+     * carrying `excludedComponent` via `Query.excludedBinSet` in O(1).
+     */
+    readonly excludedComponent: UnknownComponent | undefined;
+    /**
+     * When set (by `Optional(arg)`), the wrapped target arg for zero-overhead
+     * compiled slot resolution in `QueryCache`.
+     */
+    readonly optionalTarget: ArgTypes | undefined;
+    constructor({ query, transform, extraComponents, reaches, excludedComponent, optionalTarget }: {
         query: Query<Args>, transform: Transform<Args, Result>,
         extraComponents?: ReadonlySet<UnknownComponent> | null,
         reaches?: readonly ArgTypes[],
+        excludedComponent?: UnknownComponent,
+        optionalTarget?: ArgTypes,
     }) {
         this.query = query;
         this.transform = transform;
         this.reaches = reaches;
+        this.excludedComponent = excludedComponent;
+        this.optionalTarget = optionalTarget;
         this.resolvesDirectly = query.components.size === 0
             && query.args.every(arg =>
                 arg === GetArg || arg === GetEntity || arg === UUID);

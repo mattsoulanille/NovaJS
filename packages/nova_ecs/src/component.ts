@@ -14,6 +14,13 @@ export class Component<Data> implements TypedNamedSymbol<Data> {
     // each other.
     private readonly componentSymbol = componentSymbol;
     readonly name: string;
+    /** @internal Precomputed BinSetC bit number (-1 until assigned). */
+    _binBit = -1;
+    /** @internal Precomputed BinSetC 32-bit word index (-1 until assigned). */
+    _binIndex = -1;
+    /** @internal Precomputed BinSetC bit mask. */
+    _binMask = 0;
+
     constructor(name: string) {
         this.name = name;
     }

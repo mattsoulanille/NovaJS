@@ -3,6 +3,7 @@ import { ArgTypes, GetArg } from "./arg_types.js";
 import { BinSet, BinSetC } from "./bin_set.js";
 import { Component, UnknownComponent } from "./component.js";
 import { Entity } from "./entity.js";
+import { EcsEvent } from "./events.js";
 import { Resource, UnknownResource } from "./resource.js";
 import { unwrapReadOnly } from "./read_only.js";
 
@@ -82,6 +83,16 @@ export class Query<QueryArgs extends readonly ArgTypes[]
     readonly referencedResources: ReadonlySet<UnknownResource>;
     readonly queries: Query[];
     readonly componentsBinSet: BinSet<UnknownComponent>;
+    /** Components excluded by top-level `Without(Component)` modifiers. */
+    readonly excludedComponents: ReadonlySet<UnknownComponent>;
+    readonly excludedBinSet: BinSet<UnknownComponent> | undefined;
+    /**
+     * True when every entity satisfying `supportsEntity` is guaranteed to
+     * produce a result tuple on a step query (no bare EcsEvent or failable
+     * custom ArgModifier), so `QueryCache.count(query)` can return
+     * `entry.entities.size` in O(1).
+     */
+    readonly exactMemberCount: boolean;
     /**
      * The staleness set: every component whose add / change / delete on
      * an entity can change this query's per-entity results. The query
@@ -144,6 +155,31 @@ export class Query<QueryArgs extends readonly ArgTypes[]
 
         this.componentsBinSet = BinSetC.of(this.components);
 
+        const excluded = new Set<UnknownComponent>();
+        for (const modifier of modifiers) {
+            if (modifier.excludedComponent !== undefined) {
+                excluded.add(modifier.excludedComponent);
+            }
+        }
+        this.excludedComponents = excluded;
+        this.excludedBinSet = excluded.size > 0 ? BinSetC.of(excluded) : undefined;
+
+        let exact = true;
+        for (let i = 0; i < unwrappedArgs.length; i++) {
+            const a = unwrappedArgs[i];
+            if (a instanceof EcsEvent) {
+                exact = false;
+                break;
+            }
+            if (a instanceof ArgModifier) {
+                if (a.optionalTarget === undefined && a.excludedComponent === undefined) {
+                    exact = false;
+                    break;
+                }
+            }
+        }
+        this.exactMemberCount = exact;
+
         // Direct args: only modifiers can hide component reads (their
         // transform result is cached). A direct GetArg arg resolves to
         // a closure that fetches fresh on every call, so unlike a
@@ -164,7 +200,14 @@ export class Query<QueryArgs extends readonly ArgTypes[]
     }
 
     supportsEntity(entity: Entity) {
-        return this.componentsBinSet.isSubsetOf(entity.componentsBinSet);
+        if (!this.componentsBinSet.isSubsetOf(entity.componentsBinSet)) {
+            return false;
+        }
+        if (this.excludedBinSet !== undefined
+            && !this.excludedBinSet.isDisjointFrom(entity.componentsBinSet)) {
+            return false;
+        }
+        return true;
     }
 
     toString() {

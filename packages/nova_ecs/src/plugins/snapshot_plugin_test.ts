@@ -396,4 +396,65 @@ describe('restore prunes post-snapshot singleton components', () => {
         expect(world.singletonEntity.components.get(SkippedComponent)).toEqual({ live: 7 });
         expect(world.singletonEntity.components.get(UnregisteredComponent)).toEqual({ u: 8 });
     });
+
+    it('in-place restore preserves exact Map order when a mid-list entity died and was restored', () => {
+        const world = makeSerializedWorld();
+        const shared = { tag: 'immutable' };
+        const SharedComponent = new Component<{ tag: string }>('Shared');
+        const DerivedComponent = new Component<{ doubled: number }>('Derived');
+        const policies = world.resources.get(SnapshotPoliciesResource)!;
+        policies.set(SharedComponent, { policy: 'share' });
+        policies.set(DerivedComponent, { policy: 'skip' });
+
+        const complete = (_w: World, entity: Entity) => {
+            const num = entity.components.get(NumComponent);
+            if (num !== undefined && !entity.components.has(DerivedComponent)) {
+                entity.components.set(DerivedComponent, { doubled: num.v * 2 });
+            }
+        };
+
+        const e1 = new Entity('e1')
+            .addComponent(NumComponent, { v: 1 })
+            .addComponent(SharedComponent, shared);
+        const e2 = new Entity('e2')
+            .addComponent(NumComponent, { v: 2 })
+            .addComponent(SharedComponent, shared);
+        const e3 = new Entity('e3')
+            .addComponent(NumComponent, { v: 3 })
+            .addComponent(SharedComponent, shared);
+        complete(world, e1);
+        complete(world, e2);
+        complete(world, e3);
+        world.entities.set('e1', e1);
+        world.entities.set('e2', e2);
+        world.entities.set('e3', e3);
+
+        const snap = snapshotWorld(world);
+
+        // Mutate e1, delete mid-list e2, mutate e3, spawn e4.
+        e1.components.set(NumComponent, { v: 10 });
+        e1.components.set(DerivedComponent, { doubled: 20 });
+        world.entities.delete('e2');
+        e3.components.set(NumComponent, { v: 30 });
+        e3.components.set(DerivedComponent, { doubled: 60 });
+        world.entities.set('e4', new Entity('e4').addComponent(NumComponent, { v: 4 }));
+
+        restoreWorld(world, snap, complete);
+
+        expect([...world.entities.keys()]).toEqual(['singleton', 'e1', 'e2', 'e3']);
+        // Prefix entity e1 updated in place (same Entity object and shared ref).
+        expect(world.entities.get('e1')).toBe(e1);
+        expect(world.entities.get('e1')!.components.get(SharedComponent)).toBe(shared);
+        expect(world.entities.get('e1')!.components.get(NumComponent)).toEqual({ v: 1 });
+        expect(world.entities.get('e1')!.components.get(DerivedComponent)).toEqual({ doubled: 2 });
+        // Restored mid-list e2 and re-ordered suffix e3 have exact values and order.
+        expect(world.entities.get('e2')!.components.get(NumComponent)).toEqual({ v: 2 });
+        expect(world.entities.get('e2')!.components.get(DerivedComponent)).toEqual({ doubled: 4 });
+        expect(world.entities.get('e3')!.components.get(NumComponent)).toEqual({ v: 3 });
+        expect(world.entities.get('e3')!.components.get(DerivedComponent)).toEqual({ doubled: 6 });
+        expect(world.entities.get('e1')!.insertionOrder)
+            .toBeLessThan(world.entities.get('e2')!.insertionOrder);
+        expect(world.entities.get('e2')!.insertionOrder)
+            .toBeLessThan(world.entities.get('e3')!.insertionOrder);
+    });
 });

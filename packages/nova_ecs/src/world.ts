@@ -1,8 +1,8 @@
 import { Either, isLeft, left, right } from "fp-ts/lib/Either.js";
 import { ArgModifier, UnknownArgModifier } from "./arg_modifier.js";
 import { ArgData, ArgTypes, Components, Emit, EmitFunction, EmitNow, Entities, GetArg, GetArgFunction, GetEntity, GetWorld, RunQuery, RunQueryFunction, SetComponentArg, SetComponentFunction, UUID } from "./arg_types.js";
-import { ProvideAsyncPlugin } from "./provide_async.js";
-import { AsyncSystemPlugin } from "./async_system.js";
+import { AsyncProviderCleanup, AsyncProviderResource, ProvideAsyncPlugin } from "./provide_async.js";
+import { AsyncSystem, AsyncSystemCleanup, AsyncSystemPlugin, AsyncSystemResource } from "./async_system.js";
 import { Component, UnknownComponent } from "./component.js";
 import { Entity } from "./entity.js";
 import { EntityMapWithEvents } from "./entity_map.js";
@@ -39,6 +39,80 @@ function eraseEventWithEntities<Data>(
 
 function filterSystems(sortables: Sortable[]): System[] {
     return sortables.filter((s): s is System => s instanceof System);
+}
+
+/**
+ * Invoke `step` over `argList` specialized by tuple arity 0..8 to avoid
+ * `...args` spread overhead in hot simulation loops.
+ */
+function callStepBatch(
+    step: (...args: any[]) => void,
+    argList: readonly (readonly unknown[])[],
+    arity: number,
+): void {
+    if (argList.length === 0) {
+        return;
+    }
+    switch (arity) {
+        case 0:
+            for (let i = 0; i < argList.length; i++) {
+                step();
+            }
+            return;
+        case 1:
+            for (let i = 0; i < argList.length; i++) {
+                const a = argList[i]!;
+                step(a[0]);
+            }
+            return;
+        case 2:
+            for (let i = 0; i < argList.length; i++) {
+                const a = argList[i]!;
+                step(a[0], a[1]);
+            }
+            return;
+        case 3:
+            for (let i = 0; i < argList.length; i++) {
+                const a = argList[i]!;
+                step(a[0], a[1], a[2]);
+            }
+            return;
+        case 4:
+            for (let i = 0; i < argList.length; i++) {
+                const a = argList[i]!;
+                step(a[0], a[1], a[2], a[3]);
+            }
+            return;
+        case 5:
+            for (let i = 0; i < argList.length; i++) {
+                const a = argList[i]!;
+                step(a[0], a[1], a[2], a[3], a[4]);
+            }
+            return;
+        case 6:
+            for (let i = 0; i < argList.length; i++) {
+                const a = argList[i]!;
+                step(a[0], a[1], a[2], a[3], a[4], a[5]);
+            }
+            return;
+        case 7:
+            for (let i = 0; i < argList.length; i++) {
+                const a = argList[i]!;
+                step(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+            }
+            return;
+        case 8:
+            for (let i = 0; i < argList.length; i++) {
+                const a = argList[i]!;
+                step(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+            }
+            return;
+        default:
+            for (let i = 0; i < argList.length; i++) {
+                step(...argList[i]!);
+            }
+            return;
+    }
 }
 
 /**
@@ -108,8 +182,22 @@ export class World {
     singletonEntity: Entity;
 
     private eventQueue: EcsEventWithEntities<unknown>[] = [];
+    private eventQueueHead = 0;
+    /**
+     * Count of AddEvent/DeleteEvent occurrences skipped because no listeners
+     * were registered after the first step, preserved so `queuedEventCount`
+     * still detects between-step world mutations for snapshot invariants.
+     */
+    private pendingUnlistenedCount = 0;
+    /** True while `restoreWorld` is diffing entities in place. */
+    private restoring = false;
 
-    private queries = new QueryCache(this.entities, this.resources, this.getArg.bind(this));
+    private queries = new QueryCache(
+        this.entities,
+        this.resources,
+        this.getArg.bind(this),
+        { resources: this.resources, nameComponentMap: this.nameComponentMap },
+    );
     readonly events = new DefaultMap<UnknownEvent, SyncSubject<UnknownEventWithEntities>>(
         () => new SyncSubject()) as WorldEventsMap;
     private pluginPromises = new Map<Plugin, Promise<void>>();
@@ -156,14 +244,67 @@ export class World {
         // Get the handle for the singleton entity.
         this.singletonEntity = this.entities.get('singleton')!;
 
-        this.state.entities.events.delete.subscribe(deleted => {
-            // Emit delete when an entity is deleted.
-            this.emit(DeleteEvent, deleted, [...deleted].map(([, b]) => b));
+        this.state.entities._addFastListener({
+            onEntityDeleted: (uuid, entity) => {
+                if (this.restoring) {
+                    return;
+                }
+                if (this.stepSerialCount > 0 && !this.hasEventListeners(DeleteEvent)) {
+                    this.pendingUnlistenedCount++;
+                    return;
+                }
+                const deleted = new Set<[string, Entity]>([[uuid, entity]]);
+                this.emit(DeleteEvent, deleted, [entity]);
+            },
+            onEntitiesCleared: (entries) => {
+                if (this.restoring) {
+                    return;
+                }
+                if (this.stepSerialCount > 0 && !this.hasEventListeners(DeleteEvent)) {
+                    this.pendingUnlistenedCount++;
+                    return;
+                }
+                const deleted = new Set<[string, Entity]>(entries);
+                const entityList = new Array<Entity>(entries.length);
+                for (let i = 0; i < entries.length; i++) {
+                    entityList[i] = entries[i]![1];
+                }
+                this.emit(DeleteEvent, deleted, entityList);
+            },
+            onEntitySet: (uuid, entity, _previous, silent) => {
+                if (silent || this.restoring) {
+                    return;
+                }
+                if (this.stepSerialCount > 0 && !this.hasEventListeners(AddEvent)) {
+                    this.pendingUnlistenedCount++;
+                    return;
+                }
+                this.emit(AddEvent, [uuid, entity], [entity]);
+            },
         });
+    }
 
-        this.state.entities.events.set.subscribe(addEntity => {
-            this.emit(AddEvent, addEntity, [addEntity[1]]);
-        });
+    /** @internal Suppress Add/Delete/Change event queuing during snapshot restore. */
+    _setRestoring(flag: boolean): void {
+        this.restoring = flag;
+    }
+
+    /** @internal True when any system or external subscriber listens to `event`. */
+    private hasEventListeners(event: UnknownEvent): boolean {
+        if (this.systemsFor(event).length > 0) {
+            return true;
+        }
+        const subject = Map.prototype.get.call(this.events, event) as
+            SyncSubject<UnknownEventWithEntities> | undefined;
+        return subject !== undefined && subject.hasSubscribers;
+    }
+
+    /** @internal Used by ProvidePlugin to skip ChangeEvents with no listeners. */
+    _shouldEmitChangeEvent(event: UnknownEvent): boolean {
+        if (this.restoring) {
+            return false;
+        }
+        return this.stepSerialCount === 0 || this.hasEventListeners(event);
     }
 
     /**
@@ -179,7 +320,11 @@ export class World {
             entities,
         };
         this.runEvent(eraseEventWithEntities(eventWithEntities));
-        this.events.get(event).next(eventWithEntities);
+        const subject = Map.prototype.get.call(this.events, event) as
+            SyncSubject<EcsEventWithEntities<Data>> | undefined;
+        if (subject !== undefined && subject.hasSubscribers) {
+            subject.next(eventWithEntities);
+        }
     }
     /**
      * Emit an event to systems that listen for it. This event enters the event
@@ -187,16 +332,30 @@ export class World {
      */
     emit<Data>(event: EcsEvent<Data>, data: Data,
         entities?: (string | Entity)[]) {
+        const subject = Map.prototype.get.call(this.events, event) as
+            SyncSubject<EcsEventWithEntities<Data>> | undefined;
+        const hasSub = subject !== undefined && subject.hasSubscribers;
+        const hasSys = this.systemsFor(event).length > 0;
+        if (!hasSys && !hasSub && this.stepSerialCount > 0) {
+            if (!this.restoring) {
+                this.pendingUnlistenedCount++;
+            }
+            return;
+        }
         const eventWithEntities: EcsEventWithEntities<Data> = {
             event,
             data,
             entities,
         };
-        this.eventQueue.push(eraseEventWithEntities(eventWithEntities));
+        if (hasSys || this.stepSerialCount === 0) {
+            this.eventQueue.push(eraseEventWithEntities(eventWithEntities));
+        }
         // Outside subscribers (`world.events.get(E).subscribe`) hear the
         // event as soon as it is emitted, before the systems queued for
         // it run.
-        this.events.get(event).next(eventWithEntities);
+        if (hasSub) {
+            subject!.next(eventWithEntities);
+        }
     }
 
     
@@ -447,6 +606,19 @@ export class World {
         for (const component of system.query.components) {
             this.addComponent(component);
         }
+        // Lazily register async cleanup systems only when an AsyncSystem /
+        // ProvideAsync is actually added to the world.
+        if (system instanceof AsyncSystem) {
+            if (this.state.resources.has(AsyncSystemResource)
+                && !this.nameSystemMap.has(AsyncSystemCleanup.name)) {
+                this.addSystem(AsyncSystemCleanup);
+            }
+            if (system.query.resources.has(AsyncProviderResource)
+                && this.state.resources.has(AsyncProviderResource)
+                && !this.nameSystemMap.has(AsyncProviderCleanup.name)) {
+                this.addSystem(AsyncProviderCleanup);
+            }
+        }
         return this;
     }
 
@@ -558,12 +730,18 @@ export class World {
      * between steps, when the queue is empty" invariant.
      */
     get queuedEventCount(): number {
-        return this.eventQueue.length;
+        return (this.eventQueue.length - this.eventQueueHead)
+            + this.pendingUnlistenedCount;
     }
 
     /**
-     * Flush the event queue.
+     * Number of entities currently matching `query`, in O(1) without
+     * rebuilding the query's result tuples whenever possible.
      */
+    queryCount(query: Query): number {
+        return this.queries.count(query);
+    }
+
     /**
      * Discards all queued events. Used when restoring a snapshot:
      * entity removal/re-insertion during the restore queues Add/Delete
@@ -573,15 +751,24 @@ export class World {
      */
     clearEventQueue() {
         this.eventQueue.length = 0;
+        this.eventQueueHead = 0;
+        this.pendingUnlistenedCount = 0;
     }
 
     private flush() {
         // Not a for loop because more events may be added as prior
         // ones are resolved.
-        while (this.eventQueue.length > 0) {
+        while (this.eventQueueHead < this.eventQueue.length) {
             // FIFO: events run in emission order.
-            const ecsEvent = this.eventQueue.shift()!;
+            const idx = this.eventQueueHead++;
+            const ecsEvent = this.eventQueue[idx]!;
+            this.eventQueue[idx] = undefined as unknown as EcsEventWithEntities<unknown>;
             this.runEvent(ecsEvent);
+        }
+        if (this.eventQueueHead === this.eventQueue.length) {
+            this.eventQueue.length = 0;
+            this.eventQueueHead = 0;
+            this.pendingUnlistenedCount = 0;
         }
     }
 
@@ -610,21 +797,53 @@ export class World {
         // this includes entities added in the same step.
         let entities: Entity[] | undefined;
         if (eventWithEntities.entities) {
-            entities = eventWithEntities.entities.map(entry => {
-                if (typeof entry === 'string') {
-                    return this.state.entities.get(entry);
-                } else {
-                    return entry;
+            const raw = eventWithEntities.entities;
+            entities = [];
+            for (let i = 0; i < raw.length; i++) {
+                const entry = raw[i]!;
+                const resolved = typeof entry === 'string'
+                    ? this.state.entities.get(entry) : entry;
+                if (resolved !== undefined) {
+                    entities.push(resolved);
                 }
-            }).filter((entry): entry is Entity => Boolean(entry));
+            }
         }
 
+        const isStepEvent = eventWithEntities.event === StepEvent;
+        const isDeleteEvent = eventWithEntities.event === DeleteEvent;
         const event = [eventWithEntities.event, eventWithEntities.data] as const;
-        for (const system of systems) {
-            const argList = this.queries.get(system.query)
-                .getResult({ entities, event });
-            for (const args of argList) {
-                system.step(...args);
+        for (let s = 0; s < systems.length; s++) {
+            const system = systems[s]!;
+            const useStepQuery = isStepEvent && entities === undefined
+                && system.stepQuery !== undefined;
+            const activeQuery = useStepQuery ? system.stepQuery! : system.query;
+            const argList = (isDeleteEvent && entities !== undefined
+                && !this.queries.has(activeQuery))
+                ? this.queries.runOnEntities(activeQuery, entities, event)
+                : this.queries.get(activeQuery).getResult({ entities, event });
+            callStepBatch(system.step, argList, activeQuery.args.length);
+            if (useStepQuery && system instanceof AsyncSystem) {
+                const asyncData = this.state.resources.get(AsyncSystemResource);
+                const pending = asyncData?.pendingPatches.get(system.name);
+                if (pending !== undefined && pending.size > 0) {
+                    const pendingEntities: Entity[] = [];
+                    for (const uuid of pending) {
+                        const e = this.state.entities.get(uuid);
+                        if (e !== undefined) {
+                            pendingEntities.push(e);
+                        } else {
+                            pending.delete(uuid);
+                        }
+                    }
+                    if (pendingEntities.length > 1) {
+                        pendingEntities.sort((a, b) => a.insertionOrder - b.insertionOrder);
+                    }
+                    if (pendingEntities.length > 0) {
+                        const pendingArgs = this.queries.get(system.query)
+                            .getResult({ entities: pendingEntities, event });
+                        callStepBatch(system.step, pendingArgs, system.query.args.length);
+                    }
+                }
             }
         }
     }

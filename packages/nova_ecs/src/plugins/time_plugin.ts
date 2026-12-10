@@ -52,6 +52,24 @@ export function useFixedTimestep(world: World, delta_ms: number) {
     }
 }
 
+const NativeDate = Date;
+const NativeDateNow = Date.now;
+
+/**
+ * Wall-clock timestamp in ms for display worlds. Uses high-resolution
+ * monotonic `performance.now()` in production for smooth 120Hz deltas,
+ * falling back to `Date.now()` when a test clock mocks `Date` (e.g.
+ * `jasmine.clock().mockDate`).
+ */
+function wallNow(): number {
+    if (Date === NativeDate && Date.now === NativeDateNow
+        && typeof performance !== 'undefined'
+        && typeof performance.now === 'function') {
+        return performance.now();
+    }
+    return Date.now();
+}
+
 export const TimeSystem = new System({
     name: 'time',
     // The fixed timestep and time scale are optional and read through the world.
@@ -65,9 +83,9 @@ export const TimeSystem = new System({
             time.frame++;
             return;
         }
-        // Wall-clock path (display worlds): epoch ms via Date, which
-        // jasmine's mockDate can drive (performance.now cannot be).
-        const now = new Date().getTime();
+        // Wall-clock path (display worlds): monotonic performance.now() in
+        // production, or Date.now() when jasmine's mockDate is active.
+        const now = wallNow();
         const timeScale = world.resources.get(TimeScaleResource);
         let anchor = world.resources.get(WallClockAnchorResource);
         if (timeScale) {
@@ -97,7 +115,7 @@ export const TimeSystem = new System({
 export const TimePlugin: Plugin = {
     name: 'time',
     build: (world) => {
-        const now = new Date().getTime();
+        const now = wallNow();
         world.resources.set(TimeResource,
             { delta_ms: 0, delta_s: 0, time: now, frame: 0 });
         world.resources.set(WallClockAnchorResource, { lastWallMs: now });

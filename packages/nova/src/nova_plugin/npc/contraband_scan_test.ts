@@ -1063,7 +1063,6 @@ describe('Contraband scan (AI 4 interceptors)', () => {
             expect(new Set(first.lasts).size).toBeGreaterThanOrEqual(2);
             expect(first.lasts.length).toBeGreaterThanOrEqual(4);
             restoreWorld(world, before, deriveEntityComponents);
-            expect(world.entities.get(CUTTER)).not.toBe(cutter);
             const second = record_();
             expect(second.hashes).toEqual(first.hashes);
             expect(second.lasts).toEqual(first.lasts);

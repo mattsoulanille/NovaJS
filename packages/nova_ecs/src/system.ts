@@ -98,6 +98,13 @@ export class System<StepArgTypes extends readonly ArgTypes[] = readonly ArgTypes
     readonly step: SystemArgs<StepArgTypes>['step'];
     readonly events: Set<UnknownEvent>;
     readonly query: Query<StepArgTypes>;
+    /**
+     * Optional narrower query used on broadcast `StepEvent`s (set by
+     * `Provide` / `ProvideAsync` to exclude entities that already have the
+     * provided component via `Without(provided)`). Event-specific invocations
+     * and ambiguity analysis continue to use `query` / `args`.
+     */
+    stepQuery?: Query;
 
     constructor({ name, args, step, before, during, after, events }: SystemArgs<StepArgTypes>) {
         super({name, before, during, after});

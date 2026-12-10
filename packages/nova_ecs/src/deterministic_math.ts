@@ -71,19 +71,14 @@ function kernelCos(x: number): number {
     return w + (((1 - w) - hz) + (z * r));
 }
 
-/** Reduces x to r in [-π/4, π/4] with quadrant n (mod 4). */
-function remPio2(x: number): { n: number, r: number } {
-    const n = Math.floor(x * INV_PIO2 + 0.5);
-    const r = (x - n * PIO2_1) - n * PIO2_1T;
-    return { n: n & 3 | 0, r };
-}
-
 export function sin(x: number): number {
     if (!Number.isFinite(x)) {
         return NaN;
     }
-    const { n, r } = remPio2(x);
-    switch (n) {
+    // Reduces x to r in [-π/4, π/4] with quadrant n (mod 4).
+    const n = Math.floor(x * INV_PIO2 + 0.5);
+    const r = (x - n * PIO2_1) - n * PIO2_1T;
+    switch (n & 3 | 0) {
         case 0: return kernelSin(r);
         case 1: return kernelCos(r);
         case 2: return -kernelSin(r);
@@ -95,8 +90,9 @@ export function cos(x: number): number {
     if (!Number.isFinite(x)) {
         return NaN;
     }
-    const { n, r } = remPio2(x);
-    switch (n) {
+    const n = Math.floor(x * INV_PIO2 + 0.5);
+    const r = (x - n * PIO2_1) - n * PIO2_1T;
+    switch (n & 3 | 0) {
         case 0: return kernelCos(r);
         case 1: return -kernelSin(r);
         case 2: return -kernelCos(r);
@@ -519,13 +515,57 @@ export function cbrt(x: number): number {
     return negative ? -t : t;
 }
 
-export function hypot(...values: number[]): number {
+export function hypot(...values: number[]): number;
+export function hypot(a?: number, b?: number): number {
+    const len = arguments.length;
+    if (len === 2) {
+        const x = +a!;
+        const y = +b!;
+        if (x === Infinity || x === -Infinity || y === Infinity || y === -Infinity) {
+            return Infinity;
+        }
+        if (Number.isNaN(x) || Number.isNaN(y)) {
+            return NaN;
+        }
+        const ax = x < 0 ? -x : x;
+        const ay = y < 0 ? -y : y;
+        const max = ax > ay ? ax : ay;
+        if (max === 0) {
+            return 0;
+        }
+        const sx = x / max;
+        const sy = y / max;
+        return max * Math.sqrt(sx * sx + sy * sy);
+    }
+    if (len === 0) {
+        return 0;
+    }
+    if (len === 1) {
+        const x = +a!;
+        if (x === Infinity || x === -Infinity) {
+            return Infinity;
+        }
+        if (Number.isNaN(x)) {
+            return NaN;
+        }
+        if (x === 0) {
+            return 0;
+        }
+        return x < 0 ? -x : x;
+    }
     let max = 0;
-    for (const value of values) {
+    for (let i = 0; i < len; i++) {
+        const value = +arguments[i];
         if (Number.isNaN(value)) {
             // Infinity beats NaN per spec; check the rest first.
-            if (values.some(v => v === Infinity || v === -Infinity)) {
+            if (max === Infinity) {
                 return Infinity;
+            }
+            for (let j = i + 1; j < len; j++) {
+                const v = +arguments[j];
+                if (v === Infinity || v === -Infinity) {
+                    return Infinity;
+                }
             }
             return NaN;
         }
@@ -541,8 +581,8 @@ export function hypot(...values: number[]): number {
         return Infinity;
     }
     let sum = 0;
-    for (const value of values) {
-        const scaled = value / max;
+    for (let i = 0; i < len; i++) {
+        const scaled = +arguments[i] / max;
         sum += scaled * scaled;
     }
     return max * Math.sqrt(sum);
@@ -665,35 +705,55 @@ export function atanh(x: number): number {
 // order), so even buggy comparators sort deterministically on every
 // engine.
 
-function mergeSort<T>(items: T[], compare: (a: T, b: T) => number): T[] {
-    if (items.length <= 1) {
-        return items;
+/**
+ * Ping-pong top-down merge sort using a single pre-allocated auxiliary array.
+ * Preserves the exact split tree (`mid = lo + ((hi - lo) >> 1)`) and tie
+ * semantics (`!(Number(compare(a, b)) > 0)`) of recursive merge sort with zero
+ * `.slice()` or intermediate array allocations.
+ */
+function mergeSortRange<T>(
+    src: T[],
+    dst: T[],
+    lo: number,
+    hi: number,
+    compare: (a: T, b: T) => number,
+): void {
+    const len = hi - lo;
+    if (len <= 1) {
+        return;
     }
-    const middle = items.length >> 1;
-    const left = mergeSort(items.slice(0, middle), compare);
-    const right = mergeSort(items.slice(middle), compare);
-    const merged: T[] = [];
-    let i = 0;
-    let j = 0;
-    while (i < left.length && j < right.length) {
-        // <= keeps the sort stable: ties take from the left run.
-        if (compare(left[i]!, right[j]!) <= 0) {
-            merged.push(left[i]!);
-            i++;
+    if (len === 2) {
+        const a = src[lo]!;
+        const b = src[lo + 1]!;
+        if (Number(compare(a, b)) > 0) {
+            dst[lo] = b;
+            dst[lo + 1] = a;
         } else {
-            merged.push(right[j]!);
-            j++;
+            dst[lo] = a;
+            dst[lo + 1] = b;
+        }
+        return;
+    }
+    const mid = lo + (len >> 1);
+    mergeSortRange(dst, src, lo, mid, compare);
+    mergeSortRange(dst, src, mid, hi, compare);
+    let i = lo;
+    let j = mid;
+    let k = lo;
+    while (i < mid && j < hi) {
+        // <= keeps the sort stable (and treats NaN as a tie): take from left.
+        if (!(Number(compare(src[i]!, src[j]!)) > 0)) {
+            dst[k++] = src[i++]!;
+        } else {
+            dst[k++] = src[j++]!;
         }
     }
-    while (i < left.length) {
-        merged.push(left[i]!);
-        i++;
+    while (i < mid) {
+        dst[k++] = src[i++]!;
     }
-    while (j < right.length) {
-        merged.push(right[j]!);
-        j++;
+    while (j < hi) {
+        dst[k++] = src[j++]!;
     }
-    return merged;
 }
 
 /** The spec's default comparator: lexicographic on String(value). */
@@ -710,8 +770,24 @@ function deterministicSort<T>(this: T[],
             + 'function or undefined');
     }
     const length = this.length >>> 0;
+    if (length <= 1) {
+        return this;
+    }
+    const compare = comparator ?? defaultComparator;
+    if (length === 2 && 0 in this && 1 in this) {
+        const a = this[0] as T;
+        const b = this[1] as T;
+        if (a !== undefined && b !== undefined) {
+            if (Number(compare(a, b)) > 0) {
+                this[0] = b;
+                this[1] = a;
+            }
+            return this;
+        }
+    }
     // Per spec: holes sort past undefineds, which sort past values.
-    const items: T[] = [];
+    const aux = new Array<T>(length);
+    let n = 0;
     let undefinedCount = 0;
     for (let i = 0; i < length; i++) {
         if (!(i in this)) {
@@ -721,21 +797,29 @@ function deterministicSort<T>(this: T[],
         if (value === undefined) {
             undefinedCount++;
         } else {
-            items.push(value);
+            aux[n++] = value;
         }
     }
-    const compare = comparator ?? defaultComparator;
-    const sorted = mergeSort(items, (a, b) => {
-        const result = Number(compare(a, b));
-        return result < 0 ? -1 : result > 0 ? 1 : 0;
-    });
-    for (let i = 0; i < sorted.length; i++) {
-        this[i] = sorted[i]!;
+    if (n === length) {
+        // Dense array with no undefineds: aux is an exact copy of `this`,
+        // so ping-pong merge sort writes the final sorted order into `this`.
+        mergeSortRange(aux, this, 0, length, compare);
+        return this;
+    }
+    aux.length = n;
+    if (n > 1) {
+        const dst = aux.slice();
+        mergeSortRange(aux, dst, 0, n, compare);
+        for (let i = 0; i < n; i++) {
+            this[i] = dst[i]!;
+        }
+    } else if (n === 1) {
+        this[0] = aux[0]!;
     }
     for (let i = 0; i < undefinedCount; i++) {
-        this[sorted.length + i] = undefined as T;
+        this[n + i] = undefined as T;
     }
-    for (let i = sorted.length + undefinedCount; i < length; i++) {
+    for (let i = n + undefinedCount; i < length; i++) {
         delete this[i];
     }
     return this;

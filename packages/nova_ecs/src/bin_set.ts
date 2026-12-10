@@ -1,5 +1,3 @@
-import { DefaultMap } from "./utils.js";
-
 export class BinSet<T> {
     bits: number[] = [];
 
@@ -13,6 +11,10 @@ export class BinSet<T> {
         this.binSetCollection.delete(this, val);
     }
 
+    has(val: T): boolean {
+        return this.binSetCollection.has(this, val);
+    }
+
     toSet(): Set<T> {
         return this.binSetCollection.toSet(this);
     }
@@ -20,50 +22,143 @@ export class BinSet<T> {
     isSubsetOf(other: BinSet<T>) {
         return this.binSetCollection.subset(this, other);
     }
+
+    isDisjointFrom(other: BinSet<T>): boolean {
+        return this.binSetCollection.disjoint(this, other);
+    }
 };
 
-// JavaScript treats all numbers as 32 bit integers for bitwise ops.
-const BITS_PER_NUMBER = 32;
+interface CachedBinItem {
+    _binBit: number;
+    _binIndex: number;
+    _binMask: number;
+}
 
 export class BinSetCollection<T> {
-    private bitMap: DefaultMap<T, number>;
+    private bitMap = new Map<T, number>();
     private currentBit = 0;
+    private readonly useItemCache: boolean;
 
-    constructor() {
-        this.bitMap = new DefaultMap(() => this.currentBit++);
+    constructor(useItemCache = false) {
+        this.useItemCache = useItemCache;
+    }
+
+    getBit(val: T): number {
+        if (this.useItemCache && val !== null && typeof val === 'object'
+            && '_binBit' in (val as object)) {
+            const item = val as unknown as CachedBinItem;
+            let bit = item._binBit;
+            if (bit === -1) {
+                bit = this.currentBit++;
+                this.bitMap.set(val, bit);
+                item._binBit = bit;
+                item._binIndex = bit >>> 5;
+                item._binMask = 1 << (bit & 31);
+            }
+            return bit;
+        }
+        let bit = this.bitMap.get(val);
+        if (bit === undefined) {
+            bit = this.currentBit++;
+            this.bitMap.set(val, bit);
+        }
+        return bit;
     }
 
     of(s: ReadonlySet<T>): BinSet<T> {
         const binSet = new BinSet(this);
         for (const val of s) {
-            binSet.add(val);
+            this.add(binSet, val);
         }
 
         return binSet;
     }
 
-    private getIndexAndVal(val: T) {
-        const bit = this.bitMap.get(val);
-        const bitIndex = Math.floor(bit / BITS_PER_NUMBER);
-        const bitVal = 1 << (bit % BITS_PER_NUMBER);
-        return [bitIndex, bitVal];
-    }
-
     add(s: BinSet<T>, val: T) {
-        const [bitIndex, bitVal] = this.getIndexAndVal(val);
-        s.bits[bitIndex] |= bitVal;
+        let bitIndex: number;
+        let bitVal: number;
+        if (this.useItemCache && val !== null && typeof val === 'object'
+            && '_binIndex' in (val as object)) {
+            const item = val as unknown as CachedBinItem;
+            bitIndex = item._binIndex;
+            if (bitIndex === -1) {
+                const bit = this.currentBit++;
+                this.bitMap.set(val, bit);
+                item._binBit = bit;
+                bitIndex = bit >>> 5;
+                bitVal = 1 << (bit & 31);
+                item._binIndex = bitIndex;
+                item._binMask = bitVal;
+            } else {
+                bitVal = item._binMask;
+            }
+        } else {
+            const bit = this.getBit(val);
+            bitIndex = bit >>> 5;
+            bitVal = 1 << (bit & 31);
+        }
+        const bits = s.bits;
+        while (bits.length <= bitIndex) {
+            bits.push(0);
+        }
+        bits[bitIndex] |= bitVal;
     }
 
     delete(s: BinSet<T>, val: T) {
-        const [bitIndex, bitVal] = this.getIndexAndVal(val);
-        s.bits[bitIndex] &= ~bitVal;
+        let bitIndex: number;
+        let bitVal: number;
+        if (this.useItemCache && val !== null && typeof val === 'object'
+            && '_binIndex' in (val as object)) {
+            const item = val as unknown as CachedBinItem;
+            bitIndex = item._binIndex;
+            if (bitIndex === -1) {
+                return;
+            }
+            bitVal = item._binMask;
+        } else {
+            const bit = this.bitMap.get(val);
+            if (bit === undefined) {
+                return;
+            }
+            bitIndex = bit >>> 5;
+            bitVal = 1 << (bit & 31);
+        }
+        const bits = s.bits;
+        if (bitIndex < bits.length) {
+            bits[bitIndex] &= ~bitVal;
+        }
+    }
+
+    has(s: BinSet<T>, val: T): boolean {
+        let bitIndex: number;
+        let bitVal: number;
+        if (this.useItemCache && val !== null && typeof val === 'object'
+            && '_binIndex' in (val as object)) {
+            const item = val as unknown as CachedBinItem;
+            bitIndex = item._binIndex;
+            if (bitIndex === -1) {
+                return false;
+            }
+            bitVal = item._binMask;
+        } else {
+            const bit = this.bitMap.get(val);
+            if (bit === undefined) {
+                return false;
+            }
+            bitIndex = bit >>> 5;
+            bitVal = 1 << (bit & 31);
+        }
+        const bits = s.bits;
+        return bitIndex < bits.length && (bits[bitIndex]! & bitVal) !== 0;
     }
 
     toSet(binSet: BinSet<T>): Set<T> {
         const s = new Set<T>();
-        for (const val of this.bitMap.keys()) {
-            const [bitIndex, bitVal] = this.getIndexAndVal(val);
-            if (binSet.bits[bitIndex] & bitVal) {
+        const bits = binSet.bits;
+        const len = bits.length;
+        for (const [val, bit] of this.bitMap) {
+            const bitIndex = bit >>> 5;
+            if (bitIndex < len && (bits[bitIndex]! & (1 << (bit & 31))) !== 0) {
                 s.add(val);
             }
         }
@@ -75,9 +170,34 @@ export class BinSetCollection<T> {
             throw new Error('Cannot compare BinSetVals across BinSets');
         }
 
-        const len = Math.max(a.bits.length, b.bits.length);
+        const aBits = a.bits;
+        const bBits = b.bits;
+        const aLen = aBits.length;
+        const bLen = bBits.length;
+        const common = aLen < bLen ? aLen : bLen;
+        for (let i = 0; i < common; i++) {
+            if ((aBits[i]! & bBits[i]!) !== aBits[i]!) {
+                return false;
+            }
+        }
+        for (let i = common; i < aLen; i++) {
+            if (aBits[i]! !== 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    disjoint(a: BinSet<T>, b: BinSet<T>): boolean {
+        if (a.binSetCollection !== b.binSetCollection) {
+            throw new Error('Cannot compare BinSetVals across BinSets');
+        }
+
+        const aBits = a.bits;
+        const bBits = b.bits;
+        const len = aBits.length < bBits.length ? aBits.length : bBits.length;
         for (let i = 0; i < len; i++) {
-            if (((a.bits[i] ?? 0) | (b.bits[i] ?? 0)) !== (b.bits[i] ?? 0)) {
+            if ((aBits[i]! & bBits[i]!) !== 0) {
                 return false;
             }
         }
@@ -85,4 +205,4 @@ export class BinSetCollection<T> {
     }
 }
 
-export const BinSetC = new BinSetCollection<any>();
+export const BinSetC = new BinSetCollection<any>(true);

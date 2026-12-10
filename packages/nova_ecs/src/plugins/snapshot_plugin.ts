@@ -2,10 +2,14 @@ import { isLeft } from 'fp-ts/lib/Either.js';
 import * as t from 'io-ts';
 import { AsyncSystemResource } from '../async_system.js';
 import { Component, UnknownComponent } from '../component.js';
+import { Angle } from '../datatypes/angle.js';
+import { Position } from '../datatypes/position.js';
+import { Vector } from '../datatypes/vector.js';
 import { Entity } from '../entity.js';
 import { AsyncProviderResource } from '../provide_async.js';
 import { Resource } from '../resource.js';
 import { World } from '../world.js';
+import { MovementState, MovementStateComponent } from './movement_plugin.js';
 import { Serializer, SerializerResource } from './serializer_plugin.js';
 import { TimeResource } from './time_plugin.js';
 
@@ -22,7 +26,39 @@ import { TimeResource } from './time_plugin.js';
 export type ComponentSnapshotPolicy<Data = unknown> =
     | { policy: 'codec' }
     | { policy: 'share' }
-    | { policy: 'clone', clone: (data: Data) => Data }
+    | {
+        policy: 'clone',
+        clone: (data: Data) => Data,
+        /**
+         * Optional in-place restore hook for mutable flat-value components
+         * (e.g. MovementState, Stat). When an entity already holds `existing`
+         * during an in-place rollback restore, copies `saved` fields into
+         * `existing` without replacing the component reference or invalidating
+         * QueryCache rows. Must NEVER mutate `saved`.
+         */
+        restoreInPlace?: (existing: Data, saved: Data) => void,
+    }
+    | {
+        /**
+         * Compact snapshot representation: `save` captures a minimal immutable
+         * value (e.g. a single number for an undamaged Stat, or a string for
+         * TargetComponent), `restore` rebuilds `Data` for new entities, and
+         * optional `restoreInPlace` updates an existing component in place.
+         */
+        policy: 'compact',
+        save: (data: Data) => unknown,
+        restore: (saved: unknown) => Data,
+        restoreInPlace?: (existing: Data, saved: unknown) => void,
+    }
+    | {
+        /**
+         * Per-entity conditional sharing: shares by reference when `shareIf`
+         * holds for the entity's component map, otherwise uses `fallback`.
+         */
+        policy: 'shareIf',
+        shareIf: (entity: Entity) => boolean,
+        fallback: ComponentSnapshotPolicy<Data>,
+    }
     | { policy: 'skip' };
 
 export interface ResourceSnapshotPolicy {
@@ -57,12 +93,25 @@ export class SnapshotPolicies {
      * recomputed before use, local machinery references).
      */
     readonly wireDerived = new Set<UnknownComponent>();
+    /**
+     * Per-entity conditional wire-derived predicates: when the predicate
+     * returns true for an entity's component presence function, `component`
+     * is omitted from wire snapshots and re-derived on restore.
+     */
+    readonly wireDerivedPredicates = new Map<
+        UnknownComponent,
+        (hasComponent: (component: UnknownComponent) => boolean,
+         getComponent: (component: UnknownComponent) => unknown) => boolean
+    >();
     /** Component names wire-skipped without an explicit decision. */
     readonly unhandledWire = new Set<string>();
+    /** @internal Monotonic version bumped whenever snapshot policies change. */
+    _version = 0;
 
     set<Data>(component: Component<Data>, policy: ComponentSnapshotPolicy<Data>) {
         this.components.set(component as UnknownComponent,
             policy as ComponentSnapshotPolicy);
+        this._version++;
     }
 
     setWire<Data>(component: Component<Data>, codec: WireComponentCodec<Data>) {
@@ -72,6 +121,14 @@ export class SnapshotPolicies {
 
     setWireDerived(component: Component<unknown>) {
         this.wireDerived.add(component as UnknownComponent);
+    }
+
+    setWireDerivedIf(
+        component: Component<any>,
+        predicate: (hasComponent: (component: UnknownComponent) => boolean,
+            getComponent: (component: UnknownComponent) => unknown) => boolean,
+    ) {
+        this.wireDerivedPredicates.set(component as UnknownComponent, predicate);
     }
 
     addResource(policy: ResourceSnapshotPolicy) {
@@ -235,20 +292,317 @@ function cloneEncodedInner<T>(value: T, seen: Map<object, unknown>): T {
     return copy as T;
 }
 
-interface SnapshotEntity {
-    uuid: string;
-    name?: string;
-    components: StoredComponent[];
+const SPEC_CLONE = 0;
+const SPEC_COMPACT = 1;
+const SPEC_CODEC = 2;
+
+const MOV_STRIDE = 9;
+const MOV_FLAG_TURN_BACK = 1;
+const MOV_FLAG_TURNTO_NULL = 1 << 1;
+const MOV_FLAG_TURNTO_ANGLE = 2 << 1;
+const MOV_FLAG_TURNTO_STRING = 3 << 1;
+const MOV_FLAG_HAS_EXTRAS = 1 << 3;
+
+interface MovementExtras {
+    turnToStr?: string;
+    targetSpeed?: number;
+    teleportCount?: number;
+}
+
+interface MutableSpec {
+    readonly component: UnknownComponent;
+    readonly kind: number;
+    readonly save?: (data: unknown) => unknown;
+    readonly restore?: (saved: unknown) => unknown;
+    readonly restoreInPlace?: (existing: unknown, saved: unknown) => void;
+}
+
+interface EntitySnapCache {
+    readonly structVersion: number;
+    readonly policies: SnapshotPolicies;
+    readonly policiesVersion: number;
+    readonly serializer: Serializer | undefined;
+    readonly serializerSize: number;
+    /** Immutable `[component, value]` entries for all `'share'` components. */
+    readonly staticEntries: readonly (readonly [UnknownComponent, unknown])[];
+    /** Specs for mutable (`'clone'`, `'compact'`, and `'codec'`) components (excluding packed MovementState). */
+    readonly mutableSpecs: readonly MutableSpec[];
+    /** True if MovementStateComponent is packed into WorldSnapshot.movData. */
+    readonly hasPackedMovement: boolean;
+    /** True if any component on the entity was skipped (explicit `'skip'` or unregistered). */
+    readonly hasSkipped: boolean;
+    /**
+     * Original `entity.components` iteration order for `wireSnapshotOfSnapshot`:
+     * `-1` = packed MovementState, `0..staticEntries.length-1` = staticEntries[k],
+     * `staticEntries.length + j` = mutableSpecs[j].
+     */
+    readonly wireOrder: readonly number[];
 }
 
 export interface WorldSnapshot {
-    entities: SnapshotEntity[];
-    singleton: StoredComponent[];
-    resources: unknown[];
+    readonly count: number;
+    /** Alias of `uuids` (length === `count`) for callers checking `snapshot.entities.length`. */
+    readonly entities: readonly string[];
+    readonly uuids: string[];
+    readonly names: (string | undefined)[];
+    readonly caches: EntitySnapCache[];
+    readonly movData: Float64Array | undefined;
+    readonly movExtras: Map<number, MovementExtras> | undefined;
+    readonly m0: unknown[];
+    readonly m1: unknown[];
+    readonly m2: unknown[];
+    readonly mRest: Map<number, unknown[]> | undefined;
+    readonly singleton: StoredComponent[];
+    readonly resources: unknown[];
 }
 
 const CODEC_POLICY: ComponentSnapshotPolicy = { policy: 'codec' };
 const SKIP_POLICY: ComponentSnapshotPolicy = { policy: 'skip' };
+
+function packMovementState(
+    ms: MovementState,
+    movData: Float64Array,
+    base: number,
+    index: number,
+    movExtras: Map<number, MovementExtras> | undefined,
+): Map<number, MovementExtras> | undefined {
+    movData[base] = ms.position.x;
+    movData[base + 1] = ms.position.y;
+    movData[base + 2] = ms.velocity.x;
+    movData[base + 3] = ms.velocity.y;
+    movData[base + 4] = ms.rotation.angle;
+    movData[base + 5] = ms.turning;
+    movData[base + 6] = ms.accelerating;
+    let flags = ms.turnBack ? MOV_FLAG_TURN_BACK : 0;
+    const turnTo = ms.turnTo;
+    let turnToStr: string | undefined;
+    if (turnTo === null) {
+        flags |= MOV_FLAG_TURNTO_NULL;
+    } else if (turnTo instanceof Angle) {
+        flags |= MOV_FLAG_TURNTO_ANGLE;
+        movData[base + 8] = turnTo.angle;
+    } else if (typeof turnTo === 'string') {
+        flags |= MOV_FLAG_TURNTO_STRING;
+        turnToStr = turnTo;
+    }
+    const targetSpeed = ms.targetSpeed;
+    const teleportCount = ms.teleportCount;
+    if (turnToStr !== undefined || targetSpeed !== undefined || teleportCount !== undefined) {
+        flags |= MOV_FLAG_HAS_EXTRAS;
+        if (movExtras === undefined) {
+            movExtras = new Map<number, MovementExtras>();
+        }
+        movExtras.set(index, { turnToStr, targetSpeed, teleportCount });
+    }
+    movData[base + 7] = flags;
+    return movExtras;
+}
+
+function buildMovementStateFromPacked(
+    movData: Float64Array,
+    base: number,
+    index: number,
+    movExtras: Map<number, MovementExtras> | undefined,
+): MovementState {
+    const flags = movData[base + 7]!;
+    const ms: MovementState = {
+        position: new Position(movData[base]!, movData[base + 1]!),
+        velocity: new Vector(movData[base + 2]!, movData[base + 3]!),
+        rotation: new Angle(movData[base + 4]!),
+        turning: movData[base + 5]!,
+        accelerating: movData[base + 6]!,
+        turnBack: (flags & MOV_FLAG_TURN_BACK) !== 0,
+    };
+    const turnToKind = (flags >> 1) & 3;
+    if (turnToKind === 1) {
+        ms.turnTo = null;
+    } else if (turnToKind === 2) {
+        ms.turnTo = new Angle(movData[base + 8]!);
+    } else if (turnToKind === 3) {
+        ms.turnTo = movExtras!.get(index)!.turnToStr;
+    }
+    if ((flags & MOV_FLAG_HAS_EXTRAS) !== 0) {
+        const ex = movExtras!.get(index)!;
+        if (ex.targetSpeed !== undefined) ms.targetSpeed = ex.targetSpeed;
+        if (ex.teleportCount !== undefined) ms.teleportCount = ex.teleportCount;
+    }
+    return ms;
+}
+
+function restoreMovementStateInPlaceFromPacked(
+    existing: MovementState,
+    movData: Float64Array,
+    base: number,
+    index: number,
+    movExtras: Map<number, MovementExtras> | undefined,
+): void {
+    const px = movData[base]!;
+    const py = movData[base + 1]!;
+    if (!Object.is(existing.position.x, px) || !Object.is(existing.position.y, py)) {
+        existing.position = new Position(px, py);
+    }
+    const vx = movData[base + 2]!;
+    const vy = movData[base + 3]!;
+    if (!Object.is(existing.velocity.x, vx) || !Object.is(existing.velocity.y, vy)) {
+        existing.velocity = new Vector(vx, vy);
+    }
+    const rot = movData[base + 4]!;
+    if (!Object.is(existing.rotation.angle, rot)) {
+        existing.rotation = new Angle(rot);
+    }
+    existing.turning = movData[base + 5]!;
+    existing.accelerating = movData[base + 6]!;
+    const flags = movData[base + 7]!;
+    existing.turnBack = (flags & MOV_FLAG_TURN_BACK) !== 0;
+    const turnToKind = (flags >> 1) & 3;
+    if (turnToKind === 0) {
+        if (existing.turnTo !== undefined) delete existing.turnTo;
+    } else if (turnToKind === 1) {
+        existing.turnTo = null;
+    } else if (turnToKind === 2) {
+        const ttAngle = movData[base + 8]!;
+        if (!(existing.turnTo instanceof Angle) || !Object.is(existing.turnTo.angle, ttAngle)) {
+            existing.turnTo = new Angle(ttAngle);
+        }
+    } else {
+        existing.turnTo = movExtras!.get(index)!.turnToStr;
+    }
+    if ((flags & MOV_FLAG_HAS_EXTRAS) !== 0) {
+        const ex = movExtras!.get(index)!;
+        if (ex.targetSpeed !== undefined) {
+            existing.targetSpeed = ex.targetSpeed;
+        } else if (existing.targetSpeed !== undefined) {
+            delete existing.targetSpeed;
+        }
+        if (ex.teleportCount !== undefined) {
+            existing.teleportCount = ex.teleportCount;
+        } else if (existing.teleportCount !== undefined) {
+            delete existing.teleportCount;
+        }
+    } else {
+        if (existing.targetSpeed !== undefined) delete existing.targetSpeed;
+        if (existing.teleportCount !== undefined) delete existing.teleportCount;
+    }
+}
+
+function getOrBuildEntitySnapCache(
+    serializer: Serializer | undefined,
+    entity: Entity,
+    policies: SnapshotPolicies,
+    serializerSize: number,
+): EntitySnapCache {
+    const existing = entity._snapCache as EntitySnapCache | undefined;
+    if (existing !== undefined
+        && existing.structVersion === entity._structVersion
+        && existing.policies === policies
+        && existing.policiesVersion === policies._version
+        && existing.serializer === serializer
+        && existing.serializerSize === serializerSize) {
+        return existing;
+    }
+
+    const staticEntries: [UnknownComponent, unknown][] = [];
+    const mutableSpecs: MutableSpec[] = [];
+    // Temporary tags in original component insertion order:
+    // -1 = packed MovementState, >= 0 = static index, <= -2 = -(mutableIndex + 2)
+    const rawOrder: number[] = [];
+    let hasPackedMovement = false;
+    let hasSkipped = false;
+    const policyMap = policies.components;
+    const compTypes = serializer?.componentTypes;
+
+    for (const [component, data] of entity.components) {
+        let policy = policyMap.get(component);
+        if (policy === undefined) {
+            policy = compTypes !== undefined && compTypes.has(component)
+                ? CODEC_POLICY : SKIP_POLICY;
+        }
+        while (policy.policy === 'shareIf') {
+            policy = policy.shareIf(entity) ? { policy: 'share' } : policy.fallback;
+        }
+        if (component === (MovementStateComponent as UnknownComponent)
+            && policy.policy === 'clone'
+            && policy.restoreInPlace !== undefined) {
+            hasPackedMovement = true;
+            rawOrder.push(-1);
+            continue;
+        }
+        switch (policy.policy) {
+            case 'share':
+                rawOrder.push(staticEntries.length);
+                staticEntries.push([component, data]);
+                break;
+            case 'clone':
+                rawOrder.push(-(mutableSpecs.length + 2));
+                mutableSpecs.push({
+                    component,
+                    kind: SPEC_CLONE,
+                    save: policy.clone,
+                    restore: policy.clone,
+                    restoreInPlace: policy.restoreInPlace,
+                });
+                break;
+            case 'compact':
+                rawOrder.push(-(mutableSpecs.length + 2));
+                mutableSpecs.push({
+                    component,
+                    kind: SPEC_COMPACT,
+                    save: policy.save,
+                    restore: policy.restore,
+                    restoreInPlace: policy.restoreInPlace,
+                });
+                break;
+            case 'codec':
+                rawOrder.push(-(mutableSpecs.length + 2));
+                mutableSpecs.push({
+                    component,
+                    kind: SPEC_CODEC,
+                });
+                break;
+            case 'skip':
+                hasSkipped = true;
+                if (!policyMap.has(component)) {
+                    policies.unhandled.add(component.name);
+                }
+                break;
+        }
+    }
+
+    const staticLen = staticEntries.length;
+    for (let i = 0; i < rawOrder.length; i++) {
+        const tag = rawOrder[i]!;
+        if (tag <= -2) {
+            rawOrder[i] = staticLen + (-tag - 2);
+        }
+    }
+
+    const cache: EntitySnapCache = {
+        structVersion: entity._structVersion,
+        policies,
+        policiesVersion: policies._version,
+        serializer,
+        serializerSize,
+        staticEntries,
+        mutableSpecs,
+        hasPackedMovement,
+        hasSkipped,
+        wireOrder: rawOrder,
+    };
+    entity._snapCache = cache;
+    return cache;
+}
+
+function captureOneMutable(
+    serializer: Serializer | undefined,
+    comps: Entity['components'],
+    spec: MutableSpec,
+): unknown {
+    const data = comps.get(spec.component);
+    if (spec.kind !== SPEC_CODEC) {
+        return spec.save!(data);
+    }
+    return cloneEncoded(serializer!.encodeComponent(spec.component, data));
+}
 
 function snapshotComponents(serializer: Serializer | undefined, entity: Entity,
     policies: SnapshotPolicies): StoredComponent[] {
@@ -259,12 +613,18 @@ function snapshotComponents(serializer: Serializer | undefined, entity: Entity,
             policy = serializer?.hasComponent(component)
                 ? CODEC_POLICY : SKIP_POLICY;
         }
+        while (policy.policy === 'shareIf') {
+            policy = policy.shareIf(entity) ? { policy: 'share' } : policy.fallback;
+        }
         switch (policy.policy) {
             case 'share':
                 stored.push([component, data, 'value']);
                 break;
             case 'clone':
                 stored.push([component, policy.clone(data), 'value']);
+                break;
+            case 'compact':
+                stored.push([component, policy.restore(policy.save(data)), 'value']);
                 break;
             case 'codec':
                 // io-ts optimizes all-identity codecs (e.g. VectorLike,
@@ -286,10 +646,10 @@ function snapshotComponents(serializer: Serializer | undefined, entity: Entity,
     return stored;
 }
 
-function restoreComponents(world: World, entity: Entity,
+function restoreComponents(serializer: Serializer | undefined, entity: Entity,
     stored: StoredComponent[], policies: SnapshotPolicies) {
-    const serializer = world.resources.get(SerializerResource);
-    for (const [component, data, kind] of stored) {
+    for (let i = 0; i < stored.length; i++) {
+        const [component, data, kind] = stored[i]!;
         if (kind === 'encoded') {
             // Clone before decoding: identity codecs return their
             // input, so without this the entity would hold (and
@@ -300,19 +660,199 @@ function restoreComponents(world: World, entity: Entity,
             if (!decoded || isLeft(decoded)) {
                 throw new Error(`Failed to restore component ${component.name}`);
             }
-            entity.components.set(component, decoded.right[1]);
+            const value = decoded.right[1];
+            if (value === undefined && entity.components.has(component)
+                && entity.components.get(component) === undefined) {
+                continue;
+            }
+            entity.components.set(component, value);
             continue;
         }
-        const policy = policies.components.get(component);
+        let policy = policies.components.get(component);
+        while (policy?.policy === 'shareIf') {
+            policy = policy.shareIf(entity) ? { policy: 'share' } : policy.fallback;
+        }
         if (policy?.policy === 'clone') {
             // Clone again on restore so the snapshot's copy stays
             // pristine for later restores.
             entity.components.set(component, policy.clone(data));
+        } else if (policy?.policy === 'compact') {
+            entity.components.set(component, policy.restore(policy.save(data)));
         } else {
+            if (entity.components.has(component)
+                && entity.components.get(component) === data) {
+                continue;
+            }
             entity.components.set(component, data);
         }
     }
 }
+
+function restoreOneMutable(
+    serializer: Serializer | undefined,
+    comps: Entity['components'],
+    spec: MutableSpec,
+    saved: unknown,
+    isExisting: boolean,
+) {
+    if (spec.kind !== SPEC_CODEC) {
+        if (isExisting && spec.restoreInPlace !== undefined) {
+            const existing = comps.get(spec.component);
+            if (existing !== undefined) {
+                spec.restoreInPlace(existing, saved);
+                return;
+            }
+        }
+        comps.set(spec.component, spec.restore!(saved));
+        return;
+    }
+    const decoded = serializer!.decodeComponent(
+        spec.component.name, cloneEncoded(saved));
+    if (!decoded || isLeft(decoded)) {
+        throw new Error(`Failed to restore component ${spec.component.name}`);
+    }
+    const value = decoded.right[1];
+    if (isExisting && value === undefined && comps.has(spec.component)
+        && comps.get(spec.component) === undefined) {
+        return;
+    }
+    comps.set(spec.component, value);
+}
+
+function restoreEntityFromSnapAt(
+    serializer: Serializer | undefined,
+    entity: Entity,
+    snapshot: WorldSnapshot,
+    idx: number,
+    isExisting: boolean,
+) {
+    const cache = snapshot.caches[idx]!;
+    const comps = entity.components;
+    const mutableSpecs = cache.mutableSpecs;
+    const mLen = mutableSpecs.length;
+
+    // Fast path: surviving in-place entity whose component structure and
+    // shared references are untouched and that had no skipped components.
+    if (isExisting
+        && !cache.hasSkipped
+        && entity._snapCache === cache
+        && entity._structVersion === cache.structVersion) {
+        if (cache.hasPackedMovement) {
+            const existingMs = comps.get(MovementStateComponent);
+            if (existingMs !== undefined) {
+                restoreMovementStateInPlaceFromPacked(
+                    existingMs, snapshot.movData!, idx * MOV_STRIDE, idx, snapshot.movExtras);
+            } else {
+                comps.set(MovementStateComponent, buildMovementStateFromPacked(
+                    snapshot.movData!, idx * MOV_STRIDE, idx, snapshot.movExtras));
+            }
+        }
+        if (mLen === 0) {
+            return;
+        }
+        restoreOneMutable(serializer, comps, mutableSpecs[0]!, snapshot.m0[idx], true);
+        if (mLen === 1) {
+            return;
+        }
+        restoreOneMutable(serializer, comps, mutableSpecs[1]!, snapshot.m1[idx], true);
+        if (mLen === 2) {
+            return;
+        }
+        restoreOneMutable(serializer, comps, mutableSpecs[2]!, snapshot.m2[idx], true);
+        if (mLen > 3) {
+            const rest = snapshot.mRest!.get(idx)!;
+            for (let i = 3; i < mLen; i++) {
+                restoreOneMutable(serializer, comps, mutableSpecs[i]!, rest[i - 3], true);
+            }
+        }
+        return;
+    }
+
+    const staticEntries = cache.staticEntries;
+    if (isExisting) {
+        restoreComponentScratch.clear();
+        if (cache.hasPackedMovement) {
+            restoreComponentScratch.add(MovementStateComponent as UnknownComponent);
+        }
+        for (let i = 0; i < staticEntries.length; i++) {
+            restoreComponentScratch.add(staticEntries[i]![0]);
+        }
+        for (let i = 0; i < mLen; i++) {
+            restoreComponentScratch.add(mutableSpecs[i]!.component);
+        }
+        let toRemove: UnknownComponent[] | undefined;
+        for (const component of comps.keys()) {
+            if (!restoreComponentScratch.has(component)) {
+                if (toRemove === undefined) {
+                    toRemove = [];
+                }
+                toRemove.push(component);
+            }
+        }
+        if (toRemove !== undefined) {
+            for (let i = 0; i < toRemove.length; i++) {
+                comps.delete(toRemove[i]!);
+            }
+        }
+        for (let i = 0; i < staticEntries.length; i++) {
+            const entry = staticEntries[i]!;
+            const comp = entry[0];
+            const val = entry[1];
+            if (comps.has(comp) && comps.get(comp) === val) {
+                continue;
+            }
+            comps.set(comp, val);
+        }
+    } else {
+        for (let i = 0; i < staticEntries.length; i++) {
+            const entry = staticEntries[i]!;
+            comps.set(entry[0], entry[1]);
+        }
+    }
+
+    if (cache.hasPackedMovement) {
+        if (isExisting) {
+            const existingMs = comps.get(MovementStateComponent);
+            if (existingMs !== undefined) {
+                restoreMovementStateInPlaceFromPacked(
+                    existingMs, snapshot.movData!, idx * MOV_STRIDE, idx, snapshot.movExtras);
+            } else {
+                comps.set(MovementStateComponent, buildMovementStateFromPacked(
+                    snapshot.movData!, idx * MOV_STRIDE, idx, snapshot.movExtras));
+            }
+        } else {
+            comps.set(MovementStateComponent, buildMovementStateFromPacked(
+                snapshot.movData!, idx * MOV_STRIDE, idx, snapshot.movExtras));
+        }
+    }
+
+    if (mLen === 0) {
+        return;
+    }
+    restoreOneMutable(serializer, comps, mutableSpecs[0]!, snapshot.m0[idx], isExisting);
+    if (mLen === 1) {
+        return;
+    }
+    restoreOneMutable(serializer, comps, mutableSpecs[1]!, snapshot.m1[idx], isExisting);
+    if (mLen === 2) {
+        return;
+    }
+    restoreOneMutable(serializer, comps, mutableSpecs[2]!, snapshot.m2[idx], isExisting);
+    if (mLen > 3) {
+        const rest = snapshot.mRest!.get(idx)!;
+        for (let i = 3; i < mLen; i++) {
+            restoreOneMutable(serializer, comps, mutableSpecs[i]!, rest[i - 3], isExisting);
+        }
+    }
+}
+
+/**
+ * Reusable scratch set for pruning components not present in a snapshot
+ * entity during in-place restore.
+ */
+const restoreComponentScratch = new Set<UnknownComponent>();
+const restoreUuidScratch = new Set<string>();
+const restorePrefixEntities: Entity[] = [];
 
 /**
  * Whether snapshotComponents would capture `component` — the policy
@@ -410,22 +950,74 @@ export function snapshotWorld(world: World): WorldSnapshot {
     checkEventQueueEmpty(world);
 
     const serializer = world.resources.get(SerializerResource);
-    const entities: SnapshotEntity[] = [];
+    const serializerSize = serializer?.componentTypes.size ?? 0;
+    const expectedCount = world.entities.has('singleton')
+        ? world.entities.size - 1 : world.entities.size;
+    const uuids = new Array<string>(expectedCount);
+    const names = new Array<string | undefined>(expectedCount);
+    const caches = new Array<EntitySnapCache>(expectedCount);
+    const m0 = new Array<unknown>(expectedCount);
+    const m1 = new Array<unknown>(expectedCount);
+    const m2 = new Array<unknown>(expectedCount);
+    let movData: Float64Array | undefined;
+    let movExtras: Map<number, MovementExtras> | undefined;
+    let mRest: Map<number, unknown[]> | undefined;
+    let eIdx = 0;
     let singleton: StoredComponent[] = [];
     for (const [uuid, entity] of world.entities) {
         if (uuid === 'singleton') {
             singleton = snapshotComponents(serializer, entity, policies);
             continue;
         }
-        entities.push({
-            uuid,
-            name: entity.name,
-            components: snapshotComponents(serializer, entity, policies),
-        });
+        const cache = getOrBuildEntitySnapCache(
+            serializer, entity, policies, serializerSize);
+        const idx = eIdx++;
+        uuids[idx] = uuid;
+        names[idx] = entity.name;
+        caches[idx] = cache;
+        const comps = entity.components;
+        if (cache.hasPackedMovement) {
+            if (movData === undefined) {
+                movData = new Float64Array(expectedCount * MOV_STRIDE);
+            }
+            movExtras = packMovementState(
+                comps.get(MovementStateComponent)!, movData, idx * MOV_STRIDE, idx, movExtras);
+        }
+        const specs = cache.mutableSpecs;
+        const len = specs.length;
+        if (len > 0) {
+            m0[idx] = captureOneMutable(serializer, comps, specs[0]!);
+            if (len > 1) {
+                m1[idx] = captureOneMutable(serializer, comps, specs[1]!);
+                if (len > 2) {
+                    m2[idx] = captureOneMutable(serializer, comps, specs[2]!);
+                    if (len > 3) {
+                        const rest = new Array<unknown>(len - 3);
+                        for (let i = 3; i < len; i++) {
+                            rest[i - 3] = captureOneMutable(serializer, comps, specs[i]!);
+                        }
+                        if (mRest === undefined) {
+                            mRest = new Map<number, unknown[]>();
+                        }
+                        mRest.set(idx, rest);
+                    }
+                }
+            }
+        }
     }
 
     return {
-        entities,
+        count: eIdx,
+        entities: uuids,
+        uuids,
+        names,
+        caches,
+        movData,
+        movExtras,
+        m0,
+        m1,
+        m2,
+        mRest,
         singleton,
         resources: policies.resources.map(resource => resource.save()),
     };
@@ -467,6 +1059,7 @@ function resetAsyncState(world: World) {
     const asyncSystems = world.resources.get(AsyncSystemResource);
     if (asyncSystems) {
         asyncSystems.systems.clear();
+        asyncSystems.pendingPatches.clear();
         asyncSystems.done = Promise.resolve();
     }
     world.resources.get(AsyncProviderResource)?.clear();
@@ -474,8 +1067,13 @@ function resetAsyncState(world: World) {
 
 /**
  * Restores a world to a snapshot's state. `complete` runs on each
- * restored entity before it is inserted, so derived components can be
- * reattached synchronously (no first-step gap during resimulation).
+ * restored entity, so derived components can be reattached synchronously
+ * (no first-step gap during resimulation).
+ *
+ * Updates surviving entities in place when their Map insertion order
+ * matches the snapshot's prefix, preserving exact Map order and
+ * `Entity.insertionOrder` while avoiding deleting/recreating unchanged
+ * entities and suppressing transient Add/Delete/Change events during restore.
  */
 export function restoreWorld(world: World, snapshot: WorldSnapshot,
     complete?: (world: World, entity: Entity) => void) {
@@ -485,34 +1083,97 @@ export function restoreWorld(world: World, snapshot: WorldSnapshot,
     }
     checkResourceCount(snapshot.resources.length, policies.resources.length);
 
-    for (const uuid of [...world.entities.keys()]) {
-        if (uuid !== 'singleton') {
+    const serializer = world.resources.get(SerializerResource);
+    const snapCount = snapshot.count;
+    const snapUuidsArr = snapshot.uuids;
+    const snapNamesArr = snapshot.names;
+    restoreUuidScratch.clear();
+    for (let i = 0; i < snapCount; i++) {
+        restoreUuidScratch.add(snapUuidsArr[i]!);
+    }
+
+    world._setRestoring(true);
+    restorePrefixEntities.length = 0;
+    try {
+        let prefixLen = 0;
+        let prefixBroken = false;
+        const toDeleteNotInSnap: string[] = [];
+        const toDetachOutOfOrder: string[] = [];
+
+        for (const [uuid, entity] of world.entities) {
+            if (uuid === 'singleton') {
+                continue;
+            }
+            if (!restoreUuidScratch.has(uuid)) {
+                toDeleteNotInSnap.push(uuid);
+                continue;
+            }
+            if (!prefixBroken && prefixLen < snapCount
+                && snapUuidsArr[prefixLen] === uuid) {
+                restorePrefixEntities.push(entity);
+                prefixLen++;
+            } else {
+                prefixBroken = true;
+                toDetachOutOfOrder.push(uuid);
+            }
+        }
+
+        for (let i = 0; i < toDeleteNotInSnap.length; i++) {
+            world.entities.delete(toDeleteNotInSnap[i]!);
+        }
+
+        const detachedEntities = toDetachOutOfOrder.length > 0
+            ? new Map<string, Entity>() : undefined;
+        for (let i = 0; i < toDetachOutOfOrder.length; i++) {
+            const uuid = toDetachOutOfOrder[i]!;
+            detachedEntities!.set(uuid, world.entities.get(uuid)!);
             world.entities.delete(uuid);
         }
+
+        // Update surviving in-order prefix entities in place.
+        for (let i = 0; i < prefixLen; i++) {
+            const entity = restorePrefixEntities[i]!;
+            entity.name = snapNamesArr[i];
+            restoreEntityFromSnapAt(serializer, entity, snapshot, i, true);
+            complete?.(world, entity);
+        }
+
+        // Insert missing or out-of-order suffix entities in exact snapshot order.
+        for (let i = prefixLen; i < snapCount; i++) {
+            const uuid = snapUuidsArr[i]!;
+            const name = snapNamesArr[i];
+            const reused = detachedEntities?.get(uuid);
+            if (reused !== undefined) {
+                reused.name = name;
+                restoreEntityFromSnapAt(serializer, reused, snapshot, i, true);
+                complete?.(world, reused);
+                world.entities.set(uuid, reused);
+            } else {
+                const entity = new Entity(name);
+                restoreEntityFromSnapAt(serializer, entity, snapshot, i, false);
+                complete?.(world, entity);
+                world.entities.set(uuid, entity);
+            }
+        }
+
+        const singleton = world.entities.get('singleton');
+        if (singleton) {
+            pruneSingleton(singleton,
+                new Set(snapshot.singleton.map(([component]) => component)),
+                component => isSnapshotted(world, policies, component));
+            restoreComponents(serializer, singleton, snapshot.singleton, policies);
+        }
+
+        policies.resources.forEach((resource, i) => {
+            resource.restore(snapshot.resources[i]);
+        });
+    } finally {
+        restorePrefixEntities.length = 0;
+        restoreUuidScratch.clear();
+        world._setRestoring(false);
     }
 
-    for (const snap of snapshot.entities) {
-        const entity = new Entity(snap.name);
-        restoreComponents(world, entity, snap.components, policies);
-        complete?.(world, entity);
-        world.entities.set(snap.uuid, entity);
-    }
-
-    const singleton = world.entities.get('singleton');
-    if (singleton) {
-        pruneSingleton(singleton,
-            new Set(snapshot.singleton.map(([component]) => component)),
-            component => isSnapshotted(world, policies, component));
-        restoreComponents(world, singleton, snapshot.singleton, policies);
-    }
-
-    policies.resources.forEach((resource, i) => {
-        resource.restore(snapshot.resources[i]);
-    });
-
-    // Entity removal/re-insertion above queued Add/Delete events that
-    // did not happen in the restored timeline. Snapshots are taken
-    // between steps (empty queue), so restore that invariant.
+    // Snapshots are taken between steps (empty queue), so restore that invariant.
     world.clearEventQueue();
     resetAsyncState(world);
 }
@@ -635,13 +1296,37 @@ export const WireWorldSnapshotType: t.Type<WireWorldSnapshot, unknown> = t.type(
     resources: t.array(t.unknown),
 });
 
-function wireSnapshotComponents(world: World, entity: Entity,
+function isComponentWireDerived(
+    policies: SnapshotPolicies,
+    component: UnknownComponent,
+    hasComponent: (c: UnknownComponent) => boolean,
+    getComponent: (c: UnknownComponent) => unknown,
+): boolean {
+    if (policies.wireDerived.has(component)) {
+        return true;
+    }
+    const predicate = policies.wireDerivedPredicates.get(component);
+    return predicate !== undefined && predicate(hasComponent, getComponent);
+}
+
+function wireSnapshotComponents(serializer: Serializer | undefined, entity: Entity,
     policies: SnapshotPolicies): WireComponent[] {
-    const serializer = world.resources.get(SerializerResource);
     const stored: WireComponent[] = [];
-    for (const [component, data] of entity.components) {
+    const comps = entity.components;
+    const hasPredicates = policies.wireDerivedPredicates.size > 0;
+    const hasComponent = hasPredicates
+        ? (c: UnknownComponent) => comps.has(c) : undefined;
+    const getComponent = hasPredicates
+        ? (c: UnknownComponent) => comps.get(c) : undefined;
+    for (const [component, data] of comps) {
         if (policies.wireDerived.has(component)) {
             continue;
+        }
+        if (hasPredicates) {
+            const predicate = policies.wireDerivedPredicates.get(component);
+            if (predicate !== undefined && predicate(hasComponent!, getComponent!)) {
+                continue;
+            }
         }
         // toJsonSafe also detaches the stored data: io-ts identity
         // codecs (and passthrough wire codecs) return live objects,
@@ -681,17 +1366,18 @@ export function wireSnapshotWorld(world: World): WireWorldSnapshot {
     }
     checkEventQueueEmpty(world);
 
+    const serializer = world.resources.get(SerializerResource);
     const entities: WireEntity[] = [];
     let singleton: WireComponent[] = [];
     for (const [uuid, entity] of world.entities) {
         if (uuid === 'singleton') {
-            singleton = wireSnapshotComponents(world, entity, policies);
+            singleton = wireSnapshotComponents(serializer, entity, policies);
             continue;
         }
         entities.push({
             uuid,
             name: entity.name,
-            components: wireSnapshotComponents(world, entity, policies),
+            components: wireSnapshotComponents(serializer, entity, policies),
         });
     }
 
@@ -703,12 +1389,110 @@ export function wireSnapshotWorld(world: World): WireWorldSnapshot {
     };
 }
 
+function getSnapMutableValueAt(snapshot: WorldSnapshot, idx: number, i: number): unknown {
+    if (i === 0) return snapshot.m0[idx];
+    if (i === 1) return snapshot.m1[idx];
+    if (i === 2) return snapshot.m2[idx];
+    return snapshot.mRest!.get(idx)![i - 3];
+}
+
+function wireComponentsOfSnapEntityAt(
+    world: World,
+    snapshot: WorldSnapshot,
+    idx: number,
+    policies: SnapshotPolicies,
+): WireComponent[] {
+    const serializer = world.resources.get(SerializerResource);
+    const wire: WireComponent[] = [];
+    const cache = snapshot.caches[idx]!;
+    const { staticEntries, mutableSpecs, hasPackedMovement } = cache;
+    const hasPredicates = policies.wireDerivedPredicates.size > 0;
+    const packedMs = hasPackedMovement
+        ? buildMovementStateFromPacked(snapshot.movData!, idx * MOV_STRIDE, idx, snapshot.movExtras)
+        : undefined;
+    let valueMap: Map<UnknownComponent, unknown> | undefined;
+    const ensureValueMap = () => {
+        if (valueMap === undefined) {
+            valueMap = new Map<UnknownComponent, unknown>();
+            if (hasPackedMovement) {
+                valueMap.set(MovementStateComponent as UnknownComponent, packedMs);
+            }
+            for (let i = 0; i < staticEntries.length; i++) {
+                valueMap.set(staticEntries[i]![0], staticEntries[i]![1]);
+            }
+            for (let i = 0; i < mutableSpecs.length; i++) {
+                const spec = mutableSpecs[i]!;
+                const raw = getSnapMutableValueAt(snapshot, idx, i);
+                valueMap.set(spec.component,
+                    spec.kind === SPEC_COMPACT ? spec.restore!(raw) : raw);
+            }
+        }
+        return valueMap;
+    };
+    const hasComponent = (c: UnknownComponent) => ensureValueMap().has(c);
+    const getComponent = (c: UnknownComponent) => ensureValueMap().get(c);
+
+    const emitOne = (component: UnknownComponent, data: unknown, isEncoded: boolean) => {
+        if (hasPredicates
+            ? isComponentWireDerived(policies, component, hasComponent, getComponent)
+            : policies.wireDerived.has(component)) {
+            return;
+        }
+        const codec = policies.wireCodecs.get(component);
+        if (codec && !isEncoded) {
+            wire.push([component.name, toJsonSafe(codec.encode(data)), 'wire']);
+            return;
+        }
+        if (isEncoded) {
+            wire.push([component.name, toJsonSafe(data), 'serializer']);
+            return;
+        }
+        if (serializer?.hasComponent(component)) {
+            wire.push([component.name, toJsonSafe(
+                serializer.encodeComponent(component, data)), 'serializer']);
+            return;
+        }
+        policies.unhandledWire.add(component.name);
+    };
+
+    const wireOrder = cache.wireOrder;
+    const staticLen = staticEntries.length;
+    for (let i = 0; i < wireOrder.length; i++) {
+        const slot = wireOrder[i]!;
+        if (slot === -1) {
+            emitOne(MovementStateComponent as UnknownComponent, packedMs, false);
+        } else if (slot < staticLen) {
+            const entry = staticEntries[slot]!;
+            emitOne(entry[0], entry[1], false);
+        } else {
+            const mIdx = slot - staticLen;
+            const spec = mutableSpecs[mIdx]!;
+            const raw = getSnapMutableValueAt(snapshot, idx, mIdx);
+            const val = spec.kind === SPEC_COMPACT ? spec.restore!(raw) : raw;
+            emitOne(spec.component, val, spec.kind === SPEC_CODEC);
+        }
+    }
+    return wire;
+}
+
 function wireComponentsOfStored(world: World, stored: StoredComponent[],
     policies: SnapshotPolicies): WireComponent[] {
     const serializer = world.resources.get(SerializerResource);
     const wire: WireComponent[] = [];
+    const hasPredicates = policies.wireDerivedPredicates.size > 0;
+    let valueMap: Map<UnknownComponent, unknown> | undefined;
+    const ensureValueMap = () => {
+        if (valueMap === undefined) {
+            valueMap = new Map(stored.map(([comp, val]) => [comp, val] as const));
+        }
+        return valueMap;
+    };
+    const hasComponent = (c: UnknownComponent) => ensureValueMap().has(c);
+    const getComponent = (c: UnknownComponent) => ensureValueMap().get(c);
     for (const [component, data, kind] of stored) {
-        if (policies.wireDerived.has(component)) {
+        if (hasPredicates
+            ? isComponentWireDerived(policies, component, hasComponent, getComponent)
+            : policies.wireDerived.has(component)) {
             continue;
         }
         const codec = policies.wireCodecs.get(component);
@@ -750,13 +1534,17 @@ export function wireSnapshotOfSnapshot(world: World,
     if (!policies) {
         throw new Error('Expected SnapshotPoliciesResource to exist');
     }
+    const entities = new Array<WireEntity>(snapshot.count);
+    for (let i = 0; i < snapshot.count; i++) {
+        const name = snapshot.names[i];
+        entities[i] = {
+            uuid: snapshot.uuids[i]!,
+            ...(name !== undefined ? { name } : {}),
+            components: wireComponentsOfSnapEntityAt(world, snapshot, i, policies),
+        };
+    }
     return {
-        entities: snapshot.entities.map(entity => ({
-            uuid: entity.uuid,
-            ...(entity.name !== undefined ? { name: entity.name } : {}),
-            components: wireComponentsOfStored(
-                world, entity.components, policies),
-        })),
+        entities,
         singleton: wireComponentsOfStored(world, snapshot.singleton, policies),
         resources: snapshot.resources.map(toJsonSafe),
     };
@@ -770,11 +1558,14 @@ function wireCodecsByName(policies: SnapshotPolicies) {
     return byName;
 }
 
-function restoreWireComponents(world: World, entity: Entity,
-    stored: WireComponent[], policies: SnapshotPolicies) {
-    const serializer = world.resources.get(SerializerResource);
-    const byName = wireCodecsByName(policies);
-    for (const [name, data, encoding] of stored) {
+function restoreWireComponents(
+    serializer: Serializer | undefined,
+    entity: Entity,
+    stored: WireComponent[],
+    byName: Map<string, [UnknownComponent, WireComponentCodec]>,
+) {
+    for (let i = 0; i < stored.length; i++) {
+        const [name, data, encoding] = stored[i]!;
         // fromJsonSafe rebuilds fresh objects, so the same baseline
         // can be restored more than once (a retried join, a repeated
         // resync) even though passthrough/identity decoders hand
@@ -803,7 +1594,12 @@ export function decodeWireEntity(world: World, wireEntity: WireEntity): Entity {
         throw new Error('Expected SnapshotPoliciesResource to exist');
     }
     const entity = new Entity(wireEntity.name);
-    restoreWireComponents(world, entity, wireEntity.components, policies);
+    restoreWireComponents(
+        world.resources.get(SerializerResource),
+        entity,
+        wireEntity.components,
+        wireCodecsByName(policies),
+    );
     return entity;
 }
 
@@ -822,38 +1618,46 @@ export function restoreWireWorldSnapshot(world: World,
     }
     checkResourceCount(snapshot.resources.length, policies.resources.length);
 
-    for (const uuid of [...world.entities.keys()]) {
-        if (uuid !== 'singleton') {
-            world.entities.delete(uuid);
-        }
-    }
+    const serializer = world.resources.get(SerializerResource);
+    const byName = wireCodecsByName(policies);
 
-    for (const wireEntity of snapshot.entities) {
-        const entity = decodeWireEntity(world, wireEntity);
-        complete?.(world, entity);
-        world.entities.set(wireEntity.uuid, entity);
-    }
-
-    const singleton = world.entities.get('singleton');
-    if (singleton) {
-        const serializer = world.resources.get(SerializerResource);
-        const byName = wireCodecsByName(policies);
-        const present = new Set<UnknownComponent>();
-        for (const [name] of snapshot.singleton) {
-            const component = byName.get(name)?.[0]
-                ?? serializer?.componentsByName.get(name);
-            if (component) {
-                present.add(component);
+    world._setRestoring(true);
+    try {
+        for (const uuid of [...world.entities.keys()]) {
+            if (uuid !== 'singleton') {
+                world.entities.delete(uuid);
             }
         }
-        pruneSingleton(singleton, present,
-            component => isWireSnapshotted(world, policies, component));
-        restoreWireComponents(world, singleton, snapshot.singleton, policies);
-    }
 
-    policies.resources.forEach((resource, i) => {
-        resource.restore(fromJsonSafe(snapshot.resources[i]));
-    });
+        for (let i = 0; i < snapshot.entities.length; i++) {
+            const wireEntity = snapshot.entities[i]!;
+            const entity = new Entity(wireEntity.name);
+            restoreWireComponents(serializer, entity, wireEntity.components, byName);
+            complete?.(world, entity);
+            world.entities.set(wireEntity.uuid, entity);
+        }
+
+        const singleton = world.entities.get('singleton');
+        if (singleton) {
+            const present = new Set<UnknownComponent>();
+            for (const [name] of snapshot.singleton) {
+                const component = byName.get(name)?.[0]
+                    ?? serializer?.componentsByName.get(name);
+                if (component) {
+                    present.add(component);
+                }
+            }
+            pruneSingleton(singleton, present,
+                component => isWireSnapshotted(world, policies, component));
+            restoreWireComponents(serializer, singleton, snapshot.singleton, byName);
+        }
+
+        policies.resources.forEach((resource, i) => {
+            resource.restore(fromJsonSafe(snapshot.resources[i]));
+        });
+    } finally {
+        world._setRestoring(false);
+    }
 
     // Same invariant as restoreWorld: snapshots are taken between
     // steps, when the event queue is empty. And the same async reset:

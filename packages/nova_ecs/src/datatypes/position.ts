@@ -1,5 +1,4 @@
 import { isLeft, right } from 'fp-ts/lib/Either.js';
-import { immerable } from 'immer';
 import * as t from 'io-ts';
 import { mod } from './mod.js';
 import { Vector, VectorLike } from './vector.js';
@@ -10,6 +9,9 @@ export const BOUNDARY = 10000;
 export const WORLD_SIZE = BOUNDARY * 2;
 
 function wrap(n: number): number {
+    if (n >= -BOUNDARY && n < BOUNDARY) {
+        return n === 0 ? 0 : n;
+    }
     return mod((n + BOUNDARY), WORLD_SIZE) - BOUNDARY;
 }
 
@@ -46,7 +48,6 @@ export const PositionType = new t.Type<Position, VectorLike>(
 );
 
 export class Position extends Vector {
-    override [immerable] = true;
     static override fromVectorLike(v: VectorLike) {
         return new Position(v.x, v.y);
     }

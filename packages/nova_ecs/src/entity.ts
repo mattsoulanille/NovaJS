@@ -5,6 +5,104 @@ import { EventMap } from "./event_map.js";
 
 export type ComponentTypes = Set<UnknownComponent>;
 
+/** @internal Direct callback interface from an Entity's component map to its owning EntityMap. */
+export interface EntityOwner {
+    _onEntityComponentSet(entity: Entity, component: UnknownComponent,
+        hadKeyAlready: boolean, silent: boolean): void;
+    _onEntityComponentDelete(entity: Entity, component: UnknownComponent): void;
+    _onEntityComponentsClear(entity: Entity, components: UnknownComponent[]): void;
+}
+
+class EntityComponentMap extends EventMap<UnknownComponent, unknown> {
+    private readonly entity: Entity;
+
+    constructor(entity: Entity, entries?: Iterable<readonly [UnknownComponent, unknown]>) {
+        super();
+        this.entity = entity;
+        if (entries) {
+            for (const [k, v] of entries) {
+                Map.prototype.set.call(this, k, v);
+                entity.componentsBinSet.add(k);
+            }
+        }
+    }
+
+    override set(key: UnknownComponent, value: unknown, silent = false): this {
+        const prev = this.get(key);
+        const hadKeyAlready = prev !== undefined || this.has(key);
+        Map.prototype.set.call(this, key, value);
+        if (!hadKeyAlready) {
+            this.entity.componentsBinSet.add(key);
+            this.entity._structVersion++;
+        } else if (prev !== value) {
+            this.entity._structVersion++;
+        }
+        const owner = this.entity._owner;
+        if (owner !== undefined) {
+            owner._onEntityComponentSet(this.entity, key, hadKeyAlready, silent);
+        }
+        const events = this._events;
+        if (events !== undefined) {
+            let pair: [UnknownComponent, unknown] | undefined;
+            if (events.setAlways.hasSubscribers) {
+                pair = [key, value];
+                events.setAlways.next(pair);
+            }
+            if (!silent) {
+                if (events.set.hasSubscribers) {
+                    pair = pair ?? [key, value];
+                    events.set.next(pair);
+                }
+                if (!hadKeyAlready && events.add.hasSubscribers) {
+                    pair = pair ?? [key, value];
+                    events.add.next(pair);
+                }
+            }
+        }
+        return this;
+    }
+
+    override delete(key: UnknownComponent): boolean {
+        if (!this.has(key)) {
+            return false;
+        }
+        const events = this._events;
+        const needEvent = events !== undefined && events.delete.hasSubscribers;
+        const val = needEvent ? this.get(key) : undefined;
+        const result = Map.prototype.delete.call(this, key);
+        this.entity.componentsBinSet.delete(key);
+        this.entity._structVersion++;
+        const owner = this.entity._owner;
+        if (owner !== undefined) {
+            owner._onEntityComponentDelete(this.entity, key);
+        }
+        if (needEvent) {
+            events!.delete.next(new Set([[key, val]]));
+        }
+        return result;
+    }
+
+    override clear(): void {
+        if (this.size === 0) {
+            return;
+        }
+        const events = this._events;
+        const needEvent = events !== undefined && events.delete.hasSubscribers;
+        const toDelete = needEvent ? new Set<[UnknownComponent, unknown]>(this.entries()) : undefined;
+        const owner = this.entity._owner;
+        const keys = owner !== undefined ? [...this.keys()] : undefined;
+        Map.prototype.clear.call(this);
+        this.entity.componentsBinSet.bits.length = 0;
+        this.entity._structVersion++;
+        if (owner !== undefined && keys !== undefined) {
+            owner._onEntityComponentsClear(this.entity, keys);
+        }
+        if (needEvent && toDelete !== undefined) {
+            events!.delete.next(toDelete);
+        }
+    }
+}
+
 /**
  * An `Entity` has a unique `uuid` and a map of `Components`. A `System` runs on
  * the `Entity` if the entity has every component that the system requires.
@@ -12,6 +110,20 @@ export type ComponentTypes = Set<UnknownComponent>;
 export class Entity {
     readonly components: ComponentMap;
     readonly componentsBinSet: BinSet<UnknownComponent>;
+    /** @internal Owning EntityMapWithEvents, managed by EntityMapWithEvents. */
+    _owner?: EntityOwner;
+    /** @internal Monotonic counter bumped when components are added, deleted, or replaced by reference. */
+    _structVersion = 0;
+    /** @internal Per-entity snapshot classification cache managed by snapshot_plugin.ts. */
+    _snapCache?: unknown;
+    /** @internal Per-entity hash metadata cache managed by world_hash.ts. */
+    _hashCache?: unknown;
+    /** @internal Last `_structVersion` at which `deriveEntityComponents` reached fixpoint. */
+    _derivedVersion = -1;
+    /** @internal World for which `_derivedVersion` is valid. */
+    _derivedWorld?: unknown;
+    /** @internal Total deriver count for which `_derivedVersion` is valid. */
+    _derivedCount = -1;
     /**
      * Position of this entity in its world's entity map, as a
      * monotonically increasing sequence assigned by
@@ -42,19 +154,8 @@ export class Entity {
      */
     constructor(public name?: string, components?: ComponentMap,
                 public readonly uuid: string = '') {
-        this.components = new EventMap(components ?? []) as ComponentMap;
-
-        this.componentsBinSet = BinSetC.of(new Set(this.components.keys()));
-
-        this.components.events.add.subscribe(([component]) => {
-            this.componentsBinSet.add(component);
-        });
-
-        this.components.events.delete.subscribe((deleted) => {
-            for (const [component] of deleted) {
-                this.componentsBinSet.delete(component);
-            }
-        });
+        this.componentsBinSet = new BinSet(BinSetC);
+        this.components = new EntityComponentMap(this, components) as ComponentMap;
     }
 
     /**

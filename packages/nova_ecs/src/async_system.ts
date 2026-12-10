@@ -22,6 +22,8 @@ class AsyncSystemData {
                 }
             })
         );
+    /** Entity UUIDs with unapplied patches per system name. */
+    pendingPatches = new Map<string /* system name */, Set<string /* uuid */>>();
     done: Promise<void> = Promise.resolve();
 }
 
@@ -48,7 +50,7 @@ enablePatches();
 enableMapSet();
 setAutoFreeze(false);
 
-const OptionalStepEvent = Optional(StepEvent);
+export const OptionalStepEvent = Optional(StepEvent);
 
 export class AsyncSystem<StepArgTypes extends readonly ArgTypes[] = readonly ArgTypes[]>
     extends System<[typeof AsyncSystemResource, typeof UUID, typeof OptionalStepEvent, ...StepArgTypes]> {
@@ -58,40 +60,51 @@ export class AsyncSystem<StepArgTypes extends readonly ArgTypes[] = readonly Arg
             ...systemArgs,
             args: [AsyncSystemResource, UUID, OptionalStepEvent, ...systemArgs.args],
             step: (asyncSystemData, UUID, step, ...stepArgs) => {
-                const system = asyncSystemData.systems.get(this.name);
-                const entityStatus = system?.get(UUID);
-                if (!entityStatus) {
-                    throw new Error("Expected default map to provide entity status");
-                }
+                const systemMap = Map.prototype.get.call(
+                    asyncSystemData.systems, this.name) as
+                    DefaultMap<string, { patches: Patch[][]; promise: Promise<void>; running?: boolean }> | undefined;
+                let entityStatus = systemMap !== undefined
+                    ? (Map.prototype.get.call(systemMap, UUID) as
+                        { patches: Patch[][]; promise: Promise<void>; running?: boolean } | undefined)
+                    : undefined;
 
                 const canSkip = step || !alwaysRunOnEvents;
-                if (systemArgs.exclusive && entityStatus.running && canSkip) {
-                    return;
+                if (entityStatus === undefined) {
+                    if (systemArgs.shouldRun && !systemArgs.shouldRun(...stepArgs)) {
+                        return;
+                    }
+                    entityStatus = asyncSystemData.systems.get(this.name).get(UUID);
+                } else {
+                    if (systemArgs.exclusive && entityStatus.running && canSkip) {
+                        return;
+                    }
+                    if (entityStatus.patches.length > 0) {
+                        entityStatus.running = true; // Only for exclusive systems.
+
+                        // Apply patches from the previous complete run.
+                        // Note that this only runs if the entity still exists.
+                        // This is a hack to force immer to treat stepArgs
+                        // as if it were a draft. It greatly simplifies the rest
+                        // of the code, but may break in the future.
+                        (stepArgs as any)[Symbol.for('immer-state')] = true;
+                        const willSkip = systemArgs.skipIfApplyingPatches && canSkip;
+                        for (const patches of entityStatus.patches) {
+                            applyPatches(stepArgs, patches);
+                        }
+                        (stepArgs as any)[Symbol.for('immer-state')] = false;
+                        entityStatus.patches.length = 0;
+                        asyncSystemData.pendingPatches.get(this.name)?.delete(UUID);
+                        if (willSkip) {
+                            entityStatus.running = false;
+                            return;
+                        }
+                    }
+                    if (systemArgs.shouldRun && !systemArgs.shouldRun(...stepArgs)) {
+                        entityStatus.running = false;
+                        return;
+                    }
                 }
                 entityStatus.running = true; // Only for exclusive systems.
-
-                // Apply patches from the previous complete run.
-                // Note that this only runs if the entity still exists.
-
-                // This is a hack to force immer to treat stepArgs
-                // as if it were a draft. It greatly simplifies the rest
-                // of the code, but may break in the future.
-                (stepArgs as any)[Symbol.for('immer-state')] = true;
-                const willSkip = systemArgs.skipIfApplyingPatches &&
-                    entityStatus.patches.length > 0 && canSkip;
-                for (const patches of entityStatus.patches) {
-                    applyPatches(stepArgs, patches);
-                }
-                (stepArgs as any)[Symbol.for('immer-state')] = false;
-                entityStatus.patches = [];
-                if (willSkip) {
-                    entityStatus.running = false;
-                    return;
-                }
-                if (systemArgs.shouldRun && !systemArgs.shouldRun(...stepArgs)) {
-                    entityStatus.running = false;
-                    return;
-                }
 
                 // Although, it looks simpler, can't do the following:
                 // 'const draftArgs = createDraft(stepArgs);'
@@ -111,7 +124,8 @@ export class AsyncSystem<StepArgTypes extends readonly ArgTypes[] = readonly Arg
                 // Tracker issue: a rejected step() has no catch here, so
                 // entityStatus.running is never cleared for that entity
                 // and the rejection propagates into asyncSystemData.done.
-                entityStatus.promise = systemArgs.step(...draftArgs)
+                const status = entityStatus;
+                status.promise = systemArgs.step(...draftArgs)
                     .then(apply => {
                         if (apply != null && !apply) {
                             // Do not apply patches
@@ -142,14 +156,20 @@ export class AsyncSystem<StepArgTypes extends readonly ArgTypes[] = readonly Arg
                         }
 
                         if (patches.length > 0) {
-                            entityStatus.patches.push(patches);
+                            status.patches.push(patches);
+                            let pending = asyncSystemData.pendingPatches.get(this.name);
+                            if (pending === undefined) {
+                                pending = new Set();
+                                asyncSystemData.pendingPatches.set(this.name, pending);
+                            }
+                            pending.add(UUID);
                         }
-                        entityStatus.running = false;
+                        status.running = false;
                     });
 
                 asyncSystemData.done = Promise.all([
                     asyncSystemData.done,
-                    entityStatus.promise
+                    status.promise
                 ]).then(() => {/* Ignore non-errors */ });
             }
         });
@@ -164,6 +184,9 @@ export const AsyncSystemCleanup = new System({
         for (const entities of asyncSystemData.systems.values()) {
             entities.delete(deleted);
         }
+        for (const pending of asyncSystemData.pendingPatches.values()) {
+            pending.delete(deleted);
+        }
     }
 });
 
@@ -171,6 +194,8 @@ export const AsyncSystemPlugin: Plugin = {
     name: 'AsyncSystem',
     build: (world) => {
         world.resources.set(AsyncSystemResource, new AsyncSystemData());
-        world.addSystem(AsyncSystemCleanup);
+        // AsyncSystemCleanup is lazily added by World.addSystem when an
+        // AsyncSystem is actually registered, avoiding DeleteEvent / QueryCache
+        // overhead in worlds without async systems.
     }
 };

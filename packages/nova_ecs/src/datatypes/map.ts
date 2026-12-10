@@ -28,13 +28,14 @@ export class MapType<Key, KeyEncode, Value, ValueEncode>
     readonly _tag = 'NovaMapType' as const;
     constructor(readonly domain: t.Type<Key, KeyEncode>,
         readonly codomain: t.Type<Value, ValueEncode>) {
+        const entriesType = t.array(t.tuple([domain, codomain]));
         super(`Map<${domain.name}, ${codomain.name}>`,
             // `every`, not an initial-value-less `reduce`: reduce throws on
             // an empty array, so an empty Map failed the guard (#84).
             (u): u is Map<Key, Value> => u instanceof Map
                 && [...u.entries()].every(([k, v]) => domain.is(k) && codomain.is(v)),
             (i, context) => {
-                const decoded = t.array(t.tuple([domain, codomain])).validate(i, context);
+                const decoded = entriesType.validate(i, context);
                 if (isLeft(decoded)) {
                     return decoded;
                 }

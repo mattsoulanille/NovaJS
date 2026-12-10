@@ -12,6 +12,7 @@ export function Optional<V extends ArgTypes>(value: V):
         // enclosing query's staleness set.
         extraComponents: referencedComponentsOfArg(value),
         reaches: [value],
+        optionalTarget: value,
         transform: (getArg) => {
             const result = getArg(value);
             if (isRight(result)) {
