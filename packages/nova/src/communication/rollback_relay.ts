@@ -688,12 +688,6 @@ export class RollbackRelay {
         return peers;
     }
 
-    private otherPeers(exclude: string): Set<string> {
-        const peers = this.roomPeers();
-        peers.delete(exclude);
-        return peers;
-    }
-
     /**
      * Compares a tick's state-hash reports once every current peer has
      * reported (or immediately, when forced by the stale sweep). On
@@ -913,7 +907,8 @@ export class RollbackRelay {
         // on the room name alone, so a socket that never sent `inRoom`
         // for this room could otherwise log inputs into it (which are
         // then relayed, archived, and replayed to every joiner).
-        if (!this.roomPeers().has(source)) {
+        const peers = this.roomPeers();
+        if (!peers.has(source)) {
             warnThrottled(`relay-nonmember:${source}`, () =>
                 `Dropping ${message.kind} from ${source}: not in this room`);
             return;
@@ -932,27 +927,14 @@ export class RollbackRelay {
                 this.log.push(record);
                 this.lastRecordTicks.set(source, Math.max(record.tick,
                     this.lastRecordTicks.get(source) ?? record.tick));
-                const others = this.otherPeers(source);
-                if (others.size > 0) {
-                    this.room.sendMessage(
-                        wrapRollbackMessage({ kind: 'inputs', record }), others);
-                }
-                // Echo every record to its sender, at the tick it was
-                // logged. A clamped record was retimed for the whole
-                // room, and the sender, who applied it at the stale
-                // tick, must move it or its timeline silently forks from
-                // the log. An unclamped echo tells the sender the same
-                // thing — this is the tick, final — and the sender holds
-                // its checkpoint hashes (and, past its rollback window,
-                // its stepping) until it knows that of every record it
-                // sent: when its uplink stalls, its records reach the
-                // relay late and are retimed, and hashes it had already
-                // published with them at their old ticks used to
-                // convict it (the 2026-11-27 nova:129 desyncs;
-                // simulation_bridge_host.ts confirmedThrough).
+                // Single broadcast to every room peer — both peers other than
+                // `source` and the echo back to `source` itself receive the
+                // exact same record, so encoding once covers the entire room.
+                // Echoing every record to its sender tells it the final logged
+                // tick (clamped or not) so it can move retimed records and
+                // advance confirmedThrough (the 2026-11-27 nova:129 desyncs).
                 this.room.sendMessage(
-                    wrapRollbackMessage({ kind: 'inputs', record }),
-                    source);
+                    wrapRollbackMessage({ kind: 'inputs', record }), peers);
                 break;
             }
             case 'joinRequest': {

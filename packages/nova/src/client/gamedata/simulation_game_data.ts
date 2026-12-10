@@ -76,6 +76,54 @@ export interface GameDataSeed {
     ids?: NovaIDs;
     settings?: { [file: string]: unknown };
     data: { [type: string]: { [id: string]: unknown } };
+    /** Preloaded universe tables, when already held by the caller. */
+    preloadData?: PreloadData;
+    /** Server control-bit namespace mapping, when already held by the caller. */
+    controlBitNamespaces?: ControlBitNamespaces;
+}
+
+const defaultFetch: typeof fetch =
+    (...args: Parameters<typeof fetch>) => fetch(...args);
+
+/**
+ * Module-scoped caches of static server metadata keyed by `(fetchImpl, baseUrl)`.
+ * Using a WeakMap on `fetchImpl` gives automatic isolation and GC for tests
+ * that pass fresh fake fetches, while default `fetch` calls in the same JS
+ * context share one request per `baseUrl`.
+ */
+const preloadDataCache = new WeakMap<typeof fetch, Map<string, Promise<PreloadData>>>();
+const controlBitNamespacesCache =
+    new WeakMap<typeof fetch, Map<string, Promise<ControlBitNamespaces>>>();
+
+function getCachedMetadata<T>(
+    cache: WeakMap<typeof fetch, Map<string, Promise<T>>>,
+    fetchImpl: typeof fetch,
+    baseUrl: string,
+    loader: () => Promise<T>,
+): Promise<T> {
+    let byBaseUrl = cache.get(fetchImpl);
+    if (!byBaseUrl) {
+        byBaseUrl = new Map();
+        cache.set(fetchImpl, byBaseUrl);
+    }
+    let cached = byBaseUrl.get(baseUrl);
+    if (!cached) {
+        const pending = loader();
+        byBaseUrl.set(baseUrl, pending);
+        pending.catch(() => {
+            if (byBaseUrl!.get(baseUrl) === pending) {
+                byBaseUrl!.delete(baseUrl);
+            }
+        });
+        cached = pending;
+    }
+    return cached;
+}
+
+/** Clears cached preloadData and controlBitNamespaces entries (for tests). */
+export function clearSimulationGameDataCache(fetchImpl: typeof fetch = defaultFetch): void {
+    preloadDataCache.delete(fetchImpl);
+    controlBitNamespacesCache.delete(fetchImpl);
 }
 
 const seedEncoder = new TextEncoder();
@@ -154,8 +202,7 @@ export class SimulationGameData implements SimulationGameDataInterface {
     private readonly batchFetcher: BatchDataFetcher;
 
     constructor(private baseUrl = '',
-        private readonly fetchImpl: typeof fetch =
-            (...args: Parameters<typeof fetch>) => fetch(...args),
+        private readonly fetchImpl: typeof fetch = defaultFetch,
         options: SimulationGameDataOptions = {}) {
         this.batchFetcher = new BatchDataFetcher(baseUrl, 0, fetchImpl);
         this.data = {
@@ -186,11 +233,13 @@ export class SimulationGameData implements SimulationGameDataInterface {
                 this.settings.set(file, Promise.resolve(value));
             }
         }
-        this.preloadData = this.preload();
+        this.preloadData = this.resolvePreload(options.seed);
         this.loaded = this.preloadData.then(() => { });
         this.ids = options.seed?.ids
             ? Promise.resolve(options.seed.ids) : this.getIds();
-        this.controlBitNamespaces = this.getControlBitNamespaces();
+        this.controlBitNamespaces = options.seed?.controlBitNamespaces
+            ? Promise.resolve(options.seed.controlBitNamespaces)
+            : this.getControlBitNamespaces();
     }
 
     private readonly settings = new Map<string, Promise<unknown>>();
@@ -238,29 +287,60 @@ export class SimulationGameData implements SimulationGameDataInterface {
         }
     }
 
+    private mergePreloadData(data: PreloadData): void {
+        for (const [uncastKey, val] of Object.entries(data)) {
+            const key = uncastKey as keyof typeof data;
+            const resource = this.data[key as keyof SimulationGameDataResources];
+            if (resource) {
+                // MERGE, never replace: the bundle can land after
+                // makeSystem has staged ids it does not hold (the
+                // synthetic built-in ammo/weapon outfits). Replacing
+                // the cache dropped them, so a later getCached
+                // missed on that peer alone and its NPCs fired a
+                // tick late: a desync under CPU load.
+                const gotten = resource.gotten as Record<string, unknown>;
+                for (const [id, value] of Object.entries(val as object)) {
+                    if (!(id in gotten)) {
+                        gotten[id] = value;
+                    }
+                }
+            }
+        }
+    }
+
+    private resolvePreload(seed?: GameDataSeed): Promise<PreloadData> {
+        if (seed?.preloadData !== undefined) {
+            this.mergePreloadData(seed.preloadData);
+            return Promise.resolve(seed.preloadData);
+        }
+        // A hyperjump sim worker seeded with the destination system's
+        // genesis data already holds everything makeSystem needs: reuse
+        // an in-memory preload cache if present, but never kick off a
+        // redundant ~2 MB /preloadData.json fetch over the network.
+        if (seed && Object.keys(seed.data).length > 0) {
+            const alreadyCached = preloadDataCache.get(this.fetchImpl)?.get(this.baseUrl);
+            if (!alreadyCached) {
+                return Promise.resolve({} as PreloadData);
+            }
+            return alreadyCached.then(data => {
+                this.mergePreloadData(data);
+                return data;
+            }, () => ({} as PreloadData));
+        }
+        return this.preload();
+    }
+
     private async preload() {
         // Purely a cache warmer; a missing preload bundle must not
         // wedge `loaded` (node tooling servers may not serve it).
         try {
-            const data = await this.getJson('/preloadData.json') as PreloadData;
-            for (const [uncastKey, val] of Object.entries(data)) {
-                const key = uncastKey as keyof typeof data;
-                const resource = this.data[key as keyof SimulationGameDataResources];
-                if (resource) {
-                    // MERGE, never replace: the bundle can land after
-                    // makeSystem has staged ids it does not hold (the
-                    // synthetic built-in ammo/weapon outfits). Replacing
-                    // the cache dropped them, so a later getCached
-                    // missed on that peer alone and its NPCs fired a
-                    // tick late: a desync under CPU load.
-                    const gotten = resource.gotten as Record<string, unknown>;
-                    for (const [id, value] of Object.entries(val as object)) {
-                        if (!(id in gotten)) {
-                            gotten[id] = value;
-                        }
-                    }
-                }
-            }
+            const data = await getCachedMetadata(
+                preloadDataCache,
+                this.fetchImpl,
+                this.baseUrl,
+                () => this.getJson('/preloadData.json') as Promise<PreloadData>,
+            );
+            this.mergePreloadData(data);
             return data;
         } catch (e) {
             console.warn('Failed to preload game data:', e);
@@ -304,8 +384,13 @@ export class SimulationGameData implements SimulationGameDataInterface {
      */
     private async getControlBitNamespaces(): Promise<ControlBitNamespaces> {
         try {
-            return await this.getJson(controlBitNamespacesPath + '.json') as
-                ControlBitNamespaces;
+            return await getCachedMetadata(
+                controlBitNamespacesCache,
+                this.fetchImpl,
+                this.baseUrl,
+                () => this.getJson(controlBitNamespacesPath + '.json') as
+                    Promise<ControlBitNamespaces>,
+            );
         } catch (e) {
             console.warn('Failed to load control bit namespaces:', e);
             return getDefaultControlBitNamespaces();

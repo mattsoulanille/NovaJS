@@ -5,12 +5,14 @@ import * as http from 'http';
 import { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
+import * as zlib from 'zlib';
 import {
     injectClientConfig, PERF_STATS_META, WIRE_SEND_POLICY_META,
 } from '../common/client_config.js';
 import { Gettable } from 'novadatainterface/gettable';
 import { GameDataInterface } from 'novadatainterface/game_data_interface';
 import { NovaIDNotFoundError } from 'novadatainterface/nova_id_not_found_error';
+import { chooseEncoding } from './http_compression.js';
 import { resolveBatch, BatchResponse, setupRoutes, isValidResourceId } from './setup_routes.js';
 
 // A minimal GameDataInterface whose gettables are backed by the maps
@@ -250,6 +252,7 @@ describe('GameDataServer request routes', () => {
     });
 
     afterAll(async () => {
+        server.closeAllConnections?.();
         await new Promise<void>((resolve, reject) =>
             server.close(err => err ? reject(err) : resolve()));
     });
@@ -381,6 +384,7 @@ describe('GameDataServer index route', () => {
     });
 
     afterAll(async () => {
+        server.closeAllConnections?.();
         await new Promise<void>((resolve, reject) =>
             server.close(err => err ? reject(err) : resolve()));
         fs.rmSync(htmlDir, { recursive: true, force: true });
@@ -412,5 +416,201 @@ describe('GameDataServer index route', () => {
         } finally {
             fs.writeFileSync(path.join(htmlDir, 'index.html'), page);
         }
+    });
+});
+
+function rawHttpRequest(
+    url: string,
+    options: {
+        method?: string;
+        headers?: Record<string, string>;
+        body?: string;
+    } = {},
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
+    return new Promise((resolve, reject) => {
+        const req = http.request(url, {
+            method: options.method ?? 'GET',
+            headers: options.headers,
+        }, res => {
+            const chunks: Buffer[] = [];
+            res.on('data', chunk => chunks.push(chunk as Buffer));
+            res.on('end', () => resolve({
+                status: res.statusCode ?? 0,
+                headers: res.headers,
+                body: Buffer.concat(chunks),
+            }));
+        });
+        req.on('error', reject);
+        if (options.body !== undefined) {
+            req.write(options.body);
+        }
+        req.end();
+    });
+}
+
+describe('HTTP compression and caching', () => {
+    it('chooseEncoding negotiates br and gzip with q-values', () => {
+        expect(chooseEncoding(undefined)).toBeUndefined();
+        expect(chooseEncoding('identity')).toBeUndefined();
+        expect(chooseEncoding('gzip, deflate, br')).toBe('br');
+        expect(chooseEncoding('gzip, deflate')).toBe('gzip');
+        expect(chooseEncoding('br;q=0.5, gzip;q=0.9')).toBe('gzip');
+        expect(chooseEncoding('br;q=0, gzip;q=1')).toBe('gzip');
+        expect(chooseEncoding('br;q=0, gzip;q=0')).toBeUndefined();
+        expect(chooseEncoding('*')).toBe('br');
+    });
+
+    describe('GameDataServer compressed routes', () => {
+        let server: http.Server;
+        let baseUrl: string;
+        let tmpDir: string;
+        const bigPayload = {
+            Ship: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [
+                `nova:${128 + i}`,
+                { id: `nova:${128 + i}`, name: `Ship ${i}`, description: 'repeating data '.repeat(30) },
+            ])),
+        };
+        const wavBytes = new Uint8Array(4096).fill(0x42).buffer;
+        const pngBytes = new Uint8Array(4096).fill(0x89).buffer;
+        const bundleSource = `console.log(${JSON.stringify('hello world '.repeat(200))});\n`;
+
+        beforeAll(async () => {
+            tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-compress-'));
+            const htmlPath = path.join(tmpDir, 'index.html');
+            const bundlePath = path.join(tmpDir, 'browser_bundle.js');
+            const settingsDir = path.join(tmpDir, 'settings');
+            fs.mkdirSync(settingsDir);
+            fs.writeFileSync(htmlPath, '<!DOCTYPE html><html><head></head><body>'
+                + 'hello '.repeat(100) + '</body></html>');
+            fs.writeFileSync(bundlePath, bundleSource);
+            fs.writeFileSync(path.join(settingsDir, 'controls.json'),
+                JSON.stringify({ bindings: Array.from({ length: 30 }, (_, i) => `key_${i}`) }));
+
+            const gameData = makeGameData({
+                Ship: { 'big': bigPayload.Ship['nova:128'] },
+                SoundFile: { 'laser': wavBytes },
+                PictImage: { 'logo': pngBytes },
+            });
+            (gameData as { preloadData?: Promise<unknown> }).preloadData =
+                Promise.resolve(bigPayload);
+            (gameData as { ids: Promise<unknown> }).ids =
+                Promise.resolve({ Ship: Object.keys(bigPayload.Ship) });
+
+            const app = express();
+            setupRoutes(
+                gameData, app,
+                htmlPath, bundlePath,
+                path.join(tmpDir, 'browser_bundle.js.map'),
+                path.join(tmpDir, 'worker.js'),
+                path.join(tmpDir, 'worker.js.map'),
+                settingsDir,
+                { wireSendPolicy: 'strict', perfStats: false },
+            );
+            server = await new Promise<http.Server>(resolve => {
+                const s = app.listen(0, '127.0.0.1', () => resolve(s));
+            });
+            baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        });
+
+        afterAll(async () => {
+            server.closeAllConnections?.();
+            await new Promise<void>((resolve, reject) =>
+                server.close(err => err ? reject(err) : resolve()));
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+        });
+
+        it('serves /preloadData.json pre-compressed with br, gzip, Vary, Cache-Control, and 304 ETag', async () => {
+            const brResp = await rawHttpRequest(`${baseUrl}/preloadData.json`, {
+                headers: { 'Accept-Encoding': 'gzip, br' },
+            });
+            expect(brResp.status).toBe(200);
+            expect(brResp.headers['content-encoding']).toBe('br');
+            expect(brResp.headers['vary']).toContain('Accept-Encoding');
+            expect(brResp.headers['content-type']).toContain('application/json');
+            expect(brResp.headers['cache-control']).toBe('public, max-age=3600');
+            expect(brResp.headers['etag']).toBeDefined();
+            const rawJson = JSON.stringify(bigPayload);
+            expect(brResp.body.length).toBeLessThan(rawJson.length / 4);
+            expect(JSON.parse(zlib.brotliDecompressSync(brResp.body).toString('utf8')))
+                .toEqual(bigPayload);
+
+            // Revalidation with matching ETag returns 304 Not Modified.
+            const notMod = await rawHttpRequest(`${baseUrl}/preloadData.json`, {
+                headers: {
+                    'Accept-Encoding': 'gzip, br',
+                    'If-None-Match': String(brResp.headers['etag']),
+                },
+            });
+            expect(notMod.status).toBe(304);
+            expect(notMod.body.length).toBe(0);
+
+            // Gzip fallback works too.
+            const gzResp = await rawHttpRequest(`${baseUrl}/preloadData.json`, {
+                headers: { 'Accept-Encoding': 'gzip' },
+            });
+            expect(gzResp.status).toBe(200);
+            expect(gzResp.headers['content-encoding']).toBe('gzip');
+            expect(JSON.parse(zlib.gunzipSync(gzResp.body).toString('utf8')))
+                .toEqual(bigPayload);
+        });
+
+        it('compresses WAV sounds and skips compression on already-compressed PNG images', async () => {
+            const wavResp = await rawHttpRequest(`${baseUrl}/gameData/data/SoundFile/laser.wav`, {
+                headers: { 'Accept-Encoding': 'br, gzip' },
+            });
+            expect(wavResp.status).toBe(200);
+            expect(wavResp.headers['content-type']).toBe('audio/wav');
+            expect(wavResp.headers['content-encoding']).toBe('br');
+            expect(wavResp.headers['vary']).toContain('Accept-Encoding');
+            expect(wavResp.headers['cache-control']).toBe('public, max-age=3600');
+            expect(wavResp.body.length).toBeLessThan(wavBytes.byteLength / 4);
+            expect(zlib.brotliDecompressSync(wavResp.body).length).toBe(wavBytes.byteLength);
+
+            const pngResp = await rawHttpRequest(`${baseUrl}/gameData/data/PictImage/logo.png`, {
+                headers: { 'Accept-Encoding': 'br, gzip' },
+            });
+            expect(pngResp.status).toBe(200);
+            expect(pngResp.headers['content-type']).toBe('image/png');
+            expect(pngResp.headers['content-encoding']).toBeUndefined();
+            expect(pngResp.headers['cache-control']).toBe('public, max-age=3600');
+            expect(pngResp.body.length).toBe(pngBytes.byteLength);
+        });
+
+        it('serves JS bundles compressed with Cache-Control: no-cache and 304 support', async () => {
+            const resp = await rawHttpRequest(`${baseUrl}/browser_bundle.js`, {
+                headers: { 'Accept-Encoding': 'br, gzip' },
+            });
+            expect(resp.status).toBe(200);
+            expect(resp.headers['content-type']).toContain('application/javascript');
+            expect(resp.headers['cache-control']).toBe('no-cache');
+            expect(resp.headers['content-encoding']).toBe('br');
+            expect(resp.headers['vary']).toContain('Accept-Encoding');
+            expect(zlib.brotliDecompressSync(resp.body).toString('utf8')).toBe(bundleSource);
+
+            const revalidated = await rawHttpRequest(`${baseUrl}/browser_bundle.js`, {
+                headers: {
+                    'Accept-Encoding': 'br, gzip',
+                    'If-None-Match': String(resp.headers['etag']),
+                },
+            });
+            expect(revalidated.status).toBe(304);
+        });
+
+        it('compresses dynamic POST /gameData/data/batch JSON responses', async () => {
+            const resp = await rawHttpRequest(`${baseUrl}/gameData/data/batch`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept-Encoding': 'gzip',
+                },
+                body: JSON.stringify({ Ship: ['big'] }),
+            });
+            expect(resp.status).toBe(200);
+            expect(resp.headers['content-type']).toContain('application/json');
+            expect(resp.headers['content-encoding']).toBe('gzip');
+            expect(resp.headers['vary']).toContain('Accept-Encoding');
+            const parsed = JSON.parse(zlib.gunzipSync(resp.body).toString('utf8'));
+            expect(parsed.Ship.big.data).toEqual(bigPayload.Ship['nova:128']);
+        });
     });
 });

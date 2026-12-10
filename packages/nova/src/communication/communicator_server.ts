@@ -6,6 +6,16 @@ import { warnThrottled } from "../common/log_throttle.js";
 import { ChannelServer } from "./channel.js";
 import { CommunicatorMessage, MessageType } from "./communicator_message.js";
 
+/**
+ * Optional fast-path methods provided by `SocketChannelServer` so
+ * broadcasts avoid allocating a Set copy of `clients` per recipient and
+ * encode each wire frame once instead of once per recipient.
+ */
+interface FastChannelServer extends ChannelServer {
+    hasClient?(uuid: string): boolean;
+    broadcast?(destinations: Iterable<string>, message: unknown): void;
+}
+
 /** Whether a client-chosen destination names anyone but the server
  * (undefined means "the room", which also includes other clients). */
 function namesOthers(destination: string | Set<string> | undefined,
@@ -227,14 +237,38 @@ export class CommunicatorServer implements Communicator {
         this.channel.send(destination, CommunicatorMessage.encode(message));
     }
 
+    private broadcastToClients(
+        message: CommunicatorMessage,
+        destinations: readonly string[],
+    ) {
+        if (destinations.length === 0) {
+            return;
+        }
+        const encoded = CommunicatorMessage.encode(message);
+        if (destinations.length === 1) {
+            this.channel.send(destinations[0]!, encoded);
+            return;
+        }
+        const fast = this.channel as FastChannelServer;
+        if (fast.broadcast) {
+            fast.broadcast(destinations, encoded);
+            return;
+        }
+        for (const dest of destinations) {
+            this.channel.send(dest, encoded);
+        }
+    }
+
     private sendPeers() {
+        const currentPeers = this.peers.current.value;
+        if (currentPeers.size === 0) {
+            return;
+        }
         const message: CommunicatorMessage = {
             type: MessageType.peers,
-            peers: this.peers.current.value,
-        }
-        for (const peer of this.peers.current.value) {
-            this.send(message, peer);
-        }
+            peers: currentPeers,
+        };
+        this.broadcastToClients(message, [...currentPeers]);
     }
 
     /** The client's first frame: its uuid, the server uuid set it
@@ -252,19 +286,35 @@ export class CommunicatorServer implements Communicator {
 
     private sendMessageWithSource(message: unknown, source: string,
         destination: Set<string>) {
-        const communicatorMessage: CommunicatorMessage = {
-            type: MessageType.message,
-            message, source
-        };
+        const fast = this.channel as FastChannelServer;
+        const fallbackClients = fast.hasClient ? undefined : this.channel.clients;
+        let deliverToSelf = false;
+        let clientDests: string[] | undefined;
 
         for (const dest of destination) {
             if (dest === this.uuid) {
-                this.messages.next({ message, source });
-            } else if (this.channel.clients.has(dest)) {
-                this.send(communicatorMessage, dest);
+                deliverToSelf = true;
+            } else if (fast.hasClient
+                ? fast.hasClient(dest)
+                : fallbackClients!.has(dest)) {
+                if (!clientDests) {
+                    clientDests = [dest];
+                } else {
+                    clientDests.push(dest);
+                }
             }
         }
 
+        if (clientDests) {
+            const communicatorMessage: CommunicatorMessage = {
+                type: MessageType.message,
+                message, source,
+            };
+            this.broadcastToClients(communicatorMessage, clientDests);
+        }
+        if (deliverToSelf) {
+            this.messages.next({ message, source });
+        }
     }
 
     sendMessage(message: unknown, destination?: string | Set<string>) {

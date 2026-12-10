@@ -1,0 +1,379 @@
+import * as crypto from 'crypto';
+import type * as express from 'express';
+import * as fs from 'fs';
+import * as zlib from 'zlib';
+
+export type SupportedEncoding = 'br' | 'gzip';
+
+/**
+ * Payloads smaller than this rarely shrink enough to justify compression
+ * framing overhead, so they are served uncompressed.
+ */
+export const MIN_COMPRESS_BYTES = 256;
+
+/** Brotli quality for pre-compressed, cached static/immutable assets. */
+const STATIC_BROTLI_QUALITY = 5;
+/** Gzip level for pre-compressed, cached static/immutable assets. */
+const STATIC_GZIP_LEVEL = 6;
+
+/** Fast levels for per-request dynamic responses (batch POST, index.html). */
+const DYNAMIC_BROTLI_QUALITY = 4;
+const DYNAMIC_GZIP_LEVEL = 1;
+
+/** Standard Cache-Control for static/immutable game data routes. */
+export const DATA_CACHE_CONTROL = 'public, max-age=3600';
+/**
+ * Revalidate-every-load Cache-Control for index.html and JS bundles so
+ * browsers pick up new builds immediately (304 keeps it fast when unchanged).
+ */
+export const REVALIDATE_CACHE_CONTROL = 'no-cache';
+
+const COMPRESSIBLE_EXACT = new Set([
+    'application/json',
+    'application/javascript',
+    'text/javascript',
+    'audio/wav',
+    'audio/x-wav',
+    'audio/wave',
+    'image/svg+xml',
+]);
+
+/**
+ * Returns true for MIME types that benefit from HTTP compression, skipping
+ * already-compressed binary formats (PNG, JPEG, WebP, MP3, MP4, QuickTime).
+ */
+export function isCompressibleContentType(contentType: string): boolean {
+    const mime = contentType.split(';', 1)[0]!.trim().toLowerCase();
+    if (mime.startsWith('text/')) {
+        return true;
+    }
+    if (COMPRESSIBLE_EXACT.has(mime)) {
+        return true;
+    }
+    return mime.endsWith('+json') || mime.endsWith('+xml');
+}
+
+/**
+ * Picks the best supported compression encoding from an `Accept-Encoding`
+ * header, honouring q-values and preferring Brotli over gzip on ties.
+ */
+export function chooseEncoding(
+    acceptEncoding: string | string[] | undefined,
+): SupportedEncoding | undefined {
+    if (!acceptEncoding) {
+        return undefined;
+    }
+    const header = Array.isArray(acceptEncoding)
+        ? acceptEncoding.join(',') : acceptEncoding;
+    let brQ: number | undefined;
+    let gzipQ: number | undefined;
+    let starQ: number | undefined;
+
+    for (const part of header.split(',')) {
+        const trimmed = part.trim();
+        if (!trimmed) {
+            continue;
+        }
+        const segments = trimmed.split(';');
+        const name = segments[0]!.trim().toLowerCase();
+        let q = 1;
+        for (let i = 1; i < segments.length; i++) {
+            const param = segments[i]!.trim().toLowerCase();
+            if (param.startsWith('q=')) {
+                const parsed = Number(param.slice(2));
+                q = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0;
+            }
+        }
+        if (name === 'br') {
+            brQ = brQ === undefined ? q : Math.max(brQ, q);
+        } else if (name === 'gzip' || name === 'x-gzip') {
+            gzipQ = gzipQ === undefined ? q : Math.max(gzipQ, q);
+        } else if (name === '*') {
+            starQ = starQ === undefined ? q : Math.max(starQ, q);
+        }
+    }
+
+    const effectiveBr = brQ !== undefined ? brQ : (starQ ?? 0);
+    const effectiveGzip = gzipQ !== undefined ? gzipQ : (starQ ?? 0);
+    if (effectiveBr <= 0 && effectiveGzip <= 0) {
+        return undefined;
+    }
+    return effectiveBr >= effectiveGzip ? 'br' : 'gzip';
+}
+
+function stripWeak(tag: string): string {
+    const trimmed = tag.trim();
+    return trimmed.startsWith('W/') ? trimmed.slice(2) : trimmed;
+}
+
+function etagMatches(ifNoneMatch: string | undefined, etag: string): boolean {
+    if (!ifNoneMatch) {
+        return false;
+    }
+    const target = stripWeak(etag);
+    for (const candidate of ifNoneMatch.split(',')) {
+        const trimmed = candidate.trim();
+        if (trimmed === '*' || stripWeak(trimmed) === target) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function compressSync(
+    raw: Buffer,
+    encoding: SupportedEncoding,
+    staticAsset: boolean,
+): Buffer {
+    if (encoding === 'br') {
+        return zlib.brotliCompressSync(raw, {
+            params: {
+                [zlib.constants.BROTLI_PARAM_QUALITY]:
+                    staticAsset ? STATIC_BROTLI_QUALITY : DYNAMIC_BROTLI_QUALITY,
+                [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
+            },
+        });
+    }
+    return zlib.gzipSync(raw, {
+        level: staticAsset ? STATIC_GZIP_LEVEL : DYNAMIC_GZIP_LEVEL,
+    });
+}
+
+/**
+ * Immutable payload with lazily computed, cached Brotli and gzip buffers and
+ * representation-specific ETags. Once compressed for an encoding, every
+ * subsequent request costs zero JSON.stringify and zero compression CPU.
+ */
+export class CompressedPayload {
+    readonly raw: Buffer;
+    readonly contentType: string;
+    readonly compressible: boolean;
+    private readonly hash: string;
+    private br?: Buffer | null;
+    private gzip?: Buffer | null;
+
+    constructor(raw: Buffer, contentType: string, compressible?: boolean) {
+        this.raw = raw;
+        this.contentType = contentType;
+        this.compressible = compressible ?? isCompressibleContentType(contentType);
+        this.hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
+    }
+
+    static fromJson(value: unknown): CompressedPayload {
+        const raw = Buffer.from(JSON.stringify(value), 'utf8');
+        return new CompressedPayload(raw, 'application/json; charset=utf-8', true);
+    }
+
+    /** Approximate memory footprint across raw and cached compressed forms. */
+    get cachedBytes(): number {
+        return this.raw.length
+            + (this.br ? this.br.length : 0)
+            + (this.gzip ? this.gzip.length : 0);
+    }
+
+    getEncoded(encoding: SupportedEncoding): Buffer | undefined {
+        if (!this.compressible || this.raw.length < MIN_COMPRESS_BYTES) {
+            return undefined;
+        }
+        if (encoding === 'br') {
+            if (this.br === undefined) {
+                const compressed = compressSync(this.raw, 'br', true);
+                this.br = compressed.length < this.raw.length ? compressed : null;
+            }
+            return this.br ?? undefined;
+        }
+        if (this.gzip === undefined) {
+            const compressed = compressSync(this.raw, 'gzip', true);
+            this.gzip = compressed.length < this.raw.length ? compressed : null;
+        }
+        return this.gzip ?? undefined;
+    }
+
+    send(req: express.Request, res: express.Response, cacheControl: string): void {
+        res.setHeader('Content-Type', this.contentType);
+        res.setHeader('Cache-Control', cacheControl);
+
+        let encoding: SupportedEncoding | undefined;
+        let body: Buffer = this.raw;
+        if (this.compressible) {
+            res.setHeader('Vary', 'Accept-Encoding');
+            const preferred = chooseEncoding(req.headers['accept-encoding']);
+            if (preferred) {
+                const compressed = this.getEncoded(preferred);
+                if (compressed) {
+                    encoding = preferred;
+                    body = compressed;
+                }
+            }
+        }
+
+        const etag = encoding ? `W/"${this.hash}-${encoding}"` : `W/"${this.hash}"`;
+        res.setHeader('ETag', etag);
+        if (etagMatches(req.headers['if-none-match'], etag)) {
+            res.status(304).end();
+            return;
+        }
+
+        if (encoding) {
+            res.setHeader('Content-Encoding', encoding);
+        }
+        res.setHeader('Content-Length', body.length);
+        if (req.method === 'HEAD') {
+            res.status(200).end();
+            return;
+        }
+        res.status(200).end(body);
+    }
+}
+
+/**
+ * Compresses a one-off dynamic response (e.g. `POST /gameData/data/batch` or
+ * per-request `index.html`) at fast compression levels without caching.
+ */
+export function sendDynamicCompressed(
+    req: express.Request,
+    res: express.Response,
+    payload: Buffer | string,
+    contentType: string,
+    cacheControl?: string,
+): void {
+    const raw = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
+    res.setHeader('Content-Type', contentType);
+    if (cacheControl !== undefined) {
+        res.setHeader('Cache-Control', cacheControl);
+    }
+
+    let body = raw;
+    if (isCompressibleContentType(contentType)) {
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (raw.length >= MIN_COMPRESS_BYTES) {
+            const encoding = chooseEncoding(req.headers['accept-encoding']);
+            if (encoding) {
+                const compressed = compressSync(raw, encoding, false);
+                if (compressed.length < raw.length) {
+                    res.setHeader('Content-Encoding', encoding);
+                    body = compressed;
+                }
+            }
+        }
+    }
+
+    res.setHeader('Content-Length', body.length);
+    if (req.method === 'HEAD') {
+        res.status(200).end();
+        return;
+    }
+    res.status(200).end(body);
+}
+
+/**
+ * Caches pre-compressed static files on disk (JS bundles, sourcemaps) by
+ * `(filePath, mtimeMs, size)`. Rebuilds on disk invalidate automatically while
+ * steady-state requests perform zero disk I/O and zero compression CPU.
+ */
+export class CompressedFileCache {
+    private readonly entries = new Map<string, {
+        mtimeMs: number;
+        size: number;
+        payload: CompressedPayload;
+    }>();
+
+    async sendFile(
+        req: express.Request,
+        res: express.Response,
+        filePath: string,
+        contentType: string,
+        cacheControl: string,
+    ): Promise<void> {
+        let stat: fs.Stats;
+        try {
+            stat = await fs.promises.stat(filePath);
+            if (!stat.isFile()) {
+                res.status(404).end();
+                return;
+            }
+        } catch {
+            if (!res.headersSent) {
+                res.status(404).end();
+            }
+            return;
+        }
+
+        const cached = this.entries.get(filePath);
+        if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+            cached.payload.send(req, res, cacheControl);
+            return;
+        }
+
+        let raw: Buffer;
+        try {
+            raw = await fs.promises.readFile(filePath);
+        } catch {
+            if (!res.headersSent) {
+                res.status(404).end();
+            }
+            return;
+        }
+
+        const payload = new CompressedPayload(raw, contentType);
+        this.entries.set(filePath, {
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+            payload,
+        });
+        payload.send(req, res, cacheControl);
+    }
+}
+
+/**
+ * Byte-bounded LRU cache of `CompressedPayload` entries for compressible
+ * immutable data routes (`/gameData/data/:name/:item`, system resource lists).
+ */
+export class BoundedPayloadCache {
+    private readonly entries = new Map<string, { payload: CompressedPayload; bytes: number }>();
+    private totalBytes = 0;
+
+    constructor(private readonly maxBytes = 64 * 1024 * 1024) { }
+
+    get(key: string): CompressedPayload | undefined {
+        const entry = this.entries.get(key);
+        if (!entry) {
+            return undefined;
+        }
+        // Refresh LRU position and keep byte accounting synced after lazy br/gzip compression.
+        this.entries.delete(key);
+        const nowBytes = entry.payload.cachedBytes;
+        this.totalBytes += nowBytes - entry.bytes;
+        entry.bytes = nowBytes;
+        this.entries.set(key, entry);
+        this.evictIfNeeded();
+        return entry.payload;
+    }
+
+    set(key: string, payload: CompressedPayload): void {
+        const bytes = payload.cachedBytes;
+        if (bytes > this.maxBytes) {
+            return;
+        }
+        const existing = this.entries.get(key);
+        if (existing) {
+            this.totalBytes -= existing.bytes;
+            this.entries.delete(key);
+        }
+        this.entries.set(key, { payload, bytes });
+        this.totalBytes += bytes;
+        this.evictIfNeeded();
+    }
+
+    private evictIfNeeded(): void {
+        while (this.totalBytes > this.maxBytes && this.entries.size > 1) {
+            const oldestKey = this.entries.keys().next().value;
+            if (oldestKey === undefined) {
+                break;
+            }
+            const oldest = this.entries.get(oldestKey)!;
+            this.entries.delete(oldestKey);
+            this.totalBytes -= oldest.bytes;
+        }
+    }
+}

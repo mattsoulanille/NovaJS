@@ -12,6 +12,28 @@ import { SystemResourceCache } from "./system_resources.js";
 import { GameDataInterface } from "novadatainterface/game_data_interface";
 import { NovaDataType } from "novadatainterface/nova_data_interface";
 import { isNovaIDNotFoundError } from "novadatainterface/nova_id_not_found_error";
+import {
+    BoundedPayloadCache, CompressedFileCache, CompressedPayload,
+    DATA_CACHE_CONTROL, REVALIDATE_CACHE_CONTROL, sendDynamicCompressed,
+} from "./http_compression.js";
+
+const IMAGE_DATA_TYPES = new Set<string>([
+    NovaDataType.PictImage,
+    NovaDataType.CicnImage,
+    NovaDataType.PpatImage,
+    NovaDataType.SpriteSheetImage,
+]);
+
+function contentTypeForSettingsFile(file: string): string {
+    const ext = path.extname(file).toLowerCase();
+    switch (ext) {
+        case '.json': return 'application/json; charset=utf-8';
+        case '.js': return 'application/javascript; charset=utf-8';
+        case '.css': return 'text/css; charset=utf-8';
+        case '.html': return 'text/html; charset=utf-8';
+        default: return 'application/octet-stream';
+    }
+}
 
 /**
  * Request body for the batch endpoint: a map from data type to the
@@ -167,6 +189,12 @@ export function setupRoutes(
 // This is a helper class used by `setupRoutes`
 class GameDataServer {
     private readonly systemResources: SystemResourceCache;
+    private readonly fileCache = new CompressedFileCache();
+    private readonly dataPayloadCache = new BoundedPayloadCache();
+    private readonly systemResourcesPayloadCache = new BoundedPayloadCache(16 * 1024 * 1024);
+    private preloadDataPayload?: Promise<CompressedPayload>;
+    private idsPayload?: Promise<CompressedPayload>;
+    private controlBitNamespacesPayload?: Promise<CompressedPayload>;
 
     constructor(
         private readonly gameData: GameDataInterface,
@@ -207,11 +235,12 @@ class GameDataServer {
         this.app.get(controlBitNamespacesPath + ".json",
             this.controlBitNamespacesFulfiller.bind(this));
 
-        this.app.use('/preloadData.json', async (_req, res) => {
+        this.app.use('/preloadData.json', async (req, res) => {
             // Express 4 does not catch async rejections; see
             // requestFulfiller.
             try {
-                res.send(this.gameData.preloadData ? await this.gameData.preloadData : {});
+                const payload = await this.getPreloadDataPayload();
+                payload.send(req, res, DATA_CACHE_CONTROL);
             } catch (e) {
                 if (!res.headersSent) {
                     res.status(500).send({ error: 'Failed to get preload data' });
@@ -220,9 +249,29 @@ class GameDataServer {
         });
 
         // Serves every client settings file in the settings directory
-        // (controls.json, settings.json, ...).
+        // (controls.json, settings.json, ...) with pre-compressed caching.
+        const resolvedSettingsDir = path.resolve(this.settingsDir);
+        const settingsDirPrefix = resolvedSettingsDir.endsWith(path.sep)
+            ? resolvedSettingsDir : resolvedSettingsDir + path.sep;
+        this.app.get(settingsPrefix + ':file', async (req, res) => {
+            const file = req.params.file;
+            if (!isValidResourceId(file)) {
+                res.status(400).send('Invalid file');
+                return;
+            }
+            const filePath = path.resolve(resolvedSettingsDir, file);
+            if (!filePath.startsWith(settingsDirPrefix)) {
+                res.status(400).send('Invalid file');
+                return;
+            }
+            await this.fileCache.sendFile(
+                req, res, filePath,
+                contentTypeForSettingsFile(file),
+                DATA_CACHE_CONTROL,
+            );
+        });
         this.app.use(settingsPrefix,
-            express.static(this.settingsDir));
+            express.static(this.settingsDir, { maxAge: '1h' }));
 
         //        // This has to be here or else sourcemaps don't work!
         //        const staticPath = path.join(this.appRoot, "build", "static");
@@ -233,37 +282,100 @@ class GameDataServer {
         // STALE CLIENT BUILD joins a new server: it desyncs no matter
         // how healthy the netcode is, uploads no dumps, and reads as
         // an unsolvable netcode mystery (the 2026-07-26 session).
-        const noCache = (res: express.Response) =>
-            res.set('Cache-Control', 'no-cache');
-
-        this.app.use("/browser_bundle.js", (_req: express.Request, res: express.Response) => {
-            noCache(res).sendFile(this.bundlePath);
+        this.app.use("/browser_bundle.js", (req: express.Request, res: express.Response) => {
+            void this.fileCache.sendFile(
+                req, res, this.bundlePath,
+                'application/javascript; charset=utf-8',
+                REVALIDATE_CACHE_CONTROL,
+            );
         });
 
-        this.app.use("/browser_bundle.js.map", (_req: express.Request, res: express.Response) => {
-            noCache(res).sendFile(this.bundleMapPath);
+        this.app.use("/browser_bundle.js.map", (req: express.Request, res: express.Response) => {
+            void this.fileCache.sendFile(
+                req, res, this.bundleMapPath,
+                'application/json; charset=utf-8',
+                REVALIDATE_CACHE_CONTROL,
+            );
         });
 
-        this.app.use("/simulation_bridge_browser_worker_bundle.js", (_req: express.Request, res: express.Response) => {
-            noCache(res).sendFile(this.simulationWorkerBundlePath);
+        this.app.use("/simulation_bridge_browser_worker_bundle.js", (req: express.Request, res: express.Response) => {
+            void this.fileCache.sendFile(
+                req, res, this.simulationWorkerBundlePath,
+                'application/javascript; charset=utf-8',
+                REVALIDATE_CACHE_CONTROL,
+            );
         });
 
-        this.app.use("/simulation_bridge_browser_worker_bundle.js.map", (_req: express.Request, res: express.Response) => {
-            noCache(res).sendFile(this.simulationWorkerBundleMapPath);
+        this.app.use("/simulation_bridge_browser_worker_bundle.js.map", (req: express.Request, res: express.Response) => {
+            void this.fileCache.sendFile(
+                req, res, this.simulationWorkerBundleMapPath,
+                'application/json; charset=utf-8',
+                REVALIDATE_CACHE_CONTROL,
+            );
         });
 
         // index.html is read per request (it is tiny) and served with
         // the server's client config injected into its <head>, which is
         // how a runtime server setting reaches the bundle
         // (common/client_config.ts).
-        this.app.use("/", (_req: express.Request, res: express.Response) => {
+        this.app.use("/", (req: express.Request, res: express.Response) => {
             fs.promises.readFile(this.htmlPath, 'utf8').then(html => {
-                noCache(res).type('html')
-                    .send(injectClientConfig(html, this.clientConfig));
+                sendDynamicCompressed(
+                    req, res,
+                    injectClientConfig(html, this.clientConfig),
+                    'text/html; charset=utf-8',
+                    REVALIDATE_CACHE_CONTROL,
+                );
             }, () => {
                 res.status(404).end();
             });
         });
+    }
+
+    private getPreloadDataPayload(): Promise<CompressedPayload> {
+        if (!this.preloadDataPayload) {
+            const pending = Promise.resolve(
+                this.gameData.preloadData ? this.gameData.preloadData : {},
+            ).then(data => CompressedPayload.fromJson(data));
+            pending.catch(() => {
+                if (this.preloadDataPayload === pending) {
+                    this.preloadDataPayload = undefined;
+                }
+            });
+            this.preloadDataPayload = pending;
+        }
+        return this.preloadDataPayload;
+    }
+
+    private getIdsPayload(): Promise<CompressedPayload> {
+        if (!this.idsPayload) {
+            const pending = Promise.resolve(this.gameData.ids)
+                .then(ids => CompressedPayload.fromJson(ids));
+            pending.catch(() => {
+                if (this.idsPayload === pending) {
+                    this.idsPayload = undefined;
+                }
+            });
+            this.idsPayload = pending;
+        }
+        return this.idsPayload;
+    }
+
+    private getControlBitNamespacesPayload(): Promise<CompressedPayload> {
+        if (!this.controlBitNamespacesPayload) {
+            const pending = Promise.resolve(
+                this.gameData.controlBitNamespaces
+                    ? this.gameData.controlBitNamespaces
+                    : getDefaultControlBitNamespaces(),
+            ).then(ns => CompressedPayload.fromJson(ns));
+            pending.catch(() => {
+                if (this.controlBitNamespacesPayload === pending) {
+                    this.controlBitNamespacesPayload = undefined;
+                }
+            });
+            this.controlBitNamespacesPayload = pending;
+        }
+        return this.controlBitNamespacesPayload;
     }
 
     private async requestFulfiller(req: express.Request, res: express.Response): Promise<void> {
@@ -295,9 +407,35 @@ class GameDataServer {
                 return;
             }
 
+            const cacheKey = `${name}\0${item}`;
+            const cached = this.dataPayloadCache.get(cacheKey);
+            if (cached) {
+                cached.send(req, res, DATA_CACHE_CONTROL);
+                return;
+            }
+
             const data = await dataGettable.get(item);
             // Raw resources (sounds, images) go out as a Buffer, not JSON.
-            res.send(data instanceof ArrayBuffer ? Buffer.from(data) : data);
+            if (data instanceof ArrayBuffer) {
+                const raw = Buffer.from(data);
+                if (req.path.endsWith('.wav') || name === NovaDataType.SoundFile) {
+                    const payload = new CompressedPayload(raw, 'audio/wav', true);
+                    this.dataPayloadCache.set(cacheKey, payload);
+                    payload.send(req, res, DATA_CACHE_CONTROL);
+                } else {
+                    const contentType = req.path.endsWith('.png') || IMAGE_DATA_TYPES.has(name)
+                        ? 'image/png'
+                        : 'application/octet-stream';
+                    res.setHeader('Content-Type', contentType);
+                    res.setHeader('Cache-Control', DATA_CACHE_CONTROL);
+                    res.setHeader('Content-Length', raw.length);
+                    res.status(200).end(raw);
+                }
+                return;
+            }
+            const payload = CompressedPayload.fromJson(data);
+            this.dataPayloadCache.set(cacheKey, payload);
+            payload.send(req, res, DATA_CACHE_CONTROL);
         } catch (e) {
             if (!res.headersSent) {
                 if (isNovaIDNotFoundError(e)) {
@@ -339,7 +477,12 @@ class GameDataServer {
         }
         // Express 4 does not catch async rejections; see requestFulfiller.
         try {
-            res.send(await resolveBatch(this.gameData, body));
+            const result = await resolveBatch(this.gameData, body);
+            sendDynamicCompressed(
+                req, res,
+                JSON.stringify(result),
+                'application/json; charset=utf-8',
+            );
         } catch (e) {
             if (!res.headersSent) {
                 res.status(500).send({ error: 'Failed to resolve batch request' });
@@ -353,12 +496,11 @@ class GameDataServer {
      * one serves the default (no plug-ins), which the client treats as
      * stock numbering.
      */
-    private async controlBitNamespacesFulfiller(_req: express.Request,
+    private async controlBitNamespacesFulfiller(req: express.Request,
         res: express.Response): Promise<void> {
         try {
-            res.send(this.gameData.controlBitNamespaces
-                ? await this.gameData.controlBitNamespaces
-                : getDefaultControlBitNamespaces());
+            const payload = await this.getControlBitNamespacesPayload();
+            payload.send(req, res, DATA_CACHE_CONTROL);
         } catch (e) {
             if (!res.headersSent) {
                 res.status(500).send("Failed to get control bit namespaces");
@@ -381,11 +523,19 @@ class GameDataServer {
         }
         // Express 4 does not catch async rejections; see requestFulfiller.
         try {
+            const cached = this.systemResourcesPayloadCache.get(systemId);
+            if (cached) {
+                cached.send(req, res, DATA_CACHE_CONTROL);
+                return;
+            }
             if (!await this.systemResources.has(systemId)) {
                 res.status(404).send("No System with id " + systemId);
                 return;
             }
-            res.send(await this.systemResources.get(systemId));
+            const payload = CompressedPayload.fromJson(
+                await this.systemResources.get(systemId));
+            this.systemResourcesPayloadCache.set(systemId, payload);
+            payload.send(req, res, DATA_CACHE_CONTROL);
         } catch (e) {
             if (!res.headersSent) {
                 res.status(500).send("Failed to get resources of " + systemId);
@@ -393,10 +543,11 @@ class GameDataServer {
         }
     }
 
-    private async idRequestFulfiller(_req: express.Request, res: express.Response): Promise<void> {
+    private async idRequestFulfiller(req: express.Request, res: express.Response): Promise<void> {
         // Express 4 does not catch async rejections; see requestFulfiller.
         try {
-            res.send(await this.gameData.ids);
+            const payload = await this.getIdsPayload();
+            payload.send(req, res, DATA_CACHE_CONTROL);
         } catch (e) {
             if (!res.headersSent) {
                 res.status(500).send("Failed to get ids");

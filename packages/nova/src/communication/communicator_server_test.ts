@@ -88,4 +88,43 @@ describe('CommunicatorServer', () => {
         expect(relayedTo('a').length).toBe(1);
         expect(relayedTo('b').length).toBe(1);
     });
+
+    it('uses broadcast() and hasClient() fast paths when the channel provides them', () => {
+        const broadcasts: Array<[string[], CommunicatorMessage]> = [];
+        let clientsGetterCalls = 0;
+        const clientSet = new Set(['a', 'b', 'c']);
+        const fastChannel = {
+            message: new Subject<MessageWithSourceType<unknown>>(),
+            clientConnect: new Subject<string>(),
+            clientDisconnect: new Subject<string>(),
+            connected: new BehaviorSubject(true),
+            get clients() {
+                clientsGetterCalls++;
+                return new Set(clientSet);
+            },
+            hasClient(uuid: string) {
+                return clientSet.has(uuid);
+            },
+            send(_dest: string, _msg: unknown) { },
+            broadcast(dests: Iterable<string>, msg: unknown) {
+                broadcasts.push([[...dests], msg as CommunicatorMessage]);
+            },
+            disconnect(client: string) {
+                if (clientSet.delete(client)) {
+                    this.clientDisconnect.next(client);
+                }
+            },
+        };
+        const fastServer = new CommunicatorServer(fastChannel);
+        broadcasts.length = 0;
+        clientsGetterCalls = 0;
+
+        fastServer.sendMessage({ rollback: { kind: 'tickSync', tick: 99 } },
+            new Set(['a', 'b', 'c']));
+
+        expect(clientsGetterCalls).toBe(0);
+        expect(broadcasts.length).toBe(1);
+        expect(broadcasts[0]![0]).toEqual(['a', 'b', 'c']);
+        expect(broadcasts[0]![1].type).toBe(MessageType.message);
+    });
 });

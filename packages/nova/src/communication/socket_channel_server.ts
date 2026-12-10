@@ -114,6 +114,16 @@ export class SocketChannelServer implements ChannelServer {
             this.wss = new WebSocketServer({
                 server: server,
                 maxPayload: MAX_PAYLOAD_BYTES,
+                // Small steady-state frames (< 1 KiB) skip deflate completely;
+                // large catchUp / desyncDump frames compress 5x-8x with low CPU.
+                perMessageDeflate: {
+                    threshold: 1024,
+                    zlibDeflateOptions: { level: 1, memLevel: 7 },
+                    zlibInflateOptions: { chunkSize: 16 * 1024 },
+                    clientNoContextTakeover: true,
+                    serverNoContextTakeover: true,
+                    concurrencyLimit: 10,
+                },
             });
         }
         else {
@@ -133,6 +143,27 @@ export class SocketChannelServer implements ChannelServer {
         return new Set(this.clientMap.keys());
     }
 
+    /** O(1) membership test without copying `clientMap.keys()` into a Set. */
+    hasClient(uuid: string): boolean {
+        return this.clientMap.has(uuid);
+    }
+
+    private encodeSocketMessage(destinationLabel: string,
+        socketMessage: SocketMessage): Uint8Array | undefined {
+        try {
+            return this.codec.encode(SocketMessage.encode(socketMessage));
+        } catch (error) {
+            // A message the wire schema does not admit is a bug in
+            // the sender, not a reason to drop the client: never
+            // sent, and under the strict policy thrown to the
+            // caller (wire_send_policy.ts).
+            reportUncarriable(this.sendPolicy, this.warn,
+                `Not sending a message to ${destinationLabel} the `
+                + `${this.codec.encoding} wire cannot carry: ${String(error)}`);
+            return undefined;
+        }
+    }
+
     private sendRawIfOpen(destination: string,
         socketMessage: SocketMessage): boolean {
 
@@ -140,17 +171,8 @@ export class SocketChannelServer implements ChannelServer {
         if (!client) {
             this.warn(`No such client ${destination}`);
         } else if (client.socket.readyState === WebSocket.OPEN) {
-            let frame: Uint8Array;
-            try {
-                frame = this.codec.encode(SocketMessage.encode(socketMessage));
-            } catch (error) {
-                // A message the wire schema does not admit is a bug in
-                // the sender, not a reason to drop the client: never
-                // sent, and under the strict policy thrown to the
-                // caller (wire_send_policy.ts).
-                reportUncarriable(this.sendPolicy, this.warn,
-                    `Not sending a message to ${destination} the `
-                    + `${this.codec.encoding} wire cannot carry: ${String(error)}`);
+            const frame = this.encodeSocketMessage(destination, socketMessage);
+            if (!frame) {
                 return false;
             }
             // A Uint8Array goes as a BINARY frame.
@@ -162,6 +184,34 @@ export class SocketChannelServer implements ChannelServer {
 
     send(destination: string, message: unknown) {
         return this.sendRawIfOpen(destination, { message });
+    }
+
+    /**
+     * Encodes `message` ONCE and sends the resulting binary frame to every
+     * open client in `destinations`. Returns the number of sockets sent to.
+     */
+    broadcast(destinations: Iterable<string>, message: unknown): number {
+        const openClients: Client[] = [];
+        for (const destination of destinations) {
+            const client = this.clientMap.get(destination);
+            if (!client) {
+                this.warn(`No such client ${destination}`);
+            } else if (client.socket.readyState === WebSocket.OPEN) {
+                openClients.push(client);
+            }
+        }
+        if (openClients.length === 0) {
+            return 0;
+        }
+        const frame = this.encodeSocketMessage(
+            `${openClients.length} clients`, { message });
+        if (!frame) {
+            return 0;
+        }
+        for (const client of openClients) {
+            client.socket.send(frame);
+        }
+        return openClients.length;
     }
 
     /** Retires a client's connection at once (ChannelServer.disconnect):

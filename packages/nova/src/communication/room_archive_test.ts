@@ -339,4 +339,30 @@ describe('RoomArchive chunked update', () => {
             await archive.update();
             expect(archive.tick).toBe(stoppedAt);
         }, 240_000);
+
+    it('memoizes captureState per tick and shares it with the periodic baseline', async () => {
+        const archive = new RoomArchive(relay, makeArchiveWorld,
+            { autoUpdate: false, intervalTicks: 20 });
+        archives.push(archive);
+        relay.advanceTicks(20);
+        await archive.update();
+
+        expect(archive.latest).toBeDefined();
+        expect(archive.latest!.tick).toBe(20);
+        // A joiner asking for a fresh baseline right after the periodic
+        // archive snapshot at tick 20 reuses the exact cached object.
+        const firstCapture = archive.captureState();
+        const secondCapture = archive.captureState();
+        expect(firstCapture).toBe(archive.latest);
+        expect(secondCapture).toBe(firstCapture);
+
+        // Stepping to a new tick invalidates the stale capture cache.
+        relay.advanceTicks(5);
+        await archive.update();
+        const nextCapture = archive.captureState();
+        expect(nextCapture).toBeDefined();
+        expect(nextCapture!.tick).toBe(25);
+        expect(nextCapture).not.toBe(firstCapture);
+        expect(archive.captureState()).toBe(nextCapture);
+    }, 240_000);
 });

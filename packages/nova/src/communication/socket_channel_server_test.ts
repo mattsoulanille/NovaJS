@@ -94,6 +94,51 @@ describe("SocketChannelServer", function () {
         // ws's default is 100 MiB, fully buffered and JSON.parsed per
         // frame from any client that passed the version gate.
         expect(server.wss.options.maxPayload).toBe(16 * 1024 * 1024);
+        expect(server.wss.options.perMessageDeflate).toEqual(jasmine.objectContaining({
+            threshold: 1024,
+            clientNoContextTakeover: true,
+            serverNoContextTakeover: true,
+        }));
+    });
+
+    it("broadcast() encodes the frame once and sends the exact buffer to every open recipient", () => {
+        const encodeSpy = jasmine.createSpy("encode").and.callFake(
+            (v: unknown) => codec.encode(v));
+        const countingCodec = {
+            encoding: codec.encoding,
+            encode: encodeSpy,
+            decode: codec.decode.bind(codec),
+        };
+        const server = new SocketChannelServer({
+            wss, timeout: 10, codec: countingCodec,
+        });
+
+        const clients = [0, 1, 2].map(() => {
+            const c = new ClientHarness(server);
+            wssCallbacks["connection"][0](c.websocket as unknown as WebSocket);
+            c.open();
+            return c;
+        });
+        const uuids = [...server.clients];
+        expect(uuids.length).toBe(3);
+        for (const uuid of uuids) {
+            expect(server.hasClient(uuid)).toBeTrue();
+        }
+        expect(server.hasClient("missing")).toBeFalse();
+
+        const sent = server.broadcast(uuids, { kind: "tickSync", tick: 42 });
+        expect(sent).toBe(3);
+        expect(encodeSpy).toHaveBeenCalledTimes(1);
+        // All 3 sockets receive the exact same Uint8Array buffer instance.
+        expect(clients[0]!.frames[0]).toBe(clients[1]!.frames[0]);
+        expect(clients[1]!.frames[0]).toBe(clients[2]!.frames[0]);
+        for (const c of clients) {
+            expect(c.lastMessage!.message).toEqual({ kind: "tickSync", tick: 42 });
+        }
+
+        // Disconnecting updates hasClient immediately.
+        clients[0]!.close();
+        expect(server.hasClient(uuids[0]!)).toBeFalse();
     });
 
     describe("hostile frames", () => {

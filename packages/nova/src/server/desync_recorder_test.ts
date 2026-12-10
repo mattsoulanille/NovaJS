@@ -315,4 +315,36 @@ describe('DesyncRecorder', () => {
         expect(dirs[0]).toContain('room2');
         expect(dirs[1]).toContain('room3');
     });
+
+    it('drops excess dumps without stringifying and survives unserializable payloads', async () => {
+        const error = spyOn(console, 'error');
+        const warn = spyOn(console, 'warn');
+        const recorder = new DesyncRecorder(root, 50, 30_000,
+            /* maxDumpsPerIncident */ 1);
+        recorder.recordDesync('nova:130', info, { baselines: [], log: [] });
+        recorder.recordClientDump('nova:130', 'peer-1', dump);
+
+        // Second dump exceeds maxDumpsPerIncident: its toJSON getter must not
+        // even run because the cap is enforced before JSON.stringify.
+        let stringified = false;
+        const secondDump = {
+            ...dump,
+            desyncTick: 181,
+            toJSON() {
+                stringified = true;
+                return dump;
+            },
+        };
+        recorder.recordClientDump('nova:130', 'peer-2', secondDump);
+        expect(stringified).toBeFalse();
+        expect(warn).toHaveBeenCalled();
+
+        // A circular payload in a fresh room never throws synchronously.
+        const circular: Record<string, unknown> = { tick: 1, desyncTick: 1 };
+        circular.self = circular;
+        expect(() => recorder.recordClientDump(
+            'nova:131', 'peer-3', circular as unknown as DesyncDump)).not.toThrow();
+        await recorder.flush();
+        expect(error).toHaveBeenCalled();
+    });
 });

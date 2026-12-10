@@ -27,6 +27,9 @@ import { FilesystemData } from "./src/server/parsing/filesystem_data.js";
 import { GameDataAggregator } from "./src/server/parsing/game_data_aggregator.js";
 import { NovaParseWorkerApi } from "./src/server/parsing/nova_parse_worker.js";
 import { setupRoutes } from "./src/server/setup_routes.js";
+import {
+    CompressedFileCache, REVALIDATE_CACHE_CONTROL,
+} from "./src/server/http_compression.js";
 import { registerVersionRoute } from "./src/server/version_route.js";
 import { registerMovieRoute } from "./src/server/movie_route.js";
 import { installPerfStats } from "./src/server/perf_stats_route.js";
@@ -112,11 +115,15 @@ app.get("/title_music.mp3", (_req, res) => {
 // SMOOTH_ROTATION_WORKER_URL), a module worker bundled beside the browser
 // bundle; no-cache like the bundles (setup_routes.ts), before the
 // catch-all.
-for (const file of ["smooth_rotation_worker_bundle.js",
-    "smooth_rotation_worker_bundle.js.map"]) {
+const workerBundleFileCache = new CompressedFileCache();
+for (const [file, contentType] of [
+    ["smooth_rotation_worker_bundle.js", "application/javascript; charset=utf-8"],
+    ["smooth_rotation_worker_bundle.js.map", "application/json; charset=utf-8"],
+] as const) {
     const filePath = path.join(__dirname, "src/display", file);
-    app.get("/" + file, (_req, res) => {
-        res.set('Cache-Control', 'no-cache').sendFile(filePath);
+    app.get("/" + file, (req, res) => {
+        void workerBundleFileCache.sendFile(
+            req, res, filePath, contentType, REVALIDATE_CACHE_CONTROL);
     });
 }
 

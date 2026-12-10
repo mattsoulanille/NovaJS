@@ -35,6 +35,25 @@ const DEFAULT_MAX_DUMP_BYTES = 16 * 1024 * 1024;
 /** Total dump bytes this recorder will write in its lifetime: the hard
  * disk-fill bound, whatever the incident count. */
 const DEFAULT_MAX_TOTAL_DUMP_BYTES = 512 * 1024 * 1024;
+/** Maximum bytes for a single server-side incident file (baselines/log/state)
+ * so a huge room never triggers OOM or blocks the server indefinitely. */
+const DEFAULT_MAX_INCIDENT_FILE_BYTES = 64 * 1024 * 1024;
+
+function yieldToEventLoop(): Promise<void> {
+    if (typeof setImmediate === 'function') {
+        return new Promise(resolve => setImmediate(resolve));
+    }
+    return new Promise(resolve => setTimeout(resolve, 0));
+}
+
+function safeJsonStringify(value: unknown, space?: number): string | undefined {
+    try {
+        return JSON.stringify(value, null, space);
+    } catch (error) {
+        console.error('DesyncRecorder failed to serialize payload:', error);
+        return undefined;
+    }
+}
 
 /**
  * A stable fingerprint of the game data an incident was recorded
@@ -162,30 +181,53 @@ export class DesyncRecorder {
             return;
         }
         this.lastRecorded.set(roomId, Date.now());
-        // Stringify synchronously: the log and baselines mutate as the
-        // room runs, and the writes happen later on the queue.
-        const files = new Map<string, string>([
-            ['desync.json', JSON.stringify({
-                roomId,
-                wallTime: new Date().toISOString(),
-                ...(this.gameDataFingerprint
-                    ? { gameDataFingerprint: this.gameDataFingerprint } : {}),
-                ...info,
-                ...(context.archiveEntityHashes
-                    ? { archiveEntityHashes: context.archiveEntityHashes }
-                    : {}),
-            }, null, 2)],
-            ['baselines.json', JSON.stringify(context.baselines)],
-            ['log.json', JSON.stringify(context.log)],
-            ...(context.archiveState ? [['archive_state.json',
-                JSON.stringify(context.archiveState)] as [string, string]] : []),
-        ]);
+        // Shallow-copy the arrays synchronously so later pushes/trims on the
+        // live room never mutate what gets written, while deferring heavy
+        // JSON.stringify of large snapshots/logs to the async queue with
+        // event-loop yields so a huge room never stalls the relay clock.
+        const wallTime = new Date().toISOString();
+        const baselines = [...context.baselines];
+        const log = [...context.log];
+        const archiveEntityHashes = context.archiveEntityHashes
+            ? [...context.archiveEntityHashes] : undefined;
+        const archiveState = context.archiveState;
+        const gameDataFingerprint = this.gameDataFingerprint;
         const dir = path.join(this.root,
-            `${new Date().toISOString().replace(/[:.]/g, '-')}_`
+            `${wallTime.replace(/[:.]/g, '-')}_`
             + `${sanitize(roomId)}_tick${info.tick}`);
         this.latestIncident.set(roomId, dir);
         this.enqueue(async () => {
-            for (const [name, data] of files) {
+            const payloads: Array<[string, () => string | undefined]> = [
+                ['desync.json', () => safeJsonStringify({
+                    roomId,
+                    wallTime,
+                    ...(gameDataFingerprint
+                        ? { gameDataFingerprint } : {}),
+                    ...info,
+                    ...(archiveEntityHashes
+                        ? { archiveEntityHashes } : {}),
+                }, 2)],
+                ['baselines.json', () => safeJsonStringify(baselines)],
+                ['log.json', () => safeJsonStringify(log)],
+                ...(archiveState
+                    ? [['archive_state.json',
+                        () => safeJsonStringify(archiveState)] as [string, () => string | undefined]]
+                    : []),
+            ];
+            for (let i = 0; i < payloads.length; i++) {
+                if (i > 0) {
+                    await yieldToEventLoop();
+                }
+                const [name, serialize] = payloads[i]!;
+                const data = serialize();
+                if (data === undefined) {
+                    continue;
+                }
+                if (data.length > DEFAULT_MAX_INCIDENT_FILE_BYTES) {
+                    console.warn(`Skipping oversized ${name} (${data.length} bytes) `
+                        + `in desync incident ${dir}`);
+                    continue;
+                }
                 await this.writeContained(dir, name, data);
             }
             console.log(`Recorded desync incident at ${dir}`);
@@ -194,7 +236,25 @@ export class DesyncRecorder {
     }
 
     recordClientDump(roomId: string, peerId: string, dump: DesyncDump) {
-        const data = JSON.stringify(dump);
+        // Check lifetime and per-incident caps BEFORE stringifying so a mass
+        // desync in a large room does not burn CPU serializing excess dumps.
+        if (this.dumpBytes >= this.maxTotalDumpBytes) {
+            console.warn(`Dropping desync dump from ${peerId}: the `
+                + `recorder's ${this.maxTotalDumpBytes}-byte lifetime dump `
+                + 'budget is spent');
+            return;
+        }
+        const existingDir = this.latestIncident.get(roomId);
+        const existingCount = existingDir ? (this.dumpCounts.get(existingDir) ?? 0) : 0;
+        if (existingDir && existingCount >= this.maxDumpsPerIncident) {
+            console.warn(`Dropping desync dump from ${peerId}: ${existingDir} `
+                + `already holds ${existingCount} dumps`);
+            return;
+        }
+        const data = safeJsonStringify(dump);
+        if (data === undefined) {
+            return;
+        }
         if (data.length > this.maxDumpBytes) {
             console.warn(`Dropping ${data.length}-byte desync dump from `
                 + `${peerId}: over the ${this.maxDumpBytes}-byte cap`);
@@ -209,7 +269,7 @@ export class DesyncRecorder {
         // A dump the relay solicited but that arrives after a restart
         // (no incident directory yet) still gets recorded, in its own
         // directory.
-        let dir = this.latestIncident.get(roomId);
+        let dir = existingDir;
         if (!dir) {
             dir = path.join(this.root,
                 `${new Date().toISOString().replace(/[:.]/g, '-')}_`

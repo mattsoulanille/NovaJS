@@ -198,8 +198,12 @@ export class RoomArchive {
                 }
                 const byTick = new Map<number, InputRecord[]>();
                 for (const record of pending) {
-                    byTick.set(record.tick,
-                        [...byTick.get(record.tick) ?? [], record]);
+                    let list = byTick.get(record.tick);
+                    if (!list) {
+                        list = [];
+                        byTick.set(record.tick, list);
+                    }
+                    list.push(record);
                 }
                 let steppedInChunk = 0;
                 while (this.tick < target) {
@@ -208,19 +212,24 @@ export class RoomArchive {
                         applyInputRecords(world, records);
                     }
                     world.step();
+                    if (this.lastCapture && this.lastCapture.tick !== this.tick) {
+                        this.lastCapture = undefined;
+                    }
                     if (this.tick % STATE_HASH_INTERVAL === 0) {
                         const hashed = hashWorld(world, PEER_LOCAL_COMPONENTS);
                         this.recentHashes.set(this.tick, hashed.hash);
                         this.recentEntityHashes.set(this.tick,
                             [...hashed.entities]);
+                        // 40 checkpoints = 2400 ticks (~40s at 1x, ~20s at
+                        // 2x), well past the relay's 10s wall-time sweep
+                        // window at either speed (#371 R1).
+                        const cutoff = this.tick - STATE_HASH_INTERVAL * 40;
                         for (const tick of this.recentHashes.keys()) {
-                            // 40 checkpoints = 2400 ticks (~40s at 1x, ~20s at
-                            // 2x), well past the relay's 10s wall-time sweep
-                            // window at either speed (#371 R1).
-                            if (tick < this.tick - STATE_HASH_INTERVAL * 40) {
-                                this.recentHashes.delete(tick);
-                                this.recentEntityHashes.delete(tick);
+                            if (tick >= cutoff) {
+                                break;
                             }
+                            this.recentHashes.delete(tick);
+                            this.recentEntityHashes.delete(tick);
                         }
                     }
                     if (++steppedInChunk >= ARCHIVE_CHUNK_TICKS
@@ -234,11 +243,12 @@ export class RoomArchive {
                 }
             }
             if (this.tick - this.lastBaselineTick >= this.intervalTicks) {
+                // Reuse captureState() so a joiner requesting a fresh baseline
+                // at this same tick shares the snapshot without re-running
+                // wireSnapshotWorld synchronously.
+                const baseline = this.captureState()!;
                 this.previous = this.latest;
-                this.latest = {
-                    tick: this.tick,
-                    snapshot: wireSnapshotWorld(world),
-                };
+                this.latest = baseline;
                 this.lastBaselineTick = this.tick;
                 // Joiners reconstruct from `latest`, but desync
                 // incident records replay from `previous`: trim only

@@ -743,6 +743,19 @@ describe('RollbackRelay', () => {
         expect(atA).toEqual([{ kind: 'tickSync', tick: 42 }]);
     });
 
+    it('broadcasts an inputs record to all room peers including sender in one sendMessage call', () => {
+        const sendSpy = spyOn(server, 'sendMessage').and.callThrough();
+        peerA.sendMessage(wrapRollbackMessage({
+            kind: 'inputs',
+            record: { tick: 5, inputs: [{ kind: 'control', events: [] }] },
+        }) as never, 'server');
+        expect(sendSpy).toHaveBeenCalledTimes(1);
+        const dest = sendSpy.calls.mostRecent().args[1];
+        expect(dest instanceof Set && [...dest].sort()).toEqual(['a', 'b']);
+        expect(received(peerA).filter(m => m.kind === 'inputs').length).toBe(1);
+        expect(received(peerB).filter(m => m.kind === 'inputs').length).toBe(1);
+    });
+
     describe('unanimous 2x room speed vote (#371)', () => {
         const vote = (peer: MockCommunicator, wantFast: boolean, inSpace = true) =>
             peer.sendMessage(wrapRollbackMessage({
