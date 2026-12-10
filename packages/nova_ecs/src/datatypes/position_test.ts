@@ -33,6 +33,18 @@ describe('Position', () => {
         const pos = new Position(1, 2);
         expect(pos.scale(1)).toBeInstanceOf(Position);
     })
+
+    it('rounds in-range coordinates through the wrap arithmetic '
+        + '(bit-exact simulation state, review #391)', () => {
+        // ((0.1 + B) % W + W) % W - B, not 0.1: a fast path that returns
+        // in-range values unchanged moves the low bits of every position.
+        const pos = new Position(0.1, -1234.5678);
+        expect(pos.x).toBe(0.09999999999854481);
+        expect(pos.y).toBe(
+            ((((-1234.5678 + BOUNDARY) % WORLD_SIZE) + WORLD_SIZE) % WORLD_SIZE)
+            - BOUNDARY);
+        expect(Object.is(new Position(-0, 0).x, 0)).toBeTrue();
+    });
 });
 
 describe('wrapNearestDelta', () => {
