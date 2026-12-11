@@ -1764,6 +1764,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    36946b2ab818ceaa), and the join gate keeps older and newer builds
 //    apart.
 //
+//    Also under 8, no further bump (maintainer's standing ruling for
 //    schema-only changes): bring-your-own game data (docs/byo_data.md).
 //    joinRequest gains an OPTIONAL `data` — the joiner's game-data
 //    fingerprint and per-plug-in summary (novaparse data_fingerprint.ts:

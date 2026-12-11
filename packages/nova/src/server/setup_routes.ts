@@ -106,6 +106,7 @@ class GameDataServer {
     private readonly dataPayloadCache = new BoundedPayloadCache();
     private readonly systemResourcesPayloadCache = new BoundedPayloadCache(16 * 1024 * 1024);
     private preloadDataPayload?: Promise<CompressedPayload>;
+    private dataFingerprintPayload?: Promise<CompressedPayload>;
     private idsPayload?: Promise<CompressedPayload>;
     private controlBitNamespacesPayload?: Promise<CompressedPayload>;
 
@@ -150,14 +151,16 @@ class GameDataServer {
         this.app.get(controlBitNamespacesPath + ".json",
             this.controlBitNamespacesFulfiller.bind(this));
         // What a client declares on joinRequest when it plays on this
-        // server's files (docs/byo_data.md).
-        this.app.get(dataFingerprintPath + ".json", async (_req, res) => {
+        // server's files (docs/byo_data.md). Compressed and revalidated
+        // like the rest of the game data.
+        this.app.get(dataFingerprintPath + ".json", async (req, res) => {
             try {
                 if (!this.dataFingerprint) {
                     res.status(404).send("No data fingerprint");
                     return;
                 }
-                res.send(await this.dataFingerprint);
+                const payload = await this.getDataFingerprintPayload(this.dataFingerprint);
+                await payload.sendAsync(req, res, DATA_CACHE_CONTROL);
             } catch (e) {
                 if (!res.headersSent) {
                     res.status(500).send("Failed to get the data fingerprint");
@@ -286,6 +289,20 @@ class GameDataServer {
             this.preloadDataPayload = pending;
         }
         return this.preloadDataPayload;
+    }
+
+    private getDataFingerprintPayload(fingerprint: Promise<DataFingerprintJson>):
+        Promise<CompressedPayload> {
+        if (!this.dataFingerprintPayload) {
+            const pending = fingerprint.then(data => CompressedPayload.fromJson(data));
+            pending.catch(() => {
+                if (this.dataFingerprintPayload === pending) {
+                    this.dataFingerprintPayload = undefined;
+                }
+            });
+            this.dataFingerprintPayload = pending;
+        }
+        return this.dataFingerprintPayload;
     }
 
     private getIdsPayload(): Promise<CompressedPayload> {

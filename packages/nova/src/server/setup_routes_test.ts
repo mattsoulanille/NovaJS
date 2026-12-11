@@ -14,6 +14,7 @@ import { GameDataInterface } from 'novadatainterface/game_data_interface';
 import { NovaIDNotFoundError } from 'novadatainterface/nova_id_not_found_error';
 import { chooseEncoding, CompressedPayload } from './http_compression.js';
 import { resolveBatch, BatchResponse, setupRoutes, isValidResourceId } from './setup_routes.js';
+import type { DataFingerprintJson } from '../common/game_data_routes.js';
 
 // A minimal GameDataInterface whose gettables are backed by the maps
 // passed in. A `null` value for an id means "throw when fetched"; an id
@@ -618,6 +619,100 @@ describe('HTTP compression and caching', () => {
             const parsed = JSON.parse(zlib.gunzipSync(resp.body).toString('utf8'));
             expect(parsed.Ship.big.data).toEqual(bigPayload.Ship['nova:128']);
         });
+    });
+});
+
+describe('GameDataServer bring-your-own-data routes', () => {
+    // docs/byo_data.md: the installable app's files and the server's data
+    // fingerprint follow the same revalidate-every-load policy as the
+    // bundles and the data, so the service worker's network-first fetch
+    // never keeps a stale copy.
+    let server: http.Server;
+    let baseUrl: string;
+    let tmpDir: string;
+    const serviceWorkerSource = `self.addEventListener('fetch', () => {});\n`.repeat(40);
+    const fingerprint = {
+        fingerprint: '0123456789abcdef0123456789abcdef',
+        plugins: [{ prefix: 'nova', count: 1, digest: 'ab', types: [] }],
+    };
+
+    beforeAll(async () => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-byo-routes-'));
+        const swPath = path.join(tmpDir, 'service_worker.js');
+        const manifestPath = path.join(tmpDir, 'manifest.webmanifest');
+        const iconPath = path.join(tmpDir, 'icon-192.png');
+        fs.writeFileSync(swPath, serviceWorkerSource);
+        fs.writeFileSync(manifestPath, JSON.stringify({ name: 'NovaJS', icons: [] }));
+        fs.writeFileSync(iconPath, new Uint8Array(512).fill(0x89));
+        const app = express();
+        setupRoutes(
+            makeGameData({}), app,
+            '/nonexistent/html', '/nonexistent/bundle',
+            '/nonexistent/bundle.map', '/nonexistent/worker',
+            '/nonexistent/worker.map', '/nonexistent/settings',
+            { wireSendPolicy: 'strict', perfStats: false },
+            Promise.resolve(fingerprint as unknown as DataFingerprintJson),
+            {
+                '/service_worker.js': swPath,
+                '/manifest.webmanifest': manifestPath,
+                '/icons/icon-192.png': iconPath,
+                '/missing_bundle.js': path.join(tmpDir, 'missing_bundle.js'),
+            });
+        server = await new Promise<http.Server>(resolve => {
+            const s = app.listen(0, '127.0.0.1', () => resolve(s));
+        });
+        baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+
+    afterAll(async () => {
+        server.closeAllConnections?.();
+        await new Promise<void>((resolve, reject) =>
+            server.close(err => err ? reject(err) : resolve()));
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    it('serves the app files compressed, no-cache, with 304 revalidation', async () => {
+        const resp = await rawHttpRequest(`${baseUrl}/service_worker.js`, {
+            headers: { 'Accept-Encoding': 'br, gzip' },
+        });
+        expect(resp.status).toBe(200);
+        expect(resp.headers['content-type']).toContain('application/javascript');
+        expect(resp.headers['cache-control']).toBe('no-cache');
+        expect(resp.headers['content-encoding']).toBe('br');
+        expect(zlib.brotliDecompressSync(resp.body).toString('utf8')).toBe(serviceWorkerSource);
+        const again = await rawHttpRequest(`${baseUrl}/service_worker.js`, {
+            headers: { 'Accept-Encoding': 'br, gzip', 'If-None-Match': String(resp.headers['etag']) },
+        });
+        expect(again.status).toBe(304);
+
+        const manifest = await rawHttpRequest(`${baseUrl}/manifest.webmanifest`);
+        expect(manifest.headers['content-type']).toContain('application/manifest+json');
+        expect(manifest.headers['cache-control']).toBe('no-cache');
+        expect(JSON.parse(manifest.body.toString('utf8')).name).toBe('NovaJS');
+
+        const icon = await rawHttpRequest(`${baseUrl}/icons/icon-192.png`, {
+            headers: { 'Accept-Encoding': 'br, gzip' },
+        });
+        expect(icon.headers['content-type']).toBe('image/png');
+        expect(icon.headers['content-encoding']).toBeUndefined();
+        expect(icon.body.length).toBe(512);
+    });
+
+    it('404s an app file that was not built', async () => {
+        const resp = await rawHttpRequest(`${baseUrl}/missing_bundle.js`);
+        expect(resp.status).toBe(404);
+    });
+
+    it('serves the data fingerprint no-cache with 304 revalidation', async () => {
+        const resp = await rawHttpRequest(`${baseUrl}/gameData/dataFingerprint.json`);
+        expect(resp.status).toBe(200);
+        expect(resp.headers['content-type']).toContain('application/json');
+        expect(resp.headers['cache-control']).toBe('no-cache');
+        expect(JSON.parse(resp.body.toString('utf8'))).toEqual(fingerprint);
+        const again = await rawHttpRequest(`${baseUrl}/gameData/dataFingerprint.json`, {
+            headers: { 'If-None-Match': String(resp.headers['etag']) },
+        });
+        expect(again.status).toBe(304);
     });
 });
 
