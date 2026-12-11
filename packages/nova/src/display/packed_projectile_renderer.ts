@@ -19,7 +19,8 @@ import {
 } from "../nova_plugin/core/index.js";
 import { VIEWPORT_CULL_PADDING_PX } from "./animation_graphic_plugin.js";
 import { BeamDisplaySystem } from "./beam_display_plugin.js";
-import { GpuParticleSystem } from "./gpu_particles.js";
+import { GpuParticleSystem, warmUpShader } from "./gpu_particles.js";
+import { PixiAppResource } from "./pixi_app_resource.js";
 import {
     BurstConfig, MAX_TRAIL_PARTICLES_PER_STEP, meanParticleLife,
     spawnTrailSegment, TRAIL_EMIT_HZ, trailEmitPad, weaponBurst,
@@ -843,6 +844,19 @@ export class PackedProjectileRenderer extends PIXI.Container {
         this.visible = visibleCount > 0;
     }
 
+    /**
+     * Compiles and links the projectile shader now, while the display world
+     * is built (see warmUpShader): lazily, its first link stalled the frame
+     * the first packed shot was drawn by up to ~120 ms.
+     */
+    warmUp(renderer: unknown) {
+        if (!(renderer as Partial<PIXI.Renderer> | undefined)?.gl
+            || !this.ensureGlResources()) {
+            return;
+        }
+        warmUpShader(renderer, this.shader!);
+    }
+
     private ensureGlResources(): boolean {
         if (this.shader && this.quadBuffer && this.indexBuffer && this.state) {
             return true;
@@ -1006,6 +1020,7 @@ export const PackedProjectilePlugin: Plugin = {
             world.resources.set(SimulationTimeResource, defaultSimulationTime());
         }
         const renderer = new PackedProjectileRenderer();
+        renderer.warmUp(world.resources.get(PixiAppResource)?.renderer);
         renderer.zIndex = ZIndex.PROJECTILE;
         layerForZIndex(space, ZIndex.PROJECTILE).addChild(renderer);
         world.resources.set(PackedProjectileRendererResource, renderer);

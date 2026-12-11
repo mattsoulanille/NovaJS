@@ -211,6 +211,27 @@ export interface ParticleSpawn {
     additive: boolean;
 }
 
+/**
+ * Compiles and links `shader`'s GL program on `renderer` ahead of its first
+ * draw. The browser links synchronously the first time a program is used
+ * (getProgramParameter LINK_STATUS): 50-120 ms on ANGLE Metal for these
+ * instanced shaders, a long frame if it lands mid-fight (the first shot or
+ * spark after new hulls arrive). Called while the display world is built,
+ * during system entry. PIXI caches the program per source, so it compiles
+ * once a session. No-op without a WebGL renderer (headless specs).
+ */
+export function warmUpShader(renderer: unknown, shader: PIXI.Shader) {
+    const r = renderer as Partial<PIXI.Renderer> | undefined;
+    if (!r?.gl || !r.shader) {
+        return;
+    }
+    try {
+        r.shader.bind(shader, true);
+    } catch (e) {
+        console.warn('Shader warm-up failed; it will compile on first use', e);
+    }
+}
+
 /** Reusable scratch struct holding 0, 1, or 2 dirty slot slices for upload. */
 export interface DirtyUploadRanges {
     rangeCount: number;
@@ -540,6 +561,14 @@ export class GpuParticleSystem extends PIXI.Container {
         this.state = PIXI.State.for2d();
         this.state.blendMode = PIXI.BLEND_MODES.NORMAL;
         this.state.depthTest = false;
+    }
+
+    /**
+     * Compiles and links the particle shader now (see warmUpShader), so
+     * the first particles of a fight do not stall a frame on it.
+     */
+    warmUp(renderer: unknown) {
+        warmUpShader(renderer, this.shader);
     }
 
     /** The clock birth times are measured against, in seconds. */

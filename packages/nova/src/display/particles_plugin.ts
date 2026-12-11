@@ -17,6 +17,7 @@ import { ProjectileDataComponent } from "../nova_plugin/core/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
 import { VIEWPORT_CULL_PADDING_PX } from "./animation_graphic_plugin.js";
 import { GpuParticleSystem, PARTICLE_CAPACITY } from "./gpu_particles.js";
+import { PixiAppResource } from "./pixi_app_resource.js";
 import {
     advanceEmissionInPlace, BurstConfig, dustBurst, meanParticleLife,
     spawnBurst, spawnTrailSegment, TRAIL_EMIT_HZ, trailEmitPad, weaponBurst,
@@ -255,6 +256,7 @@ export const ParticlesPlugin: Plugin = {
         }
 
         const particles = new GpuParticleSystem(PARTICLE_CAPACITY);
+        particles.warmUp(world.resources.get(PixiAppResource)?.renderer);
         // One shared mesh for every particle effect, so it gets ONE
         // layer. Deliberately the backdrop layer (below ships, where it
         // has always been): engine trails belong under the hull that
