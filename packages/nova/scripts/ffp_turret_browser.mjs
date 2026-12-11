@@ -78,7 +78,9 @@ async function boot(url) {
     await wait(3000);
 }
 
-await boot(`${BASE}/?reset=1&mute=1&system=${SYSTEM}&ship=${SHIP}&enter=1`);
+// ?projectileEntities: shots reach the display world as entities (their
+// owner, target and guidance), not on the packed projectile lane.
+await boot(`${BASE}/?reset=1&mute=1&system=${SYSTEM}&ship=${SHIP}&enter=1&projectileEntities`);
 // The plug-in's FF Turret outfit (oütf 601 -> wëap 363) and its mine's
 // weapon id (wëap 360), by name: plug-in ids carry the plug-in's prefix.
 const ids = await page.evaluate(async () => {
@@ -107,7 +109,7 @@ if (!ids.outfit || !ids.mine) {
 await editPilotSave(page, BASE, save => {
     save.data.outfits.push([ids.outfit, 1]);
 });
-await boot(`${BASE}/?mute=1&enter=1`);
+await boot(`${BASE}/?mute=1&enter=1&projectileEntities`);
 
 // Every drawn frame: each live mine's first and latest position and speed.
 await page.evaluate((mineId) => {

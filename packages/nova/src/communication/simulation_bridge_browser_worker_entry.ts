@@ -49,6 +49,9 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         systemId: string;
         roomState: BrowserWorkerRoomState;
         initialSpeedVote?: { wantFast: boolean, inSpace: boolean };
+        /** False: shots reach the display as entities (DEBUG_FLAGS
+         * .projectileEntities), not on the packed lane. */
+        packProjectiles?: boolean;
         gameDataSeed?: GameDataSeed;
         gameDataSeedBytes?: ArrayBuffer;
     },
@@ -73,6 +76,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         this.communicator = communicator;
         this.bridge = new SimulationBridgeHost(world, simulationGameData, {
             initialSpeedVote: args.initialSpeedVote,
+            packProjectiles: args.packProjectiles ?? true,
         });
         // Replay buffered traffic now that the bridge is subscribed —
         // the catch-up reply joinRoom waits for may already be here.

@@ -5,7 +5,9 @@
  * projectiles) holds its secondary trigger on a few spawned ships, and
  * every few seconds the page is sampled after a forced GC:
  *   - the JS heap (performance.memory, --enable-precise-memory-info),
- *   - projectiles in the display world (all, and the DVrger family),
+ *   - projectiles the display holds (all, and the DVrger family): the
+ *     packed projectile lane (ProjectileRenderStore) plus any shot still
+ *     sent as an entity,
  *   - the geometries the PIXI renderer still manages (a rendered Graphics
  *     that is never destroyed stays in that table for good),
  *   - frame intervals (p50 / max).
@@ -123,6 +125,20 @@ async function sample() {
         let dvrg = 0;
         let beams = 0;
         let ships = 0;
+        // Live shots travel on the packed lane: positions in one
+        // Float32Array (8 floats a shot, [6] = index into weaponIds).
+        for (const [resource, store] of world.resources) {
+            if (resource.name !== 'ProjectileRenderStoreResource') {
+                continue;
+            }
+            projectiles += store.count;
+            for (let i = 0; i < store.count; i++) {
+                const id = store.weaponIds[store.data[i * 8 + 6] | 0];
+                if (String(id).startsWith('Alternate Missles:')) {
+                    dvrg++;
+                }
+            }
+        }
         for (const entity of world.entities.values()) {
             for (const [component, value] of entity.components) {
                 if (component.name === 'BeamData') {

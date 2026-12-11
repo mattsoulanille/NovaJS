@@ -16,6 +16,7 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
             systemId: string,
             roomState: BrowserWorkerRoomState,
             initialSpeedVote?: { wantFast: boolean, inSpace: boolean },
+            packProjectiles?: boolean,
             /**
              * Game data the worker's fresh SimulationGameData starts
              * with: the destination's genesis data from the main

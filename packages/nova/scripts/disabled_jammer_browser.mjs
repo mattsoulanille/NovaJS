@@ -137,8 +137,10 @@ async function tap(code, hold = 80) {
 }
 const shot = name => page.screenshot({ path: path.join(OUT, `disjam_${name}.png`) });
 
+// ?projectileEntities: shots reach the display world as entities (their
+// owner, target and guidance), not on the packed projectile lane.
 await page.goto(`http://localhost:${PORT}/?reset=1&mute=1&system=nova:128`
-    + '&ship=nova:128&enter=1', { waitUntil: 'networkidle2', timeout: 90000 });
+    + '&ship=nova:128&enter=1&projectileEntities', { waitUntil: 'networkidle2', timeout: 90000 });
 await page.waitForFunction(() => window.displayWorld && window.app
     && window.communicator?.uuid, { timeout: 90000 });
 await wait(6000);

@@ -165,8 +165,10 @@ const sample = planetUuid => {
 
 let ok = false;
 try {
+    // ?projectileEntities: shots reach the display world as entities
+    // (their owner), not on the packed projectile lane.
     await page.goto(`http://localhost:${PORT}/?reset=1&mute=1&system=${SYSTEM}`
-        + '&ship=nova:131&enter=1', { waitUntil: 'networkidle2', timeout: 90000 });
+        + '&ship=nova:131&enter=1&projectileEntities', { waitUntil: 'networkidle2', timeout: 90000 });
     await page.waitForFunction(() => window.displayWorld && window.app
         && window.communicator?.uuid, { timeout: 90000 });
     await wait(4000);

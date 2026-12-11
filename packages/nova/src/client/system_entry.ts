@@ -44,6 +44,7 @@ import {
 import {
     forwardRoomToWorker, workerRoomState,
 } from '../communication/worker_room_communicator.js';
+import { DEBUG_FLAGS } from '../debug_flags.js';
 import { Display } from '../display/display_plugin.js';
 import { closeFlightOverlays } from '../display/flight_overlays.js';
 import { GateArrivalAnticipationEvent } from '../display/gate_animation_plugin.js';
@@ -613,6 +614,8 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
                 wantFast: runtime.capsLock.active,
                 inSpace: true,
             },
+            ...(DEBUG_FLAGS.projectileEntities
+                ? { packProjectiles: false } : {}),
             ...(encodedSeed
                 ? {
                     gameDataSeedBytes: Comlink.transfer(

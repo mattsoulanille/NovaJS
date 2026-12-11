@@ -113,8 +113,10 @@ async function run(ship, label) {
             }
         });
         const shot = name => page.screenshot({ path: path.join(OUT, `pdships_${label}_${name}.png`) });
+        // ?projectileEntities: shots reach the display world as
+        // entities (owner, target, guidance), not on the packed lane.
         await page.goto(`http://localhost:${PORT}/?reset=1&mute=1&system=nova:128`
-            + `&ship=${ship}&enter=1`, { waitUntil: 'networkidle2', timeout: 90000 });
+            + `&ship=${ship}&enter=1&projectileEntities`, { waitUntil: 'networkidle2', timeout: 90000 });
         await page.waitForFunction(() => window.displayWorld && window.app
             && window.communicator?.uuid, { timeout: 90000 });
         await wait(8000);

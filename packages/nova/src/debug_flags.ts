@@ -32,12 +32,16 @@ function nodeEnv(): string | undefined {
     }
 }
 
-function debugInUrl(): boolean {
+function inUrl(flag: string): boolean {
     try {
-        return new URLSearchParams(window.location.search).has('debug');
+        return new URLSearchParams(window.location.search).has(flag);
     } catch {
         return false;
     }
+}
+
+function debugInUrl(): boolean {
+    return inUrl('debug');
 }
 
 export const DEBUG_FLAGS = {
@@ -49,4 +53,13 @@ export const DEBUG_FLAGS = {
      * development builds; see tradeOverrideEnabled for the production gate.
      */
     tradeOverride: tradeOverrideEnabled(nodeEnv(), debugInUrl()),
+    /**
+     * `?projectileEntities`: the worker sends live shots to the display as
+     * ordinary entities (every component, drawn by AnimationGraphic) instead
+     * of the packed projectile lane (positions only, drawn by
+     * PackedProjectileRenderer). For headless scripts that inspect a shot's
+     * owner, target or guidance from the display world. Display only: the
+     * simulation is the same either way. Read once, at system entry.
+     */
+    projectileEntities: inUrl('projectileEntities'),
 };
