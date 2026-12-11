@@ -11,6 +11,7 @@ import { AsyncProviderResource, originalIfDraft, ProvideAsync } from "nova_ecs/p
 import { Optional } from "nova_ecs/optional";
 import { Entity } from "nova_ecs/entity";
 import { System } from "nova_ecs/system";
+import { SingletonComponent } from "nova_ecs/world";
 import * as PIXI from "pixi.js";
 import {
     DisplayAssetDataResource, AnimationComponent, ExplosionAnimationProvider,
@@ -28,7 +29,10 @@ import { wrapNearestDelta } from "nova_ecs/datatypes/position";
 import { AnimationGraphic } from "./animation_graphic.js";
 import { AnimationGraphicPool, AnimationGraphicPoolResource } from "./animation_graphic_pool.js";
 import { WorldScreenSize } from "./screen_size_plugin.js";
-import { addLayerForZIndex, CameraFocus, layerForZIndex, Space } from "./space_resource.js";
+import {
+    addLayerForZIndex, CameraFocus, layerForZIndex, Space, SpaceLayersResource,
+} from "./space_resource.js";
+import { shipGlowOrderFor } from "./ship_glow_order.js";
 import { ZIndex } from "./z_index.js";
 import {
     afterburnerEngaged, engineGlowAlpha, GlowDrive, glowDrive,
@@ -449,6 +453,25 @@ export const AnimationGraphicInsert = new System({
     }
 });
 
+/**
+ * Draws ships that overlap another ship whole (hull, then its glow) in
+ * ship order, as main did, and leaves every other ship's additive layer
+ * batched in `shipAdd` (ship_glow_order.ts). After ObjectDrawSystem and
+ * TumbleDrawSystem, which place and cull the containers this compares.
+ */
+export const ShipGlowOrderSystem = new System({
+    name: 'ShipGlowOrderSystem',
+    // Optional: a world built without Display.build (some specs) has a
+    // bare Space and no layers to order.
+    args: [Optional(SpaceLayersResource), SingletonComponent] as const,
+    step(layers) {
+        if (layers) {
+            shipGlowOrderFor(layers).update(layers);
+        }
+    },
+    after: [ObjectDrawSystem, TumbleDrawSystem],
+});
+
 export const AnimationGraphicPlugin: Plugin = {
     name: 'AnimationGraphicPlugin',
     build(world) {
@@ -459,6 +482,7 @@ export const AnimationGraphicPlugin: Plugin = {
         world.addSystem(AnimationGraphicProvider);
         world.addSystem(ObjectDrawSystem);
         world.addSystem(TumbleDrawSystem);
+        world.addSystem(ShipGlowOrderSystem);
         world.addSystem(AnimationGraphicCleanup);
         world.addSystem(AnimationGraphicInsert);
         world.addSystem(AnimationGraphicAnimationChangeSystem);
@@ -469,6 +493,7 @@ export const AnimationGraphicPlugin: Plugin = {
         world.removeSystem(AnimationGraphicProvider);
         world.removeSystem(ObjectDrawSystem);
         world.removeSystem(TumbleDrawSystem);
+        world.removeSystem(ShipGlowOrderSystem);
         world.removeSystem(AnimationGraphicCleanup);
         world.removeSystem(AnimationGraphicInsert);
         world.removeSystem(AnimationGraphicAnimationChangeSystem);

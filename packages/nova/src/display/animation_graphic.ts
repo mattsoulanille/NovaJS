@@ -6,6 +6,7 @@ import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data
 import { SpriteSheetSprite } from "./sprite_sheet_sprite.js";
 import { ShipMotionDisplayState } from "./ship_motion_display.js";
 import { SmoothRotationLink } from "./smooth_rotation_link.js";
+import { graphicOfContainer } from "./ship_glow_order.js";
 
 /**
  * An AnimationGraphic is responsible for managing all the PIXI Sprites
@@ -110,6 +111,7 @@ export class AnimationGraphic {
 
     constructor({ displayAssets, animation }: { displayAssets: DisplayAssetDataInterface, animation: Animation | Promise<Animation> }) {
         this.displayAssets = displayAssets;
+        graphicOfContainer.set(this.container, this);
         this.rotation = 0;
         this.buildPromise = animation instanceof Promise
             ? animation.then(resolved => this.build(resolved))
