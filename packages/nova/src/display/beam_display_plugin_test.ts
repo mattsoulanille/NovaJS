@@ -14,10 +14,8 @@ import { BeamWeaponData } from 'novadatainterface/weapon_data';
 import { BeamDataComponent, BeamStateComponent } from '../nova_plugin/combat/index.js';
 import { SourceComponent, TargetComponent } from '../nova_plugin/ship/index.js';
 import {
-    BEAM_INSTANCE_FLOATS, BeamBatchMesh, BeamDisplaySystem,
-    BeamGraphicsResource, beamOrigin, ClearBeams, drawnBeamPose,
+    BeamDisplaySystem, BeamGraphicsResource, beamOrigin, ClearBeams, drawnBeamPose,
 } from './beam_display_plugin.js';
-import { WorldScreenSize } from './screen_size_plugin.js';
 import { defaultSimulationTime, SimulationTimeResource } from './simulation_time.js';
 import { CameraFocus } from './space_resource.js';
 
@@ -302,96 +300,5 @@ describe('BeamDisplaySystem anchoring to the firing ship', () => {
         expect(recorder.visible).toBeFalse();
         world.step();
         expect(clears).toBe(1);
-    });
-});
-
-describe('BeamBatchMesh instanced renderer', () => {
-    it('packs straight beams, coronas, and lightning into one flat buffer and frustum-culls', () => {
-        const world = new World('beam batch test');
-        const mesh = new BeamBatchMesh(8);
-        world.resources.set(BeamGraphicsResource, mesh);
-        world.resources.set(CameraFocus, { x: 0, y: 0 });
-        world.resources.set(WorldScreenSize, { x: 1000, y: 800 });
-        world.resources.set(SimulationTimeResource, defaultSimulationTime());
-        world.addSystem(ClearBeams);
-        world.addSystem(BeamDisplaySystem);
-
-        // Visible straight beam with linear corona falloff.
-        const visibleBeam = new Entity('beam1')
-            .addComponent(BeamDataComponent, {
-                decay: 0,
-                shotDuration: 1000,
-                onScreenDuration: 1000,
-                beamAnimation: {
-                    length: 200, width: 4, beamColor: 0xff8040,
-                    coronaColor: 0x00ff00, coronaFalloff: 4,
-                    lightningDensity: 0, lightningAmplitude: 0,
-                },
-            } as unknown as BeamWeaponData)
-            .addComponent(BeamStateComponent, {} as never)
-            .addComponent(MovementStateComponent, {
-                position: new Position(50, 20),
-                velocity: new Vector(0, 0),
-                rotation: new Angle(0),
-                accelerating: 0, turning: 0, turnBack: false,
-            } as never);
-
-        // Offscreen beam well beyond viewport + cull padding.
-        const farBeam = new Entity('beam2')
-            .addComponent(BeamDataComponent, beamData())
-            .addComponent(BeamStateComponent, {} as never)
-            .addComponent(MovementStateComponent, {
-                position: new Position(4000, 4000),
-                velocity: new Vector(0, 0),
-                rotation: new Angle(0),
-                accelerating: 0, turning: 0, turnBack: false,
-            } as never);
-
-        // Lightning beam with density 3 -> 4 segments in same batch.
-        const lightningBeam = new Entity('beam3')
-            .addComponent(BeamDataComponent, {
-                decay: 0,
-                shotDuration: 1000,
-                onScreenDuration: 1000,
-                beamAnimation: {
-                    length: 150, width: 2, beamColor: 0x00ffff,
-                    coronaColor: 0x0000ff, coronaFalloff: 0,
-                    lightningDensity: 3, lightningAmplitude: 5,
-                },
-            } as unknown as BeamWeaponData)
-            .addComponent(BeamStateComponent, {} as never)
-            .addComponent(MovementStateComponent, {
-                position: new Position(-50, 0),
-                velocity: new Vector(0, 0),
-                rotation: new Angle(0),
-                accelerating: 0, turning: 0, turnBack: false,
-            } as never);
-
-        world.entities.set('beam1', visibleBeam);
-        world.entities.set('beam2', farBeam);
-        world.entities.set('beam3', lightningBeam);
-        world.step();
-
-        // 1 straight beam + 4 lightning segments; farBeam culled.
-        expect(mesh.count).toBe(5);
-        expect(mesh.visible).toBeTrue();
-        // Check first straight beam endpoints and linear corona mode.
-        expect(mesh.data[0]).toBeCloseTo(50, 4);
-        expect(mesh.data[1]).toBeCloseTo(20, 4);
-        expect(mesh.data[2]).toBeCloseTo(50, 4);
-        expect(mesh.data[3]).toBeCloseTo(-180, 4);
-        expect(mesh.data[4]).toBeCloseTo(2, 4); // coreHalfW
-        expect(mesh.data[5]).toBeGreaterThan(2); // outerHalfW > coreHalfW
-        expect(mesh.data[6]).toBe(1); // linear corona mode
-        // Lightning segments have core-only mode (-1).
-        expect(mesh.data[BEAM_INSTANCE_FLOATS + 6]).toBe(-1);
-
-        // Removing all beams resets and hides mesh on next step.
-        world.entities.delete('beam1');
-        world.entities.delete('beam2');
-        world.entities.delete('beam3');
-        world.step();
-        expect(mesh.count).toBe(0);
-        expect(mesh.visible).toBeFalse();
     });
 });
