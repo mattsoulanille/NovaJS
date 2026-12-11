@@ -150,6 +150,23 @@ describe('SpriteSheetSprite heading styles', () => {
         expect(sprite.pixiSprite.rotation).toBe(0);
     });
 
+    it('keeps a ship held at one heading marked as drawn, so its '
+        + 'in-betweens are not evicted while it is on screen', async () => {
+        let now = 0;
+        setSharedSmoothRotationScheduler(
+            new SmoothRotationScheduler(backend, () => now));
+        shipStyle();
+        sprite.rotation = 12.4 * DEG;
+        await settle();
+        const group = sprite.smoothLink!.group()!;
+        expect(group).toBeDefined();
+        sprite.rotation = 12.4 * DEG; // the in-between is in use now
+        now = 60_000;
+        // Same heading, same frame: the early-out path must still touch.
+        sprite.rotation = 12.4 * DEG;
+        expect(group.lastUsed).toBe(60_000);
+    });
+
     it('keeps the residual rotation where there are no workers', () => {
         setSharedSmoothRotationScheduler(undefined);
         shipStyle();

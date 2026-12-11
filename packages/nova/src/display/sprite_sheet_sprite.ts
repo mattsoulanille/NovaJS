@@ -189,7 +189,9 @@ export class SpriteSheetSprite {
             // A ship still waiting for its in-between ('fallback') looks
             // again every frame.
             && this.lastApplied === style) {
-            // Skip group.touch() (performance.now()) when heading/frame did not change.
+            if (style === 'smooth') {
+                this.smoothLink?.group()?.touch();
+            }
             return;
         }
         const count = this.textureSet.length;
