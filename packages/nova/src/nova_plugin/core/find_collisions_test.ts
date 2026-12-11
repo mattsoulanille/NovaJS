@@ -1,8 +1,7 @@
 import 'jasmine';
-import RBush from 'rbush';
 import SAT from 'sat';
 import { CollisionHitter, CollisionVulnerability } from './collision_interaction.js';
-import { CompositeHull, findCollisions, Hull, RBushEntry } from './collisions_plugin.js';
+import { CompositeHull, findCollisions, Hull } from './collisions_plugin.js';
 
 /** A fixed LCG, so every run draws the same scenes. */
 function lcg(seed: number) {
@@ -105,8 +104,7 @@ describe('findCollisions', () => {
                 }
             }
             const expected = referenceCollisions(hitboxes, hurtboxes);
-            const actual = findCollisions(new RBush<RBushEntry>(),
-                hitboxes, hurtboxes);
+            const actual = findCollisions(hitboxes, hurtboxes);
             expect(actual).toEqual(expected);
             total += expected.length;
             const initiators = new Set(expected.map(p => p.initiator));
@@ -117,11 +115,9 @@ describe('findCollisions', () => {
         expect(mutual).toBeGreaterThan(10);
     });
 
-    it('returns nothing (and leaves the tree empty) without both kinds', () => {
-        const rbush = new RBush<RBushEntry>();
+    it('returns nothing without both kinds', () => {
         const hull = new CompositeHull([new SAT.Circle(new SAT.Vector(0, 0), 10)]);
-        expect(findCollisions(rbush,
+        expect(findCollisions(
             [[hull, 'a', { vulnerableTo: new Set(['normal']) }]], [])).toEqual([]);
-        expect(rbush.all()).toEqual([]);
     });
 });

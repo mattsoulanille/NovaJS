@@ -1,5 +1,4 @@
 import 'jasmine';
-import RBush from 'rbush';
 import SAT from 'sat';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
@@ -24,7 +23,7 @@ import { WeaponsSystem } from './weapon_plugin.js';
 import { ProjectileCollisionEvent } from './projectile_plugin.js';
 import {
     CompositeHull, findCollisions, HitboxCollider, Hull, HurtboxCollider,
-    RBushEntry, sweptHullTime,
+    sweptHullTime,
 } from '../core/index.js';
 
 /**
@@ -96,7 +95,7 @@ describe('sweptHullTime', () => {
 
 describe('findCollisions sweeping', () => {
     function run(hitboxes: HitboxCollider[], hurtboxes: HurtboxCollider[]) {
-        return findCollisions(new RBush<RBushEntry>(), hitboxes, hurtboxes);
+        return findCollisions(hitboxes, hurtboxes);
     }
 
     it('hits what a moving hurtbox passed through between ticks', () => {

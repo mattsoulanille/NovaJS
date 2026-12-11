@@ -10,10 +10,9 @@ import { MovementPhysics, MovementPhysicsComponent, MovementState, MovementState
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { ProvideFromCache } from './provide_from_cache.js';
 import { Query } from "nova_ecs/query";
-import { Resource } from "nova_ecs/resource";
 import { System } from "nova_ecs/system";
 import { SingletonComponent } from "nova_ecs/world";
-import RBush, { BBox } from "rbush";
+import type { BBox } from "rbush";
 import SAT from "sat";
 import { SimulationGameDataInterface } from "../../client/gamedata/simulation_game_data.js";
 import { getFrameAndAngle } from "../../util/get_frame_and_angle.js";
@@ -603,15 +602,6 @@ export const HitboxHullProvider = ProvideFromCache({
     factory: hullFromAnimation,
 });
 
-export type RBushEntry = BBox & {
-    uuid: string,
-    hull: Hull,
-    vulnerability: CollisionVulnerability,
-    /** This tick's motion; the box covers where it began (see findCollisions). */
-    displacement?: Displacement,
-};
-
-export const RBushResource = new Resource<RBush<RBushEntry>>("RBushResource");
 
 export function getBoundingBox(shapes: Shape[]): BBox {
     return shapes.map(p => p.getAABBAsBox())
@@ -934,14 +924,15 @@ export type HurtboxCollider =
  * met a missile earlier in the tick than the missile reached its ship
  * destroys it first, whatever their uuids.
  *
- * Only hitboxes go into the R-tree and only hurtboxes query it: a hurtbox
- * can only hit a hitbox, so this is the same candidate set the old
- * both-kinds-in-one-tree sweep found (it discovered every hurtbox->hitbox
- * overlap from both ends), with half the tree and half the searches.
+ * Only hitboxes go into the spatial hash grids and only hurtboxes query
+ * them: a hurtbox can only hit a hitbox, so this is the same candidate
+ * set the old both-kinds-in-one-tree sweep found (it discovered every
+ * hurtbox->hitbox overlap from both ends), with half the inserts and half
+ * the searches.
  * Each box is grown to cover where it was at the start of the tick.
  *
  * Pairs are COLLECTED first and returned in canonical (uuid-sorted)
- * order: discovery order follows query-cache/rbush iteration order, which
+ * order: discovery order follows query-cache/grid iteration order, which
  * differs between a live world and a wire-restored one (rebuilt caches
  * iterate in entity-map order). Without canonicalization, two missiles
  * striking the same ship on the same tick have their collision events —
@@ -1512,10 +1503,9 @@ function finalizeChosenPairs(chosen: Map<string, ChosenPair>): CollisionPair[] {
         impact ? { initiator, receiver, impact } : { initiator, receiver });
 }
 
-export function findCollisions(rbush: RBush<RBushEntry>,
+export function findCollisions(
     hitboxColliders: readonly HitboxCollider[],
     hurtboxColliders: readonly HurtboxCollider[]): CollisionPair[] {
-    rbush.clear();
     if (hitboxColliders.length === 0 || hurtboxColliders.length === 0) {
         return [];
     }
@@ -1583,10 +1573,9 @@ export const CollisionSystem = new System({
     // UpdateHurtboxHullSystem, projectiles would collide with one-tick-
     // stale hurtboxes (deterministic, but wrong).
     after: [UpdateHitboxHullSystem, UpdateHurtboxHullSystem],
-    args: [RBushResource, HitboxColliders, HurtboxColliders,
+    args: [HitboxColliders, HurtboxColliders,
         ReadOnly(TimeResource), EmitNow, SingletonComponent] as const,
-    step(rbush, hitboxRows, hurtboxRows, time, emit) {
-        rbush.clear();
+    step(hitboxRows, hurtboxRows, time, emit) {
         const numHitboxes = hitboxRows.length;
         const numHurtboxes = hurtboxRows.length;
         if (numHitboxes === 0 || numHurtboxes === 0) {
@@ -1684,7 +1673,6 @@ export const CollisionsPlugin: Plugin = {
     name: 'CollisionsPlugin',
     build(world) {
         //world.addComponent(HullComponent);
-        world.resources.set(RBushResource, new RBush());
 
         registerConditionalDeriver(world, {
             name: 'HitboxHullSpriteDeriver',
