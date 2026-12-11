@@ -1632,12 +1632,25 @@ describe('Input-driven rooms', () => {
         // Dump fidelity on real game state: wire-encoding a stored
         // structural snapshot must produce exactly what wire-encoding
         // the live world produces — the property the whole incident
-        // record rests on.
+        // record rests on. Exact up to the key order inside a
+        // component's data, as analyze_desync.mjs compares (its
+        // canonicalJson): since #392 a snapshot packs MovementState
+        // (its policy has restoreInPlace), and the record rebuilt from
+        // the packed form has the codec's field order, while a live
+        // record keeps the order it was made in (a planet decoded off
+        // the wire has the Avro schema's). Values, entity order and
+        // component order are still compared byte for byte.
         const { snapshotWorld, wireSnapshotWorld, wireSnapshotOfSnapshot } =
             await import('nova_ecs/plugins/snapshot_plugin');
-        expect(JSON.stringify(
+        const sortedKeysJson = (value: unknown) => JSON.stringify(value,
+            (_key, inner: unknown) => inner === null
+                || typeof inner !== 'object' || Array.isArray(inner)
+                ? inner
+                : Object.fromEntries(Object.entries(inner)
+                    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
+        expect(sortedKeysJson(
             wireSnapshotOfSnapshot(peerA.world, snapshotWorld(peerA.world))))
-            .toEqual(JSON.stringify(wireSnapshotWorld(peerA.world)));
+            .toEqual(sortedKeysJson(wireSnapshotWorld(peerA.world)));
     }, 240_000);
 
     describe('a peer whose room traffic arrives late (the 2026-11-27 nova:129 desyncs)', () => {
