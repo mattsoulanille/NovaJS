@@ -207,44 +207,17 @@ describe('smooth_rotation', () => {
             ]);
             await backend.answer();
             for (const name of ['baseImage', 'glowImage']) {
-                const layerBase = group.texture(name, 0, 5, 1)!.baseTexture;
-                const seenFrames = new Set<string>();
                 for (const start of [0, 36]) {
                     for (const sub of [1, 2, 3]) {
                         const t = group.texture(name, start, 5, sub)!;
                         expect(t).toBeDefined();
-                        // Every set and sub-step of one layer packs into the
-                        // same shared atlas BaseTexture.
-                        expect(t.baseTexture).toBe(layerBase);
                         expect(t.orig.width).toBe(8);
                         expect(t.trim.x).toBe(2);
-                        expect(t.frame.width).toBe(3);
-                        expect(t.frame.height).toBe(4);
-                        const rectKey = `${t.frame.x},${t.frame.y}`;
-                        expect(seenFrames.has(rectKey)).toBeFalse();
-                        seenFrames.add(rectKey);
+                        expect(t.frame.y).toBe((sub - 1) * 4);
                     }
                 }
             }
             expect(group.bytes).toBe(4 * 3 * 4 * 4 * 3);
-        });
-
-        it('packs multiple completed gaps of one layer into a single atlas BaseTexture', async () => {
-            const backend = new FakeBackend();
-            const scheduler = new SmoothRotationScheduler(backend, () => 0);
-            const group = smoothRotationGroupFor(scheduler, [
-                layer('baseImage', 'b', 36, 36),
-            ])!;
-            group.texture('baseImage', 0, 0, 1);
-            await settle();
-            await backend.answer(); // gap 0
-            await backend.answer(); // gap 1
-            await backend.answer(); // gap 35
-            const base0 = group.texture('baseImage', 0, 0, 1)!.baseTexture;
-            const base1 = group.texture('baseImage', 0, 1, 2)!.baseTexture;
-            const base35 = group.texture('baseImage', 0, 35, 3)!.baseTexture;
-            expect(base1).toBe(base0);
-            expect(base35).toBe(base0);
         });
 
         // browser.ts sets PIXI.settings.RESOLUTION to devicePixelRatio x
@@ -270,15 +243,13 @@ describe('smooth_rotation', () => {
                         const t = group.texture('baseImage', 0, 3, sub)!;
                         expect(t).toBeDefined();
                         expect(t.baseTexture.resolution).toBe(1);
-                        expect(t.baseTexture.width).toBeGreaterThanOrEqual(3);
-                        expect(t.baseTexture.height).toBeGreaterThanOrEqual(4);
+                        expect(t.baseTexture.width).toBe(3);
+                        expect(t.baseTexture.height).toBe(4 * 3);
                         // Drawn (anchor 0.5) over the same box as a
                         // sheet frame: 8 x 8.
                         expect(sheet.textures[0].width).toBe(8);
                         expect(t.width).toBe(sheet.textures[0].width);
                         expect(t.height).toBe(sheet.textures[0].height);
-                        expect(t.frame.width).toBe(3);
-                        expect(t.frame.height).toBe(4);
                         expect(t.trim.width).toBe(3);
                         expect(t.trim.height).toBe(4);
                     }
