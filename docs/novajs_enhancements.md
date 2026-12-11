@@ -73,6 +73,18 @@ repair droid is gone, Matthew's ruling "Remove player auto-repair", #383 on 2026
 ModType 49 repair outfit stays disabled, as the original's does, reference
 "A disabled player (A10), wave 37").
 
+Not a departure, recorded because it changed (perf PR #392, 2026-12-10): a
+projectile steers toward its target only if its wëap Guidance is guided
+(`combat/projectile_plugin.ts` ProjectileGuidanceSystem requires the
+GuidanceComponent, which only guided shots carry). Before, any shot with a
+target and a nonzero turn rate homed, so plug-in weapons that give an
+unguided, turret, quadrant, rocket or freefall-bomb weapon a GuidedTurn
+(e.g. Alternate Missles' "Flare lit", extra-outfits' "Duplicator Mine"
+parts and "Rear Missile", Gravitron's "Gravitron Blaster"; no stock
+weapon) curved after their targets. The EVN Bible says GuidedTurn is
+"Ignored for anything but guided weapons", so they now fly straight, as on
+the original. Kept deliberately.
+
 ## Room rules
 
 A room rule is a simulation departure that every peer of a room runs
