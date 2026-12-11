@@ -16,7 +16,8 @@ import { DisplayAssetDataResource, SimulationGameDataResource } from '../nova_pl
 import { GpuParticleSystem, ParticleRing, ParticleSpawn } from './gpu_particles.js';
 import {
     PackedProjectilePlugin, PackedProjectileRenderer,
-    PackedProjectileRendererResource, PROJECTILE_INSTANCE_FLOATS, TrailStateTable,
+    PackedProjectileRendererResource, PROJECTILE_INSTANCE_FLOATS,
+    QUANTIZED_MODE_BASE, TrailStateTable,
 } from './packed_projectile_renderer.js';
 import { WorldScreenSize } from './screen_size_plugin.js';
 import { SimulationTimeResource } from './simulation_time.js';
@@ -270,6 +271,55 @@ describe('PackedProjectileRenderer', () => {
         expect(run(400)).toEqual({ spawned: 3, drawn: 0 });
         // 200 px/s x 0.5 s = 100 px: still short of it.
         expect(run(200)).toEqual({ spawned: 0, drawn: 0 });
+    });
+
+    it('fades shots in murk smoothly with Smooth fades on, and at the '
+        + 'original\'s 32 levels with it off', () => {
+        const id = ++sheetCounter;
+        const base = createBaseTexture();
+        const sheetId = `packed_murk_${id}`;
+        const sheet = makeSheet(sheetId, base, 4);
+        const wAdd = makeWeapon('w:rail', sheetId, {}, BLEND_MODES.ADD);
+        const { gameData, displayAssets } = makeMockAssets(
+            { 'w:rail': wAdd }, { [sheetId]: sheet });
+        const store = new ProjectileRenderStore();
+        const data = new Float32Array(3 * PACKED_PROJECTILE_STRIDE);
+        // Murk 100 around (0, 0): 100 px -> 1 - 100 * 100^2 / (82944 * 32)
+        // = 0.6232 (level 20); 0 px -> untouched; 170 px -> gone.
+        data.set([100, 0, 0, 0, 0, 0, 0, 1], 0);
+        data.set([0, 0, 0, 0, 0, 0, 0, 2], PACKED_PROJECTILE_STRIDE);
+        data.set([170, 0, 0, 0, 0, 0, 0, 3], 2 * PACKED_PROJECTILE_STRIDE);
+        store.update({
+            count: 3, simTimeMs: 0, data, weaponIds: ['w:rail'],
+            missileCount: 0,
+        });
+        const renderer = new PackedProjectileRenderer();
+        const draw = (smooth: boolean, background: number) => {
+            renderer.updateFromStore(store, gameData, displayAssets,
+                { x: 0, y: 0 }, 1000, 800, 0, 0, 0, false, 100,
+                100, 0, 0, undefined, 0, smooth, background);
+            const batch = renderer.batches[0]!;
+            const rows = [];
+            for (let i = 0; i < batch.count; i++) {
+                const o = i * PROJECTILE_INSTANCE_FLOATS;
+                rows.push([batch.data[o]!, +batch.data[o + 6]!.toFixed(4),
+                    batch.data[o + 7]!]);
+            }
+            return rows;
+        };
+        const visible = 1 - 100 * 100 * 100 / (82944 * 32);
+        expect(draw(true, 0)).toEqual([
+            [100, +visible.toFixed(4), 1], [0, 1, 1]]);
+        // Off: full alpha, mode = QUANTIZED_MODE_BASE + level (ADD becomes
+        // the filter's NORMAL composite); the faded-out one is hidden over
+        // a dark background...
+        expect(draw(false, 0)).toEqual([
+            [100, 1, QUANTIZED_MODE_BASE + 20], [0, 1, 1]]);
+        // ...and drawn as a level-0 silhouette over a bright one.
+        expect(draw(false, 0xff0000)).toEqual([
+            [100, 1, QUANTIZED_MODE_BASE + 20], [0, 1, 1],
+            [170, 1, QUANTIZED_MODE_BASE]]);
+        renderer.destroy();
     });
 
     it('attaches to the projectile static layer via PackedProjectilePlugin and cleans up on remove', async () => {
