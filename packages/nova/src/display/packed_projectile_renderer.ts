@@ -18,6 +18,7 @@ import {
     DisplayAssetDataResource, SimulationGameDataResource,
 } from "../nova_plugin/core/index.js";
 import { VIEWPORT_CULL_PADDING_PX } from "./animation_graphic_plugin.js";
+import { BeamDisplaySystem } from "./beam_display_plugin.js";
 import { GpuParticleSystem } from "./gpu_particles.js";
 import {
     BurstConfig, MAX_TRAIL_PARTICLES_PER_STEP, spawnTrailSegment,
@@ -609,6 +610,7 @@ export class PackedProjectileRenderer extends PIXI.Container {
         }
         const extrapMs = this.accumulatedExtrapMs > 0 ? this.accumulatedExtrapMs : 0;
         const extrapSec = extrapMs * 0.001;
+        store.drawnExtrapMs = extrapMs;
 
         // Refresh indexed weapon table for O(1) array lookup inside the loop.
         const weaponIds = store.weaponIds;
@@ -872,6 +874,12 @@ export const PackedProjectileRenderSystem = new System({
         );
     },
     after: [MovementSystem, TimeSystem, ParticleTimeSystem],
+    // It sets ProjectileRenderStore.drawnExtrapMs, which a beam aimed at a
+    // packed shot (point defense at a missile) must draw to this frame.
+    // The edge lives here, not as BeamDisplaySystem's `after`, because
+    // beam_display_plugin is imported (via planet_corners_plugin) by
+    // modules this one imports.
+    before: [BeamDisplaySystem],
 });
 
 export const PackedProjectilePlugin: Plugin = {

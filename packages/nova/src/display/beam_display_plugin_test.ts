@@ -18,6 +18,9 @@ import {
 } from './beam_display_plugin.js';
 import { defaultSimulationTime, SimulationTimeResource } from './simulation_time.js';
 import { CameraFocus } from './space_resource.js';
+import {
+    PACKED_PROJECTILE_STRIDE, ProjectileRenderStore, projectileIdKey,
+} from '../communication/packed_render_frame.js';
 
 /**
  * Beams are drawn at the toroidal copy of their origin nearest the
@@ -241,6 +244,53 @@ describe('BeamDisplaySystem anchoring to the firing ship', () => {
             .add(gun);
         expect(lineTo.at(-1)![0]).toBeCloseTo(end.x, 6);
         expect(lineTo.at(-1)![1]).toBeCloseTo(end.y, 6);
+    });
+
+    it('re-aims a point-defense beam at a missile on the packed lane, '
+        + 'where the projectile renderer draws it', () => {
+        // The missile has no display entity: only a packed slot, at
+        // (200, -100) moving (+600, 0) px/s at its snapshot, drawn 50 ms
+        // on this frame.
+        const missile = 'room:projectile:77';
+        const store = new ProjectileRenderStore();
+        const data = new Float32Array(2 * PACKED_PROJECTILE_STRIDE);
+        data.set([-500, -500, 0, 0, 0, 0, 0, projectileIdKey('room:projectile:5')]);
+        data.set([200, -100, 600, 0, 0, 0, 0, projectileIdKey(missile)],
+            PACKED_PROJECTILE_STRIDE);
+        store.update({
+            count: 2, simTimeMs: 0, data, weaponIds: ['nova:1'],
+            missileCount: 1,
+        });
+        store.drawnExtrapMs = 50;
+        const ship = new Entity('ship').addComponent(MovementStateComponent, {
+            position: new Position(0, 0), velocity: new Vector(0, 0),
+            rotation: new Angle(0), accelerating: 0, turning: 0,
+            turnBack: false,
+        });
+        const world = new World('pd');
+        world.entities.set('ship', ship);
+        const lastAim = new Angle(2);
+        const movement = {
+            position: new Position(10, -20), rotation: lastAim,
+            velocity: new Vector(0, 0), accelerating: 0, turning: 0,
+            turnBack: false,
+        };
+        const pose = drawnBeamPose(movement,
+            { exitPointData: EXIT, pointToTarget: true }, 'ship', missile,
+            world.entities, store);
+        // Gun (10, -20) -> missile drawn at (230, -100).
+        const expected = new Vector(230 - 10, -100 + 20);
+        const aim = pose.rotation.getUnitVector();
+        expect(aim.x).toBeCloseTo(expected.normalize(1).x, 6);
+        expect(aim.y).toBeCloseTo(expected.normalize(1).y, 6);
+        // Without the lane (or once the missile is gone): the last aim.
+        expect(drawnBeamPose(movement,
+            { exitPointData: EXIT, pointToTarget: true }, 'ship', missile,
+            world.entities).rotation).toBe(lastAim);
+        store.clear();
+        expect(drawnBeamPose(movement,
+            { exitPointData: EXIT, pointToTarget: true }, 'ship', missile,
+            world.entities, store).rotation).toBe(lastAim);
     });
 
     it('draws a beam whose firer is gone where the simulation left it', () => {

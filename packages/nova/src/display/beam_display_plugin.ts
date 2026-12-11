@@ -18,6 +18,9 @@ import { SourceComponent, TargetComponent } from '../nova_plugin/ship/index.js';
 import { CollisionSystem, CreateTime } from '../nova_plugin/core/index.js';
 import { defaultSimulationTime, SimulationTimeResource } from "./simulation_time.js";
 import { CameraFocus, layerForZIndex, Space } from "./space_resource.js";
+import {
+    ProjectileRenderStore, ProjectileRenderStoreResource,
+} from "../communication/packed_render_frame.js";
 import { ZIndex } from "./z_index.js";
 import { SecondaryExplosionSystem } from "./explosion_plugin.js";
 import { DebrisDrawSystem } from "./asteroid_display_plugin.js";
@@ -128,7 +131,8 @@ export function beamOrigin(position: { x: number, y: number },
  */
 export function drawnBeamPose(movement: MovementState, beamState: BeamState,
     source: string | undefined, target: string | undefined,
-    entities: EntityMap): { position: Position, rotation: Angle } {
+    entities: EntityMap, packedProjectiles?: ProjectileRenderStore):
+    { position: Position, rotation: Angle } {
     const sourceMovement = source === undefined ? undefined
         : entities.get(source)?.components.get(MovementStateComponent);
     if (!sourceMovement) {
@@ -138,7 +142,7 @@ export function drawnBeamPose(movement: MovementState, beamState: BeamState,
         anchorBeam(sourceMovement, beamState.exitPointData);
     const targetPosition = target === undefined ? undefined
         : entities.get(target)?.components.get(MovementStateComponent)
-            ?.position;
+            ?.position ?? packedTargetPosition(target, packedProjectiles);
     if (beamState.pointToTarget && !targetPosition) {
         // The simulation ends a turret beam whose target is gone; until
         // that reaches this world, keep the aim it last had.
@@ -154,6 +158,20 @@ export function drawnBeamPose(movement: MovementState, beamState: BeamState,
 }
 
 /**
+ * Where a beam's target is drawn when it is a shot on the packed
+ * projectile lane (a missile under point-defense fire): such shots have no
+ * display entity, only a slot in ProjectileRenderStore, drawn extrapolated
+ * past its snapshot exactly as far as the projectile renderer drew it this
+ * frame. Without this a PD beam kept the aim of its last snapshot while
+ * the missile it hit was drawn a frame of flight further on.
+ */
+function packedTargetPosition(target: string,
+    packedProjectiles: ProjectileRenderStore | undefined): Position | undefined {
+    const drawn = packedProjectiles?.drawnPosition(target);
+    return drawn && new Position(drawn.x, drawn.y);
+}
+
+/**
  * Exported for the spec; the plugin adds it. Reads only the synced beam
  * state, the synced (and extrapolated) movement of its firer and target,
  * and this client's camera, so peers see the same beam.
@@ -163,9 +181,10 @@ export const BeamDisplaySystem: System = new System({
     args: [BeamDataComponent, BeamStateComponent, MovementStateComponent,
         BeamGraphicsResource, CameraFocus, Optional(CreateTime),
         SimulationTimeResource, Optional(SourceComponent),
-        Optional(TargetComponent), Entities] as const,
+        Optional(TargetComponent), Entities,
+        Optional(ProjectileRenderStoreResource)] as const,
     step(beamData, beamState, movement, beamGraphics, cameraFocus, createTime,
-        simTime, source, target, entities) {
+        simTime, source, target, entities, packedProjectiles) {
         beamGraphics.visible = true;
         const { width, beamColor, coronaColor, coronaFalloff, length: dataLength, lightningAmplitude, lightningDensity }
             = beamData.beamAnimation;
@@ -178,7 +197,7 @@ export const BeamDisplaySystem: System = new System({
             simTime.time - createTime);
         const length = Math.min(dataLength, beamState.hitDist ?? Infinity);
         const pose = drawnBeamPose(movement, beamState, source,
-            target?.target, entities);
+            target?.target, entities, packedProjectiles);
         const origin = beamOrigin(pose.position, cameraFocus);
         const destination = pose.rotation.getUnitVector()
             .scale(length).add(origin);
@@ -231,6 +250,8 @@ export const BeamDisplaySystem: System = new System({
     // MovementSystem: the display's extrapolation (MovementExtrapolationPlugin)
     // moves the firing ship THIS step, and drawnBeamPose must read the
     // position the ship's sprite is drawn at, not the one before it.
+    // (PackedProjectileRenderSystem runs before this one: see its
+    // `before`.)
     after: [ClearBeams, BeamSystem, CollisionSystem, DebrisDrawSystem,
         MovementSystem],
     before: []

@@ -62,6 +62,15 @@ export class ProjectileRenderStore {
      * don't re-trigger loads every frame.
      */
     readonly requestedWeapons = new Set<string>();
+    /**
+     * How far past `simTimeMs` (ms) the projectile renderer drew the shots
+     * on its last frame. Written by PackedProjectileRenderer each frame so
+     * anything that must line up with a drawn shot (a point-defense or
+     * turret beam aimed at a missile) extrapolates it exactly as far.
+     */
+    drawnExtrapMs = 0;
+    private indexedVersion = -1;
+    private readonly indexByKey = new Map<number, number>();
 
     update(packet: PackedProjectilesPacket): void {
         this.count = packet.count;
@@ -76,6 +85,34 @@ export class ProjectileRenderStore {
         this.count = 0;
         this.missileCount = 0;
         this.version++;
+    }
+
+    /**
+     * Where the packed projectile `uuid` is drawn this frame (its snapshot
+     * position moved on by its velocity for {@link drawnExtrapMs}), or
+     * undefined when it is not in the packet. Projectiles on this lane have
+     * no display entity, so this is how the display finds one by id. The
+     * id -> slot index is rebuilt at most once per packet.
+     */
+    drawnPosition(uuid: string): { x: number, y: number } | undefined {
+        if (this.indexedVersion !== this.version) {
+            this.indexedVersion = this.version;
+            this.indexByKey.clear();
+            const data = this.data;
+            for (let i = 0; i < this.count; i++) {
+                this.indexByKey.set(data[i * PACKED_PROJECTILE_STRIDE + 7]!, i);
+            }
+        }
+        const index = this.indexByKey.get(projectileIdKey(uuid));
+        if (index === undefined) {
+            return undefined;
+        }
+        const o = index * PACKED_PROJECTILE_STRIDE;
+        const seconds = this.drawnExtrapMs * 0.001;
+        return {
+            x: this.data[o]! + this.data[o + 2]! * seconds,
+            y: this.data[o + 1]! + this.data[o + 3]! * seconds,
+        };
     }
 }
 
