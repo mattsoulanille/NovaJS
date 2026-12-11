@@ -4,7 +4,9 @@ import { Component } from "nova_ecs/component";
 import { wrapNearestDelta } from "nova_ecs/datatypes/position";
 import { Optional } from "nova_ecs/optional";
 import { Plugin } from "nova_ecs/plugin";
-import { MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
+import {
+    MovementPhysicsComponent, MovementStateComponent,
+} from "nova_ecs/plugins/movement_plugin";
 import { TimeResource, TimeSystem } from "nova_ecs/plugins/time_plugin";
 import { Provide } from "nova_ecs/provide";
 import { Resource } from "nova_ecs/resource";
@@ -12,11 +14,12 @@ import { System } from "nova_ecs/system";
 import { SingletonComponent } from "nova_ecs/world";
 import { AsteroidBreakEvent, ProjectileCollisionEvent } from '../nova_plugin/combat/index.js';
 import { ProjectileDataComponent } from "../nova_plugin/core/index.js";
+import { PlayerShipSelector } from "../nova_plugin/player/index.js";
 import { VIEWPORT_CULL_PADDING_PX } from "./animation_graphic_plugin.js";
 import { GpuParticleSystem, PARTICLE_CAPACITY } from "./gpu_particles.js";
 import {
-    advanceEmissionInPlace, BurstConfig, dustBurst, spawnBurst,
-    spawnTrailSegment, TRAIL_EMIT_HZ, weaponBurst,
+    advanceEmissionInPlace, BurstConfig, dustBurst, meanParticleLife,
+    spawnBurst, spawnTrailSegment, TRAIL_EMIT_HZ, trailEmitPad, weaponBurst,
 } from "./particle_effects.js";
 import { WorldScreenSize } from "./screen_size_plugin.js";
 import { CameraFocus, layerForZIndex, Space } from "./space_resource.js";
@@ -88,6 +91,8 @@ interface TrailEmission {
     config: BurstConfig;
     /** Particles per second this projectile emits. */
     rate: number;
+    /** Its particles' mean lifespan, s (meanParticleLife). */
+    meanLifeS: number;
     accumulator: number;
     lastX: number;
     lastY: number;
@@ -116,9 +121,11 @@ const TrailEmissionProvider = new System({
         if (!(particleConfig.count > 0)) {
             return;
         }
+        const config = weaponBurst(particleConfig);
         entity.components.set(TrailEmissionComponent, {
-            config: weaponBurst(particleConfig),
+            config,
             rate: particleConfig.count * TRAIL_EMIT_HZ,
+            meanLifeS: meanParticleLife(config),
             accumulator: 0,
             lastX: movementState.position.x,
             lastY: movementState.position.y,
@@ -152,19 +159,45 @@ export const ParticleTimeSystem = new System({
     },
 });
 
+/**
+ * The local player's ship's top speed (px/s): the "once per ship" half of
+ * the trail emitters' view padding (trailEmitPad). PlayerTopSpeedSystem
+ * keeps it current (a new ship, or an outfit that changes the top speed);
+ * 0 until the player's ship is in the world.
+ */
+export const PlayerTopSpeedResource =
+    new Resource<{ speed: number }>('PlayerTopSpeed');
+
+export const PlayerTopSpeedSystem = new System({
+    name: "PlayerTopSpeedSystem",
+    args: [MovementPhysicsComponent, PlayerTopSpeedResource,
+        PlayerShipSelector] as const,
+    step(physics, topSpeed) {
+        const speed = Number.isFinite(physics.maxVelocity)
+            ? physics.maxVelocity : 0;
+        if (topSpeed.speed !== speed) {
+            topSpeed.speed = speed;
+        }
+    },
+});
+
 export const TrailEmissionSystem = new System({
     name: "TrailEmissionSystem",
     args: [MovementStateComponent, TrailEmissionComponent,
         ParticleSystemResource, TimeResource, Optional(CameraFocus),
-        Optional(WorldScreenSize)] as const,
+        Optional(WorldScreenSize), Optional(PlayerTopSpeedResource)] as const,
     // So this frame's particles are stamped with this frame's clock.
-    after: [ParticleTimeSystem],
-    step({ position }, trail, particles, time, cameraFocus, worldScreenSize) {
+    after: [ParticleTimeSystem, PlayerTopSpeedSystem],
+    step({ position }, trail, particles, time, cameraFocus, worldScreenSize,
+        topSpeed) {
         if (worldScreenSize && cameraFocus) {
             const dx = wrapNearestDelta(position.x - cameraFocus.x);
             const dy = wrapNearestDelta(position.y - cameraFocus.y);
-            if (Math.abs(dx) > worldScreenSize.x * 0.5 + VIEWPORT_CULL_PADDING_PX
-                || Math.abs(dy) > worldScreenSize.y * 0.5 + VIEWPORT_CULL_PADDING_PX) {
+            // Padded so a shot flying into view brings its trail along.
+            const pad = VIEWPORT_CULL_PADDING_PX
+                + trailEmitPad(topSpeed?.speed ?? 0, trail.meanLifeS);
+            if (Math.abs(dx) > worldScreenSize.x * 0.5 + pad
+                || Math.abs(dy) > worldScreenSize.y * 0.5 + pad) {
                 // Offscreen: keep last position fresh so re-entry doesn't
                 // streak across the screen, and don't burn ring-buffer slots.
                 trail.accumulator = 0;
@@ -231,6 +264,7 @@ export const ParticlesPlugin: Plugin = {
         layerForZIndex(space, ZIndex.BACKDROP).addChild(particles);
         world.resources.set(ParticleSystemResource, particles);
         world.resources.set(ParticleTimeOriginResource, {});
+        world.resources.set(PlayerTopSpeedResource, { speed: 0 });
 
         // Test lever, matching the other window handles the game exposes
         // (novaSim, novaAutopilot, ...): live budget counters.
@@ -242,6 +276,7 @@ export const ParticlesPlugin: Plugin = {
         world.addSystem(HitParticlesProvider);
         world.addSystem(TrailEmissionProvider);
         world.addSystem(ParticleTimeSystem);
+        world.addSystem(PlayerTopSpeedSystem);
         world.addSystem(TrailEmissionSystem);
         world.addSystem(HitParticlesSystem);
         world.addSystem(AsteroidBreakParticlesSystem);
@@ -251,6 +286,7 @@ export const ParticlesPlugin: Plugin = {
         world.removeSystem(HitParticlesProvider);
         world.removeSystem(TrailEmissionProvider);
         world.removeSystem(ParticleTimeSystem);
+        world.removeSystem(PlayerTopSpeedSystem);
         world.removeSystem(TrailEmissionSystem);
         world.removeSystem(HitParticlesSystem);
         world.removeSystem(AsteroidBreakParticlesSystem);

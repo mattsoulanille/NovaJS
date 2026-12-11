@@ -21,10 +21,13 @@ import { VIEWPORT_CULL_PADDING_PX } from "./animation_graphic_plugin.js";
 import { BeamDisplaySystem } from "./beam_display_plugin.js";
 import { GpuParticleSystem } from "./gpu_particles.js";
 import {
-    BurstConfig, MAX_TRAIL_PARTICLES_PER_STEP, spawnTrailSegment,
-    TRAIL_EMIT_HZ, weaponBurst,
+    BurstConfig, MAX_TRAIL_PARTICLES_PER_STEP, meanParticleLife,
+    spawnTrailSegment, TRAIL_EMIT_HZ, trailEmitPad, weaponBurst,
 } from "./particle_effects.js";
-import { ParticleSystemResource, ParticleTimeSystem } from "./particles_plugin.js";
+import {
+    ParticleSystemResource, ParticleTimeSystem, PlayerTopSpeedResource,
+    PlayerTopSpeedSystem,
+} from "./particles_plugin.js";
 import { projectileFadeAlpha } from "./projectile_fade_plugin.js";
 import { SPIN_FRAME_MS } from "./projectile_spin_plugin.js";
 import { FADE_LEVELS, MURK_DISTANCE_UNIT_SQ } from "./quantized_fade.js";
@@ -132,6 +135,8 @@ export interface WeaponVisualEntry {
     readonly spinFrameInterval: number;
     readonly trailBurst: BurstConfig | null;
     readonly trailRate: number;
+    /** The trail particles' mean lifespan, s (0 without a trail). */
+    readonly trailMeanLifeS: number;
     readonly batchIndex: number;
 }
 
@@ -535,6 +540,7 @@ export class PackedProjectileRenderer extends PIXI.Container {
 
         const trail = weaponData.trailParticles;
         const hasTrail = trail.count > 0;
+        const trailBurst = hasTrail ? weaponBurst(trail) : null;
         const entry: WeaponVisualEntry = {
             baseTexture,
             textures,
@@ -547,8 +553,9 @@ export class PackedProjectileRenderer extends PIXI.Container {
             falloff: weaponData.falloff,
             shotDuration: weaponData.shotDuration,
             spinFrameInterval: weaponData.spinFrameInterval,
-            trailBurst: hasTrail ? weaponBurst(trail) : null,
+            trailBurst,
             trailRate: hasTrail ? trail.count * TRAIL_EMIT_HZ : 0,
+            trailMeanLifeS: trailBurst ? meanParticleLife(trailBurst) : 0,
             batchIndex,
         };
         if (baseTexture.valid) {
@@ -579,6 +586,7 @@ export class PackedProjectileRenderer extends PIXI.Container {
         murkCentreX: number,
         murkCentreY: number,
         particles: GpuParticleSystem | undefined,
+        playerTopSpeed = 0,
     ): void {
         const batches = this.batches;
         for (let i = 0; i < batches.length; i++) {
@@ -664,7 +672,24 @@ export class PackedProjectileRenderer extends PIXI.Container {
             const dx = wrapNearestDelta(worldX - camX);
             const dy = wrapNearestDelta(worldY - camY);
 
-            // 2. Immediate frustum cull: skip offscreen projectiles in ~5 cycles.
+            // 2. Trail: emitted near the view only, but padded by the
+            // player's top speed x the trail's mean particle life
+            // (trailEmitPad) so a missile flying into view arrives with
+            // the trail it laid just before. Independent of the sprite's
+            // fade and murk, as for a shot drawn as an entity.
+            if (particles && entry.trailBurst !== null) {
+                const reach = VIEWPORT_CULL_PADDING_PX
+                    + trailEmitPad(playerTopSpeed, entry.trailMeanLifeS);
+                if (dx >= -halfW - reach && dx <= halfW + reach
+                    && dy >= -halfH - reach && dy <= halfH + reach) {
+                    this.trailStates.stepAndEmit(
+                        data[o + 7] | 0, worldX, worldY,
+                        entry.trailRate, deltaS, entry.trailBurst, particles,
+                    );
+                }
+            }
+
+            // 3. Immediate frustum cull of the sprite.
             const cullX = halfW + entry.maxRadius;
             const cullY = halfH + entry.maxRadius;
             if (dx < -cullX || dx > cullX || dy < -cullY || dy > cullY) {
@@ -709,14 +734,6 @@ export class PackedProjectileRenderer extends PIXI.Container {
                     cosR = Math.cos(residual);
                     sinR = Math.sin(residual);
                 }
-            }
-
-            // 5. Emit trail particles ONLY for visible projectiles.
-            if (particles && entry.trailBurst !== null) {
-                this.trailStates.stepAndEmit(
-                    data[o + 7] | 0, worldX, worldY,
-                    entry.trailRate, deltaS, entry.trailBurst, particles,
-                );
             }
 
             // 6. Pack instance directly into the texture's GPU batch.
@@ -827,6 +844,7 @@ export const PackedProjectileRenderSystem = new System({
         Optional(MurkResource),
         Optional(MurkCentreResource),
         Optional(ParticleSystemResource),
+        Optional(PlayerTopSpeedResource),
         SingletonComponent,
     ] as const,
     step(
@@ -842,6 +860,7 @@ export const PackedProjectileRenderSystem = new System({
         murk,
         murkCentre,
         particles,
+        topSpeed,
     ) {
         if (!store || store.count === 0) {
             if (renderer.visible) {
@@ -871,9 +890,11 @@ export const PackedProjectileRenderSystem = new System({
             murkCentreX,
             murkCentreY,
             particles,
+            topSpeed?.speed ?? 0,
         );
     },
-    after: [MovementSystem, TimeSystem, ParticleTimeSystem],
+    after: [MovementSystem, TimeSystem, ParticleTimeSystem,
+        PlayerTopSpeedSystem],
     // It sets ProjectileRenderStore.drawnExtrapMs, which a beam aimed at a
     // packed shot (point defense at a missile) must draw to this frame.
     // The edge lives here, not as BeamDisplaySystem's `after`, because

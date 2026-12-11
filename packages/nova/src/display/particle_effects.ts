@@ -222,6 +222,32 @@ export function advanceEmission(accumulator: number, rate: number,
 }
 
 /**
+ * The mean lifespan (s) of a burst's particles: what a trail emitter's
+ * view padding is scaled by ({@link trailEmitPad}).
+ */
+export function meanParticleLife(config: { lifeMin: number, lifeMax: number }):
+    number {
+    const life = (config.lifeMin + config.lifeMax) / 2;
+    return Number.isFinite(life) && life > 0 ? life : 0;
+}
+
+/**
+ * How far (px) past the edge of the view a projectile still emits its
+ * trail. Trails are only emitted near the view (a shot far off screen
+ * would burn particle slots nobody sees), but a missile flying INTO view
+ * must arrive with the trail it laid just before, not start one at the
+ * edge. Matthew's ruling (2026-12-10): pad the emission area by the
+ * player's top speed times the trail particles' mean lifespan, a guess
+ * made once per ship (topSpeed) and per weapon (meanLifeS), never per
+ * frame. That covers the view sweeping onto a trail at full speed while
+ * its particles are still alive.
+ */
+export function trailEmitPad(topSpeed: number, meanLifeS: number): number {
+    const pad = topSpeed * meanLifeS;
+    return Number.isFinite(pad) && pad > 0 ? pad : 0;
+}
+
+/**
  * Allocation-free in-place version of {@link advanceEmission}: mutates
  * `state.accumulator` directly and returns the integer number of particles
  * to emit this step.

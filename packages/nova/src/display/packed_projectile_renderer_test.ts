@@ -228,6 +228,50 @@ describe('PackedProjectileRenderer', () => {
         renderer.destroy();
     });
 
+    it('keeps emitting the trail of a missile just off screen, within the '
+        + 'player\'s top speed x the trail\'s mean particle life', () => {
+        const id = ++sheetCounter;
+        const base = createBaseTexture();
+        const sheetId = `packed_trail_pad_${id}`;
+        const sheet = makeSheet(sheetId, base, 4);
+        // Trail particles live 10-20 frames: mean 0.5 s.
+        const wTrail = makeWeapon('w:missile', sheetId, {
+            trailParticles: { count: 2, velocity: 20, lifeMin: 10, lifeMax: 20, color: 0xffaa00 },
+        });
+        const { gameData, displayAssets } = makeMockAssets(
+            { 'w:missile': wTrail }, { [sheetId]: sheet });
+        const run = (topSpeed: number) => {
+            const ring = new ParticleRing(128);
+            const fakeParticles = {
+                spawn: (p: ParticleSpawn) => ring.spawn(p, 0),
+            } as unknown as GpuParticleSystem;
+            const store = new ProjectileRenderStore();
+            const data = new Float32Array(PACKED_PROJECTILE_STRIDE);
+            // 500 px half-view + 256 px cull padding + 150 px: its sprite
+            // is culled whatever the pad; its trail only with a pad.
+            data.set([906, 0, -100, 0, 0, 0, 0, 601], 0);
+            store.update({
+                count: 1, simTimeMs: 0, data, weaponIds: ['w:missile'],
+                missileCount: 1,
+            });
+            const renderer = new PackedProjectileRenderer();
+            for (let frame = 0; frame < 2; frame++) {
+                renderer.updateFromStore(store, gameData, displayAssets,
+                    { x: 0, y: 0 }, 1000, 800, 0, 50, 0.05, false, 100,
+                    0, 0, 0, fakeParticles, topSpeed);
+            }
+            const out = { spawned: ring.totalSpawned, drawn: renderer.renderedCount };
+            renderer.destroy();
+            return out;
+        };
+        // No pad (top speed 0): nothing.
+        expect(run(0)).toEqual({ spawned: 0, drawn: 0 });
+        // Top speed 400 px/s x 0.5 s = 200 px of pad: the trail is laid.
+        expect(run(400)).toEqual({ spawned: 3, drawn: 0 });
+        // 200 px/s x 0.5 s = 100 px: still short of it.
+        expect(run(200)).toEqual({ spawned: 0, drawn: 0 });
+    });
+
     it('attaches to the projectile static layer via PackedProjectilePlugin and cleans up on remove', async () => {
         const world = new World('packed projectile plugin test');
         const space = new PIXI.Container();
