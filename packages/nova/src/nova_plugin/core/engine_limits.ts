@@ -56,7 +56,9 @@ import { LimitsRule, roomRulesOf } from './room_rules.js';
  *    spawn a generation they vanished after a handful of frames.
  *
  * The numbers come from measurement (docs/novajs_enhancements.md, "Room
- * rules"): the sim step and the browser frame with that many alive.
+ * rules"): the sim step and the browser frame with that many alive. The
+ * projectile caps are Matthew's ruling of 2026-12-10 (soft 4096 / hard
+ * 5120, with #392's sim perf work), superseding 2026-11-28's 256 / 512.
  *
  * Where they apply: ProjectileWeaponEntry.fire (projectile_plugin.ts) and
  * BeamWeaponEntry.fire (beam_plugin.ts) check the cap for their own kind;

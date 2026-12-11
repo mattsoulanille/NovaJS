@@ -60,7 +60,7 @@ a player can turn it off.
 | Bay fighters still in flight count against the bay's capacity when buying, and block selling the bay ("You can't sell this while its fighters are deployed."). | Matthew 2026-08-09 (`spaceport/deployed_outfits.ts`), 2026-08-17 launcher sell rule (`spaceport/outfitter_rules.ts`); listed as "the deployed-fighters trade block" in the reference | sim (it decides what the ship carries at lift-off) | room rule |
 | An OWNED escort (provenance "captured": a prize kept with "Use As Escort", the hull the pilot left for a prize with "Use As My Ship", a stored ship sent along from the hangar, or the pilot's old hull left behind in a hangar swap) that lands with the player is rearmed back up to the ammo it had aboard when it became an escort, never past it (and, like every restock, only as far as the hull's free mass allows), at the same lift-offs where a hired escort is rearmed to its ship class's stock loadout (Matthew 2026-11-27). Fuel and hull repair are the same for both. Ammo outfits the snapshot does not name are left alone, and an upgrade swaps in the new class's stock loadout as the new target. Escorts made from the player's own ships, and ship storage itself, are NovaJS additions, so this is a rule for a NovaJS feature. Escorts saved before the rule take their counts at load as the target. | Matthew 2026-11-24: "refill their ammo stores to whatever the player left the ship with when they swapped it to an escort", "at the same events as we refill normal hired escorts" (`spaceport/escort_restock.ts`, `player/player_escort.ts` OWNED ESCORT AMMO) | sim (it decides what the escort carries at lift-off) | room rule |
 | The per-day BuyRandom / HireRandom roll is off: anything with a nonzero chance is offered every day. | Matthew 2026-08-14: "disabled for now" (`spaceport/day_roll.ts` BUY_RANDOM_DAY_ROLL_ENABLED) | sim (a shop's stock is shared by everyone docked there) | room rule |
-| Higher engine limits: a system holds up to 256 submunitions and 512 projectiles in all (a ship's own shots get the top 256), 128 beam submunitions and 256 beams, and 110 ships besides the pilots' (128 in all for a planet's defenders); every descendant of one directly fired shot shares a budget of 256 spawns, and a refused beam keeps its weapon ready. The original holds 128 projectiles and 64 beams, whatever fired them, a refused shot or beam costing its weapon's reload (beams measured, wave 60; projectiles confirmed by Matthew 2026-11-28), and 55 ships besides the player (64 in all for defenders) (Max Shots / Beams On Screen, Max Ships In System; measured, waves 58 and 60). | Matthew 2026-11-27: "I'd like to raise this limit if possible ... (firing a weapon and having the projectiles never appear...)", with a guard against cheat weapons that "sub into 5 copies of self" (`core/engine_limits.ts`, `ship/ship_cap.ts`); reference "The shot cap, wave 58" and the beam and ship cap sections after it | sim | room rule `limits`: `novajs` (default) or `original` (see "Room rules") |
+| Higher engine limits: a system holds up to 4,096 submunitions and 5,120 projectiles in all (a ship's own shots get the top 1,024), 128 beam submunitions and 256 beams, and 110 ships besides the pilots' (128 in all for a planet's defenders); every descendant of one directly fired shot shares a budget of 256 spawns, and a refused beam keeps its weapon ready. The original holds 128 projectiles and 64 beams, whatever fired them, a refused shot or beam costing its weapon's reload (beams measured, wave 60; projectiles confirmed by Matthew 2026-11-28), and 55 ships besides the player (64 in all for defenders) (Max Shots / Beams On Screen, Max Ships In System; measured, waves 58 and 60). | Matthew 2026-11-27: "I'd like to raise this limit if possible ... (firing a weapon and having the projectiles never appear...)", with a guard against cheat weapons that "sub into 5 copies of self"; the projectile caps are Matthew's ruling of 2026-12-10 (soft 4,096 / hard 5,120, with the sim perf work of #392), superseding the 256 / 512 of 2026-11-28 (`core/engine_limits.ts`, `ship/ship_cap.ts`); reference "The shot cap, wave 58" and the beam and ship cap sections after it | sim | room rule `limits`: `novajs` (default) or `original` (see "Room rules") |
 | A point defense weapon shoots a missile aimed at ANY ship of its flock (its leader, a fellow escort, the leader's escorts, bay fighters; NPC fleets alike), not only one aimed at its own ship. The original's escorts (the player's and an NPC fleet's) cover their leader alone; nobody else covers anyone (reference "Point defense covering the fleet (pdcover)"). | Matthew 2026-11-29: "Escorts should collaboratively try to shoot down threats with their point defense ... if one of them, or the main ship, is targeted by a missile that's in range of another's point defense, that one should try to shoot it down" (`combat/flock.ts` pointDefenseCovers) | sim | room rule `pointDefense`: `novajs` (default) or `original` (see "Room rules") |
 | A wormhole holds the exit an entry drew for 7 s of simulation time, restarted by every entry, so another pilot (or anything else that goes through it) close behind comes out at the same exit. The original draws every entry's exit on its own. | Matthew 2026-11-28: "a specific wormhole goes to the same destination for like 7 seconds ... to explain why escorts follow you successfully, and to let multiplayer ships follow you if they're quick" (`travel/gate_transit_plugin.ts` WORMHOLE_WINDOW_MS, wormholeExit) | sim | room rule `wormholes`: `novajs` (default) or `original` (see "Room rules") |
 | Projectile collisions are SWEPT: a shot (gun shot, missile, submunition) hits anything its hull touched on the way from where it began the tick to where it ended it, not only what it overlaps at the end, so a fast shot (a Kinetic Hyperaccelerator's 60 px a tick at 60 Hz) no longer skips over a small ship between two samples. The sweep is in the target's frame (relative motion: point defense meets a fast missile head on, a ship flying through a slow shot is hit), a shot fired this tick sweeps from its spawn point (its hurtbox now arrives on the tick it is fired), several targets crossed in one tick are struck first along the path, and a swept hit detonates the shot where it touched the hull. Nothing sweeps across a teleport or jump. Beams, blasts and proximity fuses keep their end-of-tick rules. The original tests each shot only where it ends a frame, and fast shots pass through small targets. | Matthew 2026-12-02: "The original does not do this, and it's actually quite annoying. Our collision detection already doesn't perfectly match the original (it had some really odd beam collisions, for example), so I'm fine with just enabling it without a setting." (`core/collisions_plugin.ts` SweptCollider, findCollisions) | sim | none: always on, by that ruling (no room rule) |
@@ -175,8 +175,8 @@ window joins pilots.
 
 |  | original | novajs |
 |---|---|---|
-| projectiles alive: a submunition is refused at | 128 | 256 (soft) |
-| projectiles alive: a directly fired shot (a ship's gun, turret, point defense, launched missile) is refused at | 128 | 512 (hard) |
+| projectiles alive: a submunition is refused at | 128 | 4,096 (soft) |
+| projectiles alive: a directly fired shot (a ship's gun, turret, point defense, launched missile) is refused at | 128 | 5,120 (hard) |
 | beams alive: a beam submunition / a ship's beam is refused at | 64 / 64 | 128 / 256 |
 | spawns shared by every descendant of one directly fired shot | no limit | 256 |
 | a beam refused by a full table costs its weapon's reload | yes (measured) | no |
@@ -197,7 +197,8 @@ replace themselves for SubLimit 375 generations, 9,018 spawns but 24
 alive; Gravitron's Graviton Torpedo: 40 chains of 60), and charging a
 spawn per generation made them vanish within a few frames.
 
-The numbers come from these measurements (2026-11-28, the MacBook under
+The 2026-11-28 projectile caps (soft 256 / hard 512) came from these
+measurements (2026-11-28, the MacBook under
 heavy load from other agents (load average 12-30 on 10 cores), so absolute
 times run 2-3x high; compare the columns):
 
@@ -218,6 +219,26 @@ the worst flood a plug-in weapon makes stays near 3 ms a step; directly
 fired shots get 4x, so a ship's shot appears unless the system holds 512
 projectiles, which only an extreme brawl reaches (the big fight above, at
 2.5x the original's cost). Ships get 2x the original's counts.
+
+**Raised 2026-12-10.** Matthew's ruling of 2026-12-10 superseded the
+2026-11-28 projectile caps: soft 4,096 / hard 5,120, as the sim perf work
+of #392 (spatial-hash broadphase, lazy hulls, indexed point defense and
+decoys, O(1) live-shot counts) proposed. Beam caps, the family budget and
+the ship caps did not change; the family budget still stops a
+self-replicating weapon at 256 descendants each. Measured on the
+integration branch (2026-12-10, load average 5-6 on 10 cores), ms a tick
+(host.step + host.snapshot):
+
+| scene (`packages/nova/scripts/`) | before #392, 256 / 512 | after #392, 256 / 512 | after #392, 4,096 / 5,120 |
+|---|---|---|---|
+| Big fight, real data (`big_fight_benchmark.mjs --data real`: 84 warships, 260 missiles kept in flight, PD) | 17.6, 510 projectiles | 10.2, 510 | 21.5, 1,785 (peak 2,232) |
+| The same with 2,000 missiles kept in flight (`--missiles 2000`) | 18.0, 510 | | 40.4, 3,103 (peak 3,951) |
+| `scale_benchmark.mjs`: 50 ships, about 5,000 projectiles, 100 beams | | | 21.1 (step 10.4, snapshot 10.7); a 5-tick rollback 109 ms |
+
+So a brawl held under the old caps now costs about 60% of what it did,
+while one the new caps let grow passes the 16.7 ms tick well before 2,000
+live projectiles: a system that full slows the simulation instead of
+refusing shots.
 
 The planet-domination tactic Matthew remembered (fill the system with
 escorts and launched fighters so the defence fleet cannot launch) does not
