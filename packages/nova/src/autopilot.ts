@@ -52,9 +52,6 @@ const BURN_FACING_TOLERANCE = 0.5;
  * edges collapse to a no-op). */
 const LAND_TAP_INTERVAL = 30;
 const LAND_TAP_HOLD = 5;
-/** Deadbands for deduplicating unchanged analog control frames (radians / throttle). */
-const ANALOG_HEADING_EPSILON = 1e-3;
-const ANALOG_THROTTLE_EPSILON = 1e-3;
 
 function angleDifference(a: number, b: number) {
     let difference = (a - b) % (2 * Math.PI);
@@ -94,7 +91,7 @@ export function stoppableSpeed(acceleration: number, turnSeconds: number,
 
 export class Autopilot {
     private planetUuid?: string;
-    private lastSentAnalog?: AnalogControlState;
+    private analogSent = false;
     private landHeldFrames = 0;
     private framesUntilLandTap = 0;
 
@@ -124,8 +121,8 @@ export class Autopilot {
             this.landHeldFrames = 0;
             this.sinks.controlEvents([{ action: 'land', state: false }]);
         }
-        if (this.lastSentAnalog !== undefined) {
-            this.lastSentAnalog = undefined;
+        if (this.analogSent) {
+            this.analogSent = false;
             this.sinks.analogControl({ heading: null, throttle: null });
         }
     }
@@ -222,25 +219,7 @@ export class Autopilot {
     }
 
     private sendAnalog(control: AnalogControlState) {
-        const last = this.lastSentAnalog;
-        if (last !== undefined) {
-            const headingChanged = control.heading === null || last.heading === null
-                ? control.heading !== last.heading
-                : Math.abs(angleDifference(control.heading, last.heading))
-                    > ANALOG_HEADING_EPSILON;
-            const throttleChanged = control.throttle === null || last.throttle === null
-                ? control.throttle !== last.throttle
-                : ((control.throttle === 0) !== (last.throttle === 0)
-                    || Math.abs(control.throttle - last.throttle)
-                        > ANALOG_THROTTLE_EPSILON);
-            if (!headingChanged && !throttleChanged) {
-                return;
-            }
-        }
-        this.lastSentAnalog = {
-            heading: control.heading,
-            throttle: control.throttle,
-        };
+        this.analogSent = true;
         this.sinks.analogControl(control);
     }
 
