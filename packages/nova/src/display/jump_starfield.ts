@@ -190,28 +190,40 @@ export function dropJumpStarfield(app: PIXI.Application): boolean {
 /**
  * A copy of the ship's graphic as it was last drawn, at the same point on
  * the app stage. Undefined when it has none on screen.
+ *
+ * `add` is the graphic's additive companion (AnimationGraphic.addContainer:
+ * engine glow, running lights, weapon flash), which lives in its own space
+ * layer so every ship's glows batch together. It shares the hull
+ * container's position, scale and alpha, so its sprites are copied into
+ * the same stand-in after the hull's: hull then glow, as one ship.
  */
-function copyShip(graphic: PIXI.Container | undefined):
-    PIXI.Container | undefined {
+export function copyShip(graphic: PIXI.Container | undefined,
+    add?: PIXI.Container): PIXI.Container | undefined {
     if (!graphic || graphic.destroyed || !graphic.parent) {
         return undefined;
     }
     const ship = new PIXI.Container();
     ship.name = 'JumpStarfieldShip';
-    for (const child of graphic.children) {
-        if (!(child instanceof PIXI.Sprite)) {
-            continue;
+    const copySprites = (from: PIXI.Container) => {
+        for (const child of from.children) {
+            if (!(child instanceof PIXI.Sprite)) {
+                continue;
+            }
+            const sprite = new PIXI.Sprite(child.texture);
+            sprite.anchor.copyFrom(child.anchor);
+            sprite.position.copyFrom(child.position);
+            sprite.scale.copyFrom(child.scale);
+            sprite.rotation = child.rotation;
+            sprite.alpha = child.alpha;
+            sprite.visible = child.visible;
+            sprite.tint = child.tint;
+            sprite.blendMode = child.blendMode;
+            ship.addChild(sprite);
         }
-        const sprite = new PIXI.Sprite(child.texture);
-        sprite.anchor.copyFrom(child.anchor);
-        sprite.position.copyFrom(child.position);
-        sprite.scale.copyFrom(child.scale);
-        sprite.rotation = child.rotation;
-        sprite.alpha = child.alpha;
-        sprite.visible = child.visible;
-        sprite.tint = child.tint;
-        sprite.blendMode = child.blendMode;
-        ship.addChild(sprite);
+    };
+    copySprites(graphic);
+    if (add && !add.destroyed) {
+        copySprites(add);
     }
     ship.alpha = graphic.alpha;
     ship.visible = graphic.visible;
@@ -239,7 +251,7 @@ export function startJumpStarfield(app: PIXI.Application, world: World,
     const graphic = entity?.components.get(AnimationGraphicComponent);
     const haze = world.resources.get(WorldLayer)?.getChildByName('MurkHaze');
     const layer = new JumpStarfield(app, hole, takeStarfield(world),
-        copyShip(graphic?.container),
+        copyShip(graphic?.container, graphic?.addContainer),
         movement ? new Position(movement.position.x, movement.position.y)
             : new Position(0, 0),
         movement?.velocity ?? new Vector(0, 0),
