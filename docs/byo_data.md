@@ -12,11 +12,44 @@ files around, like the original. No converters, no manifest to fill in. The
 player picks a folder; editing that folder in Finder / Explorer is the whole
 interface.
 
-## What a player sees
+## The byo flag
 
-* **Hybrid server (today's novajs.net).** Nothing changes: the server's data
-  loads as before. The title has a small "Use your own EV Nova files…"
-  button (Chrome/Edge). Picking a folder remembers it and reloads.
+Matthew, 2026-12-12: everything on this page is OFF on the production server
+(novajs.net) for now and ON for `npm run dev`, so dev could merge into main
+without changing the public site. `ClientConfig.byo`
+(`common/client_config.ts` `byoFor`), announced in the page like the wire
+send policy and perf stats (`<meta name="nova-byo" content="on|off">`):
+
+| Server environment | byo |
+| --- | --- |
+| `NOVA_BYO_ONLY=1` (no game data) | on, always |
+| `NOVA_BYO=1` / `NOVA_BYO=0` | on / off, whatever NODE_ENV |
+| `NODE_ENV=production` (`npm run start:prod`, docker/Dockerfile) | off |
+| anything else (`npm run dev`, `npm start`) | on |
+
+Off, the page is exactly main's before this work: index.html's inline loader
+starts `browser_bundle.js` directly (no boot bundle, no `/serverInfo.json`
+probe), so there is no service worker registration and no 5 s controller
+wait, no title buttons, and a folder remembered in IndexedDB is ignored (not
+forgotten). The server injects no manifest/icon/theme-color tags, so the
+browser offers no install. The game bundle unregisters any service worker an
+earlier flag-on build left on the origin (`client/byo/service_worker_cleanup.ts`;
+the page doing it stays controlled until it unloads, its caches are left).
+The data fingerprint, the relay's data gate and fingerprint rooms stay on
+everywhere: every server-data player declares the server's fingerprint and
+they all match.
+
+A page with no config (an older server, a static host) takes the bundle's
+own default, `byoFor({NODE_ENV})` of its build: on in a development bundle,
+off in a production one. The installed app does not depend on it: its
+offline page is the server's own page, cached by the service worker with the
+server's meta in it.
+
+## What a player sees (flag on)
+
+* **Hybrid server.** The server's data loads as before. The title has a
+  small "Use your own EV Nova files…" button (Chrome/Edge). Picking a folder
+  remembers it and reloads.
 * **A library of scenarios** (a folder of game folders): a picker lists the
   scenarios; each keeps its own pilots (see "Scenario libraries").
 * **A remembered folder.** The next visit reads it again. Chrome keeps the
@@ -507,7 +540,8 @@ and fresh resync baselines.
 
 ## Offline and the installable app
 
-* **Manifest** `/manifest.webmanifest` (fullscreen, black), icons
+* **Manifest** `/manifest.webmanifest` (fullscreen, black; linked only when
+  the byo flag is on, see "The byo flag"), icons
   `/icons/icon-192.png` and `icon-512.png` generated at build from
   `favicon.ico`'s 256 px image (`scripts/generate_pwa_icons.mjs`).
 * **Service worker** `/service_worker.js`: precaches the app shell (index,
@@ -529,7 +563,12 @@ and fresh resync baselines.
 * Specs: `novaparse/test/posix_path_test.ts`, `data_source_test.ts`,
   `data_fingerprint_test.ts`; `nova/src/client/byo/folder_layout_test.ts`,
   `client/room_keys_test.ts`, `communication/relay_data_gate_test.ts`,
-  `common/game_data_routes_test.ts`.
+  `common/game_data_routes_test.ts`. The flag: `common/client_config_test.ts`
+  (every env combination, the meta round trip, index.html's loader),
+  `client/byo/boot_test.ts` (boot on a fake page: off skips the service
+  worker, the folder and the buttons), `client/byo/service_worker_cleanup_test.ts`.
+* The harness below needs flag-on servers: any server not started with
+  `NODE_ENV=production` (or one with `NOVA_BYO=1`).
 * Headless: `scripts/byo_data_browser.mjs` (PORT = a server with data,
   BYO_PORT = a `NOVA_BYO_ONLY=1` server). A headless browser cannot drive the
   native picker, so `?byoTestHook` installs `window.novaByoTest`: the harness

@@ -92,9 +92,14 @@ console.log("build version: " + BUILD_VERSION);
 // config is announced to every client in the page it serves (setupRoutes
 // below), so both ends always agree without a rebuild. See
 // common/client_config.ts and wire_send_policy.ts.
-const clientConfig: ClientConfig = clientConfigFor(process.env.NODE_ENV);
+// The bring-your-own-files features follow it too, with NOVA_BYO /
+// NOVA_BYO_ONLY overriding (client_config.ts byoFor): off on novajs.net.
+const clientConfig: ClientConfig = clientConfigFor(process.env);
 console.log(`wire send policy: ${clientConfig.wireSendPolicy} `
     + `(NODE_ENV=${process.env.NODE_ENV ?? ''})`);
+console.log(`bring-your-own files: ${clientConfig.byo ? 'on' : 'off'} `
+    + `(NODE_ENV=${process.env.NODE_ENV ?? ''}, NOVA_BYO=${process.env.NOVA_BYO ?? ''}, `
+    + `NOVA_BYO_ONLY=${process.env.NOVA_BYO_ONLY ?? ''})`);
 
 // The client's build-version preflight. Registered here, before
 // setupRoutes' catch-all `/` handler, for the same reason the title-music

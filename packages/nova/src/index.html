@@ -2,9 +2,9 @@
 <html>
 <head>
   <title>Nova</title>
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/icons/icon-192.png">
-  <meta name="theme-color" content="#000000">
+  <!-- The server injects its client config at the top of <head> and, when it offers the
+       bring-your-own-files features, the installable app's manifest and
+       icon (common/client_config.ts injectClientConfig). -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <style type="text/css">
 	html {
@@ -22,9 +22,20 @@
   </style>
 </head>
 <body>
-  <!-- boot_bundle.js decides where the game data comes from (the
-       server's, or the player's own folder: docs/byo_data.md) and then
-       loads browser_bundle.js. -->
-  <script type="application/javascript" src="/boot_bundle.js"></script>
+  <!-- Which bundle starts the page (docs/byo_data.md "The byo flag"). With
+       the bring-your-own-files features off (the server says so in the
+       meta it injected: a production server), the game bundle itself,
+       exactly as before them. Otherwise boot_bundle.js, which decides
+       where the game data comes from (the server's, or the player's own
+       folder) and then loads browser_bundle.js. -->
+  <script type="application/javascript">
+    (function () {
+      var byo = document.querySelector('meta[name="nova-byo"]');
+      var script = document.createElement('script');
+      script.src = byo && byo.getAttribute('content') === 'off'
+        ? '/browser_bundle.js' : '/boot_bundle.js';
+      document.body.appendChild(script);
+    })();
+  </script>
 </body>
 </html>

@@ -7,7 +7,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as zlib from 'zlib';
 import {
-    injectClientConfig, PERF_STATS_META, WIRE_SEND_POLICY_META,
+    BYO_META, injectClientConfig, PERF_STATS_META, WIRE_SEND_POLICY_META,
 } from '../common/client_config.js';
 import { Gettable } from 'novadatainterface/gettable';
 import { GameDataInterface } from 'novadatainterface/game_data_interface';
@@ -243,7 +243,7 @@ describe('GameDataServer request routes', () => {
             '/nonexistent/html', '/nonexistent/bundle',
             '/nonexistent/bundle.map', '/nonexistent/worker',
             '/nonexistent/worker.map', '/nonexistent/settings',
-            { wireSendPolicy: 'strict', perfStats: true });
+            { wireSendPolicy: 'strict', perfStats: true, byo: true });
 
         server = await new Promise<http.Server>(resolve => {
             const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -377,7 +377,7 @@ describe('GameDataServer index route', () => {
             path.join(htmlDir, 'index.html'), '/nonexistent/bundle',
             '/nonexistent/bundle.map', '/nonexistent/worker',
             '/nonexistent/worker.map', '/nonexistent/settings',
-            { wireSendPolicy: 'recover', perfStats: false });
+            { wireSendPolicy: 'recover', perfStats: false, byo: false });
         server = await new Promise<http.Server>(resolve => {
             const s = app.listen(0, '127.0.0.1', () => resolve(s));
         });
@@ -398,9 +398,12 @@ describe('GameDataServer index route', () => {
         expect(resp.headers.get('cache-control')).toContain('no-cache');
         const html = await resp.text();
         expect(html).toBe(injectClientConfig(page,
-            { wireSendPolicy: 'recover', perfStats: false }));
+            { wireSendPolicy: 'recover', perfStats: false, byo: false }));
         expect(html).toContain(`<meta name="${WIRE_SEND_POLICY_META}" content="recover">`);
         expect(html).toContain(`<meta name="${PERF_STATS_META}" content="off">`);
+        // A production server's page: byo off, so no installable app.
+        expect(html).toContain(`<meta name="${BYO_META}" content="off">`);
+        expect(html).not.toContain('rel="manifest"');
     });
 
     it('serves it for any unclaimed path, as before', async () => {
@@ -505,7 +508,7 @@ describe('HTTP compression and caching', () => {
                 path.join(tmpDir, 'worker.js'),
                 path.join(tmpDir, 'worker.js.map'),
                 settingsDir,
-                { wireSendPolicy: 'strict', perfStats: false },
+                { wireSendPolicy: 'strict', perfStats: false, byo: true },
             );
             server = await new Promise<http.Server>(resolve => {
                 const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -650,7 +653,7 @@ describe('GameDataServer bring-your-own-data routes', () => {
             '/nonexistent/html', '/nonexistent/bundle',
             '/nonexistent/bundle.map', '/nonexistent/worker',
             '/nonexistent/worker.map', '/nonexistent/settings',
-            { wireSendPolicy: 'strict', perfStats: false },
+            { wireSendPolicy: 'strict', perfStats: false, byo: true },
             Promise.resolve(fingerprint as unknown as DataFingerprintJson),
             {
                 '/service_worker.js': swPath,

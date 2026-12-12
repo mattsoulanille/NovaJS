@@ -46,7 +46,7 @@ import { CommunicatorClient } from "./communication/communicator_client.js";
 import { MultiRoom } from "./communication/multi_room_communicator.js";
 import { SocketChannelClient } from "./communication/socket_channel_client.js";
 import { defaultWireSendPolicy } from "./communication/wire_send_policy.js";
-import { defaultPerfStats, readClientConfig } from "./common/client_config.js";
+import { defaultByo, defaultPerfStats, readClientConfig } from "./common/client_config.js";
 import { BUILD_VERSION } from "./common/generated_build_version.js";
 import { DEBUG_FLAGS } from "./debug_flags.js";
 import {
@@ -91,6 +91,7 @@ import { sharedSmoothRotationScheduler } from "./display/smooth_rotation.js";
 import "./window_hooks.js";
 import { startLocalRelay } from "./client/byo/local_relay.js";
 import { showDataNotice } from "./client/byo/data_notice.js";
+import { unregisterServiceWorkers } from "./client/byo/service_worker_cleanup.js";
 import { RoomKeys } from "./client/room_keys.js";
 
 
@@ -403,6 +404,13 @@ console.log(`wire send policy: ${wireSendPolicy} `
 // no route for them, and says so here, so even a development bundle it
 // serves never samples (client/game_session.ts) or offers the preference.
 const perfStats = clientConfig?.perfStats ?? defaultPerfStats();
+// So are the bring-your-own-files features (docs/byo_data.md "The byo
+// flag"): off, as on novajs.net, this page started without the boot bundle
+// (index.html), and a service worker an earlier flag-on build left on this
+// origin is unregistered so it stops controlling the site's pages.
+if (!(clientConfig?.byo ?? defaultByo())) {
+    void unregisterServiceWorkers();
+}
 // No server (the installed app opened offline, or `?localRelay`): the
 // page runs the relay itself (client/byo/local_relay.ts, docs/byo_data.md).
 const channel = window.novaBoot?.offline

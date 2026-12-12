@@ -22,12 +22,22 @@
  * Choosing a folder needs Chrome or Edge (the File System Access API); other
  * browsers are told so and keep the server's data.
  *
- * Query switches: `?serverData` ignores the remembered folder for this
+ * All of that only when the server offers it: the byo flag (common/
+ * client_config.ts byoFor, docs/byo_data.md "The byo flag"), off on a
+ * production server such as novajs.net. Off, index.html does not load
+ * this bundle at all (the game bundle starts the page, as before the
+ * feature); on a page with no config, this bundle's own default decides,
+ * and off it registers no service worker, ignores a remembered folder
+ * (without forgetting it), shows no title buttons, and loads the game
+ * bundle at once on the server's data.
+ *
+ * Query switches (flag on): `?serverData` ignores the remembered folder for this
  * load; `?localRelay` plays with the in-page relay even when a server is
  * up; `?byoTestHook` installs `window.novaByoTest` (a headless test cannot
  * drive the native picker: it copies files into the origin-private file
  * system and mounts that directory, a real FileSystemDirectoryHandle).
  */
+import { defaultByo, readClientConfig } from '../../common/client_config.js';
 import { BUILD_VERSION } from '../../common/generated_build_version.js';
 import { DirectoryLike, FolderLayoutError } from './folder_layout.js';
 import {
@@ -83,6 +93,8 @@ async function listOriginalPilots(scenario: Scenario): Promise<OriginalPilotFile
 }
 
 export interface NovaBootState {
+    /** Whether the server offers the bring-your-own-files features. */
+    readonly byo: boolean;
     /** No server: the game bundle runs its relay in the page. */
     readonly offline: boolean;
     /** The mounted folder, when the data is the player's own. */
@@ -112,6 +124,12 @@ export interface NovaBootState {
 }
 
 const params = new URLSearchParams(location.search);
+/**
+ * The server's byo flag, announced in the page (common/client_config.ts);
+ * a page with none takes this bundle's default (defaultByo: off in a
+ * production bundle).
+ */
+const byoEnabled = readClientConfig(document)?.byo ?? defaultByo();
 const timings: { [step: string]: number } = { bootStart: performance.now() };
 const DATA_CACHE_PREFIX = `novajs-data-${BUILD_VERSION}-`;
 
@@ -748,7 +766,22 @@ function installTestHook() {
     };
 }
 
+/**
+ * The flag is off: the server's data, exactly as before the feature. (A
+ * server that says so in its page starts the game bundle directly,
+ * index.html; this is a page with no config and a production bundle. The
+ * game bundle unregisters any service worker either way, browser.ts.)
+ */
+function bootWithoutByo() {
+    window.novaBoot = { byo: false, offline: false, serverHasData: true, timings };
+    injectGameBundle();
+}
+
 async function boot() {
+    if (!byoEnabled) {
+        bootWithoutByo();
+        return;
+    }
     if (params.has('byoTestHook')) {
         installTestHook();
     }
@@ -818,6 +851,7 @@ async function boot() {
         }
     }
     window.novaBoot = {
+        byo: true,
         offline: !server.reachable,
         serverHasData: server.hasData,
         ...(local ? { local } : {}),
