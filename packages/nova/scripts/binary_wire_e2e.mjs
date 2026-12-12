@@ -1,7 +1,9 @@
 // End-to-end check of the binary (Avro) wire: starts a real NovaJS
 // server on its own port, joins TWO node clients to one room over the
 // actual sockets, has each insert a ship and drive it with control
-// inputs that cross the wire, and after both have simulated the same
+// inputs that cross the wire (from a third of the way in, A's ship flies
+// on the simulation's landing autopilot: one `autopilot` input, then only
+// its trigger), and after both have simulated the same
 // stretch parks them on one checkpoint tick and compares their
 // per-entity world hashes. Deterministic means every entity hashes
 // alike on both peers (and at the relay's own archive, which convicts
@@ -38,7 +40,7 @@ const { advanceSimulationDebt } = await import('../dist/src/client/frame_pump.js
 const { makeSystem } = await import('../dist/src/nova_plugin/make_system.js');
 const { SimulationGameData } = await import('../dist/src/client/gamedata/simulation_game_data.js');
 const { makeShip } = await import('../dist/src/nova_plugin/ship/index.js');
-const { ControlledByComponent } = await import('../dist/src/nova_plugin/player/index.js');
+const { AutopilotComponent, ControlledByComponent } = await import('../dist/src/nova_plugin/player/index.js');
 const { connectUrlWithVersion } = await import('../dist/src/common/version_handshake.js');
 const { BUILD_VERSION } = await import('../dist/src/common/generated_build_version.js');
 const { liveWireCodec, liveWireFingerprint } = await import('../dist/src/communication/wire_schemas.js');
@@ -164,6 +166,13 @@ let votedFast = false;
 let fastStartMs;
 let fastStartTick;
 let phase = 0;
+// A's landing autopilot (travel/autopilot_plugin.ts): one input, then the
+// simulation flies the ship on every peer with nothing more from A.
+const autopilotAtTick = startTick + Math.floor(TICKS / 3);
+const autopilotTarget = a.world.entities.has('planet nova:128')
+    ? 'planet nova:128'
+    : [...a.world.entities.keys()].find(uuid => uuid.startsWith('planet '));
+let autopilotStarted = false;
 while (a.host.status().tick < untilTick || b.host.status().tick < untilTick) {
     for (const client of [a, b]) {
         pump(client);
@@ -185,13 +194,22 @@ while (a.host.status().tick < untilTick || b.host.status().tick < untilTick) {
         // input is applied by its author and refused by the wire — a
         // self-inflicted desync the relay convicts, as the first run of
         // this script demonstrated with `'stop'`.)
-        a.host.controlEvents([{ action: 'accelerate', state: phase % 2 ? 'start' : false }]);
+        if (!autopilotStarted) {
+            a.host.controlEvents([{ action: 'accelerate', state: phase % 2 ? 'start' : false }]);
+        }
         b.host.controlEvents([{ action: phase % 2 ? 'turnLeft' : 'turnRight', state: 'start' }]);
         if (phase % 3 === 0) {
             a.host.controlEvents([{ action: 'firePrimary', state: 'start' }]);
         }
         // A heading with the sign bit of zero, which JSON would fold.
         b.host.analogControl({ heading: phase % 4 ? -0 : 1.5, throttle: 0.5 });
+    }
+    if (!autopilotStarted && autopilotTarget && tick >= autopilotAtTick) {
+        autopilotStarted = true;
+        // Release what A holds first: a movement control would end it.
+        a.host.controlEvents([{ action: 'accelerate', state: false }]);
+        a.host.autopilot(autopilotTarget);
+        log(`A: autopilot to ${autopilotTarget} at tick ${tick}`);
     }
     await sleep(16);
 }
@@ -257,6 +275,15 @@ const room = {
     spawnBits: spawner?.spawnBits,
     awaitingEntrant: spawner?.awaitingEntrant ?? false,
 };
+// A's autopilot as each peer's world has it at the parked tick (absent
+// once it landed): the same on both, and A sent nothing for it after the
+// start.
+const autopilotOf = client => client.world.entities.get('A-ship')
+    ?.components.get(AutopilotComponent) ?? null;
+const autopilot = {
+    target: autopilotTarget ?? null, started: autopilotStarted,
+    onA: autopilotOf(a), onB: autopilotOf(b),
+};
 const rollbackStats = [a.host.rollbackStats(), b.host.rollbackStats()];
 const observed2x = [a.saw2x, b.saw2x];
 const ok = dumpA.tick === dumpB.tick && differences.length === 0 && bothShips
@@ -270,6 +297,7 @@ console.log(JSON.stringify({
     tick: dumpA.tick, ticksDriven: TICKS, entities: dumpA.entities.length,
     bothShips, desyncs: [statusA.desyncCount, statusB.desyncCount],
     binaryFrames: [a.frames.binary, b.frames.binary], textFrames, room,
+    autopilot,
     wire: liveWireCodec().encoding, schema: liveWireFingerprint(),
     differences: differences.slice(0, 10),
 }, null, 2));
