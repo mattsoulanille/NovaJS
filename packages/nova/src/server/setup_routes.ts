@@ -264,7 +264,7 @@ class GameDataServer {
         // (common/client_config.ts).
         this.app.use("/", (req: express.Request, res: express.Response) => {
             fs.promises.readFile(this.htmlPath, 'utf8').then(html => {
-                sendDynamicCompressed(
+                return sendDynamicCompressed(
                     req, res,
                     injectClientConfig(html, this.clientConfig),
                     'text/html; charset=utf-8',
@@ -272,6 +272,10 @@ class GameDataServer {
                 );
             }, () => {
                 res.status(404).end();
+            }).catch(() => {
+                if (!res.headersSent) {
+                    res.status(500).end();
+                }
             });
         });
     }
@@ -368,7 +372,7 @@ class GameDataServer {
             const cacheKey = `${name}\0${item}`;
             const cached = this.dataPayloadCache.get(cacheKey);
             if (cached) {
-                cached.send(req, res, DATA_CACHE_CONTROL);
+                await this.dataPayloadCache.send(cacheKey, cached, req, res, DATA_CACHE_CONTROL);
                 return;
             }
 
@@ -379,7 +383,7 @@ class GameDataServer {
                 if (req.path.endsWith('.wav') || name === NovaDataType.SoundFile) {
                     const payload = new CompressedPayload(raw, 'audio/wav', true);
                     this.dataPayloadCache.set(cacheKey, payload);
-                    payload.send(req, res, DATA_CACHE_CONTROL);
+                    await this.dataPayloadCache.send(cacheKey, payload, req, res, DATA_CACHE_CONTROL);
                 } else {
                     const contentType = req.path.endsWith('.png') || IMAGE_DATA_TYPES.has(name)
                         ? 'image/png'
@@ -394,7 +398,7 @@ class GameDataServer {
             }
             const payload = CompressedPayload.fromJson(data);
             this.dataPayloadCache.set(cacheKey, payload);
-            payload.send(req, res, DATA_CACHE_CONTROL);
+            await this.dataPayloadCache.send(cacheKey, payload, req, res, DATA_CACHE_CONTROL);
         } catch (e) {
             if (!res.headersSent) {
                 if (isNovaIDNotFoundError(e)) {
@@ -437,7 +441,7 @@ class GameDataServer {
         // Express 4 does not catch async rejections; see requestFulfiller.
         try {
             const result = await resolveBatch(this.gameData, body);
-            sendDynamicCompressed(
+            await sendDynamicCompressed(
                 req, res,
                 JSON.stringify(result),
                 'application/json; charset=utf-8',
@@ -484,7 +488,7 @@ class GameDataServer {
         try {
             const cached = this.systemResourcesPayloadCache.get(systemId);
             if (cached) {
-                cached.send(req, res, DATA_CACHE_CONTROL);
+                await this.systemResourcesPayloadCache.send(systemId, cached, req, res, DATA_CACHE_CONTROL);
                 return;
             }
             if (!await this.systemResources.has(systemId)) {
@@ -494,7 +498,7 @@ class GameDataServer {
             const payload = CompressedPayload.fromJson(
                 await this.systemResources.get(systemId));
             this.systemResourcesPayloadCache.set(systemId, payload);
-            payload.send(req, res, DATA_CACHE_CONTROL);
+            await this.systemResourcesPayloadCache.send(systemId, payload, req, res, DATA_CACHE_CONTROL);
         } catch (e) {
             if (!res.headersSent) {
                 res.status(500).send("Failed to get resources of " + systemId);

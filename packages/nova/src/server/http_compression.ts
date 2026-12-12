@@ -133,10 +133,28 @@ function etagMatches(ifNoneMatch: string | undefined, etag: string): boolean {
 function compressSync(
     raw: Buffer,
     encoding: SupportedEncoding,
-    staticAsset: boolean,
 ): Buffer {
     if (encoding === 'br') {
         return zlib.brotliCompressSync(raw, {
+            params: {
+                [zlib.constants.BROTLI_PARAM_QUALITY]:
+                    STATIC_BROTLI_QUALITY,
+                [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
+            },
+        });
+    }
+    return zlib.gzipSync(raw, {
+        level: STATIC_GZIP_LEVEL,
+    });
+}
+
+const brotliCompressAsync = promisify(zlib.brotliCompress);
+const gzipAsync = promisify(zlib.gzip);
+
+/** Run compression on zlib's thread pool, away from the room relay. */
+function compressAsync(raw: Buffer, encoding: SupportedEncoding, staticAsset: boolean): Promise<Buffer> {
+    if (encoding === 'br') {
+        return brotliCompressAsync(raw, {
             params: {
                 [zlib.constants.BROTLI_PARAM_QUALITY]:
                     staticAsset ? STATIC_BROTLI_QUALITY : DYNAMIC_BROTLI_QUALITY,
@@ -144,25 +162,7 @@ function compressSync(
             },
         });
     }
-    return zlib.gzipSync(raw, {
-        level: staticAsset ? STATIC_GZIP_LEVEL : DYNAMIC_GZIP_LEVEL,
-    });
-}
-
-const brotliCompressAsync = promisify(zlib.brotliCompress);
-const gzipAsync = promisify(zlib.gzip);
-
-/** compressSync's static-asset settings, on zlib's thread pool. */
-function compressStaticAsync(raw: Buffer, encoding: SupportedEncoding): Promise<Buffer> {
-    if (encoding === 'br') {
-        return brotliCompressAsync(raw, {
-            params: {
-                [zlib.constants.BROTLI_PARAM_QUALITY]: STATIC_BROTLI_QUALITY,
-                [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
-            },
-        });
-    }
-    return gzipAsync(raw, { level: STATIC_GZIP_LEVEL });
+    return gzipAsync(raw, { level: staticAsset ? STATIC_GZIP_LEVEL : DYNAMIC_GZIP_LEVEL });
 }
 
 /**
@@ -203,13 +203,13 @@ export class CompressedPayload {
         }
         if (encoding === 'br') {
             if (this.br === undefined) {
-                const compressed = compressSync(this.raw, 'br', true);
+                const compressed = compressSync(this.raw, 'br');
                 this.br = compressed.length < this.raw.length ? compressed : null;
             }
             return this.br ?? undefined;
         }
         if (this.gzip === undefined) {
-            const compressed = compressSync(this.raw, 'gzip', true);
+            const compressed = compressSync(this.raw, 'gzip');
             this.gzip = compressed.length < this.raw.length ? compressed : null;
         }
         return this.gzip ?? undefined;
@@ -232,7 +232,7 @@ export class CompressedPayload {
         }
         let pending = this.compressing.get(encoding);
         if (!pending) {
-            pending = compressStaticAsync(this.raw, encoding).then(compressed => {
+            pending = compressAsync(this.raw, encoding, true).then(compressed => {
                 const kept = compressed.length < this.raw.length ? compressed : null;
                 if (encoding === 'br') {
                     this.br = kept;
@@ -297,13 +297,13 @@ export class CompressedPayload {
  * Compresses a one-off dynamic response (e.g. `POST /gameData/data/batch` or
  * per-request `index.html`) at fast compression levels without caching.
  */
-export function sendDynamicCompressed(
+export async function sendDynamicCompressed(
     req: express.Request,
     res: express.Response,
     payload: Buffer | string,
     contentType: string,
     cacheControl?: string,
-): void {
+): Promise<void> {
     const raw = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
     res.setHeader('Content-Type', contentType);
     if (cacheControl !== undefined) {
@@ -316,7 +316,7 @@ export function sendDynamicCompressed(
         if (raw.length >= MIN_COMPRESS_BYTES) {
             const encoding = chooseEncoding(req.headers['accept-encoding']);
             if (encoding) {
-                const compressed = compressSync(raw, encoding, false);
+                const compressed = await compressAsync(raw, encoding, false);
                 if (compressed.length < raw.length) {
                     res.setHeader('Content-Encoding', encoding);
                     body = compressed;
@@ -336,7 +336,7 @@ export function sendDynamicCompressed(
 /**
  * Caches pre-compressed static files on disk (JS bundles, sourcemaps) by
  * `(filePath, mtimeMs, size)`. Rebuilds on disk invalidate automatically while
- * steady-state requests perform zero disk I/O and zero compression CPU.
+ * steady-state requests need only a stat and no compression CPU.
  */
 export class CompressedFileCache {
     private readonly entries = new Map<string, {
@@ -417,15 +417,29 @@ export class BoundedPayloadCache {
         return entry.payload;
     }
 
+    /** Reconcile lazily allocated buffers even on a one-off request.
+     * A concurrent eviction or replacement must not be undone. */
+    async send(key: string, payload: CompressedPayload, req: express.Request,
+        res: express.Response, cacheControl: string): Promise<void> {
+        try {
+            await payload.sendAsync(req, res, cacheControl);
+        } finally {
+            const entry = this.entries.get(key);
+            if (entry?.payload === payload && entry.bytes !== payload.cachedBytes) {
+                this.set(key, payload);
+            }
+        }
+    }
+
     set(key: string, payload: CompressedPayload): void {
         const bytes = payload.cachedBytes;
-        if (bytes > this.maxBytes) {
-            return;
-        }
         const existing = this.entries.get(key);
         if (existing) {
             this.totalBytes -= existing.bytes;
             this.entries.delete(key);
+        }
+        if (bytes > this.maxBytes) {
+            return;
         }
         this.entries.set(key, { payload, bytes });
         this.totalBytes += bytes;
@@ -433,7 +447,7 @@ export class BoundedPayloadCache {
     }
 
     private evictIfNeeded(): void {
-        while (this.totalBytes > this.maxBytes && this.entries.size > 1) {
+        while (this.totalBytes > this.maxBytes && this.entries.size > 0) {
             const oldestKey = this.entries.keys().next().value;
             if (oldestKey === undefined) {
                 break;

@@ -12,7 +12,7 @@ import {
 import { Gettable } from 'novadatainterface/gettable';
 import { GameDataInterface } from 'novadatainterface/game_data_interface';
 import { NovaIDNotFoundError } from 'novadatainterface/nova_id_not_found_error';
-import { chooseEncoding, CompressedPayload } from './http_compression.js';
+import { BoundedPayloadCache, chooseEncoding, CompressedPayload } from './http_compression.js';
 import { resolveBatch, BatchResponse, setupRoutes, isValidResourceId } from './setup_routes.js';
 import type { DataFingerprintJson } from '../common/game_data_routes.js';
 
@@ -716,6 +716,42 @@ describe('GameDataServer bring-your-own-data routes', () => {
             headers: { 'If-None-Match': String(resp.headers['etag']) },
         });
         expect(again.status).toBe(304);
+    });
+});
+
+describe('BoundedPayloadCache', () => {
+    const req = { headers: { 'accept-encoding': 'br' } } as express.Request;
+    const res = { setHeader() {}, status() { return this; }, end() {} } as unknown as express.Response;
+
+    it('evicts on first compression even if the payload is never read again', async () => {
+        const cache = new BoundedPayloadCache(4096);
+        const payload = new CompressedPayload(Buffer.alloc(4096), 'audio/wav');
+        cache.set('a', payload);
+        await cache.send('a', payload, req, res, 'no-cache');
+        expect(payload.cachedBytes).toBeGreaterThan(4096);
+        expect(cache.get('a')).toBeUndefined();
+    });
+
+    it('charges compressed bytes before a subsequent insertion', async () => {
+        const cache = new BoundedPayloadCache(4096 + 2);
+        const payload = new CompressedPayload(Buffer.alloc(4096), 'audio/wav');
+        cache.set('a', payload);
+        await cache.send('a', payload, req, res, 'no-cache');
+        const next = CompressedPayload.fromJson({});
+        cache.set('b', next);
+        expect(cache.get('b')).toBe(next);
+        expect(cache.get('a')).toBeUndefined();
+    });
+
+    it('does not resurrect a replaced entry after compression', async () => {
+        const cache = new BoundedPayloadCache(4096);
+        const payload = new CompressedPayload(Buffer.alloc(4096), 'audio/wav');
+        cache.set('a', payload);
+        const sent = cache.send('a', payload, req, res, 'no-cache');
+        const next = CompressedPayload.fromJson({});
+        cache.set('a', next);
+        await sent;
+        expect(cache.get('a')).toBe(next);
     });
 });
 
