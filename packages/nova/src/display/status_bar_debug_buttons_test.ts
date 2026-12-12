@@ -14,8 +14,8 @@ import { DEBUG_BUTTON_X } from './status_bar_layout.js';
 /**
  * "Show debug buttons" (debug_buttons_setting.ts; Matthew 2026-11-28: "a
  * setting that shows / hides these and default them to hidden"): the
- * status bar's "Add Enemy", "Give 1M Credits" and "Clear Legal Record"
- * are hidden unless it is on, and a hidden one can be neither seen nor
+ * status bar's "Add Enemy", "Give 1M Credits", "Clear Legal Record" and
+ * "Add 25 Enemies" are hidden unless it is on, and a hidden one can be neither seen nor
  * clicked, through a venue's shield or not. The setting is live: the bar
  * follows it without a rebuild.
  *
@@ -29,9 +29,9 @@ describe('status bar debug buttons', () => {
     afterEach(() => overrideDebugButtonsShown(undefined));
 
     const NAMES = ['Button:Add Enemy', 'Button:Give 1M Credits',
-        'Button:Clear Legal Record'];
+        'Button:Clear Legal Record', 'Button:Add 25 Enemies'];
     /** The buttons' tops in the bar (status_bar.ts). */
-    const TOPS = [555, 580, 605];
+    const TOPS = [555, 580, 605, 630];
 
     async function makeBar() {
         const gameData = await getSyntheticGameData();
@@ -76,7 +76,7 @@ describe('status bar debug buttons', () => {
         for (const button of buttons(bar)) {
             expect(button.visible).withContext(button.name!).toBeFalse();
         }
-        expect(hits(stage)).toEqual([null, null, null]);
+        expect(hits(stage)).toEqual(NAMES.map(() => null));
         bar.destroy();
     });
 
@@ -88,7 +88,7 @@ describe('status bar debug buttons', () => {
 
         overrideDebugButtonsShown(false);
         expect(bar.debugButtonsVisible).toBeFalse();
-        expect(hits(stage)).toEqual([null, null, null]);
+        expect(hits(stage)).toEqual(NAMES.map(() => null));
         bar.destroy();
     });
 
@@ -102,7 +102,7 @@ describe('status bar debug buttons', () => {
     it('keep the setting across an interface swap (reload)', async () => {
         const { bar, stage, data } = await makeBar();
         await bar.reload(data);
-        expect(hits(stage)).toEqual([null, null, null]);
+        expect(hits(stage)).toEqual(NAMES.map(() => null));
         overrideDebugButtonsShown(true);
         await bar.reload(data);
         expect(hits(stage)).toEqual(buttons(bar));
@@ -113,7 +113,7 @@ describe('status bar debug buttons', () => {
         const { bar, stage } = await makeBar();
         const shield = makeVenueShield();
         stage.addChild(shield);
-        expect(hits(stage)).toEqual([shield, shield, shield]);
+        expect(hits(stage)).toEqual(NAMES.map(() => shield));
         overrideDebugButtonsShown(true);
         expect(hits(stage)).toEqual(buttons(bar));
         bar.destroy();

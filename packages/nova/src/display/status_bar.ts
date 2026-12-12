@@ -35,6 +35,9 @@ import { StatusBarResource } from "./status_bar_resource.js";
 import { DrawStatusBarTarget, TargetPane } from "./status_bar_target.js";
 import { DrawStatusBarSecondaryWeapon, WeaponPane } from "./status_bar_weapon.js";
 
+/** How many ships one press of "Add 25 Enemies" spawns. */
+export const ADD_ENEMIES_COUNT = 25;
+
 /**
  * The in-flight status bar: the ïntf's background PICT with one pane per
  * data area drawn over it. Each pane owns its own PIXI objects and draw
@@ -59,7 +62,11 @@ export class StatusBar {
     private addEnemyButton: Button;
     private giveCreditsButton: Button;
     private clearRecordButton: Button;
+    private addEnemiesButton: Button;
     readonly addEnemy: Subject<ButtonClick>;
+    /** "Add 25 Enemies": ADD_ENEMIES_COUNT Add Enemy ships, scattered
+     * over the whole system. */
+    readonly addEnemies: Subject<ButtonClick>;
     /** "Give 1M Credits" debug cheat. */
     readonly giveCredits: Subject<ButtonClick>;
     /** "Clear Legal Record" debug cheat. */
@@ -94,6 +101,14 @@ export class StatusBar {
         this.clearRecordButton.container.position.y = 605;
         this.clearRecord = this.clearRecordButton.click;
 
+        // "Add 25 Enemies" (Matthew 2026-12-12): last in the stack, one
+        // button height under Clear Legal Record.
+        this.addEnemiesButton = new Button(displayAssets,
+            `Add ${ADD_ENEMIES_COUNT} Enemies`, 90);
+        this.addEnemiesButton.container.position.x = DEBUG_BUTTON_X;
+        this.addEnemiesButton.container.position.y = 630;
+        this.addEnemies = this.addEnemiesButton.click;
+
         // NovaJS debug cheats, not part of the original's spaceport: they
         // stay pressable while a landed venue is open (its modal shield
         // lets the pointer through to them; spaceport/modal_shield.ts).
@@ -115,7 +130,7 @@ export class StatusBar {
         return this.addEnemyButton.container.visible;
     }
 
-    /** Shows or hides the three debug buttons together. */
+    /** Shows or hides the debug buttons together. */
     private showDebugButtons(shown: boolean) {
         for (const button of this.debugButtons) {
             button.container.visible = shown;
@@ -124,7 +139,7 @@ export class StatusBar {
 
     private get debugButtons(): Button[] {
         return [this.addEnemyButton, this.giveCreditsButton,
-            this.clearRecordButton];
+            this.clearRecordButton, this.addEnemiesButton];
     }
 
     /**
@@ -149,9 +164,9 @@ export class StatusBar {
         this.target.build(this.container, this.statusBarData, fonts);
         this.cargo.build(this.container, this.statusBarData, fonts);
 
-        this.container.addChild(this.addEnemyButton.container);
-        this.container.addChild(this.giveCreditsButton.container);
-        this.container.addChild(this.clearRecordButton.container);
+        for (const button of this.debugButtons) {
+            this.container.addChild(button.container);
+        }
     }
 
     /** Set while an interface swap is in flight (SelectStatusBarInterface). */
@@ -190,8 +205,8 @@ export class StatusBar {
         // the asset cache (Sprite.destroy leaves them alone by default).
         const kept = new Set<PIXI.DisplayObject>([
             this.radar.graphics, this.gauges.graphics, this.target.container,
-            this.target.noTargetContainer, this.addEnemyButton.container,
-            this.giveCreditsButton.container, this.clearRecordButton.container,
+            this.target.noTargetContainer,
+            ...this.debugButtons.map(button => button.container),
         ]);
         for (const child of outgoing) {
             if (!kept.has(child) && !child.destroyed) {
@@ -228,6 +243,13 @@ export class StatusBar {
 }
 
 export const AddEnemyEvent = new EcsEvent<{ shipId: string }>('AddEnemyEvent');
+/**
+ * "Add 25 Enemies": one Add Enemy ship per hull id, each placed at a
+ * random point of the current system (game_session.ts ->
+ * SimulationBridgeHost.spawnNpcsAcrossSystem, one batched bridge call).
+ */
+export const AddEnemiesEvent =
+    new EcsEvent<{ shipIds: string[] }>('AddEnemiesEvent');
 /**
  * A debug-button cheat (status_bar.ts), forwarded by browser.ts to the
  * sim as a synthetic control-event input on the player's ship so it
@@ -310,6 +332,14 @@ export const StatusBarPlugin: Plugin = {
             const randomIndex = Math.floor(Math.random() * (await simulationData.ids).Ship.length);
             const randomShipId = (await simulationData.ids).Ship[randomIndex];
             world.emit(AddEnemyEvent, { shipId: randomShipId });
+        });
+        // The same hull pool, drawn once per ship; where each goes is
+        // the worker's pick (scatter_spawn.ts), from its own world.
+        statusBar.addEnemies.subscribe(async () => {
+            const ships = (await simulationData.ids).Ship;
+            const shipIds = Array.from({ length: ADD_ENEMIES_COUNT },
+                () => ships[Math.floor(Math.random() * ships.length)]);
+            world.emit(AddEnemiesEvent, { shipIds });
         });
         // Debug cheats: each becomes a synthetic control edge that
         // browser.ts forwards into the sim (DebugCheatSystem), so the

@@ -36,7 +36,7 @@ export const DISPLAY_SETTINGS_KEY = 'novajs:display';
 export const PERF_STATS_KEY = 'novajs:perfStats';
 /**
  * localStorage key: whether the status bar shows its debug buttons ("Add
- * Enemy", "Give 1M Credits", "Clear Legal Record";
+ * Enemy", "Give 1M Credits", "Clear Legal Record", "Add 25 Enemies";
  * display/debug_buttons_setting.ts). Machine-local like the display
  * scales: it is a tester's convenience on this browser, not a property of
  * the pilot.

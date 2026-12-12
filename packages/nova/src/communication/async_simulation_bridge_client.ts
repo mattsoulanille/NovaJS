@@ -191,6 +191,10 @@ export class AsyncSimulationBridgeClient {
         await this.guard(() => this.host.spawnNpc(shipId));
     }
 
+    async spawnNpcsAcrossSystem(shipIds: readonly string[]) {
+        await this.guard(() => this.host.spawnNpcsAcrossSystem(shipIds));
+    }
+
     async rewind(ticks: number) {
         return this.guard(() => this.host.rewind(ticks));
     }

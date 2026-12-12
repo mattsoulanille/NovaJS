@@ -55,6 +55,9 @@ export interface SimulationBridgeHostApi {
     /** Non-simulation control: publish this peer's Caps Lock 2x speed vote (#371). */
     setSpeedVote(wantFast: boolean, inSpace: boolean): void;
     spawnNpc(shipId: string): void | Promise<void>;
+    /** Debug "Add 25 Enemies": one NPC per id, scattered over the system
+     * (SimulationBridgeHost.spawnNpcsAcrossSystem). */
+    spawnNpcsAcrossSystem(shipIds: readonly string[]): void | Promise<void>;
     /** Debug/netcode: roll back `ticks` and resimulate. */
     rewind(ticks: number): boolean;
     /** Desync recovery: rebuild from genesis plus the room's input log. */
@@ -153,6 +156,7 @@ export interface AsyncSimulationBridgeHostApi {
     setPlayerJumpRoute(route: string[]): Promise<void>;
     setSpeedVote(wantFast: boolean, inSpace: boolean): Promise<void>;
     spawnNpc(shipId: string): Promise<void>;
+    spawnNpcsAcrossSystem(shipIds: readonly string[]): Promise<void>;
     rewind(ticks: number): Promise<boolean>;
     resync(): Promise<boolean>;
     status(): Promise<SimulationStatus>;

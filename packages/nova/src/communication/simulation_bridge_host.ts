@@ -35,7 +35,9 @@ import { encodedEntityStamps, entityStamps, restampEncodedEntity } from "./peer_
 import { classifyPeerDeparture } from "./peer_departure.js";
 import { DeathEvent } from "../nova_plugin/ship/index.js";
 import { systemOrderHash } from "./system_order.js";
-import { makeNpc } from "../nova_plugin/npc/index.js";
+import {
+    makeNpc, scatterShip, stellarPositions, systemScatterExtent,
+} from "../nova_plugin/npc/index.js";
 import {
     PEER_LOCAL_COMPONENTS, AnalogControlState, ControlledByComponent,
 } from '../nova_plugin/player/index.js';
@@ -2359,26 +2361,52 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }), server);
     }
 
+    /** Debug "Add Enemy": one makeNpc ship near the system center. */
     async spawnNpc(shipId: string) {
-        // Load through this world's own game data: the display side warming
-        // its cache does not warm the worker's cache.
-        const shipData = await this.simulationGameData.data.Ship.get(shipId);
-        if (!shipData) {
-            throw new Error(`Failed to load ship ${shipId} for NPC spawn`);
-        }
-        const npc = makeNpc(shipData);
-        await loadEntityGameData(this.world, npc);
+        await this.scheduleNpcs([shipId]);
+    }
+
+    /**
+     * Debug "Add 25 Enemies": one makeNpc ship per id, each at a uniformly
+     * random point of the system (scatter_spawn.ts: its stellars' box plus
+     * a margin) with a random heading. One bridge call: the ships are
+     * staged in parallel, then every insertion is scheduled together, so
+     * they all land in the same tick's input record.
+     */
+    async spawnNpcsAcrossSystem(shipIds: readonly string[]) {
+        const extent = systemScatterExtent(stellarPositions(this.world));
+        await this.scheduleNpcs(shipIds,
+            npc => scatterShip(npc, extent, Math.random));
+    }
+
+    private async scheduleNpcs(shipIds: readonly string[],
+        place?: (npc: Entity) => void) {
+        const npcs = await Promise.all(shipIds.map(async shipId => {
+            // Load through this world's own game data: the display side
+            // warming its cache does not warm the worker's cache.
+            const shipData = await this.simulationGameData.data.Ship.get(shipId);
+            if (!shipData) {
+                throw new Error(`Failed to load ship ${shipId} for NPC spawn`);
+            }
+            const npc = makeNpc(shipData);
+            place?.(npc);
+            await loadEntityGameData(this.world, npc);
+            return npc;
+        }));
         const communicator = this.world.resources.get(CommunicatorResource);
         if (!communicator?.uuid) {
             throw new Error("Expected communicator uuid to exist before spawning NPC");
         }
-        npc.components.set(MultiplayerData, { owner: communicator.uuid });
-        // The spawn becomes an insertion input: staged host-side, then
-        // scheduled, so replaying it is deterministic.
-        this.schedule({
-            kind: 'addEntity',
-            uuid: v4(),
-            entity: structuredClone(this.serializer.encode(npc)),
-        });
+        // Each spawn becomes an insertion input: staged host-side, then
+        // scheduled, so replaying it is deterministic. No await between
+        // them: a batch goes out in one tick's record.
+        for (const npc of npcs) {
+            npc.components.set(MultiplayerData, { owner: communicator.uuid });
+            this.schedule({
+                kind: 'addEntity',
+                uuid: v4(),
+                entity: structuredClone(this.serializer.encode(npc)),
+            });
+        }
     }
 }

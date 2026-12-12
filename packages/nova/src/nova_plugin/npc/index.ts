@@ -4,7 +4,8 @@
  * The NpcComponent and formation state, the legacy follow/shoot/death AI
  * (NpcPlugin), the decision/steering/fire-control/formation/departure/
  * plunder systems behind NpcAiPlugin, the system-hold component that pins
- * a ship in its system, and the assisting-hail component.
+ * a ship in its system, the assisting-hail component, and where the debug
+ * "Add 25 Enemies" button scatters its ships (scatter_spawn.ts).
  */
 export * from './aggression.js';
 export * from './allegiance.js';
@@ -35,6 +36,7 @@ export * from './distress.js';
 export * from './stray_fire.js';
 export * from './npc_ai_plugin.js';
 export * from './npc_plugin.js';
+export * from './scatter_spawn.js';
 
 import { Domain, domainPlugin } from '../core/index.js';
 import { NpcPlugin } from './npc_plugin.js';

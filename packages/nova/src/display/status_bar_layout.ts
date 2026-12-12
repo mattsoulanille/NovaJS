@@ -42,7 +42,7 @@ export function statusBarFonts(data: StatusBarData): StatusBarFonts {
 
 /**
  * Left edge (StatusBar-container x) of the debug-button stack (Add Enemy /
- * Give 1M Credits / Clear Legal Record). Pulled left of its old x=65 by about
+ * Give 1M Credits / Clear Legal Record / Add 25 Enemies). Pulled left of its old x=65 by about
  * half an Add Enemy button width so the widest button (Clear Legal Record)
  * stays inside the 194px status-bar background: at x=65 it overflowed the
  * right edge, inflating the container's bounds so StatusBarResize shoved the

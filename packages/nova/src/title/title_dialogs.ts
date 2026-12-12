@@ -1573,8 +1573,8 @@ function buildPerfStatsRow(): HTMLElement {
 function buildDebugButtonsRow(): HTMLElement {
     return buildDisplayCheckboxRow('Show debug buttons',
         'prefs-debug-buttons',
-        'Add Enemy, Give 1M Credits and Clear Legal Record on the status '
-        + 'bar, for testing.',
+        'Add Enemy, Give 1M Credits, Clear Legal Record and Add 25 '
+        + 'Enemies on the status bar, for testing.',
         debugButtonsShown(), saveDebugButtonsSetting);
 }
 

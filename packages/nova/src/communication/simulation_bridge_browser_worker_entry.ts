@@ -223,6 +223,10 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         await this.requireBridge().spawnNpc(shipId);
     }
 
+    async spawnNpcsAcrossSystem(shipIds: readonly string[]) {
+        await this.requireBridge().spawnNpcsAcrossSystem(shipIds);
+    }
+
     async rewind(ticks: number) {
         return this.requireBridge().rewind(ticks);
     }

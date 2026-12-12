@@ -43,7 +43,9 @@ import {
     NebulaExploredEvent, SetJumpRouteEvent,
 } from '../display/starmap_plugin.js';
 import { EscortPanelResource } from '../display/escort_panel_plugin.js';
-import { AddEnemyEvent, DebugActionEvent } from '../display/status_bar.js';
+import {
+    AddEnemiesEvent, AddEnemyEvent, DebugActionEvent,
+} from '../display/status_bar.js';
 import { isTextEntryActive } from '../input_focus.js';
 import { installModifierTracking } from '../modifier_keys.js';
 import {
@@ -172,6 +174,15 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
             const { shipId } = data;
             sendToBridge(gameData.data.Ship.get(shipId)
                 .then(() => bridge.spawnNpc(shipId)), 'Add enemy');
+        });
+        // "Add 25 Enemies": warm the display's cache for each hull (as
+        // above), then ONE bridge call for the whole batch.
+        world.events.get(AddEnemiesEvent).subscribe(({ data }) => {
+            const { shipIds } = data;
+            sendToBridge(Promise.all([...new Set(shipIds)].map(
+                shipId => gameData.data.Ship.get(shipId)))
+                .then(() => bridge.spawnNpcsAcrossSystem(shipIds)),
+                'Add enemies');
         });
         // Plunder/capture dialog buttons drive the sim through the control
         // input path: a single 'start' edge fires the edge-triggered

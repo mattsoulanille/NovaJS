@@ -171,6 +171,10 @@ export class SimulationBridgeClient {
         return this.host.spawnNpc(shipId);
     }
 
+    spawnNpcsAcrossSystem(shipIds: readonly string[]) {
+        return this.host.spawnNpcsAcrossSystem(shipIds);
+    }
+
     getSerializer() {
         return this.serializer;
     }

@@ -1,6 +1,7 @@
 /**
  * "Show debug buttons": whether the status bar shows its NovaJS debug
- * cheats ("Add Enemy", "Give 1M Credits", "Clear Legal Record";
+ * cheats ("Add Enemy", "Give 1M Credits", "Clear Legal Record", "Add 25
+ * Enemies";
  * display/status_bar.ts). OFF by default (Matthew 2026-11-28: "Let's have
  * a setting that shows / hides these and default them to hidden").
  *

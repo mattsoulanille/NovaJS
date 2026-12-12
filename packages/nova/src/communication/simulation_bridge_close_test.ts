@@ -31,6 +31,7 @@ describe('AsyncSimulationBridgeClient close', () => {
             removeEntity: never,
             setPlayerJumpRoute: never,
             spawnNpc: never,
+            spawnNpcsAcrossSystem: never,
             rewind: never,
             resync: never,
             status: never,

@@ -35,8 +35,8 @@ import {
  *                      and STRANDED (below); a ship-offered mission's ships
  *                      (client/game_session.ts AcceptShipMissionEvent)
  *                      carry no owner at all, only the tether -> STRANDED
- *   spawned NPC        simulation_bridge_host.ts spawnNpc (debug)
- *                                                              -> DISOWNED
+ *   spawned NPC        simulation_bridge_host.ts spawnNpc /
+ *                      spawnNpcsAcrossSystem (debug)           -> DISOWNED
  *   planets            nova_plugin/make_system.ts ('server', never a peer)
  *
  * FIGHTERS GO WITH THE FLEET. A fighter launched by the player or by one of
