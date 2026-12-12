@@ -1776,8 +1776,8 @@ export const STATE_HASH_INTERVAL = 60;
 //    resource types that differ). A joiner that declares nothing is taken
 //    to use the server's data. No input or message kind changes, no
 //    sim-rule change. The derived wire schema fingerprint changes
-//    (b0a92eee3ec74ddd -> f63e885449295c80), and the join gate keeps older
-//    and newer builds apart.
+//    (36946b2ab818ceaa -> 0bfa24538414d031, chained from the autopilot note
+//    above), and the join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 
