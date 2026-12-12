@@ -33,39 +33,32 @@ export class SimulationBridgeClosedError extends Error {
  * trip, and close() settles whatever is in flight.
  */
 export class AsyncSimulationBridgeClient {
-    /**
-     * Rejects when close() runs. Every host call races against it:
-     * closing a bridge whose worker is terminated mid-call would
-     * otherwise leave the caller's promise unsettled FOREVER (a
-     * message posted to a terminated worker gets no reply), which
-     * wedged the browser's frame pump and froze every transit that
-     * raced it (the hypergate black screen / jump white screen hang).
-     */
-    private closedRejection: Promise<never>;
-    private rejectClosed!: (error: Error) => void;
+    // A shared, never-settled Promise.race contender retains a reaction
+    // (and the completed frame) for every RPC until the system changes.
+    // Keep only calls that can still be stranded by worker termination.
+    private readonly pending = new Set<(error: Error) => void>();
     private closed = false;
 
     constructor(
         private host: AsyncSimulationBridgeHostApi,
         private serializer: Serializer,
         private closeImpl?: () => void | Promise<void>,
-    ) {
-        this.closedRejection = new Promise<never>((_, reject) => {
-            this.rejectClosed = reject;
-        });
-        // If close() runs with no call in flight, the bare rejection
-        // must not surface as an unhandled rejection.
-        this.closedRejection.catch(() => { });
-    }
+    ) { }
 
-    /**
-     * Races a worker call against bridge closure so it always settles.
-     */
-    private guard<T>(call: () => Promise<T>): Promise<T> {
+    private async guard<T>(call: () => Promise<T>): Promise<T> {
         if (this.closed) {
-            return Promise.reject(new SimulationBridgeClosedError());
+            throw new SimulationBridgeClosedError();
         }
-        return Promise.race([call(), this.closedRejection]);
+        let cancel!: (error: Error) => void;
+        try {
+            return await new Promise<T>((resolve, reject) => {
+                cancel = reject;
+                this.pending.add(cancel);
+                call().then(resolve, reject);
+            });
+        } finally {
+            this.pending.delete(cancel);
+        }
     }
 
     async snapshot(): Promise<SimulationFrame> {
@@ -232,7 +225,11 @@ export class AsyncSimulationBridgeClient {
         // the worker: terminate() silences the worker, so any call
         // still awaiting a reply would never settle.
         this.closed = true;
-        this.rejectClosed(new SimulationBridgeClosedError());
+        const error = new SimulationBridgeClosedError();
+        for (const cancel of this.pending) {
+            cancel(error);
+        }
+        this.pending.clear();
         await this.closeImpl?.();
     }
 }

@@ -53,6 +53,26 @@ describe('AsyncSimulationBridgeClient close', () => {
             SimulationBridgeClosedError, 'Simulation bridge closed');
     });
 
+    it('retains only unresolved calls across frames and host failures', async () => {
+        const host = makeHangingHost();
+        host.step = async () => 1;
+        const client = new AsyncSimulationBridgeClient(host, fakeSerializer);
+        const hanging = client.snapshot();
+        for (let i = 0; i < 100; i++) {
+            await client.step();
+        }
+        const error = new Error('host failed');
+        host.step = async () => { throw error; };
+        await expectAsync(client.step()).toBeRejectedWith(error);
+        host.step = () => { throw error; };
+        await expectAsync(client.step()).toBeRejectedWith(error);
+        // Inspect the cancellation set directly so this doesn't depend on GC.
+        expect(client['pending'].size).toBe(1);
+        await client.close();
+        await expectAsync(hanging).toBeRejectedWithError(SimulationBridgeClosedError);
+        expect(client['pending'].size).toBe(0);
+    });
+
     it('rejects calls issued after close()', async () => {
         const client = new AsyncSimulationBridgeClient(
             makeHangingHost(), fakeSerializer);
