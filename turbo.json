@@ -1,6 +1,11 @@
 {
     "$schema": "https://turbo.build/schema.json",
     "tasks": {
+        "nova#build": {
+            "dependsOn": ["^build"],
+            "outputs": ["dist/**"],
+            "env": ["NODE_ENV"]
+        },
         "build": {
             "dependsOn": [
                 "^build"

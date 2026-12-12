@@ -16,12 +16,20 @@ steps:
   # Build the image — only once the tests pass.
   - name: 'gcr.io/cloud-builders/docker'
     id: build_image
-    args: ['build', '-t', 'gcr.io/$PROJECT_ID/nova:dev', '-f', 'docker/Dockerfile', '.']
+    # Keep the dev alias, but deploy the exact image from this build
+    # even when another build pushes the alias in the meantime.
+    args: ['build', '-t', 'gcr.io/$PROJECT_ID/nova:$BUILD_ID',
+           '-t', 'gcr.io/$PROJECT_ID/nova:dev', '-f', 'docker/Dockerfile', '.']
     waitFor: ['unittest']
 
   # Push the image
   - name: 'gcr.io/cloud-builders/docker'
     id: push_image
+    args: ['push', 'gcr.io/$PROJECT_ID/nova:$BUILD_ID']
+    waitFor: ['build_image']
+
+  - name: 'gcr.io/cloud-builders/docker'
+    id: push_dev_alias
     args: ['push', 'gcr.io/$PROJECT_ID/nova:dev']
     waitFor: ['build_image']
 
@@ -33,7 +41,7 @@ steps:
       - 'deploy'
       - 'nova'
       - '--image'
-      - 'gcr.io/$PROJECT_ID/nova:dev'
+      - 'gcr.io/$PROJECT_ID/nova:$BUILD_ID'
       - '--region'
       - 'us-central1'
       - '--platform'
@@ -42,7 +50,7 @@ steps:
       - '--add-volume=name=nova_data,type=cloud-storage,bucket=novajs-static-data'
       - '--add-volume-mount=volume=nova_data,mount-path=/mnt/nova_data'
       - '--set-env-vars=NOVA_DATA_PATH=/mnt/nova_data'
-    waitFor: ['push_image']
+    waitFor: ['push_image', 'push_dev_alias']
 
 timeout: 900s
 options:
