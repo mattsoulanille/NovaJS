@@ -182,6 +182,55 @@ describe('PackedProjectileRenderer', () => {
         renderer.destroy();
     });
 
+    it('draws a fresh packet as far past its snapshot as the synced ships '
+        + '(syncedLeadMs), so shots keep pace with them across uneven snapshots', () => {
+        const id = ++sheetCounter;
+        const base = createBaseTexture();
+        const sheetId = `packed_lead_${id}`;
+        const sheet = makeSheet(sheetId, base, 4);
+        const w = makeWeapon('w:normal', sheetId, {}, BLEND_MODES.NORMAL);
+        const { gameData, displayAssets } = makeMockAssets(
+            { 'w:normal': w }, { [sheetId]: sheet });
+        const store = new ProjectileRenderStore();
+        const renderer = new PackedProjectileRenderer();
+        // A shot moving +1000 px/s, at x = simTime (ms) in every snapshot.
+        const land = (simTimeMs: number) => {
+            const data = new Float32Array(PACKED_PROJECTILE_STRIDE);
+            data.set([simTimeMs, 0, 1000, 0, 0, 0, 0, 7], 0);
+            store.update({ count: 1, simTimeMs, data,
+                weaponIds: ['w:normal'], missileCount: 0 });
+        };
+        const frame = (simTimeMs: number, deltaMs: number, lead: number) => {
+            renderer.updateFromStore(store, gameData, displayAssets,
+                { x: 0, y: 0 }, 4000, 800, simTimeMs, deltaMs, deltaMs / 1000,
+                true, 100, 0, 0, 0, undefined, 0, true, 0, lead);
+            return renderer.batches[0]!.data[0]!;
+        };
+        // The display clock runs at 1000/60 ms a frame; snapshots land
+        // unevenly (one, none, two) and the display clock's lead over each
+        // is what the ships are advanced by. The shot must sit on the
+        // display clock every frame.
+        const F = 1000 / 60;
+        land(1000);
+        expect(frame(1000, F, 5)).toBeCloseTo(1005, 3);
+        // No packet: advances by the frame.
+        expect(frame(1000, F, 0)).toBeCloseTo(1005 + F, 3);
+        // Two ticks land at once (only the newest is seen).
+        land(1000 + 2 * F);
+        expect(frame(1000 + 2 * F, F, 5)).toBeCloseTo(1005 + 2 * F, 3);
+        expect(renderer.batches[0]!.data[0]).toBeCloseTo(store.drawnExtrapMs + 1000 + 2 * F, 3);
+        // The lead is capped by the per-frame clamp, as the ships' is.
+        land(2000);
+        expect(frame(2000, F, 250)).toBeCloseTo(2100, 3);
+        // Prediction off (paused, resync hold): drawn at the snapshot.
+        land(3000);
+        renderer.updateFromStore(store, gameData, displayAssets,
+            { x: 0, y: 0 }, 8000, 800, 3000, F, F / 1000,
+            false, 100, 0, 0, 0, undefined, 0, true, 0, 12);
+        expect(renderer.batches[0]!.data[0]).toBeCloseTo(3000, 3);
+        renderer.destroy();
+    });
+
     it('emits trail particles ONLY for visible projectiles and tracks them without allocations', () => {
         const id = ++sheetCounter;
         const base = createBaseTexture();

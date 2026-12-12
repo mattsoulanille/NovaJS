@@ -655,6 +655,7 @@ export class PackedProjectileRenderer extends PIXI.Container {
         playerTopSpeed = 0,
         smoothFades = true,
         background = 0,
+        syncedLeadMs = 0,
     ): void {
         const batches = this.batches;
         for (let i = 0; i < batches.length; i++) {
@@ -670,11 +671,22 @@ export class PackedProjectileRenderer extends PIXI.Container {
             return;
         }
 
-        // Compute continuous 120 Hz extrapolation lead relative to store.simTimeMs.
+        // How far past store.simTimeMs to draw the shots this frame.
+        // A fresh packet is drawn as far past its snapshot as the ships
+        // synced by the same frame are (MovementTimeLimit.syncedLeadMs,
+        // the display clock's lead over the snapshot): drawn AT the
+        // snapshot instead, every shot jumped back by that lead on each
+        // packet frame while the ships (and the camera) did not, and as
+        // snapshots land unevenly against the display's frames (none on
+        // one frame, two on the next) the lead changes frame to frame.
+        // That was the shot stutter on a 60 Hz display (2026-12-12).
         if (store.version !== this.lastStoreVersion) {
             this.lastStoreVersion = store.version;
+            const synced = extrapEnabled && syncedLeadMs > 0
+                ? (syncedLeadMs < maxDeltaMs ? syncedLeadMs : maxDeltaMs) : 0;
             const simLead = simTimeMs > store.simTimeMs ? simTimeMs - store.simTimeMs : 0;
-            this.accumulatedExtrapMs = simLead < MAX_EXTRAP_MS ? simLead : MAX_EXTRAP_MS;
+            const lead = synced > simLead ? synced : simLead;
+            this.accumulatedExtrapMs = lead < MAX_EXTRAP_MS ? lead : MAX_EXTRAP_MS;
         } else if (extrapEnabled && deltaMs > 0) {
             const clampedStep = deltaMs < maxDeltaMs ? deltaMs : maxDeltaMs;
             const next = this.accumulatedExtrapMs + clampedStep;
@@ -997,6 +1009,7 @@ export const PackedProjectileRenderSystem = new System({
             topSpeed?.speed ?? 0,
             enhancementEnabled('enhSmoothFades'),
             background ?? 0,
+            moveLimit?.syncedLeadMs ?? 0,
         );
     },
     after: [MovementSystem, TimeSystem, ParticleTimeSystem,
