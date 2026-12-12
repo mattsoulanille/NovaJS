@@ -252,7 +252,7 @@ export const SpaceportAmbientSystem = new System({
             if (state.currentId !== desiredId) {
                 // Newly desired: warm the asset so the loop isn't silent
                 // while it streams in (playSound reads getCached).
-                displayAssets.data.Sound.get(desiredId);
+                displayAssets.data.Sound.get(desiredId).catch(() => { });
             }
             emit(UiSoundEvent, { id: desiredId, loop: true });
             state.currentId = desiredId;

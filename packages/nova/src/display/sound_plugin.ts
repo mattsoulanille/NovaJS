@@ -543,7 +543,7 @@ export const SoundPlugin: Plugin = {
         // Pre-warm the static UI/space sounds so the first beep/cue isn't
         // silent while the asset streams in (playOneShot reads getCached).
         for (const id of PREWARM_UI_SOUNDS) {
-            displayAssets?.data.Sound.get(id);
+            displayAssets?.data.Sound.get(id).catch(() => { });
         }
     },
     remove(world) {

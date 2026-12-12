@@ -306,7 +306,7 @@ const IDLE_BEFORE_EVICTION_MS = 10_000;
 export class SmoothRotationScheduler {
     private readonly urgent: Array<[SmoothRotationGroup, number]> = [];
     private readonly background: Array<[SmoothRotationGroup, number]> = [];
-    private running = false;
+    private running?: SmoothRotationGroup;
     /** Resting after a background job: only urgent work may start. */
     private resting = false;
     readonly groups = new Map<string, SmoothRotationGroup>();
@@ -359,8 +359,8 @@ export class SmoothRotationScheduler {
         if (!item) {
             return;
         }
-        this.running = true;
         const [group, gap] = item;
+        this.running = group;
         const urgent = group.isUrgent(gap);
         group.markRunning(gap);
         const started = this.now();
@@ -383,15 +383,17 @@ export class SmoothRotationScheduler {
                     finished - finishing);
                 this.jobsDone++;
                 this.jobMs += finishing - started;
-                if (group.complete) {
-                    this.forgetSheets(group);
-                }
                 this.evict();
             } catch (e) {
                 console.warn('Smooth rotation: a gap failed', e);
                 group.fail(gap);
             } finally {
-                this.running = false;
+                this.running = undefined;
+                // A failed final gap also ends ownership. If eviction ran
+                // during loadSheet, wait until the upload has settled.
+                if (group.disposed || group.pending === 0) {
+                    this.forgetSheets(group);
+                }
                 // Background work runs at most half the time (it rests as
                 // long as it worked), so filling in a new hull's sheet
                 // never takes a whole core from a weak machine's page;
@@ -414,7 +416,7 @@ export class SmoothRotationScheduler {
     private forgetSheets(group: SmoothRotationGroup) {
         const needed = new Set<string>();
         for (const other of this.groups.values()) {
-            if (other !== group && !other.complete && !other.disposed) {
+            if (other !== group && !other.disposed && other.pending > 0) {
                 for (const layer of [other.flowLayer, ...other.layers]) {
                     needed.add(layer.image.id);
                 }
@@ -450,6 +452,9 @@ export class SmoothRotationScheduler {
                 break;
             }
             total -= group.bytes;
+            if (group !== this.running && group.pending > 0) {
+                this.forgetSheets(group);
+            }
             group.dispose();
             this.groups.delete(group.key);
         }

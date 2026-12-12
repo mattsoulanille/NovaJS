@@ -14,7 +14,7 @@ export const CloakSoundPlugin: Plugin = {
     name: 'CloakSoundPlugin',
     build(world) {
         const displayAssets = world.resources.get(DisplayAssetDataResource);
-        displayAssets?.data.Sound.get(CLOAK_ON_SOUND);
-        displayAssets?.data.Sound.get(CLOAK_OFF_SOUND);
+        displayAssets?.data.Sound.get(CLOAK_ON_SOUND).catch(() => { });
+        displayAssets?.data.Sound.get(CLOAK_OFF_SOUND).catch(() => { });
     },
 };

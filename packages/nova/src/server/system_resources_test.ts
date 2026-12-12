@@ -38,6 +38,19 @@ describe('system resource lists (#370)', () => {
         return list;
     }
 
+    it('finishes recording cyclic resource references', async () => {
+        const gameData = await makeSyntheticGameData();
+        const id = SYNTHETIC.weapons.blaster;
+        const entry = await gameData.data.Weapon.get(id);
+        if (entry.type !== 'ProjectileWeaponData') {
+            throw new Error('Expected synthetic projectile');
+        }
+        entry.submunitions = [{ id, count: 1, limit: 1, theta: 0,
+            fireAtNearest: false, subIfExpire: false }];
+        const list = await computeSystemResources(gameData, SYNTHETIC.systems.thessaly);
+        expect(list.data.Weapon?.filter(item => item === id)).toEqual([id]);
+    });
+
     it('lists the stellars, the spawnable ships and their closures', async () => {
         const gameData = await getSyntheticGameData();
         const list = await listOf(SYNTHETIC.systems.thessaly);

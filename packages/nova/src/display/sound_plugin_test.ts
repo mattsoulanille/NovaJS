@@ -11,6 +11,7 @@ import {
 import { BeamDataComponent } from "../nova_plugin/combat/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
 import { WeaponsState, WeaponsStateComponent } from "../nova_plugin/ship/index.js";
+import { CloakSoundPlugin } from './cloak_sound_plugin.js';
 import { loopDemand } from "./looping_sounds.js";
 import { SimulationTimeResource } from "./simulation_time.js";
 import {
@@ -351,6 +352,17 @@ async function makeSoundWorld(
 
 describe('display sound plugin', () => {
     beforeEach(() => fakeContext.reset());
+
+    it('handles unavailable optional sounds during startup', async () => {
+        const { world } = await makeSoundWorld();
+        await world.removePlugin(SoundPlugin);
+        const sounds = world.resources.get(DisplayAssetDataResource)!.data.Sound;
+        const get = spyOn(sounds, 'get').and.rejectWith(new Error('missing'));
+        await world.addPlugin(SoundPlugin);
+        await world.addPlugin(CloakSoundPlugin);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(get).toHaveBeenCalled();
+    });
 
     it('plays untargeted sounds for everyone', async () => {
         const { world, played } = await makeSoundWorld();

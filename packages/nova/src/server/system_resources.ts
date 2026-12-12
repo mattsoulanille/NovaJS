@@ -88,8 +88,14 @@ class RecordingGameData implements SimulationGameDataInterface {
         if (weapon.type !== 'ProjectileWeaponData') {
             return;
         }
-        await Promise.all(weapon.submunitions.map(sub =>
-            this.data.Weapon.get(sub.id).catch(() => undefined)));
+        // A recursive edge must not await an ancestor's still-pending
+        // Gettable builder. Each first visit records its id synchronously
+        // before loading, and its caller already awaits that subtree.
+        const visited = this.requested.get('Weapon')!;
+        await Promise.all(weapon.submunitions.map(sub => {
+            return visited.has(sub.id) ? undefined
+                : this.data.Weapon.get(sub.id).catch(() => undefined);
+        }));
     }
 
     /** The values recorded for `type` (the ids that resolved). */

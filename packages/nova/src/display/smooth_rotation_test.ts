@@ -273,6 +273,46 @@ describe('smooth_rotation', () => {
             expect(alt.baseStarts).toEqual([0, 0, 0]);
         });
 
+        it('releases an evicted partial sheet after its in-flight job', async () => {
+            let now = 0;
+            const backend = new FakeBackend();
+            const scheduler = new SmoothRotationScheduler(backend, () => now);
+            const group = smoothRotationGroupFor(scheduler,
+                [layer('baseImage', 'old', 36)])!;
+            group.texture('baseImage', 0, 0, 1);
+            await settle();
+            await backend.answer();
+            expect(group.bytes).toBeGreaterThan(0);
+            now = 60_000;
+            scheduler.evict(0);
+            expect(group.disposed).toBeTrue();
+            expect(backend.forgotten).toEqual([]);
+            await backend.answer();
+            expect(backend.forgotten).toEqual(['old']);
+        });
+
+        it('retains shared sheets until the last pending group releases them', async () => {
+            let now = 0;
+            const backend = new FakeBackend();
+            const scheduler = new SmoothRotationScheduler(backend, () => now);
+            const base = layer('baseImage', 'shared', 36);
+            const first = smoothRotationGroupFor(scheduler, [base,
+                layer('altImage', 'unique', 36)])!;
+            const second = smoothRotationGroupFor(scheduler, [base])!;
+            first.texture('baseImage', 0, 0, 1);
+            second.texture('baseImage', 0, 0, 1);
+            await settle();
+            await backend.answer();
+            now = 60_000;
+            second.touch();
+            scheduler.evict(0);
+            expect(backend.forgotten).toEqual(['unique']);
+            for (let i = 0; i < 36; i++) {
+                await backend.answer();
+            }
+            expect(backend.forgotten).toEqual(['unique', 'shared']);
+        });
+
         it('drops idle groups over the memory budget, never a drawn one',
             async () => {
                 let now = 0;
