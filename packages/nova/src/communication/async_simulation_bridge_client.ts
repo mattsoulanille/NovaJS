@@ -45,6 +45,14 @@ export class AsyncSimulationBridgeClient {
         private closeImpl?: () => void | Promise<void>,
     ) { }
 
+    /**
+     * Makes a worker call that close() can always settle: closing a
+     * bridge whose worker is terminated mid-call would otherwise leave
+     * the caller's promise unsettled FOREVER (a message posted to a
+     * terminated worker gets no reply), which wedged the browser's frame
+     * pump and froze every transit that raced it (the hypergate black
+     * screen / jump white screen hang).
+     */
     private async guard<T>(call: () => Promise<T>): Promise<T> {
         if (this.closed) {
             throw new SimulationBridgeClosedError();
