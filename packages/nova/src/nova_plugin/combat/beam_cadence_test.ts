@@ -170,6 +170,8 @@ describe('beam fire cadence and damage on the original frame clock', () => {
             const beams = run(world, 60);
             expect(beams.size).withContext('beams spawned in 1 s').toEqual(30);
             for (const ticks of beams.values()) {
+                // On screen for one original frame (beamOnScreenDuration's
+                // floor); its damage window is still the one tick.
                 expect(ticks).withContext('a 1-frame beam lives 2 ticks')
                     .toBeLessThanOrEqual(2);
             }
@@ -180,6 +182,49 @@ describe('beam fire cadence and damage on the original frame clock', () => {
             // (BEAM_KNOCKBACK_TOP_SPEED_FRACTION, reference KB wave 48).
             expect(damaged.length).toBeGreaterThan(0);
             expect(damaged.every(d => d.beam === true)).toBeTrue();
+        }, 120_000);
+
+    it('a held continuous beam is on at the end of EVERY tick (beam flicker)',
+        async () => {
+            // Reload 0 fires once per original frame (every 2nd tick) and
+            // a Count of 1 is 17.9 ms: before beamOnScreenDuration's
+            // one-frame floor the beam lived one tick and was gone the
+            // next, so whichever tick a display snapshot landed on decided
+            // whether the beam was drawn (Matthew 2026-12-12). Every tick's
+            // end state is what some snapshot shows; each must hold a beam.
+            const { world, shooter } = await setUp();
+            await holdFire(world, shooter, NEEDLE_BEAM);
+            // Let the first shot leave.
+            for (let i = 0; i < 2; i++) {
+                world.step();
+            }
+            damaged = [];
+            const lives = new Map<string, number>();
+            const empty: number[] = [];
+            for (let tick = 0; tick < 60; tick++) {
+                world.step();
+                const alive = beamUuids(world);
+                if (alive.length === 0) {
+                    empty.push(tick);
+                }
+                expect(alive.length).withContext(`beams alive after tick ${tick}`)
+                    .toBeLessThanOrEqual(1);
+                for (const uuid of alive) {
+                    lives.set(uuid, (lives.get(uuid) ?? 0) + 1);
+                }
+            }
+            expect(empty).withContext('ticks that ended with no beam').toEqual([]);
+            expect(lives.size).withContext('shots in 1 s: still 30').toBeGreaterThanOrEqual(30);
+            expect(lives.size).toBeLessThanOrEqual(31);
+            // Every shot that ran its course was on for exactly one
+            // original frame (two ticks): the first and last seen may be cut
+            // by the window.
+            const runs = [...lives.values()].slice(1, -1);
+            expect(runs.every(ticks => ticks === 2))
+                .withContext(`ticks each shot was on: ${runs.join(',')}`).toBeTrue();
+            // The damage window is still the Count: one unit a shot.
+            expect(frameDamages('victim')).toBeGreaterThan(29);
+            expect(frameDamages('victim')).toBeLessThan(31.000001);
         }, 120_000);
 
     it('Wide Lance: on screen for its 15 units, damaging for all of them '

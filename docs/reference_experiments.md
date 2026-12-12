@@ -20295,6 +20295,18 @@ medium for 56 against 60.
 **Evidence:** `~/.local/share/novaref/evidence/20261126-w41/e10c60_a/`,
 `e10c10_a/` (`recording.mp4`).
 
+**Later (beam flicker, 2026-12-12):** Count / 56 s made a Count-1 beam
+17.9 ms, one 60 Hz tick, while Reload 0 fires once per original frame
+(every second tick), so a held continuous beam (Polaron Cannon, Solar
+Lance, the Vell-os beams, the player's Ion Cannon) was on at every other
+tick and the display showed it or not by which tick each snapshot landed
+on (Matthew: "beams sometimes flicker out of existence"). A beam's
+on-screen life is now floored at one original frame (`N/nova_plugin/
+combat/beam_plugin.ts` beamOnScreenDuration); its damage window is still
+the Count. GUESS for the original's look: a held continuous beam reads as
+one unbroken beam on 30 fps video (loopburst's stock Polaron, "on
+1.1-1.2 s"); a Count-1 beam's exact screen time was not measured here.
+
 ### Combat-rating tiers (R5), wave 41: the title screen's word follows Appendix I exactly: 0 No Ability, 1 Little Ability, 100 Fair, 200 Average, 400 Good Ability, 800 Competent, 1,600 Very Competent, 3,200 Worthy of Note, 6,400 Dangerous, 12,800 Deadly, 25,600 Frightening (and still Frightening at 51,200 and 1,000,000) (2026-11-26)
 
 **Question** (catalogue R5, the part left after wave 37's "a kill adds a

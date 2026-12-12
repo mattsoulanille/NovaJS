@@ -1726,6 +1726,20 @@ export const STATE_HASH_INTERVAL = 60;
 //    join gate cannot tell the builds apart; the build-version handshake
 //    (common/version_handshake.ts shouldAdmitClient) is what keeps them
 //    out of one room.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): sim rule only, a beam's ON-SCREEN life is
+//    floored at one original frame (combat/beam_plugin.ts
+//    beamOnScreenDuration: max(Count + tail at the shot's clock,
+//    ORIGINAL_FRAME_MS)), so a continuous Reload-0 Count-1 beam is alive
+//    at the end of every tick instead of every other one (the beam
+//    flicker, Matthew 2026-12-12). Count-1 beams now expire a tick later
+//    (and a beam submunition fires at that tick); their damage window is
+//    unchanged. No component, field, input kind or message kind changes,
+//    so the derived wire schema fingerprint is unchanged (still
+//    b0a92eee3ec74ddd); the desync-hash input of any room with such a beam
+//    changes, and the build-version handshake keeps older and newer
+//    builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

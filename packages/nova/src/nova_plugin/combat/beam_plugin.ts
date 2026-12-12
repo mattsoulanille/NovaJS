@@ -37,7 +37,7 @@ import { DisabledComponent } from '../ship/index.js';
 import { zeroOrderGuidance } from './guidance.js';
 import { SoundEvent } from '../core/index.js';
 import { TargetComponent } from '../ship/index.js';
-import { intervalElapsed, WeaponsSystem } from './weapon_plugin.js';
+import { intervalElapsed, ORIGINAL_FRAME_MS, WeaponsSystem } from './weapon_plugin.js';
 import { DropCloakedTargetSystem, DropExplodingTargetSystem, TargetIndexProvider } from './target_plugin.js';
 import { ControlledByComponent, SetControlledShipSystem } from '../player/index.js';
 import { StellarAutoClearanceSystem } from '../travel/index.js';
@@ -106,14 +106,38 @@ export function beamShotDuration(beamData: BeamWeaponData,
 
 /**
  * How long a beam shot stays on screen, ms (its Count plus a Decay's
- * tail), at the shot's own clock like beamShotDuration.
+ * tail), at the shot's own clock like beamShotDuration, and never less
+ * than one frame of the original's 30 fps game clock (ORIGINAL_FRAME_MS).
+ *
+ * Why the floor: a continuous beam (Reload 0, Count 1: the Polaron
+ * Cannon, Solar Lance, the Vell-os beams, the player's Ion Cannon) fires
+ * once per original frame (WeaponsSystem's effectiveReload floor), every
+ * second 60 Hz tick, but a Count of 1 at BEAM_COUNT_RATE is 17.9 ms, one
+ * tick. So the simulation held the beam on one tick and nothing on the
+ * next, and the display, which draws the state of whichever tick each
+ * snapshot lands on, showed it or not by that tick's parity: at an even
+ * one tick per display frame it alternated, a frame that stepped two
+ * ticks (or none) kept it off for two or three frames running, and a
+ * beam fired and expired inside one batch of ticks was never drawn at all
+ * (Matthew 2026-12-12, "beams sometimes flicker out of existence"; the
+ * beam-flicker harness counted half of all display frames without the
+ * beam and a third of the beams never drawn). On the original a held
+ * continuous beam reads as one unbroken beam on 30 fps video (reference
+ * "loopburst": the stock Polaron's beam on for 1.1-1.2 s at a time), and
+ * NovaJS's NPC turret beams, whose Count runs at 30 a second, already
+ * lived the whole frame. The floor changes only how long a beam is on
+ * screen (and the moment its submunitions fire, at its end); its damage
+ * window stays its Count (beamShotDuration), so a continuous beam still
+ * deals one unit per shot. Every stock beam with a Count of 2 or more is
+ * longer than the floor and unchanged.
  */
 export function beamOnScreenDuration(beamData: BeamWeaponData,
     beamState: BeamState): number {
     const parsed = beamData.onScreenDuration ?? beamData.shotDuration;
     const rate = beamState.countRate ?? BEAM_COUNT_RATE;
-    return rate === BEAM_COUNT_RATE ? parsed
+    const onScreen = rate === BEAM_COUNT_RATE ? parsed
         : parsed * BEAM_COUNT_RATE / rate;
+    return Math.max(onScreen, ORIGINAL_FRAME_MS);
 }
 
 /**
@@ -289,8 +313,10 @@ export const BeamSystem = new System({
         // here once let a 1-frame beam straddle an extra tick when the
         // accumulated clock came out a hair short, and that tick landed
         // damage. A beam with a Decay
-        // outlives its Count on screen (onScreenDuration); the damage
-        // window below still closes at Count.
+        // outlives its Count on screen (onScreenDuration), and so does a
+        // Count-1 beam, held for one original frame so a continuous beam
+        // is on at every tick (beamOnScreenDuration); the damage window
+        // (BeamDamageSystem) still closes at Count.
         const timeSinceFire = time - fireTime;
         if (intervalElapsed(timeSinceFire,
             beamOnScreenDuration(beamData, beamState), delta_ms)) {
