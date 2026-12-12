@@ -3,8 +3,10 @@ import { v4 } from 'uuid';
 import { Emit, EmitNow, Entities, GetArg, GetEntity, GetWorld, QueryResults, RunQuery, SetComponent, UUID } from './arg_types.js';
 import { Component } from './component.js';
 import { Entity } from './entity.js';
-import { AddEvent, DeleteEvent, EcsEvent } from './events.js';
+import { AddEvent, DeleteEvent, EcsEvent, StepEvent } from './events.js';
 import { Optional } from './optional.js';
+import { ProvideArg } from './provide_arg.js';
+import { Without } from './without.js';
 import { Plugin } from './plugin.js';
 import { Query } from './query.js';
 import { Resource } from './resource.js';
@@ -36,6 +38,59 @@ describe('world', () => {
     let world: World;
     beforeEach(() => {
         world = new World('test');
+    });
+
+    it('keeps silent component insertions in sync with query membership', () => {
+        const entity = new Entity().addComponent(FOO_COMPONENT, { x: 1 });
+        world.entities.set('foo', entity);
+        const withBar = new Query([BAR_COMPONENT]);
+        const withoutBar = new Query([FOO_COMPONENT, Without(BAR_COMPONENT)]);
+        const added = jasmine.createSpy('added');
+        world.entities.events.addComponent.subscribe(added);
+        expect(world.queryCount(withBar)).toBe(0);
+        expect(world.queryCount(withoutBar)).toBe(1);
+        entity.components.set(BAR_COMPONENT, { y: '' }, true);
+        expect(added).not.toHaveBeenCalled();
+        expect(world.queryCount(withBar)).toBe(1);
+        expect(world.queryCount(withoutBar)).toBe(0);
+    });
+
+    it('preserves falsy values and marker components in ProvideArg', () => {
+        const component = new Component<unknown>('provided');
+        const factory = jasmine.createSpy('factory').and.returnValue(42);
+        const provider = ProvideArg({ provided: component, args: [] as const, factory });
+        const run = world.resources.get(RunQuery)!;
+        const query = new Query([FOO_COMPONENT, provider] as const);
+        const entity = new Entity().addComponent(FOO_COMPONENT, { x: 1 });
+        world.entities.set('foo', entity);
+        for (const value of [0, false, '', undefined]) {
+            entity.components.set(component, value);
+            expect(run(query)[0]![1]).toBe(value);
+        }
+        expect(factory).not.toHaveBeenCalled();
+        entity.components.delete(component);
+        expect(run(query)[0]![1]).toBe(42);
+    });
+
+    it('isolates step values from eventless queries in either call order', () => {
+        const run = world.resources.get(RunQuery)!;
+        const seen: unknown[] = [];
+        const required = new System({
+            name: 'required', args: [StepEvent, SingletonComponent] as const,
+            step: value => { seen.push(value); },
+        });
+        const optional = new System({
+            name: 'optional', args: [Optional(StepEvent), SingletonComponent] as const,
+            step: value => { seen.push(value); },
+        });
+        world.addSystem(required);
+        world.addSystem(optional);
+        expect(run(required.query)).toEqual([]);
+        world.step();
+        expect(run(optional.query)).toEqual([[undefined, undefined]]);
+        expect(run(required.query)).toEqual([]);
+        world.step();
+        expect(seen).toEqual([true, true, true, true]);
     });
 
     it('can step an empty world', () => {

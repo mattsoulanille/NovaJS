@@ -14,7 +14,7 @@ export function ProvideArg<Provided extends Component<any>, Args extends readonl
         query: new Query([Optional(provided), GetEntity, ...args] as const,
             `Provide ${provided.name}`),
         transform: (providedVal, entity, ...factoryArgs) => {
-            if (providedVal) {
+            if (entity.components.has(provided)) {
                 return right(providedVal as ArgData<Provided>);
             }
             const newVal = factory(...factoryArgs);

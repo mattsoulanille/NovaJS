@@ -65,7 +65,9 @@ export class EntityMapWithEvents extends EventMap<string, Entity>
         const uuid = entity.uuid;
         for (const listener of this.fastListeners) {
             listener.onComponentChanged?.(uuid, entity, component, silent);
-            if (!silent && !hadKeyAlready) {
+            // Silent writes still change query membership. Only public
+            // events and provider notifications are suppressed.
+            if (!hadKeyAlready) {
                 listener.onComponentAdded?.(uuid, entity, component);
             }
         }

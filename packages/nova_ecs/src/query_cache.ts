@@ -1,6 +1,6 @@
 import { Either, isLeft, isRight, left, Right, right } from "fp-ts/lib/Either.js";
 import { ArgModifier } from "./arg_modifier.js";
-import { ArgsToData, ArgTypes, Components, GetEntity, QueryResults, SetComponentArg, UUID } from "./arg_types.js";
+import { ArgsToData, ArgTypes, Components, GetArg, GetEntity, QueryResults, SetComponentArg, UUID } from "./arg_types.js";
 import { BinSetC } from "./bin_set.js";
 import { Component, UnknownComponent } from "./component.js";
 import { Entity } from "./entity.js";
@@ -45,6 +45,18 @@ interface QueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes[]
     }): QueryResults<Query<Args>>;
 }
 
+// A modifier may read the current event through GetArg. Nested Query
+// arguments, in contrast, always resolve without the enclosing event.
+function readsStep(arg: ArgTypes): boolean {
+    const value = unwrapReadOnly(arg);
+    if (value instanceof ArgModifier) {
+        return value.query.args.some((inner: ArgTypes) =>
+            inner === GetArg && value.reaches !== undefined
+                ? value.reaches.some(readsStep) : readsStep(inner));
+    }
+    return value === StepEvent || value === GetArg;
+}
+
 class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes[]> {
     /**
      * Members, kept in `Entity.insertionOrder` (= world map) order so
@@ -66,6 +78,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
     private resources: Map<UnknownResource, unknown>;
     private wrappedResult: ArgsToData<Args>[] = [];
     private resultValid = false;
+    private readonly readsStep: boolean;
     /** @internal Current designated component bucket in QueryCache (if any). */
     designatedComponent: UnknownComponent | undefined;
     private readonly slotKinds: Uint8Array | undefined;
@@ -78,6 +91,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         entities: EntityMapWithEvents,
         resources: ResourceMapWrapped,
         private readonly fastCtx?: FastArgContext) {
+        this.readsStep = query.args.some(readsStep);
         // The world map is already in insertionOrder.
         this.entities = new Map();
         for (const [uuid, entity] of entities) {
@@ -309,10 +323,10 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         return this.getResult().length;
     }
 
-    private getTupleForEntity(entity: Entity, isStep: boolean,
+    private getTupleForEntity(entity: Entity, cacheable: boolean,
         refreshNestedQueries: boolean,
         event?: readonly [EcsEvent<unknown>, unknown]): ArgsToData<Args> | undefined {
-        if (isStep) {
+        if (cacheable) {
             const cached = this.entityResults.get(entity);
             if (cached !== undefined) {
                 if (refreshNestedQueries) {
@@ -415,7 +429,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
                 }
             }
             const result = rightResults as unknown as ArgsToData<Args>;
-            if (isStep) {
+            if (cacheable) {
                 this.entityResults.set(entity, result);
             }
             return result;
@@ -431,8 +445,8 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
 
     getResultForEntity(entity: Entity,
         event?: readonly [EcsEvent<unknown>, unknown]): Either<undefined, ArgsToData<Args>> {
-        const isStep = event ? event[0] === StepEvent : true;
-        const tuple = this.getTupleForEntity(entity, isStep, true, event);
+        const cacheable = !event || (event[0] === StepEvent && !this.readsStep);
+        const tuple = this.getTupleForEntity(entity, cacheable, true, event);
         return tuple === undefined ? left(undefined) : right(tuple);
     }
 
@@ -441,11 +455,11 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         event?: readonly [EcsEvent<unknown>, unknown],
     } = {}): QueryResults<Query<Args>> {
 
-        // Only use the cache if the event is a step event and there are
-        // no entities specified (i.e. use all entities).
-        const isStep = event ? event[0] === StepEvent : true;
+        // RunQuery has no event. A step may reuse those results only
+        // when its arguments cannot observe the difference.
+        const cacheable = !event || (event[0] === StepEvent && !this.readsStep);
 
-        if (isStep && !entities && this.valid) {
+        if (cacheable && !entities && this.valid) {
             return this.wrappedResult;
         }
 
@@ -467,12 +481,12 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
                 if (!this.entities.has(entity.uuid) && !this.query.supportsEntity(entity)) {
                     continue;
                 }
-                const tuple = this.getTupleForEntity(entity, isStep, refreshNested, event);
+                const tuple = this.getTupleForEntity(entity, cacheable, refreshNested, event);
                 if (tuple !== undefined) {
                     queryResults.push(tuple);
                 }
             }
-            if (!isStep || entities) {
+            if (!cacheable || entities) {
                 return queryResults;
             }
             this.wrappedResult.length = 0;
@@ -484,7 +498,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         }
 
         const members = this.members();
-        if (!isStep) {
+        if (!cacheable) {
             const queryResults: QueryResults<Query<Args>> = [];
             for (const entity of members) {
                 const tuple = this.getTupleForEntity(entity, false, false, event);
