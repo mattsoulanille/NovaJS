@@ -13,7 +13,7 @@ import type { Entity } from 'nova_ecs/entity';
 import type { Serializer } from 'nova_ecs/plugins/serializer_plugin';
 import type { World } from 'nova_ecs/world';
 import type * as PIXI from 'pixi.js';
-import type { Autopilot } from './autopilot.js';
+import type { AutopilotClient } from './autopilot.js';
 import type { ClientState } from './client/client_state.js';
 import type { FleetLedger } from './client/fleet_ledger.js';
 import type { LandedUiPrefetch } from './client/landed_ui_prefetch.js';
@@ -120,7 +120,7 @@ declare global {
         // ── A game session (client/game_session.ts) ────────────────────
         /** The outer NovaPlugin bookkeeping world. */
         world?: World;
-        novaAutopilot?: Autopilot;
+        novaAutopilot?: AutopilotClient;
         /** Inject control events directly, bypassing the keyboard. */
         novaControls?: { send(events: ControlEvent[]): void };
         /** Hire escorts onto the player through the bar's spawn path. */

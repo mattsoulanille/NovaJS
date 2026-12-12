@@ -25,7 +25,7 @@ import { System } from 'nova_ecs/system';
 import { registerSimulationBridgeEvent } from '../../communication/simulation_bridge_events.js';
 import { AnimationComponent, ExplosionAnimationProvider } from '../core/index.js';
 import { ControlAction } from '../core/index.js';
-import { findControlledEntity, ShipControlEvent, ShipControlStateComponent } from '../player/index.js';
+import { AutopilotLandPressEvent, findControlledEntity, ShipControlEvent, ShipControlStateComponent } from '../player/index.js';
 import { SimulationGameDataResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
 import { SystemIdResource } from '../core/index.js';
@@ -733,7 +733,7 @@ export function stellarUsesClearance(planetData?: PlanetData): boolean {
  * How close a ship must come to a stellar to be both cleared and inside
  * its landing window: the smaller of STELLAR_CLEARANCE_RANGE and
  * stellarLandingRange for a stellar that uses clearance, the window
- * alone for a wormhole. The client autopilot (autopilot.ts) aims inside
+ * alone for a wormhole. The landing autopilot (autopilot_plugin.ts) aims inside
  * it, so its first `l` there clears and the next lands.
  */
 export function stellarApproachRange(planetData?: PlanetData): number {
@@ -899,7 +899,10 @@ const LandablePlanetsQuery = new Query(
         Optional(PlanetDataComponent)] as const);
 const AttemptLandingSystem = new System({
     name: 'AttemptLandingSystem',
-    events: [ShipControlEvent] as const,
+    // The player's own `l` (a control input's ShipControlEvent) and the
+    // landing autopilot's press (travel/autopilot_plugin.ts) are answered
+    // alike: the autopilot lands through exactly this path.
+    events: [ShipControlEvent, AutopilotLandPressEvent] as const,
     args: [LandablePlanetsQuery, UUID,
         MovementStateComponent, PlanetTargetComponent,
         ShipControlStateComponent, Emit,
@@ -909,12 +912,15 @@ const AttemptLandingSystem = new System({
         SimulationGameDataResource, Optional(GovtsResource),
         Optional(TimeResource), Optional(SystemIdResource),
         Optional(JumpComponent), Optional(DominatedComponent),
-        Optional(DisabledComponent), Optional(CloakActiveComponent)] as const,
+        Optional(DisabledComponent), Optional(CloakActiveComponent),
+        Optional(AutopilotLandPressEvent)] as const,
     step(planets, playerUuid, { position, velocity }, planetTarget,
         controls, emit, records, shipData, outfits, bribes, ranks, missions,
         gameData, govts, time, systemId, jump, dominated, disabled,
-        cloakActive) {
-        if (controls.get('land') !== 'start') {
+        cloakActive, autopilotPress) {
+        // `autopilotPress` is the press event's data (`true`) on its
+        // run, undefined on a ShipControlEvent's.
+        if (controls.get('land') !== 'start' && !autopilotPress) {
             return;
         }
         // A DISABLED ship cannot land, dock or enter a gate, even sitting

@@ -26,7 +26,9 @@ import {
     captureTripsSelfDestruct,
 } from '../ship/index.js';
 import { AggressionComponent } from '../combat/index.js';
-import { endPlanetBribes, GateDepartureSystem, LandEvent } from '../travel/index.js';
+import {
+    AutopilotLandedSystem, endPlanetBribes, GateDepartureSystem, LandEvent,
+} from '../travel/index.js';
 import { SelfDestructSystem } from './disabled_plugin.js';
 import {
     boardDeferredRescue, MissionCargoRetrievedEvent,
@@ -2174,8 +2176,10 @@ const BoardingLandingResetSystem = new System({
         endPlanetBribes(entity);
     },
     // #237 pin (shared: *): among the LandEvent handlers, after travel's
-    // gate departure.
+    // gate departure. The landing autopilot's end (travel/
+    // autopilot_plugin.ts) comes last (shared: entity).
     after: [GateDepartureSystem],
+    before: [AutopilotLandedSystem],
 });
 
 export const BoardingPlugin: Plugin = {

@@ -414,7 +414,10 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // runs the mission preload on the first jump): nothing below may
     // touch the torn-down session.
     scope.check();
-    runtime.autopilot?.cancel();
+    // The crossing ended any autopilot in the simulation (the carried
+    // entity gate drops it, pilot/transition_prep.ts); forget a tap the
+    // old world never showed.
+    runtime.autopilot?.reset();
     // A GATE arrival is positioned by GateArrivalSystem on the first tick
     // in the destination world, so the entity still holds its ORIGIN
     // station here. Hold the batch and let flushCarriedJumpEscorts put it

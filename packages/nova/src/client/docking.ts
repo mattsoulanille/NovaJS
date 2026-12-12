@@ -33,7 +33,8 @@ import {
     showDepartureMessages, showTakeOffMessage,
 } from '../display/status_message_plugin.js';
 import {
-    DISCOVERY_LANDED, GameDateComponent, markDiscovered, PlayerShipSelector,
+    AutopilotComponent, DISCOVERY_LANDED, GameDateComponent, markDiscovered,
+    PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import { displayNameOf } from '../nova_plugin/core/index.js';
 import { PlanetTargetComponent } from '../nova_plugin/travel/index.js';
@@ -81,6 +82,9 @@ function clearTargetsOnLanding(ship: Entity): void {
     if (ship.components.has(PlanetTargetComponent)) {
         ship.components.set(PlanetTargetComponent, { target: undefined });
     }
+    // The landing ended the autopilot in the simulation (its LandEvent);
+    // the held entity must not carry a copy back out on the lift-off.
+    ship.components.delete(AutopilotComponent);
 }
 
 /**

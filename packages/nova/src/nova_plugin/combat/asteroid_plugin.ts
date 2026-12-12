@@ -42,7 +42,7 @@ import { DecoyTargetComponent } from './jamming_plugin.js';
 import { OutfitsStateComponent } from '../ship/index.js';
 import { ProjectileDataComponent } from '../core/index.js';
 import { ShipCargoProvider, ShipPhysicsComponent } from '../ship/index.js';
-import { ControlShipSystem } from '../travel/index.js';
+import { AutopilotSystem, ControlShipSystem } from '../travel/index.js';
 import { NpcAggressionSystem } from '../npc/index.js';
 import { BlastCollisionSystem } from './blast_plugin.js';
 
@@ -522,8 +522,10 @@ const AsteroidRespawnSystem = new System({
     // DebrisMotionSystem is a #237 pin (shared: *).
     after: [TimeSystem, DebrisMotionSystem],
     // #237 pin (shared: *): before travel's player ship control, the
-    // first of the systems that MovementSystem drags to the end.
-    before: [ControlShipSystem],
+    // first of the systems that MovementSystem drags to the end. The
+    // landing autopilot (travel/autopilot_plugin.ts) steers just ahead of
+    // that control, so the chain runs through it (shared: *).
+    before: [AutopilotSystem, ControlShipSystem],
 });
 
 const DamagerQuery = new Query([Optional(ProjectileDataComponent),

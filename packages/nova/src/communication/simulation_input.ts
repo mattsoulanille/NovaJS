@@ -17,7 +17,9 @@ import {
     applyRoomSeed, loadEntityGameData, loadOutfitsGameData,
     loadShipClassGameData, loadWeaponsGameData,
 } from "../nova_plugin/spawn/index.js";
-import { JumpRouteComponent, applySetPlanetTarget } from '../nova_plugin/travel/index.js';
+import {
+    JumpRouteComponent, applyAutopilot, applySetPlanetTarget,
+} from '../nova_plugin/travel/index.js';
 import {
     PlayerShipSelector, applyAnalogControl, applyControlEvents, ControlledByComponent,
     applySetTurretAim,
@@ -57,13 +59,18 @@ import {
  */
 export type SimulationInput =
     | { kind: 'control', events: ControlEvent[] }
-    /** Virtual joystick / autopilot steering. Null fields hand the
-     * corresponding axis back to the digital controls. */
+    /** Virtual joystick steering. Null fields hand the corresponding
+     * axis back to the digital controls. */
     | { kind: 'analogControl', heading: number | null, throttle: number | null }
     /** Explicit target choice (tap/click on a ship); null clears. */
     | { kind: 'setTarget', target: string | null }
     /** Explicit stellar selection (tap/click on a planet); null clears. */
     | { kind: 'setPlanetTarget', target: string | null }
+    /** The landing autopilot (tap/click on a planet): fly the sender's
+     * ship to this stellar and land, selecting it; null stops it. The
+     * simulation flies it from there (travel/autopilot_plugin.ts): no
+     * further input is sent while it does. */
+    | { kind: 'autopilot', target: string | null }
     /** The sender's own turret aim (player/turret_aim.ts): the exact
      * intercept (`accurate`) or the original's first-order lead, from the
      * Enhancements toggle "Accurate turret aim" as it changes in flight. */
@@ -231,6 +238,7 @@ export const SimulationInputType: t.Type<SimulationInput, unknown> = t.union([
     }),
     t.strict({ kind: t.literal('setTarget'), target: t.union([t.string, t.null]) }),
     t.strict({ kind: t.literal('setPlanetTarget'), target: t.union([t.string, t.null]) }),
+    t.strict({ kind: t.literal('autopilot'), target: t.union([t.string, t.null]) }),
     t.strict({ kind: t.literal('setTurretAim'), accurate: t.boolean }),
     t.strict({ kind: t.literal('jettisonCargo') }),
     t.strict({ kind: t.literal('hail'), action: HailActionType }),
@@ -715,6 +723,10 @@ function applySimulationInput(world: World, input: SimulationInput,
         }
         case 'setPlanetTarget': {
             applySetPlanetTarget(world, peerId, input.target);
+            break;
+        }
+        case 'autopilot': {
+            applyAutopilot(world, peerId, input.target);
             break;
         }
         case 'setTurretAim': {

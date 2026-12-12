@@ -122,6 +122,10 @@ export class AsyncSimulationBridgeClient {
         await this.guard(() => this.host.setPlanetTarget(target));
     }
 
+    async autopilot(target: string | null) {
+        await this.guard(() => this.host.autopilot(target));
+    }
+
     async setTurretAim(accurate: boolean) {
         await this.guard(() => this.host.setTurretAim(accurate));
     }

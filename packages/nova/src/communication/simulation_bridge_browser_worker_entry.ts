@@ -126,6 +126,10 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         this.requireBridge().setPlanetTarget(target);
     }
 
+    async autopilot(target: string | null) {
+        this.requireBridge().autopilot(target);
+    }
+
     async setTurretAim(accurate: boolean) {
         this.requireBridge().setTurretAim(accurate);
     }

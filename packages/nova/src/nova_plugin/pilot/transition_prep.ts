@@ -14,6 +14,7 @@ import {
     PlanetTargetComponent, StellarHaggleComponent, SystemVisitComponent,
 } from '../travel/index.js';
 import { SentHailComponent } from '../encounters/index.js';
+import { AutopilotComponent } from '../player/index.js';
 import {
     TargetComponent, WeaponsState, WeaponsStateComponent,
 } from '../ship/index.js';
@@ -103,7 +104,9 @@ export function clearStaleReferences(entity: Entity,
  * The player's own targeting: both reticles go, unconditionally. Nothing
  * a player could be targeting crosses a system boundary with it — its
  * escorts do, but the reticle on one of them is not worth keeping when the
- * original blanks the display on every arrival.
+ * original blanks the display on every arrival. The landing autopilot
+ * goes with the stellar selection: it named a stellar of the system left
+ * (travel/autopilot_plugin.ts), and entering another system ends it.
  */
 export function clearPlayerTargetsForTransition(player: Entity): void {
     if (player.components.has(TargetComponent)) {
@@ -112,6 +115,7 @@ export function clearPlayerTargetsForTransition(player: Entity): void {
     if (player.components.has(PlanetTargetComponent)) {
         player.components.set(PlanetTargetComponent, { target: undefined });
     }
+    player.components.delete(AutopilotComponent);
 }
 
 /**

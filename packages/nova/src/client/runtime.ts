@@ -12,7 +12,7 @@
 import type { World } from 'nova_ecs/world';
 import type * as PIXI from 'pixi.js';
 import type { Subject } from 'rxjs';
-import type { Autopilot } from '../autopilot.js';
+import type { AutopilotClient } from '../autopilot.js';
 import type { CommunicatorClient } from '../communication/communicator_client.js';
 import type { MultiRoom } from '../communication/multi_room_communicator.js';
 import {
@@ -63,8 +63,9 @@ export interface ClientRuntime {
      * transform, the DisplayScale resource, one ResizeEvent.
      */
     applyDisplayScale(world?: World): void;
-    /** The session's autopilot, while a game session is open. */
-    autopilot?: Autopilot;
+    /** The session's handle on the simulation's landing autopilot, while
+     * a game session is open. */
+    autopilot?: AutopilotClient;
     /**
      * The session's one-jump-ahead warm-up (client/next_hop_prefetch.ts):
      * the frame pump reports the player's next hop to it, and a system

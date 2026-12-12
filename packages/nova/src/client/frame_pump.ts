@@ -6,7 +6,7 @@
  * Every ticker frame: step the display world (always — motion stays
  * smooth across a missed simulation round trip), then, if no frame is
  * still in flight, run one simulation frame: the outer bookkeeping
- * world, the autopilot, the docking blocks (client/docking.ts), the
+ * world, the docking blocks (client/docking.ts), the
  * standing escort flushes, and the fixed-timestep step-and-snapshot
  * against the live system's bridge.
  *
@@ -29,7 +29,6 @@ import type { World } from 'nova_ecs/world';
 import type * as PIXI from 'pixi.js';
 import { UPDATE_PRIORITY } from 'pixi.js';
 import type Stats from 'stats.js';
-import type { Autopilot } from '../autopilot.js';
 import {
     applySimulationFrame, movementSyncedSinceStep, stageSimulationFrameGameData,
 } from '../communication/apply_simulation_frame.js';
@@ -416,7 +415,6 @@ export class FramePump {
 
     constructor(private readonly runtime: ClientRuntime,
         private readonly world: World,
-        private readonly autopilot: Autopilot,
         private readonly stats: Stats) { }
 
     /** The live system's bridge, for the `novaSim` control. */
@@ -649,8 +647,6 @@ export class FramePump {
         const { bridge, world: displayWorld } = live;
         try {
             this.world.step();
-            this.autopilot.step(displayWorld,
-                runtime.communicator.uuid ?? undefined);
             // (Read through a call: the state changes under the await.)
             const stateKind = () => runtime.state.state.kind;
             const kindBefore = stateKind();

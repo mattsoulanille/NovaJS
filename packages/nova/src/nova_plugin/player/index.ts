@@ -12,6 +12,7 @@
  *
  * Below `ship` because a ship entity carries its controller.
  */
+export * from './autopilot_state.js';
 export * from './calendar.js';
 export * from './discovery.js';
 export * from './dominated.js';

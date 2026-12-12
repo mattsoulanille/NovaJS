@@ -8,6 +8,7 @@ import { World } from "nova_ecs/world";
 import { ControlAction, ControlState } from "../core/index.js";
 import { ControlEvent } from "../core/index.js";
 import { PlayerShipSelector } from "./player_ship_plugin.js";
+import { AUTOPILOT_CANCEL_ACTIONS, AutopilotComponent } from "./autopilot_state.js";
 
 /**
  * Which peer steers this ship. Synced to every peer, so each peer can
@@ -27,8 +28,9 @@ export const ShipControlStateComponent =
     new Component<ControlState>('ShipControlState');
 
 /**
- * A controlled ship's analog steering state (virtual joystick /
- * autopilot). `heading` is an absolute direction in the Vector.angle
+ * A controlled ship's analog steering state (the virtual joystick; the
+ * landing autopilot steers through AutopilotComponent instead, and any
+ * input here ends it). `heading` is an absolute direction in the Vector.angle
  * convention; `throttle` is forward acceleration in [0, 1] (negative
  * values brake inertialess ships). Null fields leave the digital
  * controls in charge. Like ShipControlStateComponent, it develops
@@ -83,6 +85,8 @@ export function applyAnalogControl(world: World, peerId: string | undefined,
         && Number.isFinite(control.throttle)
         ? Math.max(-1, Math.min(1, control.throttle)) : null;
     found.entity.components.set(AnalogControlComponent, { heading, throttle });
+    // The virtual joystick takes the ship back from the autopilot.
+    found.entity.components.delete(AutopilotComponent);
     // ControlShipSystem (which consumes analog state) requires the
     // digital control-state component; a ship steered purely by
     // analog input would otherwise never match the system's query.
@@ -183,6 +187,13 @@ export function applyControlEvents(world: World, peerId: string | undefined,
         return;
     }
     const { uuid: targetUuid, entity: targetEntity } = found;
+    // The player's own movement controls take the ship back from the
+    // autopilot (autopilot_state.ts AUTOPILOT_CANCEL_ACTIONS), on the
+    // tick they apply, identically on every peer.
+    if (targetEntity.components.has(AutopilotComponent)
+        && events.some(({ action }) => AUTOPILOT_CANCEL_ACTIONS.has(action))) {
+        targetEntity.components.delete(AutopilotComponent);
+    }
 
     let state = targetEntity.components.get(ShipControlStateComponent);
     if (!state) {

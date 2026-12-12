@@ -22,7 +22,8 @@ import type { Entity } from 'nova_ecs/entity';
 import { World } from 'nova_ecs/world';
 import Stats from 'stats.js';
 import { v4 } from 'uuid';
-import { Autopilot, ControlSinks } from '../autopilot.js';
+import { AutopilotClient } from '../autopilot.js';
+import { ControlSinks } from '../touch_controls.js';
 import type { AsyncSimulationBridgeClient } from '../communication/async_simulation_bridge_client.js';
 import { warnedUnsyncableEntities } from '../communication/apply_simulation_frame.js';
 import { CaptureShipEvent, PlunderActionEvent } from '../display/boarding_plugin.js';
@@ -533,9 +534,17 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
                 'Analog control');
         },
     };
-    const autopilot = new Autopilot(controlSinks);
+    // The landing autopilot is the SIMULATION's (travel/autopilot_plugin.ts):
+    // one input starts it, and every peer flies it from there.
+    const autopilot = new AutopilotClient(
+        target => sendToBridge(
+            liveSystem(state.state)?.bridge.autopilot(target), 'Autopilot'),
+        () => ({
+            world: liveSystem(state.state)?.world,
+            peerId: communicator.uuid ?? undefined,
+        }));
     runtime.autopilot = autopilot;
-    const pump = new FramePump(runtime, world, autopilot, stats);
+    const pump = new FramePump(runtime, world, stats);
     // The local ship's turn is drawn from the keys the simulation has been
     // told, not a round trip late (display/local_turn_prediction.ts).
     pump.heldControls = bridge => controlRouter.heldBy(bridge);
@@ -621,14 +630,6 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         const live = liveSystem(state.state);
         return live ? fleet.audit(live.world, expected) : null;
     };
-
-    // User movement input cancels the autopilot (the autopilot's own
-    // inputs go through controlSinks directly and don't loop back here).
-    // Firing and targeting deliberately don't cancel, so the player can
-    // defend themselves on the way to a planet.
-    const movementActions = new Set<string>(['accelerate', 'turnLeft',
-        'turnRight', 'reverse', 'pointTo', 'land', 'hyperjump',
-        'afterburner', 'board']);
 
     const keyActions = new KeyActions();
     function handleControlEvent(event: KeyboardEvent) {
@@ -729,9 +730,6 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
             }
             return;
         }
-        if (remainingEvents.some(({ action }) => movementActions.has(action))) {
-            autopilot.cancel();
-        }
         // The keyboard flies the ship: on a mouse-first device the touch
         // controls step aside until the next touch. First, so a latched
         // touch fire turns off before this key's own events go in.
@@ -768,7 +766,6 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
                     controlEvents: events => touchSinks?.controlEvents(events),
                     analogControl: control => touchSinks?.analogControl(control),
                 },
-                onMovementInput: () => runtime.autopilot?.cancel(),
             }));
     }
     touchPresence.start();
@@ -812,11 +809,11 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
             targetShip: uuid => sendToBridge(
                 liveSystem(state.state)?.bridge.setTarget(uuid), 'Target ship'),
             navigateToPlanet: uuid => {
-                // Select the stellar (so the land handshake acts on THIS
-                // planet even if another was already picked, and the nav
-                // readout lights up immediately), then autopilot to it.
-                sendToBridge(liveSystem(state.state)?.bridge.setPlanetTarget(uuid),
-                    'Target planet');
+                // One input: the simulation selects the stellar (so the
+                // land handshake acts on THIS planet even if another was
+                // already picked, and the nav readout lights up at once)
+                // and flies there (travel/autopilot_plugin.ts). The
+                // player's own movement keys or stick end it in the sim.
                 runtime.autopilot?.navigateTo(uuid);
             },
             // A click on the map, a dialog, a button or the status bar is
@@ -936,7 +933,7 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         // pilot's first system).
         fleet.reset();
         warnedUnsyncableEntities.clear();
-        autopilot.cancel();
+        autopilot.reset();
         runtime.autopilot = undefined;
         state.apply(tornDown);
     };
@@ -960,7 +957,7 @@ async function abandonEntry(runtime: ClientRuntime,
     sessionDisposers.length = 0;
     await runtime.transitions.end();
     runtime.fleet.reset();
-    runtime.autopilot?.cancel();
+    runtime.autopilot?.reset();
     runtime.autopilot = undefined;
     const { state } = runtime;
     const live = liveSystem(state.state);

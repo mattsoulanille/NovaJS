@@ -12,7 +12,7 @@ import { DockedShipResource } from './docked_ship.js';
  * mission offer and a mission ship's done text are all drawn over SPACE
  * and bound on the one process-wide focus stack (MenuControls). The
  * original closes in-flight dialogs on landing; here the game goes on
- * under them, and the autopilot (autopilot.ts) keeps tapping `land`
+ * under them, and the autopilot (travel/autopilot_plugin.ts) presses `land`
  * with the map open. A landing does not rebuild the display world
  * (a jump does, and each plugin's remove() dismisses its own), so before
  * this an overlay open at touchdown simply stayed open UNDER the

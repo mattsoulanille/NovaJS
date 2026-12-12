@@ -131,6 +131,9 @@ describe('the local input gate', () => {
         { name: 'setTarget, numeric target', valid: false, input: { kind: 'setTarget', target: 5 } },
         { name: 'setPlanetTarget', valid: true, input: { kind: 'setPlanetTarget', target: null } },
         { name: 'setPlanetTarget, object target', valid: false, input: { kind: 'setPlanetTarget', target: {} } },
+        { name: 'autopilot', valid: true, input: { kind: 'autopilot', target: 'planet nova:128' } },
+        { name: 'autopilot off', valid: true, input: { kind: 'autopilot', target: null } },
+        { name: 'autopilot, numeric target', valid: false, input: { kind: 'autopilot', target: 128 } },
         { name: 'setTurretAim', valid: true, input: { kind: 'setTurretAim', accurate: false } },
         { name: 'setTurretAim, string', valid: false, input: { kind: 'setTurretAim', accurate: 'yes' } },
         { name: 'jettisonCargo', valid: true, input: { kind: 'jettisonCargo' } },
@@ -179,7 +182,7 @@ describe('the local input gate', () => {
         const members = (SimulationInputType as unknown as {
             types: { type: { props: { kind: { value: string } } } }[],
         }).types.map(member => member.type.props.kind.value).sort();
-        expect(members.length).toBe(22);
+        expect(members.length).toBe(23);
         const kindsOf = (valid: boolean) => [...new Set(cases
             .filter(c => c.valid === valid)
             .map(c => (c.input as { kind: string }).kind))]

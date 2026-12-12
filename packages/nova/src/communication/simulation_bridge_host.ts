@@ -2055,6 +2055,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         this.schedule({ kind: 'setPlanetTarget', target });
     }
 
+    autopilot(target: string | null) {
+        this.schedule({ kind: 'autopilot', target });
+    }
+
     setTurretAim(accurate: boolean) {
         this.schedule({ kind: 'setTurretAim', accurate });
     }
@@ -2233,8 +2237,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         if (this.resyncing) {
             // Mid-resync the world is a genesis reconstruction being
             // replayed forward; serializing it would flash pre-join
-            // state onto the display — and the autopilot, watching its
-            // ship vanish from the frame stream, cancels itself. Hold
+            // state onto the display (and once made the old client-side
+            // autopilot, seeing its ship vanish, cancel itself). Hold
             // the frame (and the queued events) until the resync
             // lands; the first post-resync snapshot diffs against
             // lastSent as usual.

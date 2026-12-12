@@ -11,6 +11,7 @@ export * from './ship_controller_plugin.js';
 export * from './jump_readiness.js';
 export * from './jump_plugin.js';
 export * from './afterburner_plugin.js';
+export * from './autopilot_plugin.js';
 export * from './gravity_plugin.js';
 export * from './gate_destination_resolver.js';
 export * from './gate_transit_plugin.js';
@@ -25,11 +26,12 @@ import { JumpPlugin } from './jump_plugin.js';
 import { GateTransitPlugin } from './gate_transit_plugin.js';
 import { AfterburnerPlugin } from './afterburner_plugin.js';
 import { GravityPlugin } from './gravity_plugin.js';
+import { AutopilotPlugin } from './autopilot_plugin.js';
 
 export const TravelDomain: Domain = {
     name: 'travel',
     dependsOn: ['core', 'ncb', 'player', 'reputation', 'ship'],
     plugins: [ShipController, PlanetPlugin, JumpPlugin, GateTransitPlugin, AfterburnerPlugin,
-        GravityPlugin],
+        GravityPlugin, AutopilotPlugin],
 };
 export const TravelDomainPlugin = domainPlugin(TravelDomain);

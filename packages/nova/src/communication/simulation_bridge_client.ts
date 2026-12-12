@@ -83,6 +83,10 @@ export class SimulationBridgeClient {
         this.host.setPlanetTarget(target);
     }
 
+    autopilot(target: string | null) {
+        this.host.autopilot(target);
+    }
+
     setTurretAim(accurate: boolean) {
         this.host.setTurretAim(accurate);
     }

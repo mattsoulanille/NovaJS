@@ -3,13 +3,13 @@ import { Angle } from 'nova_ecs/datatypes/angle';
 import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
 import { KeyboardPlugin } from 'nova_ecs/plugins/keyboard_plugin';
-import { MovementPhysicsComponent, MovementStateComponent, MovementSystem, MovementType } from 'nova_ecs/plugins/movement_plugin';
+import { MovementPhysics, MovementPhysicsComponent, MovementState, MovementStateComponent, MovementSystem, MovementType } from 'nova_ecs/plugins/movement_plugin';
 import { passthroughType, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
 import { SingletonComponent } from 'nova_ecs/world';
 import { EcsControlEvent } from '../core/index.js';
-import { AnalogControlComponent, ApplyHeldControlEventsSystem, ControlledByComponent, ControlledByType, HoldControlReleasesSystem, SetControlledShipSystem, ShipControlStateComponent } from '../player/index.js';
+import { AnalogControlComponent, AutopilotComponent, ApplyHeldControlEventsSystem, ControlledByComponent, ControlledByType, HoldControlReleasesSystem, SetControlledShipSystem, ShipControlStateComponent } from '../player/index.js';
 import { PlatformResource } from '../core/index.js';
 import { PlayerShipPlugin, PlayerShipSelector } from '../player/index.js';
 import { PlanetTargetComponent } from './planet_plugin.js';
@@ -26,9 +26,10 @@ export const ControlShipSystem = new System({
     args: [ShipControlStateComponent, MovementStateComponent,
         MovementPhysicsComponent, TargetComponent,
         Optional(PlanetTargetComponent),
-        Optional(AnalogControlComponent)] as const,
+        Optional(AnalogControlComponent),
+        Optional(AutopilotComponent)] as const,
     step(controlState, movementState, movementPhysics, { target },
-        planetTarget, analog) {
+        planetTarget, analog, autopilot) {
         movementState.accelerating = controlState.get('accelerate') ? 1 : 0;
         movementState.turning =
             (controlState.get('turnLeft') ? -1 : 0) +
@@ -64,33 +65,46 @@ export const ControlShipSystem = new System({
             }
         }
 
-        // Analog steering (virtual joystick / autopilot) overrides the
-        // digital controls per axis while active. The movement engine
-        // already supports both halves: turnTo accepts an absolute
-        // Angle, and accelerating is a scalar throttle (negative
-        // values brake inertialess ships; inertial ships ignore them).
+        // Analog steering (the virtual joystick, then the landing
+        // autopilot, travel/autopilot_plugin.ts, which any joystick input
+        // ends) overrides the digital controls per axis while active.
         if (analog) {
-            if (analog.throttle !== null) {
-                movementState.accelerating = movementPhysics.movementType
-                    === MovementType.INERTIAL
-                    ? Math.max(0, analog.throttle)
-                    : analog.throttle;
-            }
-            if (analog.heading !== null) {
-                // Reuse the held Angle when unchanged: a fresh (but
-                // equal) instance every tick would defeat ===-based
-                // change detection downstream.
-                const turnTo: unknown = movementState.turnTo;
-                if (!(turnTo instanceof Angle)
-                    || turnTo.angle !== analog.heading) {
-                    movementState.turnTo = new Angle(analog.heading);
-                }
-                movementState.turnBack = false;
-            }
+            applyAnalogSteering(movementState, movementPhysics, analog);
+        }
+        if (autopilot) {
+            applyAnalogSteering(movementState, movementPhysics, autopilot);
         }
     },
     before: [MovementSystem]
 });
+
+/**
+ * Applies one analog steering source. The movement engine already supports
+ * both halves: turnTo accepts an absolute Angle, and accelerating is a
+ * scalar throttle (negative values brake inertialess ships; inertial ships
+ * ignore them). A null axis is left to the digital controls.
+ */
+function applyAnalogSteering(movementState: MovementState,
+    movementPhysics: MovementPhysics,
+    steering: { heading: number | null, throttle: number | null }) {
+    if (steering.throttle !== null) {
+        movementState.accelerating = movementPhysics.movementType
+            === MovementType.INERTIAL
+            ? Math.max(0, steering.throttle)
+            : steering.throttle;
+    }
+    if (steering.heading !== null) {
+        // Reuse the held Angle when unchanged: a fresh (but
+        // equal) instance every tick would defeat ===-based
+        // change detection downstream.
+        const turnTo: unknown = movementState.turnTo;
+        if (!(turnTo instanceof Angle)
+            || turnTo.angle !== steering.heading) {
+            movementState.turnTo = new Angle(steering.heading);
+        }
+        movementState.turnBack = false;
+    }
+}
 
 export const ShipController: Plugin = {
     name: 'ShipController',

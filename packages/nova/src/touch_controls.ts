@@ -1,5 +1,5 @@
-import { ControlSinks } from './autopilot.js';
-import { ControlAction } from './nova_plugin/core/index.js';
+import { ControlAction, ControlEvent } from './nova_plugin/core/index.js';
+import { AnalogControlState } from './nova_plugin/player/index.js';
 
 /**
  * On-screen touch controls, sized for tablets:
@@ -16,10 +16,16 @@ import { ControlAction } from './nova_plugin/core/index.js';
  * without special casing.
  */
 
+/** Where the touch controls send their input (the live bridge). Any
+ * joystick input ends the landing autopilot in the simulation
+ * (applyAnalogControl), so nothing here cancels it. */
+export interface ControlSinks {
+    controlEvents(events: ControlEvent[]): void;
+    analogControl(control: AnalogControlState): void;
+}
+
 export interface TouchControlsOptions {
     sinks: ControlSinks;
-    /** Notified on any movement input, so an autopilot can cancel. */
-    onMovementInput?: () => void;
 }
 
 /**
@@ -326,7 +332,6 @@ function makeJoystick(options: TouchControlsOptions): HTMLElement {
         } catch {
             // Release still arrives via pointerup/pointercancel.
         }
-        options.onMovementInput?.();
         update(event);
     });
     base.addEventListener('pointermove', event => {
@@ -356,8 +361,6 @@ interface TouchButton {
     size: 'large' | 'small',
     /** Hold to fire, double-tap to latch on, tap to turn off. */
     latchable?: boolean,
-    /** Movement-affecting: pressing it cancels the autopilot. */
-    movement?: boolean,
 }
 
 interface TouchButtonHandle {
@@ -401,9 +404,6 @@ function makeButton(button: TouchButton,
         pointers.add(event.pointerId);
         if (pointers.size !== 1) {
             return;
-        }
-        if (button.movement) {
-            options.onMovementInput?.();
         }
         element.classList.add('nova-touch-pressed');
         pressStart = performance.now();

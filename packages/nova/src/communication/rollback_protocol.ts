@@ -1740,6 +1740,29 @@ export const STATE_HASH_INTERVAL = 60;
 //    b0a92eee3ec74ddd); the desync-hash input of any room with such a beam
 //    changes, and the build-version handshake keeps older and newer
 //    builds apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes; Matthew 2026-12-12, "Yes, move the autopilot
+//    into the sim"): the tap-to-land autopilot moves into the simulation
+//    (nova_plugin/travel/autopilot_plugin.ts). One new input kind,
+//    `autopilot` (`{target: string | null}`: a stellar's uuid starts it
+//    and selects the stellar, null stops it), a new union member of
+//    SimulationInputType; and one new serializer-registered component,
+//    Autopilot (`{target, heading, throttle, landIn}`, player/
+//    autopilot_state.ts) on the autopiloted ship, so rollback snapshots,
+//    wire baselines and the desync hash carry it. Sim-rule changes
+//    alongside: AutopilotSystem flies the ship every tick from synced
+//    state and presses 'land' through AttemptLandingSystem (which now
+//    also answers AutopilotLandPressEvent); the player's own movement
+//    controls and any analogControl input end it, as do a disabled,
+//    exploding or jumping ship, a vanished stellar, an unlandable one
+//    (after its one press) and the LandEvent. The client no longer sends
+//    per-tick analogControl / 'land' records while autopiloting (the old
+//    client loop's inputs, which every peer applied as plain input, are
+//    gone). Every existing input and message kind is unchanged. The
+//    derived wire schema fingerprint changes (b0a92eee3ec74ddd ->
+//    36946b2ab818ceaa), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 8;
 
