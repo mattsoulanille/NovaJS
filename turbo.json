@@ -20,6 +20,14 @@
                 "!visual_compare/**"
             ]
         },
+        "nova#test": {
+            "dependsOn": ["build"],
+            "cache": false
+        },
+        "novaparse#test": {
+            "dependsOn": ["build"],
+            "cache": false
+        },
         "dev": {
             "cache": false,
             "persistent": true,
