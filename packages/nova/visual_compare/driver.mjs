@@ -496,7 +496,8 @@ export async function landAt(page, planetUuid,
  * Hide developer-only overlays that a shipping build would not show, so the
  * chrome comparison is not swamped by them: the stats.js FPS panel (a fixed
  * DOM div) and the debug buttons ("Add Enemy", "Give 1M Credits", "Clear
- * Legal Record" — PIXI containers stacked in the status bar). Documented as
+ * Legal Record", "Add 25 Enemies" — PIXI containers stacked in the status
+ * bar). Documented as
  * a harness caveat in README.md.
  */
 export async function hideDebugOverlays(page) {
@@ -511,7 +512,7 @@ export async function hideDebugOverlays(page) {
         // The debug buttons live inside the status bar container.
         const debugButtons = new Set([
             'Button:Add Enemy', 'Button:Give 1M Credits',
-            'Button:Clear Legal Record',
+            'Button:Clear Legal Record', 'Button:Add 25 Enemies',
         ]);
         (function walk(n) {
             if (!n) return;
