@@ -11,9 +11,11 @@ import { FixedTimestepResource, TimePlugin } from 'nova_ecs/plugins/time_plugin'
 import { World } from 'nova_ecs/world';
 import { advanceSimulationDebt } from '../client/frame_pump.js';
 import type { ControlAction } from '../nova_plugin/core/index.js';
+import { DisabledComponent } from '../nova_plugin/ship/index.js';
+import { JumpComponent } from '../nova_plugin/travel/index.js';
 import {
     blendRotation, CORRECTION_TAU_MS, heldTurning, keyedRotation,
-    LocalTurnPredictor, SNAP_RADIANS,
+    LocalTurnPredictor, simulationOverridesKeys, SNAP_RADIANS,
 } from './local_turn_prediction.js';
 import {
     advanceDisplayClock, MovementExtrapolationPlugin, snapshotMaxLeadMs,
@@ -99,9 +101,9 @@ function movement(turning: number, extra: Partial<MovementState> = {}):
 
 /** One request, then its snapshot, as the pump does them. */
 function landed(predictor: LocalTurnPredictor, state: MovementState | undefined,
-    told: number | undefined) {
+    told: number | undefined, keysOverridden?: boolean) {
     predictor.noteRequest(STEP_MS, told);
-    predictor.noteSnapshot('ship', state);
+    predictor.noteSnapshot('ship', state, keysOverridden);
 }
 
 describe('keyedRotation', () => {
@@ -167,6 +169,24 @@ describe('LocalTurnPredictor', () => {
         landed(predictor, movement(-1), -1);
         expect(predictor.predictingFromKeys).toBeTrue();
     });
+    it('never trusts the keys while the simulation takes the controls away', () => {
+        // A disabled ship at rest with no key down AGREES with the keys
+        // (turning 0, told 0); pressing one must not turn it on the display.
+        const predictor = new LocalTurnPredictor(STEP_MS);
+        landed(predictor, movement(0), 0, true);
+        predictor.track('ship', -1);
+        expect(predictor.predictingFromKeys).toBeFalse();
+        const state = movement(0);
+        predictor.before(state, false);
+        expect(state.turning).toBe(0);
+        // A snapshot without the ship's MovementState (nothing changed)
+        // still carries the override.
+        landed(predictor, undefined, -1, true);
+        expect(predictor.predictingFromKeys).toBeFalse();
+        // Repaired (or the jump ended): the keys drive it again.
+        landed(predictor, movement(-1), -1, false);
+        expect(predictor.predictingFromKeys).toBeTrue();
+    });
     it('knows nothing before a snapshot, or for another ship', () => {
         const predictor = new LocalTurnPredictor(STEP_MS);
         predictor.track('ship', 1);
@@ -197,6 +217,8 @@ async function runTurn(options: {
     roundTrip?: number,
     /** The simulation overrides the keys (a disabled ship). */
     ignoreKeys?: boolean,
+    /** ...and every snapshot says so (simulationOverridesKeys). */
+    signalOverride?: boolean,
 }) {
     const frameMs = 1000 / options.hz;
     const world = new World('turn display');
@@ -217,7 +239,7 @@ async function runTurn(options: {
     const predictor = new LocalTurnPredictor(STEP_MS);
     // The system entry's own frame: the ship's full state, no request.
     predictor.noteSnapshot('ship',
-        ship.components.get(MovementStateComponent));
+        ship.components.get(MovementStateComponent), options.signalOverride);
 
     let debt = 0;
     let inFlight: { landsAt: number, rotation: number, turning: number,
@@ -243,7 +265,7 @@ async function runTurn(options: {
                 ship.components.set(MovementStateComponent, state);
                 synced = true;
             }
-            predictor.noteSnapshot('ship', state);
+            predictor.noteSnapshot('ship', state, options.signalOverride);
             const clock = advanceDisplayClock({
                 previousSimTimeMs: displaySim,
                 frameDeltaMs: previousFrameMs === undefined ? 0
@@ -394,5 +416,44 @@ describe('the local player\'s turn at a high refresh rate', () => {
         // snapshot after the press says the keys are being ignored.
         expect(Math.max(...shown.map(Math.abs))).toBeLessThan(2 * TICK_TURN);
         expect(shown.at(-1)!).toBeCloseTo(0, 4);
+    });
+
+    it('a disabled ship (the snapshots say so) does not turn at all when a key is pressed', async () => {
+        // Matthew, 2026-12-12: "I was able to slightly turn while disabled".
+        for (const hz of [60, 120, 165]) {
+            const scale = hz / 165;
+            const pressAt = Math.round(press * scale);
+            const releaseAt = Math.round(release * scale);
+            for (const roundTrip of [1, 3]) {
+                const { shown } = await runTurn({
+                    predict: true, hz, pressFrame: pressAt,
+                    releaseFrame: releaseAt, frames: releaseAt + 30,
+                    roundTrip, ignoreKeys: true, signalOverride: true,
+                });
+                expect(shown.every(r => r === 0))
+                    .withContext(`${hz} Hz, round trip ${roundTrip}`)
+                    .toBeTrue();
+            }
+        }
+        // The same keys on a healthy ship turn it on the very next frame.
+        const { shown } = await runTurn({
+            predict: true, hz: 165, pressFrame: press, releaseFrame: release,
+            frames,
+        });
+        expect(shown[press]).toBeLessThan(shown[press - 1]);
+    });
+});
+
+describe('simulationOverridesKeys', () => {
+    it('is the simulation\'s own overrides: disabled, or in a jump', () => {
+        expect(simulationOverridesKeys(undefined)).toBeFalse();
+        const ship = () => new Entity('ship')
+            .addComponent(MovementStateComponent, movement(0));
+        expect(simulationOverridesKeys(ship())).toBeFalse();
+        expect(simulationOverridesKeys(ship()
+            .addComponent(DisabledComponent, { repairAt: 1e9 }))).toBeTrue();
+        expect(simulationOverridesKeys(ship()
+            .addComponent(JumpComponent,
+                { stage: 'arriving', direction: 0, to: 'nova:129' }))).toBeTrue();
     });
 });

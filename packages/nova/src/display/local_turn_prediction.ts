@@ -1,9 +1,12 @@
 import { Angle } from 'nova_ecs/datatypes/angle';
+import type { Entity } from 'nova_ecs/entity';
 import type {
     MovementPhysics, MovementPredictor, MovementState,
 } from 'nova_ecs/plugins/movement_plugin';
 import type { Time } from 'nova_ecs/plugins/time_plugin';
 import type { ControlAction } from '../nova_plugin/core/index.js';
+import { DisabledComponent } from '../nova_plugin/ship/index.js';
+import { JumpComponent } from '../nova_plugin/travel/index.js';
 
 /**
  * THE LOCAL PLAYER'S TURN, predicted from the keys rather than from the
@@ -81,6 +84,33 @@ export function heldTurning(held: ReadonlySet<ControlAction>):
         return undefined;
     }
     return (held.has('turnLeft') ? -1 : 0) + (held.has('turnRight') ? 1 : 0);
+}
+
+/**
+ * Whether the simulation is taking its controls away from `ship` (as the
+ * display world last synced it): on its next ticks it overwrites whatever
+ * the held turn and thrust keys wrote, whichever keys are held. Mirrors the
+ * simulation's own overrides, which run after ControlShipSystem:
+ *
+ *  - DisabledMovementSystem (encounters/disabled_plugin.ts): a ship with
+ *    DisabledComponent gets turning 0, no thrust, no turnTo/turnBack;
+ *  - JumpSequenceSystem (travel/jump_plugin.ts, overrideControls): a ship
+ *    with JumpComponent is flown by the jump sequence. (Its one exception,
+ *    a follower whose leader stopped jumping, deletes the component on
+ *    that same tick, so no snapshot shows it.)
+ *
+ * Both components are simulation state the snapshots carry. Without this
+ * the keys' agreement with the snapshot was the only test, and a disabled
+ * ship with no key down agrees (turning 0, told 0): a key pressed then
+ * turned the drawn ship until the next snapshot disagreed, and the
+ * correction pulled it back (Matthew, 2026-12-12: "I was able to slightly
+ * turn while disabled"). Steering that writes a turnTo or turnBack
+ * (autopilot, point-to, reverse) needs nothing here: the snapshot's own
+ * state says so.
+ */
+export function simulationOverridesKeys(ship: Entity | undefined): boolean {
+    return ship !== undefined && (ship.components.has(DisabledComponent)
+        || ship.components.has(JumpComponent));
 }
 
 /** `a - b` wrapped into [-π, π). */
@@ -174,9 +204,12 @@ export class LocalTurnPredictor implements MovementPredictor {
     /**
      * Whether the simulation, as of its last snapshot, was steering the
      * ship by the keys it had been told: its turning was theirs, with no
-     * turnTo (autopilot, analog stick, point-to) or turnBack. A disabled
-     * ship, a jump in progress, anything else the simulation overrides the
-     * keys with, fails this, and the ship is extrapolated as before.
+     * turnTo (autopilot, analog stick, point-to) or turnBack, and the
+     * simulation was not taking the controls away (a disabled ship, a jump
+     * in progress: simulationOverridesKeys). A ship that fails this is
+     * extrapolated as before. The override is asked separately because a
+     * ship the simulation holds still agrees with the keys by coincidence
+     * whenever no key is down.
      *
      * So does a simulation that applies the keys LATE: while it is catching
      * up to the room's clock (the moments after a system entry, a stall),
@@ -224,9 +257,13 @@ export class LocalTurnPredictor implements MovementPredictor {
      * entry's own frames have none). `uuid` is the local player's ship
      * after it; `synced` its MovementState as that frame left it, if the
      * frame carried one (a ship whose turn state and position did not
-     * change carries none, and its last one still stands).
+     * change carries none, and its last one still stands);
+     * `keysOverridden` whether the simulation is taking the ship's
+     * controls away ({@link simulationOverridesKeys}): then the keys drive
+     * nothing, whatever they happen to agree with.
      */
-    noteSnapshot(uuid: string | undefined, synced: MovementState | undefined) {
+    noteSnapshot(uuid: string | undefined, synced: MovementState | undefined,
+        keysOverridden = false) {
         const request = this.inFlight.shift();
         this.switchTo(uuid);
         if (synced) {
@@ -236,7 +273,8 @@ export class LocalTurnPredictor implements MovementPredictor {
                 steered: Boolean(synced.turnTo) || synced.turnBack,
             };
         }
-        this.obeying = request?.told !== undefined
+        this.obeying = !keysOverridden
+            && request?.told !== undefined
             && this.sim !== undefined
             && !this.sim.steered
             && this.sim.turning === request.told;

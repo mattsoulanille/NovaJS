@@ -45,7 +45,7 @@ import {
     shouldExtrapolate, snapshotMaxLeadMs,
 } from '../display/movement_extrapolation_plugin.js';
 import {
-    heldTurning, LocalTurnPredictor,
+    heldTurning, LocalTurnPredictor, simulationOverridesKeys,
 } from '../display/local_turn_prediction.js';
 import { RoomSpeedResource } from '../display/speed_indicator_plugin.js';
 import type { ControlAction } from '../nova_plugin/core/index.js';
@@ -907,13 +907,15 @@ export class FramePump {
                 uuid, entity, localPlayer, serializer, displayWorld.entities),
         });
         // For the local player's turn prediction: is the simulation
-        // steering the ship by the keys it was told?
+        // steering the ship by the keys it was told (and not taking the
+        // controls away: disabled, jumping)?
         const playerEntry = displayPlayerShipEntry(displayWorld);
         const playerUuid = playerEntry?.[1];
         this.turnPredictor.noteSnapshot(playerUuid,
             playerUuid !== undefined && movementSyncedSinceStep.has(playerUuid)
                 ? playerEntry?.[2].components.get(MovementStateComponent)
-                : undefined);
+                : undefined,
+            simulationOverridesKeys(playerEntry?.[2]));
         // For the presentation clock: what instant this snapshot
         // represents, and what the pump knew about it.
         this.landedSnapshot = frame.time ? {
