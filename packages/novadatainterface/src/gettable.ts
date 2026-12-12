@@ -64,7 +64,7 @@ export class Gettable<T> {
      */
     getCached(id: string): T | undefined {
         const cached = this.gotten[id];
-        if (cached) {
+        if (id in this.gotten) {
             return cached;
         }
         if (!(id in this.missing)) {

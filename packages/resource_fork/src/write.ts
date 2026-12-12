@@ -62,6 +62,9 @@ export function buildResourceFork(resources: ResourceSpec[],
             throw new Error(`Resource name "${name}" is too long`);
         }
         const offset = nameBytes.length;
+        if (offset >= 0xffff) {
+            throw new Error("Resource name offset exceeds the 16-bit format (0xffff means unnamed)");
+        }
         nameBytes.push(encoded.length);
         for (const byte of encoded) {
             nameBytes.push(byte);
@@ -91,6 +94,9 @@ export function buildResourceFork(resources: ResourceSpec[],
             pushUint16(typeList, nameOffsets[index]);
             typeList.push(0); // attributes
             const dataOffset = dataOffsets[index];
+            if (dataOffset > 0xffffff) {
+                throw new Error("Resource data offset exceeds 24 bits");
+            }
             typeList.push((dataOffset >> 16) & 0xff);
             pushUint16(typeList, dataOffset & 0xffff);
             pushUint32(typeList, 0); // handle (runtime only)
@@ -102,6 +108,9 @@ export function buildResourceFork(resources: ResourceSpec[],
     const headerLength = 16;
     const typeListOffset = 28;
     const nameListOffset = typeListOffset + typeList.length;
+    if (nameListOffset > 0xffff) {
+        throw new Error("Resource name list offset exceeds 16 bits");
+    }
     const mapLength = nameListOffset + nameBytes.length;
     const dataOffset = options.dataOffset ?? headerLength;
     if (dataOffset < headerLength) {

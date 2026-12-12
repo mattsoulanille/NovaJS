@@ -69,6 +69,24 @@ describe("resourceFork", () => {
     });
 
     describe("buildResourceFork round trip", () => {
+        it("rejects reserved or overflowing name offsets", () => {
+            const specs = Array.from({ length: 256 }, (_, id) =>
+                ({ type: "TEST", id, name: "a".repeat(255), data: [] }));
+            specs.push({ type: "TEST", id: 256, name: "last", data: [] });
+            for (const length of [255, 254]) {
+                specs[255].name = "a".repeat(length);
+                expect(() => buildResourceFork(specs)).toThrowError(/name offset/);
+            }
+            specs[255].name = "a".repeat(253);
+            expect(parseResourceFork(buildResourceFork(specs)).TEST[256].name).toBe("last");
+        });
+
+        it("rejects a reference table that overflows the name list offset", () => {
+            const specs = Array.from({ length: 5500 }, (_, id) =>
+                ({ type: "TEST", id, data: [] }));
+            expect(() => buildResourceFork(specs)).toThrowError(/name list offset/);
+        });
+
         it("reads back types, ids, names and data", () => {
             const fork = buildResourceFork([
                 { type: "wëap", id: 128, name: "blaster", data: [1, 2, 3] },

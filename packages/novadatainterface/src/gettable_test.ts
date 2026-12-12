@@ -31,6 +31,16 @@ describe("Gettable", () => {
         await expectAsync(g.get("foo")).toBeRejectedWith(new Error("got foo!"));
     });
 
+    it("returns cached falsy values without starting another get", async () => {
+        for (const value of [0, false, ""]) {
+            const cache = new Gettable(async () => value);
+            await cache.get("id");
+            const get = spyOn(cache, "get").and.callThrough();
+            expect(cache.getCached("id")).toBe(value);
+            expect(get).not.toHaveBeenCalled();
+        }
+    });
+
     it("getCached fails if not cached", () => {
         expect(g.getCached("hello")).toBeUndefined();
     });

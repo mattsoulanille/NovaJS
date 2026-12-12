@@ -319,6 +319,14 @@ export class NovaParse implements GameDataInterface {
 
         // Holds spriteSheetMulti which gets split up
         this.hullOverlayMap = this.makeHullOverlayMap();
+        // These indexes start before anyone requests the corresponding
+        // data. Observe failures now, keeping the original rejected promises
+        // so a later consumer still receives the parse error.
+        for (const index of [this.shipPICTMap, this.shipTargetPictMap,
+            this.systemBacklinkMap, this.weaponOutfitMap, this.ammoOutfitMap,
+            this.hullOverlayMap]) {
+            index.catch(() => { });
+        }
         this.spriteSheetMultiGettable = this.makeGettable<RledResource, SpriteSheetMulti>(
             NovaResourceType.rlëD,
             SpriteSheetMultiParseClosure(this.hullOverlayMap,

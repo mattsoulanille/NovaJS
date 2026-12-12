@@ -72,6 +72,17 @@ describe("NovaParse id-space failure policy", () => {
         fs.copyFileSync(VALID_CORE, path.join(tmpDir, "Nova Files", "Data File 1.ndat"));
     }
 
+    it("reports a failed background index only when consumed", async () => {
+        const np = new NovaParse(resolveFixture("novaParseTestFilesystem"));
+        const error = new Error("outfit unavailable");
+        spyOn(np.data.Outfit, "get").and.rejectWith(error);
+        expect((await np.ids).Outfit.length).toBeGreaterThan(0);
+        // Let Node report any unhandled rejection before observing the maps.
+        await new Promise<void>(resolve => setImmediate(resolve));
+        await expectAsync(np["weaponOutfitMap"]).toBeRejectedWith(error);
+        await expectAsync(np["ammoOutfitMap"]).toBeRejectedWith(error);
+    });
+
     it("loads ids from valid core data (sanity check)", async () => {
         installCore();
         const np = new NovaParse(tmpDir, false);
