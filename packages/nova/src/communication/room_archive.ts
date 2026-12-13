@@ -1,10 +1,12 @@
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
-import { WireWorldSnapshot, wireSnapshotWorld } from "nova_ecs/plugins/snapshot_plugin";
+import { restoreWireWorldSnapshot, WireWorldSnapshot, wireSnapshotWorld } from "nova_ecs/plugins/snapshot_plugin";
 import { World } from "nova_ecs/world";
+import { deriveEntityComponents } from "../nova_plugin/core/index.js";
 import { hashSimulationState } from "../nova_plugin/simulation_digest.js";
+import { loadWireSnapshotGameData } from "../nova_plugin/spawn/index.js";
 import { ArchiveBaseline, STATE_HASH_INTERVAL } from "./rollback_protocol.js";
 import { RollbackRelay } from "./rollback_relay.js";
-import { applyInputRecords, InputRecord, InputRefusalResource, loadInputRecordsGameData } from "./simulation_input.js";
+import { applyInputRecords, InputRecord, InputRefusal, InputRefusalResource, loadInputRecordsGameData } from "./simulation_input.js";
 
 /** How often the archive captures a baseline: 30 seconds at 60Hz. */
 const ARCHIVE_INTERVAL_TICKS = 1800;
@@ -19,6 +21,12 @@ const UPDATE_INTERVAL_MS = 1000;
  * second, and the relay's clock, tickSyncs and socket relaying all wait.
  */
 const ARCHIVE_CHUNK_TICKS = 10;
+/**
+ * Failed ticks (or failed baseline restores) a quarantined archive
+ * tolerates before it gives up. A deterministic throw fails the same
+ * tick on every rebuild, so retrying past a few attempts only loops.
+ */
+const MAX_ARCHIVE_FAILURES = 3;
 
 function yieldToEventLoop(): Promise<void> {
     if (typeof setImmediate === 'function') {
@@ -40,6 +48,22 @@ function yieldToEventLoop(): Promise<void> {
  * so the inputs at or before the relay clock are final. Trailing the
  * clock (rather than pacing ahead like a player) costs nothing — the
  * archive has no inputs of its own.
+ *
+ * A tick that throws (a system, or applying its records) leaves the
+ * live world part-way through that tick, and a world stepped on from
+ * there is not the log's simulation (#396). The archive's cursor is
+ * therefore its own committed tick, advanced only once a whole tick
+ * has completed, never the world's clock (which TimeSystem advances
+ * mid-step). On a throw the archive is quarantined at once: no fresh
+ * captures, no baselines, no checkpoint votes. Joiners meanwhile get
+ * `latest`, the last committed baseline, plus the log after it — the
+ * ordinary join path, kept valid because the log is trimmed only when
+ * a baseline is published. The next update rebuilds a fresh world from
+ * `latest` (or genesis, before the first baseline) and replays the
+ * retained log through the normal stepping loop; refusals already
+ * reported are not reported again. MAX_ARCHIVE_FAILURES failures
+ * without a recovery and it gives up: it stays quarantined and stops
+ * stepping, so a deterministic throw costs a few log lines, not a loop.
  */
 export class RoomArchive {
     /** The newest baseline; wire it to the relay's `baseline` option. */
@@ -56,6 +80,29 @@ export class RoomArchive {
     private lastBaselineTick = 0;
     private updating = false;
     private closed = false;
+    /**
+     * The last tick whose step completed: the archive's cursor. Ahead
+     * of it, the world's clock may stand one tick on (a throw after
+     * TimeSystem) over state no one should see.
+     */
+    private committedTick = 0;
+    /**
+     * Set from a failed tick until a rebuilt world has caught up:
+     * `failures` counts failed ticks and restores since the last
+     * healthy update.
+     */
+    private quarantine?: { failedTick: number, failures: number };
+    /** Quarantined for good: MAX_ARCHIVE_FAILURES failures in a row. */
+    private gaveUp = false;
+    /**
+     * Refusal reports are side effects of applying records, and a
+     * rebuild applies the retained records again: every refusal at or
+     * before this tick has been reported (the tick's records were all
+     * applied), and `refusalsInTick` holds those already reported for
+     * the tick after it, in case a throw cut its records short.
+     */
+    private refusalsReportedThrough = 0;
+    private refusalsInTick = { tick: 0, keys: new Set<string>() };
     /**
      * The archive's simulation digests (nova_plugin/simulation_digest.ts:
      * entities plus time, RNG and id counter) at recent checkpoint
@@ -102,7 +149,8 @@ export class RoomArchive {
                 // and keep the interval alive; the next update retries
                 // from the same tick — `this.world` stays unset until
                 // makeWorld succeeds, so construction is attempted again
-                // from scratch.
+                // from scratch. (A throw mid-tick does not land here:
+                // update() quarantines and rebuilds, see the class doc.)
                 this.update().catch(error => {
                     console.error(`Archive ${this.name ?? 'room'} update `
                         + `failed at tick ${this.tick}: ${error}`);
@@ -113,12 +161,31 @@ export class RoomArchive {
     private readonly intervalTicks: number;
     private readonly name?: string;
 
+    /** The last whole tick the archive simulated (its committed cursor). */
     get tick(): number {
-        return this.world?.resources.get(TimeResource)?.frame ?? 0;
+        return this.committedTick;
     }
 
-    /** The archive's hash at a checkpoint tick, if still retained. */
+    /** True from a failed tick until a rebuild has caught up (or forever,
+     * once it gave up): no captures, baselines or votes meanwhile. */
+    get quarantined(): boolean {
+        return this.quarantine !== undefined;
+    }
+
+    /** True once the archive stopped retrying (see MAX_ARCHIVE_FAILURES). */
+    get gaveUpRecovery(): boolean {
+        return this.gaveUp;
+    }
+
+    /**
+     * The archive's hash at a checkpoint tick, if still retained — and
+     * none while quarantined: its vote waits (the relay holds the
+     * reports) until a rebuilt world has re-hashed the ticks.
+     */
     hashAt(tick: number): string | undefined {
+        if (this.quarantine) {
+            return undefined;
+        }
         return this.recentHashes.get(tick);
     }
 
@@ -137,11 +204,12 @@ export class RoomArchive {
      * (component-level archive evidence) and `fresh` join baselines
      * for cheap resyncs both use it. Memoized per tick — several
      * peers resyncing after one desync broadcast all arrive within
-     * the same archive step.
+     * the same archive step. None while quarantined: the live world may
+     * be part-way through a tick (a joiner then gets `latest`).
      */
     private lastCapture?: { tick: number, snapshot: WireWorldSnapshot };
     captureState(): { tick: number, snapshot: WireWorldSnapshot } | undefined {
-        if (!this.world) {
+        if (!this.world || this.quarantine) {
             return undefined;
         }
         if (this.lastCapture?.tick !== this.tick) {
@@ -177,9 +245,12 @@ export class RoomArchive {
      * already stood at `target` — it belongs to the next update. A
      * captureState() or hashAt() served mid-update sees the world
      * between two whole ticks, as at the end of any update.
+     *
+     * A tick that throws quarantines the archive (see the class doc);
+     * the update then resolves, and the next one rebuilds and replays.
      */
     async update(): Promise<void> {
-        if (this.updating || this.closed) {
+        if (this.updating || this.closed || this.gaveUp) {
             return;
         }
         this.updating = true;
@@ -189,18 +260,17 @@ export class RoomArchive {
                 if (this.closed) {
                     return;
                 }
-                // The archive applies every logged record exactly once, in
-                // log order: the one world whose authorisation drops are
-                // reported, so the relay can tell the sender (#354).
-                world.resources.set(InputRefusalResource,
-                    refusal => this.relay.reportRefusal(refusal));
-                this.world = world;
+                this.install(world);
+            } else if (this.quarantine) {
+                if (!await this.rebuild()) {
+                    return;
+                }
             }
-            const world = this.world;
+            const world = this.world!;
             const target = this.relay.tick;
-            if (this.tick < target) {
-                const pending = this.relay.inputLog.filter(
-                    record => record.tick > this.tick && record.tick <= target);
+            if (this.committedTick < target) {
+                const pending = this.relay.inputLog.filter(record =>
+                    record.tick > this.committedTick && record.tick <= target);
                 // Insertions replayed here were staged by their
                 // originating peer, not by this world: stage them now
                 // so applying them is synchronous.
@@ -218,12 +288,25 @@ export class RoomArchive {
                     list.push(record);
                 }
                 let steppedInChunk = 0;
-                while (this.tick < target) {
-                    const records = byTick.get(this.tick + 1);
-                    if (records) {
-                        applyInputRecords(world, records);
+                while (this.committedTick < target) {
+                    const next = this.committedTick + 1;
+                    try {
+                        const records = byTick.get(next);
+                        if (records) {
+                            applyInputRecords(world, records);
+                            this.refusalsReportedThrough =
+                                Math.max(this.refusalsReportedThrough, next);
+                        }
+                        world.step();
+                        const frame = world.resources.get(TimeResource)?.frame;
+                        if (frame !== next) {
+                            throw new Error(`the step left the clock at ${frame}`);
+                        }
+                    } catch (error) {
+                        this.fail(next, error);
+                        return;
                     }
-                    world.step();
+                    this.committedTick = next;
                     if (this.lastCapture && this.lastCapture.tick !== this.tick) {
                         this.lastCapture = undefined;
                     }
@@ -257,6 +340,16 @@ export class RoomArchive {
                     }
                 }
             }
+            if (this.quarantine) {
+                // The rebuilt world has stepped whole ticks up to the
+                // relay's clock, past the failed tick: it is the log's
+                // simulation again.
+                console.log(`Archive ${this.name ?? 'room'} recovered: `
+                    + `the rebuilt world passed failed tick `
+                    + `${this.quarantine.failedTick} and reached tick `
+                    + `${this.tick}`);
+                this.quarantine = undefined;
+            }
             if (this.tick - this.lastBaselineTick >= this.intervalTicks) {
                 // Reuse captureState() so a joiner requesting a fresh baseline
                 // at this same tick shares the snapshot without re-running
@@ -267,13 +360,136 @@ export class RoomArchive {
                 this.lastBaselineTick = this.tick;
                 // Joiners reconstruct from `latest`, but desync
                 // incident records replay from `previous`: trim only
-                // behind it, keeping one interval of extra log.
+                // behind it, keeping one interval of extra log. (A
+                // rebuild starts from `latest` too, so it needs only
+                // the log after it.)
                 this.relay.trimLog(this.previous?.tick ?? 0);
                 console.log(`Archived ${this.name ?? 'room'} at tick ${this.tick}`);
             }
         } finally {
             this.updating = false;
         }
+    }
+
+    /** Makes `world` the archive's live world, at its own clock's tick. */
+    private install(world: World) {
+        // The archive applies every logged record exactly once, in log
+        // order: the one world whose authorisation drops are reported,
+        // so the relay can tell the sender (#354).
+        world.resources.set(InputRefusalResource,
+            refusal => this.reportRefusal(refusal));
+        this.world = world;
+        this.committedTick = world.resources.get(TimeResource)?.frame ?? 0;
+        this.lastCapture = undefined;
+    }
+
+    /**
+     * Reports a refusal unless it was reported before: a rebuild
+     * re-applies records whose refusals the relay already told their
+     * senders about.
+     */
+    private reportRefusal(refusal: InputRefusal) {
+        if (refusal.tick !== undefined) {
+            if (refusal.tick <= this.refusalsReportedThrough) {
+                return;
+            }
+            if (this.refusalsInTick.tick !== refusal.tick) {
+                this.refusalsInTick = { tick: refusal.tick, keys: new Set() };
+            }
+            const key = JSON.stringify([refusal.peerId, refusal.seq ?? null,
+                refusal.uuid, refusal.input]);
+            if (this.refusalsInTick.keys.has(key)) {
+                return;
+            }
+            this.refusalsInTick.keys.add(key);
+        }
+        this.relay.reportRefusal(refusal);
+    }
+
+    /**
+     * Quarantines the archive after `failedTick` failed part-way (or a
+     * rebuild's restore failed: `what` says which), or gives up once
+     * failures without a recovery reach the cap.
+     */
+    private fail(failedTick: number, error: unknown,
+        what = `tick ${failedTick}`) {
+        const failures = (this.quarantine?.failures ?? 0) + 1;
+        this.quarantine = { failedTick, failures };
+        this.lastCapture = undefined;
+        const label = `Archive ${this.name ?? 'room'}`;
+        const from = this.latest
+            ? `the baseline at tick ${this.latest.tick}` : 'genesis';
+        if (failures >= MAX_ARCHIVE_FAILURES) {
+            this.gaveUp = true;
+            if (this.updateInterval !== undefined) {
+                clearInterval(this.updateInterval);
+            }
+            console.error(`${label} gave up: ${what} failed, `
+                + `${failures} failures without a recovery. It stays `
+                + `quarantined at committed tick ${this.committedTick} (no `
+                + `fresh baselines or checkpoint votes); joiners reconstruct `
+                + `from ${from}: ${error}`, error);
+        } else {
+            console.error(`${label} quarantined: ${what} failed `
+                + `after committed tick ${this.committedTick} (failure `
+                + `${failures}/${MAX_ARCHIVE_FAILURES}); rebuilding from `
+                + `${from} on the next update: ${error}`, error);
+        }
+    }
+
+    /**
+     * Replaces the quarantined world with a fresh one at `latest`, the
+     * last committed baseline (genesis before the first: the log is
+     * trimmed only behind published baselines), the way a joiner
+     * reconstructs; the stepping loop then replays the retained log
+     * from there. False if the archive closed meanwhile or the restore
+     * failed (quarantined again). A makeWorld or staging rejection is a
+     * load failure, not a simulation one: it propagates, and the next
+     * update tries again, uncounted.
+     */
+    private async rebuild(): Promise<boolean> {
+        const baseline = this.latest;
+        const world = await this.makeWorld();
+        if (this.closed) {
+            return false;
+        }
+        if (baseline) {
+            await loadWireSnapshotGameData(world, baseline.snapshot);
+            if (this.closed) {
+                return false;
+            }
+            try {
+                restoreWireWorldSnapshot(world, baseline.snapshot,
+                    deriveEntityComponents);
+                const frame = world.resources.get(TimeResource)?.frame;
+                if (frame !== baseline.tick) {
+                    throw new Error(`the baseline restored the clock to ${frame}`);
+                }
+            } catch (error) {
+                this.fail(this.quarantine!.failedTick, error,
+                    `restoring the baseline at tick ${baseline.tick}`);
+                return false;
+            }
+        }
+        this.install(world);
+        // The rebuilt world re-hashes every checkpoint after its start
+        // (and keeps the retained hashes in tick order for pruning).
+        for (const tick of [...this.recentHashes.keys()]) {
+            if (tick > this.committedTick) {
+                this.recentHashes.delete(tick);
+                this.recentEntityHashes.delete(tick);
+                this.recentResourceHashes.delete(tick);
+            }
+        }
+        const quarantine = this.quarantine!;
+        const replaying = this.relay.inputLog.filter(record =>
+            record.tick > this.committedTick).length;
+        console.log(`Archive ${this.name ?? 'room'} rebuilding from `
+            + `${baseline ? `the baseline at tick ${baseline.tick}` : 'genesis'}`
+            + ` after failed tick ${quarantine.failedTick} (failure `
+            + `${quarantine.failures}/${MAX_ARCHIVE_FAILURES}): replaying `
+            + `${replaying} retained records`);
+        return true;
     }
 
     close() {
