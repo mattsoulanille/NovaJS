@@ -3,7 +3,12 @@ import { constants as fsConstants } from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { WireWorldSnapshot } from "nova_ecs/plugins/snapshot_plugin";
-import { ArchiveBaseline, DesyncDump, InputRecord } from "../communication/rollback_protocol.js";
+import {
+    DATA_FINGERPRINT_VERSION, describeDataManifestDiff, diffDataManifests,
+} from "novaparse/data_manifest";
+import {
+    ArchiveBaseline, DataDeclaration, DesyncDump, InputRecord,
+} from "../communication/rollback_protocol.js";
 import { DesyncInfo } from "../communication/rollback_relay.js";
 
 /** How many incident directories to retain before pruning the oldest. */
@@ -56,15 +61,121 @@ function safeJsonStringify(value: unknown, space?: number): string | undefined {
 }
 
 /**
- * A stable fingerprint of the game data an incident was recorded
- * under. Offline analysis replays incidents against a game-data
- * source; if that source differs from what the live session used
- * (changed plugins, a different parse), every replay conclusion is
- * suspect — the analyzer compares fingerprints and warns loudly.
+ * The LEGACY game-data fingerprint: a digest of the id lists alone.
+ * Incidents recorded before the content fingerprint carry this (with no
+ * `gameDataFingerprintKind`); the analyzer still computes it to read
+ * them, but an id-only match proves little: a resource replaced under
+ * the same id hashes alike (#407).
  */
 export function fingerprintGameData(ids: unknown): string {
     return crypto.createHash('sha256')
         .update(JSON.stringify(ids)).digest('hex').slice(0, 16);
+}
+
+/**
+ * What `gameDataFingerprintKind` says of a record's fingerprint: the
+ * content fingerprint of novaparse data_fingerprint.ts (a digest of the
+ * resources the loader loads, in effective order: the value the relay's
+ * data gate compares), under its scheme version. A record without the
+ * field is an older, id-only one (fingerprintGameData).
+ */
+export const GAME_DATA_FINGERPRINT_KIND = `content-v${DATA_FINGERPRINT_VERSION}`;
+
+/** The game-data fields of an incident's desync.json. */
+export interface IncidentGameData {
+    /** The content fingerprint (`gameDataFingerprintKind` set), or in an
+     * older record the id-only fingerprintGameData digest. */
+    gameDataFingerprint?: string;
+    gameDataFingerprintKind?: string;
+    /** The per-plug-in digests behind the fingerprint, so a mismatch
+     * can name the plug-in and resource types that differ. */
+    gameDataPlugins?: DataDeclaration['plugins'];
+}
+
+/**
+ * How the game data an incident was recorded under compares with what
+ * a replay would use now:
+ * - match: equal content fingerprints;
+ * - mismatch: the data provably differs (its content, or even its ids);
+ * - weaker: nothing shows a difference, but the content was not
+ *   compared (an id-only record, another fingerprint scheme, or a
+ *   server that serves no content fingerprint);
+ * - unrecorded: the incident names no game data.
+ */
+export interface GameDataComparison {
+    status: 'match' | 'mismatch' | 'weaker' | 'unrecorded';
+    lines: string[];
+}
+
+const UNRECORDED = 'The incident records no game-data fingerprint: '
+    + 'the replay\'s data is unverified.';
+
+/**
+ * Compares an incident's recorded game data with the server's current
+ * data (`declaration`: its /gameData/dataFingerprint.json; `ids`: its id
+ * lists, for older id-only records). analyze_desync.mjs prints the
+ * result before trusting a replay.
+ */
+export function compareIncidentGameData(record: IncidentGameData,
+    server: { declaration?: DataDeclaration, ids?: unknown }): GameDataComparison {
+    const recorded = record.gameDataFingerprint;
+    const kind = record.gameDataFingerprintKind;
+    if (kind === undefined) {
+        // An older record: the id-only digest, or a placeholder (a
+        // relay-only server wrote 'none (relay-only server)').
+        if (!recorded || !/^[0-9a-f]{16}$/.test(recorded)) {
+            return { status: 'unrecorded', lines: [UNRECORDED] };
+        }
+        if (server.ids === undefined) {
+            return {
+                status: 'weaker', lines: [`The incident has an id-only game-data `
+                    + `fingerprint (${recorded}) and the server's ids are unknown: `
+                    + `not compared.`],
+            };
+        }
+        const now = fingerprintGameData(server.ids);
+        return now === recorded ? {
+            status: 'weaker', lines: [`Game data ids match the incident's `
+                + `(${recorded}): id-only, content not compared (a resource `
+                + `changed under the same id would not show).`],
+        } : {
+            status: 'mismatch', lines: [`The incident was recorded under game-data `
+                + `ids ${recorded}, but the server now serves ids ${now} (an `
+                + `id-only record: the resource sets differ).`],
+        };
+    }
+    if (!recorded) {
+        return { status: 'unrecorded', lines: [UNRECORDED] };
+    }
+    if (kind !== GAME_DATA_FINGERPRINT_KIND) {
+        return {
+            status: 'weaker', lines: [`The incident's game-data fingerprint `
+                + `${recorded} is of kind ${kind}, and this build computes `
+                + `${GAME_DATA_FINGERPRINT_KIND}: content not compared.`],
+        };
+    }
+    if (!server.declaration) {
+        return {
+            status: 'weaker', lines: [`The server serves no content fingerprint `
+                + `(a relay-only server?): the incident's ${recorded} was not `
+                + `compared.`],
+        };
+    }
+    const now = server.declaration.fingerprint;
+    if (now === recorded) {
+        return {
+            status: 'match',
+            lines: [`Game data content fingerprint matches the incident's (${recorded}).`],
+        };
+    }
+    const diff = record.gameDataPlugins ? describeDataManifestDiff(diffDataManifests(
+        { version: DATA_FINGERPRINT_VERSION, plugins: server.declaration.plugins },
+        { version: DATA_FINGERPRINT_VERSION, plugins: record.gameDataPlugins }),
+        { mine: 'the server now', theirs: 'the incident' }) : [];
+    return {
+        status: 'mismatch', lines: [`The incident was recorded under game data `
+            + `${recorded}, but the server now serves ${now}.`, ...diff],
+    };
 }
 
 /** Room ids (nova:130) and peer uuids become filesystem-safe names. */
@@ -100,7 +211,8 @@ function isInside(parent: string, child: string): boolean {
  * component, and tick:
  *
  * - desync.json: the verdict — tick, all reported hashes, canonical,
- *   who was convicted, whether the archive itself was outvoted.
+ *   who was convicted, whether the archive itself was outvoted — and
+ *   the content fingerprint of the room's game data (IncidentGameData).
  * - baselines.json: the archive's retained wire baselines. Replaying
  *   the oldest over log.json reproduces the server's view of the room
  *   at any tick in the incident window.
@@ -111,10 +223,14 @@ function isInside(parent: string, child: string): boolean {
  *   before resyncing.
  */
 export class DesyncRecorder {
-    /** Set by the server once its game data loads (fingerprintGameData);
-     * recorded with each incident so offline analysis can detect a
-     * data mismatch before trusting a replay. */
-    gameDataFingerprint?: string;
+    /**
+     * The server's own game data (its DataDeclaration: the content
+     * fingerprint the relay's data gate pins archived rooms to), set by
+     * the server once its data loads. Recorded with an incident whose
+     * room is pinned to no data, so offline analysis can detect a data
+     * mismatch before trusting a replay. A relay-only server has none.
+     */
+    gameData?: DataDeclaration;
     /** Most recent incident directory per room, for filing uploads. */
     private latestIncident = new Map<string, string>();
     /** Wall time of the last recorded incident per room. */
@@ -171,6 +287,9 @@ export class DesyncRecorder {
         /** The archive's full live state at recording time: the
          * component-level evidence for live-archive divergence. */
         archiveState?: { tick: number, snapshot: WireWorldSnapshot },
+        /** The game data the room is pinned to (RelayRegistry.roomData),
+         * if any; otherwise the server's own (`gameData`) is recorded. */
+        data?: DataDeclaration,
     }) {
         // A room's repeat convictions within the cooldown are the same
         // stuck divergence; the first record holds the evidence.
@@ -191,7 +310,12 @@ export class DesyncRecorder {
         const archiveEntityHashes = context.archiveEntityHashes
             ? [...context.archiveEntityHashes] : undefined;
         const archiveState = context.archiveState;
-        const gameDataFingerprint = this.gameDataFingerprint;
+        const data = context.data ?? this.gameData;
+        const gameData: IncidentGameData = data ? {
+            gameDataFingerprint: data.fingerprint,
+            gameDataFingerprintKind: GAME_DATA_FINGERPRINT_KIND,
+            gameDataPlugins: data.plugins,
+        } : {};
         const dir = path.join(this.root,
             `${wallTime.replace(/[:.]/g, '-')}_`
             + `${sanitize(roomId)}_tick${info.tick}`);
@@ -201,8 +325,7 @@ export class DesyncRecorder {
                 ['desync.json', () => safeJsonStringify({
                     roomId,
                     wallTime,
-                    ...(gameDataFingerprint
-                        ? { gameDataFingerprint } : {}),
+                    ...gameData,
                     ...info,
                     ...(archiveEntityHashes
                         ? { archiveEntityHashes } : {}),

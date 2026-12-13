@@ -31,16 +31,20 @@
 // Game data comes from the RUNNING SERVER over HTTP — the same parse
 // the live worlds consumed — never from a local re-parse, which can
 // genuinely differ for plugin content and poison every replay-based
-// conclusion. The incident records a fingerprint of the data it was
-// recorded under; a mismatch here means the server's data changed
-// since the session and the replay cannot be trusted.
+// conclusion. The incident records the content fingerprint of the data
+// it was recorded under (#407; novaparse data_fingerprint.ts, the value
+// the relay's data gate compares), checked against the server's
+// /gameData/dataFingerprint.json: a mismatch means the server's data
+// changed since the session and the replay cannot be trusted. Older
+// incidents recorded an id-only fingerprint; those are compared by ids
+// and reported as WEAKER (content not compared), never as a match.
 import * as fs from 'fs/promises';
 import * as path from 'path';
 process.chdir(path.dirname(new URL(import.meta.url).pathname));
 
 const { makeSystem } = await import('./dist/src/nova_plugin/make_system.js');
 const { SimulationGameData } = await import('./dist/src/client/gamedata/simulation_game_data.js');
-const { fingerprintGameData } = await import('./dist/src/server/desync_recorder.js');
+const { compareIncidentGameData } = await import('./dist/src/server/desync_recorder.js');
 const { loadWireSnapshotGameData } = await import('./dist/src/nova_plugin/spawn/entity_data_loader.js');
 const { deriveEntityComponents, EntityDeriversResource } = await import('./dist/src/nova_plugin/core/entity_factory.js');
 const { SimulationGameDataResource } = await import('./dist/src/nova_plugin/core/game_data_resource.js');
@@ -266,15 +270,25 @@ try {
         + `it first (the replay must use the server's exact game data): ${e}`);
     process.exit(1);
 }
-const fingerprint = fingerprintGameData(ids);
-if (desync.gameDataFingerprint && desync.gameDataFingerprint !== fingerprint) {
+// The server's content fingerprint (absent on a relay-only server).
+let declaration;
+try {
+    const response = await fetch(`${serverUrl}/gameData/dataFingerprint.json`);
+    declaration = response.ok ? await response.json() : undefined;
+} catch (e) {
+    console.warn(`Could not read the server's data fingerprint: ${e}`);
+}
+const dataComparison = compareIncidentGameData(desync, { declaration, ids });
+if (dataComparison.status === 'mismatch') {
     console.error(`\n*** GAME DATA MISMATCH ***\n`
-        + `The incident was recorded under game data ${desync.gameDataFingerprint}\n`
-        + `but the server now serves ${fingerprint}. The plugins or data\n`
-        + `changed since the session: replay conclusions below are suspect.\n`);
-} else if (desync.gameDataFingerprint) {
-    console.log(`Game data fingerprint matches the incident's `
-        + `(${fingerprint}).`);
+        + dataComparison.lines.join('\n') + '\n'
+        + `The plugins or data changed since the session: replay `
+        + `conclusions below are suspect.\n`);
+} else if (dataComparison.status === 'match') {
+    console.log(dataComparison.lines.join('\n'));
+} else {
+    console.warn(`Game data compatibility is WEAKER than a content match: `
+        + dataComparison.lines.join('\n'));
 }
 
 // Whose side is the log on? Replay to the convicted checkpoint and

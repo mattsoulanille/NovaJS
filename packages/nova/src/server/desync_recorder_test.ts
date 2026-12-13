@@ -2,8 +2,16 @@ import 'jasmine';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
-import { DesyncDump } from '../communication/rollback_protocol.js';
-import { DesyncRecorder, fingerprintGameData } from './desync_recorder.js';
+import { NovaParse } from 'novaparse';
+import { computeDataFingerprint, DataFingerprint } from 'novaparse/data_fingerprint';
+import { NodeDataSource, NovaDataSource } from 'novaparse/data_source';
+import { parseResourceFork } from 'resource_fork/parse';
+import { DataDeclaration, DesyncDump } from '../communication/rollback_protocol.js';
+import { SYNTHETIC_DATA_ROOT } from '../communication/simulation_test_fixture.js';
+import {
+    compareIncidentGameData, DesyncRecorder, fingerprintGameData,
+    GAME_DATA_FINGERPRINT_KIND, IncidentGameData,
+} from './desync_recorder.js';
 
 /** Every non-directory entry (file or symlink) under `dir`. */
 async function entriesUnder(dir: string): Promise<string[]> {
@@ -263,19 +271,53 @@ describe('DesyncRecorder', () => {
             });
     });
 
-    it('records the game data fingerprint with the verdict', async () => {
-        const recorder = new DesyncRecorder(root);
-        recorder.gameDataFingerprint =
-            fingerprintGameData({ Ship: ['nova:128'] });
-        recorder.recordDesync('nova:130', info, { baselines: [], log: [] });
-        await recorder.flush();
-        const [incident] = await fs.readdir(root);
-        const desync = JSON.parse(await fs.readFile(
-            path.join(root, incident!, 'desync.json'), 'utf8'));
-        expect(desync.gameDataFingerprint)
-            .toBe(fingerprintGameData({ Ship: ['nova:128'] }));
-        // Stable across processes: a fixed input hashes identically.
-        expect(desync.gameDataFingerprint).toMatch(/^[0-9a-f]{16}$/);
+    describe('game data (#407)', () => {
+        const serverData: DataDeclaration = {
+            fingerprint: 'server-content-fingerprint',
+            plugins: [{ prefix: 'nova', count: 1, digest: 'd1', types: [] }],
+        };
+        const roomData: DataDeclaration = {
+            fingerprint: 'room-content-fingerprint',
+            plugins: [{ prefix: 'nova', count: 1, digest: 'd2', types: [] }],
+        };
+        async function recorded(recorder: DesyncRecorder) {
+            await recorder.flush();
+            const [incident] = await fs.readdir(root);
+            return JSON.parse(await fs.readFile(
+                path.join(root, incident!, 'desync.json'), 'utf8'));
+        }
+
+        it('records the server\'s content fingerprint, versioned, with the verdict',
+            async () => {
+                const recorder = new DesyncRecorder(root);
+                recorder.gameData = serverData;
+                recorder.recordDesync('nova:130', info, { baselines: [], log: [] });
+                const desync = await recorded(recorder);
+                expect(desync.gameDataFingerprint).toBe('server-content-fingerprint');
+                expect(desync.gameDataFingerprintKind).toBe(GAME_DATA_FINGERPRINT_KIND);
+                expect(GAME_DATA_FINGERPRINT_KIND).toBe('content-v2');
+                expect(desync.gameDataPlugins).toEqual(serverData.plugins);
+            });
+
+        it('records the data the room is pinned to over the server\'s', async () => {
+            const recorder = new DesyncRecorder(root);
+            recorder.gameData = serverData;
+            recorder.recordDesync('nova:130', info,
+                { baselines: [], log: [], data: roomData });
+            expect((await recorded(recorder)).gameDataFingerprint)
+                .toBe('room-content-fingerprint');
+        });
+
+        it('records no fingerprint when neither is known (a relay-only server)',
+            async () => {
+                const recorder = new DesyncRecorder(root);
+                recorder.recordDesync('nova:130', info, { baselines: [], log: [] });
+                const desync = await recorded(recorder);
+                expect(desync.gameDataFingerprint).toBeUndefined();
+                expect(desync.gameDataFingerprintKind).toBeUndefined();
+                expect(compareIncidentGameData(desync, { declaration: serverData }).status)
+                    .toBe('unrecorded');
+            });
     });
 
     it('stamps the room\'s and each reporter\'s system-order hash (#155)', async () => {
@@ -346,5 +388,158 @@ describe('DesyncRecorder', () => {
             'nova:131', 'peer-3', circular as unknown as DesyncDump)).not.toThrow();
         await recorder.flush();
         expect(error).toHaveBeenCalled();
+    });
+});
+
+/**
+ * The analyzer's game-data check (analyze_desync.mjs runs
+ * compareIncidentGameData) on real content fingerprints of the synthetic
+ * set (#407). The fingerprint's own handling of competing override order
+ * (a plug-in order change moves it and the diff says "loaded in a
+ * different order"; a folder's files merge in load order, the later copy
+ * of an id winning) is covered in novaparse's data_fingerprint_test.ts:
+ * "tells a folder from a top-level file only when the load order
+ * changes" and "merges a plug-in folder's files in load order".
+ */
+describe('compareIncidentGameData', () => {
+    const SYNTHETIC_NDAT = path.join(SYNTHETIC_DATA_ROOT, 'Nova Files', 'Synthetic Data.ndat');
+    // A small plug-in (one wëap) from resource_fork's own fixtures.
+    const PLUGIN_NDAT = path.join(SYNTHETIC_DATA_ROOT,
+        '../../../resource_fork/testdata/test.ndat');
+    const subPaths = { novaFiles: 'Nova Files', novaPlugins: 'Plug-ins' };
+
+    let sandbox: string;
+    beforeEach(async () => {
+        sandbox = await fs.mkdtemp(path.join(os.tmpdir(), 'desync-game-data-'));
+    });
+    afterEach(async () => {
+        await fs.rm(sandbox, { recursive: true, force: true });
+    });
+
+    /** A Nova_Data-shaped root under the sandbox holding these files. */
+    async function makeRoot(name: string, files: Record<string, Uint8Array>) {
+        const root = path.join(sandbox, name);
+        await fs.mkdir(path.join(root, 'Nova Files'), { recursive: true });
+        await fs.mkdir(path.join(root, 'Plug-ins'), { recursive: true });
+        for (const [relative, data] of Object.entries(files)) {
+            await fs.mkdir(path.dirname(path.join(root, relative)), { recursive: true });
+            await fs.writeFile(path.join(root, relative), data);
+        }
+        return root;
+    }
+
+    /** The synthetic set with wëap 128's reload (its first field, an
+     * int16) changed by one: the same ids, different simulation data. */
+    async function changedReload(): Promise<Uint8Array> {
+        const bytes = new Uint8Array(await fs.readFile(SYNTHETIC_NDAT));
+        const weap = parseResourceFork(bytes.slice().buffer)['wëap']![128]!;
+        bytes[weap.data.byteOffset + 1]! ^= 1;
+        return bytes;
+    }
+
+    const declarationOf = (fp: DataFingerprint): DataDeclaration => ({
+        fingerprint: fp.fingerprint,
+        plugins: fp.manifest.plugins.map(p => ({
+            prefix: p.prefix, count: p.count, digest: p.digest,
+            types: p.types.map(t => ({ ...t })),
+        })),
+    });
+    /** What the recorder writes for a room on this data. */
+    const recordOf = (declaration: DataDeclaration): IncidentGameData => ({
+        gameDataFingerprint: declaration.fingerprint,
+        gameDataFingerprintKind: GAME_DATA_FINGERPRINT_KIND,
+        gameDataPlugins: declaration.plugins,
+    });
+    const parse = (root: string) => new NovaParse(root, false, subPaths);
+
+    it('flags a changed field value under identical ids, which an id-only '
+        + 'record would miss', async () => {
+        const before = await makeRoot('before',
+            { 'Nova Files/Synthetic Data.ndat': await fs.readFile(SYNTHETIC_NDAT) });
+        const after = await makeRoot('after',
+            { 'Nova Files/Synthetic Data.ndat': await changedReload() });
+
+        // The variant really is the same ids with a changed field.
+        const parsedBefore = parse(before);
+        const parsedAfter = parse(after);
+        const idsBefore = await parsedBefore.ids;
+        const idsAfter = await parsedAfter.ids;
+        expect(idsAfter).toEqual(idsBefore);
+        expect((await parsedAfter.data.Weapon.get('nova:128')).reload)
+            .not.toBe((await parsedBefore.data.Weapon.get('nova:128')).reload);
+
+        const recordedUnder = declarationOf(
+            await computeDataFingerprint(new NodeDataSource(), before, subPaths));
+        const servedNow = declarationOf(
+            await computeDataFingerprint(new NodeDataSource(), after, subPaths));
+        expect(servedNow.fingerprint).not.toBe(recordedUnder.fingerprint);
+
+        const result = compareIncidentGameData(recordOf(recordedUnder),
+            { declaration: servedNow, ids: idsAfter });
+        expect(result.status).toBe('mismatch');
+        expect(result.lines).toEqual([
+            `The incident was recorded under game data ${recordedUnder.fingerprint}, `
+            + `but the server now serves ${servedNow.fingerprint}.`,
+            'Nova Files: its wëap resources differ',
+        ]);
+
+        // An older, id-only record of the same session cannot see it: it
+        // is reported as WEAKER, never as a match.
+        const legacy = compareIncidentGameData(
+            { gameDataFingerprint: fingerprintGameData(idsBefore) },
+            { declaration: servedNow, ids: idsAfter });
+        expect(legacy.status).toBe('weaker');
+        expect(legacy.lines[0]).toContain('id-only, content not compared');
+    });
+
+    it('matches the same data under another root and readdir order', async () => {
+        const files = {
+            'Nova Files/Synthetic Data.ndat': await fs.readFile(SYNTHETIC_NDAT),
+            'Plug-ins/Alpha.ndat': await fs.readFile(PLUGIN_NDAT),
+            'Plug-ins/Beta/Beta.ndat': await fs.readFile(PLUGIN_NDAT),
+        };
+        const first = await makeRoot('first install', files);
+        const second = await makeRoot(path.join('elsewhere', 'Nova_Data'), files);
+        /** The filesystem, listing every directory in reverse. */
+        class ReversedSource extends NodeDataSource implements NovaDataSource {
+            override async readdir(p: string) {
+                return (await super.readdir(p)).reverse();
+            }
+        }
+        const recordedUnder = declarationOf(
+            await computeDataFingerprint(new NodeDataSource(), first, subPaths));
+        const servedNow = declarationOf(
+            await computeDataFingerprint(new ReversedSource(), second, subPaths));
+        expect(recordedUnder.plugins.map(p => p.prefix)).toEqual(['nova', 'Alpha', 'Beta']);
+        expect(servedNow).toEqual(recordedUnder);
+
+        const result = compareIncidentGameData(recordOf(recordedUnder),
+            { declaration: servedNow });
+        expect(result.status).toBe('match');
+        expect(result.lines).toEqual([`Game data content fingerprint matches the `
+            + `incident's (${recordedUnder.fingerprint}).`]);
+    });
+
+    it('reads older records: an id-only mismatch is still a mismatch', () => {
+        const result = compareIncidentGameData(
+            { gameDataFingerprint: fingerprintGameData({ Ship: ['nova:128'] }) },
+            { ids: { Ship: ['nova:128', 'nova:129'] } });
+        expect(result.status).toBe('mismatch');
+        expect(result.lines[0]).toContain('id-only record');
+        // The relay-only placeholder an older server wrote names no data.
+        expect(compareIncidentGameData(
+            { gameDataFingerprint: 'none (relay-only server)' }, { ids: {} }).status)
+            .toBe('unrecorded');
+    });
+
+    it('does not compare across fingerprint schemes, or without a server '
+        + 'fingerprint', () => {
+        const declaration: DataDeclaration = { fingerprint: 'f', plugins: [] };
+        expect(compareIncidentGameData(
+            { gameDataFingerprint: 'f', gameDataFingerprintKind: 'content-v1' },
+            { declaration }).status).toBe('weaker');
+        expect(compareIncidentGameData(
+            { gameDataFingerprint: 'f', gameDataFingerprintKind: GAME_DATA_FINGERPRINT_KIND },
+            {}).status).toBe('weaker');
     });
 });

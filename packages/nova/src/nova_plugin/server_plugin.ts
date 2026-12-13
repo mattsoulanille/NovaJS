@@ -285,6 +285,12 @@ export const ServerPlugin: Plugin = {
                                     ?.entityHashesAt(info.tick),
                                 archiveState: archives.get(systemId)
                                     ?.captureState(),
+                                // The data the relay's gate pinned the
+                                // room to (#407): the server's files for
+                                // an archived room, else its first
+                                // declaring joiner's.
+                                data: relays.get(systemId)
+                                    ?.roomDataDeclaration,
                             });
                         },
                         onDesyncDump: (peerId, dump) => {

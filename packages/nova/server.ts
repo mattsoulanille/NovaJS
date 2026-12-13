@@ -25,7 +25,7 @@ import {
     RelayRegistryResource, RoomRulesResource, RoomSeedResource,
     ServerDataResource, ServerPlugin,
 } from "./src/nova_plugin/server_plugin.js";
-import { DesyncRecorder, fingerprintGameData } from "./src/server/desync_recorder.js";
+import { DesyncRecorder } from "./src/server/desync_recorder.js";
 import {
     prefix as gameDataPrefix, roomDataPath, serverDataContentsPath,
 } from "./src/common/game_data_paths.js";
@@ -292,10 +292,13 @@ async function startGame() {
     world.resources.set(RelayRegistryResource, relayRegistry);
     // The black-box recorder: every desync conviction becomes a
     // timestamped directory under desyncs/ for offline analysis.
+    // Each incident records the content fingerprint of its room's data
+    // (#407): the room's pinned declaration, else this one, the same
+    // fingerprint the relay's data gate compares (computed once above).
     const desyncRecorder = new DesyncRecorder();
-    desyncRecorder.gameDataFingerprint = byoOnly
-        ? 'none (relay-only server)'
-        : fingerprintGameData(await gameData.ids);
+    if (!byoOnly) {
+        desyncRecorder.gameData = await dataFingerprint!;
+    }
     world.resources.set(DesyncRecorderResource, desyncRecorder);
     // No legacy delta-sync multiplayer plugin on this world: rollback
     // rooms (ServerPlugin's per-system RollbackRelay + RoomArchive)
