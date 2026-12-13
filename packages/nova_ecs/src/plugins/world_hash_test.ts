@@ -5,7 +5,8 @@ import { map } from '../datatypes/map.js';
 import { Entity } from '../entity.js';
 import { World } from '../world.js';
 import { SerializerPlugin, SerializerResource } from './serializer_plugin.js';
-import { diffWorldHashes, hashWorld } from './world_hash.js';
+import { RandomPlugin, RandomResource } from './random_plugin.js';
+import { DigestResource, diffSimulationHashes, diffWorldHashes, hashSimulation, hashWorld } from './world_hash.js';
 
 const FooComponent = new Component<{ x: number }>('Foo');
 const BarComponent = new Component<{ y: string }>('Bar');
@@ -125,5 +126,77 @@ describe('hashWorld', () => {
         w2.entities.set('e', new Entity('e').addComponent(OptComponent, { a: 1, b: undefined }));
 
         expect(hashWorld(w1).hash).toEqual(hashWorld(w2).hash);
+    });
+});
+
+describe('hashSimulation', () => {
+    const RANDOM: DigestResource = {
+        name: 'random',
+        read: world => world.resources.get(RandomResource)?.getState(),
+    };
+    const CONSTANT: DigestResource = { name: 'constant', read: () => 7 };
+
+    function makeWorld() {
+        const world = new World();
+        world.addPlugin(SerializerPlugin);
+        world.addPlugin(RandomPlugin);
+        world.resources.get(SerializerResource)!
+            .addComponent(FooComponent, t.type({ x: t.number }));
+        world.entities.set('a', new Entity('a').addComponent(FooComponent, { x: 1 }));
+        return world;
+    }
+
+    it('sees a single random draw that hashWorld does not (#398)', () => {
+        const world = makeWorld();
+        const before = hashSimulation(world, [RANDOM]);
+        const entitiesBefore = hashWorld(world).hash;
+        world.resources.get(RandomResource)!.next();
+        const after = hashSimulation(world, [RANDOM]);
+
+        expect(hashWorld(world).hash).toEqual(entitiesBefore);
+        expect(after.entityHash).toEqual(entitiesBefore);
+        expect(after.hash).not.toEqual(before.hash);
+        expect(diffSimulationHashes(before, after)).toEqual([
+            `resource random: state differs (${before.resources.get('random')} `
+            + `vs ${after.resources.get('random')})`,
+        ]);
+    });
+
+    it('reports entity and resource differences separately', () => {
+        const a = makeWorld();
+        const b = makeWorld();
+        expect(diffSimulationHashes(hashSimulation(a, [RANDOM]),
+            hashSimulation(b, [RANDOM]))).toEqual([]);
+        b.entities.get('a')!.components.set(FooComponent, { x: 2 });
+        const differences = diffSimulationHashes(hashSimulation(a, [RANDOM]),
+            hashSimulation(b, [RANDOM]));
+        expect(differences.length).toBe(1);
+        expect(differences[0]).toMatch(/^a: state differs/);
+    });
+
+    it('depends on the listed resources and their order only', () => {
+        const world = makeWorld();
+        const plain = hashSimulation(world, [RANDOM]);
+        expect(hashSimulation(world, [RANDOM, CONSTANT]).hash)
+            .not.toEqual(plain.hash);
+        expect(hashSimulation(world, [CONSTANT, RANDOM]).hash)
+            .not.toEqual(hashSimulation(world, [RANDOM, CONSTANT]).hash);
+        // A resource the list leaves out is not part of the digest.
+        const unlisted = hashSimulation(world, []).hash;
+        world.resources.get(RandomResource)!.next();
+        expect(hashSimulation(world, []).hash).toEqual(unlisted);
+        // A listed resource the world lacks hashes as absent.
+        world.resources.delete(RandomResource);
+        const absent = hashSimulation(world, [RANDOM]);
+        expect(absent.hash).not.toEqual(plain.hash);
+        expect(absent.entityHash).toEqual(plain.entityHash);
+    });
+
+    it('names a resource only one side lists', () => {
+        const world = makeWorld();
+        expect(diffSimulationHashes(hashSimulation(world, [RANDOM, CONSTANT]),
+            hashSimulation(world, [RANDOM]))).toEqual([
+            'resource constant: only in first world',
+        ]);
     });
 });

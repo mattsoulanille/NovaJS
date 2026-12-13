@@ -605,8 +605,10 @@ export interface WorldHash {
  * depend on entity or component insertion order. Two worlds that have
  * simulated the same inputs deterministically hash identically.
  *
- * Resources are not yet included; they will need to be once rollback
- * snapshots carry resources (RNG state, id counters).
+ * Entities only: resources (time, RNG state, id counters) are not part
+ * of this hash, and neither is entity insertion order. Comparisons of
+ * SIMULATION state between peers use hashSimulation below, which
+ * combines this hash with an explicit list of deterministic resources.
  */
 export function hashWorld(world: World,
     excludeComponents?: ReadonlySet<string>): WorldHash {
@@ -744,5 +746,86 @@ export function diffWorldHashes(a: WorldHash, b: WorldHash): string[] {
             differences.push(`${uuid}: only in second world`);
         }
     }
+    return differences;
+}
+
+/**
+ * A world resource the simulation digest covers (hashSimulation). `read`
+ * returns the resource's state in a plain, JSON-like form, or undefined
+ * when the world does not hold the resource. It must return the SAME
+ * representation for a live world and for one restored from a snapshot
+ * of it, so the natural choice is the rollback snapshot's own `save`.
+ */
+export interface DigestResource {
+    readonly name: string;
+    read(world: World): unknown;
+}
+
+export interface SimulationHash extends WorldHash {
+    /**
+     * The simulation digest: the entity hash combined with every listed
+     * resource's hash, in list order. Peers compare this one.
+     */
+    hash: string;
+    /** hashWorld's entities-only hash, for telling the two apart. */
+    entityHash: string;
+    /** Per-resource hashes, in list order, for diagnosing which diverged. */
+    resources: Map<string, string>;
+}
+
+/**
+ * The SIMULATION digest of a world: hashWorld's order-independent entity
+ * hash combined with an explicit, ordered list of deterministic resources
+ * (the caller's list says which; nothing is picked up implicitly). A
+ * divergence in, say, the RNG state shows here at the next digest rather
+ * than only once a random draw reaches an entity.
+ */
+export function hashSimulation(world: World,
+    resources: readonly DigestResource[],
+    excludeComponents?: ReadonlySet<string>): SimulationHash {
+    const entityHashed = hashWorld(world, excludeComponents);
+    const resourceHashes = new Map<string, string>();
+    let combined = FNV_OFFSET;
+    combined = mixUint32(combined, parseInt(entityHashed.hash, 16));
+    for (const resource of resources) {
+        let h = FNV_OFFSET;
+        h = mixString(h, resource.name);
+        h = hashValue(h, resource.read(world), 0);
+        const resourceHash = h >>> 0;
+        resourceHashes.set(resource.name,
+            resourceHash.toString(16).padStart(8, '0'));
+        combined = mixString(combined, resource.name);
+        combined = mixUint32(combined, resourceHash);
+    }
+    return {
+        hash: (combined >>> 0).toString(16).padStart(8, '0'),
+        entityHash: entityHashed.hash,
+        entities: entityHashed.entities,
+        resources: resourceHashes,
+    };
+}
+
+/**
+ * Describes how two simulation digests differ: each resource whose state
+ * differs (or that only one side lists), then diffWorldHashes' entity
+ * differences. Empty if they match.
+ */
+export function diffSimulationHashes(a: SimulationHash,
+    b: SimulationHash): string[] {
+    const differences: string[] = [];
+    for (const [name, hash] of a.resources) {
+        const other = b.resources.get(name);
+        if (other === undefined) {
+            differences.push(`resource ${name}: only in first world`);
+        } else if (other !== hash) {
+            differences.push(`resource ${name}: state differs (${hash} vs ${other})`);
+        }
+    }
+    for (const name of b.resources.keys()) {
+        if (!a.resources.has(name)) {
+            differences.push(`resource ${name}: only in second world`);
+        }
+    }
+    differences.push(...diffWorldHashes(a, b));
     return differences;
 }
