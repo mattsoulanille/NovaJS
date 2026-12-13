@@ -411,8 +411,11 @@ export class SmoothRotationScheduler {
         })();
     }
 
-    /** Lets the backend drop a finished group's sheets unless another
-     * unfinished group still reads them. */
+    /** Lets the backend drop the sheets of a group with no work left
+     * (every gap done or failed, or the group dropped for memory) unless
+     * another group with gaps still queued or running reads them. The
+     * last such group releases a shared sheet. Only the worker's copies
+     * go: the textures a drawn ship shows are untouched. */
     private forgetSheets(group: SmoothRotationGroup) {
         const needed = new Set<string>();
         for (const other of this.groups.values()) {
