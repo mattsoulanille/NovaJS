@@ -8,7 +8,6 @@ import { mod } from "../util/mod.js";
 import { getFrameAndAngle } from "../util/get_frame_and_angle.js";
 import { enhancementEnabled } from "../enhancements.js";
 import type { SmoothRotationLink } from "./smooth_rotation_link.js";
-import { smoothHeading } from "./smooth_rotation.js";
 
 
 const TWO_PI = 2 * Math.PI;
@@ -219,10 +218,14 @@ export class SpriteSheetSprite {
     }
 
     /**
-     * Draws `angle` from the flow in-betweens: the sheet frame itself on a
-     * frame's own position, else the in-between, unrotated. False when
-     * this sprite has no in-betweens or this gap's are not made yet (the
-     * caller then draws the residual way).
+     * Draws `angle` from the flow in-betweens: the nearest position (the
+     * sheet frame itself on a frame's own position, else the in-between)
+     * rotated by what is left over, at most half a position (about 1.25
+     * degrees), so a turn is continuous while the baked lighting turns by
+     * no more than that. False when this sprite has no in-betweens or
+     * this gap's are not made yet (the caller then draws the residual
+     * way). Allocation-free: this runs per ship layer per display frame
+     * while a ship turns.
      */
     private applySmooth(angle: number): boolean {
         const group = this.smoothLink?.group();
@@ -231,10 +234,20 @@ export class SpriteSheetSprite {
             return false;
         }
         const start = this.textureSet.start;
-        const { gap, sub } = smoothHeading(angle, count, group.steps);
+        const steps = group.steps;
+        const total = count * steps;
+        const position = Math.round((angle / TWO_PI) * total);
+        // The nearest position, as smooth_rotation.ts smoothHeading picks
+        // it; the residual is taken before wrapping, so it is signed.
+        const residual = angle - position * TWO_PI / total;
+        const k = mod(position, total);
+        const gap = Math.floor(k / steps);
+        const sub = k % steps;
         if (sub === 0) {
+            // Same frame and remainder as the fallback would draw, so a
+            // gap whose in-betweens are not ready yet joins up with it.
             this.frame = start + gap;
-            this.pixiSprite.rotation = 0;
+            this.pixiSprite.rotation = residual;
             return true;
         }
         const texture = group.texture(this.layerName, start, gap, sub);
@@ -243,9 +256,12 @@ export class SpriteSheetSprite {
         }
         // The nearer sheet frame, for anything that reads `frame`.
         this.wrappedFrame = start
-            + (2 * sub < group.steps ? gap : (gap + 1) % count);
+            + (2 * sub < steps ? gap : (gap + 1) % count);
+        // The texture's orig is the whole frame and its trim the cropped
+        // rect, so the 0.5 anchor (and the rotation) is the frame's
+        // centre, as for the sheet's own frames: no wobble.
         this.pixiSprite.texture = texture;
-        this.pixiSprite.rotation = 0;
+        this.pixiSprite.rotation = residual;
         return true;
     }
 

@@ -121,11 +121,11 @@ describe('SpriteSheetSprite heading styles', () => {
         expect(sprite.pixiSprite.texture).toBe(sprite.frameTextures![1]);
     });
 
-    it('draws a ship\'s in-between, unrotated, once it is made, and the '
-        + 'residual rotation until then', async () => {
+    it('draws a ship\'s in-between, rotated by what is left over, once it '
+        + 'is made, and the residual rotation until then', async () => {
         backend.hold = true;
         shipStyle();
-        sprite.rotation = 12.4 * DEG; // gap 1, first in-between
+        sprite.rotation = 12.4 * DEG; // gap 1, first in-between (12.5)
         expect(sprite.pixiSprite.rotation).toBeCloseTo(2.4 * DEG, 6);
         expect(sprite.pixiSprite.texture).toBe(sprite.frameTextures![1]);
         await settle();
@@ -133,14 +133,17 @@ describe('SpriteSheetSprite heading styles', () => {
         await settle();
         // Same heading again: the in-between has arrived and is used.
         sprite.rotation = 12.4 * DEG;
-        expect(sprite.pixiSprite.rotation).toBe(0);
+        expect(sprite.pixiSprite.rotation).toBeCloseTo(-0.1 * DEG, 9);
         expect(sprite.frameTextures).not.toContain(sprite.pixiSprite.texture);
         expect(sprite.pixiSprite.texture.orig.width).toBe(1);
         expect(sprite.frame).toBe(1);
         // A frame's own heading shows the sheet frame.
         sprite.rotation = 20 * DEG;
         expect(sprite.pixiSprite.texture).toBe(sprite.frameTextures![2]);
-        expect(sprite.pixiSprite.rotation).toBe(0);
+        expect(sprite.pixiSprite.rotation).toBeCloseTo(0, 9);
+        sprite.rotation = 21 * DEG;
+        expect(sprite.pixiSprite.texture).toBe(sprite.frameTextures![2]);
+        expect(sprite.pixiSprite.rotation).toBeCloseTo(1 * DEG, 9);
         // Toggling off snaps at once, on the next draw.
         sprite.rotation = 17.6 * DEG;
         expect(sprite.frameTextures).not.toContain(sprite.pixiSprite.texture);
@@ -148,6 +151,83 @@ describe('SpriteSheetSprite heading styles', () => {
         sprite.rotation = 17.6 * DEG;
         expect(sprite.pixiSprite.texture).toBe(sprite.frameTextures![2]);
         expect(sprite.pixiSprite.rotation).toBe(0);
+    });
+
+    /** The heading `sprite` is drawn at: the heading its texture stands
+     * for (a sheet frame or an in-between) plus its own rotation. */
+    function drawnHeading(): number {
+        const texture = sprite.pixiSprite.texture;
+        const frame = sprite.frameTextures!.indexOf(texture);
+        let at: number;
+        if (frame >= 0) {
+            at = frame * 10 * DEG;
+        } else {
+            const group = sprite.smoothLink!.group()!;
+            at = NaN;
+            for (let gap = 0; gap < 36; gap++) {
+                for (let sub = 1; sub < group.steps; sub++) {
+                    if (group.texture('baseImage', 0, gap, sub) === texture) {
+                        at = (gap + sub / group.steps) * 10 * DEG;
+                    }
+                }
+            }
+        }
+        return at + sprite.pixiSprite.rotation;
+    }
+
+    it('turns a ship continuously: across a position boundary the drawn '
+        + 'heading moves no more than the heading, and the rotation on top '
+        + 'stays within half a position', async () => {
+        shipStyle();
+        // Every gap's in-betweens, then a slow full turn (both ways
+        // round), with each position boundary (k x 2.5 degrees + 1.25)
+        // stepped across closely.
+        for (let gap = 0; gap < 36; gap++) {
+            sprite.rotation = (gap + 0.25) * 10 * DEG;
+            await settle();
+        }
+        const HALF = 1.25 * DEG;
+        const eps = 1e-7;
+        for (let k = -2; k <= 145; k++) {
+            const boundary = (k * 2.5 + 1.25) * DEG;
+            for (const [a, b] of [[boundary - eps, boundary + eps],
+                [boundary + eps, boundary - eps]]) {
+                sprite.rotation = a;
+                const before = drawnHeading();
+                expect(Math.abs(sprite.pixiSprite.rotation))
+                    .toBeLessThanOrEqual(HALF + 1e-9);
+                sprite.rotation = b;
+                const after = drawnHeading();
+                expect(Math.abs(sprite.pixiSprite.rotation))
+                    .toBeLessThanOrEqual(HALF + 1e-9);
+                // Mod a turn: 0 and 360 are the same heading.
+                const d = Math.abs(Math.atan2(Math.sin(after - before),
+                    Math.cos(after - before)));
+                expect(d).toBeLessThan(1e-6);
+            }
+        }
+        // And it is drawn where it points, anywhere.
+        for (let deg = -7.3; deg < 370; deg += 0.37) {
+            sprite.rotation = deg * DEG;
+            const d = drawnHeading() - deg * DEG;
+            expect(Math.abs(Math.atan2(Math.sin(d), Math.cos(d))))
+                .toBeLessThan(1e-9);
+        }
+    });
+
+    it('joins up a sheet frame\'s position with the residual fallback of '
+        + 'a gap whose in-betweens are not made yet', () => {
+        backend.hold = true;
+        shipStyle();
+        // 11.2 degrees: frame 1 + 1.2, the sheet frame's own position.
+        sprite.rotation = 11.2 * DEG;
+        expect(sprite.pixiSprite.texture).toBe(sprite.frameTextures![1]);
+        expect(sprite.pixiSprite.rotation).toBeCloseTo(1.2 * DEG, 9);
+        // 11.3: the first in-between's position, not made: the fallback,
+        // the same frame turned by the remainder, so no jump.
+        sprite.rotation = 11.3 * DEG;
+        expect(sprite.pixiSprite.texture).toBe(sprite.frameTextures![1]);
+        expect(sprite.pixiSprite.rotation).toBeCloseTo(1.3 * DEG, 9);
     });
 
     it('keeps a ship held at one heading marked as drawn, so its '

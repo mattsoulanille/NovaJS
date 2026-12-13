@@ -9,9 +9,15 @@
  *  - toggle ON: each gap between frames is cut into `subStepsPerGap`
  *    positions (about 2.5 degrees apart: 4 for a 36-frame sheet, 2 for a
  *    64-frame one); the nearest position shows its sheet frame or its
- *    in-between, unrotated. Until a gap's in-betweens exist the sprite
- *    draws as it used to (the nearer frame rotated by the remainder), so
- *    nothing looks worse than before while they are made;
+ *    in-between, rotated by what is left over (at most half a position:
+ *    about 1.25 degrees for 36 frames, 1.4 for 64), so a turn is
+ *    continuous rather than stepping 2.5 degrees, and the baked lighting
+ *    turns by no more than that. (Matthew 2026-12-05: the nearer FRAME
+ *    rotated by up to 5 degrees "looks awful on a ship like the Pegasus";
+ *    2026-12-12: the unrotated in-betweens alone were "a bit choppy".)
+ *    Until a gap's in-betweens exist the sprite draws as it used to (the
+ *    nearer frame rotated by the remainder), so nothing looks worse than
+ *    before while they are made;
  *  - projectiles, asteroids and everything else that is not a ship keep
  *    the residual rotation regardless.
  *

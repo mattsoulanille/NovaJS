@@ -11,7 +11,12 @@
  *     row (snap | residual | smooth) at 1x and 2x; with ffmpeg on PATH
  *     the rows also become GIFs.
  *  2. Holds the turn key for a few seconds with the toggle on and saves
- *     screenshots of the ship turning.
+ *     screenshots of the ship turning; then holds it again, recording on
+ *     every display frame the heading and the heading the hull is DRAWN
+ *     at, and prints the drawn step per frame (in-betweens drawn
+ *     unrotated stepped 2.5 degrees and repeated in between; with the
+ *     residual rotation the drawn heading is the heading), plus zoomed
+ *     mid-turn screenshots (midturn_zoom4x_*.png).
  *  3. Frame-time trace: several ship types the page has not loaded yet
  *     jump in at once; every rAF interval for the next seconds, and when
  *     their in-betweens were done. TRACE_OFF=1 runs the same with the
@@ -257,6 +262,110 @@ const turnFrames = await page.evaluate(src => {
     };
 }, PLAYER_GRAPHIC);
 console.log('after the turn:', JSON.stringify(turnFrames));
+
+// ---- 2b. the drawn rotation per display frame during a held turn ------
+// Every rAF: the heading, and the heading the hull is DRAWN at (the angle
+// its texture stands for, a sheet frame or an in-between, plus the
+// sprite's own rotation). In-betweens alone step about 2.5 degrees and
+// repeat between steps; the residual rotation on top makes the steps even.
+await wait(500);
+await page.evaluate(src => {
+    const g = eval(src);
+    const sprite = g.sprites.get('baseImage');
+    const samples = window.__turnSamples = [];
+    const TWO_PI = 2 * Math.PI;
+    const framesPer = sprite.frameRange.length;
+    const textureAngle = texture => {
+        const range = sprite.frameRange;
+        const i = sprite.frameTextures.indexOf(texture);
+        if (i >= 0) {
+            return [(i - range.start) * TWO_PI / framesPer, false];
+        }
+        const group = sprite.smoothLink?.group();
+        // (SmoothRotationGroup.textures: gap -> layer -> set -> subs.)
+        for (const [gap, byLayer] of group?.textures ?? []) {
+            const subs = byLayer.get('baseImage')?.get(range.start) ?? [];
+            const k = subs.indexOf(texture);
+            if (k >= 0) {
+                return [(gap + (k + 1) / group.steps) * TWO_PI / framesPer, true];
+            }
+        }
+        return [NaN, false];
+    };
+    window.__turnStop = false;
+    const tick = now => {
+        const ps = sprite.pixiSprite;
+        const [angle, inbetween] = textureAngle(ps.texture);
+        samples.push([now, g.rotation, angle + ps.rotation, ps.rotation, inbetween]);
+        if (!window.__turnStop) {
+            requestAnimationFrame(tick);
+        }
+    };
+    requestAnimationFrame(tick);
+}, PLAYER_GRAPHIC);
+await page.keyboard.down('ArrowLeft');
+await wait(700);
+// Zoomed, a few frames apart: the hull, its lights and its glow should
+// stay together.
+for (let i = 0; i < 4; i++) {
+    const at = await page.evaluate(src => {
+        const g = eval(src).container.getGlobalPosition();
+        return { x: g.x, y: g.y };
+    }, PLAYER_GRAPHIC);
+    await page.screenshot({
+        path: path.join(OUT, `midturn_zoom4x_${i}.png`),
+        clip: { x: at.x - 50, y: at.y - 50, width: 100, height: 100, scale: 4 },
+    });
+    await wait(150);
+}
+await wait(1700);
+await page.keyboard.up('ArrowLeft');
+const samples = await page.evaluate(() => {
+    window.__turnStop = true;
+    return window.__turnSamples;
+});
+fs.writeFileSync(path.join(OUT, 'turn_samples.json'), JSON.stringify(samples));
+{
+    const DEG = 180 / Math.PI;
+    const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+    // Only the frames in which the heading moved (the key held).
+    const steps = [];
+    let unknown = 0;
+    for (let i = 1; i < samples.length; i++) {
+        const [, h0, d0] = samples[i - 1];
+        const [, h1, d1] = samples[i];
+        if (Math.abs(wrap(h1 - h0)) < 1e-6) {
+            continue;
+        }
+        if (!Number.isFinite(d0) || !Number.isFinite(d1)) {
+            unknown++;
+            continue;
+        }
+        steps.push([Math.abs(wrap(h1 - h0)) * DEG, Math.abs(wrap(d1 - d0)) * DEG,
+            Math.abs(wrap(d1 - h1)) * DEG]);
+    }
+    const q = (values, f) => {
+        const s = [...values].sort((x, y) => x - y);
+        return +s[Math.min(s.length - 1, Math.floor(s.length * f))].toFixed(3);
+    };
+    const drawn = steps.map(s => s[1]);
+    const histogram = {};
+    for (const d of drawn) {
+        const bin = d < 0.05 ? 'repeat' : (Math.round(d * 4) / 4).toFixed(2);
+        histogram[bin] = (histogram[bin] ?? 0) + 1;
+    }
+    const dt = samples.slice(1).map((s, i) => s[0] - samples[i][0]);
+    console.log('held turn, drawn rotation per frame:', JSON.stringify({
+        frames: steps.length, unknownTexture: unknown,
+        rafMedianMs: q(dt, 0.5),
+        headingStepDeg: { median: q(steps.map(s => s[0]), 0.5), max: q(steps.map(s => s[0]), 1) },
+        drawnStepDeg: { min: q(drawn, 0), median: q(drawn, 0.5), p95: q(drawn, 0.95), max: q(drawn, 1) },
+        repeats: drawn.filter(d => d < 0.05).length,
+        drawnVsHeadingDegMax: q(steps.map(s => s[2]), 1),
+        inbetweenFrames: samples.filter(s => s[4]).length,
+        histogram,
+    }));
+}
 await page.close();
 }
 

@@ -317,8 +317,8 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
         key: 'enhSmoothShipRotation',
         label: 'Smooth ship rotation',
         novajs: 'A turning ship shows in-between frames made from its own '
-            + 'sprites, about 2.5 degrees apart, so it turns smoothly '
-            + 'without rocking.',
+            + 'sprites, about 2.5 degrees apart, each turned the last '
+            + 'degree or so, so it turns smoothly without rocking.',
         original: 'A ship shows the nearest of its 36 or 64 headings, '
             + 'stepping 10 or 5.6 degrees at a time.',
     },
