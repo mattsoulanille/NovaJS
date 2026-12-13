@@ -1,6 +1,4 @@
-import { BaseData } from "novadatainterface/base_data";
-import { BaseParse } from "./base_parse.js";
-import { SpriteSheetData, SpriteSheetFramesData, SpriteSheetImageData, Hull, FrameInfo, ConvexHull, DefaultImageLocation, getDefaultConvexHull } from "novadatainterface/sprite_sheet_data";
+import { SpriteSheetFramesData, SpriteSheetImageData, Hull, FrameInfo, ConvexHull, DefaultImageLocation, getDefaultConvexHull } from "novadatainterface/sprite_sheet_data";
 import { RledResource } from "../resource_parsers/rled_resource.js";
 import type { NovaResources } from "../resource_parsers/resource_holder_base.js";
 import { Resource } from "resource_fork/parse";
@@ -8,16 +6,7 @@ import { joinPath } from "../posix_path.js";
 import { blankRgbaImage, encodePng, RgbaImage } from "../png_encode.js";
 import { convexHull, decomposePolygon, Point } from "../hull/convex_decomposition.js";
 import { Mask, simplifyPolygon, traceOutline } from "../hull/trace_outline.js";
-import {
-    HullOverlayMap, overlayFramesForBaseFrame,
-} from "./hull_overlay_map.js";
-
-
-export interface SpriteSheetMulti {
-    spriteSheet: SpriteSheetData;
-    spriteSheetImage: SpriteSheetImageData;
-    spriteSheetFrames: SpriteSheetFramesData;
-}
+import { overlayFramesForBaseFrame } from "./hull_overlay_map.js";
 
 const SHEET_LOOP = 10;
 
@@ -310,27 +299,55 @@ export function buildSpriteSheetFrames(rled: Pick<RledResource, 'globalID'>,
     }
 }
 
+/**
+ * Which of a sheet's costly views a conversion computes. The frame table
+ * always comes along: once the frames are decoded it is nearly free.
+ *
+ * The views are asked for separately because their callers are: the
+ * simulation and the server's per-system resource lists (#370) want only
+ * the hulls, the display wants the frame table and the image. A sheet's
+ * PNG used to be packed and encoded for every hull read (#399): over the
+ * 282 stock sheets, decoding is 0.14 s, the frame tables 0.02 s, hull
+ * tracing 2 s and packing plus encoding 3.9 s.
+ */
+export interface SpriteSheetWants {
+    /** The collision hull of every frame (simulation geometry). */
+    readonly hulls: boolean;
+    /** The packed sheet, as a PNG file. */
+    readonly image: boolean;
+}
 
 /**
- * The pixel work of one sprite sheet: the packed sheet image, the
- * collision hull of every frame (with the hull overlay's frames folded in)
- * and the PIXI frame table. A pure function of the rlëD's pixels, so it
- * can run on any thread and give the same result (the hulls are part of
- * the simulation, rollback_protocol.ts).
+ * The pixel work of one sprite sheet: the PIXI frame table, and what the
+ * {@link SpriteSheetWants} asked for of the collision hull of every frame
+ * (with the hull overlay's frames folded in) and the packed sheet image.
+ * A pure function of the rlëD's pixels, so it can run on any thread and
+ * give the same result (the hulls are part of the simulation,
+ * rollback_protocol.ts).
  */
 export interface SpriteSheetPixels {
-    readonly hulls: Hull[];
-    readonly image: SpriteSheetImageData;
     readonly frames: SpriteSheetFramesData;
+    readonly hulls?: Hull[];
+    readonly image?: SpriteSheetImageData;
+}
+
+/** The packed sheet of decoded frames, as a PNG file. */
+export function encodeSheet(frames: Array<RgbaImage>): Promise<SpriteSheetImageData> {
+    return encodePng(buildPNG(frames));
 }
 
 /** {@link SpriteSheetPixels} of decoded frames. */
 export async function convertSpriteSheet(globalID: string, frames: Array<RgbaImage>,
-    overlay?: { frames: Array<RgbaImage>, framesPer: number }): Promise<SpriteSheetPixels> {
+    overlay: { frames: Array<RgbaImage>, framesPer: number } | undefined,
+    want: SpriteSheetWants): Promise<SpriteSheetPixels> {
+    const image = want.image ? encodeSheet(frames) : undefined;
+    // Observed now, in case the hull tracing throws before the await.
+    image?.catch(() => { });
+    const hulls = want.hulls ? makeHulls(frames, overlay) : undefined;
     return {
-        image: await encodePng(buildPNG(frames)),
-        hulls: makeHulls(frames, overlay),
         frames: buildSpriteSheetFrames({ globalID }, frames),
+        ...(hulls ? { hulls } : {}),
+        ...(image ? { image: await image } : {}),
     };
 }
 
@@ -344,7 +361,9 @@ export interface SpriteSheetJob {
     readonly globalID: string;
     /** The rlëD resource's data (a copy, so it can be transferred). */
     readonly rled: ArrayBuffer;
+    /** Read only for the hulls, which it is folded into. */
     readonly overlay?: { readonly rled: ArrayBuffer, readonly framesPer: number };
+    readonly want: SpriteSheetWants;
 }
 
 /** Does a {@link SpriteSheetJob}, on another thread or this one. */
@@ -358,70 +377,14 @@ function framesOf(rled: ArrayBuffer): Array<RgbaImage> {
 
 /** Does a {@link SpriteSheetJob} here (what a pool worker runs). */
 export function convertSpriteSheetJob(job: SpriteSheetJob): Promise<SpriteSheetPixels> {
-    const overlay = job.overlay
+    const overlay = job.overlay && job.want.hulls
         ? { frames: framesOf(job.overlay.rled), framesPer: job.overlay.framesPer }
         : undefined;
-    return convertSpriteSheet(job.globalID, framesOf(job.rled), overlay);
+    return convertSpriteSheet(job.globalID, framesOf(job.rled), overlay, job.want);
 }
 
-function copyBytes(view: DataView): ArrayBuffer {
+/** A copy of a resource's bytes, for a {@link SpriteSheetJob}. */
+export function copyBytes(view: DataView): ArrayBuffer {
     return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
 }
 
-function withBase(base: BaseData, pixels: SpriteSheetPixels): SpriteSheetMulti {
-    return {
-        spriteSheet: { ...base, hulls: pixels.hulls },
-        spriteSheetImage: pixels.image,
-        spriteSheetFrames: pixels.frames,
-    };
-}
-
-// Parses SpriteSheet, SpriteSheetImage, and SpriteSheetFrames at the same time
-// They are separated from each other due to PIXI.js peculiarities.
-export async function SpriteSheetMultiParse(rled: RledResource,
-    notFoundFunction: (m: string) => void,
-    overlayFrames?: { frames: Array<RgbaImage>, framesPer: number },
-): Promise<SpriteSheetMulti> {
-    const base: BaseData = await BaseParse(rled, notFoundFunction);
-    // `frames` is a getter that re-decodes the whole sheet on every read.
-    return withBase(base, await convertSpriteSheet(rled.globalID, rled.frames, overlayFrames));
-};
-
-/**
- * SpriteSheetMultiParse bound to the id space's base-image -> alt-image
- * map, so a ship whose hull is split across two sprite layers (the Aurora
- * Thunderforge) gets one collision hull covering both. See
- * hull_overlay_map.ts. With a `converter`, the pixel work goes to it
- * (another thread) as a {@link SpriteSheetJob}, with the same result.
- */
-export function SpriteSheetMultiParseClosure(
-    overlayMap: Promise<HullOverlayMap>,
-    overlayRled: (overlayId: string) => Promise<RledResource | undefined>,
-    converter?: SpriteSheetConverter) {
-    return async function(rled: RledResource,
-        notFoundFunction: (m: string) => void): Promise<SpriteSheetMulti> {
-        const entry = (await overlayMap)[rled.globalID];
-        let overlay: { rled: RledResource, framesPer: number } | undefined;
-        if (entry) {
-            const overlayResource = await overlayRled(entry.overlayId);
-            if (overlayResource) {
-                overlay = { rled: overlayResource, framesPer: entry.framesPer };
-            } else {
-                notFoundFunction(`rlëD id ${rled.globalID} names hull`
-                    + ` overlay ${entry.overlayId}, which is not available.`);
-            }
-        }
-        if (!converter) {
-            return SpriteSheetMultiParse(rled, notFoundFunction, overlay
-                && { frames: overlay.rled.frames, framesPer: overlay.framesPer });
-        }
-        const base: BaseData = await BaseParse(rled, notFoundFunction);
-        return withBase(base, await converter({
-            globalID: rled.globalID,
-            rled: copyBytes(rled.data),
-            ...(overlay ? {
-                overlay: { rled: copyBytes(overlay.rled.data), framesPer: overlay.framesPer },
-            } : {}),
-        }));
-    };
-}

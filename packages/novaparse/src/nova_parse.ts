@@ -57,16 +57,16 @@ import {
 } from "./built_in_weapon_outfit.js";
 import { OutfitParse } from "./parsers/outfit_parse.js";
 import { PersParse } from "./parsers/pers_parse.js";
-import { PictImageMulti, PictImageMultiParse } from "./parsers/pict_parse.js";
+import { BaseParse } from "./parsers/base_parse.js";
+import { PictImageParse } from "./parsers/pict_parse.js";
 import { PlanetParse } from "./parsers/planet_parse.js";
 import { CicnImageParse } from "./parsers/cicn_image_parse.js";
 import { PpatImageParse } from "./parsers/ppat_image_parse.js";
 import { RankParse } from "./parsers/rank_parse.js";
 import { resourceIDNotFoundStrict, resourceIDNotFoundWarn } from "./parsers/resource_id_not_found.js";
 import { AmmoOutfitMap, ShipParseClosure, ShipPictMap, WeaponOutfitMap } from "./parsers/ship_parse.js";
-import {
-    SpriteSheetConverter, SpriteSheetMulti, SpriteSheetMultiParseClosure,
-} from "./parsers/sprite_sheet_multi_parse.js";
+import { SpriteSheetConverter } from "./parsers/sprite_sheet_multi_parse.js";
+import { SheetOverlay, SpriteSheetViews } from "./parsers/sprite_sheet_views.js";
 import { HullOverlayMap, makeHullOverlayMap } from "./parsers/hull_overlay_map.js";
 import { StatusBarParse } from "./parsers/status_bar_parse.js";
 import { StringTableParse } from "./parsers/string_table_parse.js";
@@ -146,7 +146,7 @@ type ParseFunction<T extends BaseResource, O> = (resource: T, errorFunc: (messag
 /** How a NovaParse does its heavy lifting. */
 export interface NovaParseOptions {
     /**
-     * Who does a sprite sheet's pixel work (decode, pack, PNG, hulls):
+     * Who does a sprite sheet's pixel work (decode, hulls, pack, PNG):
      * by default the calling thread; the browser's bring-your-own-data
      * parse worker passes a pool of workers (nova client/byo/sheet_pool.ts).
      * The result is the same either way.
@@ -157,11 +157,11 @@ export interface NovaParseOptions {
 export class NovaParse implements GameDataInterface {
     private pictImageGettable: Gettable<PictImageData>;
     private pictGettable: Gettable<PictData>;
-    private pictMultiGettable: Gettable<PictImageMulti>;
     private spriteSheetDataGettable: Gettable<SpriteSheetData>;
     private spriteSheetFramesGettable: Gettable<SpriteSheetFramesData>;
     private spriteSheetImageGettable: Gettable<SpriteSheetImageData>;
-    private spriteSheetMultiGettable: Gettable<SpriteSheetMulti>;
+    /** A sprite sheet's hulls, frame table and PNG, each made on request. */
+    private spriteSheetViews: SpriteSheetViews;
     private hullOverlayMap: Promise<HullOverlayMap>;
 
     private shipParser: (s: ShipResource, m: (message: string) => void) => Promise<ShipData>;
@@ -317,7 +317,6 @@ export class NovaParse implements GameDataInterface {
             this.flagMap, this.shipTargetPictMap);
 
 
-        // Holds spriteSheetMulti which gets split up
         this.hullOverlayMap = this.makeHullOverlayMap();
         // These indexes start before anyone requests the corresponding
         // data. Observe failures now, keeping the original rejected promises
@@ -327,21 +326,25 @@ export class NovaParse implements GameDataInterface {
             this.hullOverlayMap]) {
             index.catch(() => { });
         }
-        this.spriteSheetMultiGettable = this.makeGettable<RledResource, SpriteSheetMulti>(
-            NovaResourceType.rlëD,
-            SpriteSheetMultiParseClosure(this.hullOverlayMap,
-                this.getOverlayRled.bind(this), options.spriteSheetConverter));
-        // Since everything about a spriteSheet is parsed at once, it needs to be split up here
+        // A sprite sheet's three views come from one rlëD but are made
+        // separately, so a hull read never packs or encodes the PNG
+        // (sprite_sheet_views.ts, #399).
+        this.spriteSheetViews = new SpriteSheetViews({
+            rled: id => this.resourceOf<RledResource>(NovaResourceType.rlëD, id),
+            overlay: rled => this.getHullOverlay(rled),
+        }, message => this.resourceNotFoundFunction(message),
+            options.spriteSheetConverter);
         this.spriteSheetDataGettable = new Gettable(this.getSpriteSheetData.bind(this));
-        this.spriteSheetImageGettable = new Gettable(this.getSpriteSheetImage.bind(this));
-        this.spriteSheetFramesGettable = new Gettable(this.getSpriteSheetFrames.bind(this));
+        this.spriteSheetImageGettable = new Gettable(
+            id => this.spriteSheetViews.get(id, "image"));
+        this.spriteSheetFramesGettable = new Gettable(
+            id => this.spriteSheetViews.get(id, "frames"));
 
-
-
-        // Similar for pict
-        this.pictMultiGettable = this.makeGettable<PictResource, PictImageMulti>(NovaResourceType.PICT, PictImageMultiParse);
-        this.pictGettable = new Gettable(this.getPictData.bind(this));
-        this.pictImageGettable = new Gettable(this.getPictImage.bind(this));
+        // Likewise a PICT's name and its PNG: only the image encodes.
+        this.pictGettable = this.makeGettable<PictResource, PictData>(
+            NovaResourceType.PICT, BaseParse);
+        this.pictImageGettable = this.makeGettable<PictResource, PictImageData>(
+            NovaResourceType.PICT, PictImageParse);
 
 
         this.ids = this.buildIDs();
@@ -476,20 +479,26 @@ export class NovaParse implements GameDataInterface {
 
     private makeGettable<T extends BaseResource, O>(resourceType: NovaResourceType, parseFunction: ParseFunction<T, O>): Gettable<O> {
         return new Gettable(async (id: string) => {
-            var idSpace = await this.idSpace; // May be an error
-            if (idSpace instanceof Error) {
-                throw idSpace;
-            }
-
-            var resource = <T>idSpace[resourceType][id];
-
-            // Shouldn't this just call resourceNotFoundFunction???
-            if (typeof resource === "undefined") {
-                throw new NovaIDNotFoundError("NovaParse could not find " + resourceType + " of ID " + id + ".");
-            }
-
-            return await parseFunction(resource, this.resourceNotFoundFunction);
+            return await parseFunction(await this.resourceOf<T>(resourceType, id),
+                this.resourceNotFoundFunction);
         });
+    }
+
+    /** The `resourceType` resource `id`; NovaIDNotFoundError if there is none. */
+    private async resourceOf<T extends BaseResource>(resourceType: NovaResourceType,
+        id: string): Promise<T> {
+        var idSpace = await this.idSpace; // May be an error
+        if (idSpace instanceof Error) {
+            throw idSpace;
+        }
+
+        var resource = <T>idSpace[resourceType][id];
+
+        // Shouldn't this just call resourceNotFoundFunction???
+        if (typeof resource === "undefined") {
+            throw new NovaIDNotFoundError("NovaParse could not find " + resourceType + " of ID " + id + ".");
+        }
+        return resource;
     }
 
     /**
@@ -505,13 +514,18 @@ export class NovaParse implements GameDataInterface {
         return makeHullOverlayMap(idSpace);
     }
 
-    /** An overlay rlëD, or undefined if it is gone. */
-    private async getOverlayRled(overlayId: string) {
-        const idSpace = await this.idSpace;
-        if (idSpace instanceof Error) {
+    /** A base sheet's hull overlay (its rlëD undefined if it is gone). */
+    private async getHullOverlay(rled: RledResource): Promise<SheetOverlay | undefined> {
+        const entry = (await this.hullOverlayMap)[rled.globalID];
+        if (!entry) {
             return undefined;
         }
-        return idSpace.rlëD[overlayId];
+        const idSpace = await this.idSpace;
+        return {
+            overlayId: entry.overlayId,
+            framesPer: entry.framesPer,
+            rled: idSpace instanceof Error ? undefined : idSpace.rlëD[entry.overlayId],
+        };
     }
 
     // shïps whose corresponding PICT does not exist
@@ -703,24 +717,12 @@ export class NovaParse implements GameDataInterface {
     }
 
     private async getSpriteSheetData(id: string): Promise<SpriteSheetData> {
-        var multi: SpriteSheetMulti = await this.spriteSheetMultiGettable.get(id);
-        return multi.spriteSheet
-    }
-    private async getSpriteSheetImage(id: string): Promise<SpriteSheetImageData> {
-        var multi: SpriteSheetMulti = await this.spriteSheetMultiGettable.get(id);
-        return multi.spriteSheetImage;
-    }
-    private async getSpriteSheetFrames(id: string): Promise<SpriteSheetFramesData> {
-        var multi: SpriteSheetMulti = await this.spriteSheetMultiGettable.get(id);
-        return multi.spriteSheetFrames;
-    }
-
-    private async getPictData(id: string): Promise<PictData> {
-        var multi: PictImageMulti = await this.pictMultiGettable.get(id);
-        return multi.pict;
-    }
-    private async getPictImage(id: string): Promise<PictImageData> {
-        var multi: PictImageMulti = await this.pictMultiGettable.get(id);
-        return multi.image;
+        // Asked for before anything is awaited, so a frame table or image
+        // request made in the same tick shares the decode.
+        const hulls = this.spriteSheetViews.get(id, "hulls");
+        hulls.catch(() => { });
+        const rled = await this.resourceOf<RledResource>(NovaResourceType.rlëD, id);
+        const base = await BaseParse(rled, this.resourceNotFoundFunction);
+        return { ...base, hulls: await hulls };
     }
 }

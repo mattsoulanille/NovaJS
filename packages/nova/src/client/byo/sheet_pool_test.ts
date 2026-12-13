@@ -60,12 +60,12 @@ class FakeWorker {
     }
 }
 
-function job(index: number): SpriteSheetJob {
+function job(index: number, want = { hulls: true, image: true }): SpriteSheetJob {
     // A 3x2 frame pair with a different solid colour per job.
     const colour = 0x0400 * (index % 31 + 1);
     const frame = { width: 3, height: 2, pixels: [colour, colour, -1, -1, colour, colour] };
     const bytes = new Uint8Array(encodeRled([frame, frame]));
-    return { globalID: `test:${index}`, rled: bytes.buffer };
+    return { globalID: `test:${index}`, rled: bytes.buffer, want };
 }
 
 describe('the sprite sheet worker pool', () => {
@@ -94,9 +94,17 @@ describe('the sprite sheet worker pool', () => {
             const expected: SpriteSheetPixels = await convertSpriteSheetJob(job(i));
             expect(results[i].hulls).withContext(String(i)).toEqual(expected.hulls);
             expect(results[i].frames).withContext(String(i)).toEqual(expected.frames);
-            expect(new Uint8Array(results[i].image)).withContext(String(i))
-                .toEqual(new Uint8Array(expected.image));
+            expect(new Uint8Array(results[i].image!)).withContext(String(i))
+                .toEqual(new Uint8Array(expected.image!));
         }
+    });
+
+    it('answers a hulls-only job without an image (none encoded, none transferred)', async () => {
+        const pool = makeSheetPool('/w.js?sheets', 1)!;
+        const result = await pool(job(2, { hulls: true, image: false }));
+        expect(result.image).toBeUndefined();
+        expect(result.hulls).toEqual((await convertSpriteSheetJob(job(2))).hulls);
+        expect(result.frames).toEqual((await convertSpriteSheetJob(job(2))).frames);
     });
 
     it('starts no worker until a sheet is asked for', () => {
@@ -110,7 +118,7 @@ describe('the sprite sheet worker pool', () => {
         const results = await Promise.all([0, 1, 2, 3].map(i => pool(job(i))));
         const expected = await convertSpriteSheetJob(job(0));
         expect(results[0].hulls).toEqual(expected.hulls);
-        expect(results.every(r => r.image.byteLength > 0)).toBeTrue();
+        expect(results.every(r => r.image!.byteLength > 0)).toBeTrue();
         expect(FakeWorker.instances.filter(w => w.terminated).length).toBe(1);
         expect(console.warn).toHaveBeenCalled();
     });

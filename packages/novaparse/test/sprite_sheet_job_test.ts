@@ -24,7 +24,7 @@ function crossThread(jobs: SpriteSheetJob[]): SpriteSheetConverter {
         const transfer = [job.rled, ...(job.overlay ? [job.overlay.rled] : [])];
         const received = structuredClone(job, { transfer });
         const result = await convertSpriteSheetJob(received);
-        return structuredClone(result, { transfer: [result.image] });
+        return structuredClone(result, { transfer: result.image ? [result.image] : [] });
     };
 }
 
@@ -50,7 +50,11 @@ describe("sprite sheets converted through a SpriteSheetConverter", () => {
             { spriteSheetConverter: crossThread(jobs) });
         const ids = Object.keys(SPRITE_GEOMETRY).map(id => sid(Number(id)));
         await expectSameSheets(plain, pooled, ids);
-        expect(jobs.length).toEqual(ids.length);
+        // Asked for one after another, each sheet's hulls and its image
+        // are a job apiece (the frame table came with the first), and
+        // only the image job encodes (#399).
+        expect(jobs.map(j => [j.globalID, j.want])).toEqual(ids.flatMap(id => [
+            [id, { hulls: true, image: false }], [id, { hulls: false, image: true }]]));
         // The job's bytes were copies: transferring them away left the id
         // space's own file buffer whole (the sheets decode again).
         const space = await pooled.idSpace;

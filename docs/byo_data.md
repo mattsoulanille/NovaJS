@@ -383,6 +383,15 @@ one after another, 19 s, with a 3.5 GB heap. What changed:
   worker. The hulls are simulation state and are the same on any thread
   (`novaparse/test/sprite_sheet_job_test.ts`). Only the browser uses it;
   the server converts in its parse worker as before.
+* **Hulls, frame tables and PNGs are separate jobs** (#399,
+  `novaparse/src/parsers/sprite_sheet_views.ts`). A sheet's hull read (the
+  simulation's staging, the server's per-system resource lists) used to
+  pack and encode its PNG too. Now each view is made on request; requests
+  that meet before the work starts share one decode, and a job says what
+  it wants (`SpriteSheetJob.want`), so the sim's hull job and the
+  display's image job can run on two sheet workers at once. Decoded pixels
+  are never kept past the job (a later request decodes again: 0.14 s for
+  every stock sheet, against 640 MB of RGBA if kept).
 * **PICT PackBits** appended each repeat run with `concat`, copying the
   scan line so far every time: quadratic, ~0.8 s of planet pictures.
 * **A cold mount parses while it fingerprints** (`mount.ts`

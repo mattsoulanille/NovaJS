@@ -6,9 +6,10 @@
  * PNG, trace a collision hull per frame — is most of what entering a
  * system costs on a cold load, and a scenario like SuperNova Graphics has
  * sheets of up to 1296 frames (96 MB of pixels). The parse worker hands
- * that work (novaparse SpriteSheetJob: the rlëD's bytes) to a few workers
- * running this same bundle with `?sheets`, so a system's ships convert in
- * parallel. The work is a pure function of the bytes (the hulls are
+ * that work (novaparse SpriteSheetJob: the rlëD's bytes, and whether the
+ * hulls, the PNG or both are wanted: novaparse sprite_sheet_views.ts) to a
+ * few workers running this same bundle with `?sheets`, so a system's ships
+ * convert in parallel. The work is a pure function of the bytes (the hulls are
  * simulation state, and come out identical on any thread: novaparse
  * sprite_sheet_job_test.ts).
  *
@@ -131,7 +132,7 @@ export function serveSheetJobs(scope: {
 }) {
     scope.onmessage = event => {
         convertSpriteSheetJob(event.data).then(
-            result => scope.postMessage({ result }, [result.image]),
+            result => scope.postMessage({ result }, result.image ? [result.image] : []),
             e => scope.postMessage({ error: e instanceof Error ? e.message : String(e) }, []));
     };
 }
