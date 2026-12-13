@@ -97,6 +97,21 @@ docker compose -f docker/docker-compose.yml up --build
 
 `deploy_demo.yaml` is the Cloud Build pipeline for the public demo: test, build the image, push it, and deploy it to Cloud Run with the game data mounted from a GCS bucket at `NOVA_DATA_PATH`.
 
+### Topology: one process owns every room
+novajs.net is **one server process**. The Cloud Run service `nova` runs with maximum instances 1, set on 2026-11-21 so that every player shares one server. It is a setting on the service, not a flag in `deploy_demo.yaml`, and `gcloud run deploy` keeps it across redeploys. Every multiplayer room lives inside that process: each system's rollback relay (input log, tick clock, room seed), its archive, and its membership (`ServerPlugin` and `MultiRoom` in `packages/nova`). Nothing is shared between processes. Two processes accepting players independently would give one system two unrelated rooms, with different clocks, seeds, histories and players. One process rules that out.
+
+During a rolling deploy the old and new revisions overlap for a while: players still connected to the old revision stay there until they disconnect. The two revisions are different builds, and the build-version handshake (`packages/nova/src/common/version_handshake.ts`, see [below](#build-version-and-client-force-reload)) admits a client only to a server of its own build. An old-build client stays on the old revision, and a new page joins the new one. If an old client reconnects, it reaches the new revision and is reloaded onto the new build. So the overlap cannot merge two builds' histories into one room. The players on either side are simply in different rooms until the old revision drains. The handshake cannot separate two revisions of the **same** build, such as a settings-only `gcloud run services update` or a redeploy of the same image. During that overlap, two players in one system can briefly be in two separate rooms. Each room stays self-consistent, so nobody desyncs, but they do not see each other.
+
+Horizontal scaling is **not supported**. Running more than one instance (or more than one server behind a load balancer) would split rooms as described above, and per-client session affinity cannot put two different clients together. The project is moving toward a pure relay with rooms by code ([docs/byo_data.md](./docs/byo_data.md), "Future: code rooms and a pure relay"), not toward a distributed simulation. Cross-process room ownership will be designed only if a measured need appears.
+
+To verify the live setting:
+
+```
+gcloud run services describe nova --region us-central1 --format='value(spec.template.metadata.annotations)'
+```
+
+Its output includes `autoscaling.knative.dev/maxScale=1` (the annotations are `;`-separated). `GET /serverInfo.json` reports when the serving process started (`started`) and, on Cloud Run, its revision (`revision`, from `K_REVISION`). Every room lives in that process, so a new `started` time means every room was opened afresh.
+
 ### Build version and client force-reload
 Multiplayer assumes every peer runs the **same build** of NovaJS, and the server enforces it. `npm run build` stamps the build (the commit sha, or `<sha>-dirty-<timestamp>` from a dirty tree) into both the server and the browser bundle. A client announces its stamp when it opens its websocket; if it does not match, the server closes the socket before admitting it to any room and the page shows "Game updated — reloading…" and reloads once to pick up the new bundle. So **redeploying force-reloads connected players** — that is intended, and it is what keeps a stale cached bundle from desyncing against updated peers.
 

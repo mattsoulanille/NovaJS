@@ -110,10 +110,16 @@ registerVersionRoute(app, BUILD_VERSION);
 
 // What a page needs to know before it picks its data source (bring-your-
 // own data, docs/byo_data.md): whether this server serves game data at
-// all. Never answered by the page's service worker.
+// all. Never answered by the page's service worker. Also a diagnostic of
+// the one-process topology (README "Topology: one process owns every
+// room", #406): when this process started, and on Cloud Run the revision
+// serving it (K_REVISION). Every room lives in this process, so a
+// changed start time means every room was opened afresh.
+const processStarted = new Date().toISOString();
 app.get('/serverInfo.json', (_req, res) => {
     res.set('Cache-Control', 'no-cache').send({
-        build: BUILD_VERSION, hasData: !byoOnly,
+        build: BUILD_VERSION, hasData: !byoOnly, started: processStarted,
+        ...(process.env.K_REVISION ? { revision: process.env.K_REVISION } : {}),
     });
 });
 
