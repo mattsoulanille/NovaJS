@@ -15,7 +15,7 @@ import { DisabledComponent } from '../nova_plugin/ship/index.js';
 import { JumpComponent } from '../nova_plugin/travel/index.js';
 import {
     blendRotation, CORRECTION_TAU_MS, heldTurning, keyedRotation,
-    LocalTurnPredictor, simulationOverridesKeys, SNAP_RADIANS,
+    LocalTurnPredictor, simulationOverridesKeys, SNAP_RADIANS, syncedStep,
 } from './local_turn_prediction.js';
 import {
     advanceDisplayClock, MovementExtrapolationPlugin, snapshotMaxLeadMs,
@@ -194,6 +194,110 @@ describe('LocalTurnPredictor', () => {
         landed(predictor, movement(1), 1);
         predictor.track('other ship', 1);
         expect(predictor.predictingFromKeys).toBeFalse();
+    });
+});
+
+describe('syncedStep', () => {
+    const base = { turnRate: TURN_RATE, deltaS: STEP_MS / 1000, shown: 1 };
+    it('is a frame\'s turn at the state\'s turning when nothing steers', () => {
+        expect(syncedStep({ ...base, turning: -1, steered: false, now: 1 }))
+            .toBeCloseTo(-TICK_TURN, 12);
+        expect(syncedStep({ ...base, turning: 0, steered: false, now: 1.5 }))
+            .toBe(0);
+    });
+    it('goes no further than the snapshot while steered toward a heading', () => {
+        // A hair off the bearing: turning says "left", the turn is a hair.
+        expect(syncedStep({ ...base, turning: -1, steered: true, now: 1 - 1e-4 }))
+            .toBeCloseTo(-1e-4, 12);
+        expect(syncedStep({ ...base, turning: 1, steered: true, now: 1 - 1e-4 }))
+            .toBeCloseTo(-1e-4, 12);
+        // Far off: a frame's turn at most, the blend does the rest.
+        expect(syncedStep({ ...base, turning: 1, steered: true, now: 2 }))
+            .toBeCloseTo(TICK_TURN, 12);
+        expect(syncedStep({ ...base, turning: 0, steered: true, now: 0 }))
+            .toBeCloseTo(-TICK_TURN, 12);
+    });
+});
+
+describe('the local player\'s ship held facing a slowly drifting target (\'a\')', () => {
+    /**
+     * The display world's MovementSystem with the predictor: the ship
+     * points at `target` (turnTo, no turn keys), which crawls across its
+     * bow; a snapshot lands every frame a little stale (the lead), its
+     * rotation the simulation's bearing. Returns the drawn rotations.
+     */
+    async function run(predict: boolean) {
+        const world = new World('face target display');
+        await world.addPlugin(TimePlugin);
+        world.resources.set(FixedTimestepResource, { delta_ms: STEP_MS });
+        await world.addPlugin(MovementExtrapolationPlugin);
+        const limit = world.resources.get(MovementTimeLimitResource)!;
+        const physics = {
+            maxVelocity: 300, turnRate: TURN_RATE, acceleration: 100,
+            movementType: MovementType.INERTIAL,
+        } as const;
+        // 3 degrees a second of bearing, 500 px off the bow.
+        const targetAt = (ms: number) =>
+            new Position(500, 500 * Math.tan(3 * ms / 1000 * Math.PI / 180));
+        const target = new Entity('target').addComponent(MovementStateComponent,
+            movement(0, { position: targetAt(0) }));
+        world.entities.set('target', target);
+        const steering = (ms: number) => movement(0, {
+            turnTo: 'target', rotation: targetAt(ms).angle,
+        });
+        const ship = new Entity('ship')
+            .addComponent(MovementStateComponent, steering(0))
+            .addComponent(MovementPhysicsComponent, physics);
+        world.entities.set('ship', ship);
+        const predictor = new LocalTurnPredictor(STEP_MS);
+        predictor.noteSnapshot('ship', ship.components.get(MovementStateComponent));
+        const shown: number[] = [];
+        const sim: number[] = [];
+        for (let k = 1; k < 240; k++) {
+            const ms = k * STEP_MS;
+            // The pump's step and its snapshot, carrying the simulation's
+            // bearing a tick ago; the display draws it a fraction of a ms
+            // on, less than the way to the bearing, so the lead's
+            // turnToAngle leaves turning at 1.
+            predictor.noteRequest(STEP_MS, undefined);
+            const state = steering(ms - STEP_MS);
+            ship.components.set(MovementStateComponent, state);
+            sim.push(state.rotation.angle);
+            predictor.noteSnapshot('ship', state);
+            target.components.set(MovementStateComponent,
+                movement(0, { position: targetAt(ms) }));
+            limit.skipUuids = new Set(['ship']);
+            limit.syncedLeadMs = 0.1 + 0.1 * (k % 3);
+            limit.predictor = predict ? predictor : undefined;
+            predictor.track('ship', undefined, 0);
+            world.step();
+            shown.push(ship.components.get(MovementStateComponent)!.rotation.angle);
+        }
+        return { shown, sim };
+    }
+
+    it('turns steadily with the bearing: no frame\'s turn past the snapshot, '
+        + 'no shaking', async () => {
+        const { shown, sim } = await run(true);
+        let reversals = 0;
+        for (let i = 2; i < shown.length; i++) {
+            if ((shown[i] - shown[i - 1]) * (shown[i - 1] - shown[i - 2]) < 0) {
+                reversals++;
+            }
+        }
+        expect(reversals).toBe(0);
+        for (let i = 0; i < shown.length; i++) {
+            // Within a few ms of bearing change of the snapshot.
+            expect(Math.abs(shown[i] - sim[i])).toBeLessThan(TICK_TURN / 20);
+        }
+    });
+
+    it('draws what the plain extrapolation draws', async () => {
+        const predicted = await run(true);
+        const plain = await run(false);
+        for (let i = 0; i < plain.shown.length; i++) {
+            expect(predicted.shown[i]).toBeCloseTo(plain.shown[i], 6);
+        }
     });
 });
 

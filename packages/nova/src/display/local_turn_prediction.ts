@@ -141,6 +141,44 @@ export function blendRotation(options: {
 }
 
 /**
+ * A synced frame's own turn (the `step` of {@link blendRotation}): where
+ * the last frame drew the ship (`shown`) to where this frame's snapshot,
+ * plus its lead, puts it (`now`). Pure.
+ *
+ * Turned by the keys (or not at all), it is the frame's time at the
+ * state's turning. Steered toward a heading instead (turnTo: point-to,
+ * autopilot, an analog stick; turnBack: reverse), the turn stops AT that
+ * heading, so `turning` says only which way the controller last pushed:
+ * the lead integration's turnToAngle sets it to ±1 whenever the bearing is
+ * further than the lead's own few ms of turn, even 0.01 degrees off. Taken
+ * as a whole frame's turn, that put the drawn ship a frame's turn (1.2
+ * degrees on a Shuttle) past the snapshot every few frames, and the blend
+ * pulled it back: holding 'a' on a target drifting slowly across the bow
+ * shook the ship between two headings (Matthew 2026-12-12: "Holding 'a'
+ * while moving really slowly relative to your target can sometimes make
+ * the frame predictor vibrate between turn frames of the ship"; measured
+ * headless, scripts/face_target_turn_browser.mjs: 37 reversals in 230
+ * frames, up to 1.16 degrees, against a simulation heading that never
+ * reversed). So a steered step goes toward `now`, by at most a frame's
+ * turn.
+ */
+export function syncedStep(options: {
+    turning: number,
+    turnRate: number,
+    deltaS: number,
+    steered: boolean,
+    shown: number,
+    now: number,
+}): number {
+    const reach = options.turnRate * options.deltaS;
+    if (!options.steered) {
+        return options.turning * reach;
+    }
+    const toNow = angleDifference(options.now, options.shown);
+    return Math.max(-reach, Math.min(reach, toNow));
+}
+
+/**
  * Where the simulation will have the ship once it has stepped everything
  * the display has shown, from what it has been told (rule 2 above). Pure.
  *
@@ -320,7 +358,12 @@ export class LocalTurnPredictor implements MovementPredictor {
             // A snapshot placed it (plus its lead). This frame's own turn,
             // which the skipped integration did not draw.
             this.extrapolated = now;
-            step = state.turning * physics.turnRate * frameTime.delta_s;
+            step = syncedStep({
+                turning: state.turning, turnRate: physics.turnRate,
+                deltaS: frameTime.delta_s,
+                steered: Boolean(state.turnTo) || state.turnBack,
+                shown: this.shown, now,
+            });
         } else {
             // Integrated from what the last frame drew.
             step = angleDifference(now, this.preStep);
