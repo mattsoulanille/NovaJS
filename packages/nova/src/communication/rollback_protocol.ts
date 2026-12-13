@@ -1778,6 +1778,21 @@ export const STATE_HASH_INTERVAL = 60;
 //    sim-rule change. The derived wire schema fingerprint changes
 //    (36946b2ab818ceaa -> 0bfa24538414d031, chained from the autopilot note
 //    above), and the join gate keeps older and newer builds apart.
+//
+//    Also under 8, no further bump: the desync hash INPUT changes (#398).
+//    Every STATE_HASH_INTERVAL checkpoint hash (stateHash), the archive's
+//    reference hash and the incident tooling now use the SIMULATION
+//    digest (nova_plugin/simulation_digest.ts): hashWorld's entity hash
+//    combined with the simulation resources rollback snapshots already
+//    carry (snapshot_policies.ts SIMULATION_RESOURCES: time, RNG state,
+//    id counter), so an RNG or id-counter divergence is convicted at the
+//    next checkpoint rather than once it reaches an entity. The hash is
+//    still an 8-hex-digit string; no world state, input kind, message
+//    kind or wire schema changes, so the derived wire schema fingerprint
+//    stays 0bfa24538414d031 and the schema gate does NOT keep the builds
+//    apart; the build-version handshake (common/version_handshake.ts)
+//    does. Hashes recorded by older builds (desync dumps, traces) are not
+//    comparable with this build's.
 
 export const PROTOCOL_VERSION = 8;
 

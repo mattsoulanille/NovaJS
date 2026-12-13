@@ -284,6 +284,10 @@ export class DesyncRecorder {
          * names the archive's own diverging entity when the archive
          * is the wrong one. */
         archiveEntityHashes?: [string, string][],
+        /** The archive's per-resource hashes (time, random, idFactory)
+         * at the convicted tick: a digest that differs while every
+         * entity matches is a resource divergence, and these name it. */
+        archiveResourceHashes?: [string, string][],
         /** The archive's full live state at recording time: the
          * component-level evidence for live-archive divergence. */
         archiveState?: { tick: number, snapshot: WireWorldSnapshot },
@@ -309,6 +313,8 @@ export class DesyncRecorder {
         const log = [...context.log];
         const archiveEntityHashes = context.archiveEntityHashes
             ? [...context.archiveEntityHashes] : undefined;
+        const archiveResourceHashes = context.archiveResourceHashes
+            ? [...context.archiveResourceHashes] : undefined;
         const archiveState = context.archiveState;
         const data = context.data ?? this.gameData;
         const gameData: IncidentGameData = data ? {
@@ -329,6 +335,8 @@ export class DesyncRecorder {
                     ...info,
                     ...(archiveEntityHashes
                         ? { archiveEntityHashes } : {}),
+                    ...(archiveResourceHashes
+                        ? { archiveResourceHashes } : {}),
                 }, 2)],
                 ['baselines.json', () => safeJsonStringify(baselines)],
                 ['log.json', () => safeJsonStringify(log)],

@@ -2,7 +2,6 @@ import { isLeft } from "fp-ts/lib/Either.js";
 import { Entity } from "nova_ecs/entity";
 import { RollbackSimulation } from "nova_ecs/plugins/rollback_plugin";
 import { restoreWireWorldSnapshot, restoreWorld, snapshotWorld, SnapshotPolicies, SnapshotPoliciesResource, wireSnapshotOfSnapshot, WorldSnapshot } from "nova_ecs/plugins/snapshot_plugin";
-import { hashWorld } from "nova_ecs/plugins/world_hash";
 import { CommunicatorResource, MultiplayerData } from "nova_ecs/plugins/multiplayer_plugin";
 import { EncodedEntity, SerializerResource } from "nova_ecs/plugins/serializer_plugin";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
@@ -35,6 +34,7 @@ import { encodedEntityStamps, entityStamps, restampEncodedEntity } from "./peer_
 import { classifyPeerDeparture } from "./peer_departure.js";
 import { DeathEvent } from "../nova_plugin/ship/index.js";
 import { systemOrderHash } from "./system_order.js";
+import { hashSimulationState } from "../nova_plugin/simulation_digest.js";
 import {
     makeNpc, scatterShip, stellarPositions, systemScatterExtent,
 } from "../nova_plugin/npc/index.js";
@@ -43,7 +43,8 @@ import {
 } from '../nova_plugin/player/index.js';
 import { EncodedSimulationBridgeEvent, getRegisteredSimulationBridgeEvents } from "./simulation_bridge_events.js";
 import {
-    SimulationBridgeHostApi, SimulationPerfCounters, SimulationStatus,
+    SimulationBridgeHostApi, SimulationHashes, SimulationPerfCounters,
+    SimulationStatus,
 } from "./simulation_bridge_api.js";
 import { DeltaFrameEncoder, SimulationFrame } from "./simulation_frame.js";
 import { RoomClock } from "./room_clock.js";
@@ -638,8 +639,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // corrected state.
             onStep: tick => {
                 if (tick > 0 && tick % STATE_HASH_INTERVAL === 0) {
+                    // The SIMULATION digest (entities + time, RNG and
+                    // id counter), so a resource divergence is caught
+                    // here rather than once it reaches an entity (#398).
                     this.checkpointHashes.set(tick,
-                        hashWorld(this.world, PEER_LOCAL_COMPONENTS).hash);
+                        hashSimulationState(this.world).hash);
                     const snapshot = this.rollback.snapshotAt(tick);
                     if (snapshot) {
                         this.checkpointSnapshots.set(tick, snapshot);
@@ -2010,10 +2014,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         return { ...counters, windowMs: now - startedAt };
     }
 
-    entityHashes(): { tick: number, entities: [string, string][] } {
+    entityHashes(): SimulationHashes {
+        const hashed = hashSimulationState(this.world);
         return {
             tick: this.rollback.tick,
-            entities: [...hashWorld(this.world, PEER_LOCAL_COMPONENTS).entities],
+            hash: hashed.hash,
+            entities: [...hashed.entities],
+            resources: [...hashed.resources],
         };
     }
 

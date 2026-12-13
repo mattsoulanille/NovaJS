@@ -50,9 +50,10 @@ const { deriveEntityComponents, EntityDeriversResource } = await import('./dist/
 const { SimulationGameDataResource } = await import('./dist/src/nova_plugin/core/game_data_resource.js');
 const { applyInputRecords, loadInputRecordsGameData } = await import('./dist/src/communication/simulation_input.js');
 const { PEER_LOCAL_COMPONENTS } = await import('./dist/src/nova_plugin/player/ship_control.js');
+const { hashSimulationState } = await import('./dist/src/nova_plugin/simulation_digest.js');
 const { restoreWireWorldSnapshot, SnapshotPoliciesResource, wireSnapshotWorld } = await import('nova_ecs/plugins/snapshot_plugin');
 const { SerializerResource } = await import('nova_ecs/plugins/serializer_plugin');
-const { hashWorld } = await import('nova_ecs/plugins/world_hash');
+const { diffSimulationHashes } = await import('nova_ecs/plugins/world_hash');
 const { TimeResource } = await import('nova_ecs/plugins/time_plugin');
 
 const dir = process.argv[2];
@@ -300,12 +301,25 @@ if (dataComparison.status === 'mismatch') {
 // exact entities the live archive got wrong.
 try {
     const verdictWorld = await truthAt(desync.tick, desync.tick, gameData);
-    const hashed = hashWorld(verdictWorld, PEER_LOCAL_COMPONENTS);
+    // The simulation digest, as peers and the archive report it.
+    const hashed = hashSimulationState(verdictWorld);
     console.log(`\nReplay verdict at the convicted checkpoint `
         + `(tick ${desync.tick}):`);
     for (const [peer, hash] of desync.hashes) {
         console.log(`  ${hash === hashed.hash ? 'replay MATCHES'
             : 'replay differs from'} ${peer} (${hash})`);
+    }
+    if (desync.archiveResourceHashes) {
+        // A resource (time, RNG, id counter) the live archive got wrong
+        // shows here even when every entity still matches.
+        const archiveResources = new Map(desync.archiveResourceHashes);
+        for (const [name, hash] of hashed.resources) {
+            if (archiveResources.get(name) !== hash) {
+                console.log(`  the LIVE archive's resource ${name} differs `
+                    + `from its log's replay: replay ${hash} vs live `
+                    + `archive ${archiveResources.get(name) ?? 'ABSENT'}`);
+            }
+        }
     }
     if (desync.archiveEntityHashes) {
         const replayEntities = new Map(hashed.entities);
@@ -552,16 +566,16 @@ for (const clientFile of clientFiles) {
     while (tick(truth2) < firstMismatch.tick) {
         stepTo(truth2, tick(truth2) + 1);
         stepTo(clientWorld, tick(clientWorld) + 1);
-        const truthHash = hashWorld(truth2, PEER_LOCAL_COMPONENTS);
-        const clientHash = hashWorld(clientWorld, PEER_LOCAL_COMPONENTS);
+        // The simulation digest: a resource divergence (an extra random
+        // draw, an extra minted id) parts the two here, at its own tick,
+        // not only once it reaches an entity.
+        const truthHash = hashSimulationState(truth2);
+        const clientHash = hashSimulationState(clientWorld);
         if (truthHash.hash !== clientHash.hash) {
             console.log(`  first divergent tick: ${tick(truth2)}`);
-            const clientEntities = new Map(clientHash.entities);
-            for (const [uuid, hash] of truthHash.entities) {
-                if (clientEntities.get(uuid) !== hash) {
-                    console.log(`  - entity ${uuid}: truth ${hash} vs `
-                        + `client ${clientEntities.get(uuid) ?? 'absent'}`);
-                }
+            for (const difference of diffSimulationHashes(
+                truthHash, clientHash)) {
+                console.log(`  - ${difference} (truth vs client)`);
             }
             parted = true;
             break;

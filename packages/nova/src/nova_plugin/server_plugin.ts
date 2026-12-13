@@ -10,12 +10,11 @@ import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
 import { SingletonComponent } from 'nova_ecs/world';
 import { Subscription } from 'rxjs';
-import { hashWorld } from "nova_ecs/plugins/world_hash";
+import { hashSimulationState } from "./simulation_digest.js";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { mintRoomSeed, RollbackRelay } from "../communication/rollback_relay.js";
 import { RoomArchive } from "../communication/room_archive.js";
 import type { DesyncRecorder } from "../server/desync_recorder.js";
-import { PEER_LOCAL_COMPONENTS } from "./player/index.js";
 import { DEFAULT_ROOM_RULES, RoomRules, SimulationGameDataResource } from "./core/index.js";
 import type { DataDeclaration } from "../communication/rollback_protocol.js";
 import { warnThrottled } from "../common/log_throttle.js";
@@ -271,9 +270,11 @@ export const ServerPlugin: Plugin = {
                             if (!world) {
                                 return;
                             }
-                            const hashes = hashWorld(world, PEER_LOCAL_COMPONENTS);
+                            const hashes = hashSimulationState(world);
                             console.error(`Archive world (tick ${world.resources
-                                .get(TimeResource)?.frame}):`,
+                                .get(TimeResource)?.frame}, digest `
+                                + `${hashes.hash}):`,
+                                Object.fromEntries(hashes.resources),
                                 Object.fromEntries(hashes.entities));
                         },
                         onDesync: info => {
@@ -283,6 +284,8 @@ export const ServerPlugin: Plugin = {
                                 log: relays.get(systemId)?.inputLog ?? [],
                                 archiveEntityHashes: archives.get(systemId)
                                     ?.entityHashesAt(info.tick),
+                                archiveResourceHashes: archives.get(systemId)
+                                    ?.resourceHashesAt(info.tick),
                                 archiveState: archives.get(systemId)
                                     ?.captureState(),
                                 // The data the relay's gate pinned the

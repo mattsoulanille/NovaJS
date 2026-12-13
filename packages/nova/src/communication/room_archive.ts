@@ -1,8 +1,7 @@
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { WireWorldSnapshot, wireSnapshotWorld } from "nova_ecs/plugins/snapshot_plugin";
-import { hashWorld } from "nova_ecs/plugins/world_hash";
 import { World } from "nova_ecs/world";
-import { PEER_LOCAL_COMPONENTS } from "../nova_plugin/player/index.js";
+import { hashSimulationState } from "../nova_plugin/simulation_digest.js";
 import { ArchiveBaseline, STATE_HASH_INTERVAL } from "./rollback_protocol.js";
 import { RollbackRelay } from "./rollback_relay.js";
 import { applyInputRecords, InputRecord, InputRefusalResource, loadInputRecordsGameData } from "./simulation_input.js";
@@ -58,7 +57,9 @@ export class RoomArchive {
     private updating = false;
     private closed = false;
     /**
-     * The archive's world hashes at recent checkpoint ticks. The
+     * The archive's simulation digests (nova_plugin/simulation_digest.ts:
+     * entities plus time, RNG and id counter) at recent checkpoint
+     * ticks, comparable with the checkpoint hashes peers send. The
      * archive is the log's true simulation, so these break desync
      * votes: with two disagreeing peers, majority alone cannot tell
      * which one diverged.
@@ -71,6 +72,12 @@ export class RoomArchive {
      * hash alone cannot name which entity its live world got wrong.
      */
     private recentEntityHashes = new Map<number, [string, string][]>();
+    /**
+     * Per-resource hashes (time, random, idFactory) at the same
+     * checkpoints: a digest that differs while every entity matches is
+     * a resource divergence, and these name which one.
+     */
+    private recentResourceHashes = new Map<number, [string, string][]>();
     private updateInterval?: ReturnType<typeof setInterval>;
 
     constructor(
@@ -118,6 +125,11 @@ export class RoomArchive {
     /** Per-entity hashes at a retained checkpoint, for incident records. */
     entityHashesAt(tick: number): [string, string][] | undefined {
         return this.recentEntityHashes.get(tick);
+    }
+
+    /** Per-resource hashes at a retained checkpoint, for incident records. */
+    resourceHashesAt(tick: number): [string, string][] | undefined {
+        return this.recentResourceHashes.get(tick);
     }
 
     /**
@@ -216,10 +228,12 @@ export class RoomArchive {
                         this.lastCapture = undefined;
                     }
                     if (this.tick % STATE_HASH_INTERVAL === 0) {
-                        const hashed = hashWorld(world, PEER_LOCAL_COMPONENTS);
+                        const hashed = hashSimulationState(world);
                         this.recentHashes.set(this.tick, hashed.hash);
                         this.recentEntityHashes.set(this.tick,
                             [...hashed.entities]);
+                        this.recentResourceHashes.set(this.tick,
+                            [...hashed.resources]);
                         // 40 checkpoints = 2400 ticks (~40s at 1x, ~20s at
                         // 2x), well past the relay's 10s wall-time sweep
                         // window at either speed (#371 R1).
@@ -230,6 +244,7 @@ export class RoomArchive {
                             }
                             this.recentHashes.delete(tick);
                             this.recentEntityHashes.delete(tick);
+                            this.recentResourceHashes.delete(tick);
                         }
                     }
                     if (++steppedInChunk >= ARCHIVE_CHUNK_TICKS

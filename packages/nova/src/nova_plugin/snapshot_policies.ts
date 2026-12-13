@@ -1,9 +1,11 @@
 import { ProjectileWeaponData } from "novadatainterface/weapon_data";
 import { MovementPhysics, MovementPhysicsComponent, MovementState, MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
 import { MultiplayerData } from "nova_ecs/plugins/multiplayer_plugin";
-import { RandomResource } from "nova_ecs/plugins/random_plugin";
+import { RandomResource, RandomState } from "nova_ecs/plugins/random_plugin";
 import { SnapshotPolicies, SnapshotPoliciesResource } from "nova_ecs/plugins/snapshot_plugin";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
+import { DigestResource } from "nova_ecs/plugins/world_hash";
+import { Resource } from "nova_ecs/resource";
 import { DefaultMap } from "nova_ecs/utils";
 import { World } from "nova_ecs/world";
 import {
@@ -638,29 +640,110 @@ export function configureSnapshotPolicies(world: World) {
     });
     policies.setWire(AnalogControlComponent, passthroughWire());
 
-    // Simulation-state resources.
-    const time = world.resources.get(TimeResource);
-    if (time) {
-        policies.addResource({
-            name: 'time',
-            save: () => ({ ...time }),
-            restore: saved => Object.assign(time, saved),
-        });
-    }
-    const random = world.resources.get(RandomResource);
-    if (random) {
-        policies.addResource({
-            name: 'random',
-            save: () => random.getState(),
-            restore: saved => random.setState(saved as ReturnType<typeof random.getState>),
-        });
-    }
-    const idFactory = world.resources.get(IdFactoryResource);
-    if (idFactory) {
-        policies.addResource({
-            name: 'idFactory',
-            save: () => idFactory.getState(),
-            restore: saved => idFactory.setState(saved as number),
-        });
+    // Simulation-state resources: SIMULATION_RESOURCES, the one list the
+    // simulation digest hashes too.
+    for (const entry of SIMULATION_RESOURCES) {
+        addSimulationResource(policies, world, entry);
     }
 }
+
+/**
+ * A world resource that is simulation state: rollback snapshots save and
+ * restore it, and the simulation digest hashes it. `save` is the ONE
+ * representation both use, so a world restored from a snapshot digests
+ * exactly like the live world the snapshot came from (restore(save())
+ * must make save() return an equal value again).
+ */
+interface SimulationResourceEntry<Data> {
+    name: string;
+    resource: Resource<Data>;
+    /** A fresh, JSON-safe copy of the resource's state. */
+    save(data: Data): unknown;
+    restore(data: Data, saved: unknown): void;
+}
+
+function simulationResource<Data>(entry: SimulationResourceEntry<Data>) {
+    return entry as SimulationResourceEntry<unknown>;
+}
+
+/**
+ * THE list of world resources that are simulation state, in digest order.
+ * Rollback snapshots carry exactly these (configureSnapshotPolicies) and
+ * the simulation digest (simulation_digest.ts) hashes exactly these, so a
+ * divergence in one shows at the next checkpoint rather than only once it
+ * reaches an entity (#398).
+ *
+ * In:
+ * - time: the fixed-timestep clock (time, frame, and the constant deltas).
+ *   Every timer and every "now" in the simulation reads it.
+ * - random: the sfc32 state. Every random draw of the simulation; a peer
+ *   that draws once more than the room is diverged from that moment.
+ * - idFactory: the spawn counter. The next minted uuid; a peer that mints
+ *   once more names every later spawn differently.
+ *
+ * Out, deliberately (none of these is saved by rollback snapshots either):
+ * - peer-local: CommunicatorResource (this peer's uuid), PlatformResource
+ *   ('worker' / 'node' / 'browser' differ between a client and the
+ *   archive), ControlsResource and KeyboardResource (local input devices),
+ *   InputRefusalResource (the archive's reporting hook), and every display
+ *   resource. The entity side's peer-local exclusion is
+ *   PEER_LOCAL_COMPONENTS (player/ship_control.ts).
+ * - constant per room, fixed at genesis from the system id and the game
+ *   data, so the room and the build handshake already pin them:
+ *   FixedTimestep, SystemId, MissileGuidance, SystemInterference,
+ *   ReinforcementFleet, DefenseFleets, Govts, LegalGeography, the staged
+ *   weapon entries and game-data caches.
+ * - machinery: SnapshotPolicies, Serializer, EntityDerivers, async
+ *   providers, CacheMissPolicy.
+ * A new resource the simulation MUTATES belongs in this list (and so in
+ * the snapshot); anything else belongs in one of the groups above.
+ */
+export const SIMULATION_RESOURCES: readonly SimulationResourceEntry<unknown>[] = [
+    simulationResource({
+        name: 'time',
+        resource: TimeResource,
+        save: time => ({ ...time }),
+        restore: (time, saved) => Object.assign(time, saved),
+    }),
+    simulationResource({
+        name: 'random',
+        resource: RandomResource,
+        save: random => random.getState(),
+        restore: (random, saved) => random.setState(saved as RandomState),
+    }),
+    simulationResource({
+        name: 'idFactory',
+        resource: IdFactoryResource,
+        save: idFactory => idFactory.getState(),
+        restore: (idFactory, saved) => idFactory.setState(saved as number),
+    }),
+];
+
+function addSimulationResource(policies: SnapshotPolicies, world: World,
+    entry: SimulationResourceEntry<unknown>) {
+    // Captured once, as before: a world that holds the resource keeps the
+    // same instance for its lifetime.
+    const data = world.resources.get(entry.resource);
+    if (data === undefined) {
+        return;
+    }
+    policies.addResource({
+        name: entry.name,
+        save: () => entry.save(data),
+        restore: saved => entry.restore(data, saved),
+    });
+}
+
+/**
+ * The simulation digest's resource list (nova_ecs hashSimulation):
+ * SIMULATION_RESOURCES, read through the same `save` the snapshot uses.
+ * A world without one of them hashes it as absent.
+ */
+export const SIMULATION_DIGEST_RESOURCES: readonly DigestResource[] =
+    SIMULATION_RESOURCES.map(entry => ({
+        name: entry.name,
+        read: (world: World) => {
+            const data = world.resources.get(entry.resource);
+            return data === undefined ? undefined : entry.save(data);
+        },
+    }));

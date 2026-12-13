@@ -250,8 +250,9 @@ export const simulationControl = {
     async status() {
         return await activePump?.bridge?.status() ?? null;
     },
-    /** Per-entity world hashes, for diffing against another client's
-     * (or the server's archive dump on desync). */
+    /** The simulation digest with its per-entity and per-resource
+     * hashes, for diffing against another client's (or the server's
+     * archive dump on desync). */
     async hashes() {
         return await activePump?.bridge?.entityHashes() ?? null;
     },

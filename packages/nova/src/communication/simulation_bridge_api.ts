@@ -67,9 +67,10 @@ export interface SimulationBridgeHostApi {
     resync(): Promise<boolean>;
     /** Diagnostics: sim tick, desyncs seen, last join result. */
     status(): SimulationStatus;
-    /** Diagnostics: per-entity world hashes (peer-local excluded),
-     * for diffing against another world's view. */
-    entityHashes(): { tick: number, entities: [string, string][] };
+    /** Diagnostics: the simulation digest with its per-entity
+     * (peer-local excluded) and per-resource hashes, for diffing against
+     * another world's view. */
+    entityHashes(): SimulationHashes;
     /** Performance telemetry (client/perf_telemetry.ts): what stepping
      * and snapshotting cost since the last call, which resets it. */
     perfCounters(): SimulationPerfCounters;
@@ -102,6 +103,19 @@ export interface SimulationPerfCounters {
     /** Rollback events logged this window, by name (status()'s
      * rollbackEvents, windowed). */
     events: Record<string, number>;
+}
+
+/**
+ * A world's simulation digest at `tick` (nova_plugin/simulation_digest.ts),
+ * broken down so two views can be diffed: which entities and which
+ * simulation resources (time, random, idFactory) differ.
+ */
+export interface SimulationHashes {
+    tick: number;
+    /** The combined digest, as sent in checkpoint hashes. */
+    hash: string;
+    entities: [string, string][];
+    resources: [string, string][];
 }
 
 export interface SimulationStatus {
@@ -164,6 +178,6 @@ export interface AsyncSimulationBridgeHostApi {
     rewind(ticks: number): Promise<boolean>;
     resync(): Promise<boolean>;
     status(): Promise<SimulationStatus>;
-    entityHashes(): Promise<{ tick: number, entities: [string, string][] }>;
+    entityHashes(): Promise<SimulationHashes>;
     perfCounters(): Promise<SimulationPerfCounters>;
 }

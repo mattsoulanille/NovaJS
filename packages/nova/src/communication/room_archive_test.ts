@@ -8,9 +8,9 @@ import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
-import { hashWorld } from 'nova_ecs/plugins/world_hash';
+import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
-import { ControlledByComponent, PEER_LOCAL_COMPONENTS } from '../nova_plugin/player/index.js';
+import { ControlledByComponent } from '../nova_plugin/player/index.js';
 import { makeShip } from '../nova_plugin/ship/index.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { RollbackRelay } from './rollback_relay.js';
@@ -300,15 +300,15 @@ describe('RoomArchive chunked update', () => {
             reference.step();
             if (frame(reference) % 60 === 0) {
                 referenceHashes.set(frame(reference),
-                    hashWorld(reference, PEER_LOCAL_COMPONENTS).hash);
+                    hashSimulationState(reference).hash);
             }
         }
         expect(referenceHashes.size).toBeGreaterThanOrEqual(5);
         for (const [tick, hash] of referenceHashes) {
             expect(`${tick}: ${archive.hashAt(tick)}`).toEqual(`${tick}: ${hash}`);
         }
-        expect(hashWorld(archive.archiveWorld!, PEER_LOCAL_COMPONENTS).hash)
-            .toEqual(hashWorld(reference, PEER_LOCAL_COMPONENTS).hash);
+        expect(hashSimulationState(archive.archiveWorld!).hash)
+            .toEqual(hashSimulationState(reference).hash);
         // The peer's ship is in both, flying on the mid-update inputs.
         expect(archive.archiveWorld!.entities.has('ship a')).toBeTrue();
     }, 240_000);

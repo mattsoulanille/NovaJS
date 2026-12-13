@@ -1,6 +1,6 @@
 import 'jasmine';
 import { SerializerPlugin } from 'nova_ecs/plugins/serializer_plugin';
-import { TimePlugin } from 'nova_ecs/plugins/time_plugin';
+import { TimePlugin, useFixedTimestep } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 
@@ -15,6 +15,10 @@ describe('SimulationBridgeHost.perfCounters', () => {
         const world = new World('perf counters');
         await world.addPlugin(SerializerPlugin);
         await world.addPlugin(TimePlugin);
+        // A simulation world's deterministic clock: the digest compared
+        // below covers the time resource (#398), which a wall clock
+        // would make differ between any two hosts.
+        useFixedTimestep(world, 1000 / 60);
         return new SimulationBridgeHost(world, {} as never);
     }
 

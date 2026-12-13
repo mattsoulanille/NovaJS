@@ -9,7 +9,7 @@ import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { restoreWireWorldSnapshot } from 'nova_ecs/plugins/snapshot_plugin';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
-import { hashWorld } from 'nova_ecs/plugins/world_hash';
+import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
 import { World } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
@@ -17,7 +17,7 @@ import { deriveEntityComponents } from '../nova_plugin/core/index.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 import { NpcComponent } from '../nova_plugin/npc/index.js';
-import { ControlledByComponent, PEER_LOCAL_COMPONENTS } from '../nova_plugin/player/index.js';
+import { ControlledByComponent } from '../nova_plugin/player/index.js';
 import { makeShip, ShipComponent } from '../nova_plugin/ship/index.js';
 import {
     completeEntity, loadWireSnapshotGameData, NpcSpawnerComponent,
@@ -317,8 +317,8 @@ describe('Room spawn bits (#140)', () => {
                     expect(npcShips(world)).toContain(SYNTHETIC.ships.ghost);
                 }
                 expect(b.world.entities.has('ship b')).toBeTrue();
-                expect(hashWorld(b.world, PEER_LOCAL_COMPONENTS).hash)
-                    .toBe(hashWorld(a.world, PEER_LOCAL_COMPONENTS).hash);
+                expect(hashSimulationState(b.world).hash)
+                    .toBe(hashSimulationState(a.world).hash);
                 // The archive voted at every checkpoint and agreed.
                 expect(desyncs).toBe(0);
 
@@ -361,7 +361,7 @@ describe('Room spawn bits (#140)', () => {
                 restoreWireWorldSnapshot(restored, catchUp.baseline.snapshot,
                     deriveEntityComponents);
                 expect(spawnerOf(restored).spawnBits).toEqual([STORY_BIT]);
-                expect(hashWorld(restored, PEER_LOCAL_COMPONENTS).hash)
+                expect(hashSimulationState(restored).hash)
                     .toBe(archive.hashAt(baseline.tick)!);
 
                 // C joins late through the real path: restored from that
@@ -381,8 +381,8 @@ describe('Room spawn bits (#140)', () => {
                     a.host.step();
                 }
                 expect(spawnerOf(c.world).spawnBits).toEqual([STORY_BIT]);
-                expect(hashWorld(c.world, PEER_LOCAL_COMPONENTS).hash)
-                    .toBe(hashWorld(a.world, PEER_LOCAL_COMPONENTS).hash);
+                expect(hashSimulationState(c.world).hash)
+                    .toBe(hashSimulationState(a.world).hash);
 
                 // The entrant LEAVING does not reset the latch: the room
                 // is not empty, so its world (and its bits) live on.
@@ -394,8 +394,8 @@ describe('Room spawn bits (#140)', () => {
                 for (const world of [b.world, c.world, archive.archiveWorld!]) {
                     expect(spawnerOf(world).spawnBits).toEqual([STORY_BIT]);
                 }
-                expect(hashWorld(c.world, PEER_LOCAL_COMPONENTS).hash)
-                    .toBe(hashWorld(b.world, PEER_LOCAL_COMPONENTS).hash);
+                expect(hashSimulationState(c.world).hash)
+                    .toBe(hashSimulationState(b.world).hash);
                 expect(desyncs).toBe(0);
             }, 600_000);
 

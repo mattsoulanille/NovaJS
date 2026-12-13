@@ -5,8 +5,9 @@
 // on the simulation's landing autopilot: one `autopilot` input, then only
 // its trigger), and after both have simulated the same
 // stretch parks them on one checkpoint tick and compares their
-// per-entity world hashes. Deterministic means every entity hashes
-// alike on both peers (and at the relay's own archive, which convicts
+// simulation digests (per entity, and per simulation resource: time,
+// RNG state, id counter). Deterministic means every entity and every
+// resource hashes alike on both peers (and at the relay's own archive, which convicts
 // a diverged peer with a desync broadcast neither must have seen).
 //
 //   node scripts/binary_wire_e2e.mjs [systemId] [ticks] [port] [1x|2x]
@@ -261,6 +262,19 @@ for (const uuid of hashesB.keys()) {
         differences.push(`${uuid}: A absent B ${hashesB.get(uuid)}`);
     }
 }
+// The simulation resources (time, random, idFactory) too (#398): a peer
+// that drew one random number more than the other differs here even
+// while every entity still matches.
+const resourcesA = new Map(dumpA.resources);
+const resourcesB = new Map(dumpB.resources);
+for (const [name, hash] of resourcesA) {
+    if (resourcesB.get(name) !== hash) {
+        differences.push(`resource ${name}: A ${hash} B ${resourcesB.get(name) ?? 'absent'}`);
+    }
+}
+if (dumpA.hash !== dumpB.hash && differences.length === 0) {
+    differences.push(`digest: A ${dumpA.hash} B ${dumpB.hash}`);
+}
 const bothShips = hashesA.has('A-ship') && hashesA.has('B-ship')
     && hashesB.has('A-ship') && hashesB.has('B-ship');
 const textFrames = a.frames.other + b.frames.other;
@@ -295,6 +309,7 @@ console.log(JSON.stringify({
     ...(fastTicksPerSec !== undefined ? { fastTicksPerSec } : {}),
     rollbackStats,
     tick: dumpA.tick, ticksDriven: TICKS, entities: dumpA.entities.length,
+    digest: [dumpA.hash, dumpB.hash], resources: dumpA.resources,
     bothShips, desyncs: [statusA.desyncCount, statusB.desyncCount],
     binaryFrames: [a.frames.binary, b.frames.binary], textFrames, room,
     autopilot,

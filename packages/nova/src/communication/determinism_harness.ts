@@ -8,13 +8,14 @@ import { Angle } from "nova_ecs/datatypes/angle";
 import { Position } from "nova_ecs/datatypes/position";
 import { Vector } from "nova_ecs/datatypes/vector";
 import { MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
-import { diffWorldHashes, hashWorld } from "nova_ecs/plugins/world_hash";
+import { diffSimulationHashes, hashSimulation } from "nova_ecs/plugins/world_hash";
 import { World } from "nova_ecs/world";
 import { completeEntity } from "../nova_plugin/spawn/index.js";
 import { makeNpc } from "../nova_plugin/npc/index.js";
 import { makeShip } from "../nova_plugin/ship/index.js";
 import { PlayerShipSelector, ControlledByComponent } from '../nova_plugin/player/index.js';
 import { makeSystem } from "../nova_plugin/make_system.js";
+import { SIMULATION_DIGEST_RESOURCES } from "../nova_plugin/snapshot_policies.js";
 import { Platform } from "../nova_plugin/core/index.js";
 import { GameDataAggregator } from "../server/parsing/game_data_aggregator.js";
 
@@ -31,7 +32,7 @@ export type GameDataSource = Promise<GameDataAggregator>;
 export interface DeterminismCheckResult {
     /** Tick of the first hash mismatch, or undefined if none. */
     divergedAtStep?: number;
-    /** Per-entity differences at the first mismatch. */
+    /** Per-resource and per-entity differences at the first mismatch. */
     differences: string[];
     stepsRun: number;
 }
@@ -95,13 +96,17 @@ function setDeterministicMovement(world: World, ship: { components: Map<unknown,
 }
 
 /**
- * Steps both worlds in lockstep for `steps` ticks, comparing state
- * hashes after every tick. Both worlds should be warmed up first so
- * async data loading is not part of the comparison.
+ * Steps both worlds in lockstep for `steps` ticks, comparing simulation
+ * digests (entities, time, RNG state and id counter) after every tick.
+ * Both worlds are on this one peer, so nothing is excluded as
+ * peer-local. Both worlds should be warmed up first so async data
+ * loading is not part of the comparison.
  */
 export async function compareWorlds(worldA: World, worldB: World, steps: number,
     log?: (message: string) => void): Promise<DeterminismCheckResult> {
-    const initialDiff = diffWorldHashes(hashWorld(worldA), hashWorld(worldB));
+    const digest = (world: World) =>
+        hashSimulation(world, SIMULATION_DIGEST_RESOURCES);
+    const initialDiff = diffSimulationHashes(digest(worldA), digest(worldB));
     if (initialDiff.length > 0) {
         return { divergedAtStep: 0, differences: initialDiff, stepsRun: 0 };
     }
@@ -112,10 +117,10 @@ export async function compareWorlds(worldA: World, worldB: World, steps: number,
         if (i % 10 === 0) {
             await new Promise(resolve => setImmediate(resolve));
         }
-        const hashA = hashWorld(worldA);
-        const hashB = hashWorld(worldB);
+        const hashA = digest(worldA);
+        const hashB = digest(worldB);
         if (hashA.hash !== hashB.hash) {
-            const differences = diffWorldHashes(hashA, hashB);
+            const differences = diffSimulationHashes(hashA, hashB);
             log?.(`Diverged at step ${i}:`);
             for (const difference of differences.slice(0, 20)) {
                 log?.(`  ${difference}`);
