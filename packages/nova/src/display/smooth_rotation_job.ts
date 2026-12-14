@@ -11,13 +11,16 @@
  * painted on. Each base set (a spinning Leviathan's ring positions, an
  * Argosy's fold poses) gets its own flow; a layer set the base does not
  * have (an alt image with more sets than the hull) uses base set 0's.
+ * A ship whose sets cycle has its in-betweens warped from the nearer frame
+ * only (job.sources 'nearer'), so its moving part stays crisp.
  *
  * Pure: frames in, premultiplied bytes out. Runs in the worker
  * (smooth_rotation_worker.ts) and in the node specs.
  */
 import {
-    estimatePlaneFlow, FlowField, interpolatePlanes, opaqueBounds, Plane,
-    PixelRect, reframeFlow, RgbaImage, toPlane, writePremultipliedBytes,
+    estimatePlaneFlow, FlowField, interpolatePlanes, InterpolationSources,
+    opaqueBounds, Plane, PixelRect, reframeFlow, RgbaImage, toPlane,
+    writePremultipliedBytes,
 } from "./rotation_flow.js";
 
 /** A loaded sprite sheet: its pixels (straight alpha) and frame rects. */
@@ -46,6 +49,12 @@ export interface GapJob {
     /** The sheet the flow is estimated on (the hull). */
     readonly flowSheet: string;
     readonly layers: readonly GapJobLayer[];
+    /**
+     * Which frames each in-between is made of (rotation_flow.ts
+     * InterpolationSources); 'both' when absent. 'nearer' for a ship whose
+     * sets cycle (smooth_rotation.ts SmoothRotationOptions).
+     */
+    readonly sources?: InterpolationSources;
 }
 
 export interface GapEntry {
@@ -115,7 +124,8 @@ export function computeGapJob(job: GapJob,
             const ba = reframeFlow(flow.ba, a.width, a.height);
             const frames: Plane[] = [];
             for (let s = 1; s < job.steps; s++) {
-                frames.push(interpolatePlanes(a, b, ab, ba, s / job.steps));
+                frames.push(interpolatePlanes(a, b, ab, ba, s / job.steps,
+                    job.sources ?? 'both'));
             }
             const rect = opaqueBounds(frames);
             const size = rect.width * rect.height * 4;

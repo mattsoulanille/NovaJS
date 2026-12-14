@@ -1,6 +1,6 @@
 import {
     sharedSmoothRotationScheduler, SmoothLayerSource, SmoothRotationGroup,
-    smoothRotationGroupFor,
+    smoothRotationGroupFor, SmoothRotationOptions,
 } from "./smooth_rotation.js";
 
 /**
@@ -14,7 +14,8 @@ export class SmoothRotationLink {
     /** The layers cannot be interpolated together: never ask again. */
     private none = false;
 
-    constructor(private readonly layers: readonly SmoothLayerSource[]) {}
+    constructor(private readonly layers: readonly SmoothLayerSource[],
+        private readonly options: SmoothRotationOptions = {}) {}
 
     group(): SmoothRotationGroup | undefined {
         if (this.current && !this.current.disposed) {
@@ -27,7 +28,8 @@ export class SmoothRotationLink {
         if (!scheduler || !scheduler.available) {
             return undefined;
         }
-        this.current = smoothRotationGroupFor(scheduler, this.layers);
+        this.current = smoothRotationGroupFor(scheduler, this.layers,
+            this.options);
         this.none = this.current === undefined;
         return this.current;
     }

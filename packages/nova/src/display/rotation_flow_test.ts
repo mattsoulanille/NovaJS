@@ -146,6 +146,56 @@ describe('rotation_flow', () => {
             expect(imageDistance(interpolateFrames(a, b, ab, ba, 1), b))
                 .toBeLessThan(0.002);
         });
+
+        describe("with sources 'nearer'", () => {
+            // Two frames whose content differs beyond the turn (a spinning
+            // ring's phase the flow cannot match, here a colour): blending
+            // shows both, the nearer-only in-between shows one.
+            const tinted = (img: RgbaImage, red: number): RgbaImage => {
+                const data = new Uint8ClampedArray(img.data);
+                for (let i = 0; i < data.length; i += 4) {
+                    if (data[i + 3] > 0) {
+                        data[i] = red;
+                    }
+                }
+                return { width: img.width, height: img.height, data };
+            };
+            const ta = tinted(a, 0);
+            const tb = tinted(b, 255);
+            const redOf = (img: RgbaImage) => {
+                let sum = 0, n = 0;
+                for (let i = 0; i < img.data.length; i += 4) {
+                    if (img.data[i + 3] === 255) {
+                        sum += img.data[i];
+                        n++;
+                    }
+                }
+                return sum / n;
+            };
+
+            it('warps the nearer frame alone: no blend of the two', () => {
+                expect(redOf(interpolateFrames(ta, tb, ab, ba, 0.25,
+                    'nearer'))).toBeLessThan(1);
+                expect(redOf(interpolateFrames(ta, tb, ab, ba, 0.5,
+                    'nearer'))).toBeLessThan(1);
+                expect(redOf(interpolateFrames(ta, tb, ab, ba, 0.75,
+                    'nearer'))).toBeGreaterThan(254);
+                const blended = redOf(interpolateFrames(ta, tb, ab, ba, 0.5));
+                expect(blended).toBeGreaterThan(60);
+                expect(blended).toBeLessThan(195);
+            });
+
+            it('still turns the picture', () => {
+                const near = interpolateFrames(a, b, ab, ba, 0.5, 'nearer');
+                expect(imageDistance(near, truth)).toBeLessThan(
+                    imageDistance(rotateImage(a, 5 * DEG), truth) * 0.7);
+            });
+
+            it("leaves the default ('both') as it was", () => {
+                expect(interpolateFrames(a, b, ab, ba, 0.5, 'both').data)
+                    .toEqual(mid.data);
+            });
+        });
     });
 
     describe('reframeFlow', () => {

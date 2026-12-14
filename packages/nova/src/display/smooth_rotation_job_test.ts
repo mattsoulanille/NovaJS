@@ -122,6 +122,56 @@ describe('computeGapJob', () => {
         expect(red(set1.pixels) - red(set0.pixels)).toBeGreaterThan(30);
     });
 
+    it("warps the nearer frame alone for sources 'nearer'", () => {
+        // Frame 4 of the shaded layer is painted white, frame 3 black: the
+        // neighbours of gap 3 differ by more than the turn (a part the
+        // flow cannot follow). Each 'nearer' in-between keeps the shade of
+        // the frame it is warped from; the blend mixes them.
+        const shade = sheet(24, 1, (u, v) => (u / 6) ** 2 + (v / 10) ** 2 <= 1
+            ? [0, 0, 0, 255] : undefined);
+        const r = shade.rects[4];
+        const data = shade.image.data;
+        for (let y = 0; y < r.height; y++) {
+            for (let x = 0; x < r.width; x++) {
+                const o = ((r.y + y) * shade.image.width + r.x + x) * 4;
+                if (data[o + 3] > 0) {
+                    data.fill(255, o, o + 3);
+                }
+            }
+        }
+        const shaded = new Map<string, SheetPixels>([
+            ['hull', sheet(24, 1, (u, v) => hull(u, v, 0))],
+            ['shade', shade],
+        ]);
+        const greys = (sources?: 'both' | 'nearer') => {
+            const entry = computeGapJob({
+                framesPer: FRAMES, steps: 4, gap: 3, flowSheet: 'hull',
+                layers: [{ name: 'baseImage', sheet: 'shade', starts: [0],
+                    baseStarts: [0] }],
+                ...(sources ? { sources } : {}),
+            }, shaded).layers[0].entries[0];
+            const size = entry.rect.width * entry.rect.height * 4;
+            return [0, 1, 2].map(s => {
+                let sum = 0, n = 0;
+                for (let i = s * size; i < (s + 1) * size; i += 4) {
+                    if (entry.pixels[i + 3] === 255) {
+                        sum += entry.pixels[i];
+                        n++;
+                    }
+                }
+                return sum / n;
+            });
+        };
+        const [n1, n2, n3] = greys('nearer');
+        expect(n1).toBeLessThan(1);
+        expect(n2).toBeLessThan(1);
+        expect(n3).toBeGreaterThan(254);
+        const [b1, b2, b3] = greys();
+        expect(b1).toBeGreaterThan(20);
+        expect(b2).toBeGreaterThan(b1);
+        expect(b3).toBeLessThan(250);
+    });
+
     it('refuses a job whose sheets were never loaded', () => {
         expect(() => computeGapJob({
             framesPer: FRAMES, steps: 4, gap: 0, flowSheet: 'nope', layers: [],

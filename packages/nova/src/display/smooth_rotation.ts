@@ -17,7 +17,10 @@
  *    2026-12-12: the unrotated in-betweens alone were "a bit choppy".)
  *    Until a gap's in-betweens exist the sprite draws as it used to (the
  *    nearer frame rotated by the remainder), so nothing looks worse than
- *    before while they are made;
+ *    before while they are made. A ship whose base sets cycle (a spinning
+ *    ring) has in-betweens warped from the nearer frame alone rather than
+ *    blended from both, so the moving part is not doubled
+ *    ({@link SmoothRotationOptions});
  *  - projectiles, asteroids and everything else that is not a ship keep
  *    the residual rotation regardless.
  *
@@ -44,7 +47,7 @@ import * as PIXI from "pixi.js";
 import { AnimationImage } from "novadatainterface/animation";
 import { mod } from "../util/mod.js";
 import type { GapJob, GapJobLayer, GapResult } from "./smooth_rotation_job.js";
-import type { PixelRect } from "./rotation_flow.js";
+import type { InterpolationSources, PixelRect } from "./rotation_flow.js";
 
 const TWO_PI = 2 * Math.PI;
 
@@ -91,6 +94,23 @@ export interface SmoothLayerSource {
     readonly textures: readonly PIXI.Texture[];
 }
 
+/** How a ship graphic's in-betweens are made. */
+export interface SmoothRotationOptions {
+    /**
+     * Which frames each in-between is made of (rotation_flow.ts
+     * InterpolationSources). 'nearer' for a ship whose base sets cycle
+     * (shän 0x0008: the Manticore's spinning dome, a Leviathan's ring):
+     * blending the two warped neighbours doubles every fine detail the
+     * flow misses by a pixel, which on a static hull reads as softness but
+     * on the moving part is a ghosted, smeared ring held on screen as long
+     * as the ship holds a heading between frames (Matthew 2026-12-13).
+     * Warping the nearer frame alone keeps it as crisp as a sheet frame;
+     * the one source switch mid-gap is lost in the animation's own
+     * changes. Default 'both'.
+     */
+    readonly sources?: InterpolationSources;
+}
+
 /** A gap's progress; 'urgent' is queued and asked for by a drawn sprite. */
 type GapState = 'queued' | 'urgent' | 'running' | 'done' | 'failed';
 
@@ -110,11 +130,15 @@ export class SmoothRotationGroup {
     private queuedAll = false;
     disposed = false;
 
+    readonly sources: InterpolationSources;
+
     constructor(readonly key: string, readonly framesPer: number,
         readonly flowLayer: SmoothLayerSource,
         readonly layers: readonly SmoothLayerSource[],
-        private readonly scheduler: SmoothRotationScheduler) {
+        private readonly scheduler: SmoothRotationScheduler,
+        options: SmoothRotationOptions = {}) {
         this.steps = subStepsPerGap(framesPer);
+        this.sources = options.sources ?? 'both';
     }
 
     /**
@@ -194,6 +218,7 @@ export class SmoothRotationGroup {
         return {
             framesPer: this.framesPer, steps: this.steps, gap,
             flowSheet: this.flowLayer.image.id, layers,
+            ...(this.sources === 'both' ? {} : { sources: this.sources }),
         };
     }
 
@@ -493,7 +518,8 @@ export class SmoothRotationScheduler {
  * disagree), in which case the ship keeps the residual rotation.
  */
 export function smoothRotationGroupFor(scheduler: SmoothRotationScheduler,
-    layers: readonly SmoothLayerSource[]): SmoothRotationGroup | undefined {
+    layers: readonly SmoothLayerSource[],
+    options: SmoothRotationOptions = {}): SmoothRotationGroup | undefined {
     if (!scheduler.available || layers.length === 0) {
         return undefined;
     }
@@ -515,12 +541,14 @@ export function smoothRotationGroupFor(scheduler: SmoothRotationScheduler,
             return undefined;
         }
     }
+    const sources = options.sources ?? 'both';
     const key = `${framesPer}:` + layers
-        .map(l => `${l.name}=${l.image.id}`).join('|');
+        .map(l => `${l.name}=${l.image.id}`).join('|')
+        + (sources === 'both' ? '' : `:${sources}`);
     let group = scheduler.groups.get(key);
     if (!group || group.disposed) {
         group = new SmoothRotationGroup(key, framesPer, flowLayer, layers,
-            scheduler);
+            scheduler, { sources });
         scheduler.groups.set(key, group);
     }
     return group;

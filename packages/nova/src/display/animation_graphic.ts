@@ -318,7 +318,13 @@ export class AnimationGraphic {
                     });
                 }
             }
-            this.smoothLink = new SmoothRotationLink(layers);
+            // A ship whose sets cycle (a spinning ring) has its
+            // in-betweens warped from the nearer frame only, so the moving
+            // part stays crisp (smooth_rotation.ts SmoothRotationOptions).
+            const cycling = this.builtAnimation?.animationMode?.purpose
+                === 'continuous';
+            this.smoothLink = new SmoothRotationLink(layers,
+                cycling ? { sources: 'nearer' } : {});
         }
         this.wrappedShipRotation = ship;
         for (const [name, sprite] of this.sprites) {

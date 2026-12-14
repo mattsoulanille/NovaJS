@@ -607,22 +607,37 @@ export function reframeFlow(flow: FlowField, width: number,
 }
 
 /**
+ * Which frames an in-between is made of. 'both' blends the two warped
+ * neighbours (no pop anywhere in the gap, but wherever the flow is off by
+ * a pixel the two copies of a fine detail show side by side: a soft,
+ * doubled look). 'nearer' warps only the nearer neighbour (t <= 0.5: `a`,
+ * else `b`): every in-between is as crisp as a sheet frame, and the
+ * picture switches source once mid-gap. Used for ships whose sets cycle
+ * (a spinning ring), where the animation changes the picture several times
+ * a second anyway and a doubled moving part is what the eye follows.
+ */
+export type InterpolationSources = 'both' | 'nearer';
+
+/**
  * The picture a fraction `t` (0..1) of the way from `a` to `b`, given the
  * flow both ways. Each output pixel looks up where it came from in `a`
  * (t of the way back along a->b) and in `b` ((1 - t) of the way back
  * along b->a), and blends the two by (1 - t) : t, discounting a sample
  * whose round trip a->b->a does not come home (it is hidden in the other
- * frame).
+ * frame). With `sources` 'nearer', only the nearer frame's sample is used
+ * (see {@link InterpolationSources}).
  */
 export function interpolateFrames(a: RgbaImage, b: RgbaImage,
-    flowAB: FlowField, flowBA: FlowField, t: number): RgbaImage {
+    flowAB: FlowField, flowBA: FlowField, t: number,
+    sources: InterpolationSources = 'both'): RgbaImage {
     const A = toPlane(a);
     const B = toPlane(b);
-    return fromPlane(interpolatePlanes(A, B, flowAB, flowBA, t));
+    return fromPlane(interpolatePlanes(A, B, flowAB, flowBA, t, sources));
 }
 
 export function interpolatePlanes(A: Plane, B: Plane, flowAB: FlowField,
-    flowBA: FlowField, t: number): Plane {
+    flowBA: FlowField, t: number,
+    sources: InterpolationSources = 'both'): Plane {
     const w = A.width;
     const h = A.height;
     const n = w * h;
@@ -630,11 +645,13 @@ export function interpolatePlanes(A: Plane, B: Plane, flowAB: FlowField,
     const va = new Float32Array(4);
     const vb = new Float32Array(4);
     const f = new Float32Array(2);
+    // 'nearer': which single frame every pixel is taken from.
+    const only = sources === 'nearer' ? (t <= 0.5 ? 'a' : 'b') : undefined;
     // How much to trust each frame's pixels: 1 / (1 + e^2) for the
     // distance e by which a round trip there (a->b->a, b->a->b) misses
     // home, i.e. low where the pixel is hidden in the other frame.
-    const trustA = roundTripTrust(flowAB, flowBA);
-    const trustB = roundTripTrust(flowBA, flowAB);
+    const trustA = only ? undefined : roundTripTrust(flowAB, flowBA);
+    const trustB = only ? undefined : roundTripTrust(flowBA, flowAB);
     // Only pixels within the flow's reach of something opaque in either
     // frame can come out non-transparent (most of a glow or lights layer
     // is empty).
@@ -672,10 +689,20 @@ export function interpolatePlanes(A: Plane, B: Plane, flowAB: FlowField,
                 rx = px - (1 - t) * f[0];
                 ry = py - (1 - t) * f[1];
             }
+            const o = (y * w + x) * 4;
+            if (only) {
+                if (only === 'a') {
+                    sample(A, qx, qy, va, 0);
+                } else {
+                    sample(B, rx, ry, va, 0);
+                }
+                out.set(va, o);
+                continue;
+            }
             sample(A, qx, qy, va, 0);
             sample(B, rx, ry, vb, 0);
-            let wa = (1 - t) * sampleScalar(trustA, w, h, qx, qy);
-            let wb = t * sampleScalar(trustB, w, h, rx, ry);
+            let wa = (1 - t) * sampleScalar(trustA!, w, h, qx, qy);
+            let wb = t * sampleScalar(trustB!, w, h, rx, ry);
             const sum = wa + wb;
             if (sum < 1e-6) {
                 wa = 1 - t;
@@ -684,7 +711,6 @@ export function interpolatePlanes(A: Plane, B: Plane, flowAB: FlowField,
                 wa /= sum;
                 wb /= sum;
             }
-            const o = (y * w + x) * 4;
             for (let c = 0; c < 4; c++) {
                 out[o + c] = va[c] * wa + vb[c] * wb;
             }

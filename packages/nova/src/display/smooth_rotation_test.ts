@@ -133,6 +133,31 @@ describe('smooth_rotation', () => {
             expect(smoothRotationGroupFor(scheduler, layers)).toBe(group);
         });
 
+        it("keeps a cycling ship's 'nearer' in-betweens apart from the "
+            + 'blended ones, and tells the backend', async () => {
+            const backend = new FakeBackend();
+            const scheduler = new SmoothRotationScheduler(backend, () => 0);
+            const layers = [layer('baseImage', 'b', 36, 108)];
+            const blended = smoothRotationGroupFor(scheduler, layers)!;
+            const nearer = smoothRotationGroupFor(scheduler, layers,
+                { sources: 'nearer' })!;
+            expect(blended.sources).toBe('both');
+            expect(nearer.sources).toBe('nearer');
+            expect(nearer).not.toBe(blended);
+            expect(smoothRotationGroupFor(scheduler, layers,
+                { sources: 'nearer' })).toBe(nearer);
+            blended.texture('baseImage', 0, 0, 1);
+            await settle();
+            // A blended group's job is what it always was (no field).
+            expect('sources' in backend.jobs[0]).toBe(false);
+
+            const other = new FakeBackend();
+            smoothRotationGroupFor(new SmoothRotationScheduler(other, () => 0),
+                layers, { sources: 'nearer' })!.texture('baseImage', 0, 0, 1);
+            await settle();
+            expect(other.jobs[0].sources).toBe('nearer');
+        });
+
         it('refuses layers whose sets disagree, and few-frame sheets', () => {
             const scheduler = new SmoothRotationScheduler(new FakeBackend(),
                 () => 0);
