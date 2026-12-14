@@ -491,6 +491,17 @@ describe('the Derelict Decoy trap, boarded (mïsn 133)', () => {
                 expect(pirate!.components.get(TargetComponent)?.target)
                     .toEqual(shipUuid);
             }
+            // The auto-aborted ambush stays off radar until its delay
+            // expires. In particular, the ordinary ship movement provider
+            // must not give the pirates random positions on the first tick.
+            for (let i = 0; i < 119; i++) {
+                world.step();
+            }
+            for (const uuid of pirateUuids) {
+                expect(world.entities.get(uuid)!.components
+                    .has(MovementStateComponent)).toBeFalse();
+            }
+            world.step();
             // ShipStart 1, "jump in from hyperspace": they arrive at the
             // jump ring and fly in, rather than materialising next to the
             // player. Every one of them is exactly JUMP_DISTANCE plus its

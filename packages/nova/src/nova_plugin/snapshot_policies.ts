@@ -43,7 +43,7 @@ import {
 import {
     AnalogControlComponent, ControlledByComponent, CreditsComponent,
     EscortCommandComponent, EscortIdentityComponent, EscortOrdersComponent,
-    EscortPayrollComponent, MissionShipComponent, PlayerEscortComponent,
+    EscortPayrollComponent, MissionShipComponent, PendingMissionJumpComponent, PlayerEscortComponent,
     PlayerShipSelector, ShipControlStateComponent,
 } from "./player/index.js";
 import {
@@ -456,6 +456,8 @@ export function configureSnapshotPolicies(world: World) {
     policies.set(ControlledByComponent, shallowClone);
     policies.set(DamageAttributionComponent, shallowClone);
     policies.set(MissionShipComponent, shallowClone);
+    // The nested movement is immutable until copied onto the arriving ship.
+    policies.set(PendingMissionJumpComponent, shallowClone);
     policies.set(PlayerEscortComponent, shallowClone);
     policies.set(EscortIdentityComponent, shallowClone);
     policies.set(EscortOrdersComponent, shallowClone);

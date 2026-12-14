@@ -9,6 +9,8 @@ import { markerType, SerializerResource } from "nova_ecs/plugins/serializer_plug
 import { RandomResource } from "nova_ecs/plugins/random_plugin";
 import { TimeResource, TimeSystem } from "nova_ecs/plugins/time_plugin";
 import { Optional } from "nova_ecs/optional";
+import { Without } from "nova_ecs/without";
+import { PendingMissionJumpComponent } from "../player/index.js";
 import { Query } from "nova_ecs/query";
 import { System } from "nova_ecs/system";
 import { CloakActiveComponent, CloakActiveState, isTargetable } from "../ship/index.js";
@@ -58,10 +60,10 @@ import { GateArrivalSystem } from "../travel/index.js";
 // Disabled ships (DisabledComponent) are excluded too: a disabled ship
 // stops being a valid attack target (same rule as the modern NPC AI).
 const TargetsQuery = new Query([UUID, ShipComponent, Optional(CloakActiveComponent),
-    Optional(DisabledComponent)] as const);
+    Optional(DisabledComponent), Without(PendingMissionJumpComponent)] as const);
 export function getValidTargets(
     targets: Array<readonly [string, unknown, CloakActiveState | undefined,
-        DisabledState?]>,
+        DisabledState?, undefined?]>,
     selfUuid: string): string[] {
     return targets
         .filter(([targetId, , cloak, disabled]) => targetId !== selfUuid

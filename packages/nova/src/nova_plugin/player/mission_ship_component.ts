@@ -1,5 +1,15 @@
 import * as t from 'io-ts';
+import { MovementState } from 'nova_ecs/plugins/movement_plugin';
 import { Component } from 'nova_ecs/component';
+
+/** Reserve the ship's identity and roster slot while it is in hyperspace.
+ * Until arrival it has no position for radar, targeting, AI or collisions. */
+export const PendingMissionJumpType = t.type({
+    remainingMs: t.number,
+    movement: MovementState,
+});
+export const PendingMissionJumpComponent =
+    new Component<t.TypeOf<typeof PendingMissionJumpType>>('PendingMissionJump');
 
 /**
  * The tag a mission's special ship wears in the shared simulation.

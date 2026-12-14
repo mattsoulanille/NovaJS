@@ -1793,6 +1793,11 @@ export const STATE_HASH_INTERVAL = 60;
 //    apart; the build-version handshake (common/version_handshake.ts)
 //    does. Hashes recorded by older builds (desync dumps, traces) are not
 //    comparable with this build's.
+//
+//    Also under 8, no further bump. PendingMissionJump carries a mission
+//    ship's remaining delay and entry movement through snapshots and
+//    input records. The schema gate separates incompatible builds
+//    (0bfa24538414d031 -> 384a67be3c1a9fbc).
 
 export const PROTOCOL_VERSION = 8;
 

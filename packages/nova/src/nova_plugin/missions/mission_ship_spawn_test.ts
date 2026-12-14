@@ -12,7 +12,7 @@ import { countsTowardEscortCap, MAX_ESCORTS } from '../escorts/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
 import { EscortPayrollComponent } from '../player/index.js';
 import { ArmorComponent } from '../ship/index.js';
-import { MissionShipComponent } from '../player/index.js';
+import { MissionShipComponent, PendingMissionJumpComponent } from '../player/index.js';
 import { ShipComponent } from '../ship/index.js';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
@@ -170,6 +170,17 @@ describe('buildMissionShipSpawns', () => {
                         .toBe(false);
                 });
         });
+
+    it('reserves delayed jump-ins against a second lift-off', async () => {
+        const player = makePlayer(makeObjective({ shipStart: 1, total: 1 }));
+        const ships = await buildMissionShipSpawns(player, OWNER,
+            'nova:128', makeGameData(), makeUniverse());
+        expect(ships[0].components.has(PendingMissionJumpComponent)).toBeTrue();
+        expect(ships[0].components.has(MovementStateComponent)).toBeFalse();
+        const live = liveMissionShips([['incoming', ships[0]]], OWNER);
+        expect(await buildMissionShipSpawns(player, OWNER, 'nova:128',
+            makeGameData(), makeUniverse(), 0, Math.random, live)).toEqual([]);
+    });
 
     it('spawns the remaining ships in the objective system', async () => {
         const objective = makeObjective({ satisfied: 1 });

@@ -5,7 +5,7 @@ import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
-import { TimeSystem } from 'nova_ecs/plugins/time_plugin';
+import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { System } from 'nova_ecs/system';
 import { BoardedComponent } from '../ship/index.js';
 import { CloakActiveComponent, CloakComponent, isTargetable } from '../ship/index.js';
@@ -19,6 +19,7 @@ import {
 } from './mission_accept.js';
 import {
     MissionShip, MissionShipComponent, MissionShipType,
+    PendingMissionJumpComponent, PendingMissionJumpType,
 } from '../player/index.js';
 import { ShipPhysicsComponent } from '../ship/index.js';
 import { SystemHoldComponent } from '../npc/index.js';
@@ -290,17 +291,32 @@ function rescueBoarded(active: ActiveMission, owner: Entity,
  */
 const MissionShipTrackSystem = new System({
     name: 'MissionShipTrackSystem',
-    args: [MissionShipComponent, UUID, MovementStateComponent,
+    args: [MissionShipComponent, UUID, Optional(MovementStateComponent),
         Optional(DisabledComponent), Optional(CloakComponent),
         Optional(CloakActiveComponent), Optional(BoardedComponent),
-        Optional(ExplodingComponent), GetEntity, Entities] as const,
+        Optional(ExplodingComponent), GetEntity, Entities,
+        Optional(PendingMissionJumpComponent), TimeResource] as const,
     step(missionShip, uuid, movement, disabled, cloak, cloakActive, boarded,
-        exploding, shipEntity, entities) {
+        exploding, shipEntity, entities, jump, time) {
         const objective = objectiveOf(missionShip, entities);
-        if (!objective) {
+        // Reserve the roster slot immediately, but don't credit observation
+        // or other goals while the ship is still in hyperspace.
+        if (objective) {
+            registerShip(objective, uuid);
+        }
+        // Auto-abort ambushes have no objective and still need to arrive.
+        if (jump) {
+            jump.remainingMs -= time.delta_ms;
+            if (jump.remainingMs <= 0) {
+                shipEntity.components.delete(PendingMissionJumpComponent);
+                shipEntity.components.set(MovementStateComponent,
+                    { ...jump.movement });
+            }
             return;
         }
-        registerShip(objective, uuid);
+        if (!objective || !movement) {
+            return;
+        }
         // A ship DESTROYED outright is not a disabled one. Its armor drops
         // through the disable threshold on the way to zero, so
         // ShipDisableSystem marks the exploding wreck disabled too
@@ -548,6 +564,7 @@ export const MissionShipPlugin: Plugin = {
     build(world) {
         const serializer = world.resources.get(SerializerResource);
         serializer?.addComponent(MissionShipComponent, MissionShipType);
+        serializer?.addComponent(PendingMissionJumpComponent, PendingMissionJumpType);
         // Registered here rather than in a plugin of its own: it is
         // written by applyAcceptMission and READ BY THE DISPLAY (the
         // hail / boarding offer plugins refuse to re-offer from a hull

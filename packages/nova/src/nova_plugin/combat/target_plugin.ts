@@ -21,7 +21,7 @@ import { OwnerComponent } from '../ship/index.js';
 import { isInFlock } from "./flock.js";
 import { SimulationGameDataResource, SystemIdResource } from "../core/index.js";
 import { selectNearestHostile } from "./hostility.js";
-import { PlayerShipSelector } from "../player/index.js";
+import { PendingMissionJumpComponent, PlayerShipSelector } from "../player/index.js";
 import { ShipComponent, ShipDataComponent, VulnerableToPD } from "../ship/index.js";
 import { CloakControlSystem, Target, TargetComponent } from "../ship/index.js";
 import { ReturnToQueueSystem } from "../core/index.js";
@@ -221,6 +221,7 @@ export function applySetTarget(world: World, peerId: string | undefined,
     const targetEntity = world.entities.get(targetUuid);
     if (!targetEntity
         || targetUuid === found.uuid
+        || targetEntity.components.has(PendingMissionJumpComponent)
         || !targetEntity.components.has(ShipComponent)
         // Exploding ships are untargetable everywhere.
         || targetEntity.components.has(ExplodingComponent)

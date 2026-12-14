@@ -3,14 +3,16 @@ import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { restoreWorld, snapshotWorld } from 'nova_ecs/plugins/snapshot_plugin';
+import { hashWorld } from 'nova_ecs/plugins/world_hash';
 import { World } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import {
     getSyntheticGameData,
 } from '../../communication/simulation_test_fixture.js';
 import { MissionUniverse } from '../../spaceport/mission_universe.js';
-import { styleForTarget } from '../combat/index.js';
-import { SystemIdResource } from '../core/index.js';
+import { applySetTarget, styleForTarget } from '../combat/index.js';
+import { deriveEntityComponents, SystemIdResource } from '../core/index.js';
 import { ControlBitsComponent } from '../ncb/index.js';
 import { NpcComponent } from '../npc/index.js';
 import {
@@ -110,7 +112,7 @@ function at(x: number, y: number) {
  */
 async function scenario(options: {
     behavior: number,
-    specialAt: [number, number],
+    specialAt: [number, number] | 'jump',
     rivalAt?: [number, number],
 }): Promise<World> {
     const gameData = await getSyntheticGameData();
@@ -125,8 +127,12 @@ async function scenario(options: {
     player.components.set(ControlBitsComponent, new Set());
     player.components.set(LegalRecordsComponent,
         new Map([[SYNTHETIC.govts.meridian, 0]]));
+    const raid = objective(options.behavior);
+    if (options.specialAt === 'jump') {
+        raid.shipStart = 1;
+    }
     player.components.set(MissionsComponent, new Map([
-        ['test:raid', activeMission(objective(options.behavior))]]));
+        ['test:raid', activeMission(raid)]]));
     player.components.set(MovementStateComponent, at(0, 0));
 
     const ships = await buildMissionShipSpawns(player, PLAYER,
@@ -135,7 +141,9 @@ async function scenario(options: {
     await completeEntity(world, player);
     world.entities.set(PLAYER, player);
     const ship = ships[0];
-    ship.components.set(MovementStateComponent, at(...options.specialAt));
+    if (options.specialAt !== 'jump') {
+        ship.components.set(MovementStateComponent, at(...options.specialAt));
+    }
     await completeEntity(world, ship);
     world.entities.set(SPECIAL, ship);
 
@@ -193,6 +201,29 @@ async function brackets(world: World) {
 }
 
 describe('a ShipBehav 0 ("always attack the player") special ship', () => {
+    it('can only be targeted after jumping in, including on replay', async () => {
+        const world = await scenario({ behavior: 0, specialAt: 'jump' });
+        run(world, 60);
+        const halfway = snapshotWorld(world);
+        const arrive = () => {
+            const target = () => world.entities.get(PLAYER)!.components
+                .get(TargetComponent)?.target;
+            run(world, 59);
+            applySetTarget(world, 'peer', SPECIAL);
+            expect(target()).not.toBe(SPECIAL);
+            expect(attacking(world)).toBeUndefined();
+            run(world, 1);
+            applySetTarget(world, 'peer', SPECIAL);
+            expect(target()).toBe(SPECIAL);
+            run(world, 10);
+            expect(attacking(world)).toBe(PLAYER);
+            return hashWorld(world).hash;
+        };
+        const first = arrive();
+        restoreWorld(world, halfway, deriveEntityComponents);
+        expect(arrive()).toBe(first);
+    });
+
     it('is sworn to its owner and attacks a player its government has no '
         + 'quarrel with', async () => {
             const world = await scenario(

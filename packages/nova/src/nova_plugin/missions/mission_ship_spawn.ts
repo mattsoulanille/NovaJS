@@ -7,7 +7,8 @@ import { Entity } from 'nova_ecs/entity';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
 import { FiringGroupComponent, markImmuneToPlayer } from '../ship/index.js';
 import { auxShipsMatchSystem, SystemInfo } from './mission_ship_logic.js';
-import { MissionShipComponent } from '../player/index.js';
+import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { MissionShipComponent, PendingMissionJumpComponent } from '../player/index.js';
 import {
     GOAL_CHASE_OFF, GOAL_ESCORT, GOAL_RESCUE, ShipObjective, shipsToSpawn, GOAL_NONE,
     GOAL_OBSERVE } from '../player/index.js';
@@ -46,11 +47,11 @@ import { TargetComponent } from '../ship/index.js';
  *
  * mïsn ShipStart placement:
  *  - 1 (jump in from hyperspace): jump-in kinematics at the system
- *    edge. The Bible's "short delay" is approximated by the travel
- *    time from the edge (a ships-jumping-in feel without a timer).
+ *    edge after a short delay. Following escorts that arrive with
+ *    their owner use the owner's arrival instead (MissionShipArrival).
  *  - 0 (randomly in the system): scattered in the gameplay box.
- *  - 2 (randomly, cloaked): scattered; spawning pre-cloaked is a
- *    documented gap (NPCs don't manage cloaks yet). A RESCUE ship
+ *  - 2 (randomly, cloaked): scattered. Cloaking follows the hull's
+ *    ordinary NPC rules (no forced initial cloak). A RESCUE ship
  *    (ShipGoal 5) with it starts live and WAITING rather than adrift
  *    (reference "Contraband / rescue / A14, wave 19"; buildShip).
  *  - -1..-16 (on a nav default): ON that sÿst nav default, the
@@ -562,8 +563,8 @@ async function buildShip(ctx: SpawnContext, missionId: string,
     // shields and only the hold below, which makes it WAIT (system_hold.ts
     // waitingForRescue: it holds still and decides nothing) until the
     // retrieval releases it (encounters/rescue_board.ts). It spawns
-    // scattered like ShipStart 0, uncloaked (the kit ship had no cloaking
-    // device; whether one WITH a cloak starts cloaked is open).
+    // scattered like ShipStart 0. Even with a cloaking device the
+    // waiting rescue was visible on screen (reference wave 21).
     //
     // AND the deferred auto-abort's ship (a përs replacement: the four
     // stock Refuel Traders), which WAITS too: reference "The deferred
@@ -594,6 +595,17 @@ async function buildShip(ctx: SpawnContext, missionId: string,
     }
     if (options.aux) {
         return ship;
+    }
+
+    if (options.shipStart === 1 && !arrival && !options.replace) {
+        // Bible: "after a short delay". Approximate: Seal's late_a/b
+        // first saw the hostile on radar 2.2 / 3.3 s after Leave, which
+        // includes its approach. Aux ships have no ShipStart field.
+        ship.components.set(PendingMissionJumpComponent, {
+            remainingMs: 2000,
+            movement: ship.components.get(MovementStateComponent)!,
+        });
+        ship.components.delete(MovementStateComponent);
     }
 
     const npc = ship.components.get(NpcComponent);

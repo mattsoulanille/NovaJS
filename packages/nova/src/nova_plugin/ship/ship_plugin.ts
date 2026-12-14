@@ -27,7 +27,8 @@ import { applyOutfitPhysics, OutfitsState, OutfitsStateComponent, outfitChangesP
 import { unchargedTurnRate } from './ionization_plugin.js';
 import { registerEntityDeriver } from '../core/index.js';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
-import { ControlledByComponent } from '../player/index.js';
+import { Without } from 'nova_ecs/without';
+import { ControlledByComponent, PendingMissionJumpComponent } from '../player/index.js';
 import { Stat } from '../core/index.js';
 import { TargetComponent } from './target_component.js';
 
@@ -503,7 +504,7 @@ const ShipIonizationColorProvider = Provide({
 const ShipMovementStateProvider = Provide({
     name: "ShipMovementStateProvider",
     provided: MovementStateComponent,
-    args: [ShipComponent, RandomResource] as const,
+    args: [ShipComponent, RandomResource, Without(PendingMissionJumpComponent)] as const,
     factory(_ship, random) {
         return {
             accelerating: 0,
