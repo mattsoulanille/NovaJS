@@ -11,8 +11,8 @@
  * painted on. Each base set (a spinning Leviathan's ring positions, an
  * Argosy's fold poses) gets its own flow; a layer set the base does not
  * have (an alt image with more sets than the hull) uses base set 0's.
- * A ship whose sets cycle has its in-betweens warped from the nearer frame
- * only (job.sources 'nearer'), so its moving part stays crisp.
+ * Ships have their in-betweens warped from the nearer frame only
+ * (job.sources 'nearer'), so fine detail and moving parts stay crisp.
  *
  * Pure: frames in, premultiplied bytes out. Runs in the worker
  * (smooth_rotation_worker.ts) and in the node specs.

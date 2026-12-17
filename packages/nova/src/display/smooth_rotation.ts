@@ -98,15 +98,17 @@ export interface SmoothLayerSource {
 export interface SmoothRotationOptions {
     /**
      * Which frames each in-between is made of (rotation_flow.ts
-     * InterpolationSources). 'nearer' for a ship whose base sets cycle
-     * (shän 0x0008: the Manticore's spinning dome, a Leviathan's ring):
+     * InterpolationSources). Ships use 'nearer' (AnimationGraphic):
      * blending the two warped neighbours doubles every fine detail the
-     * flow misses by a pixel, which on a static hull reads as softness but
-     * on the moving part is a ghosted, smeared ring held on screen as long
-     * as the ship holds a heading between frames (Matthew 2026-12-13).
-     * Warping the nearer frame alone keeps it as crisp as a sheet frame;
-     * the one source switch mid-gap is lost in the animation's own
-     * changes. Default 'both'.
+     * flow misses by a pixel. On a static hull that reads as softness
+     * (sharp-soft-sharp through a turn); on a moving part (shän 0x0008:
+     * the Manticore's spinning dome, a Leviathan's ring) it is a ghosted,
+     * smeared ring held on screen as long as the ship holds a heading
+     * between frames (Matthew 2026-12-13). Warping the nearer frame alone
+     * keeps it as crisp as a sheet frame; the one source switch mid-gap
+     * steps no more than a sheet frame to its first in-between (measured
+     * on the Manticore). Matthew 2026-12-16: nearer for every ship.
+     * Default (when absent) 'both'.
      */
     readonly sources?: InterpolationSources;
 }
