@@ -33,10 +33,11 @@ steps:
     args: ['push', 'gcr.io/$PROJECT_ID/nova:dev']
     waitFor: ['build_image']
 
-  # Deploy to cloud run. The service runs ONE instance (max instances 1, a
-  # service setting this deploy keeps): every multiplayer room lives in that
-  # one process, and horizontal scaling is not supported. See README.md,
-  # "Topology: one process owns every room" (#406).
+  # Deploy to cloud run. The service runs ONE instance (--max-instances=1,
+  # restated on every deploy so a recreated service or a console change
+  # can't drift): every multiplayer room lives in that one process, and
+  # horizontal scaling is not supported. See README.md, "Topology: one
+  # process owns every room" (#406).
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: gcloud
     args:
@@ -50,6 +51,7 @@ steps:
       - '--platform'
       - 'managed'
       - '--execution-environment=gen2'
+      - '--max-instances=1'
       - '--add-volume=name=nova_data,type=cloud-storage,bucket=novajs-static-data'
       - '--add-volume-mount=volume=nova_data,mount-path=/mnt/nova_data'
       - '--set-env-vars=NOVA_DATA_PATH=/mnt/nova_data'
