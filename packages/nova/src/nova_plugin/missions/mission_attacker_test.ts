@@ -3,10 +3,12 @@ import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { restoreWorld, snapshotWorld } from 'nova_ecs/plugins/snapshot_plugin';
 import { hashWorld } from 'nova_ecs/plugins/world_hash';
 import { World } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
+import { DeltaFrameEncoder, EntityFrame } from '../../communication/simulation_frame.js';
 import {
     getSyntheticGameData,
 } from '../../communication/simulation_test_fixture.js';
@@ -18,7 +20,8 @@ import { NpcComponent } from '../npc/index.js';
 import {
     ActiveMission, ControlledByComponent, GOAL_DESTROY,
     MISSION_JUMP_IN_DELAY_MS, MissionsComponent,
-    MissionShipComponent, ShipObjective, swornFoeOf,
+    MissionShipComponent, PendingMissionJumpComponent, ShipObjective,
+    swornFoeOf,
 } from '../player/index.js';
 import { LegalRecordsComponent } from '../reputation/index.js';
 import { completeEntity } from '../spawn/index.js';
@@ -295,5 +298,36 @@ describe('a ShipBehav 0 ("always attack the player") special ship', () => {
                 .get(MissionShipComponent))).toBeUndefined();
             expect(attacksDuring(world, PLAYER)).toBeFalse();
             expect(await brackets(world)).toBe('neutral');
+        });
+});
+
+describe('a ShipStart 1 special ship in hyperspace', () => {
+    it('reaches the display only on its arrival tick, and then in full',
+        async () => {
+            // The display draws a graphic at the origin until a position
+            // moves it, so a pending ship it held stood at (0, 0) — on
+            // the player at a session start — for the whole delay.
+            const world = await scenario({ behavior: 0, specialAt: 'jump' });
+            const serializer = world.resources.get(SerializerResource)!;
+            const encoder = new DeltaFrameEncoder();
+            const sent = (frame: EntityFrame) => [
+                ...frame.added.map(([uuid]) => uuid),
+                ...frame.changed.map(([uuid]) => uuid)];
+            const first = encoder.encode(world, serializer);
+            expect(sent(first)).toContain(PLAYER);
+            expect(sent(first)).not.toContain(SPECIAL);
+            for (let i = 0; i < jumpInTicks() - 1; i++) {
+                world.step();
+                expect(sent(encoder.encode(world, serializer)))
+                    .withContext(`tick ${i + 1}`).not.toContain(SPECIAL);
+            }
+            world.step();
+            const arrival = encoder.encode(world, serializer);
+            const added = new Map(arrival.added);
+            const names = added.get(SPECIAL)?.components
+                .map(([name]) => name);
+            expect(names).toContain(MovementStateComponent.name);
+            expect(names).toContain(MissionShipComponent.name);
+            expect(names).not.toContain(PendingMissionJumpComponent.name);
         });
 });

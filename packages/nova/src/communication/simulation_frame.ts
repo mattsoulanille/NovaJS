@@ -8,6 +8,7 @@ import { cloneEncoded, SnapshotPoliciesResource } from "nova_ecs/plugins/snapsho
 import { Time, TimeResource } from "nova_ecs/plugins/time_plugin";
 import { World } from "nova_ecs/world";
 import { CreateTime, ProjectileDataComponent } from "../nova_plugin/core/index.js";
+import { PendingMissionJumpComponent } from "../nova_plugin/player/index.js";
 import {
     PACKED_PROJECTILE_STRIDE, PackedProjectilesPacket, projectileIdKey,
 } from "./packed_render_frame.js";
@@ -538,6 +539,15 @@ export class DeltaFrameEncoder {
 
         for (const [uuid, entity] of world.entities) {
             if (uuid === "singleton") {
+                continue;
+            }
+            // A mission ship still in hyperspace (PendingMissionJump) is
+            // not in the system yet. It has no MovementState, so a display
+            // that held it would draw its sprite at the origin (every
+            // graphic starts there and only ObjectDrawSystem, which needs a
+            // position, moves it), list it, hover it and beep for it. The
+            // display first sees it, in full, on its arrival tick.
+            if (entity.components.has(PendingMissionJumpComponent)) {
                 continue;
             }
             if (packProjectiles) {

@@ -13,8 +13,8 @@ import { Component } from 'nova_ecs/component';
 export const MISSION_JUMP_IN_DELAY_MS = 2000;
 
 /** Reserve the ship's identity and roster slot while it is in hyperspace.
- * Until arrival it has no position for radar, targeting, AI or collisions.
- * `remainingMs`
+ * Until arrival it has no position for radar, targeting, AI or collisions,
+ * and it is not sent to the display (simulation_frame.ts). `remainingMs`
  * counts down by each tick's delta_ms (MissionShipTrackSystem); relative,
  * so a transition retime has nothing to shift. */
 export const PendingMissionJumpType = t.type({
