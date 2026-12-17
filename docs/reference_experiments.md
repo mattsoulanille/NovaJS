@@ -40815,82 +40815,192 @@ before, the 82 px of creep above.
 **Evidence:** `~/.local/share/novaref/evidence/20261203-unarmedesc/`
 (as unarmedesc).
 
-### ShipStart 1 arrival delay (wave 54, PARTIAL), NOVAREF_OWNER=wave54: after the take-off that follows the accept, the mission ship jumps in 2.8-3.05 s after the first frame of flight (one clean sample with Tab; late_a / late_b 2.2 / 3.0 s), arriving about 2,000 px out at over 1,200 px/s and braking to cruise within about 0.8 s; later take-offs in the same system do NOT jump it in again: it is already there, about 600 px out, on radar and Tab-targetable from the first frame (2026-12-16)
+### ShipStart 1 arrival delay (wave 54), NOVAREF_OWNER=wave54: a ShipStart 1 ship jumps in at a RANDOM 2.0-4.0 s after the player's first frame in the system (37 samples, 2.15-3.91 s, mean 3.1 s; the same after a take-off and after a jump, for 1 or 4 ships, slow or fast hulls, hostile or neutral), about 2,000 px from the SYSTEM CENTRE (not the player), heading for the centre at about 1,000-1,300 px/s and braking to its cruise within about 0.8 s whatever its Accel; after a jump the ship comes in from the side the player came from, after a take-off from any bearing; all of a ShipCount arrive together; every jump INTO the system jumps it in again, while a landing and take-off (a day) finds it already there, a few hundred px out (2026-12-16)
 
-**Question** (Forgejo #411): NovaJS holds a ShipStart 1 ship off radar for
-a guessed 2.0 s. How long does the original take (fixed or random), does it
-depend on arrival by jump vs lift-off, ShipCount or hull speed, and where and
-how fast does the ship appear?
+**Question** (Forgejo #411, then #412 / #413): NovaJS held a ShipStart 1
+ship off radar for a guessed 2.0 s (then the partial measurement's
+`MISSION_JUMP_IN_DELAY_MS` {min: 2000, max: 3200}). How long does the
+original take, fixed or random? Does it depend on arriving by jump or by
+lift-off, ShipCount or hull speed? Where and how fast does the ship appear:
+is the ~2,000 px from the player or from the system centre (#412)? Does
+the immediate placement after a later take-off persist through a jump out
+and back, or a day (#413)?
 
 **Rig.** Run-only plug-in `scripts/novaref/kits/w54_shipstart.mjs` (modes
 by `W54_MODE`; no shared-kit ids: overrides of kit shïp 721 Kit Disc Red,
-düde 560, sÿst 2153 / 1469 / 1470, spöb 1096, plus the free mïsn 997 and
-bit 9360). Kit Fight Range rebuilt with no traffic and only its port at
-(0, 0); mïsn 997 offered on landing there (ShipStart 1, ShipSyst -1,
-ShipCount 1, düde 560: AI 3 of the always-hostile gövt 362, the red disc
-at Speed / Accel 300 with one Kit Raider Gun). Pilot: Kit Lancer (703), no
-weapons, no escorts, at Kit Fight Port. Scenario: land, accept (Return),
-record (window, 30 fps), then per take-off `Return` (Leave) and Tab every
-~250 ms for 12 s, then `l l` to land again. **t0** = the first frame of
-flight: the spaceport picture gives way to ONE black frame, then space
-(`play` mean of the play area); t0 is the first space frame, 0.055-0.086 s
-after the Leave press stamp. Readings per frame (`tools/frames.mjs`): radar
-dots (the radar is redrawn only about every 0.25 s, 7-8 recorded frames, so
-a radar time is late by 0-0.25 s), and the target panel (a Tab that finds
-the ship shows "Kit Disc Red" within 2 frames of its stamp). Summaries
-`tools/summ.mjs`. Radar scale about 32 world px per radar px (31.5-33 in
-earlier waves).
+düde 560, sÿst 2153 / 1469 / 1470, spöb 1096, plus the free mïsn 997, bit
+9360 and spöb 1292 / 1293 used run-only). The ship: the red disc (24 px,
+no running lights), Shield 600 / Armor 900, one Kit Raider Gun, Turn 60,
+Speed / Accel 300 unless said; düde 560 AI 3 of the always-hostile gövt
+362 (`l1n`: gövt 363, AI 4). mïsn 997 is offered on landing (AvailLoc 3),
+ShipStart 1, no goal, no cargo. Pilot: the Kit Lancer (703), unarmed, no
+escorts.
+- **Lift-off at the centre** (`l1`, `l4` ShipCount 4, `slow` Speed /
+  Accel 50, `fast` 1000, `l1n`): Kit Fight Range with no traffic and only
+  its port at (0, 0); ShipSyst -1. Land, accept, record, then twice: Leave,
+  Tab every ~250 ms for 12 s, `l l`.
+- **Jump into the ship's system** (`j1`): Kit Chain Alpha (port spöb
+  1096 at (2000, 0)) and Bravo linked only to each other, a decoration
+  marker at each CENTRE (so the radar shows the centre); ShipSyst 1470
+  (Bravo). Accept at Alpha, Leave, then five times: `\ j` to Bravo with
+  Tab every ~250 ms (Down held from 2.5 to 7.5 s after `j` to stop the
+  arrival coast), `\ j` back to Alpha.
+- **Lift-off off-centre and jump re-entries** (`re`, #412 / #413): the
+  same chain with the ship's system ALPHA (ShipSyst -1): the first
+  take-off is from the port 2,000 px east of Alpha's centre; then twice a
+  jump to Bravo and back into Alpha with the Tab spam.
 
-| sample | take-off | Tab: last miss / first hit (press, s after t0) | radar first (s after t0) | first radar fix (radar px from the player) | then |
-|---|---|---|---|---|---|
-| l1_a #1 | first after the accept | 2.753 / 3.001 (panel at 3.067) | 3.233 | (12, 55): about 1,800 px | 9 radar px in the next 0.23 s (~1,250 px/s), 5 px in 0.27 s (~600 px/s), 2 px in 0.23 s (~270 px/s), then ~1 px per 0.25-0.5 s (cruise) toward the player |
-| late_b (fnotarget) | first after the accept | (no Tab) | 3.0 (frame 68 -> 158) | (14, 64): about 2,100 px | the same braking profile |
-| late_a (fnotarget) | first after the accept | (no Tab) | 2.2 after the Leave | | |
-| l1_a #2 | 2nd | first Tab, 0.297 | **0.0** (first space frame) | (-6, 18): ~600 px | still for 1.3 s, then cruise in |
-| l1_a #3 | 3rd | first Tab, 0.295 | **0.0** | (14, -15): ~660 px | still 1.7 s, then cruise |
-| l1_a #4 | 4th | first Tab, 0.271 | **0.0** | (13, -15): ~630 px | still ~1 s, then cruise |
-| l1_a #5 | 5th | first Tab, 0.279 | (within the 4 px player ring, ~130 px) | | it was already beside the player |
+**Timing.** Recordings are the window crop at 30 fps (variable frame
+times; every time below is a frame pts, in s). **t0 = the first frame of
+flight**: after a Leave the spaceport picture gives way to exactly ONE
+black frame, then space; t0 is the first space frame, 0.05-0.09 s after the
+Leave press stamp. After a jump t0 is the first frame of the new system:
+the radar keeps the old system's dots (receding about 12 radar px a
+refresh) or none through the ride, the one white flash frame is not always
+captured, and t0 is the first frame whose new radar dots are still in
+place 0.4 s later, 4.78-4.83 s after the `j` press. **Readings**
+(`tools/frames.mjs`, `tools/summ.mjs`, `tools/agg.py`, `tools/table.py`):
+the target panel (a Tab that finds the ship shows "Kit Disc Red" 2 frames
+after its stamp, so the arrival lies between the last missing Tab and the
+first finding one: a 0.25 s window, the main measure) and the radar dots
+(the radar is redrawn only every 7-8 recorded frames, about 0.25 s, so a
+radar time is up to 0.25 s late). Radar scale **31.5 world px per radar
+px** (calibrated on Alpha's centre marker, 2,000 px from its port, 63.5
+radar px). The first radar fix of an arrival is 0-0.25 s after it, while
+the ship is still fast, so the arrival point lies up to ~300 px farther out
+along its track than that fix.
 
-**Findings so far.**
-1. The take-off after the accept: the ship is neither on the radar nor
-   targetable until it arrives; it arrives (Tab-targetable) 2.8-3.05 s
-   after t0 in l1_a, on the radar by 3.0 s in late_b and 2.2 s after the
-   Leave in late_a: about **2-3 s, probably random** (three samples, a
-   spread of ~0.8 s).
-2. It arrives about 2,000 px out (first fixes 1,800-2,100 px, read 0-0.25 s
-   after the arrival at over 1,200 px/s), heading for the player (who sits
-   at the system centre here, so player and centre are not told apart), and
-   brakes from over 1,200 px/s to its cruise in about 0.8 s: a hyperspace
-   arrival, not a placement at a jump ring at cruise speed.
-3. **Later take-offs in the same system do not jump it in again**: from the
-   second take-off on it is on the radar in the FIRST space frame, about
-   600-660 px out (once beside the player), targetable at the first Tab,
-   sitting still 1-1.7 s before it moves. So ShipStart 1 applies once (the
-   first placement after the accept), and a re-entry by landing places the
-   ship like an ordinary one.
+**Samples: every jump-in** (37; `agg.tsv` / `table.md` in the evidence).
+"Player from the centre" is at the first radar fix (in the jump rows after
+the Down stop; the jump arrival itself is about 1,350 px out). Bearings are
+clockwise from up.
 
-**Not done (stopped at the hub's hand-back call; and a foreign driver
-appeared on seal, see below):** the 8-sample set for the first take-off
-(only 1 clean Tab sample here + 2 radar-only from fnotarget), the jump
-arrival case (`W54_MODE=j1`: Kit Chain Alpha port -> Bravo, ShipSyst 1470),
-ShipCount 4 (`l4`), slow / fast hulls (`slow`, `fast`) and the neutral AI 4
-(`l1n`). Generator and queue are ready: `tools/gen.mjs`, `tools/queue.sh
-l1:b l1:c ... j1:a l4:a slow:a fast:a` (the lift scenarios now do 2
-take-offs each, since only the first gives a sample).
+| sample | entry | Tab: last miss, first hit (s after t0) | panel shows it | first radar dot | from the centre (px) | from the player (px) | bearing from the centre (deg, 0 = up) | player from the centre | first radar speed (px/s) |
+|---|---|---|---|---|---|---|---|---|---|
+| fast_b #1 | lift, centre, Speed 1000 | (3.78, 4.03] | 4.1 | 4 | 1964 | 1964 | 254 | (0, 0) | 1283 |
+| fast_c #1 | lift, centre, Speed 1000 | (2.51, 2.77] | 2.833 | 3 | 1613 | 1613 | 348 | (0, 0) | 956 |
+| j1_a #1 | jump into Bravo | (3.15, 3.40] | 3.467 | 3.5 | 1780 | 631 | 268 | (-1150, 16) | 826 |
+| j1_a #2 | jump into Bravo | (2.57, 2.82] | 2.867 | 2.7 | 1750 | 602 | 267 | (-1150, 16) | 1352 |
+| j1_a #3 | jump into Bravo | (2.84, 3.14] | 3.2 | 3.3 | 1907 | 762 | 272 | (-1150, 16) | 1180 |
+| j1_a #4 | jump into Bravo | (3.62, 3.87] | 3.933 | 3.9 | 2108 | 970 | 264 | (-1150, 16) | 1068 |
+| j1_a #5 | jump into Bravo | (3.13, 3.38] | 3.433 | 3.267 | 2005 | 865 | 274 | (-1150, 16) | 1190 |
+| j1_b #1 | jump into Bravo | (2.08, 2.33] | 2.4 | 2.467 | 1911 | 779 | 274 | (-1150, 47) | 946 |
+| j1_b #2 | jump into Bravo | (2.83, 3.13] | 3.2 | 3.267 | 1848 | 718 | 274 | (-1150, 47) | 1082 |
+| j1_b #3 | jump into Bravo | (3.14, 3.38] | 3.433 | 3.433 | 1976 | 841 | 275 | (-1150, 16) | 944 |
+| j1_b #4 | jump into Bravo | (3.37, 3.62] | 3.667 | 3.567 | 2066 | 918 | 267 | (-1150, 16) | 1072 |
+| j1_b #5 | jump into Bravo | (3.12, 3.38] | 3.433 | 3.5 | 2068 | 922 | 266 | (-1150, 16) | 1068 |
+| l1_a #1 | lift, centre | (2.75, 3.00] | 3.067 | 3.233 | 1773 | 1773 | 168 | (0, 0) | 1241 |
+| l1_b #1 | lift, centre | (3.26, 3.50] | 3.567 | 3.533 | 2037 | 2037 | 39 | (0, 0) | 1142 |
+| l1_c #1 | lift, centre | (2.27, 2.52] | 2.567 | 2.733 | 1584 | 1584 | 343 | (0, 0) | 859 |
+| l1_d #1 | lift, centre | (3.50, 3.74] | 3.8 | 3.767 | 1931 | 1931 | 242 | (0, 0) | 794 |
+| l1_e #1 | lift, centre | (3.26, 3.51] | 3.567 | 3.5 | 2216 | 2216 | 276 | (0, 0) | 1068 |
+| l1_f #1 | lift, centre | (2.76, 3.01] | 3.067 | 3 | 1853 | 1853 | 305 | (0, 0) | 1090 |
+| l1_g #1 | lift, centre | (3.72, 3.97] | 4.033 | 4.067 | 1860 | 1860 | 231 | (0, 0) | 1005 |
+| l1_h #1 | lift, centre | (2.28, 2.54] | 2.6 | 2.5 | 2080 | 2080 | 92 | (0, 0) | 1062 |
+| l1n_a #1 | lift, centre, neutral AI 4 | (3.50, 3.75] | 3.8 | 3.733 | 1954 | 1954 | 88 | (0, 0) | 1212 |
+| l4_a #1 | lift, centre, 4 ships | (3.02, 3.27] | 3.333 | 3.5 | 1662 | 1662 | 207 | (0, 0) | 1030 |
+| l4_c #1 | lift, centre, 4 ships | (3.01, 3.25] | 3.3 | 3.467 | 2082 | 2082 | 350 | (0, 0) | 984 |
+| re_a #1 | lift 2,000 px off-centre | (2.77, 3.02] | 3.067 | 2.967 | 1912 | 1228 | 127 | (2000, 16) | 854 |
+| re_a #2 | jump back into Alpha | (2.11, 2.35] | 2.433 | 2.4 | 1942 | 749 | 86 | (1213, 47) | 951 |
+| re_a #3 | jump back into Alpha | (3.17, 3.41] | 3.467 | 3.533 | 1940 | 727 | 93 | (1213, 47) | 826 |
+| re_b #1 | lift 2,000 px off-centre | (3.48, 3.73] | 3.8 | 10.6: it arrived OUT of the radar's reach (> 2,770 px from the player) and flew into it | (840 when first seen) | (2,790 when first seen) | (247 when first seen) | (2000, 16) | 135 |
+| re_b #2 | jump back into Alpha | (3.67, 3.92] | 4 | 3.9 | 1757 | 550 | 96 | (1213, 47) | 1224 |
+| re_b #3 | jump back into Alpha | (2.35, 2.59] | 2.667 | 2.633 | 1948 | 741 | 96 | (1213, 47) | 1062 |
+| re_c #1 | lift 2,000 px off-centre | (3.76, 4.00] | 4.033 | 4 | 1757 | 2780 | 186 | (2000, 16) | 1224 |
+| re_c #2 | jump back into Alpha | (2.56, 2.80] | 2.867 | 2.9 | 1689 | 498 | 86 | (1213, 47) | 951 |
+| re_c #3 | jump back into Alpha | (2.09, 2.34] | 2.4 | 2.5 | 1942 | 731 | 94 | (1213, 47) | 826 |
+| re_d #1 | lift 2,000 px off-centre | (2.03, 2.28] | 2.333 | 2.267 | 2183 | 1605 | 46 | (2000, 16) | 1338 |
+| re_d #2 | jump back into Alpha | (3.18, 3.42] | 3.467 | 3.533 | 2133 | 927 | 95 | (1213, 16) | 1068 |
+| re_d #3 | jump back into Alpha | (3.39, 3.64] | 3.7 | 3.767 | 1754 | 558 | 85 | (1213, 16) | 955 |
+| slow_a #1 | lift, centre, Speed 50 | (3.52, 3.77] | 3.833 | 4.033 | 1622 | 1622 | 262 | (0, 0) | 834 |
+| slow_b #1 | lift, centre, Speed 50 | (3.49, 3.74] | 3.8 | 3.733 | 1733 | 1733 | 179 | (0, 0) | 944 |
 
-**Answer so far (for #411).** Use a delay of about 2-3 s from the first
-frame in space, drawn at random (uniform 2.0-3.2 s fits the three samples;
-not yet confirmed with 8), during which the ship is neither drawn, on the
-radar, nor targetable; then put it about 2,000 px from the player (or the
-centre: not separated yet) coming in at hyperspace-arrival speed (over
-1,200 px/s) and braking to cruise within ~0.8 s, rather than at the jump
-ring at its cruise speed. Only the first placement after the accept does
-this; later entries by landing place the ship at once.
+Delay (Tab window midpoints, s after t0): n = 37, 2.15-3.91, mean 3.13,
+median 3.26, sd 0.52; every window lies inside 2.03-4.03. By condition:
+the 8 lift-offs at the centre (`l1`) 2.40-3.85 (mean 3.10); all 19
+lift-offs 2.15-3.91 (mean 3.21); the 18 jump entries 2.21-3.79 (mean
+3.04); ShipCount 4 3.14 / 3.13; Speed 50 3.65 / 3.62; Speed 1000 3.91 /
+2.64; neutral AI 4 3.63. Sorted: 2.15 2.21 2.21 2.23 2.40 2.41 2.47 2.64
+2.68 2.69 2.88 2.88 2.90 2.98 2.99 3.13 3.15 3.25 3.25 3.26 3.27 3.29 3.30
+3.38 3.38 3.50 3.52 3.60 3.62 3.62 3.62 3.65 3.75 3.79 3.85 3.88 3.91.
+Earlier: fnotarget's late_b 3.0 s (radar), late_a 2.2 s after the Leave.
+
+**Later entries without a jump-in** (#413): the second take-off of every
+lift-off run (15 runs; each landing and take-off also passes a day) found
+the ship ALREADY in the system: on the radar in the first space frame,
+141-937 px from the player at the centre (l1 runs 348-761 px), and
+Tab-targetable at the first Tab (0.27-0.30 s after t0); in l1_a it sat
+still 1-1.7 s, then moved at its cruise, and its four later take-offs (four
+days) were all like this; with ShipCount 4 all four were there at once. A JUMP back into the system is a new arrival every time: 4
+re-entries into Bravo in each `j1` run and 2 into Alpha in each `re` run
+(after the lift-off's own jump-in there), 18 in all, each a jump-in after
+the same random delay (the jump rows above). Arrivals in the other system
+(Alpha in `j1`, Bravo in `re`) never brought the ship.
+
+**Findings.**
+1. **The delay is random, 2.0-4.0 s** from the first frame in the system,
+   and does not depend on how the player arrived (lift-off or jump, mean
+   3.2 vs 3.0 s), the ShipCount, the hull's speed or the govt / AI. Until
+   then the ship is not drawn, not on the radar and not targetable.
+2. **All of a ShipCount arrive together:** both ShipCount 4 runs showed all
+   four ships' dots in the same radar refresh (3.47 / 3.50 s), within
+   ~300 px of each other.
+3. **Where (#412): about 2,000 px from the system CENTRE, not from the
+   player.** First fixes at 1,584-2,216 px from the centre (the arrival
+   itself up to ~300 px farther out) whether the player sat at the centre,
+   2,000 px off it (re: 1,228-2,780 px from the player; re_b's arrived
+   beyond the radar's 2,770 px reach and flew in 7 s later) or ~1,200 px
+   off it after a jump (498-970 px from the player). The ship flies in
+   TOWARD THE CENTRE (re_a's track from the off-centre port ran away from
+   the player).
+4. **Bearing:** after a lift-off any bearing (39-350 degrees at the centre
+   port; 46, 127, 186 and ~250 from Alpha's port, whose only link is due
+   east). After a JUMP the ship comes in from the side the player came
+   from, within about 6 degrees: Bravo arrivals at 264-275 (the player
+   came from Alpha, west), Alpha re-entries at 85-96 (from Bravo, east).
+   Each system here has only that one link, so "the player's origin" and
+   "the linked system" are not told apart.
+5. **Speed: a hyperspace arrival, the same for every hull.** The first two
+   radar fixes give 794-1,352 px/s (Speed 50: 834 / 944; Speed 1000: 1,283
+   / 956; Speed 300: 794-1,352), then the ship brakes in about 0.8 s to its
+   own cruise (radar steps of 8-9, 5, 2, then 1 radar px a refresh for the
+   Speed 50 and 300 hulls; the Speed 1000 hull to ~2-2.5 a refresh, about
+   300 px/s). An Accel-50 hull braked from ~1,000 px/s to ~30 px/s in under
+   a second, so the braking is not the hull's Accel.
+
+**NovaJS (main c9e45182):** `MISSION_JUMP_IN_DELAY_MS` {min: 2000, max:
+3200} (`N/nova_plugin/missions/mission_ship_spawn.ts`, from the partial
+section) is too narrow: 14 of the 37 arrivals came certainly after 3.2 s (their
+whole Tab window above it), the latest at 3.78-4.03 s. Not changed
+here (measuring only).
+
+**Answer.** Use **MISSION_JUMP_IN_DELAY_MS = {min: 2000, max: 4000}**,
+uniform, from the first frame the player is in the system (after a Leave,
+or the arrival frame of a jump), the same for every ShipCount (one draw for
+all of a mission's ships, which arrive together), hull and govt. During the
+delay the ship is neither drawn, on the radar nor targetable. Then place it
+about **2,000 px from the system centre** (not the player) heading for the
+centre at hyperspace-arrival speed (about 1,000-1,300 px/s when first seen,
+whatever the hull) and brake it to its cruise within about 0.8 s; after a
+jump bring it in on the bearing the player came from, after a lift-off on a
+random bearing. Do it on every entry by JUMP into the ship's system; on a
+take-off after a landing in that system (a day later), place the ship at
+once a few hundred px out with no delay.
+
+Confidence: high for the range and for the centre reference (37 delays, 4
+off-centre lift-offs and 18 off-centre jump entries), for "every jump
+re-entry jumps in again" (18) and "a take-off finds it there" (15); medium
+for the bearing rule after a jump (one-link systems only) and for "all four
+together" (2 runs); the exact arrival distance (vs the first fix) and speed
+profile are radar-limited (31.5 px and 0.25 s).
 
 **Evidence:** `~/.local/share/novaref/evidence/20261216-w54/`
-(`runs/l1_a/20261216-191137-w54_l1/`: shots, `recording.mp4`,
-`recording.events.json`, `frames.jsonl`; `tools/`, `scen/`, `pilotspecs/`;
-pilots in `~/.local/share/novaref/pilots/w54/w54_*`).
+(`runs/<case>_<sample>/<ts>-w54_<case>/`: shots, `recording.mp4`,
+`recording.events.json`, `frames.jsonl`; `agg.tsv`, `table.md`; `tools/`
+gen.mjs, queue.sh, frames.mjs, summ.mjs, agg.py, table.py; `scen/`,
+`pilotspecs/`; pilots `~/.local/share/novaref/pilots/w54/w54_*`). l4_b and
+fast_a failed at open_pilot ("panel still open") and were rerun as l4_c /
+fast_c; l1_h's first attempt hit the Enter Ship flake (retry1 used).
 
 ## Pending
 

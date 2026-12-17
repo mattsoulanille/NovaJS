@@ -34,6 +34,15 @@
  *   fast  lift-off, ShipCount 1, Speed / Accel 1000
  *   l1n   lift-off, ShipCount 1, neutral (gövt 363, AI 4)
  *   j1    jump arrival in Bravo, ShipCount 1, Speed / Accel 300
+ *   re    (#412 / #413) the jump rig with the mission's ship in ALPHA
+ *         (ShipSyst -1, offered at spöb 1096): the first take-off is 2,000 px
+ *         off Alpha's centre (where an arrival is measured from), then the
+ *         player jumps to Bravo and back (does a jump re-entry jump it in
+ *         again?).
+ *
+ * Both jump modes put a decoration marker at each system's CENTRE (spöb
+ * 1292 in Bravo, 1293 in Alpha: clones of Kit Sub Mark, free ids used
+ * run-only), so the radar shows where the centre is.
  */
 import testkit from "./testkit.mjs";
 
@@ -45,6 +54,7 @@ const MODES = {
     fast: { count: 1, speed: 1000, neutral: false, jump: false },
     l1n: { count: 1, speed: 300, neutral: true, jump: false },
     j1: { count: 1, speed: 300, neutral: false, jump: true },
+    re: { count: 1, speed: 300, neutral: false, jump: true, alpha: true },
 };
 const M = MODES[MODE];
 if (!M) throw new Error(`unknown W54_MODE ${MODE}`);
@@ -80,6 +90,7 @@ const port = kit("spöb", 2154);
 const fight = kit("sÿst", 2153);
 const alpha = kit("sÿst", 1469);
 const bravo = kit("sÿst", 1470);
+const subMark = kit("spöb", 2046);
 
 const resources = [
     over("shïp", 721, {
@@ -94,16 +105,18 @@ const resources = [
     {
         type: "mïsn", id: 997, name: "W54 ShipStart 1", clone: "mïsn:128",
         set: { ...misnBase, availBits: `b${BIT}`, onAccept: `!b${BIT}`, shipDude: 560, shipCount: M.count,
-            ...(M.jump ? { availStel: 1096, shipSyst: 1470 } : {}) },
+            ...(M.jump ? { availStel: 1096, shipSyst: M.alpha ? -1 : 1470 } : {}) },
     },
     { type: "dësc", id: 4000 + 997 - 128, text: `W54 ShipStart 1 (wave-54 run-only mission 997, bit ${BIT}, mode ${MODE}).` },
 ];
 if (M.jump) {
     resources.push(
-        { ...alpha, set: { ...alpha.set, links: [1470, ...none16].slice(0, 16), spobs: [1096, ...none16].slice(0, 16),
+        { ...alpha, set: { ...alpha.set, links: [1470, ...none16].slice(0, 16), spobs: [1096, 1293, ...none16].slice(0, 16),
             dudes: none8, dudeProbs: zero8, avgShips: 0 } },
-        { ...bravo, set: { ...bravo.set, links: [1469, ...none16].slice(0, 16), spobs: none16,
+        { ...bravo, set: { ...bravo.set, links: [1469, ...none16].slice(0, 16), spobs: [1292, ...none16].slice(0, 16),
             dudes: none8, dudeProbs: zero8, avgShips: 0 } },
+        { type: "spöb", id: 1292, name: "W54 Bravo Centre", clone: subMark.clone, set: { ...subMark.set, x: 0, y: 0 } },
+        { type: "spöb", id: 1293, name: "W54 Alpha Centre", clone: subMark.clone, set: { ...subMark.set, x: 0, y: 0 } },
         { type: "spöb", id: 1096, name: "Kit Chain Start", clone: port.clone, set: { ...port.set, x: 2000, y: 0 } },
     );
 } else {
