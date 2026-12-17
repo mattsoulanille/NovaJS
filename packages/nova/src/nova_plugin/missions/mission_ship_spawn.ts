@@ -9,7 +9,7 @@ import { FiringGroupComponent, markImmuneToPlayer } from '../ship/index.js';
 import { auxShipsMatchSystem, SystemInfo } from './mission_ship_logic.js';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import {
-    MISSION_JUMP_IN_DELAY_MS, MissionShipComponent, PendingMissionJumpComponent,
+    MissionShipComponent, missionJumpInDelayMs, PendingMissionJumpComponent,
 } from '../player/index.js';
 import {
     GOAL_CHASE_OFF, GOAL_ESCORT, GOAL_RESCUE, ShipObjective, shipsToSpawn, GOAL_NONE,
@@ -600,10 +600,11 @@ async function buildShip(ctx: SpawnContext, missionId: string,
     }
 
     if (options.shipStart === 1 && !arrival && !options.replace) {
-        // Bible: "after a short delay" (MISSION_JUMP_IN_DELAY_MS, a
-        // GUESS). Aux ships have no ShipStart field.
+        // Bible: "after a short delay": a random 2.0-3.2 s
+        // (MISSION_JUMP_IN_DELAY_MS, partly measured, wave 54), drawn
+        // after this ship's placement. Aux ships have no ShipStart field.
         ship.components.set(PendingMissionJumpComponent, {
-            remainingMs: MISSION_JUMP_IN_DELAY_MS,
+            remainingMs: missionJumpInDelayMs(ctx.random),
             movement: ship.components.get(MovementStateComponent)!,
         });
         ship.components.delete(MovementStateComponent);

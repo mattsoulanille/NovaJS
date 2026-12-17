@@ -5,12 +5,26 @@ import { Component } from 'nova_ecs/component';
 /**
  * How long an independent mïsn ShipStart 1 ship ("Jump in from hyperspace
  * after a short delay", Bible) stays in hyperspace before it appears at the
- * jump ring. GUESS pending a measurement on the original: Seal's late_a/b
- * (docs/reference_experiments.md) first saw such a hostile on the radar
- * 2.2 / 3.3 s after the take-off, and that includes its approach. The one
- * place the delay is set: specs derive their tick counts from it.
+ * jump ring: a uniform draw from this range (min === max makes it fixed).
+ * PARTIAL measurement (docs/reference_experiments.md "ShipStart 1 arrival
+ * delay (wave 54, PARTIAL)"): off the radar and untargetable 3.0 s
+ * (targetable), 3.0 s and 2.2 s (radar) after the first frame in space,
+ * probably random; uniform 2.0-3.2 s fits the three samples. The one place
+ * the delay is set: specs derive their tick counts from the drawn value.
  */
-export const MISSION_JUMP_IN_DELAY_MS = 2000;
+export const MISSION_JUMP_IN_DELAY_MS = { min: 2000, max: 3200 } as const;
+
+/**
+ * Draws a ShipStart 1 ship's delay (MISSION_JUMP_IN_DELAY_MS). `random` is
+ * the spawn's own source (mission_ship_spawn's ctx.random, like the ship's
+ * bearing): the ship is built outside the simulation and the drawn value
+ * rides its insertion record, so every peer counts down the same delay.
+ * Whole milliseconds.
+ */
+export function missionJumpInDelayMs(random: () => number): number {
+    const { min, max } = MISSION_JUMP_IN_DELAY_MS;
+    return Math.round(min + random() * (max - min));
+}
 
 /** Reserve the ship's identity and roster slot while it is in hyperspace.
  * Until arrival it has no position for radar, targeting, AI or collisions,

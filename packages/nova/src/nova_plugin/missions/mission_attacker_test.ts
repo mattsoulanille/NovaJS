@@ -22,7 +22,7 @@ import { ControlBitsComponent } from '../ncb/index.js';
 import { NpcComponent } from '../npc/index.js';
 import {
     ActiveMission, ControlledByComponent, GOAL_DESTROY,
-    MISSION_JUMP_IN_DELAY_MS, MissionsComponent,
+    MissionsComponent,
     MissionShipComponent, PendingMissionJumpComponent, ShipObjective,
     swornFoeOf,
 } from '../player/index.js';
@@ -199,10 +199,11 @@ function attacksDuring(world: World, whom: string, steps = STEPS): boolean {
     return attacked;
 }
 
-/** The tick a delayed ShipStart 1 ship arrives on, counted from the tick
- * it was inserted: MissionShipTrackSystem's own countdown. */
-function jumpInTicks(): number {
-    let left = MISSION_JUMP_IN_DELAY_MS;
+/** The tick the special ship, still in hyperspace, arrives on, counted
+ * from now: MissionShipTrackSystem's own countdown of its drawn delay. */
+function jumpInTicks(world: World): number {
+    let left = world.entities.get(SPECIAL)!.components
+        .get(PendingMissionJumpComponent)!.remainingMs;
     let ticks = 0;
     while (left > 0) {
         left -= SIMULATION_STEP_MS;
@@ -222,13 +223,14 @@ async function brackets(world: World) {
 describe('a ShipBehav 0 ("always attack the player") special ship', () => {
     it('can only be targeted after jumping in, including on replay', async () => {
         const world = await scenario({ behavior: 0, specialAt: 'jump' });
-        const half = Math.floor(jumpInTicks() / 2);
+        const ticks = jumpInTicks(world);
+        const half = Math.floor(ticks / 2);
         run(world, half);
         const halfway = snapshotWorld(world);
         const arrive = () => {
             const target = () => world.entities.get(PLAYER)!.components
                 .get(TargetComponent)?.target;
-            run(world, jumpInTicks() - half - 1);
+            run(world, ticks - half - 1);
             applySetTarget(world, 'peer', SPECIAL);
             expect(target()).not.toBe(SPECIAL);
             expect(attacking(world)).toBeUndefined();
@@ -319,7 +321,8 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
             const first = encoder.encode(world, serializer);
             expect(sent(first)).toContain(PLAYER);
             expect(sent(first)).not.toContain(SPECIAL);
-            for (let i = 0; i < jumpInTicks() - 1; i++) {
+            const ticks = jumpInTicks(world);
+            for (let i = 0; i < ticks - 1; i++) {
                 world.step();
                 expect(sent(encoder.encode(world, serializer)))
                     .withContext(`tick ${i + 1}`).not.toContain(SPECIAL);
@@ -337,7 +340,7 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
     it('arrives on the same tick for a late joiner restored mid-delay',
         async () => {
             const world = await scenario({ behavior: 0, specialAt: 'jump' });
-            const half = Math.floor(jumpInTicks() / 2);
+            const half = Math.floor(jumpInTicks(world) / 2);
             run(world, half);
             const onTheWire = JSON.parse(JSON.stringify(
                 wireSnapshotWorld(world))) as WireWorldSnapshot;
@@ -347,7 +350,7 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
                 .get(PendingMissionJumpComponent)?.remainingMs)
                 .toBe(world.entities.get(SPECIAL)!.components
                     .get(PendingMissionJumpComponent)?.remainingMs);
-            const rest = jumpInTicks() - half;
+            const rest = jumpInTicks(world);
             run(world, rest - 1);
             run(joiner, rest - 1);
             expect(joiner.entities.get(SPECIAL)!.components

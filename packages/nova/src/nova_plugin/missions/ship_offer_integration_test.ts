@@ -42,13 +42,14 @@ import { SystemHoldComponent, waitingForRescue } from '../npc/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { DisplayAssetDataInterface } from '../../client/gamedata/display_asset_data.js';
 import { statusQuoteLine } from '../../display/ship_mission_offer_plugin.js';
-import { MISSION_JUMP_IN_DELAY_MS } from '../player/index.js';
+import { Entity } from 'nova_ecs/entity';
+import { PendingMissionJumpComponent } from '../player/index.js';
 import { SIMULATION_STEP_MS } from '../make_system.js';
 
-/** The tick a delayed ShipStart 1 ship arrives on, counted from the tick
- * it was inserted: MissionShipTrackSystem's own countdown. */
-function jumpInTicks(): number {
-    let left = MISSION_JUMP_IN_DELAY_MS;
+/** The tick a ship still in hyperspace arrives on, counted from now:
+ * MissionShipTrackSystem's own countdown of its drawn delay. */
+function jumpInTicks(ship: Entity): number {
+    let left = ship.components.get(PendingMissionJumpComponent)!.remainingMs;
     let ticks = 0;
     while (left > 0) {
         left -= SIMULATION_STEP_MS;
@@ -508,14 +509,19 @@ describe('the Derelict Decoy trap, boarded (mïsn 133)', () => {
             // The auto-aborted ambush stays off radar until its delay
             // expires. In particular, the ordinary ship movement provider
             // must not give the pirates random positions on the first tick.
-            for (let i = 0; i < jumpInTicks() - 1; i++) {
+            // Each drew its own delay, and arrives on exactly its own tick.
+            const arrivals = new Map(pirateUuids.map(uuid =>
+                [uuid, jumpInTicks(world.entities.get(uuid)!)]));
+            const last = Math.max(...arrivals.values());
+            for (let tick = 1; tick <= last; tick++) {
                 world.step();
+                for (const [uuid, arrival] of arrivals) {
+                    expect(world.entities.get(uuid)!.components
+                        .has(MovementStateComponent))
+                        .withContext(`${uuid} at tick ${tick}`)
+                        .toBe(tick >= arrival);
+                }
             }
-            for (const uuid of pirateUuids) {
-                expect(world.entities.get(uuid)!.components
-                    .has(MovementStateComponent)).toBeFalse();
-            }
-            world.step();
             // ShipStart 1, "jump in from hyperspace": they arrive at the
             // jump ring and fly in, rather than materialising next to the
             // player. Every one of them is exactly JUMP_DISTANCE plus its

@@ -12,7 +12,9 @@ import { countsTowardEscortCap, MAX_ESCORTS } from '../escorts/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
 import { EscortPayrollComponent } from '../player/index.js';
 import { ArmorComponent } from '../ship/index.js';
-import { MissionShipComponent, PendingMissionJumpComponent } from '../player/index.js';
+import {
+    MISSION_JUMP_IN_DELAY_MS, MissionShipComponent, PendingMissionJumpComponent,
+} from '../player/index.js';
 import { ShipComponent } from '../ship/index.js';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
@@ -181,6 +183,23 @@ describe('buildMissionShipSpawns', () => {
         expect(await buildMissionShipSpawns(player, OWNER, 'nova:128',
             makeGameData(), makeUniverse(), 0, Math.random, live)).toEqual([]);
     });
+
+    it('draws a delayed jump-in\'s delay from the spawn\'s random, within '
+        + 'MISSION_JUMP_IN_DELAY_MS', async () => {
+            const delayWith = async (draw: number) => {
+                const player = makePlayer(
+                    makeObjective({ shipStart: 1, total: 1 }));
+                const [ship] = await buildMissionShipSpawns(player, OWNER,
+                    'nova:128', makeGameData(), makeUniverse(), 0,
+                    () => draw);
+                return ship.components.get(PendingMissionJumpComponent)!
+                    .remainingMs;
+            };
+            const { min, max } = MISSION_JUMP_IN_DELAY_MS;
+            expect(await delayWith(0)).toBe(min);
+            expect(await delayWith(0.5)).toBe(Math.round((min + max) / 2));
+            expect(await delayWith(0.9999999)).toBe(max);
+        });
 
     it('spawns the remaining ships in the objective system', async () => {
         const objective = makeObjective({ satisfied: 1 });
