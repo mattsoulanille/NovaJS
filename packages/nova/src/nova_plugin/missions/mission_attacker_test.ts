@@ -4,7 +4,10 @@ import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
-import { restoreWorld, snapshotWorld } from 'nova_ecs/plugins/snapshot_plugin';
+import {
+    restoreWireWorldSnapshot, restoreWorld, snapshotWorld, wireSnapshotWorld,
+    WireWorldSnapshot,
+} from 'nova_ecs/plugins/snapshot_plugin';
 import { hashWorld } from 'nova_ecs/plugins/world_hash';
 import { World } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
@@ -329,5 +332,32 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
             expect(names).toContain(MovementStateComponent.name);
             expect(names).toContain(MissionShipComponent.name);
             expect(names).not.toContain(PendingMissionJumpComponent.name);
+        });
+
+    it('arrives on the same tick for a late joiner restored mid-delay',
+        async () => {
+            const world = await scenario({ behavior: 0, specialAt: 'jump' });
+            const half = Math.floor(jumpInTicks() / 2);
+            run(world, half);
+            const onTheWire = JSON.parse(JSON.stringify(
+                wireSnapshotWorld(world))) as WireWorldSnapshot;
+            const joiner = await scenario({ behavior: 0, specialAt: 'jump' });
+            restoreWireWorldSnapshot(joiner, onTheWire, deriveEntityComponents);
+            expect(joiner.entities.get(SPECIAL)!.components
+                .get(PendingMissionJumpComponent)?.remainingMs)
+                .toBe(world.entities.get(SPECIAL)!.components
+                    .get(PendingMissionJumpComponent)?.remainingMs);
+            const rest = jumpInTicks() - half;
+            run(world, rest - 1);
+            run(joiner, rest - 1);
+            expect(joiner.entities.get(SPECIAL)!.components
+                .has(MovementStateComponent)).toBeFalse();
+            run(world, 1);
+            run(joiner, 1);
+            expect(joiner.entities.get(SPECIAL)!.components
+                .has(MovementStateComponent)).toBeTrue();
+            run(world, 10);
+            run(joiner, 10);
+            expect(hashWorld(joiner).hash).toBe(hashWorld(world).hash);
         });
 });
