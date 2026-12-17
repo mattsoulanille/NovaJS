@@ -40815,6 +40815,83 @@ before, the 82 px of creep above.
 **Evidence:** `~/.local/share/novaref/evidence/20261203-unarmedesc/`
 (as unarmedesc).
 
+### ShipStart 1 arrival delay (wave 54, PARTIAL), NOVAREF_OWNER=wave54: after the take-off that follows the accept, the mission ship jumps in 2.8-3.05 s after the first frame of flight (one clean sample with Tab; late_a / late_b 2.2 / 3.0 s), arriving about 2,000 px out at over 1,200 px/s and braking to cruise within about 0.8 s; later take-offs in the same system do NOT jump it in again: it is already there, about 600 px out, on radar and Tab-targetable from the first frame (2026-12-16)
+
+**Question** (Forgejo #411): NovaJS holds a ShipStart 1 ship off radar for
+a guessed 2.0 s. How long does the original take (fixed or random), does it
+depend on arrival by jump vs lift-off, ShipCount or hull speed, and where and
+how fast does the ship appear?
+
+**Rig.** Run-only plug-in `scripts/novaref/kits/w54_shipstart.mjs` (modes
+by `W54_MODE`; no shared-kit ids: overrides of kit shïp 721 Kit Disc Red,
+düde 560, sÿst 2153 / 1469 / 1470, spöb 1096, plus the free mïsn 997 and
+bit 9360). Kit Fight Range rebuilt with no traffic and only its port at
+(0, 0); mïsn 997 offered on landing there (ShipStart 1, ShipSyst -1,
+ShipCount 1, düde 560: AI 3 of the always-hostile gövt 362, the red disc
+at Speed / Accel 300 with one Kit Raider Gun). Pilot: Kit Lancer (703), no
+weapons, no escorts, at Kit Fight Port. Scenario: land, accept (Return),
+record (window, 30 fps), then per take-off `Return` (Leave) and Tab every
+~250 ms for 12 s, then `l l` to land again. **t0** = the first frame of
+flight: the spaceport picture gives way to ONE black frame, then space
+(`play` mean of the play area); t0 is the first space frame, 0.055-0.086 s
+after the Leave press stamp. Readings per frame (`tools/frames.mjs`): radar
+dots (the radar is redrawn only about every 0.25 s, 7-8 recorded frames, so
+a radar time is late by 0-0.25 s), and the target panel (a Tab that finds
+the ship shows "Kit Disc Red" within 2 frames of its stamp). Summaries
+`tools/summ.mjs`. Radar scale about 32 world px per radar px (31.5-33 in
+earlier waves).
+
+| sample | take-off | Tab: last miss / first hit (press, s after t0) | radar first (s after t0) | first radar fix (radar px from the player) | then |
+|---|---|---|---|---|---|
+| l1_a #1 | first after the accept | 2.753 / 3.001 (panel at 3.067) | 3.233 | (12, 55): about 1,800 px | 9 radar px in the next 0.23 s (~1,250 px/s), 5 px in 0.27 s (~600 px/s), 2 px in 0.23 s (~270 px/s), then ~1 px per 0.25-0.5 s (cruise) toward the player |
+| late_b (fnotarget) | first after the accept | (no Tab) | 3.0 (frame 68 -> 158) | (14, 64): about 2,100 px | the same braking profile |
+| late_a (fnotarget) | first after the accept | (no Tab) | 2.2 after the Leave | | |
+| l1_a #2 | 2nd | first Tab, 0.297 | **0.0** (first space frame) | (-6, 18): ~600 px | still for 1.3 s, then cruise in |
+| l1_a #3 | 3rd | first Tab, 0.295 | **0.0** | (14, -15): ~660 px | still 1.7 s, then cruise |
+| l1_a #4 | 4th | first Tab, 0.271 | **0.0** | (13, -15): ~630 px | still ~1 s, then cruise |
+| l1_a #5 | 5th | first Tab, 0.279 | (within the 4 px player ring, ~130 px) | | it was already beside the player |
+
+**Findings so far.**
+1. The take-off after the accept: the ship is neither on the radar nor
+   targetable until it arrives; it arrives (Tab-targetable) 2.8-3.05 s
+   after t0 in l1_a, on the radar by 3.0 s in late_b and 2.2 s after the
+   Leave in late_a: about **2-3 s, probably random** (three samples, a
+   spread of ~0.8 s).
+2. It arrives about 2,000 px out (first fixes 1,800-2,100 px, read 0-0.25 s
+   after the arrival at over 1,200 px/s), heading for the player (who sits
+   at the system centre here, so player and centre are not told apart), and
+   brakes from over 1,200 px/s to its cruise in about 0.8 s: a hyperspace
+   arrival, not a placement at a jump ring at cruise speed.
+3. **Later take-offs in the same system do not jump it in again**: from the
+   second take-off on it is on the radar in the FIRST space frame, about
+   600-660 px out (once beside the player), targetable at the first Tab,
+   sitting still 1-1.7 s before it moves. So ShipStart 1 applies once (the
+   first placement after the accept), and a re-entry by landing places the
+   ship like an ordinary one.
+
+**Not done (stopped at the hub's hand-back call; and a foreign driver
+appeared on seal, see below):** the 8-sample set for the first take-off
+(only 1 clean Tab sample here + 2 radar-only from fnotarget), the jump
+arrival case (`W54_MODE=j1`: Kit Chain Alpha port -> Bravo, ShipSyst 1470),
+ShipCount 4 (`l4`), slow / fast hulls (`slow`, `fast`) and the neutral AI 4
+(`l1n`). Generator and queue are ready: `tools/gen.mjs`, `tools/queue.sh
+l1:b l1:c ... j1:a l4:a slow:a fast:a` (the lift scenarios now do 2
+take-offs each, since only the first gives a sample).
+
+**Answer so far (for #411).** Use a delay of about 2-3 s from the first
+frame in space, drawn at random (uniform 2.0-3.2 s fits the three samples;
+not yet confirmed with 8), during which the ship is neither drawn, on the
+radar, nor targetable; then put it about 2,000 px from the player (or the
+centre: not separated yet) coming in at hyperspace-arrival speed (over
+1,200 px/s) and braking to cruise within ~0.8 s, rather than at the jump
+ring at its cruise speed. Only the first placement after the accept does
+this; later entries by landing place the ship at once.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261216-w54/`
+(`runs/l1_a/20261216-191137-w54_l1/`: shots, `recording.mp4`,
+`recording.events.json`, `frames.jsonl`; `tools/`, `scen/`, `pilotspecs/`;
+pilots in `~/.local/share/novaref/pilots/w54/w54_*`).
+
 ## Pending
 
 | id | question | status |
