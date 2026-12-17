@@ -8,7 +8,9 @@ import { SimulationGameDataInterface } from '../../client/gamedata/simulation_ga
 import { FiringGroupComponent, markImmuneToPlayer } from '../ship/index.js';
 import { auxShipsMatchSystem, SystemInfo } from './mission_ship_logic.js';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
-import { MissionShipComponent, PendingMissionJumpComponent } from '../player/index.js';
+import {
+    MISSION_JUMP_IN_DELAY_MS, MissionShipComponent, PendingMissionJumpComponent,
+} from '../player/index.js';
 import {
     GOAL_CHASE_OFF, GOAL_ESCORT, GOAL_RESCUE, ShipObjective, shipsToSpawn, GOAL_NONE,
     GOAL_OBSERVE } from '../player/index.js';
@@ -598,11 +600,10 @@ async function buildShip(ctx: SpawnContext, missionId: string,
     }
 
     if (options.shipStart === 1 && !arrival && !options.replace) {
-        // Bible: "after a short delay". Approximate: Seal's late_a/b
-        // first saw the hostile on radar 2.2 / 3.3 s after Leave, which
-        // includes its approach. Aux ships have no ShipStart field.
+        // Bible: "after a short delay" (MISSION_JUMP_IN_DELAY_MS, a
+        // GUESS). Aux ships have no ShipStart field.
         ship.components.set(PendingMissionJumpComponent, {
-            remainingMs: 2000,
+            remainingMs: MISSION_JUMP_IN_DELAY_MS,
             movement: ship.components.get(MovementStateComponent)!,
         });
         ship.components.delete(MovementStateComponent);

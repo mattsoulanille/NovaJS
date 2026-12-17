@@ -2,8 +2,21 @@ import * as t from 'io-ts';
 import { MovementState } from 'nova_ecs/plugins/movement_plugin';
 import { Component } from 'nova_ecs/component';
 
+/**
+ * How long an independent mïsn ShipStart 1 ship ("Jump in from hyperspace
+ * after a short delay", Bible) stays in hyperspace before it appears at the
+ * jump ring. GUESS pending a measurement on the original: Seal's late_a/b
+ * (docs/reference_experiments.md) first saw such a hostile on the radar
+ * 2.2 / 3.3 s after the take-off, and that includes its approach. The one
+ * place the delay is set: specs derive their tick counts from it.
+ */
+export const MISSION_JUMP_IN_DELAY_MS = 2000;
+
 /** Reserve the ship's identity and roster slot while it is in hyperspace.
- * Until arrival it has no position for radar, targeting, AI or collisions. */
+ * Until arrival it has no position for radar, targeting, AI or collisions.
+ * `remainingMs`
+ * counts down by each tick's delta_ms (MissionShipTrackSystem); relative,
+ * so a transition retime has nothing to shift. */
 export const PendingMissionJumpType = t.type({
     remainingMs: t.number,
     movement: MovementState,

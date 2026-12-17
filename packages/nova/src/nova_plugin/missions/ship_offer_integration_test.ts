@@ -42,6 +42,20 @@ import { SystemHoldComponent, waitingForRescue } from '../npc/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { DisplayAssetDataInterface } from '../../client/gamedata/display_asset_data.js';
 import { statusQuoteLine } from '../../display/ship_mission_offer_plugin.js';
+import { MISSION_JUMP_IN_DELAY_MS } from '../player/index.js';
+import { SIMULATION_STEP_MS } from '../make_system.js';
+
+/** The tick a delayed ShipStart 1 ship arrives on, counted from the tick
+ * it was inserted: MissionShipTrackSystem's own countdown. */
+function jumpInTicks(): number {
+    let left = MISSION_JUMP_IN_DELAY_MS;
+    let ticks = 0;
+    while (left > 0) {
+        left -= SIMULATION_STEP_MS;
+        ticks++;
+    }
+    return ticks;
+}
 
 /**
  * ============================================================================
@@ -494,7 +508,7 @@ describe('the Derelict Decoy trap, boarded (mïsn 133)', () => {
             // The auto-aborted ambush stays off radar until its delay
             // expires. In particular, the ordinary ship movement provider
             // must not give the pirates random positions on the first tick.
-            for (let i = 0; i < 119; i++) {
+            for (let i = 0; i < jumpInTicks() - 1; i++) {
                 world.step();
             }
             for (const uuid of pirateUuids) {

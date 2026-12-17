@@ -16,13 +16,14 @@ import { deriveEntityComponents, SystemIdResource } from '../core/index.js';
 import { ControlBitsComponent } from '../ncb/index.js';
 import { NpcComponent } from '../npc/index.js';
 import {
-    ActiveMission, ControlledByComponent, GOAL_DESTROY, MissionsComponent,
+    ActiveMission, ControlledByComponent, GOAL_DESTROY,
+    MISSION_JUMP_IN_DELAY_MS, MissionsComponent,
     MissionShipComponent, ShipObjective, swornFoeOf,
 } from '../player/index.js';
 import { LegalRecordsComponent } from '../reputation/index.js';
 import { completeEntity } from '../spawn/index.js';
 import { makeShip, TargetComponent } from '../ship/index.js';
-import { makeSystem } from '../make_system.js';
+import { makeSystem, SIMULATION_STEP_MS } from '../make_system.js';
 import { buildMissionShipSpawns } from './mission_ship_spawn.js';
 
 /**
@@ -192,6 +193,18 @@ function attacksDuring(world: World, whom: string, steps = STEPS): boolean {
     return attacked;
 }
 
+/** The tick a delayed ShipStart 1 ship arrives on, counted from the tick
+ * it was inserted: MissionShipTrackSystem's own countdown. */
+function jumpInTicks(): number {
+    let left = MISSION_JUMP_IN_DELAY_MS;
+    let ticks = 0;
+    while (left > 0) {
+        left -= SIMULATION_STEP_MS;
+        ticks++;
+    }
+    return ticks;
+}
+
 async function brackets(world: World) {
     const gameData = await getSyntheticGameData();
     return styleForTarget(SPECIAL, world.entities.get(SPECIAL)!, PLAYER,
@@ -203,12 +216,13 @@ async function brackets(world: World) {
 describe('a ShipBehav 0 ("always attack the player") special ship', () => {
     it('can only be targeted after jumping in, including on replay', async () => {
         const world = await scenario({ behavior: 0, specialAt: 'jump' });
-        run(world, 60);
+        const half = Math.floor(jumpInTicks() / 2);
+        run(world, half);
         const halfway = snapshotWorld(world);
         const arrive = () => {
             const target = () => world.entities.get(PLAYER)!.components
                 .get(TargetComponent)?.target;
-            run(world, 59);
+            run(world, jumpInTicks() - half - 1);
             applySetTarget(world, 'peer', SPECIAL);
             expect(target()).not.toBe(SPECIAL);
             expect(attacking(world)).toBeUndefined();
