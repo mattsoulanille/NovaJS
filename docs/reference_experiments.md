@@ -40974,6 +40974,17 @@ section) is too narrow: 14 of the 37 arrivals came certainly after 3.2 s (their
 whole Tab window above it), the latest at 3.78-4.03 s. Not changed
 here (measuring only).
 
+**Applied** (ShipStart 1 special ships only; ordinary traffic's arrivals
+are unmeasured and unchanged): the {min: 2000, max: 4000} delay, one draw a
+batch; arrival 1,800-2,300 px from the centre at 1,450 px/s with a
+straight-line 0.8 s brake. 1,450, not the 1,000-1,300 first seen: a first
+fix is up to 0.25 s old and its speed is the mean of the next 0.25 s, both
+inside the brake, and 1,450 is what reproduces the 36 first-fix speeds (mean
+1,042 px/s) and the 8-9 / 5 / 2 / 1 steps. Bearing: the player's arrival
+heading reversed, +-6 degrees, after a jump; random otherwise. A take-off
+after the batch arrived (`shipObjective.arrived`) places it 150-900 px from
+the player at rest.
+
 **Answer.** Use **MISSION_JUMP_IN_DELAY_MS = {min: 2000, max: 4000}**,
 uniform, from the first frame the player is in the system (after a Leave,
 or the arrival frame of a jump), the same for every ShipCount (one draw for
