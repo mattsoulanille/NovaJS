@@ -263,6 +263,12 @@ export interface OutfitData extends BaseData {
      */
     lcName: string,
     /**
+     * oütf LCPlural, the lower-case plural ("Your <LCPlural> have
+     * exploded!", a nonlethal bomb's status line with several aboard).
+     * Empty when the oütf leaves it blank; callers fall back to the name.
+     */
+    lcPlural: string,
+    /**
      * oütf ShortName, the outfitter grid's caption (EVN Bible ~:2038:
      * "The short string that is displayed in the outfit dialog menu for
      * this item type"). Split into lines ONLY at the two characters "\n"
@@ -363,10 +369,13 @@ export interface OutfitData extends BaseData {
      */
     cleanLegalRecord: number | null,
     /**
-     * Govt class this IFF scrambler fools (ModType 48): any govt with this
-     * value in its Class1-4 will treat the player as friendly, or -1 for all.
-     * null for non-scrambler outfits. NPC disposition/targeting AI does not
-     * exist yet, so this is plumbed but unconsumed.
+     * Govt class this IFF scrambler fools (ModType 48): a govt with this
+     * value in its Class1-4 ignores the player's legal RECORD (it still
+     * attacks when its flags say so: 0x0001 xenophobic, 0x0004 always
+     * attacks the player; reference "Paint, bombs, the nonlethal bomb and
+     * the IFF scrambler", wave 55). null for non-scrambler outfits. Works
+     * only aboard a player's ship. Read by nova's
+     * reputation/iff_scrambler.ts.
      */
     iffScramblerClass: number | null,
     /**
@@ -376,23 +385,26 @@ export interface OutfitData extends BaseData {
      */
     reinforcementInhibitorClass: number | null,
     /**
-     * 15-bit 0RRRRRGGGGGBBBBB colour to paint the player's ship (ModType 43),
-     * or null. Ship-tinting is not wired into the display yet, so this is
-     * plumbed but unconsumed.
+     * 15-bit 0RRRRRGGGGGBBBBB colour to paint the player's ship (ModType
+     * 43), or null. Buying one paints the ship and adds no outfit (nova's
+     * player/ship_paint.ts, spaceport/outfitter.ts); merely having one
+     * aboard does nothing (wave 55).
      */
     paintColor: number | null,
     /**
-     * dësc id shown when this bomb destroys the player in flight (ModType 47),
-     * or -1 for none. null for non-bomb outfits. Self-destruct/boarding
-     * context does not exist yet, so this is plumbed but unconsumed.
+     * A bomb (ModType 47): aboard a player's ship, it destroys it 8.4-10 s
+     * into the flight (nova's ship/bomb_plugin.ts). `desc` is the global id
+     * of the dësc shown after the ship is destroyed, null for none (ModVal
+     * -1, or a dësc the data lacks). null for non-bomb outfits.
      */
-    bomb: number | null,
+    bomb: { desc: string | null } | null,
     /**
-     * bööm id shown when this nonlethal bomb randomly self-destructs and
-     * (nonfatally) damages the player (ModType 50). null for other outfits.
-     * Plumbed but unconsumed.
+     * A nonlethal bomb (ModType 50): as a bomb, but it cuts the ship's armor
+     * to a third and every copy of it is used up. `explosion` is the global
+     * id of the bööm shown on the ship, null when the data lacks it. null
+     * for other outfits.
      */
-    nonlethalBomb: number | null,
+    nonlethalBomb: { explosion: string | null } | null,
 }
 
 /**
@@ -479,6 +491,7 @@ export function getDefaultOutfitData(): OutfitData {
         miningScoop: false,
         scanMask: 0,
         lcName: "",
+        lcPlural: "",
         shortName: "",
         murkClear: 0,
         interferenceReduction: 0,

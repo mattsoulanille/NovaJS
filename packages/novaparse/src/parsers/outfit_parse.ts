@@ -47,8 +47,8 @@ export async function OutfitParse(outf: OutfResource, notFoundFunction: (m: stri
     let iffScramblerClass: number | null = null;
     let reinforcementInhibitorClass: number | null = null;
     let paintColor: number | null = null;
-    let bomb: number | null = null;
-    let nonlethalBomb: number | null = null;
+    let bomb: OutfitData["bomb"] = null;
+    let nonlethalBomb: OutfitData["nonlethalBomb"] = null;
     // Per-type jamming strength (IR, radar, etheric wake, gravimetric) from
     // ModTypes 33-36. Percentages, summed across the outfit's mod pairs.
     var jamming: [number, number, number, number] = [0, 0, 0, 0];
@@ -296,13 +296,23 @@ export async function OutfitParse(outf: OutfResource, notFoundFunction: (m: stri
             if (typeof fVal !== "number") {
                 throw new Error("Wrong type for bomb. Expected number");
             }
-            bomb = fVal;
+            // The dësc, in the id space of the file that wrote the oütf;
+            // -1 is "none".
+            const bombDesc = fVal < 0 ? undefined : outf.idSpace.dësc[fVal];
+            if (fVal >= 0 && !bombDesc) {
+                notFoundFunction("Missing dësc id " + fVal + " for bomb oütf " + base.id);
+            }
+            bomb = { desc: bombDesc?.globalID ?? null };
         }
         else if (fType === "nonlethal bomb") {
             if (typeof fVal !== "number") {
                 throw new Error("Wrong type for nonlethal bomb. Expected number");
             }
-            nonlethalBomb = fVal;
+            const boom = outf.idSpace.bööm[fVal];
+            if (!boom) {
+                notFoundFunction("Missing bööm id " + fVal + " for nonlethal bomb oütf " + base.id);
+            }
+            nonlethalBomb = { explosion: boom?.globalID ?? null };
         }
         else if (fType === "jam 1" || fType === "jam 2"
             || fType === "jam 3" || fType === "jam 4") {
@@ -412,6 +422,7 @@ export async function OutfitParse(outf: OutfResource, notFoundFunction: (m: stri
         // oütf ScanMask: matched against a gövt's ScanMask (contraband).
         scanMask: outf.scanMask,
         lcName: outf.lcName,
+        lcPlural: outf.lcPlural,
         // oütf ShortName: the outfitter grid's caption.
         shortName: outf.outfitterName,
         murkClear,

@@ -22,7 +22,10 @@ function fakeOutf(functions: Array<[string, number | boolean]>): OutfResource {
         contribute: 0n,
         require: 0n,
         flags: 0,
-        idSpace: { PICT: {}, dësc: {}, wëap: {}, oütf: {} },
+        idSpace: {
+            PICT: {}, dësc: { 4792: { globalID: "plug:4792", text: "Boom." } },
+            wëap: {}, oütf: {}, bööm: { 200: { globalID: "nova:200" } },
+        },
     } as unknown as OutfResource;
 }
 
@@ -152,8 +155,27 @@ describe("OutfitParse", () => {
         expect(outfit.iffScramblerClass).toEqual(5);
         expect(outfit.reinforcementInhibitorClass).toEqual(-1);
         expect(outfit.paintColor).toEqual(0x1234);
-        expect(outfit.bomb).toEqual(-1);
-        expect(outfit.nonlethalBomb).toEqual(200);
+        expect(outfit.bomb).toEqual({ desc: null });
+        expect(outfit.nonlethalBomb).toEqual({ explosion: "nova:200" });
+    });
+
+    it("resolves a bomb's dësc and bööm in the writer's id space, and warns "
+        + "about one the data lacks", async () => {
+        const notFound: string[] = [];
+        const outfit = await OutfitParse(fakeOutf([["bomb", 4792]]),
+            m => notFound.push(m));
+        expect(outfit.bomb).toEqual({ desc: "plug:4792" });
+        expect(outfit.nonlethalBomb).toBeNull();
+
+        const missing = await OutfitParse(fakeOutf([
+            ["bomb", 5000], ["nonlethal bomb", 300],
+        ]), m => notFound.push(m));
+        expect(missing.bomb).toEqual({ desc: null });
+        expect(missing.nonlethalBomb).toEqual({ explosion: null });
+        expect(notFound).toContain(
+            "Missing dësc id 5000 for bomb oütf nova:128");
+        expect(notFound).toContain(
+            "Missing bööm id 300 for nonlethal bomb oütf nova:128");
     });
 
     it("leaves passive fields at their defaults for unrelated outfits", async () => {
