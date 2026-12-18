@@ -14,7 +14,7 @@ import { BeamDataComponent } from '../nova_plugin/combat/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { WeaponsStateComponent } from '../nova_plugin/ship/index.js';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
-import { PREWARM_UI_SOUNDS, UiSoundEvent } from './ui_sound.js';
+import { PREWARM_UI_SOUNDS, prewarmSounds, UiSoundEvent } from './ui_sound.js';
 import { SoundStartLimiter } from './sound_limiter.js';
 import { TimeResource, TimeScaleResource } from 'nova_ecs/plugins/time_plugin';
 import {
@@ -542,9 +542,7 @@ export const SoundPlugin: Plugin = {
 
         // Pre-warm the static UI/space sounds so the first beep/cue isn't
         // silent while the asset streams in (playOneShot reads getCached).
-        for (const id of PREWARM_UI_SOUNDS) {
-            displayAssets?.data.Sound.get(id).catch(() => { });
-        }
+        void prewarmSounds(displayAssets, PREWARM_UI_SOUNDS);
     },
     remove(world) {
         world.resources.get(DetachListenersResource)?.();

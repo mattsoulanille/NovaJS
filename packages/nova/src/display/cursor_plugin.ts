@@ -184,6 +184,15 @@ export class GameCursor {
         this.setFrame(0);
     }
 
+    /**
+     * Whether there is a cursor to draw: the pointer is on the page and the
+     * sprite has frames. A data set can lack the cursor's art; hiding the
+     * OS cursor then left no pointer at all in flight.
+     */
+    get drawable(): boolean {
+        return this.mouse !== undefined && this.textures.length > 0;
+    }
+
     setFrame(index: number) {
         const texture = this.textures[index];
         if (texture) {
@@ -257,9 +266,9 @@ const DrawCursorSystem = new System({
             cursor.lastMove = time.time;
         }
 
-        // Over dialogs / while docked (or with no pointer on the page) the
-        // game cursor hides and the OS cursor acts normally.
-        if (!cursor.mouse || menuOpen(stage)) {
+        // Over dialogs / while docked the game cursor hides and the OS
+        // cursor acts normally.
+        if (!cursor.drawable || !cursor.mouse || menuOpen(stage)) {
             cursor.container.visible = false;
             setOsCursorHidden(app, false);
             return;

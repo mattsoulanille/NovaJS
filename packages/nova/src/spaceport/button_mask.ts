@@ -93,6 +93,11 @@ async function composeMaskedCap(displayAssets: DisplayAssetDataInterface,
     if (typeof document === 'undefined') {
         return displayAssets.textureFromPict(capId);
     }
+    // EV Classic's and Override's caps are square and have no masks.
+    const ids = await displayAssets.ids?.catch(() => undefined);
+    if (ids?.PictImage && !ids.PictImage.includes(maskId)) {
+        return displayAssets.textureFromPictAsync(capId);
+    }
     const [cap, mask] = await Promise.all([
         displayAssets.textureFromPictAsync(capId),
         displayAssets.textureFromPictAsync(maskId),

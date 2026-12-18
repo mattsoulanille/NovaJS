@@ -55,4 +55,27 @@ describe('GameCursor', () => {
         expect(frames).toEqual(['nova:8080', 'nova:8080']);
         expect(picts).toEqual([]);
     });
+
+    it('leaves the OS cursor up when the data has no cursor art', async () => {
+        const warn = spyOn(console, 'warn');
+        const none = new GameCursor({
+            data: { SpriteSheetFrames: { get: async () => { throw new Error('missing'); } } },
+        } as unknown as DisplayAssetDataInterface);
+        await none.built;
+        none.mouse = { x: 10, y: 10 };
+        expect(none.drawable).toBeFalse();
+        expect(warn).toHaveBeenCalledTimes(1);
+
+        // Ids of its own: a PICT cursor's frames are kept per page.
+        const title = getDefaultTitleScreenData();
+        title.cursor = {
+            source: 'pict', image: 'other:8080', mask: 'other:8081', frameWidth: 23,
+            frameHeight: 23, columns: 3, rows: 3,
+        };
+        const some = new GameCursor(assets(title, [], []));
+        await some.built;
+        expect(some.drawable).toBeFalse();
+        some.mouse = { x: 10, y: 10 };
+        expect(some.drawable).toBeTrue();
+    });
 });

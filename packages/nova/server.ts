@@ -169,7 +169,11 @@ const novaMusicPath = path.join(novaDataPath, "Nova Files", "Nova Music.mp3");
 app.get("/title_music.mp3", (_req, res) => {
     res.sendFile(novaMusicPath, { maxAge: "1d" }, (err) => {
         if (err && !res.headersSent) {
-            res.status(404).end();
+            // A conversion may ship no theme (Colosseum, Starfleet
+            // Adventures): that is "no music" (title_music.ts stays silent
+            // on it), not a missing page for the console to report.
+            res.status((err as NodeJS.ErrnoException).code === "ENOENT"
+                ? 204 : 404).end();
         }
     });
 });

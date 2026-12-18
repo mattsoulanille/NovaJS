@@ -1,6 +1,7 @@
 import { Plugin } from "nova_ecs/plugin";
 import { CLOAK_OFF_SOUND, CLOAK_ON_SOUND } from "../nova_plugin/ship/index.js";
 import { DisplayAssetDataResource } from "../nova_plugin/core/index.js";
+import { prewarmSounds } from "./ui_sound.js";
 
 /**
  * Pre-warms the cloak sounds. The sounds themselves are emitted by the
@@ -14,7 +15,6 @@ export const CloakSoundPlugin: Plugin = {
     name: 'CloakSoundPlugin',
     build(world) {
         const displayAssets = world.resources.get(DisplayAssetDataResource);
-        displayAssets?.data.Sound.get(CLOAK_ON_SOUND).catch(() => { });
-        displayAssets?.data.Sound.get(CLOAK_OFF_SOUND).catch(() => { });
+        void prewarmSounds(displayAssets, [CLOAK_ON_SOUND, CLOAK_OFF_SOUND]);
     },
 };

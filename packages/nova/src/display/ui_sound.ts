@@ -1,3 +1,4 @@
+import type { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { EcsEvent } from 'nova_ecs/events';
 import { World } from 'nova_ecs/world';
 import { SoundEventData } from '../nova_plugin/core/index.js';
@@ -86,3 +87,21 @@ export const PREWARM_UI_SOUNDS: readonly string[] = [
     BEEP_TARGET_PLANET, BEEP_DISABLED, BEEP_TARGET_SHIP, BEEP_CANT_DO,
     BEEP_JUMP_READY, SOUND_FIRST_HOSTILE, SOUND_EXPLOSION_LOOP, SOUND_BOARDING,
 ];
+
+/**
+ * Loads `sounds` ahead of their first use. One the data does not define (a
+ * conversion can leave stock cues out) is not asked for; one it does define
+ * that fails to load is reported.
+ */
+export async function prewarmSounds(
+    displayAssets: Pick<DisplayAssetDataInterface, 'data' | 'ids'> | undefined,
+    sounds: readonly string[]): Promise<void> {
+    if (!displayAssets) {
+        return;
+    }
+    const ids = await displayAssets.ids?.catch(() => undefined);
+    await Promise.all(sounds
+        .filter(id => !ids || ids.SoundFile.includes(id))
+        .map(id => displayAssets.data.Sound.get(id).catch(
+            e => console.warn(`Sound ${id} could not be loaded:`, e))));
+}

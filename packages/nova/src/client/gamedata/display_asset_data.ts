@@ -60,12 +60,14 @@ export type DisplayAssetDataResources = Pick<NovaDataInterface,
 /** The served id lists a display-asset lookup can consult before it asks
  * for an id (status_quote.ts existingAssetIds). */
 export type DisplayAssetIds =
-    Pick<NovaIDs, NovaDataType.StringTable | NovaDataType.SoundFile>;
+    Pick<NovaIDs, NovaDataType.StringTable | NovaDataType.SoundFile>
+    & Partial<Pick<NovaIDs, NovaDataType.PictImage>>;
 
 export interface DisplayAssetDataInterface {
     readonly data: DisplayAssetDataResources;
     /**
-     * Which STR# and snd ids the data defines, when known: a set string's
+     * Which STR#, snd and PICT ids the data defines, when known, so that
+     * art and sounds a conversion leaves out are not asked for. A set string's
      * bare number resolves stock-first, then under its plug-in's prefix,
      * and with these the lookup asks only for an id that exists instead of
      * trying stock and catching the 404 (arpia's `Q25089`). Absent, the

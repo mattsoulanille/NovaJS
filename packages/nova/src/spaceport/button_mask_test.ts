@@ -79,6 +79,36 @@ describe('button cap masks', () => {
         expect(maskedCapSprite(assets, 'nova:7500').texture).toBe(capTexture);
     });
 
+    it('draws a cap whose mask the data lacks as it is, without asking for '
+        + 'the mask (EV Classic, EV Override)', async () => {
+        const globals = globalThis as Record<string, unknown>;
+        const hadDocument = 'document' in globals;
+        if (!hadDocument) {
+            globals['document'] = {}; // "there is a DOM to composite in"
+        }
+        const warn = spyOn(console, 'warn');
+        const capTexture = new PIXI.Texture(new PIXI.BaseTexture());
+        const asked: string[] = [];
+        const assets = {
+            ids: Promise.resolve({ StringTable: [], SoundFile: [], PictImage: ['nova:7500'] }),
+            textureFromPictAsync: async (id: string) => {
+                asked.push(id);
+                return capTexture;
+            },
+        } as unknown as DisplayAssetDataInterface;
+        try {
+            const cap = maskedCapSprite(assets, 'nova:7500');
+            await new Promise(resolve => setTimeout(resolve));
+            expect(cap.texture).toBe(capTexture);
+        } finally {
+            if (!hadDocument) {
+                delete globals['document'];
+            }
+        }
+        expect(asked).toEqual(['nova:7500']);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
     describe('in the game data', () => {
         async function decode(id: string): Promise<PNG> {
             const gameData = await getIntegrationGameData();
