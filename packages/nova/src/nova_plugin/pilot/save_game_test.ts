@@ -284,6 +284,41 @@ describe('save_game schema', () => {
                 .toBe(false);
         });
 
+    it('round-trips a ShipStart 1 batch that has arrived, and loads a '
+        + 'pilot saved before the field existed as not arrived', () => {
+            const mission = {
+                id: 'nova:132', acceptedDay: 0, acceptedAt: 'nova:128',
+                travelPlanet: null, returnPlanet: null, cargoType: -1,
+                cargoQty: 0, cargoLoaded: false, travelDone: false,
+                deadlineDay: null,
+                shipObjective: {
+                    goal: 0, systemId: 'nova:130', shipStart: 1, behavior: 0,
+                    dudeId: 'nova:130', total: 4, satisfied: 1,
+                    complete: false, failed: false, shipDonePending: false,
+                    live: new Map(), arrived: true,
+                },
+            };
+            const entity = new Entity('player');
+            entity.components.set(ShipComponent, { id: 'nova:164' });
+            entity.components.set(MissionsComponent,
+                new Map([[mission.id, mission]]));
+            const encoded = encodeSave(extractSaveData(entity, 'nova:130')!);
+            const load = (text: unknown) => {
+                const restored = new Entity('restored');
+                restorePlayerState(restored,
+                    decodeSave(text as typeof encoded)!);
+                return restored.components.get(MissionsComponent)!
+                    .get(mission.id)!.shipObjective!;
+            };
+            expect(load(encoded)).toEqual(mission.shipObjective);
+
+            const older = JSON.parse(JSON.stringify(encoded).replace(
+                /,?(\\?)"arrived\1":true/, ''));
+            expect(JSON.stringify(older)).not.toContain('arrived');
+            const { arrived: _absent, ...before } = mission.shipObjective;
+            expect(load(older)).toEqual(before);
+        });
+
     it('round-trips the mission notices queued in flight, and writes none '
         + 'when nothing is queued', () => {
             // An in-flight failure takes its mission off the list at once

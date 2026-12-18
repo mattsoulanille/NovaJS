@@ -43,7 +43,8 @@ import {
 import {
     AnalogControlComponent, ControlledByComponent, CreditsComponent,
     EscortCommandComponent, EscortIdentityComponent, EscortOrdersComponent,
-    EscortPayrollComponent, MissionShipComponent, PendingMissionJumpComponent, PlayerEscortComponent,
+    EscortPayrollComponent, MissionArrivalBrakeComponent, MissionShipComponent,
+    PendingMissionJumpComponent, PlayerEscortComponent,
     PlayerShipSelector, ShipControlStateComponent,
 } from "./player/index.js";
 import {
@@ -458,6 +459,8 @@ export function configureSnapshotPolicies(world: World) {
     policies.set(MissionShipComponent, shallowClone);
     // The nested movement is immutable until copied onto the arriving ship.
     policies.set(PendingMissionJumpComponent, shallowClone);
+    // Two numbers, counted down in place.
+    policies.set(MissionArrivalBrakeComponent, shallowClone);
     policies.set(PlayerEscortComponent, shallowClone);
     policies.set(EscortIdentityComponent, shallowClone);
     policies.set(EscortOrdersComponent, shallowClone);

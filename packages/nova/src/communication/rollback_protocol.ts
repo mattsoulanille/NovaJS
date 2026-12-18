@@ -1798,6 +1798,17 @@ export const STATE_HASH_INTERVAL = 60;
 //    ship's remaining delay and entry movement through snapshots and
 //    input records. The schema gate separates incompatible builds
 //    (0bfa24538414d031 -> 384a67be3c1a9fbc).
+//
+//    Also under 8, no further bump: ShipStart 1 mission ships arrive like
+//    the original (reference wave 54, #412 / #413). A new component,
+//    MissionArrivalBrake (the arrival speed and the brake's remaining
+//    time), rides insertion records and snapshots beside
+//    PendingMissionJump, and a mission's shipObjective gains an OPTIONAL
+//    `arrived` (its batch has jumped in to the system the owner is in;
+//    also in the pilot save, absent in older ones). The simulation rule
+//    that goes with them (the arrival brake) is kept to one room by the
+//    same gate: the derived wire schema fingerprint changes
+//    (384a67be3c1a9fbc -> 5caecc7962b71a22).
 
 export const PROTOCOL_VERSION = 8;
 

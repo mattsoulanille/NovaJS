@@ -3,7 +3,9 @@ import { Entity } from 'nova_ecs/entity';
 import { EntityMap } from 'nova_ecs/entity_map';
 import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
-import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import {
+    MovementPhysicsComponent, MovementStateComponent,
+} from 'nova_ecs/plugins/movement_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { System } from 'nova_ecs/system';
@@ -18,6 +20,7 @@ import {
     ShipOfferSpentComponent, ShipOfferSpentType,
 } from './mission_accept.js';
 import {
+    MissionArrivalBrakeComponent, MissionArrivalBrakeType,
     MissionShip, MissionShipComponent, MissionShipType,
     PendingMissionJumpComponent, PendingMissionJumpType,
 } from '../player/index.js';
@@ -311,6 +314,26 @@ const MissionShipTrackSystem = new System({
                 shipEntity.components.delete(PendingMissionJumpComponent);
                 shipEntity.components.set(MovementStateComponent,
                     { ...jump.movement });
+                // The arrival brake's starting cap, now: this system is
+                // not ordered against EffectiveMovementPhysicsSystem, and
+                // a MovementSystem step on the hull's own cap would clip
+                // the arrival speed before the brake ever ran.
+                const brake = shipEntity.components
+                    .get(MissionArrivalBrakeComponent);
+                const physics = shipEntity.components
+                    .get(MovementPhysicsComponent);
+                if (brake && physics) {
+                    physics.maxVelocity = Math.max(physics.maxVelocity,
+                        brake.fromSpeed);
+                }
+                // The batch is in the system (wave 54 / #413): a take-off
+                // after a landing here finds it already there instead of
+                // jumping it in again (mission_ship_spawn's
+                // alreadyHereState). The owner's client clears it at
+                // the next system entry by jump or gate.
+                if (objective) {
+                    objective.arrived = true;
+                }
             }
             return;
         }
@@ -565,6 +588,8 @@ export const MissionShipPlugin: Plugin = {
         const serializer = world.resources.get(SerializerResource);
         serializer?.addComponent(MissionShipComponent, MissionShipType);
         serializer?.addComponent(PendingMissionJumpComponent, PendingMissionJumpType);
+        serializer?.addComponent(MissionArrivalBrakeComponent,
+            MissionArrivalBrakeType);
         // Registered here rather than in a plugin of its own: it is
         // written by applyAcceptMission and READ BY THE DISPLAY (the
         // hail / boarding offer plugins refuse to re-offer from a hull

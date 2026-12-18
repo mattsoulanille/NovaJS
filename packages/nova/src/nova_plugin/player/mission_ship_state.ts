@@ -147,6 +147,27 @@ export const ShipObjectiveType = t.intersection([t.type({
      * then, and in saves written before it existed.
      */
     onShipDoneRun: t.boolean,
+    /**
+     * A ShipStart 1 batch has jumped in to the system the owner is in, and
+     * the owner has not left it by jump or gate since (Forgejo #413). Set
+     * by the simulation on the arrival tick (MissionShipTrackSystem);
+     * cleared by the owner's client at every system entry but a lift-off
+     * and the session start (buildMissionShipSpawns' `newVisit`), so a jump
+     * back in jumps the batch in again. While it is set a TAKE-OFF in that
+     * system places the ships at once near the player, with no delay and
+     * no approach (mission_ship_spawn's alreadyHereState).
+     *
+     * MEASURED (reference "ShipStart 1 arrival delay (wave 54)", "Later
+     * entries without a jump-in"): the second take-off of all 15 lift-off
+     * runs (a landing and a day later) found the ship on the radar in the
+     * first space frame and targetable at once, four days running in one
+     * run, all four of a ShipCount 4; every jump INTO the system (18) was a
+     * new jump-in after the random delay.
+     *
+     * ADDITIVE: absent means not arrived (a pilot saved before it existed
+     * gets the full jump-in at its next take-off, as before).
+     */
+    arrived: t.boolean,
 })]);
 export type ShipObjective = t.TypeOf<typeof ShipObjectiveType>;
 

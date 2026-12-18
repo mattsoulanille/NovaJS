@@ -1,3 +1,4 @@
+import { GetEntity } from 'nova_ecs/arg_types';
 import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
 import { MovementPhysicsComponent, MovementStateComponent, MovementSystem } from 'nova_ecs/plugins/movement_plugin';
@@ -9,7 +10,10 @@ import {
     IonizationComponent, IonizationRechargeSystem, ionSlowdown,
 } from '../ship/index.js';
 import { JumpComponent, JumpSequenceSystem, JUMP_BASE_SPEED, jumpBurnMs, jumpRate } from './jump_plugin.js';
-import { ShipControlStateComponent, StrictPlayComponent } from '../player/index.js';
+import {
+    MissionArrivalBrakeComponent, missionArrivalBrakeCap,
+    ShipControlStateComponent, StrictPlayComponent,
+} from '../player/index.js';
 import { ControlShipSystem } from './ship_controller_plugin.js';
 import { getShipMovementPhysics, ShipPhysicsComponent } from '../ship/index.js';
 
@@ -119,6 +123,14 @@ export function decayedSpeedCap(ceiling: number, speed: number,
  * replaced outright (not multiplied) so the ship reaches its full jump
  * speed exactly at departure. Ionization still slows turning, but the
  * hyperdrive burn itself is not ion-slowed.
+ *
+ * A ShipStart 1 mission ship's ARRIVAL BRAKE (MissionArrivalBrake,
+ * player/mission_ship_component.ts) replaces the overspeed bleed while it
+ * lasts: the cap is missionArrivalBrakeCap, a straight line from the
+ * arrival speed down to the hull's cap over MISSION_ARRIVAL_BRAKE_MS, and
+ * the velocity is cut to it here, so an INERTIALESS hull (whose movement
+ * does not clamp to the cap) brakes the same way. Counted down here and
+ * taken off the ship when it runs out.
  */
 export const EffectiveMovementPhysicsSystem = new System({
     name: 'EffectiveMovementPhysics',
@@ -127,10 +139,11 @@ export const EffectiveMovementPhysicsSystem = new System({
         Optional(ShipControlStateComponent), Optional(FuelComponent),
         Optional(IonizationComponent),
         Optional(JumpComponent),
-        Optional(DisabledComponent), Optional(StrictPlayComponent)] as const,
+        Optional(DisabledComponent), Optional(StrictPlayComponent),
+        Optional(MissionArrivalBrakeComponent), GetEntity] as const,
     step(shipPhysics, movementPhysics, movementState, time,
         controlState, fuel, ionization, jump, disabled,
-        strictPlay) {
+        strictPlay, arrivalBrake, entity) {
         let afterburning = false;
         // A disabled ship cannot burn: DisabledMovementSystem erases the
         // thrust afterwards, but the fuel was already spent here (Matthew's
@@ -157,10 +170,31 @@ export const EffectiveMovementPhysicsSystem = new System({
         // ticks rather than all at once. Same for the burner cutting out
         // on a dry tank. (Ionization does not cut the top speed: reference
         // "Ionization (E6), wave 39".)
-        movementPhysics.maxVelocity = decayedSpeedCap(
-            base.maxVelocity * strict * ion.maxVelocity * boost,
-            movementState.velocity.length,
-            base.acceleration * OVERSPEED_DECAY_FACTOR, time.delta_s);
+        const ceiling = base.maxVelocity * strict * ion.maxVelocity * boost;
+        if (arrivalBrake) {
+            // Counted first, so the arrival tick itself already brakes by
+            // its delta (a ship that has just come in is not frozen at the
+            // arrival speed for a tick). The last tick's cap is the hull's
+            // own, so no overspeed is left for the slow bleed below.
+            arrivalBrake.remainingMs -= time.delta_ms;
+            if (arrivalBrake.remainingMs <= 0) {
+                entity.components.delete(MissionArrivalBrakeComponent);
+            }
+            const cap = missionArrivalBrakeCap(arrivalBrake, ceiling);
+            movementPhysics.maxVelocity = cap;
+            if (movementState.velocity.length > cap) {
+                movementState.velocity =
+                    movementState.velocity.shortenToLength(cap);
+            }
+            if (movementState.targetSpeed !== undefined
+                && movementState.targetSpeed > cap) {
+                movementState.targetSpeed = cap;
+            }
+        } else {
+            movementPhysics.maxVelocity = decayedSpeedCap(ceiling,
+                movementState.velocity.length,
+                base.acceleration * OVERSPEED_DECAY_FACTOR, time.delta_s);
+        }
         // The burner thrusts at a multiple of the hull's own
         // acceleration (reference U4 wave 44: it follows Accel, not Speed).
         movementPhysics.acceleration = ion.acceleration * base.acceleration
