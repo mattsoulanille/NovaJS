@@ -41614,6 +41614,45 @@ medium for 8.6 s (two lines timed); low for the un-looped sound's gaps (two).
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/buoy`,
 `anim`, `snd_loop`, `snd_once`, `buoy_strips.png`.
 
+### Help from a hostile ship (wave 55), NOVAREF_OWNER=wave55: there is no such thing: a ship hostile to the player offers Beg For Mercy in place of Request Assistance, also to a pilot with an empty tank, so no "price of help" exists beside the mercy price (2026-12-18)
+
+**Question** (NovaJS prices an unfriendly bribe-taking ship's help like its Beg
+For Mercy, GUESS): what does it ask for a refuel or a repair?
+
+**Rig.** Wave 22's Kit Bribe Plain (sÿst 1169: AI 3 warships whose govt takes
+bribes), pilot `w55_fuel0`: record -50 there, 2,000,000 credits, **fuel 0**. Four
+hails: Tab, `y`, the second button, Lower Price (run `help`).
+
+| hail | status | the buttons | the second button | Lower Price |
+|---|---|---|---|---|
+| 1 | Hostile | Greetings / **Beg For Mercy** / Close Channel | "I'm in a mean mood today, so it's going to cost you extra." 4,000 | "No! You die!" (withdrawn) |
+| 2 | Hostile | the same | "I might if you pay me." 2,000 | 1,500 |
+| 3 (the popup still open from 2) | | | | "Ha ha ha! This will be your last mistake!" (withdrawn) |
+| 4 | Hostile | the same | 2,000 | 1,500 |
+
+**Findings.**
+1. **A hostile ship can't be asked for help**, whatever the pilot needs: an empty
+   tank doesn't bring Request Assistance back.
+2. The mercy prices are the usual ones (waves 22, 27), and Lower Price goes to
+   3/4 or withdraws, as for fuel.
+3. Below hostility there is no special price either: at record -5 (CrimeTol 10)
+   ships sell fuel at the ordinary asks (waves 18, 19, 27).
+
+A disabled pilot wasn't tried (he is refused by neutral ships, waves 16-19).
+
+**NovaJS (main 6cca6451):** `assistWillingness`
+(`N/nova_plugin/reputation/hail.ts:320-345`) answers 'forPay' for a hostile
+bribe-taker asked for help. If its hail offers Request Assistance to a pilot it
+is hostile to, that is a **mismatch**; if the dialog already swaps the button, the
+branch can't be reached. Not checked in the running NovaJS. **Proposed:** show Beg
+For Mercy instead of Request Assistance whenever the ship is hostile, and drop
+'forPay'.
+
+Confidence: high (three hails, one need).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/help`,
+`help_sheet.png`.
+
 ## Pending
 
 | id | question | status |
