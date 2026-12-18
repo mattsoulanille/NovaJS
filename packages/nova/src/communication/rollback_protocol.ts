@@ -1826,9 +1826,9 @@ export const STATE_HASH_INTERVAL = 60;
 //    unpainted, set at the outfitter and carried by the insertion record
 //    and across a change of hull (PLAYER_STATE_COMPONENTS). Only the
 //    display reads it. No input or message kind and no sim rule changes.
-//    The derived wire schema fingerprint changes (5caecc7962b71a22 ->
-//    c19a7a6cc9724345), and the join gate keeps older and newer builds
-//    apart.
+//    The derived wire schema fingerprint changes (with the bombs' below:
+//    bab608d71139a76f -> cb20575d5545e744), and the join gate keeps older
+//    and newer builds apart.
 //
 //    Also under 8, no further bump (maintainer's standing ruling for
 //    schema-only changes): bombs (oütf ModTypes 47 and 50, #309; the same
@@ -1840,7 +1840,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    bomb destroys the ship through ZeroArmorEvent and a nonlethal one
 //    cuts its armor to a third; either is used up. A ship without one
 //    draws nothing. No input or message kind changes. The derived wire
-//    schema fingerprint changes (c19a7a6cc9724345 -> 74cbe9d8272f8691),
+//    schema fingerprint changes (with the paint's: cb20575d5545e744),
 //    and the join gate keeps older and newer builds apart.
 //
 //    Also under 8, no further bump, and NO schema change: the IFF
@@ -1849,7 +1849,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    class no longer judges the record of the player carrying it, in NPC
 //    targeting, the escorts' and stellars' enemy lists and a hail's
 //    verdict. The derived wire schema fingerprint is unchanged
-//    (74cbe9d8272f8691), so only the build stamp keeps the builds on either
+//    (cb20575d5545e744), so only the build stamp keeps the builds on either
 //    side of it apart.
 
 export const PROTOCOL_VERSION = 8;
