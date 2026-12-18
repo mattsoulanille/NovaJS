@@ -232,7 +232,8 @@ try {
     for (const b of report.buttons) {
         await page.mouse.move(report.origin[0] + b.at[0] + b.size[0] / 2,
             report.origin[1] + b.at[1] + b.size[1] / 2);
-        await wait(150);
+        // The old picture fades out, then the new one in: about 0.3 s.
+        await wait(500);
         const hovered = await page.evaluate((label) => {
             const title = window.novaTitle;
             const button = title.buttons.find(x => x.spec.label === label);

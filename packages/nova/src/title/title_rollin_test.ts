@@ -1,6 +1,6 @@
 import 'jasmine';
 import {
-    EMBLEM_ALPHA_MAX, initialSlideIndices, MAC_TICK_MS, nextLogoFrame,
+    EMBLEM_ALPHA_MAX, EmblemFade, initialSlideIndices, MAC_TICK_MS, nextLogoFrame,
     RollInCue, SLIDE_ROWS, TickClock, TitleRollIn,
 } from './title_rollin.js';
 
@@ -17,6 +17,85 @@ function runToEnd(rollIn: TitleRollIn, limit = 100) {
     }
     return { cues, ticks: tick };
 }
+
+/**
+ * Reference "The title's centre emblem on hover" (#410, wave 55). Frame 6
+ * is the idle picture, 0-5 the buttons'.
+ */
+describe('the title emblem\'s hover fade', () => {
+    /** [frame, strength 0..32] after each of `ticks` ticks. */
+    function run(fade: EmblemFade, ticks: number): [number, number][] {
+        return Array.from({ length: ticks }, () => {
+            fade.tick();
+            return [fade.shown, fade.opacity * EMBLEM_ALPHA_MAX];
+        });
+    }
+
+    it('fades the old picture out over 8 ticks, then the new one in over '
+        + '8, never both', () => {
+            const fade = new EmblemFade(6);
+            expect(fade.settled).toBeTrue();
+            fade.wanted = 1;
+            expect(fade.settled).toBeFalse();
+            expect(run(fade, 16)).toEqual([
+                [6, 28], [6, 24], [6, 20], [6, 16], [6, 12], [6, 8], [6, 4],
+                [6, 0], [1, 4], [1, 8], [1, 12], [1, 16], [1, 20], [1, 24],
+                [1, 28], [1, 32],
+            ]);
+            expect(fade.settled).toBeTrue();
+            expect(run(fade, 1)).toEqual([[1, 32]]);
+        });
+
+    it('turns round where it stands when the pointer goes back, and never '
+        + 'shows the other picture', () => {
+            const fade = new EmblemFade(6);
+            fade.wanted = 1;
+            expect(run(fade, 3).at(-1)).toEqual([6, 20]);
+            fade.wanted = 6;
+            expect(run(fade, 3)).toEqual([[6, 24], [6, 28], [6, 32]]);
+        });
+
+    it('brings in only what is wanted once the old picture is gone', () => {
+        const fade = new EmblemFade(6);
+        fade.wanted = 1;
+        run(fade, 6);
+        fade.wanted = 3;
+        const rest = run(fade, 10);
+        expect(rest.map(([frame]) => frame))
+            .toEqual([6, 6, 3, 3, 3, 3, 3, 3, 3, 3]);
+        expect(rest.at(-1)).toEqual([3, 32]);
+    });
+
+    it('fades a half-faded-in picture out again from where it was', () => {
+        const fade = new EmblemFade(6);
+        fade.wanted = 4;
+        expect(run(fade, 11).at(-1)).toEqual([4, 12]);
+        fade.wanted = 5;
+        expect(run(fade, 4)).toEqual([[4, 8], [4, 4], [4, 0], [5, 4]]);
+    });
+
+    it('is the roll-in\'s own fade: a button hovered before the rows land '
+        + 'comes up in place of the idle picture', () => {
+            const rollIn = new TitleRollIn(SLIDE_ROWS, false, 6);
+            rollIn.tick();
+            rollIn.wantEmblem(2);
+            for (let t = 2; t <= 21; t++) {
+                rollIn.tick();
+                expect(rollIn.emblemOpacity).toBe(0);
+            }
+            rollIn.tick();
+            expect([rollIn.emblemFrame, rollIn.emblemOpacity])
+                .toEqual([2, 4 / 32]);
+            runToEnd(rollIn);
+            expect([rollIn.emblemFrame, rollIn.emblemOpacity])
+                .toEqual([2, 1]);
+            // A hover after the roll-in is over sets the ticks going again.
+            rollIn.wantEmblem(6);
+            expect(rollIn.finished).toBeFalse();
+            expect(runToEnd(rollIn).ticks).toBe(16);
+            expect(rollIn.emblemFrame).toBe(6);
+        });
+});
 
 describe('title roll-in', () => {
     it('starts the rows at -1, -6 and -11 (half a row apart)', () => {

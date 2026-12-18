@@ -399,11 +399,9 @@ export class TitleScreen {
 
         // Center emblem (the rollover sprite): at rest its idle frame (the
         // stock ATMOS logo, Colosseum's blank one), one frame per button on
-        // hover.
+        // hover (applyRollIn draws whichever is up).
         this.emblemTextures = await this.spriteTextures(layout.rollover,
             'rollover');
-        this.emblem.texture = this.emblemTextures[IDLE_ROLLOVER_FRAME]
-            ?? this.emblemTextures[0] ?? PIXI.Texture.EMPTY;
         this.emblem.name = 'TitleEmblem';
         this.emblem.position.set(layout.rollover.position.x - BG_CX,
             layout.rollover.position.y - BG_CY);
@@ -489,6 +487,8 @@ export class TitleScreen {
         this.killedLine.position.set(0, KILLED_TOP - BG_CY);
         this.frame.addChild(this.killedLine);
 
+        this.rollIn = new TitleRollIn(this.slideRows, true,
+            this.idleEmblemFrame);
         this.applyRollIn();
         this.layout();
     }
@@ -561,7 +561,16 @@ export class TitleScreen {
             button.sprite.visible =
                 this.rollIn.row(button.spec.row).kind === 'buttons';
         }
+        this.emblem.texture = this.emblemTextures[this.rollIn.emblemFrame]
+            ?? PIXI.Texture.EMPTY;
         this.emblem.alpha = this.rollIn.emblemOpacity;
+    }
+
+    /** The rollover frame of a title with nothing hovered (the sheet's
+     * first in a data set whose sheet is too short to have the idle one). */
+    private get idleEmblemFrame(): number {
+        return this.emblemTextures[IDLE_ROLLOVER_FRAME]
+            ? IDLE_ROLLOVER_FRAME : 0;
     }
 
     private setHover(button: TitleButton) {
@@ -584,16 +593,18 @@ export class TitleScreen {
         }
     }
 
-    /** Shows the hovered/selected button's rollover emblem in the center
-     * (the ATMOS logo at rest). The button ART never changes here: its
-     * second frame is the PRESSED state (see setPressed), not a hover
-     * highlight, so hover and keyboard selection swap only the emblem. */
+    /** Asks for the hovered/selected button's rollover emblem in the center
+     * (the ATMOS logo at rest); the tick fades over to it (title_rollin.ts
+     * EmblemFade). A button whose frame the sheet lacks leaves the emblem
+     * as it is. The button ART never changes here: its second frame is the
+     * PRESSED state (see setPressed), not a hover highlight, so hover and
+     * keyboard selection change only the emblem. */
     private updateEmblem() {
         const active = this.hovered
             ?? (this.selected >= 0 ? this.buttons[this.selected] : undefined);
-        const frame = active?.spec.rollover ?? IDLE_ROLLOVER_FRAME;
+        const frame = active?.spec.rollover ?? this.idleEmblemFrame;
         if (this.emblemTextures[frame]) {
-            this.emblem.texture = this.emblemTextures[frame];
+            this.rollIn.wantEmblem(frame);
         }
     }
 
@@ -758,7 +769,8 @@ export class TitleScreen {
     show() {
         this.container.visible = true;
         this.setEnabled(true);
-        this.rollIn = new TitleRollIn(this.slideRows, document.hidden);
+        this.rollIn = new TitleRollIn(this.slideRows, document.hidden,
+            this.idleEmblemFrame);
         this.rollInClock.reset();
         this.applyRollIn();
         this.updateEmblem();
@@ -780,7 +792,11 @@ export class TitleScreen {
         if (!enabled) {
             this.hovered = undefined;
             this.selected = -1;
-            // Clear the emblem and drop any stuck pressed frame.
+            // Drop any stuck pressed frame, and ask for the idle emblem:
+            // the title stands still under a dialog (tick), so the picture
+            // of the button that opened it stays up until the dialog closes,
+            // as on the original (ui_screenshots title_screen/about.png,
+            // set_pref_1.png, open_pilot.png), and fades then.
             for (const button of this.buttons) {
                 this.setPressed(button, false);
             }
@@ -790,8 +806,8 @@ export class TitleScreen {
 
     /**
      * Advances the title's animations on the original's 60 Hz tick: the
-     * logo's flames (a random other frame every 5 ticks) and the button
-     * roll-in. Call each frame. Both stand still while a title dialog is
+     * logo's flames (a random other frame every 5 ticks), the button
+     * roll-in and the emblem's fades. Call each frame. Both stand still while a title dialog is
      * up (the original's modal dialogs run their own loop: About opened
      * mid roll-in froze the rows and the logo, and closing it resumed
      * them where they stood).

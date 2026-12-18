@@ -111,6 +111,50 @@ export type RowView =
     /** Done: the row's real buttons. */
     | { kind: 'buttons' };
 
+/**
+ * Which picture the centre emblem shows and how strongly: the one on show
+ * fades OUT to the empty glass, and only then the wanted one fades IN, both
+ * at 4/32 a tick, so the two are never drawn together. MEASURED (reference
+ * "The title's centre emblem on hover", #410, wave 55: 34 pointer moves at
+ * 60 fps): a straight 8 ticks out and 8 in; the idle picture fades like the
+ * others; only the picture wanted NOW counts, so a move during a fade-out
+ * changes what will come in, back to the picture on show turns the fade
+ * round where it stands, and a move during a fade-in fades that picture out
+ * again from where it had got to.
+ *
+ * The roll-in's fade-in is this same fade from strength 0 (TitleRollIn
+ * owns it), so the two cannot disagree about the emblem.
+ */
+export class EmblemFade {
+    /** The frame on show, at `alpha` (0..EMBLEM_ALPHA_MAX). */
+    shown: number;
+
+    constructor(public wanted: number, private alpha = EMBLEM_ALPHA_MAX) {
+        this.shown = wanted;
+    }
+
+    /** The shown frame's opacity, 0..1. */
+    get opacity(): number {
+        return this.alpha / EMBLEM_ALPHA_MAX;
+    }
+
+    /** The wanted frame is up at full strength: nothing left to do. */
+    get settled(): boolean {
+        return this.shown === this.wanted && this.alpha >= EMBLEM_ALPHA_MAX;
+    }
+
+    /** One Mac tick. */
+    tick() {
+        if (this.shown !== this.wanted && this.alpha > 0) {
+            this.alpha = Math.max(0, this.alpha - EMBLEM_ALPHA_STEP);
+            return;
+        }
+        this.shown = this.wanted;
+        this.alpha = Math.min(EMBLEM_ALPHA_MAX,
+            this.alpha + EMBLEM_ALPHA_STEP);
+    }
+}
+
 export class TitleRollIn {
     private readonly counts: number[];
     private indices: number[];
@@ -130,20 +174,24 @@ export class TitleRollIn {
      * case (GUESS beyond it).
      */
     private stuck: boolean[];
-    /** 0..EMBLEM_ALPHA_MAX. */
-    private alpha: number;
+    /** The centre emblem: hidden until every row is done, then fading
+     * with the hover for as long as the title is up. */
+    private readonly emblem: EmblemFade;
 
     /**
      * @param background The page is in the background as the title
      *     appears: no roll-in, emblem at full strength (GUESS: not
      *     measured).
+     * @param emblemFrame The rollover frame the emblem comes up with.
      */
-    constructor(rows: readonly SlideRow[] = SLIDE_ROWS, background = false) {
+    constructor(rows: readonly SlideRow[] = SLIDE_ROWS, background = false,
+        emblemFrame = 0) {
         this.counts = rows.map(row => row.frames);
         this.indices = background ? [...this.counts]
             : initialSlideIndices(this.counts);
         this.stuck = this.counts.map(() => false);
-        this.alpha = background ? EMBLEM_ALPHA_MAX : 0;
+        this.emblem = new EmblemFade(emblemFrame,
+            background ? EMBLEM_ALPHA_MAX : 0);
     }
 
     /** Every row's strip has ended (landed, or stuck on its last frame). */
@@ -151,14 +199,25 @@ export class TitleRollIn {
         return this.indices.every((index, i) => index >= this.counts[i]);
     }
 
-    /** Nothing left to animate: rows done and the emblem at full strength. */
+    /** Nothing left to animate: rows done and the wanted emblem at full
+     * strength. A hover that wants another one sets it going again. */
     get finished(): boolean {
-        return this.rowsDone && this.alpha >= EMBLEM_ALPHA_MAX;
+        return this.rowsDone && this.emblem.settled;
     }
 
     /** The centre emblem's opacity, 0..1. */
     get emblemOpacity(): number {
-        return this.alpha / EMBLEM_ALPHA_MAX;
+        return this.emblem.opacity;
+    }
+
+    /** The rollover frame the emblem shows at that opacity. */
+    get emblemFrame(): number {
+        return this.emblem.shown;
+    }
+
+    /** Asks for rollover frame `frame`: the emblem fades over to it. */
+    wantEmblem(frame: number) {
+        this.emblem.wanted = frame;
     }
 
     row(i: number): RowView {
@@ -198,8 +257,7 @@ export class TitleRollIn {
         // (the recordings show the emblem coming up from the frame after
         // the lower row lands).
         if (this.rowsDone) {
-            this.alpha = Math.min(EMBLEM_ALPHA_MAX,
-                this.alpha + EMBLEM_ALPHA_STEP);
+            this.emblem.tick();
         }
         return cues;
     }

@@ -2,6 +2,7 @@ import 'jasmine';
 import * as PIXI from 'pixi.js';
 import type { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
+import { MAC_TICK_MS } from './title_rollin.js';
 import { TitleScreen } from './title_screen.js';
 
 /**
@@ -101,5 +102,92 @@ describe('title screen input after a return from the game', () => {
         expect(buttons().every(b => !b.interactive)).toBeTrue();
         title.setEnabled(true);
         expect(buttons().every(b => b.interactive)).toBeTrue();
+    });
+
+    describe('the centre emblem', () => {
+        function frames(count: number): PIXI.Texture[] {
+            return Array.from({ length: count },
+                () => new PIXI.Texture(PIXI.Texture.EMPTY.baseTexture));
+        }
+
+        function setUp(textures: PIXI.Texture[]) {
+            title['emblemTextures'] = textures;
+            title.show();
+            run(60);
+            return (title.container.getChildByName('TitleFrame') as
+                PIXI.Container).getChildByName('TitleEmblem') as PIXI.Sprite;
+        }
+
+        /** `ticks` Mac ticks in display frames of `frameMs`. */
+        function run(ticks: number, frameMs = MAC_TICK_MS) {
+            const count = Math.round(ticks * MAC_TICK_MS / frameMs);
+            for (let i = 0; i < count; i++) {
+                // Just over, so rounding never loses a tick.
+                title.tick(frameMs + 1e-6);
+            }
+        }
+
+        function hover(label: string, event = 'pointerover') {
+            buttons().find(b => b.name === `Button:${label}`)!.emit(
+                event as never, undefined as never);
+        }
+
+        it('fades to the hovered button\'s picture and back, in the same '
+            + 'time on a 60 Hz and a 120 Hz display', () => {
+                for (const frameMs of [MAC_TICK_MS, MAC_TICK_MS / 2]) {
+                    const textures = frames(7);
+                    const emblem = setUp(textures);
+                    expect(emblem.texture).toBe(textures[6]);
+                    expect(emblem.alpha).toBe(1);
+                    hover('Open Pilot');
+                    expect(emblem.texture).toBe(textures[6]);
+                    run(4, frameMs);
+                    expect(emblem.texture).toBe(textures[6]);
+                    expect(emblem.alpha).toBe(0.5);
+                    run(8, frameMs);
+                    expect(emblem.texture).toBe(textures[1]);
+                    expect(emblem.alpha).toBe(0.5);
+                    run(4, frameMs);
+                    expect(emblem.alpha).toBe(1);
+                    hover('Open Pilot', 'pointerout');
+                    run(16, frameMs);
+                    expect(emblem.texture).toBe(textures[6]);
+                    expect(emblem.alpha).toBe(1);
+                }
+            });
+
+        it('keeps the pressed button\'s picture up, still, under its dialog '
+            + 'and fades it when the dialog closes', () => {
+                const textures = frames(7);
+                const emblem = setUp(textures);
+                hover('About Nova');
+                run(16);
+                title.setEnabled(false);
+                run(40);
+                expect(emblem.texture).toBe(textures[5]);
+                expect(emblem.alpha).toBe(1);
+                title.setEnabled(true);
+                run(16);
+                expect(emblem.texture).toBe(textures[6]);
+            });
+
+        it('leaves the emblem alone for a frame the sheet lacks, and draws '
+            + 'none without a sheet', () => {
+                const short = frames(2);
+                const emblem = setUp(short);
+                // No idle frame 6: the sheet's first stands in.
+                expect(emblem.texture).toBe(short[0]);
+                hover('About Nova');
+                run(16);
+                expect(emblem.texture).toBe(short[0]);
+                expect(emblem.alpha).toBe(1);
+                hover('Open Pilot');
+                run(16);
+                expect(emblem.texture).toBe(short[1]);
+                const none = setUp([]);
+                hover('Open Pilot');
+                run(16);
+                expect(none.texture).toBe(PIXI.Texture.EMPTY);
+            });
     });
 });
