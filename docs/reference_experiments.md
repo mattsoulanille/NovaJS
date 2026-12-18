@@ -41539,6 +41539,77 @@ explosions, three hulls); medium for the rate.
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/boom_disc`,
 `boom_bar`, `boom_small`, `tools/boomscan.py`.
 
+### Message buoys, animated stellars and looped landing sounds (Forgejo #307, wave 55), NOVAREF_OWNER=wave55: the buoy line shows only on a JUMP into the system, at once, for about 8.6 s; stellar animation: 15 AnimDelay = 0.52 s a frame, Frame0Bias multiplies the first frame's time, Flags2 0x0001 shows frame 0 between the others, 0x0002 picks the next at random and never the same twice running, both together do both; Flags2 0x0010 loops the landing sound (2026-12-18)
+
+**Rigs** (run-only, over the test kit).
+- `kits/w55_buoy.mjs`, run `buoy`: Kit Chain Alpha (buoy 3, a one-line text) and
+  Bravo (buoy 9, two lines), linked: Enter Ship at Alpha's port, land, Leave,
+  jump to Bravo, jump back. `tools/statusline.py` times every status line.
+- `kits/w55_anim.mjs`, run `anim`: thirteen copies of one six-frame sprite (each
+  frame another colour) on one screen, one setting each, 45 s at 60 fps,
+  `tools/animscan.py`.
+- The same kit, runs `snd_loop` / `snd_once`: the port's CustSndID 151 (a 0.15 s
+  beep), with and without Flags2 0x0010; landed 21 s; sound recorded through the
+  loopback (the old Mac's output restored after).
+
+**The buoy line.**
+
+| entry | status line |
+|---|---|
+| Enter Ship in Alpha | nothing |
+| take-off in Alpha | "Launching from Kit Chain Start on June 24th, 1177 NC.", 4.4 s; no buoy |
+| jump into Bravo | buoy 9 from 4.8 s after `j` (the arrival itself), for **8.6 s**, wrapped onto two lines |
+| jump into Alpha | buoy 3 from 4.8 s after `j`, for **8.7 s** |
+
+It is the ordinary status line: same place (first line at window y 555, x 26),
+same type. The arrival line ("Entering ...") never showed in either jump: the
+buoy text takes its place.
+
+**Animated stellars** (median time each frame stayed, in seconds; frames 0-5).
+
+| Flags2 | AnimDelay | Frame0Bias | order | frame 0 | the others |
+|---|---|---|---|---|---|
+| 0 | 15 | -1 or 1 | 0 1 2 3 4 5 0 1 ... | 0.517 | 0.517 |
+| 0x0001 | 15 | -1 | **0** 1 **0** 2 **0** 3 **0** 4 **0** 5 | 0.517 | 0.517 |
+| 0x0002 | 15 | -1 | random, frame 0 included, never the same twice running | 0.517 | 0.517 |
+| 0x0003 | 15 | -1 | 0, a random other, 0, a random other (not the last one) | 0.517 | 0.517 |
+| 0 | 15 | 3 | in order | **1.55** | 0.517 |
+| 0x0001 | 15 | 3 | 0 between each | **1.55** each time | 0.517 |
+| 0x0002 | 15 | 3 | random | **1.55** | 0.517 |
+| 0x0003 | 15 | 3 | 0 and a random other | **1.55** each time | 0.517 |
+| 0 | 1 | -1 | in order | 0.033 | 0.033 |
+| 0 | **0** | -1 | in order, **a new frame every drawn frame** (0.017) | 0.017 | 0.017 |
+| 0x0040 | 15 | -1 | in order (as with no flag) | 0.517 | 0.517 |
+| 0x00c0 | 15 | -1 | **still, frame 0** | | |
+
+0x0040 ("starts the game destroyed") had not applied: that state is the pilot's,
+and these pilots are older than the kit. So the last row is a stellar that isn't
+destroyed, with 0x0080: still, as the Bible says. A destroyed one wasn't seen.
+
+**The landing sound.** With 0x0010 it played without a gap from touch-down (4.5
+s) to Leave (27.4 s). Without it: once at touch-down, then again 9.0 s and 12.2
+s later (a repeat at a varying interval).
+
+**NovaJS (main 6cca6451):** none of it exists (`messageBuoy`, `animDelay`,
+`frame0Bias` and the sound flag are parsed at most). **Proposed:**
+- buoy: on a player's jump arrival, if the sÿst's MessageBuoy is n >= 1, show
+  entry n of STR# 1000 on the status line instead of the arrival line, for
+  about 8.6 s (GUESS: the arrival line's own duration, which wasn't seen here);
+- animation (display only): each frame lasts AnimDelay / 29 s (0: one drawn
+  frame), frame 0 that x max(1, Frame0Bias); next frame: 0x0001 alternates with
+  frame 0; 0x0002 draws uniformly among the others than the one on show (with
+  0x0001: among the non-zero ones, not the last one shown); 0x0080 holds frame 0
+  until the stellar is destroyed;
+- sound: 0x0010 loops CustSndID while landed; otherwise replay it after a random
+  9-12 s (GUESS: from two gaps).
+
+Confidence: high for the animation table (45 s of every mode; "never twice
+running" over 95 and 71 random frames) and for which entries show the buoy;
+medium for 8.6 s (two lines timed); low for the un-looped sound's gaps (two).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/buoy`,
+`anim`, `snd_loop`, `snd_once`, `buoy_strips.png`.
+
 ## Pending
 
 | id | question | status |
