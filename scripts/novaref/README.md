@@ -29,12 +29,16 @@ to change any of these:
 | `pilotsDir` | `Library/Application Support/EV Nova/Pilots` |
 | `keyHoldMs` / `keyGapMs` | `80` / `60` |
 | `ffmpeg` | `novaref/bin/ffmpeg` (the hub-built ffmpeg; do not replace it) |
+| `lockSilenceS` | `60`: the old Mac frees the drive lock of a driver it hasn't heard from for this long |
+| `machine` | this computer's host name, as the drive lock shows it |
 
 ssh connections are multiplexed through a ControlMaster socket in
 `~/.config/novaref/cm/` that persists for 120 s, so a call costs about 0.1 s
-once the socket is up. The remote helper (`remote/novaref_helper.py`, which
-runs on the system Python 2.7 with PyObjC Quartz) is uploaded to `~/novaref`
-on first use and again whenever its sha1 changes.
+once the socket is up. (The drive lock has a connection of its own; see "The
+drive lock".) The scripts in `remote/` run on the old Mac's system Python 2.7
+(the helper with PyObjC Quartz). Each is uploaded on first use to
+`~/novaref/lib/<name>-<sha1>.py`, so a changed script is a new file and never
+replaces one that another novaref is running.
 
 **A stale master** (fastlead, 2026-11-29): a master opened while the old
 Mac's screen was locked kept answering after the unlock with
@@ -136,33 +140,92 @@ key.
 
 ## The drive lock (one agent at a time)
 
-Every command that drives the old Mac (everything except `status`,
-`info`, `lock`, `pilot-make` and `plugin-make`) holds an exclusive lock
-file on the MacBook, `~/.config/novaref/lock` (config key `lockPath`).
-The file holds `{pid, owner, host, cmd, start}`; `owner` is
-`$NOVAREF_OWNER` or the caller's working directory, so set
-`NOVAREF_OWNER=<agent name>` to make it readable.
+Every command that drives the old Mac (everything except `status`, `info`,
+`audio status`, `lock`, `priority`, `pilot-make` and `plugin-make`) holds the
+drive lock. **The lock lives on the old Mac** (`~/novaref/lock/`, since
+2026-12-17), so it covers agents on different computers. If the old Mac or its
+lock script can't be asked, novaref refuses to drive.
 
 - A second command fails at once with `ok:false` and `lock_holder`, unless
   you pass `--lock-wait <seconds>` (or set `NOVAREF_LOCK_WAIT`), which
-  waits for the holder to finish.
-- A lock whose pid is dead, or reused by something that isn't novaref, is
-  stale and is taken over automatically (logged to stderr).
-- `novaref lock` shows the current holder and whether it is held or stale,
-  plus the waiting queue.
-- **Waiting is a priority queue.** Every `--lock-wait` caller registers in
-  `~/.config/novaref/waiters/`, and only the best live waiter may take a
-  free lock: the highest priority first, then first come, first served.
-  Agents do nothing special. The hub reorders the queue with
-  `novaref priority <owner> <n>` (owner = NOVAREF_OWNER; default 0; higher
-  goes first; `novaref priority <owner> clear` resets it). An older novaref
-  that doesn't register just races, as before, so restart long-running
-  queues on a novaref that has this.
+  waits for its turn. Set `NOVAREF_OWNER=<agent name>` (default: the working
+  directory) so people can see who you are.
+- `novaref lock` shows the holder (owner, machine, command, start on the old
+  Mac's clock, `held_s`), how the last holder ended, and the waiting queue.
+- **Waiting is a priority queue**, one for all computers: the highest
+  priority first, then first come, first served. The hub reorders it with
+  `novaref priority <owner> <n>` (default 0; higher goes first;
+  `novaref priority <owner> clear` resets it). A command that doesn't wait is
+  refused if anyone is in front of it, even while the lock is free.
 - A `run` holds the lock for its whole duration, so nobody can slip in
   between its steps.
+- **Several commands under one lock:** `novaref lock hold -- <command>
+  [args]` runs any local command (a script, a loop) while it holds the lock.
+  novaref commands inside it use that lock. A script that calls ssh itself
+  must run like this too, with its remote command as one quoted argument after
+  `$NOVAREF_GUARD`, so that it is also fenced (next section):
+  `ssh ... "$NOVAREF_GUARD 'ls -l ~/novaref'"`. The command's own output comes
+  first, novaref's JSON line last; the exit code is the command's.
 
-The specs are `node --test scripts/novaref/test/*.test.mjs` (lock, frame
-sync, flake detection; they never touch the old Mac).
+**When a driver dies or disappears.** The holder is a small process on the old
+Mac (`remote/novaref_lock.py hold`) at the end of an ssh connection, and the
+kernel there drops the lock with it. A killed novaref closes the connection,
+which frees the lock at once. A computer that sleeps or loses the network stops
+sending pings (`lock_keeper.mjs` sends them, beside novaref), and the old Mac
+frees the lock after `lockSilenceS`. Nobody has to judge whether a lock is
+stale. To take the lock away from a driver by hand, `kill` the `holder_pid`
+that `novaref lock` shows, on the old Mac.
+
+**A driver that lost its lock can't go on (fencing).** Each remote command
+runs through `novaref_lock.py guard`, which checks on the old Mac that this
+run still holds the lock and otherwise refuses (`lock_lost: true`). The next
+driver gets the lock only when no guarded command is left running.
+
+- `keys`, `click`, `drag`, `wheel` and `move` are stopped within about 0.3 s of
+  the loss, and let go of the keys and the mouse button they hold. A key left
+  down for a later command (`down:Space` in one step, `up:Space` in another) is
+  let go too.
+- Any other command gets 10 s to finish and is then stopped. A large copy
+  (`app setup-tc`) can be cut off half-way: run it again.
+- Not undone: what the run had started on the old Mac goes on (the game, a
+  recording, `caffeinate`), and its plug-ins and parked `Last Pilot` stay. The
+  next `run` or `launch` finds that and asks for `novaref recover`.
+- If the lock process on the old Mac is killed with SIGKILL, a key left down
+  for a later command stays down until the next driver takes the lock.
+- Reading isn't fenced: copying a shot or a recording back, `status`, `lock`.
+- Only novaref knows the lock. A bare `ssh` to the old Mac still gets in.
+
+**What it costs** (measured 2026-12-17). A command that takes the lock pays
+about 0.45 s more on the home LAN and 0.7 s through terrapin, nearly all of it
+for the lock's own ssh connection: pay it once with `lock hold` or a `run`.
+Every remote command after that costs about 55 ms more (the check on the old
+Mac), so separate steps of a run are that much further apart than before. Put
+keys that must be close together in one `keys` step, as always. Timing inside a
+step is unchanged.
+
+### Upgrading another computer
+
+**Pull main before you drive from it.** A novaref from before 2026-12-17 only
+knows the lock file on its own computer. Most of it no longer works: it uploads
+its helper to `~/novaref/novaref_helper.py` before it drives, and that path is
+now a folder, so it stops with "remote command failed" and
+`novaref_helper.py: Is a directory`.
+(The first holder of the new lock makes the folder; the old helpers are in
+`~/novaref/backups/old-helpers/`.) The old copy can't replace the new helper
+either. But **we can't stop the few old commands that never used the helper**:
+`quit`, the quit half of `restart`, `pilots park-last`, `pilots unpark-last`,
+`pilots backup`, `app list` and `audio restore` still run, without any lock.
+
+On one computer, old worktrees are kept out completely: while driving, novaref
+also takes the old file (`~/.config/novaref/lock`, config key `lockPath`), and
+it waits for an old copy that holds it.
+
+### Specs
+
+`node --test scripts/novaref/test/*.test.mjs` never touches the old Mac. The
+lock specs (`seal_lock.test.mjs`, needs `python3`) run the real novaref and the
+real lock script with a stand-in for ssh and a folder as the old Mac.
+`NOVAREF_LOCK_DRIVERS=30` makes the one that kills and cuts off drivers longer.
 
 ## Safety rules (maintainer rulings)
 

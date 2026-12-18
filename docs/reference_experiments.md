@@ -30127,9 +30127,9 @@ probes but shows it with no box at `35-sw-25`).
   (`evidence/20261123-jam/v100_j50/20261123-043646-*`).
 - **Escape in space quits to the title screen.** It is the pause key in
   this install. Scenarios must never press it in flight.
-- **Lock and frame sync (wave 2).** Every driving command holds
-  `~/.config/novaref/lock`, so only one agent drives the old Mac at a
-  time. Every key, click and in-recording shot is stamped with the
+- **Lock and frame sync (wave 2).** Every driving command holds the drive
+  lock (on the old Mac itself since 2026-12-17), so only one agent drives
+  the old Mac at a time. Every key, click and in-recording shot is stamped with the
   recording frame it landed in (`log.jsonl` `frame-sync` lines,
   `recording.events.json`). The game shows a key's effect 4-5 frames
   (about 150 ms) after the stamp. See the README.
