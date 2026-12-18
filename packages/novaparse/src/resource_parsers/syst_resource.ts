@@ -34,7 +34,7 @@ class SystResource extends BaseResource {
     avgShips: number;
     /** Owning gövt id; -1 = independent. */
     govt: number;
-    /** Nav buoy message: 'STR ' resource (this + 4000); -1 = no buoy. */
+    /** Nav buoy message: the one-based entry in STR# 1000; -1 = no buoy. */
     messageBuoy: number;
     /** Number of asteroids (0-16). */
     asteroids: number;

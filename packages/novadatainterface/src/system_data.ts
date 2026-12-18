@@ -142,6 +142,14 @@ export interface SystemData extends BaseData {
      */
     avgShips: number,
 
+    /**
+     * The message buoy's text, said when the player jumps in: the sÿst's
+     * Message, "1 and up  Use this entry in STR# resource 1000" (so entry 3
+     * is "Welcome to Porto Rillia ..." in Porto Rillia). null for -1 ("no
+     * special message") and for an entry the table does not have.
+     */
+    messageBuoy: string | null,
+
     /** Global id of the owning government, or null for independent. */
     govt: string | null,
 
@@ -170,6 +178,7 @@ export function getDefaultSystemData(): SystemData {
         fleets: [],
         persons: [],
         avgShips: 0,
+        messageBuoy: null,
         govt: null,
         reinforcements: null,
     };

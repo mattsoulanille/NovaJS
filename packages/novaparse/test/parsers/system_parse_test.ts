@@ -24,7 +24,8 @@ function makeIdSpace(): NovaResources {
  * ReinfIntrval.
  */
 function buildSyst(
-    reinforcement: [number, number, number] = [-1, 0, 0]): ResourceBuilder {
+    reinforcement: [number, number, number] = [-1, 0, 0],
+    messageBuoy = -1): ResourceBuilder {
     const b = new ResourceBuilder();
     b.int16(42).int16(-84)                                          // position
         .array([129, ...Array(15).fill(-1)], v => b.int16(v))       // links
@@ -33,7 +34,7 @@ function buildSyst(
         .array([100, 0, 0, 0, 0, 0, 0, 0], v => b.int16(v))         // dude chances
         .int16(6)                                                   // avgShips
         .int16(128)                                                 // govt
-        .int16(-1)                                                  // messageBuoy
+        .int16(messageBuoy)                                         // messageBuoy
         .int16(0)                                                   // asteroids
         .int16(0)                                                   // interference
         .array([510, 511, 512, ...Array(5).fill(-1)], v => b.int16(v)) // pers ids
@@ -49,9 +50,11 @@ function buildSyst(
     return b;
 }
 
-function parseSystem(reinforcement?: [number, number, number]) {
+function parseSystem(reinforcement?: [number, number, number],
+    messageBuoy?: number, idSpace = makeIdSpace()) {
     const resource = new SystResource(
-        buildSyst(reinforcement).resource("sÿst", 128, "Test System"), makeIdSpace());
+        buildSyst(reinforcement, messageBuoy)
+            .resource("sÿst", 128, "Test System"), idSpace);
     resource.globalID = "nova:128";
     resource.prefix = "nova";
     return SystemParse(resource, () => { });
@@ -63,6 +66,27 @@ describe("SystemParse", () => {
         expect(system.id).toBe("nova:128");
         expect(system.name).toBe("Test System");
     });
+
+    it("reads the message buoy from STR# 1000, counting entries from 1",
+        async () => {
+            const buoy = async (entry: number, table = true) => {
+                const idSpace = makeIdSpace();
+                if (table) {
+                    idSpace["STR#"][1000] =
+                        { strings: ["First.", "Second.", ""] } as never;
+                }
+                return (await parseSystem(undefined, entry, idSpace))
+                    .messageBuoy;
+            };
+            expect(await buoy(1)).toBe("First.");
+            expect(await buoy(2)).toBe("Second.");
+            // None; past the table's end (stock Nil'kol's 20003); an empty
+            // entry; a data set without the table.
+            for (const entry of [-1, 0, 3, 4, 20003]) {
+                expect(await buoy(entry)).withContext(`${entry}`).toBeNull();
+            }
+            expect(await buoy(1, false)).toBeNull();
+        });
 
     it("resolves the sÿst Person fields to global ids with their percent "
         + "chances, dropping people the id space doesn't have", async () => {

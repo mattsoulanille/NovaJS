@@ -6,6 +6,12 @@ import { BaseParse } from "./base_parse.js";
 import { BaseData } from "novadatainterface/base_data";
 
 
+/** The message buoys' texts, which a sÿst's Message names by one-based
+ * entry. Read in the sÿst's own id space, so a plug-in's own table serves
+ * its systems. (The Bible's 'STR ' patches of single entries, Appendix III,
+ * are not applied.) */
+const MESSAGE_BUOY_STRINGS = 1000;
+
 /**
  * Which systems name each system in their own Con1-Con16, by global id.
  * See SystemLinkMap in nova_parse.ts for how it is built and why.
@@ -168,6 +174,8 @@ export async function SystemParse(syst: SystResource,
         fleets,
         persons,
         avgShips: syst.avgShips,
+        messageBuoy: syst.idSpace["STR#"][MESSAGE_BUOY_STRINGS]
+            ?.strings[syst.messageBuoy - 1] || null,
         govt,
         reinforcements,
     }

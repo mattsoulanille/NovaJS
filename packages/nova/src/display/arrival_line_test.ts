@@ -7,7 +7,8 @@ import { GameDateComponent, PlayerShipSelector } from '../nova_plugin/player/ind
 import { ArrivalRoute } from './status_bar_content.js';
 import {
     ArrivalShownResource, DateSuffixResource, DrawStatusMessage,
-    setArrivalAbandoned, setArrivalRoute, StatusLineResource,
+    BUOY_LINE_HOLD_MS, setArrivalAbandoned, setArrivalJumped,
+    setArrivalRoute, StatusLineResource,
 } from './status_message_plugin.js';
 
 /**
@@ -19,11 +20,15 @@ import {
  * step composes the line.
  */
 describe('the arrival status line', () => {
-    function makeWorld() {
+    function makeWorld(messageBuoy: string | null = null) {
         const world = new World();
         const lines: string[] = [];
+        const holds: (number | undefined)[] = [];
         world.resources.set(StatusLineResource, {
-            setMessage: (message: string) => lines.push(message),
+            setMessage: (message: string, _time: number, hold?: number) => {
+                lines.push(message);
+                holds.push(hold);
+            },
             update: () => { },
         } as never);
         world.resources.set(TimeResource,
@@ -32,7 +37,7 @@ describe('the arrival status line', () => {
             data: {
                 System: {
                     getCached: (id: string) => id === 'nova:1206'
-                        ? { name: 'Kit Gate N3' } : undefined,
+                        ? { name: 'Kit Gate N3', messageBuoy } : undefined,
                 },
             },
         } as never);
@@ -44,7 +49,7 @@ describe('the arrival status line', () => {
         world.entities.set('me', new Entity()
             .addComponent(PlayerShipSelector, undefined)
             .addComponent(GameDateComponent, { day: 23, month: 6, year: 1177 }));
-        return { world, lines };
+        return { world, lines, holds };
     }
 
     const HYPERSPACE_LINE =
@@ -99,6 +104,35 @@ describe('the arrival status line', () => {
         expect(lines.length).toBe(1);
         expect(() => setArrivalRoute(new World(), 'wormhole')).not.toThrow();
     });
+
+    // Reference "Message buoys, animated stellars and looped landing
+    // sounds" (#307, wave 55).
+    it('gives the message buoy\'s line in the arrival line\'s place after a '
+        + 'jump, once, for 8.6 s', () => {
+            const BUOY = 'Message Buoy: Welcome to Porto Rillia.';
+            const { world, lines, holds } = makeWorld(BUOY);
+            setArrivalJumped(world);
+            world.step();
+            world.step();
+            expect(lines).toEqual([BUOY]);
+            expect(holds).toEqual([BUOY_LINE_HOLD_MS]);
+        });
+
+    it('keeps the buoy quiet at any other entry, and the arrival line where '
+        + 'there is no buoy', () => {
+            const entered = makeWorld('Message Buoy: Hello.');
+            entered.world.step();
+            expect(entered.lines[0]).toMatch(HYPERSPACE_LINE);
+            const gate = makeWorld('Message Buoy: Hello.');
+            setArrivalRoute(gate.world, 'hypergate');
+            gate.world.step();
+            expect(gate.lines[0]).toMatch(/^Exiting hypergate/);
+            const quiet = makeWorld();
+            setArrivalJumped(quiet.world);
+            quiet.world.step();
+            expect(quiet.lines[0]).toMatch(HYPERSPACE_LINE);
+            expect(() => setArrivalJumped(new World())).not.toThrow();
+        });
 
     // Reference "Fighters across a jump (fighterjump)": "Arriving in the XJ
     // Jump B system on June 24th, 1177 NC.  (Two fighters abandoned)".

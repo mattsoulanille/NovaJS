@@ -51,7 +51,9 @@ import { GateArrivalAnticipationEvent } from '../display/gate_animation_plugin.j
 import {
     addBelowJumpFade, holdStatusBarForDeparture, jumpFadeCovering,
 } from '../display/jump_fade_plugin.js';
-import { setArrivalAbandoned, setArrivalRoute } from '../display/status_message_plugin.js';
+import {
+    setArrivalAbandoned, setArrivalJumped, setArrivalRoute,
+} from '../display/status_message_plugin.js';
 import { PixiAppResource } from '../display/pixi_app_resource.js';
 import { LoopingSounds } from '../display/sound_plugin.js';
 import { DisplayRoot } from '../display/stage_resource.js';
@@ -698,6 +700,10 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         // "Passing through a wormhole into the ..." (reference "Gate map,
         // wave 27"). Set before the world's first step composes the line.
         setArrivalRoute(displayWorld, plan.gateKind);
+    }
+    if (plan.kind === 'hyper') {
+        // The destination's message buoy answers a jump.
+        setArrivalJumped(displayWorld);
     }
     // "(Two fighters abandoned)": the fighters that could not make the jump
     // and were still out when the player left (FightersAbandonedEvent).

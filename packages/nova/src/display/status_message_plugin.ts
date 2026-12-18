@@ -44,6 +44,7 @@ import { targetIdentity } from './target_identity.js';
 import { ResizeEvent, ScreenSize } from "./screen_size_plugin.js";
 import { Stage } from "./stage_resource.js";
 import { DrawDockedStatus } from "./status_bar_docked.js";
+import { StatusBarResource } from "./status_bar_resource.js";
 import { DockedShipResource } from "./docked_ship.js";
 import { showStatusMessage, StatusLineResource } from "./status_line_resource.js";
 
@@ -79,6 +80,18 @@ export const STATUS_LINE_HOLD_MS = 8000;
  */
 export const TAKE_OFF_LINE_HOLD_MS = 4400;
 
+/** How long a message buoy's line stays: 8.6 and 8.7 s (reference "Message
+ * buoys, animated stellars and looped landing sounds", #307, wave 55). */
+export const BUOY_LINE_HOLD_MS = 8600;
+
+/**
+ * How far short of the space view's width (the window less the status bar)
+ * a status line wraps. The one wrapped line measured, a buoy in an 832 px
+ * window with a 194 px status bar, broke between 552 and about 576 px;
+ * GUESS that the margin is a constant.
+ */
+const STATUS_LINE_WRAP_MARGIN = 72;
+
 /** The status line's opacity `age` ms after its message was set: fully
  * shown for `holdMs` (STATUS_LINE_HOLD_MS unless the line has its own
  * measured hold), then gone (no fade). */
@@ -108,6 +121,7 @@ export class StatusLine {
             fontFamily: 'Geneva',
             fontSize: 12,
             fill: 0xffffff,
+            wordWrap: true,
         }));
         this.text.anchor.set(0, 1);
         this.container.addChild(this.text);
@@ -146,6 +160,12 @@ export class StatusLine {
         this.container.position.set(StatusLine.INSET_X,
             screenHeight - StatusLine.INSET_Y);
     }
+
+    /** Wraps the line to a space view `viewWidth` wide. */
+    fit(viewWidth: number) {
+        this.text.style.wordWrapWidth =
+            Math.max(100, viewWidth - STATUS_LINE_WRAP_MARGIN);
+    }
 }
 
 // The resource and showStatusMessage live in status_line_resource.ts (so
@@ -167,6 +187,8 @@ const DistressLinesResource = new Resource<{ lines: string[] }>(
  * and how the player came in (which picks the line's lead). */
 export const ArrivalShownResource = new Resource<{
     shown: boolean, route: ArrivalRoute,
+    /** The player JUMPED in, so the system's message buoy speaks. */
+    jumped?: boolean,
     /** Appended to the line, e.g. "  (Two fighters abandoned)". */
     tail?: string,
 }>('StatusLineArrivalShown');
@@ -200,6 +222,21 @@ export function setArrivalRoute(world: World, route: ArrivalRoute) {
     const arrival = world.resources.get(ArrivalShownResource);
     if (arrival && !arrival.shown) {
         arrival.route = route;
+    }
+}
+
+/**
+ * Tells a freshly built display world that the player is JUMPING into it,
+ * which is what a system's message buoy answers: its line takes the
+ * arrival line's place. Not at Enter Ship, nor at a take-off (reference
+ * "Message buoys, animated stellars and looped landing sounds", #307, wave
+ * 55); GUESS: not out of a gate or a mission's move either, which were not
+ * tried. Called like {@link setArrivalRoute}.
+ */
+export function setArrivalJumped(world: World) {
+    const arrival = world.resources.get(ArrivalShownResource);
+    if (arrival && !arrival.shown) {
+        arrival.jumped = true;
     }
 }
 
@@ -251,9 +288,11 @@ export function showTakeOffMessage(world: World, stellarName: string,
 const StatusLineResize = new System({
     name: 'StatusLineResize',
     events: [ResizeEvent],
-    args: [StatusLineResource, ResizeEvent] as const,
-    step(statusLine, { y }) {
+    args: [StatusLineResource, ResizeEvent,
+        Optional(StatusBarResource)] as const,
+    step(statusLine, { x, y }, statusBar) {
         statusLine.reposition(y);
+        statusLine.fit(x - (statusBar?.width ?? 0));
     },
 });
 
@@ -286,8 +325,10 @@ export const StatusLineLanded = new System({
 
 // Composes the "Jumping into ..." arrival line once per system (the display
 // world is rebuilt on each jump; a gate transit's world gets the hypergate
-// or wormhole lead through setArrivalRoute), then clears it (statusLineAlpha). Reads the player's synced
-// game date; never mutates the simulation.
+// or wormhole lead through setArrivalRoute), or the system's message buoy
+// in its place when the player jumped in (setArrivalJumped), then clears it
+// (statusLineAlpha). Reads the player's synced game date; never mutates the
+// simulation.
 export const DrawStatusMessage = new System({
     name: 'DrawStatusMessage',
     args: [StatusLineResource, ArrivalShownResource, DateSuffixResource,
@@ -296,9 +337,13 @@ export const DrawStatusMessage = new System({
     step(statusLine, arrivalShown, dateSuffix, date, { time }, gameData,
         systemId) {
         if (!arrivalShown.shown) {
-            const systemName = displayNameOf(
-                gameData.data.System.getCached(systemId)?.name);
-            if (systemName) {
+            const system = gameData.data.System.getCached(systemId);
+            const systemName = displayNameOf(system?.name);
+            if (arrivalShown.jumped && system?.messageBuoy) {
+                statusLine.setMessage(system.messageBuoy, time,
+                    BUOY_LINE_HOLD_MS);
+                arrivalShown.shown = true;
+            } else if (systemName) {
                 // Math.random is fine here: display-only status line, never
                 // read by the simulation (same as ShowLandingClearedMessage).
                 const form = Math.floor(
@@ -911,6 +956,8 @@ export const StatusMessagePlugin: Plugin = {
         const statusLine = new StatusLine();
         const screen = world.resources.get(ScreenSize);
         statusLine.reposition(screen?.y ?? window.innerHeight);
+        statusLine.fit((screen?.x ?? window.innerWidth)
+            - (world.resources.get(StatusBarResource)?.width ?? 0));
         stage.addChild(statusLine.container);
         world.resources.set(StatusLineResource, statusLine);
 
