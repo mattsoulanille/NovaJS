@@ -52,7 +52,7 @@ mid-run) and a fresh `status` showing `console_user: "matthew"` fixed it.
 
 | command | what it does |
 |---|---|
-| `status` | Reachability, ssh round-trip time, console user, screen lock, display sleep, whether EV Nova is running (and its PIDs), the frontmost app, screen size in points and pixels, EV Nova's window and content rects, and the mouse position. |
+| `status` | Reachability, ssh round-trip time, console user, screen lock, display sleep, whether EV Nova is running (and its PIDs), the frontmost app, screen size in points and pixels, EV Nova's window and content rects, and the mouse position. **`screen_locked` reads true whenever the display is asleep** (wave 55): while `display_asleep` is true too, it says nothing; every driving command wakes the display, and after that the flag is real. |
 | `shot [out.png] [--window \| --rect x,y,w,h]` | Lossless PNG from `screencapture -x`, copied back with scp. `--window` crops to EV Nova's content area. |
 | `keys "<seq>" [--hold ms] [--gap ms] [--any-app]` | Posts exact key events (grammar below). It first activates EV Nova and checks that EV Nova is frontmost, so keys can never land in another app. `--any-app` turns that check off. |
 | `click x y [--win] [--right] [--double] [--hold-ms N]` | Mouse click. Coordinates are screen points, or EV Nova content coordinates with `--win`. `--hold-ms` keeps the button down N ms (default 60); a hold over 200 ms also stamps the release (`clickup`) for frame sync (wave 12, held scroll arrows). |
@@ -977,6 +977,24 @@ the map's Find "Kit MJ Alpha" centres Alpha at window (355, 264), 71 px a
 map step. **Tractor edge**: sÿst 1502-1504 Kit Tractor Range 450 / 475 /
 490 (mïsn 998 / 999 / 996, bits 9348-9350). Scenarios
 `w52_space_interactive.json` (inbox `w52.jsonl`).
+
+Wave 55 (2026-12-18) used no shared-kit ids: every rig is a run-only plug-in
+`kits/w55_*.mjs` over the test kit, its variants picked by `W55_*` environment
+variables (each file's header lists them); `kits/w55_lib.mjs` holds the shared
+parts (a kit resource with fields changed, clean weapons, exact-colour shots).
+Run-only ids: wëap 345-366, oütf 522-527, düde 560-566, spöb 1292 / 1293 /
+1300-1312, spïn 422 / 1070 / 3040-3045, bööm 150, dësc 4792, and the rlëDs of
+kit hulls the runs don't fly. `loops/face.mjs` turns a spoke-marked ring hull to
+a heading by measurement. Traps met:
+- **An old rig's ids may have been reused by a later wave** (wave 5's jammer
+  hull 777 is wave 51's tractor beamer): print the kit resources a rig leans on
+  before trusting a "nothing happened".
+- **A pilot flying a kit hull can't be opened without the kit**: the game shows
+  an alert and `open_pilot` fails with "panel still open", like the flake.
+- **A stellar never fires a beam** (the Bible says so); Kit Sub Port (spöb 2045)
+  has no outfitter.
+- An exact colour drawn 1 px wide comes back paler from the recording (a pure
+  green beam reads about (100, 240, 96)): test which channel dominates.
 
 **Caches:** the game reads Plug-ins only at launch, so a plug-in change
 always needs a fresh launch (`run` does this). Pilots are read when they
