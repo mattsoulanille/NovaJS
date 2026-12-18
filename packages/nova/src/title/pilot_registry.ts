@@ -30,7 +30,7 @@ import { isLeft } from 'fp-ts/lib/Either.js';
 import * as t from 'io-ts';
 import { discoveryKeyFor } from '../nova_plugin/player/index.js';
 import {
-    decodeSave, encodeSave, quarantineKeyFor, RawSaveEnvelope, SAVE_KEY,
+    decodeSave, encodeSave, getActiveSaveKey, quarantineKeyFor, RawSaveEnvelope, SAVE_KEY,
     setActiveSaveKey,
 } from '../nova_plugin/pilot/index.js';
 import {
@@ -123,6 +123,13 @@ function pilotRegistryQuarantineKey(): string {
 export function scenarioFallbackSaveKey(id: string): string {
     return `novajs:save:pilot-scenario-${encodeURIComponent(id)}`;
 }
+
+/** The save key the selected scenario flies while it has no pilot at all. */
+function fallbackSaveKey(): string {
+    return scenarioId === undefined ? SAVE_KEY
+        : scenarioFallbackSaveKey(scenarioId);
+}
+
 /**
  * Registry schema version. Bump only on a non-additive change; readable
  * range is [MIN_READABLE_REGISTRY_VERSION, PILOT_REGISTRY_VERSION].
@@ -351,14 +358,33 @@ export function migrateLegacy(storage?: PrefsStorage): PilotRegistry {
         // Nothing to adopt: a genuinely fresh install.
         return registry;
     }
-    const controls = loadControlsOverride(storage);
-    const settings = loadGameSettings(storage);
+    adoptSave(registry, SAVE_KEY, storage);
+    return registry;
+}
+
+/**
+ * Adds the pilot of the save at `saveKey` to `registry`. The save stays
+ * where it is: adopted in place, never moved.
+ *
+ * The registry's first pilot becomes the active one and takes the
+ * browser-wide bindings and settings with it: they are what was in use
+ * while there was no pilot, in every scenario (loadPilotControls,
+ * loadPilotSettings). The browser-wide profile belongs to the server-data
+ * scenario. Beside other pilots none of that is this save's.
+ */
+function adoptSave(registry: PilotRegistry, saveKey: string,
+    storage?: PrefsStorage): void {
+    const first = registry.pilots.length === 0;
+    const profile = first && scenarioId === undefined
+        ? loadPilotProfile(storage) : undefined;
+    const controls = first ? loadControlsOverride(storage) : {};
+    const settings = first ? loadGameSettings(storage) : {};
     const now = Date.now();
     const record: PilotRecord = {
-        id: makePilotId([]),
-        name: profile?.name?.trim() || 'Pilot',
-        // Deliberately the legacy key: adopt in place, never move.
-        saveKey: SAVE_KEY,
+        id: makePilotId(registry.pilots, getStorage(storage)),
+        name: uniquePilotName(profile?.name?.trim() || 'Pilot',
+            registry.pilots),
+        saveKey,
         ...(profile ? { profile } : {}),
         ...(Object.keys(controls).length ? { controls } : {}),
         ...(Object.keys(settings).length
@@ -367,12 +393,39 @@ export function migrateLegacy(storage?: PrefsStorage): PilotRegistry {
         updated: now,
     };
     registry.pilots.push(record);
-    registry.activeId = record.id;
+    if (first) {
+        registry.activeId = record.id;
+    }
+}
+
+/**
+ * Adopts the game flown without a pilot, if there is one no pilot has: the
+ * save in the slot the scenario uses then (fallbackSaveKey). Enter Ship
+ * used to fly that slot and now needs a pilot (title_flow.ts), and a deep
+ * link (`?system=`) still flies it, so its save must be a pilot's or the
+ * player could not reach it from the title.
+ */
+function adoptFallbackSave(registry: PilotRegistry,
+    storage?: PrefsStorage): PilotRegistry {
+    const key = fallbackSaveKey();
+    if (registry.pilots.some(p => p.saveKey === key)) {
+        return registry;
+    }
+    try {
+        if (getStorage(storage)?.getItem(key) == null) {
+            return registry;
+        }
+    } catch {
+        return registry;
+    }
+    adoptSave(registry, key, storage);
+    saveRegistry(registry, storage);
     return registry;
 }
 
 /**
- * Loads the registry, migrating the legacy single slot on first run.
+ * Loads the registry, migrating the legacy single slot on first run and
+ * adopting a game flown without a pilot (adoptFallbackSave).
  *
  * An unreadable registry is parked at the quarantine key rather than
  * dropped, matching save_game's discipline, and this build then falls
@@ -380,13 +433,24 @@ export function migrateLegacy(storage?: PrefsStorage): PilotRegistry {
  */
 export function loadRegistry(storage?: PrefsStorage): PilotRegistry {
     const store = getStorage(storage);
-    if (!store) {
-        return emptyRegistry();
+    const unsaved = unsavedRegistries(store).get(pilotRegistryKey());
+    let raw = storedRegistryText(store);
+    if (unsaved) {
+        if (raw === unsaved.base) {
+            raw = unsaved.text;
+        } else {
+            // Another tab has written the registry since: go on from its
+            // registry, with what this page did to the pilots done to it.
+            unsavedRegistries(store).delete(pilotRegistryKey());
+            const merged = raw == null ? undefined
+                : withUnsavedPilots(raw, unsaved);
+            if (merged) {
+                saveRegistry(merged, storage);
+                return adoptFallbackSave(merged, storage);
+            }
+        }
     }
-    let raw: string | null;
-    try {
-        raw = store.getItem(pilotRegistryKey());
-    } catch {
+    if (raw == null && !store) {
         return emptyRegistry();
     }
     if (raw == null) {
@@ -394,29 +458,46 @@ export function loadRegistry(storage?: PrefsStorage): PilotRegistry {
         if (migrated.pilots.length > 0) {
             saveRegistry(migrated, storage);
         }
-        return migrated;
+        return adoptFallbackSave(migrated, storage);
     }
+    const registry = decodeRegistry(raw);
+    return registry ? adoptFallbackSave(registry, storage)
+        : quarantineRegistry(raw, store, storage);
+}
+
+/** The registry in `text`, or undefined when this build cannot read it. */
+function decodeRegistry(text: string): PilotRegistry | undefined {
     let parsed: unknown;
     try {
-        parsed = JSON.parse(raw);
+        parsed = JSON.parse(text);
     } catch {
-        return quarantineRegistry(raw, store, storage);
+        return undefined;
     }
     const decoded = PilotRegistry.decode(parsed);
     if (isLeft(decoded)) {
-        return quarantineRegistry(raw, store, storage);
+        return undefined;
     }
     const { version } = decoded.right;
-    if (version < MIN_READABLE_REGISTRY_VERSION
-        || version > PILOT_REGISTRY_VERSION) {
-        return quarantineRegistry(raw, store, storage);
-    }
-    return decoded.right;
+    return version < MIN_READABLE_REGISTRY_VERSION
+        || version > PILOT_REGISTRY_VERSION ? undefined : decoded.right;
 }
 
-function quarantineRegistry(raw: string, store: PrefsStorage,
-    storage?: PrefsStorage): PilotRegistry {
+/** The registry as the storage has it, or null. */
+function storedRegistryText(store: PrefsStorage | undefined): string | null {
     try {
+        return store?.getItem(pilotRegistryKey()) ?? null;
+    } catch {
+        return null;
+    }
+}
+
+function quarantineRegistry(raw: string, store: PrefsStorage | undefined,
+    storage?: PrefsStorage): PilotRegistry {
+    unsavedRegistries(store).delete(pilotRegistryKey());
+    try {
+        if (!store) {
+            return emptyRegistry();
+        }
         store.setItem(pilotRegistryQuarantineKey(), raw);
         store.removeItem(pilotRegistryKey());
     } catch {
@@ -428,7 +509,7 @@ function quarantineRegistry(raw: string, store: PrefsStorage,
     if (migrated.pilots.length > 0) {
         saveRegistry(migrated, storage);
     }
-    return migrated;
+    return adoptFallbackSave(migrated, storage);
 }
 
 /**
@@ -440,19 +521,86 @@ function quarantineRegistry(raw: string, store: PrefsStorage,
 function writeRegistry(registry: PilotRegistry, store: PrefsStorage): void {
     store.setItem(pilotRegistryKey(),
         JSON.stringify(PilotRegistry.encode(registry)));
+    unsavedRegistries(store).delete(pilotRegistryKey());
 }
 
-/** Persists the registry. Never throws. */
+/** A registry the storage would not take. */
+interface UnsavedRegistry {
+    /** The registry, encoded. */
+    readonly text: string;
+    /** What the storage held instead. Once it holds something else, another
+     * tab has written it, and `text` no longer stands for the whole. */
+    readonly base: string | null;
+}
+
+/**
+ * Registries their storage would not take (full, or the browser blocks
+ * it), by registry key: this page goes on with them, so the pilot just
+ * made is still there for Enter Ship. The next write that works stores
+ * the registry and ends it.
+ */
+const unsavedByStore = new WeakMap<object, Map<string, UnsavedRegistry>>();
+/** Stands for "no storage at all" in unsavedByStore. */
+const NO_STORE = {};
+
+function unsavedRegistries(store: PrefsStorage | undefined):
+    Map<string, UnsavedRegistry> {
+    let unsaved = unsavedByStore.get(store ?? NO_STORE);
+    if (!unsaved) {
+        unsaved = new Map();
+        unsavedByStore.set(store ?? NO_STORE, unsaved);
+    }
+    return unsaved;
+}
+
+/**
+ * The stored registry with the pilots this page added to its unsaved copy
+ * added, and the ones it deleted there deleted. Undefined when the stored
+ * one cannot be read.
+ */
+function withUnsavedPilots(stored: string, unsaved: UnsavedRegistry):
+    PilotRegistry | undefined {
+    const registry = decodeRegistry(stored);
+    const mine = decodeRegistry(unsaved.text);
+    if (!registry || !mine) {
+        return registry;
+    }
+    const base = (unsaved.base != null && decodeRegistry(unsaved.base))
+        || emptyRegistry();
+    const has = (pilots: readonly PilotRecord[], id: string | null) =>
+        pilots.some(p => p.id === id);
+    const deleted = base.pilots.filter(p => !has(mine.pilots, p.id));
+    // Not a save the other tab adopted as well (adoptFallbackSave): two
+    // records of one save would go together when either is deleted.
+    const added = mine.pilots.filter(p => !has(base.pilots, p.id)
+        && !registry.pilots.some(q => q.id === p.id
+            || q.saveKey === p.saveKey));
+    const pilots = [...registry.pilots.filter(p => !has(deleted, p.id)),
+        ...added];
+    // The pilot made here is the one this page has loaded.
+    const activeId = has(added, mine.activeId) ? mine.activeId
+        : has(pilots, registry.activeId) ? registry.activeId : null;
+    return { ...registry, pilots, activeId };
+}
+
+/**
+ * Persists the registry, or keeps it for this page when the storage will
+ * not (unsavedRegistries). Never throws.
+ */
 export function saveRegistry(registry: PilotRegistry,
     storage?: PrefsStorage): void {
     const store = getStorage(storage);
-    if (!store) {
-        return;
-    }
     try {
+        if (!store) {
+            throw new Error('This browser gives the page no storage.');
+        }
         writeRegistry(registry, store);
     } catch (e) {
         console.warn('Failed to write the pilot registry', e);
+        unsavedRegistries(store).set(pilotRegistryKey(), {
+            text: JSON.stringify(PilotRegistry.encode(registry)),
+            base: storedRegistryText(store),
+        });
     }
     // The active pilot, or its settings, may have changed: the live
     // NovaJS Enhancements values are re-read on their next use.
@@ -535,15 +683,11 @@ export function touchPilotBySaveKey(saveKey: string, storage?: PrefsStorage,
     if (!store) {
         return;
     }
-    let raw: string | null;
-    try {
-        raw = store.getItem(pilotRegistryKey());
-    } catch {
-        return;
-    }
     // Only an existing, readable registry is stamped: a missing or broken
-    // one is loadRegistry's to migrate or quarantine, never a save's.
-    if (raw == null) {
+    // one is loadRegistry's to migrate or quarantine, never a save's. One
+    // the storage refused counts, so every save tries to store it again.
+    if (storedRegistryText(store) == null
+        && !unsavedRegistries(store).has(pilotRegistryKey())) {
         return;
     }
     const registry = loadRegistry(storage);
@@ -631,7 +775,9 @@ export const NO_PILOT_SAVE_KEY = 'novajs:save:no-pilot';
  * Whether the registry has pilots but none of them is loaded: the title
  * after a death with "Respawn after death" off (unloadActivePilot), until
  * Open Pilot or New Pilot loads one. A fresh install (no pilot at all) is
- * not this state: it flies the legacy slot as before.
+ * not this state: its save layer points at the fallback slot, which a deep
+ * link (`?system=`) flies. The title asks getActivePilot instead: Enter
+ * Ship needs a pilot in both.
  */
 export function noPilotLoaded(storage?: PrefsStorage): boolean {
     const registry = loadRegistry(storage);
@@ -663,9 +809,22 @@ export function applyActivePilot(storage?: PrefsStorage):
     PilotRecord | undefined {
     const active = getActivePilot(storage);
     setActiveSaveKey(active ? active.saveKey
-        : noPilotLoaded(storage) ? NO_PILOT_SAVE_KEY
-            : scenarioId !== undefined ? scenarioFallbackSaveKey(scenarioId)
-                : SAVE_KEY);
+        : noPilotLoaded(storage) ? NO_PILOT_SAVE_KEY : fallbackSaveKey());
+    return active;
+}
+
+/**
+ * The pilot Enter Ship flies: the active one, or undefined when none is
+ * loaded. The registry is shared by every tab, the save key is this tab's:
+ * when another tab loaded the pilot, this one may still point at a slot no
+ * pilot has, so it is brought into step rather than flying that slot.
+ */
+export function pilotToFly(storage?: PrefsStorage): PilotRecord | undefined {
+    const active = getActivePilot(storage);
+    if (active && !listPilots(storage)
+        .some(p => p.saveKey === getActiveSaveKey())) {
+        applyActivePilot(storage);
+    }
     return active;
 }
 
@@ -721,7 +880,9 @@ export function deletePilot(id: string, storage?: PrefsStorage): void {
     if (registry.activeId === id) {
         registry.activeId = registry.pilots[0]?.id ?? null;
     }
-    saveRegistry(registry, storage);
+    // The save goes before the registry is written: writing it re-reads the
+    // registry (invalidateEnhancements' listeners), and a pilot's save
+    // still in the fallback slot would be adopted again as a new pilot.
     if (store) {
         for (const key of [found.saveKey, discoveryKeyFor(found.saveKey),
             quarantineKeyFor(found.saveKey)]) {
@@ -738,6 +899,7 @@ export function deletePilot(id: string, storage?: PrefsStorage): void {
             void store.removeFamily(found.saveKey);
         }
     }
+    saveRegistry(registry, storage);
     applyActivePilot(storage);
 }
 

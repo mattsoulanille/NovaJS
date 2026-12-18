@@ -59,6 +59,29 @@ describe('per-scenario pilots', () => {
         expect(store.getItem(SAVE_KEY)).not.toBeNull();
     });
 
+    it('adopts the game a scenario was flown with before it had a pilot', () => {
+        const store = new MemoryStorage();
+        store.setItem(PILOT_PROFILE_KEY, JSON.stringify(profile('Old Timer')));
+        setPilotScenario('White Dwarf');
+        expect(getActivePilot(store)).toBeUndefined();
+        const key = scenarioFallbackSaveKey('White Dwarf');
+        const save = encodeSave({ ...saveDefaults(), ship: 'nova:128', outfits: [], system: 'nova:128' });
+        store.setItem(key, save);
+        // Set with no pilot: in use in that game, so they stay with it.
+        savePilotSettings({ enhRespawn: false } as never, store);
+        const adopted = applyActivePilot(store);
+        expect(adopted?.saveKey).toBe(key);
+        // Not the server-data pilot's profile.
+        expect(adopted?.name).toBe('Pilot');
+        expect(adopted?.profile).toBeUndefined();
+        expect(loadPilotSettings(store)).toEqual({ enhRespawn: false } as never);
+        expect(getActiveSaveKey()).toBe(key);
+        expect(store.getItem(key)).toBe(save);
+        // Another scenario has no part in it.
+        setPilotScenario('Advanced Launchers');
+        expect(listPilots(store)).toEqual([]);
+    });
+
     it('gives each scenario its own pilots, and switching shows that scenario\'s', () => {
         const store = new MemoryStorage();
         setPilotScenario('Advanced Launchers');

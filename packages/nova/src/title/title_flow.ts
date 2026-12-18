@@ -57,7 +57,7 @@ import {
 import {
     createPilot, deletePilot, exportCheckpointFile, exportFileName,
     exportPilot, getActivePilot, importOriginalPilot, importPilot, pilotScenario,
-    ImportResult, listPilots, noPilotLoaded, openPilot, PilotRecord,
+    ImportResult, listPilots, noPilotLoaded, openPilot, PilotRecord, pilotToFly,
     pilotRecency, sortByRecency, unloadActivePilot,
 } from './pilot_registry.js';
 import {
@@ -204,18 +204,14 @@ async function pilotDateAffixes(runtime: ClientRuntime): Promise<DateAffixes> {
 
 /**
  * Builds the bottom status readout for the title screen from the
- * current save + pilot profile, or undefined when there is neither (a
- * fresh install). A pure read; never mutates state.
+ * active pilot's save and profile. A pure read; never mutates state.
  */
 async function computeTitleStatus(runtime: ClientRuntime):
-    Promise<TitleStatus | undefined> {
+    Promise<TitleStatus> {
     // The legacy profile slot belongs to the server-data scenario (pilot_registry.ts).
     const profile = getActivePilot()?.profile
         ?? (pilotScenario() === undefined ? loadPilotProfile() : undefined);
     const save = loadSave();
-    if (!profile && !save && !getActivePilot()) {
-        return undefined;
-    }
     const empty: TitleStatus = {
         pilotName: profile?.name ?? '—',
         shipName: '—', shipClass: '—', shipSubtitle: '',
@@ -305,9 +301,9 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
     let refreshes = 0;
     const refreshStatus = async () => {
         const refresh = ++refreshes;
-        // No pilot loaded: no readout, one line in its place, as on the
-        // original's title.
-        if (noPilotLoaded()) {
+        // No pilot loaded (none made yet, or after a game-ending death): no
+        // readout, one line in its place, as on the original's title.
+        if (!getActivePilot()) {
             title.setNoPilot(killedNotice);
             if (!killedNotice) {
                 const line = await noPilotLine;
@@ -320,14 +316,8 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         killedNotice = '';
         try {
             const status = await computeTitleStatus(runtime);
-            const line = status ? '' : await noPilotLine;
-            if (refresh !== refreshes) {
-                return;
-            }
-            if (status) {
+            if (refresh === refreshes) {
                 title.setStatus(status);
-            } else {
-                title.setNoPilot(line);
             }
         } catch (e) {
             console.warn('Failed to compute title status:', e);
@@ -822,10 +812,12 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         }
         switch (action) {
             case 'enterShip':
-                // With no pilot loaded (after a game-ending death) Enter
-                // Ship does nothing, as the original's does (reference
-                // "The player's death (death)"): Open Pilot or New Pilot.
-                if (noPilotLoaded()) {
+                // With no pilot loaded (none made yet, or after a
+                // game-ending death) Enter Ship does nothing, as the
+                // original's does (reference "The player's death
+                // (death)"): New Pilot or Open Pilot first. Deep links
+                // enter without the title (browser.ts autoEnter).
+                if (!pilotToFly()) {
                     break;
                 }
                 await enterGame();

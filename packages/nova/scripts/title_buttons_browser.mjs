@@ -236,6 +236,20 @@ try {
     // 0. Boot.
     await checkTitleClicks('boot');
 
+    // 0b. With no pilot yet, Enter Ship (clicked, and `e`) does nothing.
+    {
+        const probe = await probeButton('enterShip');
+        await page.mouse.click(probe.x, probe.y);
+        await wait(1000);
+        await page.keyboard.press('e');
+        await wait(2000);
+        const at = await page.evaluate(() => ({
+            kind: window.novaClientState().kind, line: window.novaTitle.noPilotLine,
+        }));
+        check(at.kind === 'title' && Boolean(at.line),
+            `no pilot: Enter Ship stays on the title (${JSON.stringify(at)})`);
+    }
+
     // 1. New Pilot (n, Return) -> game -> Escape.
     await page.keyboard.press('n');
     await page.waitForFunction(() => window.novaClientState?.().dialog === 'newPilot',

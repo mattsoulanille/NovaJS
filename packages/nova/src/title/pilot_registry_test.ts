@@ -11,13 +11,14 @@ import {
     checkpointState, historyKeyFor, historyQuarantineKeyFor, loadHistory,
     MAX_CHECKPOINTS, newestCheckpointAt, recordCheckpoint, rewindPilotSave,
 } from './pilot_history.js';
+import { onEnhancementsChanged } from '../enhancements.js';
 import {
     applyActivePilot, createPilot, deletePilot, exportCheckpointFile,
     exportFileName, exportPilot, forkDefaultName, forkPilot, getActivePilot,
     importPilot, listPilots, loadPilotControls, loadRegistry,
     NO_PILOT_SAVE_KEY, noPilotLoaded, openPilot, unloadActivePilot,
     PILOT_REGISTRY_KEY, PILOT_REGISTRY_QUARANTINE_KEY, PILOT_SAVE_KEY_PREFIX,
-    pilotRecency, savePilotControls, selectPilot, sortByRecency,
+    pilotRecency, pilotToFly, savePilotControls, selectPilot, sortByRecency,
     touchPilotBySaveKey, uniquePilotName, updatePilot,
 } from './pilot_registry.js';
 
@@ -264,6 +265,178 @@ describe('pilot registry', () => {
                 expect(noPilotLoaded(store)).toBeFalse();
                 applyActivePilot(store);
                 expect(getActiveSaveKey()).toBe(SAVE_KEY);
+                // Looking makes no pilot, so Enter Ship has none to fly.
+                expect(getActivePilot(store)).toBeUndefined();
+                expect(listPilots(store)).toEqual([]);
+            });
+        });
+
+        // Enter Ship needs a pilot, so a game flown without one (a deep
+        // link, or Enter Ship before that rule) becomes a pilot's.
+        describe('a game flown with no pilot', () => {
+            it('is adopted in place once every pilot was deleted', () => {
+                const store = new MemoryStorage();
+                const a = createPilot(profile('Alpha'), store);
+                store.setItem(a.saveKey, encodeSave(OTHER_SAVE));
+                deletePilot(a.id, store);
+                expect(getActivePilot(store)).toBeUndefined();
+                expect(getActiveSaveKey()).toBe(SAVE_KEY);
+                store.setItem(SAVE_KEY, encodeSave(SAMPLE_SAVE));
+                const adopted = getActivePilot(store);
+                expect(adopted?.saveKey).toBe(SAVE_KEY);
+                expect(store.raw(SAVE_KEY)).toBe(encodeSave(SAMPLE_SAVE));
+                // Once: it is in the registry now.
+                expect(listPilots(store).map(p => p.id)).toEqual([adopted!.id]);
+            });
+
+            it('is gone for good once that pilot is deleted', () => {
+                const store = new MemoryStorage();
+                store.setItem(PILOT_REGISTRY_KEY, JSON.stringify(
+                    { version: 1, activeId: null, pilots: [] }));
+                store.setItem(SAVE_KEY, encodeSave(SAMPLE_SAVE));
+                // The game session re-reads the registry whenever it is
+                // written (turret aim); that must not adopt the save of
+                // the pilot being deleted.
+                const stop = onEnhancementsChanged(
+                    () => { loadRegistry(store); });
+                try {
+                    deletePilot(getActivePilot(store)!.id, store);
+                } finally {
+                    stop();
+                }
+                expect(store.has(SAVE_KEY)).toBeFalse();
+                expect(listPilots(store)).toEqual([]);
+            });
+
+            it('joins the pilots made since, without taking their place', () => {
+                const store = new MemoryStorage();
+                const a = createPilot(profile('Pilot'), store);
+                store.setItem(PILOT_PROFILE_KEY, JSON.stringify(profile('Pilot')));
+                store.setItem(SAVE_KEY, encodeSave(SAMPLE_SAVE));
+                expect(getActivePilot(store)?.id).toBe(a.id);
+                const [, adopted, ...rest] = listPilots(store);
+                expect(rest).toEqual([]);
+                expect(adopted.saveKey).toBe(SAVE_KEY);
+                expect(adopted.name).toBe('Pilot (2)');
+                expect(adopted.profile).toBeUndefined();
+                // With none loaded it does not load itself either.
+                unloadActivePilot(store);
+                expect(getActivePilot(store)).toBeUndefined();
+                expect(noPilotLoaded(store)).toBeTrue();
+            });
+        });
+
+        describe('pilotToFly (Enter Ship)', () => {
+            it('is the active pilot, or none', () => {
+                const store = new MemoryStorage();
+                expect(pilotToFly(store)).toBeUndefined();
+                const a = createPilot(profile('Alpha'), store);
+                expect(pilotToFly(store)?.id).toBe(a.id);
+                unloadActivePilot(store);
+                expect(pilotToFly(store)).toBeUndefined();
+            });
+
+            it('flies that pilot\'s save when another tab loaded it', () => {
+                const store = new MemoryStorage();
+                const a = createPilot(profile('Alpha'), store);
+                for (const key of [SAVE_KEY, NO_PILOT_SAVE_KEY]) {
+                    setActiveSaveKey(key);
+                    expect(pilotToFly(store)?.id).toBe(a.id);
+                    expect(getActiveSaveKey()).toBe(a.saveKey);
+                }
+            });
+        });
+
+        describe('a registry the storage refuses (full)', () => {
+            class FullStorage extends MemoryStorage {
+                full = true;
+                override setItem(key: string, value: string) {
+                    if (this.full && key === PILOT_REGISTRY_KEY) {
+                        throw new Error('full');
+                    }
+                    super.setItem(key, value);
+                }
+            }
+            const names = (store: PrefsStorage) =>
+                listPilots(store).map(p => p.name);
+            /** What another tab, which shares the storage alone, does. */
+            const otherTab = (store: FullStorage,
+                act: (store: PrefsStorage) => void) => {
+                act({
+                    getItem: key => store.getItem(key),
+                    setItem: (key, value) => store.setItem(key, value),
+                    removeItem: key => store.removeItem(key),
+                });
+            };
+            beforeEach(() => { spyOn(console, 'warn'); });
+
+            it('is kept for the page, and stored once there is room', () => {
+                const store = new FullStorage();
+                const a = createPilot(profile('Alpha'), store);
+                expect(store.has(PILOT_REGISTRY_KEY)).toBeFalse();
+                expect(pilotToFly(store)?.id).toBe(a.id);
+                // A save in the fallback slot is adopted once, not for ever.
+                store.setItem(SAVE_KEY, encodeSave(SAMPLE_SAVE));
+                expect(listPilots(store).length).toBe(2);
+                expect(listPilots(store).length).toBe(2);
+                // Room again: the next autosave's stamp stores them all.
+                store.full = false;
+                touchPilotBySaveKey(a.saveKey, store);
+                const stored = JSON.parse(store.raw(PILOT_REGISTRY_KEY)!);
+                expect(stored.pilots.length).toBe(2);
+                expect(stored.activeId).toBe(a.id);
+            });
+
+            it('joins what another tab stored meanwhile', () => {
+                const store = new FullStorage();
+                store.full = false;
+                const a = createPilot(profile('Alpha'), store);
+                const b = createPilot(profile('Beta'), store);
+                store.full = true;
+                const c = createPilot(profile('Here'), store);
+                // Its save is stored (IndexedDB has room), which also keeps
+                // the other tab from minting the same id this millisecond.
+                store.setItem(c.saveKey, encodeSave(SAMPLE_SAVE));
+                expect(names(store)).toEqual(['Alpha', 'Beta', 'Here']);
+                store.full = false;
+                otherTab(store, tab => {
+                    deletePilot(a.id, tab);
+                    createPilot(profile('There'), tab);
+                });
+                // This tab's next autosave: the other tab's new pilot is
+                // kept, its deleted one stays deleted, and this tab's is in.
+                touchPilotBySaveKey(c.saveKey, store);
+                expect(names(store)).toEqual(['Beta', 'There', 'Here']);
+                expect(getActivePilot(store)?.id).toBe(c.id);
+                otherTab(store, tab =>
+                    expect(names(tab)).toEqual(['Beta', 'There', 'Here']));
+                expect(b.id).toBe(listPilots(store)[0].id);
+            });
+
+            it('lists a save both tabs adopted once', () => {
+                const store = new FullStorage();
+                store.setItem(SAVE_KEY, encodeSave(SAMPLE_SAVE));
+                // Two adoptions, so two ids.
+                const now = spyOn(Date, 'now').and.returnValue(1000);
+                expect(getActivePilot(store)?.saveKey).toBe(SAVE_KEY);
+                store.full = false;
+                now.and.returnValue(2000);
+                let theirs: string | undefined;
+                otherTab(store, tab => { theirs = getActivePilot(tab)?.id; });
+                expect(listPilots(store).map(p => p.id)).toEqual([theirs!]);
+                expect(getActivePilot(store)?.id).toBe(theirs);
+            });
+
+            it('keeps a deletion made here when another tab stored since', () => {
+                const store = new FullStorage();
+                store.full = false;
+                const a = createPilot(profile('Alpha'), store);
+                createPilot(profile('Beta'), store);
+                store.full = true;
+                deletePilot(a.id, store);
+                store.full = false;
+                otherTab(store, tab => createPilot(profile('There'), tab));
+                expect(names(store)).toEqual(['Beta', 'There']);
             });
         });
 
