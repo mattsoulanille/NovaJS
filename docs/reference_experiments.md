@@ -41496,6 +41496,49 @@ Confidence: high (each key once, every result plain on the shot); one mission.
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/ynkeys`,
 `yn_y`, `yn_ry`, `yn_rg`, `yn_rl`.
 
+### Where a dying ship's secondary explosions appear (wave 55), NOVAREF_OWNER=wave55: evenly inside a SQUARE centred on the ship, reaching a quarter of its sprite frame's width each way; the hull's shape plays no part (2026-12-18)
+
+**Question** (NovaJS's tracker note: a circle, or inside the ship's convex hull?).
+
+**Rig.** Run-only `scripts/novaref/kits/w55_boom.mjs`: the victim 150 px north of
+Kit Sub Port breaks up for DeathDelay 600 with Explode1 = a bööm drawn as a 6 px
+magenta disc, and no Explode2. Three hulls: a 96 px disc, a 90 x 14 px
+horizontal bar in the same 96 px frame, a 24 px disc. One shot kills; 60 fps.
+`tools/boomscan.py` notes each explosion's first place.
+
+| hull | explosions seen | x from the centre | y | farthest out | in the square's corners, outside its circle (an even square: 21%) |
+|---|---|---|---|---|---|
+| 96 px disc | 93 in 10.7 s | -24 .. 23 | -24 .. 23 | 31 px | 20 (22%) |
+| 90 x 14 bar, 96 px frame | 89 in 10.9 s | **-24 .. 24** | **-23 .. 23** | 32 px | 15 (17%) |
+| 24 px disc | 61 in 11.1 s | -6 .. 6 | -6 .. 5 | 8 px | 6 (10%) |
+
+**Findings.**
+1. **A square, not a circle**: corners fill, and nothing lies beyond a quarter of
+   the frame width on either axis (24 of 96, 6 of 24).
+2. **The sprite's frame sets it, not the visible hull**: the 14 px tall bar's
+   explosions reach 23 px above and below, over empty space.
+3. The spread is even over the square.
+4. They come at about 8-9 a second (the small hull's overlap, so its 5.5 is an
+   undercount), and the breakup lasted about 10.7 s for DeathDelay 600: 56 a
+   second, the game's drawn frames on this Mac, not 30.
+
+All three frames were square, so "width" against "height" isn't separated, and
+the ship wasn't turned. The shïp's own Length field was the same for all three,
+so it is not what scales it.
+
+**NovaJS (main 6cca6451):** `SecondaryExplosionSystem`
+(`N/display/explosion_plugin.ts:216`) places a dying ship's explosions with
+`randomPointInCircle(SPARK_RADIUS = 80)` for every hull: **mismatch**, in shape
+and above all in size (a Shuttle's reach 80 px instead of 6). **Proposed:** x
+and y each uniform in +- frame size / 4, per axis (GUESS for a frame that isn't
+square). Matthew may prefer the hull's real shape; that would be a departure.
+
+Confidence: high for the square, the quarter and "not the shape" (243
+explosions, three hulls); medium for the rate.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/boom_disc`,
+`boom_bar`, `boom_small`, `tools/boomscan.py`.
+
 ## Pending
 
 | id | question | status |
