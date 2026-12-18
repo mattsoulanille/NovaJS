@@ -41451,6 +41451,51 @@ missile); not tried at partial jamming, or for an NPC parent.
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/parent_c`,
 `parent_d`, `parent_c2_sheet.png`, `tools/shieldbar.py`, `tools/launches.py`.
 
+### Letter keys in a mission offer (K11, wave 55), NOVAREF_OWNER=wave55: a key presses the button whose caption STARTS with it: `y` / `n` answer Yes / No, and do nothing once the buttons are renamed, where "Let it go" takes `l` and "Go after them" takes `g`; a follow-up Okay box ignores them all (2026-12-18)
+
+**Question** (K11, the rig of "y / n in a mission offer (K11)", 2026-11-28): do
+`y` / `n` answer the original's offer dialog, with its default and with renamed
+buttons?
+
+**Rig.** Stock mïsn 251 "Head to Sol", the first offer a fresh pilot gets at
+Snowmelt, with its own No / Yes, and the same mission with AcceptButton "Go
+after them" and RefuseButton "Let it go" (`scripts/novaref/kits/w55_yn.mjs`,
+run-only, no test kit). Pilot `novaref-base`; land, one key, a shot.
+
+| run | buttons | key | result |
+|---|---|---|---|
+| ynkeys | No / Yes | `n` | **refused** (the mission's refuse text) |
+| ynkeys | the Okay box after it | `y`, `n`, `y`, shift+`n`, shift+`y` | nothing: the box stays |
+| yn_y | No / Yes | `y` | **accepted** (the next text) |
+| yn_y | the Okay box after it | `i` | nothing |
+| yn_ry | Let it go / Go after them | `y` | nothing |
+| yn_rg | Let it go / Go after them | `n`, `y`, then `g` | nothing, nothing, **accepted** |
+| yn_rl | Let it go / Go after them | `l` | **refused** |
+
+(`yn_rn` is void: the pilot was killed before landing.)
+
+**Findings.**
+1. **The key is the first letter of the button's caption**, so `y` / `n` work for
+   the default buttons only.
+2. An Okay box takes none of `y`, `n`, `i` (Return closes it, as known). Its own
+   first letter, `o`, wasn't tried.
+3. Not tried: what two captions with the same first letter do, and other
+   dialogs than a mission offer.
+
+**NovaJS (main 6cca6451):** `MenuControls.pressAnswerKey`
+(`N/spaceport/menu_controls.ts:149`) answers every choice dialog with `y` / `n`,
+renamed or not, behind the default-on enhancement `enhYesNoKeys`. Default
+buttons: **matches** (so there it is fidelity). Renamed ones: a **departure**,
+the one Matthew asked for ("including when choices are renamed"). Missing: the
+caption's own first letter. **Proposed:** add it as the original's behaviour,
+always on (`l` and `g` above), and keep `y` / `n` on renamed buttons under the
+toggle. A letter that both could mean should go to the caption.
+
+Confidence: high (each key once, every result plain on the shot); one mission.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/ynkeys`,
+`yn_y`, `yn_ry`, `yn_rg`, `yn_rl`.
+
 ## Pending
 
 | id | question | status |
