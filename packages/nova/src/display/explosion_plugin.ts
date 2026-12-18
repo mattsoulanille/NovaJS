@@ -158,8 +158,9 @@ export const MAX_EXPLOSION_SPARKS = 6;
 /** Milliseconds between consecutive sparks. */
 export const SPARK_PERIOD_MS = 30;
 /**
- * How far from the explosion's centre sparks are scattered, in pixels,
- * at fireball scale 1. Multiplied by the fireball's scale so a
+ * How far from the explosion's centre the "+1000" sparks are scattered, in
+ * pixels, at fireball scale 1 (a dying ship's own explosions go by its
+ * sprite frame instead: randomPointInFrame). Multiplied by the fireball's scale so a
  * Leviathan's 6.25x fireball gets its sparks spread across the whole of
  * it instead of clustered in the middle of it.
  */
@@ -192,6 +193,32 @@ function randomPointInCircle(r: number): Vector {
     }
 }
 
+/** How far a dying ship's explosions reach from its centre on each axis, as
+ * a fraction of its sprite frame's width / height. */
+export const BREAKUP_FRAME_FRACTION = 1 / 4;
+
+/**
+ * Where one of a dying ship's explosions goes, as an offset from its
+ * centre: x and y each uniform within a quarter of the hull's sprite FRAME
+ * (AnimationGraphic.baseSize) either way. MEASURED (reference "Where a
+ * dying ship's secondary explosions appear (wave 55)", 243 explosions on
+ * three hulls): an even square, corners filled, 24 px each way for a 96 px
+ * frame and 6 for a 24 px one; the visible hull plays no part (a 14 px tall
+ * bar in a 96 px frame had them 23 px above and below it).
+ *
+ * GUESSES: width for x and height for y (every measured frame was square),
+ * and the square stays level with the screen however the ship is turned
+ * (no measured ship was).
+ *
+ * Math.random is correct for the same reason as in randomSparkCount.
+ */
+function randomPointInFrame(frame: { x: number, y: number }): Vector {
+    return new Vector(
+        (Math.random() - 0.5) * 2 * frame.x * BREAKUP_FRAME_FRACTION,
+        (Math.random() - 0.5) * 2 * frame.y * BREAKUP_FRAME_FRACTION,
+    );
+}
+
 /**
  * Spawns the secondary explosions of both cadences (see
  * SecondaryExplosionComponent).
@@ -218,9 +245,8 @@ export const SecondaryExplosionSystem = new System({
     args: [SecondaryExplosionComponent, TimeResource, SimulationTimeResource,
         Entities, MovementStateComponent, GetEntity] as const,
     step(explosion, time, simTime, entities, { position }, { components }) {
-        const spawn = (silent: boolean) => {
-            const pos = position.add(
-                randomPointInCircle(explosion.radius ?? SPARK_RADIUS));
+        const spawn = (silent: boolean, offset: Vector) => {
+            const pos = position.add(offset);
             entities.set(v4(), makeExplosion({
                 ...explosion.explosion,
                 sound: silent ? null : explosion.explosion.sound,
@@ -240,8 +266,12 @@ export const SecondaryExplosionSystem = new System({
             }
             // The 371 loop covers the local player's own breakup.
             const silent = components.has(PlayerShipSelector);
+            // A ship whose graphic has not loaded yet has no frame to
+            // spread them over: they go off at its centre.
+            const frame = components.get(AnimationGraphicComponent)?.baseSize
+                ?? { x: 0, y: 0 };
             for (let i = 0; i < owed; i++) {
-                spawn(silent);
+                spawn(silent, randomPointInFrame(frame));
             }
             schedule.spawned += owed;
             return;
@@ -261,7 +291,7 @@ export const SecondaryExplosionSystem = new System({
         }
 
         explosion.lastTime = time.time;
-        spawn(true);
+        spawn(true, randomPointInCircle(explosion.radius ?? SPARK_RADIUS));
         if (explosion.remaining !== undefined) {
             explosion.remaining--;
         }
@@ -496,11 +526,8 @@ function prefetchExplosionSound(gameData: DisplayAssetDataInterface,
  * ShipZeroArmorSystem writes into ExplodingComponent, recomputed here
  * from the same two synced inputs because that component does not cross
  * the bridge. So the display's explosion cadence is a function of synced
- * state rather than of this peer's frame rate.
- *
- * Tracker issue: the secondary explosions are placed in a circle
- * (SecondaryExplosionSystem's randomPointInCircle) rather than sampled
- * within the ship's convex hull.
+ * state rather than of this peer's frame rate. Where they appear:
+ * randomPointInFrame.
  */
 const ShipSecondaryExplosionSystem = new System({
     name: 'ShipSecondaryExplosionSystem',

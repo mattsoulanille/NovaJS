@@ -514,6 +514,61 @@ describe('death sequence explosion cadence', () => {
     });
 });
 
+// Reference "Where a dying ship's secondary explosions appear (wave 55)".
+describe('death sequence explosion places', () => {
+    /** Offsets from the ship's centre of a few hundred explosions of a hull
+     * whose sprite frame is `frame` (none: its graphic is not loaded). */
+    async function offsets(frame?: { x: number, y: number }) {
+        const places: { x: number, y: number }[] = [];
+        while (places.length < 300) {
+            const { world, ship, stepTime, zeroArmor } =
+                await displayWorld(0, { deathDelay: 20 });
+            if (frame) {
+                ship.components.set(AnimationGraphicComponent, {
+                    // A glow layer larger than the hull doesn't count.
+                    baseSize: frame, size: { x: 500, y: 500 },
+                } as never);
+            }
+            zeroArmor();
+            for (let i = 0; i < 200; i++) {
+                stepTime(100);
+            }
+            for (const [, entity] of world.entities) {
+                if (entity.components.has(ExplosionDataComponent)) {
+                    const { position } =
+                        entity.components.get(MovementStateComponent)!;
+                    places.push({ x: position.x - 10, y: position.y - 20 });
+                }
+            }
+        }
+        return places;
+    }
+
+    it('fills the rectangle a quarter of the sprite frame each way',
+        async () => {
+            const places = await offsets({ x: 96, y: 48 });
+            const far = (axis: 'x' | 'y') =>
+                Math.max(...places.map(p => Math.abs(p[axis])));
+            expect(far('x')).toBeLessThanOrEqual(24);
+            expect(far('x')).toBeGreaterThan(20);
+            expect(far('y')).toBeLessThanOrEqual(12);
+            expect(far('y')).toBeGreaterThan(10);
+            // An even spread: 1 - pi/4 = 21% of it outside the ellipse.
+            const corners = places.filter(
+                p => (p.x / 24) ** 2 + (p.y / 12) ** 2 > 1).length;
+            expect(corners / places.length).toBeGreaterThan(0.1);
+            expect(corners / places.length).toBeLessThan(0.35);
+        });
+
+    it('puts them at the centre of a ship whose graphic is not loaded',
+        async () => {
+            for (const { x, y } of await offsets()) {
+                expect(x).toBeCloseTo(0, 9);
+                expect(y).toBeCloseTo(0, 9);
+            }
+        });
+});
+
 describe('death sequence explosion sounds', () => {
     it('plays the bööm sound for each of an NPC\'s breakup explosions',
         async () => {
