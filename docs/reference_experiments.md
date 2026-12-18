@@ -41702,6 +41702,50 @@ alone in its system).
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/st_*`,
 `tools/boltaim.py`.
 
+### Battle assistance (ränk Flags 0x0400), wave 55, NOVAREF_OWNER=wave55: still nothing: idle warships of the ränk's own government refuse a pilot under attack exactly as without the ränk, nobody fires at the attackers, and no reinforcements come although a fleet was ready (2026-12-18)
+
+**Question** (Matthew approved building it; the Bible: "Player can always request
+battle assistance from ships of the affiliated government, who will also call in
+reinforcements"). Waves 17-19 asked a trader, and warships that were already
+fighting the attacker: all refused. Does an IDLE warship help?
+
+**Rig.** Run-only `scripts/novaref/kits/w55_assist.mjs`, Kit Sub Range owned by
+gövt 363: traffic of blue AI 3 warships of 363 (armed, nothing to do) and red
+raiders of gövt 362 (always attack the player, no quarrel with 363), AvgShips 5;
+ReinfFleet = a 363 fleet (a lead and two green escorts), ReinfTime 150. The
+player sits still under fire, a healthy hull of 6000 shield. Pilot `w55_rank`
+holds ränk 200 (AffilGovt 363, Flags 0x0400; the Honors tab lists "Kit Assist
+Rank", run `honors`), `w55_norank` doesn't. Tab through the ships; hail; the
+second button.
+
+| run | asked | answer (Request Assistance) | raiders asked (Beg For Mercy) | later |
+|---|---|---|---|---|
+| assist_rank | 3 idle warships of 363 | **"You wish.", "Not a chance.", "Not a chance."** | "No way.", "You wish." | no blue shot at the raiders, no green ship in 109 s |
+| assist_none | 3 idle warships of 363 | "No way.", "You wish.", "Yeah, right!" | "Not a chance.", "No way." | the same |
+
+**Findings.**
+1. **The ränk changes nothing that was seen:** the same refusals (STR# 3000
+   95-99), no shot at the raiders, no reinforcements.
+2. With waves 17-19 that makes a trader, fighting warships (AI 4, six of them)
+   and idle ones (AI 3), all with an active 0x0400 ränk, all refusing.
+3. What would bring "Help is on the way." (STR# 3000) isn't known. Not tried: a
+   pilot with his shield down, or disabled, with the ränk; one of the stock
+   ränks that set 0x0400 (129, 130, 138, 140-144 and others); an attacker that
+   IS an enemy of the ränk's government; a record far above 0.
+
+**NovaJS (main 6cca6451):** `rankBattleAssistance`
+(`N/nova_plugin/reputation/hail.ts`) makes a ränk 0x0400 non-trader 'willing':
+**mismatch** with everything measured. **Proposed:** refuse as without the ränk,
+or, if Matthew wants the Bible's feature, build it from the Bible as a
+departure: there is no original behaviour to copy yet.
+
+Confidence: high that these cases refuse (six answers with the ränk across waves
+19 and 55 from warships of its government, plus the control); none about when, if
+ever, the original helps.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/assist_rank`,
+`assist_none`, `honors`.
+
 ## Pending
 
 | id | question | status |
