@@ -1817,6 +1817,18 @@ export const STATE_HASH_INTERVAL = 60;
 //    only (no stock ship). No input or message kind changes and no
 //    sim-rule change; the derived wire schema fingerprint changes
 //    (5caecc7962b71a22 -> bab608d71139a76f).
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): paint (oütf ModType 43, #309; reference "Paint,
+//    bombs, the nonlethal bomb and the IFF scrambler", wave 55). One new
+//    serializer- and delta-registered player component, ShipPaint (`{red,
+//    green, blue}`, each 0-32; player/ship_paint.ts), absent while
+//    unpainted, set at the outfitter and carried by the insertion record
+//    and across a change of hull (PLAYER_STATE_COMPONENTS). Only the
+//    display reads it. No input or message kind and no sim rule changes.
+//    The derived wire schema fingerprint changes (5caecc7962b71a22 ->
+//    c19a7a6cc9724345), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 8;
 

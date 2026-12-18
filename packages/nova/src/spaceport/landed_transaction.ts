@@ -13,7 +13,8 @@ import {
 } from '../nova_plugin/ship/index.js';
 import { dailyTribute } from '../nova_plugin/encounters/index.js';
 import {
-    CreditsComponent, DominatedComponent, MissionsComponent,
+    CreditsComponent, DominatedComponent, MissionsComponent, setShipPaint,
+    ShipPaint,
 } from '../nova_plugin/player/index.js';
 import { LegalRecordsComponent } from '../nova_plugin/reputation/index.js';
 import { JumpRoute, JumpRouteComponent } from '../nova_plugin/travel/index.js';
@@ -229,6 +230,8 @@ interface Snapshot {
     departure: LandedDeparture;
     /** The Txxx requests at the time. */
     requests: SetStringRequests;
+    /** The paint bought this landing at the time (see paintJob). */
+    paintJob?: { paint: ShipPaint | undefined };
     /** The leased holds' working cargo at the time, by hold. */
     holds: { hold: FleetHold, cargo: Map<string, number> }[];
 }
@@ -305,6 +308,12 @@ export class LandedTransaction {
      * Seeded from the hull as it touched down.
      */
     private readonly jumpRoute: JumpRoute;
+    /**
+     * The last paint bought this landing (oütf ModType 43; player/
+     * ship_paint.ts), to go on the hull at the flush: undefined while none
+     * was, and a `paint` of undefined for one that takes the paint off.
+     */
+    private paintJob?: { paint: ShipPaint | undefined };
 
     private constructor(session: MissionSession,
         readonly gameData: SimulationGameDataInterface,
@@ -728,6 +737,7 @@ export class LandedTransaction {
             hired: [...this.hired],
             departure: cloneDeparture(this.session.departure),
             requests: cloneSetStringRequests(this.session.requests),
+            paintJob: this.paintJob,
             holds: this.leasedHolds.map(hold =>
                 ({ hold, cargo: new Map(hold.cargo) })),
         };
@@ -762,6 +772,7 @@ export class LandedTransaction {
         this.hired.push(...snapshot.hired);
         this.session.departure = cloneDeparture(snapshot.departure);
         this.session.requests = cloneSetStringRequests(snapshot.requests);
+        this.paintJob = snapshot.paintJob;
         for (const { hold, cargo } of snapshot.holds) {
             replaceMap(hold.cargo, cargo);
         }
@@ -819,6 +830,9 @@ export class LandedTransaction {
             || entity.components.has(JumpRouteComponent)) {
             entity.components.set(JumpRouteComponent,
                 { route: [...this.jumpRoute.route] });
+        }
+        if (this.paintJob) {
+            setShipPaint(entity, this.paintJob.paint);
         }
         const fresh = events.slice(this.eventsFlushed);
         this.eventsFlushed = events.length;
@@ -1071,6 +1085,16 @@ export class LandedTransaction {
     }
 
     // ── The hull ────────────────────────────────────────────────────────
+
+    /**
+     * A PAINT bought at the outfitter (oütf ModType 43): the ship wears
+     * `paint` from the next flush on, in whatever hull it lifts off in; the
+     * last one bought wins, and a venue's rollback takes it back like its
+     * other edits. Undefined takes the paint off.
+     */
+    paintShip(paint: ShipPaint | undefined): void {
+        this.paintJob = { paint };
+    }
 
     /**
      * A SHIPYARD PURCHASE: `entity` is the new hull buildPurchasedShip

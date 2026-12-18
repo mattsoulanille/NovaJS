@@ -28,6 +28,7 @@ export * from './player_state_plugin.js';
 export * from './reinforcement_calls.js';
 export * from './respawn.js';
 export * from './ship_control.js';
+export * from './ship_paint.js';
 export * from './stored_ships.js';
 export * from './turret_aim.js';
 

@@ -17,7 +17,7 @@ import {
     SHIELD_FLASH_LEVELS, ShipComponent, WeaponsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import { JumpComponent } from "../nova_plugin/travel/index.js";
-import { PlayerShipSelector } from "../nova_plugin/player/index.js";
+import { PlayerShipSelector, ShipPaintComponent, shipPaintTint } from "../nova_plugin/player/index.js";
 import { isInFlock, NpcComponent } from "../nova_plugin/npc/index.js";
 import { AnimationGraphic } from "./animation_graphic.js";
 import { AnimationGraphicComponent, ObjectDrawSystem } from "./animation_graphic_plugin.js";
@@ -132,11 +132,20 @@ export const LEGACY_IONIZATION_COLOR = 0x888888;
  * fading the hull in as the charge builds. So the hull snaps to colour
  * when the ship crosses into ionization and snaps back when it drops
  * out. Revisit if a capture of the original ever shows a ramp.
+ *
+ * `paint` is the tint of the hull when it is NOT ionized: a painted
+ * player's (oütf ModType 43, player/ship_paint.ts shipPaintTint; reference
+ * "Paint, bombs, ...", wave 55: every hull pixel x paint / 32), else none.
+ * GUESS: the ion colour replaces the paint while it lasts, since the Bible
+ * says the ship "will appear" that colour; the product of the two would
+ * draw a red ship hit by a blue ion weapon black. Like the ion colour it
+ * covers the hull's own layers only: the engine glow was not looked at.
  */
 export function applyIonizationTint<
     T extends { pixiSprite: { tint: unknown } }>(
-        sprites: ReadonlyMap<string, T>, ionized: boolean, color: number) {
-    const tint = ionized ? color & 0xFFFFFF : NO_TINT;
+        sprites: ReadonlyMap<string, T>, ionized: boolean, color: number,
+        paint: number = NO_TINT) {
+    const tint = ionized ? color & 0xFFFFFF : paint;
     for (const layer of IONIZATION_TINTED_LAYERS) {
         const sprite = sprites.get(layer);
         if (sprite) {
@@ -325,10 +334,12 @@ export const ShipAnimationSystem = new System({
         ActiveBeamsQuery, LocalPlayerQuery, Entities,
         Optional(SimulationTimeResource),
         Optional(ActiveBeamSourcesResource),
-        Optional(ShieldFlashComponent)] as const,
+        Optional(ShieldFlashComponent),
+        Optional(ShipPaintComponent)] as const,
     step(ship, weaponStates, gameData, animation, time, ionized, ionizationColor,
         cloakActive, disabled, playerScanners, entity, uuid, activeBeams,
-        localPlayers, entities, simTime, activeBeamSources, shieldFlash) {
+        localPlayers, entities, simTime, activeBeamSources, shieldFlash,
+        paint) {
         // The shield bubble (shän ShieldImage) a hit lit, at what is left
         // of it: ship/shield_flash.ts has the measured rule. It is one of
         // the ship's layers, so it fades with the cloak and the murk below
@@ -397,7 +408,8 @@ export const ShipAnimationSystem = new System({
         // snapshot or save; that falls back to the historical grey
         // rather than dropping the ship out of this system entirely.
         applyIonizationTint(animation.sprites, ionized,
-            ionizationColor?.color ?? LEGACY_IONIZATION_COLOR);
+            ionizationColor?.color ?? LEGACY_IONIZATION_COLOR,
+            paint && shipPaintTint(paint));
 
         // Cloak transparency (display-only). A ship's cloak fades it out
         // and back in over CLOAK_FADE_MS (cloak_fade.ts, measured): your own ship to a faint ghost so you can fly it,

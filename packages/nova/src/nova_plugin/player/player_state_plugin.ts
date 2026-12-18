@@ -11,6 +11,7 @@ import {
 } from './reinforcement_calls.js';
 import { NoRespawnComponent, NoRespawnType } from './respawn.js';
 import { StoredShipsComponent, StoredShipsType } from './stored_ships.js';
+import { ShipPaintComponent, ShipPaintType } from './ship_paint.js';
 import { TurretAimComponent, TurretAimType } from './turret_aim.js';
 
 /**
@@ -401,6 +402,11 @@ export const PlayerStatePlugin: Plugin = {
         // by the insertion record.
         deltaMaker.addComponent(NoRespawnComponent, {
             componentType: NoRespawnType,
+        });
+        // The pilot's ship colour (ship_paint.ts): carried by the
+        // insertion record, so every peer's display draws it.
+        deltaMaker.addComponent(ShipPaintComponent, {
+            componentType: ShipPaintType,
         });
     }
 };

@@ -186,6 +186,19 @@ describe('original pilot import', () => {
                 .toBeUndefined();
         });
 
+    it('imports the ship\'s paint (shipColor), and none for 32 / 32 / 32',
+        () => {
+            const pilot = parsePilotBytes(buildPltPilotFile('Ring of Glory'));
+            const { save } = convertOriginalPilot(pilot, 'x.plt', CTX);
+            expect(save.shipColor).toEqual(S.shipColor);
+            expect(decodeSave(JSON.stringify({
+                version: SAVE_VERSION, data: save,
+            }))?.shipColor).toEqual(S.shipColor);
+            pilot.globals.shipColor = { red: 32, green: 32, blue: 32 };
+            expect(convertOriginalPilot(pilot, 'x.plt', CTX).save.shipColor)
+                .toBeUndefined();
+        });
+
     it('imports an active mission without special ships from a Mac pilot',
         () => {
             // The Mac builder fills mission slot 0 (mïsn 474, no special

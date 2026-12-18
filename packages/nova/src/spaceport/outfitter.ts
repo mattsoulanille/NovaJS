@@ -15,6 +15,7 @@ import {
 } from '../nova_plugin/ncb/index.js';
 import {
     playerDiscovery, dayNumber, CronStatesComponent, GameDateComponent,
+    paintFromModVal,
 } from '../nova_plugin/player/index.js';
 import { cleanRecords, LegalRecords } from "../nova_plugin/reputation/index.js";
 import { ShipComponent, CargoComponent, cargoUsed } from '../nova_plugin/ship/index.js';
@@ -962,6 +963,18 @@ export class Outfitter extends Menu<Entity> {
             this.visitPurchases.set(outfit.id,
                 Math.max(0, this.visitPurchases.get(outfit.id) - units));
         }
+        // ModType 43: a paint is used up as it is bought. It sets the
+        // ship's colour, the last one bought winning, and is never aboard,
+        // so it leaves no receipt, nothing to sell, and can be bought again
+        // (reference "Paint, bombs, ...", wave 55, finding 3). A copy
+        // already aboard (an older save, a Gxxx grant) is left alone.
+        if (outfit.paintColor !== null) {
+            this.transaction?.paintShip(paintFromModVal(outfit.paintColor));
+            this.outfits.set(outfit.id,
+                Math.max(0, this.owned(outfit.id) - units));
+            this.visitPurchases.set(outfit.id,
+                Math.max(0, this.visitPurchases.get(outfit.id) - units));
+        }
         // What was aboard as the OnPurchase starts, for every outfit with
         // a receipt from this visit (see the Dxxx note below).
         const ownedBefore = new Map([...this.visitPurchases.keys()]
@@ -991,7 +1004,7 @@ export class Outfitter extends Menu<Entity> {
         // Max of 1 does not stop the player buying it again (stock 236
         // "Fuel Transfer"). Counted down rather than deleted outright: an
         // `H` change in the OnPurchase may already have dropped it.
-        if (outfit.removeAfterPurchase) {
+        if (outfit.removeAfterPurchase && outfit.paintColor === null) {
             this.outfits.set(outfit.id,
                 Math.max(0, this.owned(outfit.id) - units));
             this.visitPurchases.set(outfit.id,

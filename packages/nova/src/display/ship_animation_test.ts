@@ -259,6 +259,24 @@ describe('applyIonizationTint (which sprite layers take the ion colour)', () => 
         });
     });
 
+    it('draws a painted hull in its paint until it is ionized, the effect '
+        + 'layers never', () => {
+            const PAINT = 0x20dff7;
+            const sprites = fakeSprites('baseImage', 'altImage', 'glowImage');
+            applyIonizationTint(sprites, false, ION_BLUE, PAINT);
+            expect(tints(sprites)).toEqual({
+                baseImage: PAINT, altImage: PAINT, glowImage: NO_TINT,
+            });
+            applyIonizationTint(sprites, true, ION_BLUE, PAINT);
+            expect(tints(sprites)).toEqual({
+                baseImage: ION_BLUE, altImage: ION_BLUE, glowImage: NO_TINT,
+            });
+            applyIonizationTint(sprites, false, ION_BLUE, PAINT);
+            expect(tints(sprites).baseImage).toBe(PAINT);
+            applyIonizationTint(sprites, false, ION_BLUE, undefined);
+            expect(tints(sprites).baseImage).toBe(NO_TINT);
+        });
+
     it('does nothing for a layer the ship does not have', () => {
         const sprites = fakeSprites('baseImage');
         expect(() => applyIonizationTint(sprites, true, ION_BLUE))

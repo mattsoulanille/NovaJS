@@ -38,7 +38,11 @@ import {
     PendingStellarSetStringsType,
     PlayerNamesComponent,
     ReinforcementCallsComponent,
+    cleanShipPaint,
     sanitizeShipName,
+    setShipPaint,
+    ShipPaintComponent,
+    ShipPaintType,
     StoredShipsComponent,
     StoredShipsType,
 } from '../player/index.js';
@@ -326,6 +330,12 @@ export const SaveData = t.intersection([
         // `reinforcementCalls`: absent means none, which is what every
         // older save meant. Written only when non-empty.
         dominated: t.array(t.string),
+        // The colour the pilot's ship is painted (ShipPaintComponent;
+        // player/ship_paint.ts), each channel 0-32 as in the original's
+        // pilot file. Optional, with no migration, like `dominated`:
+        // absent means unpainted, which is what every older save meant.
+        // Written only while the ship is painted; cleaned on the way in.
+        shipColor: ShipPaintType,
         // The mission notices queued in flight for the next spaceport
         // (PendingMissionNoticesComponent): an in-flight failure's
         // FailText (its `missionSetString` record takes the mission off
@@ -481,6 +491,10 @@ export function extractSaveData(entity: Entity, systemId: string,
     if (dominated && dominated.length > 0) {
         save.dominated = [...dominated].sort();
     }
+    const paint = cleanShipPaint(entity.components.get(ShipPaintComponent));
+    if (paint) {
+        save.shipColor = paint;
+    }
     const notices = entity.components.get(PendingMissionNoticesComponent);
     if (notices && notices.length > 0) {
         save.pendingNotices = copyNotices(notices);
@@ -634,6 +648,8 @@ export function restorePlayerState(entity: Entity, save: SaveData,
     } else {
         entity.components.delete(DominatedComponent);
     }
+    // Set or removed, like the dominations above.
+    setShipPaint(entity, save.shipColor);
     // Replaced or removed, like the cooldowns above: a notice queued in
     // flight before the save shows at the restored pilot's next landing
     // (drainPendingMissionNotices), once.

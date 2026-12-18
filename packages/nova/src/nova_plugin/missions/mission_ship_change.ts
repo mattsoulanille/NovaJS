@@ -25,7 +25,8 @@ import {
     PendingAutoAbortShipsComponent, PendingMissionNoticesComponent,
     DominatedComponent, PendingStellarSetStringsComponent,
     PlayerNamesComponent, PlayerShipSelector, ReinforcementCallsComponent,
-    NoRespawnComponent, StoredShipsComponent, StrictPlayComponent,
+    NoRespawnComponent, ShipPaintComponent, StoredShipsComponent,
+    StrictPlayComponent,
     TurretAimComponent,
 } from '../player/index.js';
 import { CombatRatingComponent, LegalRecordsComponent } from '../reputation/index.js';
@@ -172,6 +173,10 @@ export const PLAYER_STATE_COMPONENTS: readonly Component<any>[] = [
     // ... and whether the pilot's ship respawns (player/respawn.ts): the
     // pilot's choice, whatever hull they fly. A marker, safe to share.
     NoRespawnComponent,
+    // The pilot's ship colour (player/ship_paint.ts). GUESS: unmeasured
+    // whether a new ship keeps the paint; the original keeps one colour in
+    // the pilot file. Replaced, never mutated, so safe to share.
+    ShipPaintComponent,
     // The pilot's name and the ship's name (player_names.ts). The pilot's
     // is the pilot's whatever they fly. The ship's name follows a Cxxx /
     // Exxx / Hxxx change of hull unchanged: GUESS — the original keeps one

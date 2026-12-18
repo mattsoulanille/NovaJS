@@ -46,6 +46,7 @@ import {
     PendingMissionNoticesComponent,
     PendingStellarSetStrings,
     PendingStellarSetStringsComponent,
+    ShipPaintComponent,
     StoredShips,
     StoredShipsComponent,
 } from '../player/index.js';
@@ -385,6 +386,33 @@ describe('save_game schema', () => {
                 version: 1, data: LEGACY_MINIMAL,
             }))!;
             expect(v1.pendingNotices).toBeUndefined();
+        });
+
+    it('round-trips the ship\'s paint, writes none unpainted, and reads an '
+        + 'older save or a broken colour as unpainted', () => {
+            const entity = new Entity('player');
+            entity.components.set(ShipComponent, { id: 'nova:164' });
+            expect(extractSaveData(entity, 'nova:130')!.shipColor)
+                .toBeUndefined();
+            entity.components.set(ShipPaintComponent,
+                { red: 4, green: 28, blue: 31 });
+            const saved = extractSaveData(entity, 'nova:130')!;
+            expect(saved.shipColor).toEqual({ red: 4, green: 28, blue: 31 });
+            const decoded = decodeSave(encodeSave(saved))!;
+            expect(decoded).toEqual(saved);
+            const restored = new Entity('restored');
+            restorePlayerState(restored, decoded);
+            expect(restored.components.get(ShipPaintComponent))
+                .toEqual({ red: 4, green: 28, blue: 31 });
+            // Over a live entity, a save without one takes the paint off.
+            const { shipColor: _none, ...older } = decoded;
+            restorePlayerState(restored, older);
+            expect(restored.components.has(ShipPaintComponent)).toBeFalse();
+            restorePlayerState(restored, {
+                ...decoded, shipColor: { red: 400, green: -1, blue: 3.5 },
+            });
+            expect(restored.components.get(ShipPaintComponent))
+                .toEqual({ red: 32, green: 0, blue: 3 });
         });
 
     it('round-trips the stellar set strings still owed, and writes none '

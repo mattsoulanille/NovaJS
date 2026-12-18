@@ -1456,9 +1456,11 @@ export function hasPurchaseSideEffects(outfit: OutfitData): boolean {
     // ModType 16 maps count: buying one reveals systems and then removes
     // itself from the ship (outfitter.ts applyBuy), which the batched
     // side-effect-free path would get wrong. So does a 0x0010 item, which
-    // comes straight back off the ship the same way.
+    // comes straight back off the ship the same way, and a ModType 43
+    // paint, which is used up as it is bought.
     return Boolean(outfit.onPurchase) || outfit.cleanLegalRecord !== null
-        || outfit.map !== null || outfit.removeAfterPurchase;
+        || outfit.map !== null || outfit.paintColor !== null
+        || outfit.removeAfterPurchase;
 }
 
 /**

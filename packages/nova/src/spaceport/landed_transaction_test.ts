@@ -13,7 +13,7 @@ import { makeSystem } from '../nova_plugin/make_system.js';
 import {
     dayNumber, DominatedComponent, escortDeal, PlayerEscortComponent,
     withEscortDeal, CreditsComponent,
-    GameDateComponent, MissionsComponent, NO_DEAL,
+    GameDateComponent, MissionsComponent, NO_DEAL, ShipPaintComponent,
 } from '../nova_plugin/player/index.js';
 import {
     CargoComponent, OutfitsStateComponent, makeShip, ShipComponent, ShipDataComponent,
@@ -108,6 +108,32 @@ describe('the landed transaction', () => {
             transaction.state.cargo.set('cargo:0', 20);
             expect(entity.components.get(CargoComponent)!.get('cargo:0'))
                 .toBe(15);
+        });
+
+    it('paints the hull at the flush, whichever hull it is by then, and a '
+        + 'rollback takes the paint back', async () => {
+            const { entity, transaction } = await landing();
+            const visit = transaction.savepoint('outfitter');
+            transaction.paintShip({ red: 31, green: 16, blue: 8 });
+            expect(entity.components.has(ShipPaintComponent)).toBe(false);
+            transaction.release(visit);
+            expect(entity.components.get(ShipPaintComponent))
+                .toEqual({ red: 31, green: 16, blue: 8 });
+
+            const second = transaction.savepoint('outfitter');
+            transaction.paintShip({ red: 4, green: 28, blue: 31 });
+            transaction.rollback(second);
+            transaction.flush();
+            expect(entity.components.get(ShipPaintComponent))
+                .toEqual({ red: 31, green: 16, blue: 8 });
+
+            // Painted, then traded in the same visit (GUESS: it stays).
+            transaction.paintShip({ red: 1, green: 2, blue: 3 });
+            const bought = pilot(5_000, BIGGER);
+            transaction.adoptPurchasedShip(bought);
+            transaction.commit();
+            expect(bought.components.get(ShipPaintComponent))
+                .toEqual({ red: 1, green: 2, blue: 3 });
         });
 
     it('rolls a visit\'s edits back IN PLACE, so every view keeps its '

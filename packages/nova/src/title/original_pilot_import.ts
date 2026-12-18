@@ -7,7 +7,8 @@
  *
  *   ship, outfits (index + 128 -> 'nova:<id>'), mounted weapons and
  *   ammunition (see below), credits, date, last
- *   stellar -> the system it is in, control bits (bare numbers, legacy
+ *   stellar -> the system it is in, the ship's paint (the file's
+ *   shipColor), control bits (bare numbers, legacy
  *   `novaControlBits` field), ranks, combat rating (kill count), standard
  *   cargo + jünk aboard, legal records (see below), and active missions
  *   WITHOUT special ships (see below). Nickname / gender / strict play
@@ -67,7 +68,7 @@ import { PilotData } from 'novaparse/pilot/pilot_data';
 import { parsePilotBytes } from 'novaparse/pilot/pilot_parse';
 import {
     dayNumber, daysInMonth, DISCOVERY_UNKNOWN, toDiscoveryLevel, ActiveMission,
-    sanitizeShipName,
+    cleanShipPaint, sanitizeShipName,
 } from '../nova_plugin/player/index.js';
 import {
     ammoPurchaseRoom, SaveData, saveDefaults,
@@ -549,6 +550,12 @@ export function convertOriginalPilot(pilot: PilotData,
     }
     if (dominated.length > 0) {
         save.dominated = dominated.sort();
+    }
+    // The colour the ship is painted: the file's three 0-32 channels, the
+    // very shape the save keeps (32 / 32 / 32 = unpainted, not written).
+    const shipColor = cleanShipPaint(globals.shipColor);
+    if (shipColor) {
+        save.shipColor = shipColor;
     }
 
     const baseName = fileName.replace(/\.[^.]*$/, '').trim();
