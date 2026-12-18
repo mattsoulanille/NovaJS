@@ -41653,6 +41653,55 @@ Confidence: high (three hails, one need).
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/help`,
 `help_sheet.png`.
 
+### Which NPCs an armed stellar fires at (wave 55), NOVAREF_OWNER=wave55: one whose government it lists as an enemy, AND one whose government lists ITS government or attacks everybody (xenophobic), armed or not, warship or trader; not a neutral, an independent, or a ship that only hunts the player (2026-12-18)
+
+**Question** (`N/nova_plugin/combat/stellar_enemy.ts`, marked GUESS): a stellar
+shoots the player by rules already settled; which NPCs does it count as enemies?
+
+**Rig.** Run-only `scripts/novaref/kits/w55_stellar.mjs`: Kit Sub Port belongs
+to gövt 346, whose only enemy class is 347, and carries a turret of small white
+bolts (spöb Weapon, Flags2 0: not "only when provoked"). The traffic is unarmed,
+immobile discs of ONE case a run (W55_CASES), AvgShips 4, because a stellar
+fires at its nearest enemy only. The player is no enemy of anyone's but yellow's
+and unarmed. About 20 s each, sampled at 5 a second (`tools/boltaim.py`).
+
+| case (run) | the ships | bolts in flight |
+|---|---|---|
+| st_red | gövt 347, AI 3: the port's listed enemy | **yes** (23 of 103 samples, every few px of a short flight) |
+| st_cyan2 | gövt 347, AI 1: the enemy's unarmed trader | **yes** (all 103: the ships sat about 600 px off) |
+| st_blue | gövt 340, AI 3: lists 346 as ITS enemy; 346 doesn't list it | **yes** (23 of 102) |
+| st_magenta | gövt 341, AI 3: Flags 0x0001 xenophobic, lists nobody | **yes** (24 of 103) |
+| st_yellow | gövt 362, AI 3: Flags 0x0004, always attacks the player | **no** (0 of 103, ships on screen) |
+| st_green | gövt 363, AI 3 (neutral) and no government, AI 3 (white) | **no** (0 of 104, two of each on screen) |
+
+(The first run, `stellar`, gave the port a turret BEAM and never fired in 173 s,
+not even at red: the Bible's "don't put the ID of a beam or PD weapon here".
+Void as a test of who is an enemy, but it shows a beam does nothing there.)
+
+**Findings.**
+1. A stellar fires at an NPC when **either** side's government is hostile to the
+   other's: its own enemies list, the NPC's enemies list, or the NPC's
+   xenophobic flag.
+2. The NPC needs no weapon, and a trader (AI 1) of an enemy government counts.
+3. Being hostile to the player only (0x0004) is no reason.
+4. Neutral and independent ships are left alone.
+
+Not run: an AI 1 trader of a government that only hates one way (blue is AI 3),
+a xenophobic trader, "only when provoked" (Flags2 0x0200).
+
+**NovaJS (main 6cca6451):** `isStellarEnemy` (`stellar_enemy.ts`): an enemy by
+`govtDisposition`, or a ship that would attack the stellar's government on sight
+(`attacksOnSight`, counted as armed). **Matches** all seven cases, as the code
+reads (not run side by side). The GUESS and "unmeasured on the original" in its
+comments, and "whether the original's stellars skip one [an unarmed hunter] is
+unmeasured", can become this measurement.
+
+Confidence: high (six runs; each "no" with its ships in plain view, each "yes"
+alone in its system).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/st_*`,
+`tools/boltaim.py`.
+
 ## Pending
 
 | id | question | status |
