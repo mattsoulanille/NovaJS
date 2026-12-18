@@ -276,6 +276,13 @@ def cmd_keys(spec):
         if 'click' in st:
             do_click(float(st['click'][0]), float(st['click'][1]))
             posted += 1
+        elif 'move' in st:
+            # No gap after it: moves are timed by the spec's own waits.
+            x, y = float(st['move'][0]), float(st['move'][1])
+            stamp('move', '%g,%g' % (x, y))
+            Quartz.CGEventPost(TAP, mouse(Quartz.kCGEventMouseMoved, x, y, 0))
+            posted += 1
+            continue
         elif 'text' in st:
             stamp('text', st['text'][:40])
             type_text(st['text'], min(hold, 30), min(gap, 30))

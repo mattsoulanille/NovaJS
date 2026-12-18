@@ -261,6 +261,7 @@ function helper(args, { front = null } = {}) {
  *   click:318,302        a left click at EV Nova CONTENT coordinates (as
  *                        `click x y --win`), so a click can follow a key by
  *                        a few ms in one step (title roll-in remeasure)
+ *   move:301,352         moves the mouse there, no gap after it (wave 55)
  *   hold:120 / gap:100   change default hold / inter-key gap from here on
  */
 export function parseKeys(seq, { hold, gap }) {
@@ -292,6 +293,8 @@ export function parseKeys(seq, { hold, gap }) {
             steps.push({ gap: Number(mm[1]) });
         } else if ((mm = /^click:(-?\d+),(-?\d+)$/i.exec(tok))) {
             steps.push({ click: [Number(mm[1]), Number(mm[2])], win: true });
+        } else if ((mm = /^move:(-?\d+),(-?\d+)$/i.exec(tok))) {
+            steps.push({ move: [Number(mm[1]), Number(mm[2])], win: true });
         } else if ((mm = /^(down|up):(.+)$/i.exec(tok))) {
             steps.push({ [mm[1].toLowerCase()]: mm[2] });
         } else if ((mm = /^(.+?)(?:@(\d+))?(?:\*(\d+))?$/.exec(tok))) {
@@ -424,8 +427,11 @@ async function cmdKeys(args) {
     const gap = Number(takeOpt(args, "--gap") ?? cfg.keyGapMs);
     const seq = args.join(" ");
     if (!seq.trim()) throw new NovarefError('usage: novaref keys "<sequence>"');
-    const steps = parseKeys(seq, { hold, gap }).map((st) => (st.click
-        ? { click: toScreen(st.click, st.win) } : st));
+    const parsed = parseKeys(seq, { hold, gap });
+    // One window lookup for the whole step, however many clicks and moves.
+    const origin = parsed.some((st) => st.win) ? toScreen([0, 0], true) : null;
+    const abs = ([x, y]) => [x + origin[0], y + origin[1]];
+    const steps = parsed.map((st) => (st.click ? { click: abs(st.click) } : st.move ? { move: abs(st.move) } : st));
     const res = helper(["keys", JSON.stringify(steps)], { front: anyApp ? null : cfg.bundleId });
     return { ok: true, cmd: "keys", events: res.events, sequence: seq, t_host: res.t_host, events_t: res.events_t };
 }

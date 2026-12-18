@@ -609,6 +609,11 @@ test("acquireLock never leaves a temp file behind", async () => {
     got.release();
 });
 
+test("parseKeys: move:x,y is a content-coordinate mouse move inside a keys step", () => {
+    const steps = parseKeys("move:301,352 wait 100 move:531,357", { hold: 80, gap: 60 });
+    assert.deepEqual(steps.slice(2), [{ move: [301, 352], win: true }, { wait: 100 }, { move: [531, 357], win: true }]);
+});
+
 test("parseKeys: click:x,y is a content-coordinate click inside a keys step", () => {
     const steps = parseKeys("Escape wait 120 click:318,302 a", { hold: 80, gap: 60 });
     assert.deepEqual(steps.slice(2), [{ k: "Escape" }, { wait: 120 }, { click: [318, 302], win: true }, { k: "a" }]);

@@ -114,6 +114,9 @@ Tokens are separated by whitespace.
   a click during the title's 0.37 s roll-in, which a separate `click` step
   through the terrapin jump reaches about 1.2 s late). It is stamped like
   any click.
+- `move:301,352` moves the mouse to EV Nova content coordinates, with no
+  gap after it (hover timing: `move:301,352 wait 60 move:531,357`). It is
+  stamped as `move` (wave 55).
 
 Events are posted at `kCGHIDEventTap` from a `kCGEventSourceStateHIDSystemState`
 source. That updates the HID key state the game polls, not just the event
