@@ -10,7 +10,7 @@ import {
 } from '../nova_plugin/ship/index.js';
 import {
     cancelPlayerKill, killedLine, PLAYER_KILLED_TITLE_DELAY_MS, playerKilled,
-    playerKillPending, watchPlayerDeath,
+    playerKillPending, setDeathEpilogue, watchPlayerDeath,
 } from './player_death.js';
 import type { PlayerPersistence } from './player_save.js';
 
@@ -107,6 +107,75 @@ describe('player_death (Respawn after death off)', () => {
         jasmine.clock().tick(PLAYER_KILLED_TITLE_DELAY_MS * 2);
         expect(killed).toBe(0);
     });
+
+    /** An epilogue that stays up until `close`. */
+    function text() {
+        let shown = 0;
+        let close = () => { };
+        setDeathEpilogue(() => {
+            shown++;
+            return new Promise<void>(resolve => { close = resolve; });
+        });
+        return { shown: () => shown, close: () => close() };
+    }
+    const settle = async () => {
+        for (let i = 0; i < 5; i++) {
+            await Promise.resolve();
+        }
+    };
+
+    it('shows what the death left to read at the end of the hold, and waits '
+        + 'for it before the title (a bomb\'s dësc, wave 55)', async () => {
+            ship.components.set(NoRespawnComponent, {});
+            const epilogue = text();
+            world.emit(DeathEvent, TIME, [ME]);
+            jasmine.clock().tick(PLAYER_KILLED_TITLE_DELAY_MS - 1);
+            expect(epilogue.shown()).toBe(0);
+            jasmine.clock().tick(1);
+            expect(epilogue.shown()).toBe(1);
+            await settle();
+            expect(killed).toBe(0);
+            expect(playerKillPending()).toBeTrue();
+            epilogue.close();
+            await settle();
+            expect(killed).toBe(1);
+            expect(playerKillPending()).toBeFalse();
+        });
+
+    it('shows it as a ship that respawns does, once, and goes to no title',
+        async () => {
+            const epilogue = text();
+            world.emit(DeathEvent, TIME, ['someone else']);
+            expect(epilogue.shown()).toBe(0);
+            world.emit(DeathEvent, TIME, [ME]);
+            expect(epilogue.shown()).toBe(1);
+            epilogue.close();
+            await settle();
+            world.emit(DeathEvent, TIME, [ME]);
+            jasmine.clock().tick(PLAYER_KILLED_TITLE_DELAY_MS * 2);
+            await settle();
+            expect(epilogue.shown()).toBe(1);
+            expect(killed).toBe(0);
+        });
+
+    it('a session ended with the text up goes to the title by itself, and a '
+        + 'failed text never keeps it away', async () => {
+            ship.components.set(NoRespawnComponent, {});
+            const epilogue = text();
+            world.emit(DeathEvent, TIME, [ME]);
+            jasmine.clock().tick(PLAYER_KILLED_TITLE_DELAY_MS);
+            cancelPlayerKill();
+            epilogue.close();
+            await settle();
+            expect(killed).toBe(0);
+
+            spyOn(console, 'warn');
+            setDeathEpilogue(() => Promise.reject(new Error('no text')));
+            world.emit(DeathEvent, TIME, [ME]);
+            jasmine.clock().tick(PLAYER_KILLED_TITLE_DELAY_MS);
+            await settle();
+            expect(killed).toBe(1);
+        });
 
     it('names the pilot on the title as the original does', () => {
         expect(killedLine('novaref-death'))

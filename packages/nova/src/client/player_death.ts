@@ -26,6 +26,13 @@
  *     and shows the title with no pilot loaded and "<pilot> has been
  *     killed". Escape during the hold goes there at once.
  *
+ * A death may leave something to READ (setDeathEpilogue: a bomb's dësc,
+ * display/bomb_display_plugin.ts). It comes at the end of the hold, before
+ * the title, which waits for it to be closed ("its dësc in a box with Okay
+ * about 5 s later ... after Okay the title", reference "Paint, bombs, ...",
+ * wave 55). A ship that respawns shows it as it does: there is no title to
+ * hold back.
+ *
  * Whether a death ends the game is read off the ship (the marker the
  * insertion stamped from the toggle), not off the live toggle, so the
  * client follows exactly what the simulation did.
@@ -60,19 +67,59 @@ export function killedLine(pilotName: string): string {
 /** Fires when the hold after a game-ending death is over. */
 export const playerKilled = new Subject<void>();
 
-let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+/** A game-ending death on its way to the title: the hold's timer, then the
+ * epilogue. A new object each time, so a cancelled one cannot finish. */
+let pending: { timer: ReturnType<typeof setTimeout> } | undefined;
+
+/** What the death under way leaves to read; see the module comment. */
+let epilogue: (() => Promise<void>) | undefined;
+
+/**
+ * Sets what the local player's death, already under way, leaves to read:
+ * `show` is run once, when the death is over, and resolves when the player
+ * has closed it.
+ */
+export function setDeathEpilogue(show: () => Promise<void>): void {
+    epilogue = show;
+}
+
+/** Shows the epilogue, if there is one, and forgets it. Never rejects. */
+async function showEpilogue(): Promise<void> {
+    const show = epilogue;
+    epilogue = undefined;
+    try {
+        await show?.();
+    } catch (e) {
+        console.warn('The text after a death failed:', e);
+    }
+}
 
 /** Whether a game-ending death is holding the view before the title. */
 export function playerKillPending(): boolean {
-    return pendingTimer !== undefined;
+    return pending !== undefined;
 }
 
 /** Drops a pending hold (the session is ending some other way). */
 export function cancelPlayerKill(): void {
-    if (pendingTimer !== undefined) {
-        clearTimeout(pendingTimer);
-        pendingTimer = undefined;
+    clearTimeout(pending?.timer);
+    pending = undefined;
+    epilogue = undefined;
+}
+
+/** The hold is over: the epilogue, if any, then the title. */
+function finishKill(): void {
+    if (!epilogue) {
+        pending = undefined;
+        playerKilled.next();
+        return;
     }
+    const mine = pending;
+    void showEpilogue().then(() => {
+        if (pending === mine) {
+            pending = undefined;
+            playerKilled.next();
+        }
+    });
 }
 
 /**
@@ -81,8 +128,8 @@ export function cancelPlayerKill(): void {
  */
 export function watchPlayerDeath(world: World, saves: PlayerPersistence,
     holdMs = PLAYER_KILLED_TITLE_DELAY_MS): () => void {
-    /** The local ship, if `entities` names it and its death is final. */
-    const finalDeathOf = (entities: readonly (string | { uuid: string })[]
+    /** The local ship, if `entities` names it. */
+    const localIn = (entities: readonly (string | { uuid: string })[]
         | undefined) => {
         const local = localPlayerShipUuid(world);
         if (local === undefined) {
@@ -90,7 +137,10 @@ export function watchPlayerDeath(world: World, saves: PlayerPersistence,
         }
         const named = (entities ?? []).some(target =>
             (typeof target === 'string' ? target : target.uuid) === local);
-        const ship = named ? world.entities.get(local) : undefined;
+        return named ? world.entities.get(local) : undefined;
+    };
+    const finalDeathOf = (entities: Parameters<typeof localIn>[0]) => {
+        const ship = localIn(entities);
         return ship && endsGameOnDeath(ship) ? ship : undefined;
     };
     const zeroArmor = world.events.get(ZeroArmorEvent).subscribe(
@@ -103,15 +153,13 @@ export function watchPlayerDeath(world: World, saves: PlayerPersistence,
         });
     const death = world.events.get(DeathEvent).subscribe(({ entities }) => {
         if (!finalDeathOf(entities)) {
+            if (localIn(entities)) {
+                void showEpilogue();
+            }
             return;
         }
         saves.endGame();
-        if (pendingTimer === undefined) {
-            pendingTimer = setTimeout(() => {
-                pendingTimer = undefined;
-                playerKilled.next();
-            }, holdMs);
-        }
+        pending ??= { timer: setTimeout(finishKill, holdMs) };
     });
     return () => {
         zeroArmor.unsubscribe();

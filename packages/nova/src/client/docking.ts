@@ -38,7 +38,7 @@ import {
 } from '../nova_plugin/player/index.js';
 import { displayNameOf } from '../nova_plugin/core/index.js';
 import { PlanetTargetComponent } from '../nova_plugin/travel/index.js';
-import { leaveCombat, TargetComponent } from '../nova_plugin/ship/index.js';
+import { clearBombFuses, leaveCombat, TargetComponent } from '../nova_plugin/ship/index.js';
 import {
     restorePendingHires, takePendingHires,
 } from '../spaceport/pending_escorts.js';
@@ -223,6 +223,10 @@ export async function runDockingFrame(runtime: ClientRuntime,
         const { ship } = current;
         await bridge.removeEntity(ship.uuid);
         clearTargetsOnLanding(ship.entity);
+        // A landing ends the flight a bomb aboard was timed by; the
+        // lift-off starts its fuse anew (ship/bomb_plugin.ts). A hypergate
+        // dock, below, is still the same flight.
+        clearBombFuses(ship.entity);
         // Landing is how a system reaches discovery level 2: you learn
         // what the ports sell and what they trade in, which is the pilot
         // file's "visited and landed within" (see discovery.ts). Entering

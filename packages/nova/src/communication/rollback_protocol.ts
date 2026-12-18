@@ -1829,6 +1829,19 @@ export const STATE_HASH_INTERVAL = 60;
 //    The derived wire schema fingerprint changes (5caecc7962b71a22 ->
 //    c19a7a6cc9724345), and the join gate keeps older and newer builds
 //    apart.
+//
+//    Also under 8, no further bump (maintainer's standing ruling for
+//    schema-only changes): bombs (oütf ModTypes 47 and 50, #309; the same
+//    reference). One new serializer-registered component, BombFuses (bomb
+//    outfit id -> ms left; ship/bomb_plugin.ts), on a player's ship with a
+//    bomb aboard, and one new serializer event, BombExplodedEvent
+//    (`{outfit, count, lethal}`; host -> display only). Sim rule alongside
+//    (BombSystem): 8.4-10.0 s into a flight, one seeded draw a kind, a
+//    bomb destroys the ship through ZeroArmorEvent and a nonlethal one
+//    cuts its armor to a third; either is used up. A ship without one
+//    draws nothing. No input or message kind changes. The derived wire
+//    schema fingerprint changes (c19a7a6cc9724345 -> 74cbe9d8272f8691),
+//    and the join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 8;
 

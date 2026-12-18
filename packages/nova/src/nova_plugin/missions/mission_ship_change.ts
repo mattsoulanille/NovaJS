@@ -32,6 +32,7 @@ import {
 import { CombatRatingComponent, LegalRecordsComponent } from '../reputation/index.js';
 import {
     CargoComponent, OutfitsStateComponent, ShipComponent, TargetComponent,
+    BombFusesComponent,
 } from '../ship/index.js';
 import {
     GateArrivalComponent, JumpComponent, JumpRouteComponent,
@@ -252,6 +253,9 @@ export const FLIGHT_STATE_COMPONENTS: readonly Component<any>[] = [
     JumpRouteComponent,
     JumpComponent,
     GateArrivalComponent,
+    // The fuses of the bombs aboard (ship/bomb_plugin.ts): the same flight
+    // goes on, and one whose bomb stays behind is dropped on the next tick.
+    BombFusesComponent,
 ];
 
 /**

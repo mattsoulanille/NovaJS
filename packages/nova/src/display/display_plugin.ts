@@ -10,6 +10,7 @@ import {
 } from '../nova_plugin/player/index.js';
 import { AnimationGraphicPlugin, ObjectDrawSystem } from "./animation_graphic_plugin.js";
 import { AsteroidDisplayPlugin } from "./asteroid_display_plugin.js";
+import { BombDisplayPlugin } from "./bomb_display_plugin.js";
 import { CargoBoxPlugin } from "./cargo_box_plugin.js";
 import { BeamDisplayPlugin } from "./beam_display_plugin.js";
 import { CloakSoundPlugin } from "./cloak_sound_plugin.js";
@@ -183,6 +184,7 @@ export const Display: Plugin = {
         await add(ExplosionPlugin);
         await add(AsteroidDisplayPlugin);
         await add(CargoBoxPlugin);
+        await add(BombDisplayPlugin);
         await add(BeamDisplayPlugin);
         await add(PlanetCornersPlugin);
         // Fades projectile sprites over the final 32/falloff frames of
@@ -277,6 +279,7 @@ export const Display: Plugin = {
         await remove(BeamDisplayPlugin);
         await remove(ProjectileFadePlugin);
         await remove(ProjectileSpinPlugin);
+        await remove(BombDisplayPlugin);
         await remove(CargoBoxPlugin);
         await remove(AsteroidDisplayPlugin);
         await remove(ExplosionPlugin);

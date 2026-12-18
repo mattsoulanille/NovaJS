@@ -37,6 +37,7 @@ export * from './stellar_defender.js';
 export * from './immune_to_player.js';
 export * from './ship_cap.js';
 export * from './junk_upkeep.js';
+export * from './bomb_plugin.js';
 
 import { Domain, domainPlugin } from '../core/index.js';
 import { ShipPlugin } from './ship_plugin.js';
@@ -47,10 +48,11 @@ import { CloakPlugin } from './cloak_plugin.js';
 import { IonizedPlugin } from './ionization_plugin.js';
 import { CargoPlugin } from './cargo_plugin.js';
 import { JunkUpkeepPlugin } from './junk_upkeep.js';
+import { BombPlugin } from './bomb_plugin.js';
 
 export const ShipDomain: Domain = {
     name: 'ship',
     dependsOn: ['core', 'player'],
-    plugins: [ShipPlugin, DeathPlugin, OutfitPlugin, HealthPlugin, CloakPlugin, IonizedPlugin, CargoPlugin, JunkUpkeepPlugin],
+    plugins: [ShipPlugin, DeathPlugin, OutfitPlugin, HealthPlugin, CloakPlugin, IonizedPlugin, CargoPlugin, JunkUpkeepPlugin, BombPlugin],
 };
 export const ShipDomainPlugin = domainPlugin(ShipDomain);
