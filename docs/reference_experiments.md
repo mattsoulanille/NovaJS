@@ -41013,6 +41013,53 @@ gen.mjs, queue.sh, frames.mjs, summ.mjs, agg.py, table.py; `scen/`,
 fast_a failed at open_pilot ("panel still open") and were rerun as l4_c /
 fast_c; l1_h's first attempt hit the Enter Ship flake (retry1 used).
 
+### Scenario titles (scencheck), PR #409: with no pilot loaded the title shows STR# 2002's "No Pilot File Loaded" (0-based 275) in place of the pilot block; EV Classic's and EV Override's picture-less credits use their own 364 x 254 DLOG / DITL 3003, Okay at the right; a credits text whose picture is missing keeps the picture frame with an empty pane (2026-12-12)
+
+**Question.** Do the titles and About boxes of Matthew's scenario library
+look the same in NovaJS as in the original?
+
+| Runs | Data | Result |
+|---|---|---|
+| `typed_*`, `scencheck_sfa` | 36 folders, no pilot, windowed title (832 x 604) | 35 titles and About boxes; Acheron's Renegade Enhance over the stock files stopped at "missing spïn 140" |
+| `flight_arpia2`, `flight_extraoutfits`, `flight_ashengalaxy` | a Shuttle pilot at Moonview | flight HUD and map; the oversized map is clipped by the window, as in ashenmap |
+
+**Method.** Plug-ins were installed as flat resource forks with plug-in
+FinderInfo (the early runs with untyped .ndat plug-ins loaded nothing and
+are discarded). Polycon and Star Wars SAE go over the stock files, as their
+readmes say; Colosseum, EV Classic, EV Override and White Dwarf replace
+them. White Dwarf's resources were repacked into 98 files to fit the Mac's
+resource map limits and checked against the input bytes. The base files
+inside the Acheron, Ashen Galaxy and Override 1.1.1 apps read as empty on
+the Linux host, so those ran as the stock files plus the readable plug-ins
+(Override 1.1.1: the sibling Override's base).
+
+**Findings.**
+1. No pilot loaded (`Last Pilot` parked): one line, STR# 2002 0-based 275,
+   centred where the pilot block goes. The stock title of `np_probe`
+   (2026-11-28) shows it too.
+2. EV Classic and EV Override have 1 x 1 logo frames and no rollover art;
+   White Dwarf's logo is invisible as well.
+3. EV Classic's and EV Override's credits have no Graphic: plain text in
+   their own DLOG / DITL 3003 (364 x 254), Okay at the right, the arrows in
+   the middle.
+4. White Dwarf's and Starfleet Adventures' credits name PICT 5005, which
+   they do not have: the desc + pict frame, its picture pane empty.
+5. Polycon and SAE show their own pictures beside the text that replaces the
+   stock dësc 32767.
+
+**NovaJS (applied on this branch).** 1, 3, 4 and 5 in
+`N/title/about_text.ts` and `N/spaceport/popup_layout.ts`
+(`descriptionLayout`). Of the 832 x 604 title art, at most 0.91 % of the
+pixels differed by more than 24 in any channel (the PR's build, 35 titles).
+Credit text, type metrics and some controls still differ. Flight pilots and
+traffic varied, so flight was only looked at; campaigns and missions were
+not tested.
+
+Confidence: high for 1-5 as seen (one run each).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261212-scencheck/` on seal
+(`report.html`, `metrics.json`, `seal/`).
+
 ## Pending
 
 | id | question | status |
