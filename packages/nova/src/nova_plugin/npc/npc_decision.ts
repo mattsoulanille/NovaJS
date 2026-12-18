@@ -27,8 +27,8 @@ import { GovtComponent } from '../core/index.js';
 import { AssistingComponent } from './hail_component.js';
 import { flockPlayer, isAttackingPlayer, isInFlock } from './allegiance.js';
 import {
-    govtDisposition, govtDispositionTo, effectiveStrength, localLawIn,
-    oddsFavorable,
+    govtDisposition, govtDispositionTo, effectiveStrength, LegalRecords,
+    localLawIn, oddsFavorable, recordsSeenBy,
 } from '../reputation/index.js';
 import { ShieldComponent } from '../ship/index.js';
 import { JumpComponent } from '../travel/index.js';
@@ -671,6 +671,11 @@ export const NpcDecisionSystem = new System({
         // its scans (contraband_target.ts's chooseScanTarget).
         const buzzOthers: Array<readonly [string, number]> = [];
         const law = localLawIn(gameData, systemId);
+        // A player's records as this govt reads them: none when his IFF
+        // scrambler hides a criminal one from it (iff_scrambler.ts).
+        const recordsSeen = (otherUuid: string,
+            records: LegalRecords | undefined) => records
+            && recordsSeenBy(govtData, entities.get(otherUuid), law, gameData);
         const scans = npc.aiType === 4 && scansHere(govtData, law);
         // Only a warship of a plundering government looks at hulks at all,
         // so the extra per-hulk entity lookups below cost nothing for
@@ -717,7 +722,8 @@ export const NpcDecisionSystem = new System({
                 if (plunders && distanceSquared
                     <= NPC_PLUNDER_SEEK_RANGE * NPC_PLUNDER_SEEK_RANGE
                     && govtDispositionTo(govtData,
-                        lookupGovt(gameData, otherGovt), otherRecords, law,
+                        lookupGovt(gameData, otherGovt),
+                        recordsSeen(otherUuid, otherRecords), law,
                         ranksSuppressAggression(otherSuppressGovts,
                             govtData?.id), otherScanned?.hostile) === 'enemy') {
                     const hulk = entities.get(otherUuid);
@@ -771,7 +777,7 @@ export const NpcDecisionSystem = new System({
             // here so the colour and the brain share one call.
             const otherGovtData = lookupGovt(gameData, otherGovt);
             if (attacksOnSight(npc.aiType, armed, govtData, otherGovtData,
-                otherRecords, law,
+                recordsSeen(otherUuid, otherRecords), law,
                 // ränk 0x0100 for THIS ship's government: its holder is not
                 // attacked on sight.
                 ranksSuppressAggression(otherSuppressGovts, govtData?.id),

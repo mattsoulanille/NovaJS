@@ -46,7 +46,7 @@ import {
     steerInertialessTo,
 } from '../npc/index.js';
 import {
-    LegalRecordsComponent, LegalRecordsState, LocalLaw, localLawIn,
+    LocalLaw, localLawIn, recordsSeenBy,
 } from '../reputation/index.js';
 import {
     EscortLandingComponent, MissionShip, MissionShipComponent,
@@ -566,10 +566,9 @@ export interface EscortHostilityContext {
     /** The owner root's government (already staged; see lookupGovt). */
     rootGovt: ReturnType<typeof lookupGovt>;
     gameData: SimulationGameDataInterface;
-    /** The owner root, when it is still in this system. */
+    /** The owner root, when it is still in this system: his legal records
+     * (and the IFF scrambler that hides them) are read off it. */
     rootEntity?: Entity;
-    /** The owner's legal records. */
-    rootRecords?: LegalRecordsState;
     /** The law in force in this system: whose record makes a govt's
      * hunters hostile to a criminal owner (reference A14, local_law.ts). */
     law: LocalLaw;
@@ -672,7 +671,11 @@ export function isHostileTo(other: Entity, otherUuid: string, rootUuid: string,
     const otherGovt =
         lookupGovt(ctx.gameData, other.components.get(GovtComponent));
     const disposition = onSightDisposition(otherUuid, other, otherGovt,
-        ctx.rootGovt, ctx.rootRecords, ctx.law,
+        ctx.rootGovt,
+        // Govts hostile to a criminal owner (by the law of THIS system)
+        // are hostile to the escort's defend/patrol brain too.
+        recordsSeenBy(otherGovt, ctx.rootEntity, ctx.law, ctx.gameData),
+        ctx.law,
         ranksSuppressAggression(ctx.rootEntity?.components
             .get(AggressionSuppressGovtsComponent), otherGovt?.id),
         ctx.getEntity, contrabandDetectedBy(ctx.rootEntity));
@@ -1284,13 +1287,8 @@ export const EscortCommandBehaviorSystem = new System({
         const rootEntity = root ? entities.get(root) : undefined;
         const rootGovt = lookupGovt(gameData,
             rootEntity?.components.get(GovtComponent));
-        // The owner's legal records: govts hostile to a criminal owner
-        // (by the law of THIS system) are hostile to the escort's
-        // defend/patrol brain too.
-        const rootRecords =
-            rootEntity?.components.get(LegalRecordsComponent);
         const hostility: EscortHostilityContext = {
-            rootGovt, gameData, rootEntity, rootRecords,
+            rootGovt, gameData, rootEntity,
             law: localLawIn(gameData, systemId), now: time.time,
             getEntity: (id: string) => entities.get(id),
         };

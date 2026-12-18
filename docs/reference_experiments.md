@@ -41864,6 +41864,12 @@ them: **missing** (#309). **Proposed:**
   of whose Class1-4 is the ModVal; keep its 0x0001 and 0x0004 (so a pirate govt,
   which is xenophobic in the stock data, isn't fooled).
 
+**Applied** (#309): all four as proposed. Paint: `player/ship_paint.ts`,
+`spaceport/outfitter.ts` (a ModVal of 0, Extra Outfits' "Paint Scrap", takes the
+paint off: GUESS); the two bombs: `ship/bomb_plugin.ts` (an exploded bomb is used
+up too, for a ship that respawns: NovaJS's own); the scrambler:
+`reputation/iff_scrambler.ts`.
+
 Confidence: high for paint (36 values exact, plus the pilot file); high for what
 the bombs do, medium for the fuse (six readings); high for 6 (four ships
 firing against two that don't, with two controls beside them) and 7; none for 8.

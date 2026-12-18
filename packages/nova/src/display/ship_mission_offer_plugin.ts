@@ -21,7 +21,7 @@ import {
 } from '../nova_plugin/ncb/index.js';
 import { DisabledComponent, ShipComponent } from '../nova_plugin/ship/index.js';
 import {
-    loadLocalLaw, shipDisposition, LegalRecordsComponent,
+    loadLocalLaw, recordsSeenBy, shipDisposition,
 } from '../nova_plugin/reputation/index.js';
 import {
     AcceptedMission, ShipOfferSpentComponent, MissionOffer, buildAcceptedMissionShips,
@@ -179,7 +179,6 @@ export async function shipOfferGates(world: World, target: Entity,
     const playerGovt = playerGovtId
         ? await gameData.data.Govt.get(playerGovtId).catch(() => undefined)
         : undefined;
-    const records = player?.entity.components.get(LegalRecordsComponent);
     // A criminal record counts by the law of THIS system (reference A14,
     // ruling #376), as in every other hostility verdict.
     const law = await loadLocalLaw(gameData,
@@ -196,7 +195,8 @@ export async function shipOfferGates(world: World, target: Entity,
         disabled: target.components.has(DisabledComponent),
         attackingPlayer,
         holdsGrudge: attackingPlayer,
-        likesPlayer: shipDisposition(govt, playerGovt, records, law, undefined,
+        likesPlayer: shipDisposition(govt, playerGovt,
+            recordsSeenBy(govt, player?.entity, law, gameData), law, undefined,
             contrabandDetectedBy(player?.entity)) !== 'hostile',
     };
 }

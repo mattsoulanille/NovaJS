@@ -26,6 +26,7 @@ export type {
 export * from './iff_plugin.js';
 export * from './hail.js';
 export * from './reputation_plugin.js';
+export * from './iff_scrambler.js';
 // iff_plugin's `Disposition` (hostile/friendly/neutral, what the HUD
 // colours) and govt_disposition's (ally/neutral/enemy, the gövt table)
 // share a name; the IFF one is what other domains read.

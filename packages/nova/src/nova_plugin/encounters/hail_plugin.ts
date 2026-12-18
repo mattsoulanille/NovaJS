@@ -67,7 +67,7 @@ import { ranksAllowAssistance, ranksGiveFreeFuel } from '../ncb/index.js';
 import { OutfitsStateComponent } from '../ship/index.js';
 import { ShipDataComponent, SourceComponent } from '../ship/index.js';
 import {
-    alliedEitherWay, localLawIn, shipDisposition,
+    alliedEitherWay, localLawIn, recordsSeenBy, shipDisposition,
 } from '../reputation/index.js';
 import {
     isPacifiedToward, NpcComponent, NpcSteeringSystem,
@@ -616,7 +616,6 @@ export function applyHail(world: World, peerId: string | undefined,
         target.components.get(GovtComponent)?.id);
     const playerGovt = lookupGovt(world,
         player.components.get(GovtComponent)?.id);
-    const playerRecords = player.components.get(LegalRecordsComponent);
     const gameData = world.resources.get(SimulationGameDataResource);
     if (!gameData) {
         return;
@@ -625,8 +624,8 @@ export function applyHail(world: World, peerId: string | undefined,
     // system (reference A14, ruling #376), the one the brackets use too.
     const systemId = world.resources.get(SystemIdResource);
     const law = localLawIn(gameData, systemId);
-    const disposition = shipDisposition(targetGovt, playerGovt, playerRecords,
-        law, undefined, contrabandDetectedBy(player));
+    const disposition = shipDisposition(targetGovt, playerGovt,
+        recordsSeenBy(targetGovt, player, law, gameData), law, undefined, contrabandDetectedBy(player));
 
     // HOSTILITY IN THE CHANNEL IS THE SHIP'S IFF (Matthew's ruling on #297),
     // not a narrower NPC-posture copy of it: the one predicate the target

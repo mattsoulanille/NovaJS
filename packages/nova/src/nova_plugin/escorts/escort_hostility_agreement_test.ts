@@ -1,5 +1,6 @@
 import 'jasmine';
 import { getDefaultGovtData, GovtData } from 'novadatainterface/govt_data';
+import { getDefaultOutfitData } from 'novadatainterface/outfit_data';
 import { Entity } from 'nova_ecs/entity';
 import { AggressionComponent } from '../combat/index.js';
 import { DisabledComponent } from '../ship/index.js';
@@ -14,7 +15,7 @@ import { AggressionSuppressGovtsComponent } from '../ncb/index.js';
 import { ShootAllWeaponsComponent } from '../npc/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
 import { LegalRecordsComponent, localLawIn } from '../reputation/index.js';
-import { ShipComponent } from '../ship/index.js';
+import { OutfitsStateComponent, ShipComponent } from '../ship/index.js';
 import { TargetComponent, WeaponsStateComponent } from '../ship/index.js';
 
 /**
@@ -70,9 +71,9 @@ function govt(over: Partial<GovtData>): GovtData {
     return { ...getDefaultGovtData(), ...over };
 }
 
-const PIRATE = govt({ id: 'nova:137' });
+const PIRATE = govt({ id: 'nova:137', classes: [50] });
 PIRATE.flags.xenophobic = true;
-const CIVILIAN = govt({ id: 'nova:157' });
+const CIVILIAN = govt({ id: 'nova:157', classes: [7, 50] });
 const FEDERATION = govt({ id: 'nova:128', classes: [1], allies: [1] });
 const BUREAU = govt({ id: 'nova:164' });
 BUREAU.flags.alwaysAttacksPlayer = true;
@@ -88,6 +89,8 @@ const GOVTS: { [id: string]: GovtData } = {
  * law in force there (reference A14, reputation/local_law.ts).
  */
 const CIVVIE_SPACE = 'test:civvie-space';
+/** An IFF scrambler for govt class 50. */
+const SCRAMBLER = 'test:scrambler';
 /** A system nobody owns. */
 const NOWHERE = 'test:nowhere';
 
@@ -95,6 +98,11 @@ const NOWHERE = 'test:nowhere';
 const gameData = {
     data: {
         Govt: { getCached: (id: string) => GOVTS[id] },
+        Outfit: {
+            getCached: () => ({
+                ...getDefaultOutfitData(), iffScramblerClass: 50,
+            }),
+        },
         System: {
             getCached: (id: string) => id === CIVVIE_SPACE
                 ? { govt: 'nova:157' } : { govt: null },
@@ -186,6 +194,35 @@ const ROWS: Row[] = [
             root: new Entity(ROOT)
                 .addComponent(LegalRecordsComponent,
                     new Map([[CIVVIE_SPACE, -30_000]])),
+        }),
+    },
+    {
+        name: 'the same govt, with an IFF SCRAMBLER of its class aboard (oütf '
+            + 'ModType 48, wave 55)',
+        hostile: false,
+        build: () => ({
+            other: new Entity(OTHER)
+                .addComponent(ShipComponent, { id: 'nova:1' })
+                .addComponent(GovtComponent, { id: 'nova:157' })
+                .addComponent(NpcComponent, { aiType: 3 }),
+            root: new Entity(ROOT)
+                .addComponent(OutfitsStateComponent,
+                    new Map([[SCRAMBLER, { count: 1 }]]))
+                .addComponent(LegalRecordsComponent,
+                    new Map([[CIVVIE_SPACE, -30_000]])),
+        }),
+    },
+    {
+        name: 'a xenophobic pirate of the scrambler\'s class (it is not '
+            + 'fooled)',
+        hostile: true,
+        build: () => ({
+            other: new Entity(OTHER)
+                .addComponent(ShipComponent, { id: 'nova:1' })
+                .addComponent(GovtComponent, { id: 'nova:137' })
+                .addComponent(NpcComponent, { aiType: 3 }),
+            root: new Entity(ROOT).addComponent(OutfitsStateComponent,
+                new Map([[SCRAMBLER, { count: 1 }]])),
         }),
     },
     {
@@ -700,7 +737,6 @@ describe('isHostileTo agrees with styleForTarget, tier for tier', () => {
                 ? GOVTS[root.components.get(GovtComponent)!.id] : undefined,
             gameData,
             rootEntity: root,
-            rootRecords: root.components.get(LegalRecordsComponent),
             law: localLawIn(gameData, systemId),
             now: NOW,
             getEntity,
@@ -744,7 +780,7 @@ describe('where the two readers legitimately differ', () => {
         EscortHostilityContext {
         return {
             rootGovt: undefined, gameData, rootEntity: root,
-            rootRecords: undefined, law: localLawIn(gameData, CIVVIE_SPACE),
+            law: localLawIn(gameData, CIVVIE_SPACE),
             now: NOW,
             getEntity: (uuid: string) => entities.get(uuid),
         };

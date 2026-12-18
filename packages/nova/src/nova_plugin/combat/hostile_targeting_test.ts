@@ -3,6 +3,7 @@ import { armTestHull } from '../../test_support/armed_hull_fixture.js';
 import { isLeft } from 'fp-ts/lib/Either.js';
 import { getDefaultGovtData, GovtData } from 'novadatainterface/govt_data';
 import { MockGameData } from 'novadatainterface/mock_game_data';
+import { getDefaultOutfitData } from 'novadatainterface/outfit_data';
 import { getDefaultShipData } from 'novadatainterface/ship_data';
 import { getDefaultSystemData } from 'novadatainterface/system_data';
 import { WeaponDamage } from 'novadatainterface/weapon_data';
@@ -28,7 +29,7 @@ import {
     isHostileTarget, selectNearestHostile, styleForTarget,
 } from './hostility.js';
 import { IffComponent, LegalRecordsComponent } from '../reputation/index.js';
-import { makeShip, ShipDataComponent } from '../ship/index.js';
+import { makeShip, OutfitsStateComponent, ShipDataComponent } from '../ship/index.js';
 import {
     ActiveRanksComponent, AggressionSuppressGovtsComponent,
 } from '../ncb/index.js';
@@ -263,6 +264,127 @@ describe('the brain and the brackets agree on who is hostile (K9)', () => {
                 expect(playerTarget(world)).toBe('warship');
             });
     }
+});
+
+/**
+ * The IFF scrambler (oütf ModType 48; reference "Paint, bombs, the nonlethal
+ * bomb and the IFF scrambler", wave 55, findings 6-8), with the real AI
+ * running: a govt of its class ignores the player's RECORD (runs iff0 /
+ * iff1), a xenophobic or always-attacks one does not (o_iff0 / o_iff1).
+ */
+describe('an IFF scrambler aboard the player (wave 55)', () => {
+    const OWNER = 'test:owner';
+    const SCRAMBLER = 'test:scrambler';
+
+    async function liveWorld(options: {
+        classes?: number[], scrambler?: number | null, record?: number,
+        flag?: 'xenophobic' | 'alwaysAttacksPlayer',
+    }) {
+        const { classes = [7, 50], scrambler = 50, record = -2000, flag }
+            = options;
+        const built = await makeWorld();
+        const { world, gameData } = built;
+        const owner = govt({ id: OWNER, crimeTol: 10, classes });
+        owner.flags = { ...owner.flags };
+        if (flag) {
+            owner.flags[flag] = true;
+        }
+        gameData.data.Govt.map.set(OWNER, owner);
+        gameData.data.System.map.set('test:system',
+            { ...getDefaultSystemData(), id: 'test:system', govt: OWNER });
+        await gameData.data.System.get('test:system');
+        await gameData.data.Govt.get(OWNER);
+        gameData.data.Outfit.map.set(SCRAMBLER, {
+            ...getDefaultOutfitData(), id: SCRAMBLER,
+            iffScramblerClass: scrambler,
+        });
+        await built.addShip('player', 0, ship => {
+            ship.components.set(ControlledByComponent, { peerId: PEER });
+            ship.components.set(LegalRecordsComponent,
+                new Map([['test:system', record]]));
+            ship.components.set(OutfitsStateComponent, new Map([
+                ...ship.components.get(OutfitsStateComponent) ?? [],
+                [SCRAMBLER, { count: 1 }],
+            ]));
+        });
+        const warship = await built.addShip('warship', 600, ship => {
+            ship.components.set(GovtComponent, { id: OWNER });
+            ship.components.set(NpcComponent, { aiType: 3 });
+        });
+        warship.components.set(ShipDataComponent, {
+            ...warship.components.get(ShipDataComponent)!, strength: 1000,
+        });
+        advance(world, 1500);
+        return world;
+    }
+    const attacks = (world: World) => {
+        const { components } = world.entities.get('warship')!;
+        return components.get(NpcComponent)!.mode === 'attack'
+            && components.get(TargetComponent)?.target === 'player';
+    };
+
+    for (const [label, options, hostile] of [
+        ['is ignored by a govt of its class over his record', {}, false],
+        ['of another class hides nothing', { scrambler: 51 }, true],
+        ['does not fool a xenophobic govt of its class',
+            { flag: 'xenophobic' }, true],
+        ['does not fool an always-attacks govt of its class',
+            { flag: 'alwaysAttacksPlayer' }, true],
+        ['changes nothing for an honest pilot', { record: 0 }, false],
+    ] as const) {
+        it(label, async () => {
+            const world = await liveWorld(options);
+            expect(attacks(world)).withContext('the brain').toBe(hostile);
+            expect(cornerStyle(world, 'warship'))
+                .withContext('the brackets')
+                .toBe(hostile ? 'hostile' : 'neutral');
+            press(world, 'nearestTarget');
+            expect(playerTarget(world)).withContext("the 'r' key")
+                .toBe(hostile ? 'warship' : undefined);
+        });
+    }
+
+    it('stops an attack when it comes aboard, and lets it start again when '
+        + 'it goes', async () => {
+            const world = await liveWorld({});
+            const outfits = world.entities.get('player')!.components
+                .get(OutfitsStateComponent)!;
+            outfits.delete(SCRAMBLER);
+            advance(world, 1500);
+            expect(attacks(world)).toBeTrue();
+            outfits.set(SCRAMBLER, { count: 1 });
+            advance(world, 1500);
+            expect(attacks(world)).toBeFalse();
+        });
+
+    it('does not excuse a provocation: a ship he shoots fights back (the '
+        + 'Bible: "without provocation"; unmeasured)', async () => {
+            const world = await liveWorld({});
+            const shot = new Entity('shot')
+                .addComponent(SourceComponent, 'player');
+            world.entities.set('shot', shot);
+            applySetTarget(world, PEER, 'warship');
+            world.step();
+            world.emit(DamagedEvent, {
+                damage: { ...NO_DAMAGE, shield: 10, armor: 10 },
+                damager: 'shot',
+            }, ['warship']);
+            world.step();
+            advance(world, 1500);
+            expect(attacks(world)).toBeTrue();
+            expect(cornerStyle(world, 'warship')).toBe('hostile');
+        });
+
+    it('does nothing aboard an NPC', async () => {
+        // Records are a player's; a ship without any is judged by politics
+        // alone, scrambler or not.
+        const world = await liveWorld({ flag: 'xenophobic' });
+        const other = world.entities.get('player')!;
+        other.components.delete(ControlledByComponent);
+        other.components.delete(LegalRecordsComponent);
+        advance(world, 1500);
+        expect(attacks(world)).toBeTrue();
+    });
 });
 
 describe("the 'r' key targets the nearest HOSTILE ship", () => {

@@ -34,7 +34,8 @@ import {
     recordIn, statusGovtOf,
     STELLAR_STATUS_DOMINATED_INDEX, CombatRatingComponent,
     alliedEitherWay,
-    shipDisposition, LegalRecordsComponent, loadLocalLaw, underFireRefusalText,
+    shipDisposition, LegalRecordsComponent, loadLocalLaw, recordsSeenBy,
+    underFireRefusalText,
     MERCY_REFUSED_FALLBACK, assistNeed, disabledRefusalText, fuelSaleMoodText,
     fuelOfferWithdrawnText, fuelSalePrice, payMeText, fuelSaleTerms,
     FuelHaggleState, laterFuelHaggle, lowerFuelPrice,
@@ -1005,7 +1006,6 @@ export async function computeContext(world: World,
         ? await gameData.data.Govt.get(
             player.entity.components.get(GovtComponent)!.id).catch(() => undefined)
         : undefined;
-    const playerRecords = player.entity.components.get(LegalRecordsComponent);
     const credits = player.entity.components.get(CreditsComponent)?.credits ?? 0;
 
     const shipTargetUuid = player.entity.components.get(TargetComponent)?.target;
@@ -1029,8 +1029,8 @@ export async function computeContext(world: World,
         // synchronous read of the same caches then agrees with it.
         const systemId = world.resources.get(SystemIdResource);
         const law = await loadLocalLaw(gameData, systemId);
-        const disposition = shipDisposition(govt, playerGovt, playerRecords,
-            law, undefined, contrabandDetectedBy(player.entity));
+        const disposition = shipDisposition(govt, playerGovt,
+            recordsSeenBy(govt, player.entity, law, gameData), law, undefined, contrabandDetectedBy(player.entity));
         // HOSTILITY IN THE CHANNEL IS THE SHIP'S IFF (Matthew's ruling on
         // #297): the one predicate the target corners paint with
         // (hostility.ts's isIffHostile) — recent aggression and another

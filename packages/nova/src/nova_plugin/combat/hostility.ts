@@ -10,12 +10,11 @@ import { attacksOnSight, entityArmed, isAttackingPlayer, isInFlock, onSightAiTyp
 import { GovtComponent } from '../core/index.js';
 import {
     Disposition, govtDisposition, LegalRecords, LocalLaw, localLawIn,
-    TargetCornerStyle, targetCornerStyle,
+    recordsSeenBy, TargetCornerStyle, targetCornerStyle,
 } from '../reputation/index.js';
 import {
     contrabandDetectedBy, isPacifiedToward, NpcComponent,
 } from '../npc/index.js';
-import { LegalRecordsComponent } from '../reputation/index.js';
 import { AggressionSuppressGovtsComponent } from '../ncb/index.js';
 import { ranksSuppressAggression } from '../ncb/index.js';
 import { ShipComponent, ShipDataComponent } from '../ship/index.js';
@@ -206,10 +205,13 @@ export function styleForTarget(targetUuid: string, targetEntity: Entity,
     // The player's legal records (delta-synced): a criminal record in
     // THIS system makes the hunters of every govt that enforces its law
     // hostile, same rule as the sim (reference A14).
-    const playerRecords = playerEntity.components.get(LegalRecordsComponent);
+    // Read through his IFF scrambler, which keeps it from a govt it fools.
+    const law = localLawIn(gameData, systemId);
+    const playerRecords = recordsSeenBy(targetGovt, playerEntity, law,
+        gameData);
     return targetCornerStyle(
         onSightDisposition(targetUuid, targetEntity, targetGovt, playerGovt,
-            playerRecords, localLawIn(gameData, systemId),
+            playerRecords, law,
             // ränk 0x0100, read off the BAKED synced set rather than the
             // ränk table: the simulation shares this predicate and its
             // worker never loads Rank data (see rank_logic.ts).

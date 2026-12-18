@@ -1842,6 +1842,15 @@ export const STATE_HASH_INTERVAL = 60;
 //    draws nothing. No input or message kind changes. The derived wire
 //    schema fingerprint changes (c19a7a6cc9724345 -> 74cbe9d8272f8691),
 //    and the join gate keeps older and newer builds apart.
+//
+//    Also under 8, no further bump, and NO schema change: the IFF
+//    scrambler (oütf ModType 48, #309; the same reference). Sim rule only
+//    (reputation/iff_scrambler.ts recordsSeenBy): a govt with a scrambler's
+//    class no longer judges the record of the player carrying it, in NPC
+//    targeting, the escorts' and stellars' enemy lists and a hail's
+//    verdict. The derived wire schema fingerprint is unchanged
+//    (74cbe9d8272f8691), so only the build stamp keeps the builds on either
+//    side of it apart.
 
 export const PROTOCOL_VERSION = 8;
 

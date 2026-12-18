@@ -10,7 +10,7 @@ import {
 import { ControlledByComponent, MissionsComponent } from '../player/index.js';
 import {
     govtDisposition, govtDispositionTo, isMissionDestination,
-    LegalRecordsComponent, localLawIn,
+    localLawIn, recordsSeenBy,
 } from '../reputation/index.js';
 import {
     PlanetTargetComponent, StellarBribesComponent, stellarHostileTo,
@@ -104,7 +104,7 @@ export function isStellarEnemy(targetUuid: string, target: Entity,
         }
         return govtDispositionTo(planetGovt,
             lookupGovt(root.components.get(GovtComponent)?.id),
-            root.components.get(LegalRecordsComponent), law,
+            recordsSeenBy(planetGovt, root, law, ctx.gameData), law,
             ranksSuppressAggression(
                 root.components.get(AggressionSuppressGovtsComponent),
                 planetGovt?.id),
