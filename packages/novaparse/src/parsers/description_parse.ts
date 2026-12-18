@@ -23,6 +23,8 @@ export async function DescriptionParse(desc: DescResource, notFoundFunction: (m:
         ...base,
         text: normalizeLineEndings(desc.text),
         graphic: desc.graphic,
+        graphicId: desc.graphic > 0
+            ? desc.idSpace.PICT[desc.graphic]?.globalID : undefined,
         movieFile: desc.movieFile,
     };
 }

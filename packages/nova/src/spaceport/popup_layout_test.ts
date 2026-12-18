@@ -1,6 +1,8 @@
 import "jasmine";
+import type { DialogRect } from "novadatainterface/dialog_data";
 import {
     clampScroll,
+    descriptionLayout,
     heldScrollDistance,
     offerButtonBoxes,
     offerButtonWidth,
@@ -214,5 +216,31 @@ describe('wrapMissionText', () => {
         for (const line of wrapMissionText('aaa bbb ccc', 3, measure)) {
             expect(line).toBe(line.trim());
         }
+    });
+});
+
+describe('descriptionLayout (a data set\'s own DLOG / DITL 3003)', () => {
+    const items = (...rects: DialogRect[]) => rects.map(rect => ({ type: 0, rect }));
+    // EV Classic's and EV Override's; the second and fourth items are parked
+    // below the window.
+    const classic = items([258, 221, 357, 246], [221, 329, 289, 359],
+        [8, 7, 358, 211], [70, 345, 148, 370], [153, 221, 180, 246],
+        [184, 221, 211, 246]);
+
+    it('places EV Classic\'s Okay at the right and its arrows in the middle', () => {
+        expect(descriptionLayout({ size: [364, 254], items: classic })).toEqual({
+            width: 364, height: 254, textX: 8, textY: 7, wrapWidth: 350,
+            visibleLines: 17, okayX: 258, buttonY: 221,
+            // Whole pixels: a half-pixel centre blurs the arrow's art.
+            arrows: { up: 166, down: 197 },
+        });
+    });
+
+    it('is undefined without a window, a part, or with a part outside it', () => {
+        expect(descriptionLayout({ size: [0, 0], items: classic })).toBeUndefined();
+        expect(descriptionLayout({ size: [364, 254], items: classic.slice(0, 5) }))
+            .toBeUndefined();
+        expect(descriptionLayout({ size: [300, 254], items: classic }))
+            .toBeUndefined();
     });
 });

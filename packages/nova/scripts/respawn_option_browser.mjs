@@ -13,7 +13,7 @@
  *      and "<pilot> has been killed"; the observer no longer sees the dead
  *      player's ship and stays in sync.
  *   3. Enter Ship (`e`) on that title does nothing; a reload keeps the
- *      title empty; Open Pilot loads the pilot again and Enter Ship puts it
+ *      title without a pilot ("No Pilot File Loaded"); Open Pilot loads the pilot again and Enter Ship puts it
  *      back at its last departure (by the planet it lifted off from), not
  *      where it died.
  *
@@ -313,7 +313,7 @@ try {
         line: window.novaTitle.noPilotLine, left: window.novaTitle.leftStatus.text,
     }));
     await shot('3_reloaded');
-    check(reloaded.left === '' && reloaded.line === '',
+    check(reloaded.left === '' && reloaded.line === 'No Pilot File Loaded',
         `after a reload still no pilot loaded (${JSON.stringify(reloaded)})`);
 
     await page.keyboard.press('o');

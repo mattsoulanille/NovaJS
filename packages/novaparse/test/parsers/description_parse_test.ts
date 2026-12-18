@@ -1,6 +1,7 @@
 import "jasmine";
 import { DescriptionParse } from "../../src/parsers/description_parse.js";
 import { DescResource } from "../../src/resource_parsers/desc_resource.js";
+import { PictResource } from "../../src/resource_parsers/pict_resource.js";
 import { getEmptyNovaResources } from "../../src/resource_parsers/resource_holder_base.js";
 import { ResourceBuilder } from "../resource_parsers/resource_builder.js";
 
@@ -30,6 +31,27 @@ function parseDesc(text: string, graphic = -1, name = "Description") {
 }
 
 describe("DescriptionParse", () => {
+    it("resolves the picture where the text was written, not in stock", async () => {
+        // A plug-in's replacement of the About text, with its own picture.
+        const space = getEmptyNovaResources();
+        const pict = new PictResource(
+            new ResourceBuilder().resource("PICT", 7821), space);
+        pict.globalID = "expansion:7821";
+        space.PICT[7821] = pict;
+        const parse = (graphic: number) => {
+            const desc = new DescResource(
+                buildDesc("Credits", graphic).resource("dësc", 32767), space);
+            desc.globalID = "nova:32767";
+            desc.prefix = "nova";
+            return DescriptionParse(desc, () => { });
+        };
+        expect((await parse(7821)).graphicId).toBe("expansion:7821");
+        // A picture the data lacks keeps its number but names no resource.
+        expect(await parse(5005)).toEqual(jasmine.objectContaining(
+            { graphic: 5005, graphicId: undefined }));
+        expect((await parse(-1)).graphicId).toBeUndefined();
+    });
+
     it("carries the BaseData fields", async () => {
         const data = await parseDesc("Some text");
         expect(data.id).toBe("nova:128");

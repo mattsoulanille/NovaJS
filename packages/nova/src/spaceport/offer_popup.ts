@@ -36,6 +36,8 @@ import {
     PICT_IMAGE_RECT,
     PICT_TEXT_TOP,
     PICT_TEXT_WELL,
+    DescriptionLayout,
+    POPUP_BOTTOM_HEIGHT,
     POPUP_BUTTON_BOTTOM_GAP,
     POPUP_BUTTON_CAP_WIDTH,
     POPUP_BUTTON_X,
@@ -162,6 +164,9 @@ export interface PopupOptions {
     pict?: string | null;
     /** Which tiled frame to use when there is no picture. */
     style?: PopupStyle;
+    /** A data set's own layout for a text without a picture (its DITL
+     * 3003); the stock geometry without one. */
+    description?: DescriptionLayout;
 }
 
 /**
@@ -385,7 +390,8 @@ export class OfferPopup {
         if (options.pict) {
             this.buildWithPict(text, buttons, options.pict);
         } else {
-            this.buildTiled(text, buttons, options.style ?? 'offer');
+            this.buildTiled(text, buttons, options.style ?? 'offer',
+                options.description);
         }
 
         this.container.visible = true;
@@ -431,9 +437,12 @@ export class OfferPopup {
      * buttons fit their labels, 2026-11-28").
      */
     private addButtons(buttons: ResolvedPopupButtons, frame: PIXI.Rectangle,
-        buttonY: number, kind: 'tiled' | 'pict') {
+        buttonY: number, kind: 'tiled' | 'pict', acceptX?: number) {
         const originX = frame.x;
         const boxes = popupButtonBoxes(buttons, buttonLabelWidth, kind);
+        if (acceptX !== undefined) {
+            boxes.accept.x = acceptX;
+        }
         const row = new PIXI.Container();
         this.container.addChild(row);
         const spill = [boxes.accept, boxes.refuse].some((box) => box
@@ -467,15 +476,16 @@ export class OfferPopup {
      * The text glides while an arrow is held (see bindScrollButton).
      */
     private addScrollButtons(text: PIXI.Text, top: number,
-        maxOffset: number, originX: number, buttonY: number) {
+        maxOffset: number, originX: number, buttonY: number,
+        centres: { up: number, down: number } = POPUP_SCROLL_X) {
         const arrow = (direction: 'up' | 'down', x: number) => {
             const a = new ScrollArrow(this.displayAssets, direction);
             a.container.position.set(originX + x,
                 buttonY + POPUP_SCROLL_DY);
             return a;
         };
-        const up = arrow('up', POPUP_SCROLL_X.up);
-        const down = arrow('down', POPUP_SCROLL_X.down);
+        const up = arrow('up', centres.up);
+        const down = arrow('down', centres.down);
         this.scroll = { text, top, maxOffset, offset: 0, up, down };
         this.bindScrollButton(up, -1);
         this.bindScrollButton(down, 1);
@@ -627,22 +637,33 @@ export class OfferPopup {
     }
 
     /** Three-part frame (offer 8521-3 or briefing 8524-6), middle tiled
-     * to the text's height; overlong text scrolls with the arrows. */
+     * to the text's height; overlong text scrolls with the arrows. With a
+     * data set's own `description` dialog, that dialog's fixed size and
+     * places instead. */
     private buildTiled(text: string, buttons: ResolvedPopupButtons,
-        style: PopupStyle) {
+        style: PopupStyle, description?: DescriptionLayout) {
         const [topId, middleId, bottomId] = POPUP_FRAMES[style];
-        const { sprite, lineCount } = this.textSprite(text, POPUP_WRAP_WIDTH);
-        const layout = tiledPopupLayout(lineCount);
+        const { sprite, lineCount } = this.textSprite(text,
+            description?.wrapWidth ?? POPUP_WRAP_WIDTH);
+        const width = description?.width ?? POPUP_WIDTH;
+        const layout = description ? {
+            totalHeight: description.height,
+            middleHeight: description.height
+                - POPUP_TOP_HEIGHT - POPUP_BOTTOM_HEIGHT,
+            windowHeight: description.visibleLines * POPUP_LINE_HEIGHT,
+            maxScroll: Math.max(0, lineCount - description.visibleLines)
+                * POPUP_LINE_HEIGHT,
+        } : tiledPopupLayout(lineCount);
 
         // Integer origins: the frames are pixel art and the references put
         // them on whole pixels (x=740, the dialog centred on 960).
-        const originX = -Math.floor(POPUP_WIDTH / 2);
+        const originX = -Math.floor(width / 2);
         const originY = -Math.floor(layout.totalHeight / 2);
 
         const top = this.displayAssets.spriteFromPict(topId);
         const middle = new PIXI.TilingSprite(
             this.displayAssets.textureFromPict(middleId),
-            POPUP_WIDTH, layout.middleHeight);
+            width, layout.middleHeight);
         const bottom = this.displayAssets.spriteFromPict(bottomId);
         top.position.set(originX, originY);
         middle.position.set(originX, originY + POPUP_TOP_HEIGHT);
@@ -651,23 +672,24 @@ export class OfferPopup {
         top.interactive = middle.interactive = bottom.interactive = true;
         this.container.addChild(top, middle, bottom);
 
-        const textTop = originY + POPUP_TEXT_TOP;
-        sprite.position.set(originX + POPUP_TEXT_MARGIN, textTop);
+        const textTop = originY + (description?.textY ?? POPUP_TEXT_TOP);
+        sprite.position.set(
+            originX + (description?.textX ?? POPUP_TEXT_MARGIN), textTop);
         this.container.addChild(sprite);
         // Clip the text to the visible window; the arrows scroll the rest.
         const textMask = new PIXI.Graphics().beginFill(0xffffff)
-            .drawRect(originX, textTop, POPUP_WIDTH, layout.windowHeight)
+            .drawRect(originX, textTop, width, layout.windowHeight)
             .endFill();
         this.container.addChild(textMask);
         sprite.mask = textMask;
 
-        const buttonY =
-            originY + layout.totalHeight - POPUP_BUTTON_BOTTOM_GAP;
+        const buttonY = originY + (description?.buttonY
+            ?? layout.totalHeight - POPUP_BUTTON_BOTTOM_GAP);
         this.addButtons(buttons, new PIXI.Rectangle(originX, originY,
-            POPUP_WIDTH, layout.totalHeight), buttonY, 'tiled');
+            width, layout.totalHeight), buttonY, 'tiled', description?.okayX);
         if (layout.maxScroll > 0) {
             this.addScrollButtons(sprite, textTop, layout.maxScroll,
-                originX, buttonY);
+                originX, buttonY, description?.arrows);
         }
     }
 

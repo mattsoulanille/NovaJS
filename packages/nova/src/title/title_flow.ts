@@ -39,7 +39,7 @@ import { combatRatingName, statusGovtOf } from '../nova_plugin/reputation/index.
 import { loadSave } from '../nova_plugin/pilot/index.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
-import { OfferPopup } from '../spaceport/offer_popup.js';
+import { OfferPopup, PopupOptions } from '../spaceport/offer_popup.js';
 import { formatMapDate } from '../spaceport/route.js';
 import {
     loadOpenAtDeparture, loadPilotProfile, savePilotProfile,
@@ -60,6 +60,9 @@ import {
     ImportResult, listPilots, noPilotLoaded, openPilot, PilotRecord,
     pilotRecency, sortByRecency, unloadActivePilot,
 } from './pilot_registry.js';
+import {
+    ACKNOWLEDGEMENTS_DESC_ID, loadAboutText, loadCreditsLayout, loadNoPilotLine,
+} from './about_text.js';
 import { runPilotFork } from './pilot_fork.js';
 import {
     LOAD_ANYWAY_BUTTON, pilotQuarantineNote, quarantineOnEntryFailure,
@@ -105,45 +108,6 @@ export interface TitleHost {
     applyControls(): Promise<void>;
     /** The display-scale preferences, for the Preferences dialog. */
     readonly displayScale: DisplayScaleHandle;
-}
-
-/**
- * The dësc resources holding the original's About box text: 32767 is
- * the credits proper, 32766 the "special thanks" continuation the
- * original reaches through the box's scroll arrows. The About text is
- * NOT in a STR# table -- it lives in these two dëscs.
- */
-const ABOUT_DESC_IDS = ['nova:32767', 'nova:32766'];
-/** The acknowledgements dësc the title's `x` key shows on its own. */
-const ACKNOWLEDGEMENTS_DESC_ID = 'nova:32766';
-
-/**
- * Reads the About credits out of the game data. Returns undefined when
- * the data has no About dësc, so the dialog falls back to its built-in
- * text rather than showing an empty box.
- */
-async function loadAboutText(runtime: ClientRuntime,
-    ids: readonly string[] = ABOUT_DESC_IDS):
-    Promise<{ text: string, pict: string | null } | undefined> {
-    const parts: string[] = [];
-    // The About box is the game's own desc+pict frame (PICT 8527), so it
-    // also carries the dësc's Graphic in the pane on the right — dësc
-    // 32767 names PICT 5005, the ship shown in title_screen/about.png.
-    let pict: string | null = null;
-    for (const id of ids) {
-        try {
-            const desc = await runtime.displayAssetData.data.Description.get(id);
-            if (desc.text.trim()) {
-                parts.push(desc.text.trim());
-            }
-            if (pict === null && desc.graphic >= 0) {
-                pict = `nova:${desc.graphic}`;
-            }
-        } catch {
-            // A data set without this dësc: skip it.
-        }
-    }
-    return parts.length ? { text: parts.join('\n\n'), pict } : undefined;
 }
 
 /** Saves `text` to the player's downloads as `filename`. */
@@ -240,14 +204,18 @@ async function pilotDateAffixes(runtime: ClientRuntime): Promise<DateAffixes> {
 
 /**
  * Builds the bottom status readout for the title screen from the
- * current save + pilot profile. A pure read; never mutates state.
+ * current save + pilot profile, or undefined when there is neither (a
+ * fresh install). A pure read; never mutates state.
  */
 async function computeTitleStatus(runtime: ClientRuntime):
-    Promise<TitleStatus> {
+    Promise<TitleStatus | undefined> {
     // The legacy profile slot belongs to the server-data scenario (pilot_registry.ts).
     const profile = getActivePilot()?.profile
         ?? (pilotScenario() === undefined ? loadPilotProfile() : undefined);
     const save = loadSave();
+    if (!profile && !save && !getActivePilot()) {
+        return undefined;
+    }
     const empty: TitleStatus = {
         pilotName: profile?.name ?? '—',
         shipName: '—', shipClass: '—', shipSubtitle: '',
@@ -327,19 +295,40 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
     /**
      * The no-pilot line after a game-ending death ("<pilot> has been
      * killed", client/player_death.ts); '' once a pilot is loaded again,
-     * and after a reload (the original's line is the death's alone).
+     * and after a reload (the original's line is the death's alone; the
+     * title then says that no pilot is loaded).
      */
     let killedNotice = '';
+    const noPilotLine = loadNoPilotLine(displayAssetData);
+    /** Counts refreshes, so one that had to wait never overwrites the
+     * readout of a later one. */
+    let refreshes = 0;
     const refreshStatus = async () => {
-        // No pilot loaded (a death with "Respawn after death" off): an
-        // empty readout, as the original's title shows then.
+        const refresh = ++refreshes;
+        // No pilot loaded: no readout, one line in its place, as on the
+        // original's title.
         if (noPilotLoaded()) {
             title.setNoPilot(killedNotice);
+            if (!killedNotice) {
+                const line = await noPilotLine;
+                if (refresh === refreshes) {
+                    title.setNoPilot(line);
+                }
+            }
             return;
         }
         killedNotice = '';
         try {
-            title.setStatus(await computeTitleStatus(runtime));
+            const status = await computeTitleStatus(runtime);
+            const line = status ? '' : await noPilotLine;
+            if (refresh !== refreshes) {
+                return;
+            }
+            if (status) {
+                title.setStatus(status);
+            } else {
+                title.setNoPilot(line);
+            }
         } catch (e) {
             console.warn('Failed to compute title status:', e);
         }
@@ -377,31 +366,43 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
      * while it is up, with its keys bound. */
     const showInAboutFrame = async (text: string,
         buttons: { accept: string, refuse?: string },
-        pict: string | null) => {
+        options: PopupOptions) => {
         titleUiLayer.addChild(aboutPopup.container);
         centreAbout();
         document.addEventListener('keydown', onAboutKey);
         try {
-            return await aboutPopup.show(text, buttons, { pict });
+            return await aboutPopup.show(text, buttons, options);
         } finally {
             document.removeEventListener('keydown', onAboutKey);
             titleUiLayer.removeChild(aboutPopup.container);
         }
     };
+    /**
+     * The credits or the acknowledgements: beside their picture in the
+     * desc + pict frame (the stock data's always are); a text without one
+     * in the plain description dialog, laid out by the data set's own DITL
+     * 3003 when it has one (EV Classic, EV Override).
+     */
+    const showCredits = async (text: string, pict: string | null) => {
+        await showInAboutFrame(fillAboutPlaceholders(text),
+            { accept: 'Okay' }, pict ? { pict } : {
+                style: 'briefing',
+                description: await loadCreditsLayout(displayAssetData,
+                    gameData.ids),
+            });
+    };
     const showAcknowledgements = async () => {
-        const thanks = await loadAboutText(runtime,
+        const thanks = await loadAboutText(displayAssetData, gameData.ids,
             [ACKNOWLEDGEMENTS_DESC_ID]);
         if (!thanks) {
             return;
         }
-        await showInAboutFrame(fillAboutPlaceholders(thanks.text),
-            { accept: 'Okay' }, thanks.pict);
+        await showCredits(thanks.text, thanks.pict);
     };
     const showAbout = async () => {
-        const about = await loadAboutText(runtime);
-        await showInAboutFrame(
-            fillAboutPlaceholders(about?.text ?? ABOUT_TEXT.join('\n')),
-            { accept: 'Okay' }, about?.pict ?? null);
+        const about = await loadAboutText(displayAssetData, gameData.ids);
+        await showCredits(about?.text ?? ABOUT_TEXT.join('\n'),
+            about?.pict ?? null);
     };
     /**
      * A message the title raises itself (a pilot quarantined by a failed
@@ -409,7 +410,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
      * second button; resolves to which was pressed.
      */
     const showNotice = async (text: string, refuse?: string) =>
-        await showInAboutFrame(text, { accept: 'Okay', refuse }, null);
+        await showInAboutFrame(text, { accept: 'Okay', refuse }, {});
 
     // ── Pilot history / rollback ───────────────────────────────────────
     // The rollback view (title/rollback_screen.ts) is a PIXI panel over
@@ -618,7 +619,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             onDisplayScale: listener => host.onDisplayScale(listener),
             showText: async (text, pict) => {
                 await showInAboutFrame(fillAboutPlaceholders(text),
-                    { accept: 'Okay' }, pict);
+                    { accept: 'Okay' }, { pict });
             },
             events: document,
         });

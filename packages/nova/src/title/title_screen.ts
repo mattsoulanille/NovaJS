@@ -224,7 +224,7 @@ export class TitleScreen {
     private leftValues = new PIXI.Text('');
     private rightStatus = new PIXI.Text('');
     private rightValues = new PIXI.Text('');
-    /** The no-pilot line ("<pilot> has been killed"), see KILLED_TOP. */
+    /** The no-pilot line (setNoPilot), see KILLED_TOP. */
     private killedLine = new PIXI.Text('');
     private downSound?: Sound;
     private upSound?: Sound;
@@ -316,27 +316,31 @@ export class TitleScreen {
         }
     }
 
+    /**
+     * The title's snds, loaded up front (the first click is a user gesture,
+     * so playback is allowed then) but never waited for: a missing or
+     * failed one is silent. One the data does not define is not asked for
+     * (EV Classic has no 600, Starfleet Adventures no 602 / 603).
+     */
+    private async loadSounds() {
+        const { data, ids } = this.displayAssets;
+        const known = await ids?.catch(() => undefined);
+        const load = (id: string, assign: (sound: Sound) => void) => {
+            if (!known || known.SoundFile.includes(id)) {
+                data.Sound.get(id).then(assign)
+                    .catch(e => console.warn(`Title sound ${id}:`, e));
+            }
+        };
+        load(SOUND_DOWN, sound => { this.downSound = sound; });
+        load(SOUND_UP, sound => { this.upSound = sound; });
+        load(ROLL_IN_START_SOUND, sound => { this.rollInStartSound = sound; });
+        load(ROLL_IN_END_SOUND, sound => { this.rollInEndSound = sound; });
+    }
+
     private async build() {
         const assets = this.displayAssets;
 
-        // Button-feedback snds. Load them up front (the first click is a
-        // user gesture, so playback is allowed then), but never let a
-        // missing/failed snd break the title — some plug-in scenarios may
-        // not ship 600/601.
-        void assets.data.Sound.get(SOUND_DOWN)
-            .then(sound => { this.downSound = sound; })
-            .catch(e => console.warn(`Title down sound ${SOUND_DOWN}:`, e));
-        void assets.data.Sound.get(SOUND_UP)
-            .then(sound => { this.upSound = sound; })
-            .catch(e => console.warn(`Title up sound ${SOUND_UP}:`, e));
-        void assets.data.Sound.get(ROLL_IN_START_SOUND)
-            .then(sound => { this.rollInStartSound = sound; })
-            .catch(e => console.warn(
-                `Title roll-in sound ${ROLL_IN_START_SOUND}:`, e));
-        void assets.data.Sound.get(ROLL_IN_END_SOUND)
-            .then(sound => { this.rollInEndSound = sound; })
-            .catch(e => console.warn(
-                `Title roll-in sound ${ROLL_IN_END_SOUND}:`, e));
+        void this.loadSounds();
 
         const layout = this.layoutData = await this.loadLayout();
         this.slideRows = titleSlideRows(layout);
@@ -718,10 +722,11 @@ export class TitleScreen {
     }
 
     /**
-     * No pilot is loaded (after a death with "Respawn after death" off):
-     * the pilot block is empty, labels and all, and `line` ("<pilot> has
-     * been killed", or '' after a reload) takes its place, as the
-     * original's title shows (reference "The player's death (death)").
+     * No pilot is loaded: the pilot block is empty, labels and all, and
+     * `line` takes its place, as the original's title shows: "<pilot> has
+     * been killed" after a death with "Respawn after death" off (reference
+     * "The player's death (death)"), else "No Pilot File Loaded"
+     * (about_text.ts loadNoPilotLine).
      */
     setNoPilot(line: string) {
         this.leftStatus.text = '';

@@ -23,21 +23,27 @@ import {
 export const MAP_DIALOG_NUMBER = 2000;
 
 /**
- * Which served Dialog id is the map's: the stock game's dialogs live in
- * the application, so no stock resource holds the number and a plug-in's
+ * Which served Dialog id is dialog `number`: the stock game's dialogs live
+ * in the application, so no stock resource holds the number and a plug-in's
  * DITL 2000 keeps its OWN namespace ("Map Size 1920x1200:2000"), as a
  * plug-in resource that overrides nothing does. The original reads the
  * last-opened file's resource first, so the last such id (ids are served
  * in load order) wins. Undefined when no data file defines one.
  */
-export function mapDialogId(dialogIds: readonly string[]): string | undefined {
-    const suffix = `:${MAP_DIALOG_NUMBER}`;
+export function dataDialogId(dialogIds: readonly string[], number: number)
+    : string | undefined {
+    const suffix = `:${number}`;
     for (let i = dialogIds.length - 1; i >= 0; i--) {
         if (dialogIds[i].endsWith(suffix)) {
             return dialogIds[i];
         }
     }
     return undefined;
+}
+
+/** Which served Dialog id is the map's (dataDialogId). */
+export function mapDialogId(dialogIds: readonly string[]): string | undefined {
+    return dataDialogId(dialogIds, MAP_DIALOG_NUMBER);
 }
 
 /** The stock map frame PICT 8509's size. */

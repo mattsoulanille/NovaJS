@@ -13,6 +13,13 @@ export interface DescriptionData extends BaseData {
     /** 'PICT' id shown alongside the text; -1 = none. */
     graphic: number;
     /**
+     * The global id of that PICT, resolved in the id space of the file that
+     * wrote the dësc (a plug-in's About text names its own picture: "SAE
+     * ...:20416", not "nova:20416"). Absent when there is no graphic, or
+     * when the data has no such PICT.
+     */
+    graphicId?: string;
+    /**
      * The QuickTime movie file the dësc names (its MovieFile field), a
      * bare file name in the game's data folder; "" = none. The stock data
      * uses it only on the Galactic Racing Network's race dëscs

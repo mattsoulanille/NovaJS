@@ -8,6 +8,7 @@
  * offer in spaceport/). The frames are PICT art blitted 1:1 and the dialog is
  * centred on the screen, so image pixels ARE game pixels.
  */
+import type { DialogData } from 'novadatainterface/dialog_data';
 
 // ── The tiled frame (offer 8521-8523 / briefing 8524-8526) ──────────────────
 // 8521 is 441x9, 8522 441x365 (tiled vertically), 8523 441x40.
@@ -382,4 +383,66 @@ function tokenizeForWrap(paragraph: string): string[] {
 
 function trimEnd(s: string): string {
     return s.replace(/\s+$/, '');
+}
+
+// ── The plain description dialog (DLOG / DITL 3003) ─────────────────────────
+/** The "Desc Dialog": a text with no picture and one Okay. */
+export const DESCRIPTION_DIALOG_NUMBER = 3003;
+
+/**
+ * Which DITL 3003 item (0-based) holds which part: the same in EV Classic's,
+ * EV Override's and Starfleet Adventures' copies (items 2 and 4 are parked
+ * below the window).
+ */
+export const DESCRIPTION_DITL_ITEMS = { okay: 0, text: 2, up: 4, down: 5 } as const;
+
+/** Where a data set's own description dialog puts its parts, from the
+ * dialog's top-left. */
+export interface DescriptionLayout {
+    width: number;
+    height: number;
+    textX: number;
+    textY: number;
+    wrapWidth: number;
+    /** Whole lines of the text item; the rest scrolls. */
+    visibleLines: number;
+    okayX: number;
+    buttonY: number;
+    /** The scroll arrows' centres, on whole pixels. */
+    arrows: { up: number, down: number };
+}
+
+/**
+ * The layout of a data set's own DLOG / DITL 3003. EV Classic and EV
+ * Override have a 364 x 254 one, with Okay at the right and the arrows in
+ * the middle, where the stock dialog (in the application, so never in the
+ * data) has them the other way around. Undefined when the dialog has no
+ * window or lacks a part, so the stock geometry stays.
+ */
+export function descriptionLayout(dialog: Pick<DialogData, 'size' | 'items'>)
+    : DescriptionLayout | undefined {
+    const [width, height] = dialog.size;
+    const rect = (name: keyof typeof DESCRIPTION_DITL_ITEMS) =>
+        dialog.items[DESCRIPTION_DITL_ITEMS[name]]?.rect;
+    const okay = rect('okay');
+    const text = rect('text');
+    const up = rect('up');
+    const down = rect('down');
+    if (!okay || !text || !up || !down
+        || height <= POPUP_TOP_HEIGHT + POPUP_BOTTOM_HEIGHT
+        || [okay, text, up, down].some(([l, t, r, b]) =>
+            l < 0 || t < 0 || r <= l || b <= t || r > width || b > height)
+        || text[3] - text[1] < POPUP_LINE_HEIGHT) {
+        return undefined;
+    }
+    return {
+        width, height, textX: text[0], textY: text[1],
+        wrapWidth: text[2] - text[0],
+        visibleLines: Math.floor((text[3] - text[1]) / POPUP_LINE_HEIGHT),
+        okayX: okay[0], buttonY: okay[1],
+        arrows: {
+            up: Math.floor((up[0] + up[2]) / 2),
+            down: Math.floor((down[0] + down[2]) / 2),
+        },
+    };
 }

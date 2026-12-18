@@ -56,6 +56,25 @@ describe('title screen input after a return from the game', () => {
                 && (c.name?.startsWith('Button:') ?? false));
     }
 
+    it('never waits for the id lists, and asks only for sounds they name', async () => {
+        const asked: string[] = [];
+        let deliver: (ids: unknown) => void = () => undefined;
+        const other = new TitleScreen({
+            ids: new Promise(resolve => { deliver = resolve; }),
+            textureFromPictAsync: async () => PIXI.Texture.EMPTY,
+            data: {
+                Sound: { get: async (id: string) => { asked.push(id); } },
+                SpriteSheetFrames: { get: async () => ({ frames: {} }) },
+            },
+        } as unknown as DisplayAssetDataInterface);
+        await other.buildPromise;
+        expect(asked).toEqual([]);
+        deliver({ StringTable: [], SoundFile: ['nova:601', 'nova:602'] });
+        await new Promise(resolve => setTimeout(resolve));
+        expect(asked).toEqual(['nova:601', 'nova:602']);
+        other.destroy();
+    });
+
     it('builds its six buttons hit-testable', () => {
         title.show();
         expect(buttons().length).toBe(6);
