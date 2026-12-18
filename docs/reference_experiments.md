@@ -41299,7 +41299,10 @@ meant); nothing suggests they differ.
 **Proposed:** keep `shown` (a frame and its strength, 0-32) and `wanted`; each
 60.15 Hz tick: if `shown.frame != wanted`, take 4 off the strength, and at 0
 switch the frame; else add 4 up to 32. `TitleRollIn` already has the tick clock
-and the 4/32 step.
+and the 4/32 step. **Applied 2026-12-18** (`EmblemFade` in
+`N/title/title_rollin.ts`): the fade stands still under a title dialog, with the
+picture of the button that opened it up, as on the original's About, Prefs and
+Open Pilot screenshots.
 
 Confidence: high for 1-5 (34 moves, 16 of them undisturbed).
 
@@ -41489,7 +41492,10 @@ buttons: **matches** (so there it is fidelity). Renamed ones: a **departure**,
 the one Matthew asked for ("including when choices are renamed"). Missing: the
 caption's own first letter. **Proposed:** add it as the original's behaviour,
 always on (`l` and `g` above), and keep `y` / `n` on renamed buttons under the
-toggle. A letter that both could mean should go to the caption.
+toggle. A letter that both could mean should go to the caption. **Applied
+2026-12-18**, also to the other dialogs `y` / `n` already answered (notices,
+confirm alerts, a hail's price popup: GUESS); a letter both captions start with
+presses neither (GUESS).
 
 Confidence: high (each key once, every result plain on the shot); one mission.
 
@@ -41607,6 +41613,17 @@ stellar is still, `messageBuoy` and `frame0Bias` are parsed and read by nothing
 - sound: 0x0010 loops CustSndID while landed; otherwise replay it after a random
   9-12 s (GUESS: from two gaps).
 
+**Corrections, and applied 2026-12-18.** "No sound loops by the flag" was wrong
+the other way: NovaJS looped EVERY stellar's CustSndID, on the spaceport's main
+screen only (`N/display/spaceport_plugin.ts` SpaceportAmbientSystem). A 0x0010
+stellar now loops it for the whole visit; the others still loop on the main
+screen, where the original replays after a pause: a **mismatch** left open until
+more gaps are measured (about 250 stock stellars have a CustSndID, none of them
+0x0010). The buoy (entry counted from 1, as the Bible says; STR# 4000 is the
+cargo names) and the animation are applied as proposed; buoys after a gate or a
+mission's move are not shown (GUESS). Not applied: the Bible's 'STR ' patches of
+single buoy entries (Appendix III).
+
 Confidence: high for the animation table (45 s of every mode; "never twice
 running" over 95 and 71 random frames) and for which entries show the buoy;
 medium for 8.6 s (two lines timed); low for the un-looped sound's gaps (two).
@@ -41646,7 +41663,12 @@ bribe-taker asked for help. If its hail offers Request Assistance to a pilot it
 is hostile to, that is a **mismatch**; if the dialog already swaps the button, the
 branch can't be reached. Not checked in the running NovaJS. **Proposed:** show Beg
 For Mercy instead of Request Assistance whenever the ship is hostile, and drop
-'forPay'.
+'forPay'. **Checked 2026-12-18:** the dialog already swaps the button for every
+ship with red brackets, empty tank or not, and the simulation refuses such a
+request (specs added): **matches**. 'forPay' stays, because a YELLOW-bracketed
+ship of a hostile government reaches it: a trader of one, or a warship the pilot
+has bought off (Matthew's ruling on #297). What those answer on the original is
+not measured.
 
 Confidence: high (three hails, one need).
 
@@ -42020,7 +42042,7 @@ cosmetic or rare.
 | K8 | Radar centre arrow range and hypergate ring vs dot (#358) | `N/display/status_bar_radar.ts:209-225,646-668` | VID flying out from a kit stellar. **Answered (wave 22)**: every station (spöb Flags 0x0010, the working hypergates too) is a 2 x 2 dot; a planet rings from 89-96 px. **Applied in 4c6a58ab** (threshold 96; wormholes rings, unmeasured). **Wave 23**: a wormhole is a 2 x 2 dot; applied 2026-11-24 by the wormhole flag (not 0x0020: Jupiter is a ring; see "K8 wormhole on the radar, wave 23"). Centre arrow range not asked **Wave 43** ("The radar's centre arrow (K8), wave 43"): drawn whenever the system CENTRE is off the radar (onset at about 84 of 88 radar px, about 2,750 px), whatever stellars are on the radar (a port 4,000 px from an empty centre: the arrow from the start); NovaJS gates on "no stellar on the radar": mismatch, proposed gate on the centre's offset **Wave 44** ("The centre arrow's onset (K8 leftover), wave 44"): the gate is the centre's DISTANCE, a circle of 2,404-2,650 px, not per axis (NovaJS after a5bb1c25: per axis at 2,864 px: mismatch) **Applied 2026-11-27 (a2256069)**: `centerArrowShown` = the centre's distance (squared) > `CENTER_ARROW_RADIUS` 2,500 px (GUESS inside 2,404-2,650), a fixed world radius, not a share of the radar's span (GUESS: only the stock status bar measured); `CENTER_ARROW_ONSET` and the unused `RadarPane.range` removed **Wave 45** ("The centre arrow's onset radius (K8 leftover), wave 45"): no arrow at 2,450-2,600 px: the radius is 2,601-2,650 (main's 2,500 is low; proposed 2,625). **Applied 2026-11-27 (716dc346)**: `CENTER_ARROW_RADIUS` 2,500 -> 2,625 (GUESS, the middle of 2,601-2,650); the hypot gate kept | L |
 | K10 | Target bracket corners: distance from the centre, shape, what sets them | `N/display/target_corners_plugin.ts:98-117,180`, `N/display/planet_corners_plugin.ts:36` | **answered (wave 9)**: base frame + 15 px per side, square from max(w, h), fixed glyphs, additive fly-in. **Mismatch** (NovaJS: +-0.354 x the largest layer, inside the sprite); fix applied in c43cddcc | L |
 | K12 | Trade Center: tons per Buy / Sell click, modifier clicks, `b` / `s`, Return, the option-click dialog | `N/spaceport/trade_center.ts`, `N/spaceport/quantity_dialog.ts` | **answered (2026-11-28, "Trade Center quantities")**: 10 tons a click (shift / command / control too; `b` / `s` too), fewer when short; option-click asks (prefill = the max; an over-entry is refused and the max put back); Return = Done. **Applied** on the tradeqty branch | M |
-| K11 | Do `y` / `n` answer a mission offer (default and renamed buttons)? | `N/spaceport/menu_controls.ts` answerButtons | **answered (wave 55, "Letter keys in a mission offer (K11, wave 55)")**: the key is the first letter of the button's caption, so `y` / `n` for the default buttons only. Default: **matches**; renamed: a departure behind `enhYesNoKeys`; the caption's own letter is **missing** | L |
+| K11 | Do `y` / `n` answer a mission offer (default and renamed buttons)? | `N/spaceport/menu_controls.ts` answerButtons | **answered (wave 55, "Letter keys in a mission offer (K11, wave 55)")**: the key is the first letter of the button's caption, so `y` / `n` for the default buttons only. Default: **matches**; renamed: a departure behind `enhYesNoKeys`; the caption's own letter: **applied 2026-12-18** | L |
 | DT | dësc conditional blocks beyond the Bible: `{oXXX ...}` (Extra Outfits' Inertial Damper), other letters, compound and malformed blocks | `N/nova_plugin/ncb/desc_text.ts` (every dësc reader) | **answered (wave 54, "dësc test operators, wave 54")**: one b / g / p term, reached by skipping ANY other characters (across the text; none left: the text ends at the "{"), sticky `!`, measured string rules. **Mismatch** (NovaJS printed such blocks raw, and the landing text ignored the bits); fix applied on this branch | M |
 
 ### Edge cases

@@ -253,7 +253,12 @@ export function canRequestAssistance(opts: {
  *               you.").
  *  - 'forPay'   it names a price (STR# 3000 140-144, "All right, I'll give
  *               you some help, but it'll cost you.") on the haggle page, and
- *               comes once paid.
+ *               comes once paid. Never a HOSTILE ship: that one offers
+ *               Beg For Mercy in this button's place, whatever the pilot
+ *               needs (reference "Help from a hostile ship", wave 55;
+ *               {@link canRequestAssistance}). It is the YELLOW-bracketed
+ *               ship of a hostile government: a trader of one, or a
+ *               warship the pilot has bought off. Those were not measured.
  *  - 'unwilling' it refuses (STR# 3000 85-89, "I'd rather not.").
  *
  * Matthew's rulings on #297: "A ship of an unfriendly government may show as

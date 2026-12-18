@@ -2260,6 +2260,41 @@ describe('computeContext: the channel shows the ship\'s IFF (ruling #297)',
                 expect(await corners(world, gameData)).toBe('hostile');
             });
 
+        // Reference "Help from a hostile ship (wave 55)": a hostile
+        // bribe-taking warship hailed with an empty tank offered Beg For
+        // Mercy all the same; there is no price for a hostile ship's help.
+        for (const need of ['nothing', 'fuel', 'a repair']) {
+            it(`offers a hostile bribe-taker's mercy, never its help, to a `
+                + `pilot who needs ${need}`, async () => {
+                    const { world, gameData } = iffWorld('test:pirate',
+                        target => target.components.set(NpcComponent,
+                            { aiType: 3, mode: 'patrol' }), {
+                            flags: {
+                                ...getDefaultGovtData().flags,
+                                alwaysAttacksPlayer: true,
+                                warshipsTakeBribes: true,
+                            },
+                        });
+                    const player = world.entities.get(PLAYER)!.components;
+                    player.set(CreditsComponent, { credits: 2_000_000 });
+                    player.set(FuelComponent, {
+                        current: need === 'fuel' ? 0 : 300, max: 300,
+                        recharge: 0,
+                    } as never);
+                    if (need === 'a repair') {
+                        player.set(DisabledComponent, { repairAt: null });
+                    }
+                    const { context, replies } =
+                        (await computeContext(world, gameData))!;
+                    expect(await corners(world, gameData)).toBe('hostile');
+                    expect(context.assist).toBeUndefined();
+                    expect(commButtonSlots('ship', context))
+                        .toEqual(['greetings', 'beg', 'close']);
+                    expect(context.bribe?.purpose).toBe('mercy');
+                    expect(replies.forPay).toBeUndefined();
+                });
+        }
+
         it('treats another player\'s ESCORT engaging us as hostile', async () => {
             const { world, gameData } = iffWorld('test:neutral', target => {
                 target.components.set(TargetComponent, { target: PLAYER });
