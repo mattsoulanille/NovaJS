@@ -991,6 +991,8 @@ a heading by measurement. Traps met:
   before trusting a "nothing happened".
 - **A pilot flying a kit hull can't be opened without the kit**: the game shows
   an alert and `open_pilot` fails with "panel still open", like the flake.
+- **A shot isn't a shot at the player:** count bolts by the line they fly along
+  (evidence `tools/boltwhere.py`), and leave no other target in the system.
 - **A stellar never fires a beam** (the Bible says so); Kit Sub Port (spöb 2045)
   has no outfitter.
 - An exact colour drawn 1 px wide comes back paler from the recording (a pure

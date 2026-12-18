@@ -41746,7 +41746,7 @@ ever, the original helps.
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/assist_rank`,
 `assist_none`, `honors`.
 
-### Paint, bombs, the nonlethal bomb and the IFF scrambler (oütf ModTypes 43, 47, 50, 48; Forgejo #309, wave 55), NOVAREF_OWNER=wave55: a paint is used up when BOUGHT and sets the pilot's ship colour: each 5-bit channel becomes floor(sprite x paint / 32); a bomb goes off about 8-10 s into the first flight and kills; a nonlethal one goes off as soon, cuts the armor to exactly a third and is gone; the scrambler keeps a government of its class from attacking the player over his RECORD or as a XENOPHOBE, but not one whose flags say it always attacks him (2026-12-18)
+### Paint, bombs, the nonlethal bomb and the IFF scrambler (oütf ModTypes 43, 47, 50, 48; Forgejo #309, wave 55), NOVAREF_OWNER=wave55: a paint is used up when BOUGHT and sets the pilot's ship colour: each 5-bit channel becomes floor(sprite x paint / 32); a bomb goes off about 8-10 s into the first flight and kills; a nonlethal one goes off as soon, cuts the armor to exactly a third and is gone; the scrambler keeps a government of its class from attacking the player over his RECORD, but not a xenophobic one, nor one whose flags say it always attacks him (2026-12-18)
 
 **Rig.** Run-only `scripts/novaref/kits/w55_outfits.mjs`, Kit Sub Range (given an
 outfitter): Paint A 43 / (31, 16, 8), Paint B 43 / (4, 28, 31), Bomb 47 / dësc
@@ -41799,26 +41799,32 @@ picture. No way back to unpainted was seen (a white paint gives 31 / 32).
 
 #### IFF scrambler (48)
 
-Anchored, armed ships, up to nine, one case per colour; samples (five a second,
-about 92 s) in which a bolt of that colour flies at the player
-(`tools/boltcount2.py`: a round 6 px disc that moves toward him).
+Anchored, armed ships, one case per colour; frames (15 a second) with a round 6
+px bolt of that colour on the line from one of its ships to the player
+(`tools/boltwhere.py`).
 
-| ships | class 50? | why they attack the player | without (iff0, x_iff0) | with it (iff1, iff1p, x_iff1b) |
+| ships | class 50? | why they attack the player | without | with it |
 |---|---|---|---|---|
-| magenta, gövt 342 | yes | his record in their system (-2000) | 65 of 457, red brackets | **0 of 457, 0 of 461**, yellow (neutral) brackets |
-| green, gövt 344 | yes | Flags 0x0001, xenophobic | 33 of 457, red brackets | **0 of 457**, yellow brackets (it goes on shooting the blue ships) |
-| red, gövt 340 | yes | Flags 0x0004, always attacks the player | 36 of 457 | **still attacks**: 39 of 457, 37 of 461, red brackets |
-| blue, gövt 341 | no (the control) | Flags 0x0004 | 36 of 457 (x_iff0) | red brackets; its ships sat too close to the hull to count their shots |
+| magenta, gövt 342 | yes | his record in their system (-2000) | `iff0`: 199 of 1,370 (4 ships), red brackets | `iff1`: **0 of 1,368** (2 ships, both in the clear), yellow (neutral) brackets |
+| green, gövt 344, alone in the system | yes | Flags 0x0001, xenophobic | `o_iff0`: 54 of 641, red | `o_iff1`: **still attack**, 53 of 645, red |
+| red, gövt 340 | yes | Flags 0x0004, always attacks the player | `iff0`: 114 of 1,370, red | `iff1`: **still attack**, 122 of 1,368, red |
+| blue, gövt 341 | no (the control) | Flags 0x0004 | `iff0`: 39 | `iff1`: 70, red |
 
-(`x_iff1` is void: open_pilot failed. A first count with a looser test took red
-target brackets for red bolts; these are the recount.)
+6. **The scrambler stops a government with its class from attacking over the
+   player's RECORD**: he is a neutral to it.
+7. **It does not stop a xenophobic (0x0001) or an always-attacks (0x0004)
+   government**, class or no class.
+   The two stock projectors (oütf 442 Federation, class 1; 443 Moash, class 3)
+   only name governments with neither flag; both stock Pirate governments have
+   0x0001.
+8. Provocation was not settled: in `iff1p` two blast hits of 10 damage (the
+   magenta ship's shield 99%) left its brackets yellow, but a blue ship in front
+   of it hid any shots.
 
-6. **The scrambler makes a government with its class treat the player as a
-   neutral**, where it was hostile over his record or as a xenophobe.
-7. **It does not stop a 0x0004 government**, class or no class.
-8. In `iff1p` the player's blast (two hits of 10 damage, the magenta ship's
-   shield 99%) did not turn the fooled ship: still yellow, no shot in 20 s. A
-   real attack wasn't tried ("without provocation", the Bible).
+(Readings dropped on the way: `x_iff1` failed at open_pilot. In `x_iff0` /
+`x_iff1b` the xenophobes shared the system with blue ships and shot at THOSE, so
+a yellow bracket there said nothing about the player. A looser bolt test also
+took red target brackets for red bolts.)
 
 **NovaJS (main 6cca6451):** the four ModTypes are parsed into `paintColor`,
 `bomb`, `nonlethalBomb` and `iffScramblerClass`
@@ -41832,17 +41838,17 @@ them: **missing** (#309). **Proposed:**
   sequence show the dësc if ModVal isn't -1;
 - nonlethal: the same fuse; show the bööm, set armor to min(armor, a third),
   remove every copy;
-- scrambler: in the disposition towards a player, skip the record and the
-  xenophobic flag for a govt one of whose Class1-4 is the ModVal; keep its
-  0x0004.
+- scrambler: in the disposition towards a player, skip the RECORD for a govt one
+  of whose Class1-4 is the ModVal; keep its 0x0001 and 0x0004 (so a pirate govt,
+  which is xenophobic in the stock data, isn't fooled).
 
 Confidence: high for paint (36 values exact, plus the pilot file); high for what
-the bombs do, medium for the fuse (six readings); high for 6-7 (three runs
-against two); low for 8.
+the bombs do, medium for the fuse (six readings); high for 6 (four ships
+firing against two that don't, with two controls beside them) and 7; none for 8.
 
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/paint*`,
 `bomb`, `bombs`, `dud`, `fizz`, `fizz1_land`, `fizz_land`, `iff0`, `iff1`, `iff1p`,
-`x_iff0`, `x_iff1b`.
+`o_iff0`, `o_iff1` (and the dropped `x_iff0`, `x_iff1b`).
 
 ## Pending
 

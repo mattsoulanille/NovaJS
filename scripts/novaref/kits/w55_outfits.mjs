@@ -13,12 +13,13 @@
  *   blue    341  the same without class 50 (the control)
  *   magenta 342  class 50, hostile only by the player's record: it owns the
  *                system and the pilot's record there is bad
- * W55_MODE=iffx: green, 344, Flags 0x0001 xenophobic, class 50, and the blue control.
+ * W55_MODE=iffx: green, 344, Flags 0x0001 xenophobic, class 50, and the blue control
+ * (the greens then shoot the blues). W55_MODE=iffo: the green ones alone.
  */
 import { over, rled, shotArt, colourBolt, anchored, armedWith, dude, traffic, weap } from "./w55_lib.mjs";
 import { rgb15 } from "novaparse/synthetic/raster";
 
-const IFF = ["iff", "iffx"].includes(process.env.W55_MODE);
+const IFF = ["iff", "iffx", "iffo"].includes(process.env.W55_MODE);
 const BANDS = [[31, 31, 31], [16, 16, 16], [31, 0, 0], [0, 31, 0], [0, 0, 31], [31, 31, 0]];
 const bands = { width: 96, height: 96, pixels: Array.from({ length: 96 * 96 }, (_, i) => rgb15(...BANDS[Math.floor(Math.floor(i / 96) / 16)])) };
 /** Listed first in the outfitter, 522 at the top left. */
@@ -29,7 +30,8 @@ const outf = (id, name, modType, modVal) => ({ type: "oütf", id, name, clone: "
 const paint = (r, g, b) => (r << 10) | (g << 5) | b;
 const govt = (id, flags, classes) => over("gövt", id, { flags, flags2: 0, crimeTol: 10, initialRec: 0, classes: [...classes, -1, -1, -1, -1].slice(0, 4),
     allies: [-1, -1, -1, -1], enemies: [-1, -1, -1, -1] });
-const CASES = process.env.W55_MODE === "iffx" ? [[722, 344, "green", 359], [723, 341, "blue", 357]]
+const CASES = process.env.W55_MODE === "iffo" ? [[722, 344, "green", 359]]
+    : process.env.W55_MODE === "iffx" ? [[722, 344, "green", 359], [723, 341, "blue", 357]]
     : [[721, 340, "red", 356], [723, 341, "blue", 357], [725, 342, "magenta", 358]];
 export default {
     name: "w55-outfits",
@@ -47,7 +49,7 @@ export default {
             ...shotArt(), govt(340, 4, [50, 340]), govt(341, 4, [341]), govt(342, 0, [50, 342]), govt(344, 1, [50, 344]),
             ...CASES.flatMap(([ship, g, colour, w], i) => [over("shïp", ship, { ...anchored, ...armedWith(w), ai: 3 }), colourBolt(w, colour),
                 dude(560 + i, `W55 K${i}`, ship, g, 3)]),
-            over("sÿst", 2045, { govt: 342, ...traffic(CASES.map((_, i) => 560 + i), 9) }),
+            over("sÿst", 2045, { govt: 342, ...traffic(CASES.map((_, i) => 560 + i), CASES.length === 1 ? 4 : 9) }),
         ] : []),
     ],
 };
