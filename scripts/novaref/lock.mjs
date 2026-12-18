@@ -1,22 +1,16 @@
 /**
- * The novaref drive lock: one exclusive lock file on the MacBook
- * (~/.config/novaref/lock by default) held around every command that drives
- * the old Mac, so two agents can never send it input, launch the game or
- * swap plug-ins at the same time.
+ * The OLD drive lock: a lock file on the driving computer
+ * (~/.config/novaref/lock by default). Since 2026-12-17 the drive lock lives
+ * on the old Mac (seal_lock.mjs, remote/novaref_lock.py), because a file here
+ * says nothing to another computer. A driver that has the real lock still
+ * takes this file too, for one reason: a novaref from before the move, in some
+ * other worktree on this computer, knows no other lock.
  *
- * The file is created with O_EXCL and holds JSON {pid, owner, host, cmd,
+ * The file is linked into place whole and holds JSON {pid, owner, host, cmd,
  * start}. A lock whose pid is no longer a live novaref process on this host
- * is stale and is taken over (and the takeover is reported). Node builtins
- * only.
- *
- * WAITING IS A PRIORITY QUEUE (2026-11-28). Every waiter registers a file
- * in `<lock dir>/waiters/` and only the best live waiter may take a free
- * lock, so the hub can reorder the queue without the agents doing anything:
- * `novaref priority <owner> <n>` writes `<lock dir>/priority.json`
- * ({owner: n}), which waiters re-read on every poll. Higher n goes first;
- * equal n goes in enqueue order (FIFO). Owners default to 0. A waiter
- * file whose pid is gone, or is no longer novaref, is ignored and swept.
- * A novaref too old to register simply races as before.
+ * is stale and is taken over. Waiters queue in `<lock dir>/waiters/`, ordered
+ * by `<lock dir>/priority.json` and then by arrival, as the old copies do.
+ * Node builtins only.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";

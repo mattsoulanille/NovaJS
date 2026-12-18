@@ -7,21 +7,19 @@
  * is 0 when ok, 1 otherwise. See scripts/novaref/README.md.
  *
  * Node builtins only; the remote side is scripts/novaref/remote/
- * novaref_helper.py, uploaded to ~/novaref on first use (and whenever its
- * hash changes).
+ * novaref_helper.py and novaref_lock.py, uploaded to ~/novaref/lib on first
+ * use (and whenever they change).
  */
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseFfmpegStart, probeFramePts, stepEntersShip, syncEvents } from "./frame_sync.mjs";
+import { acquireLock, lockStatus } from "./lock.mjs";
+import { LOST_EXIT, acquireSealLock, guardPrefix, guarded, lockLoss, receiveScript, remoteScript, shq } from "./seal_lock.mjs";
 import { expandSteps } from "./steps.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const HELPER_LOCAL = path.join(HERE, "remote", "novaref_helper.py");
-const AUDIO_LOCAL = path.join(HERE, "remote", "novaref_audio.py");
 const CONFIG_PATH = path.join(os.homedir(), ".config", "novaref", "config.json");
 
 const DEFAULT_CONFIG = {
@@ -46,6 +44,9 @@ const DEFAULT_CONFIG = {
     keyGapMs: 60,
     // Height of the window title bar above EV Nova's content (windowed mode).
     titleBarPt: 22,
+    // The old Mac frees the drive lock of a driver it has not heard from for
+    // this many seconds.
+    lockSilenceS: 60,
 };
 
 // ---------------------------------------------------------------- config
@@ -62,6 +63,7 @@ function loadConfig() {
     const user = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
     const cfg = { ...DEFAULT_CONFIG, ...user, apps: { ...DEFAULT_CONFIG.apps, ...(user.apps ?? {}) } };
     cfg.identityFile = expandHome(cfg.identityFile);
+    cfg.machine ??= os.hostname(); // what the lock calls this computer
     return cfg;
 }
 
@@ -95,10 +97,7 @@ function timestamp() {
 
 // ---------------------------------------------------------------- ssh
 
-/** POSIX single-quote a string for a shell. */
-export function shq(s) {
-    return "'" + String(s).replace(/'/g, "'\\''") + "'";
-}
+export { shq };
 
 /** A remote path, shell-quoted, relative paths anchored at "$HOME". */
 function rq(p) {
@@ -107,16 +106,21 @@ function rq(p) {
 
 const controlDir = path.join(os.homedir(), ".config", "novaref", "cm");
 
-function sshArgs() {
+const SHARED = () => ["-o", "ControlMaster=auto", "-o", `ControlPath=${controlDir}/%C`, "-o", "ControlPersist=120"];
+// The lock's connection stands alone, so closing the shared one can't drop it.
+const ALONE = ["-o", "ControlMaster=no", "-o", "ControlPath=none"];
+
+function sshArgs(sharing = SHARED()) {
     fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
     return [
         "-i", cfg.identityFile,
         "-o", "IdentitiesOnly=yes",
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=10",
-        "-o", "ControlMaster=auto",
-        "-o", `ControlPath=${controlDir}/%C`,
-        "-o", "ControlPersist=120",
+        // A dead network ends a call within a minute instead of hanging it.
+        "-o", "ServerAliveInterval=15",
+        "-o", "ServerAliveCountMax=3",
+        ...sharing,
         // Optional jump host (config "proxyJump", e.g. "terrapin") for when
         // this machine is off the reference Mac's LAN. The jump connection
         // uses ~/.ssh/config for that host, not the fox key above.
@@ -126,12 +130,47 @@ function sshArgs() {
 
 const target = () => `${cfg.user}@${cfg.host}`;
 
+/**
+ * The drive lock while this process holds it (or runs under a
+ * `novaref lock hold`): {token}, or {token: null} once it is giving the lock
+ * back after a signal. null for the lock-free commands.
+ */
+let driveLock = null;
+/** True only while main() runs one of the LOCK_FREE commands. */
+let lockFree = false;
+
+const lockScript = () => remoteScript("novaref_lock.py", cfg.remoteDir);
+
+/**
+ * FENCING: the remote form of every command of a driver. The old Mac runs it
+ * only if this run still holds the lock at that moment, so a run that lost it
+ * (sleep, network, silence) can't go on. `graceS`: how long a command may
+ * still take to finish if the lock is lost under it; 0 stops it at once.
+ */
+function fenced(command, graceS = 10) {
+    if (driveLock?.token) return guarded(command, { python: cfg.python, script: lockScript(), token: driveLock.token, graceS });
+    if (lockFree) return command;
+    throw new NovarefError("no drive lock: refusing to send a command to the old Mac", { lock_lost: true });
+}
+
+/** Throws if a guard on the old Mac refused or stopped a command. */
+function throwIfLost(stderr) {
+    const loss = lockLoss(stderr);
+    if (loss) throw new NovarefError(loss.message, { lock_lost: true, lock_holder: loss.holder });
+}
+
 /** Runs a remote shell command; returns {code, stdout, stderr}. */
-function ssh(command, { input, allowFail = false, encoding = "utf8" } = {}) {
+function ssh(command, { input, allowFail = false, encoding = "utf8", graceS } = {}) {
+    return sshUnfenced(fenced(command, graceS), { input, allowFail, encoding });
+}
+
+/** ssh() without the lock check: for reading, and for the lock itself. */
+function sshUnfenced(command, { input, allowFail = false, encoding = "utf8" } = {}) {
     const res = spawnSync("ssh", [...sshArgs(), target(), command], {
         input, encoding, maxBuffer: 256 * 1024 * 1024,
     });
     if (res.error) throw new NovarefError(`ssh failed: ${res.error.message}`);
+    if (res.status === LOST_EXIT) throwIfLost(res.stderr);
     if (res.status !== 0 && !allowFail) {
         throw new NovarefError(`remote command failed (exit ${res.status})`, {
             stderr: String(res.stderr).trim().slice(-2000),
@@ -148,14 +187,6 @@ function scpFrom(remotePath, localPath) {
     }
 }
 
-function scpTo(localPath, remotePath) {
-    const res = spawnSync("scp", ["-q", ...sshArgs(), localPath, `${target()}:${remotePath}`],
-        { encoding: "utf8" });
-    if (res.status !== 0) {
-        throw new NovarefError(`scp to ${remotePath} failed`, { stderr: res.stderr.trim() });
-    }
-}
-
 /** Parses the last JSON line of helper output. */
 function parseJsonLine(text) {
     const lines = String(text).trim().split("\n").filter(Boolean);
@@ -165,41 +196,51 @@ function parseJsonLine(text) {
     throw new NovarefError("no JSON from remote helper", { output: String(text).slice(-1000) });
 }
 
-let helperReady = false;
+/** Scripts of remote/ known to be on the old Mac, by remote path. */
+const uploaded = new Set();
 
-/** Uploads the helper to ~/novaref if missing or out of date. */
-function ensureHelper() {
-    if (helperReady) return;
-    const body = fs.readFileSync(HELPER_LOCAL);
-    const sha = createHash("sha1").update(body).digest("hex");
-    const dir = rq(cfg.remoteDir);
-    const remoteSha = ssh(`mkdir -p ${dir}/tmp ${dir}/backups ${dir}/state && ` +
-        `cat ${dir}/novaref_helper.sha1 2>/dev/null || true`).stdout.trim();
-    if (remoteSha !== sha) {
-        log("uploading helper to ~/" + cfg.remoteDir);
-        ssh(`cat > ${dir}/novaref_helper.py && echo ${sha} > ${dir}/novaref_helper.sha1`,
-            { input: body });
+/**
+ * Makes sure a script of remote/ is in ~/novaref/lib (and the working folders
+ * in ~/novaref exist) and returns its remote path, shell-quoted. Not fenced:
+ * it only ever adds a file named by its hash.
+ */
+function ensureScript(name) {
+    const script = remoteScript(name, cfg.remoteDir);
+    if (!uploaded.has(script.remote)) {
+        const dir = rq(cfg.remoteDir);
+        const there = sshUnfenced(`mkdir -p ${dir}/tmp ${dir}/backups ${dir}/state && { [ -f ${script.remote} ] && echo yes || echo no; }`);
+        if (there.stdout.trim() !== "yes") {
+            log(`uploading ${name} to ~/${cfg.remoteDir}/lib`);
+            sshUnfenced(receiveScript(script), { input: script.body });
+        }
+        uploaded.add(script.remote);
     }
-    helperReady = true;
+    return script.remote;
 }
+
+/** The helper, and the working folders in ~/novaref. */
+const ensureHelper = () => ensureScript("novaref_helper.py");
 
 /** Runs the remote helper and returns its parsed JSON result. */
 function helper(args, { front = null } = {}) {
-    ensureHelper();
+    const script = ensureHelper();
     const pre = front ? ["--front", front] : [];
-    const cmd = [cfg.python, `${rq(cfg.remoteDir)}/novaref_helper.py`,
+    const cmd = [cfg.python, script,
         ...[...pre, ...args].map(shq)].join(" ");
     // The old Mac's display sleeps after 10 idle minutes (energy-saver
     // setting, left alone) and the WindowServer then reports loginwindow as
     // frontmost. A user-activity assertion (`caffeinate -u`) wakes it
     // without touching any setting; no password is involved.
     const wakePrefix = front ? "(caffeinate -u -t 2 >/dev/null 2>&1 &); " : "";
-    let res = ssh(wakePrefix + cmd, { allowFail: true });
+    // graceS 0: a key sequence that loses the lock is stopped at once; the
+    // helper then lets go of the keys it holds.
+    const opts = { allowFail: true, graceS: 0 };
+    let res = ssh(wakePrefix + cmd, opts);
     let out = parseJsonLine(res.stdout + "\n");
     if (!out.ok && front && /frontmost: loginwindow/.test(out.error ?? "")) {
         // Display was asleep: give the wake a moment, then try once more.
         ssh("caffeinate -u -t 2 >/dev/null 2>&1");
-        res = ssh(wakePrefix + cmd, { allowFail: true });
+        res = ssh(wakePrefix + cmd, opts);
         out = parseJsonLine(res.stdout + "\n");
     }
     if (!out.ok) throw new NovarefError(out.error || "helper failed", { helper: out });
@@ -975,8 +1016,9 @@ async function cmdPilotsPull(args) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "novaref-pull-"));
     const res = spawnSync("bash", ["-c",
         `ssh ${sshArgs().map(shq).join(" ")} ${shq(target())} ` +
-        `${shq(`cd ${rq(cfg.pilotsDir)} && tar -cf - ${shq(name)}`)} ` +
+        `${shq(fenced(`cd ${rq(cfg.pilotsDir)} && tar -cf - ${shq(name)}`))} ` +
         `| tar -xf - -C ${shq(tmp)}`], { encoding: "utf8" });
+    throwIfLost(res.stderr);
     if (res.status !== 0) throw new NovarefError("pilot pull failed", { stderr: res.stderr.trim() });
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.rmSync(dest, { force: true });
@@ -1162,19 +1204,9 @@ export function pickLoopback(devices, name = DEFAULT_LOOPBACK) {
     return d;
 }
 
-let audioHelperReady = false;
-/** Runs remote/novaref_audio.py (uploaded next to the input helper) and parses its JSON line. */
+/** Runs remote/novaref_audio.py and parses its JSON line. */
 function audioHelper(args) {
-    if (!audioHelperReady) {
-        const body = fs.readFileSync(AUDIO_LOCAL);
-        const sha = createHash("sha1").update(body).digest("hex");
-        const dir = rq(cfg.remoteDir);
-        if (ssh(`cat ${dir}/novaref_audio.sha1 2>/dev/null || true`).stdout.trim() !== sha) {
-            ssh(`mkdir -p ${dir} && cat > ${dir}/novaref_audio.py && echo ${sha} > ${dir}/novaref_audio.sha1`, { input: body });
-        }
-        audioHelperReady = true;
-    }
-    const res = ssh([cfg.python, `${rq(cfg.remoteDir)}/novaref_audio.py`, ...args.map(shq)].join(" "), { allowFail: true });
+    const res = ssh([cfg.python, ensureScript("novaref_audio.py"), ...args.map(shq)].join(" "), { allowFail: true });
     const out = parseJsonLine(res.stdout + "\n");
     if (!out.ok) throw new NovarefError(`audio helper: ${out.error ?? res.stderr.trim()}`);
     return out;
@@ -1578,6 +1610,21 @@ async function runOnce(file, sc, { outRoot, pilotOverride, attempt }) {
     fs.copyFileSync(file, path.join(dir, "scenario.json"));
     const logPath = path.join(dir, "log.jsonl");
     const record = (obj) => fs.appendFileSync(logPath, JSON.stringify({ t: new Date().toISOString(), ...obj }) + "\n");
+    try {
+        return await runAttempt(file, sc, { name, dir, record });
+    } catch (e) {
+        if (!e.extra?.lock_lost) throw e;
+        // Someone else may be driving by now, so there is no cleaning up from
+        // here: every command is refused. The next driver's preflight finds
+        // what this run left behind and asks for `novaref recover`.
+        record({ phase: "lock-lost", error: e.message, ...e.extra });
+        const results = { ok: false, cmd: "run", dir, error: e.message, ...e.extra, needs_recover: true };
+        fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(results, null, 2) + "\n");
+        return results;
+    }
+}
+
+async function runAttempt(file, sc, { name, dir, record }) {
     // An entry is a path, or {"path": ..., "as": "Folder/Name"} to install
     // it under another name, possibly inside sub-folders of Plug-ins.
     const plugins = (sc.plugins ?? []).map((p) => typeof p === "string"
@@ -1682,6 +1729,7 @@ async function runOnce(file, sc, { outRoot, pilotOverride, attempt }) {
             }
         }
     } catch (e) {
+        if (e.extra?.lock_lost) throw e;
         failed = { error: e.message, ...e.extra };
         // A game that vanished while the scenario still needed it (not
         // quit by a step) is the retryable kind of failure.
@@ -1788,67 +1836,148 @@ const USAGE = `novaref — drive the original EV Nova on the reference Mac
   audio status | route [NAME] | restore           default output -> BlackHole loopback and back
   run <scenario.json> [--out dir] [--pilot local-pilot] [--retries N]
   lock [status]                                    who holds the drive lock, and the waiting queue
+  lock hold -- <command> [args]                    runs a local command under the drive lock
   priority [<owner> <n>|<owner> clear]             show / set a waiter owner's queue priority (higher first; default 0)
-Every command that drives the old Mac holds an exclusive lock (${"~/.config/novaref/lock"});
+Every command that drives the old Mac holds the drive lock, which lives on the old Mac itself;
 --lock-wait <s> (or NOVAREF_LOCK_WAIT) waits for it instead of failing.
 config: ${CONFIG_PATH}`;
 
 /** Commands that never drive the old Mac, so they run without the lock. */
 const LOCK_FREE = new Set(["status", "info", "pilot-make", "plugin-make", "lock", "priority", undefined]);
-const LOCK_PATH = expandHome(cfg.lockPath ?? "~/.config/novaref/lock");
+/**
+ * The lock file novaref used before the lock moved to the old Mac. Still taken
+ * while driving, so that a copy of novaref from back then on THIS computer
+ * stays out.
+ */
+const OLD_LOCK_PATH = expandHome(cfg.lockPath ?? "~/.config/novaref/lock");
+
+/** Runs a read-only (or lock-keeping) subcommand of novaref_lock.py. */
+function lockQuery(args) {
+    const out = parseJsonLine(sshUnfenced(`${shq(cfg.python)} ${ensureScript("novaref_lock.py")} ${args.map(shq).join(" ")}`).stdout);
+    if (!out.ok) throw new NovarefError("the lock script on the old Mac failed", out);
+    return out;
+}
 
 async function cmdLock(args) {
-    const { lockStatus } = await import("./lock.mjs");
-    const sub = args[0] ?? "status";
-    if (sub !== "status") throw new NovarefError("usage: novaref lock [status]");
-    const { listWaiters, readPriorities } = await import("./lock.mjs");
-    return {
-        ok: true, cmd: "lock", ...lockStatus({ lockPath: LOCK_PATH }),
-        priorities: readPriorities(LOCK_PATH),
-        queue: listWaiters({ lockPath: LOCK_PATH }).map((w) => ({
-            owner: w.owner, priority: w.priority, pid: w.pid,
-            waiting_s: Math.round((Date.now() - w.enqueued) / 1000), cmd: w.cmd,
-        })),
-    };
+    if (args[0] === "hold") return cmdLockHold(args.slice(1));
+    if ((args[0] ?? "status") !== "status") throw new NovarefError("usage: novaref lock [status] | lock hold -- <command> [args]");
+    const { ok, ...state } = lockQuery(["status"]);
+    const old = lockStatus({ lockPath: OLD_LOCK_PATH });
+    return { ok, cmd: "lock", host: cfg.host, ...state,
+        ...(old.verdict === "held" ? { old_local_lock: { path: old.path, ...old.record } } : {}) };
+}
+
+/**
+ * `novaref lock hold -- <command> [args]`: runs a local command while this
+ * process holds the lock. novaref commands inside it use this lock (through
+ * NOVAREF_LOCK_TOKEN). A script that calls ssh itself should put $NOVAREF_GUARD
+ * and ONE quoted argument where its remote command was, to be fenced too. If
+ * the lock is lost the command is stopped.
+ */
+async function cmdLockHold(args) {
+    if (args[0] === "--") args = args.slice(1);
+    if (!args.length) throw new NovarefError("usage: novaref lock hold -- <command> [args]");
+    const child = spawn(args[0], args.slice(1), { stdio: "inherit", env: { ...process.env,
+        NOVAREF_LOCK_TOKEN: driveLock.token,
+        NOVAREF_GUARD: guardPrefix({ python: cfg.python, script: lockScript(), token: driveLock.token }) } });
+    let lostWhy = null;
+    driveLock.lost.then((why) => {
+        lostWhy = why;
+        child.kill("SIGTERM");
+        setTimeout(() => child.kill("SIGKILL"), 5000).unref();
+    });
+    driveLock.onSignal = (sig) => child.kill(sig);
+    const { code, signal, error } = await new Promise((resolve) => {
+        child.once("error", (e) => resolve({ error: e.message }));
+        child.once("close", (code, signal) => resolve({ code, signal }));
+    });
+    return { ok: code === 0 && lostWhy === null, cmd: "lock hold", command: args, exit_code: code ?? null,
+        ...(signal ? { signal } : {}), ...(error ? { error } : {}),
+        ...(lostWhy !== null ? { lock_lost: true, error: `lost the drive lock (${lostWhy}); the command was stopped` } : {}) };
 }
 
 /** `novaref priority [<owner> <n>|<owner> clear]`: the hub's queue order. */
 async function cmdPriority(args) {
-    const { readPriorities, setPriority } = await import("./lock.mjs");
-    if (args.length === 0) return { ok: true, cmd: "priority", priorities: readPriorities(LOCK_PATH) };
     const [owner, value] = args;
-    if (!owner || value === undefined) throw new NovarefError("usage: novaref priority [<owner> <n>|<owner> clear]");
-    const n = value === "clear" ? null : Number(value);
-    if (n !== null && !Number.isFinite(n)) throw new NovarefError(`priority must be a number or "clear": ${value}`);
-    return { ok: true, cmd: "priority", priorities: setPriority(owner, n, LOCK_PATH) };
+    if (args.length && (!owner || value === undefined)) throw new NovarefError("usage: novaref priority [<owner> <n>|<owner> clear]");
+    if (args.length && value !== "clear" && !(value !== "" && Number.isFinite(Number(value)))) {
+        throw new NovarefError(`priority must be a number or "clear": ${value}`);
+    }
+    return { cmd: "priority", ...lockQuery(["priority", ...(args.length ? [owner, value] : [])]) };
+}
+
+/**
+ * Takes the drive lock: the real one on the old Mac, then the old local file.
+ * Returns {token, lost, release}. With NOVAREF_LOCK_TOKEN set (inside a
+ * `lock hold`), that lock is used as it is: the old Mac checks the token.
+ */
+async function takeDriveLock(cmdText, waitS) {
+    const script = lockScript();
+    if (process.env.NOVAREF_LOCK_TOKEN) {
+        ensureScript("novaref_lock.py");
+        return { token: process.env.NOVAREF_LOCK_TOKEN, lost: new Promise(() => { }), release: async () => null };
+    }
+    const t0 = Date.now();
+    const owner = process.env.NOVAREF_OWNER ?? process.cwd();
+    const seal = await acquireSealLock({
+        sshCommand: ["ssh", ...sshArgs(ALONE), target()], python: cfg.python, script,
+        spec: { owner, machine: cfg.machine, pid: process.pid, cmd: cmdText, wait: waitS, silence: cfg.lockSilenceS },
+        onQueued: (q) => log(`waiting for the drive lock: ${q.ahead} in front, held by ${q.holder?.owner ?? "nobody"}`),
+    });
+    uploaded.add(script.remote);
+    if (seal.after) log(`the last holder did not finish cleanly: ${JSON.stringify(seal.after)}`);
+    try {
+        const old = await acquireLock({ lockPath: OLD_LOCK_PATH, owner, cmd: cmdText,
+            waitMs: Math.max(0, waitS * 1000 - (Date.now() - t0)) });
+        process.once("exit", old.release);
+        return { ...seal, release: () => { old.release(); return seal.release(); } };
+    } catch (e) {
+        await seal.release();
+        if (e.holder) e.message = `a novaref from before the lock moved to the old Mac is driving from this computer: ${e.message}`;
+        throw e;
+    }
 }
 
 async function main(argv) {
-    // --lock-wait <s> (any position) waits that long for another agent's
-    // command to finish instead of failing at once.
-    argv = [...argv];
-    const waitS = Number(takeOpt(argv, "--lock-wait") ?? process.env.NOVAREF_LOCK_WAIT ?? 0);
-    const [cmd] = argv;
+    // --lock-wait <s> (any position, but not inside `lock hold`'s command)
+    // waits that long for another driver to finish instead of failing at once.
+    const split = argv[0] === "lock" && argv.includes("--") ? argv.indexOf("--") : argv.length;
+    const own = argv.slice(0, split);
+    const waitS = Number(takeOpt(own, "--lock-wait") ?? process.env.NOVAREF_LOCK_WAIT ?? 0);
+    if (!Number.isFinite(waitS)) throw new NovarefError("--lock-wait needs a number of seconds");
+    argv = [...own, ...argv.slice(split)];
+    const [cmd, sub] = argv;
     // `audio status` only reads the devices, like `status`.
-    if (LOCK_FREE.has(cmd) || (cmd === "audio" && (argv[1] ?? "status") === "status")) return dispatch(argv);
-    const { acquireLock } = await import("./lock.mjs");
-    let lock;
+    if ((LOCK_FREE.has(cmd) && !(cmd === "lock" && sub === "hold")) || (cmd === "audio" && (sub ?? "status") === "status")) {
+        lockFree = true;
+        return dispatch(argv);
+    }
     try {
-        lock = await acquireLock({ lockPath: LOCK_PATH, cmd: argv.join(" ").slice(0, 200), waitMs: waitS * 1000 });
+        driveLock = await takeDriveLock(argv.join(" ").slice(0, 200), waitS);
     } catch (e) {
-        if (!e.holder) throw e;
-        return { ok: false, cmd, error: e.message, lock_holder: e.holder };
+        if (!e.holder && !e.refused) throw e;
+        return { ok: false, cmd, error: e.message, lock_holder: e.holder ?? null, ...(e.queue?.length ? { lock_queue: e.queue } : {}) };
     }
-    if (lock.tookOverStale) log(`took over a stale lock: ${JSON.stringify(lock.tookOverStale)}`);
-    const onSignal = (sig) => { lock.release(); process.exit(sig === "SIGINT" ? 130 : 143); };
-    process.once("SIGINT", onSignal);
-    process.once("SIGTERM", onSignal);
-    process.once("exit", lock.release);
+    const onSignal = async (sig) => {
+        if (driveLock.onSignal) { driveLock.onSignal(sig); return; } // `lock hold`: its command ends first
+        driveLock.token = null; // the step in progress sends nothing more
+        await driveLock.release();
+        process.exit(sig === "SIGINT" ? 130 : 143);
+    };
+    process.on("SIGINT", onSignal);
+    process.on("SIGTERM", onSignal);
+    let result;
+    let problem;
     try {
-        return await dispatch(argv);
+        result = await dispatch(argv);
     } finally {
-        lock.release();
+        problem = await driveLock.release();
+        if (problem) log(`the drive lock was not ours to the end: ${problem}`);
     }
+    // Each remote command of novaref's own was checked when it ran; of the
+    // command of a `lock hold` nobody knows.
+    if (problem && cmd === "lock" && result.ok) return { ...result, ok: false, lock_lost: true, error: `lost the drive lock (${problem})` };
+    return result;
 }
 
 async function dispatch(argv) {
@@ -1886,7 +2015,7 @@ async function dispatch(argv) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     main(process.argv.slice(2)).then((res) => {
         emit(res);
-        process.exitCode = res.ok ? 0 : 1;
+        process.exitCode = res.ok ? 0 : res.exit_code || 1;
     }, (e) => {
         emit({ ok: false, cmd: process.argv[2] ?? null, error: e.message, ...(e.extra ?? {}) });
         process.exitCode = 1;

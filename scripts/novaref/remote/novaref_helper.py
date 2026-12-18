@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
 """novaref remote helper: runs on the reference Mac (macOS 10.13, system
-/usr/bin/python 2.7 + PyObjC Quartz). Uploaded to ~/novaref by the novaref
-CLI; every subcommand prints exactly one JSON line on stdout.
+/usr/bin/python 2.7 + PyObjC Quartz). Uploaded to ~/novaref/lib by the
+novaref CLI; every subcommand prints exactly one JSON line on stdout.
+
+Everything that posts input only runs under the drive lock: the CLI starts it
+through `novaref_lock.py guard`, which sets NOVAREF_LOCK_TOKEN, checks the
+lock and sends SIGTERM if the lock is lost meanwhile. On SIGTERM this script
+lets go of every key and button it holds and exits.
 
 Input is posted with CGEventPost at kCGHIDEventTap from an event source in
 kCGEventSourceStateHIDSystemState, so it updates the HID key state that a
@@ -26,10 +31,13 @@ Subcommands:
   click x y [button] [count] [hold_ms]
   drag x1 y1 x2 y2 [steps] [ms]
   move x y
+  release-held               lets go of keys an earlier `keys` left down
 """
 from __future__ import print_function
 
 import json
+import os
+import signal
 import sys
 import time
 
@@ -127,6 +135,52 @@ def keycode(name):
     raise ValueError('unknown key %r' % name)
 
 
+class Stopped(BaseException):
+    """SIGTERM: this run lost the drive lock."""
+
+
+def on_sigterm(_sig, _frame):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise Stopped()
+
+
+# Key codes that are down, and the mouse button as (up event, x, y, button).
+# A {"down": "Up"} may be released by a LATER command, so the codes still down
+# at the end of one are kept in a file for the next one, and for whoever has
+# to let go of them after the run is lost.
+KEYS_DOWN = set()
+MOUSE_DOWN = []
+HELD_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'state', 'held_keys.json')
+
+
+def load_held():
+    try:
+        with open(HELD_FILE) as f:
+            KEYS_DOWN.update(int(k) for k in json.load(f)['keys'])
+    except (IOError, OSError, ValueError, KeyError):
+        pass
+
+
+def save_held():
+    if KEYS_DOWN:
+        with open(HELD_FILE, 'w') as f:
+            json.dump({'keys': sorted(KEYS_DOWN), 'helper': os.path.abspath(__file__)}, f)
+    elif os.path.exists(HELD_FILE):
+        os.unlink(HELD_FILE)
+
+
+def release_held():
+    held_flags[0] = 0
+    codes = sorted(KEYS_DOWN)
+    for code in codes:
+        post_key(code, False, 0)
+    for kind, x, y, button in MOUSE_DOWN:
+        Quartz.CGEventPost(TAP, mouse(kind, x, y, button))
+    del MOUSE_DOWN[:]
+    save_held()
+    return codes
+
+
 # Modifier flags currently held down by explicit {"down": "shift"} steps,
 # applied to every key event so the app sees a consistent state.
 held_flags = [0]
@@ -135,7 +189,11 @@ held_flags = [0]
 def post_key(code, down, flags):
     ev = Quartz.CGEventCreateKeyboardEvent(SOURCE, code, down)
     Quartz.CGEventSetFlags(ev, flags | held_flags[0])
+    if down:
+        KEYS_DOWN.add(code)
     Quartz.CGEventPost(TAP, ev)
+    if not down:
+        KEYS_DOWN.discard(code)
 
 
 def press(name, mods, hold_ms):
@@ -303,7 +361,10 @@ def do_click(x, y, button='left', count=1, hold_ms=60, mods=''):
                 # A long press (wave 12, held scroll arrows): stamp the
                 # release too, so a recording can be cut at both ends.
                 stamp('clickup', '%s,%s' % (x, y))
+            MOUSE_DOWN[:] = [(up_t, x, y, btn)]
             Quartz.CGEventPost(TAP, ev)
+            if kind == up_t:
+                del MOUSE_DOWN[:]
             sleep_ms(hold_ms if kind == down_t else 40)
     if mod_codes:
         sleep_ms(60)
@@ -335,6 +396,7 @@ def cmd_drag(x1, y1, x2, y2, steps=20, ms=400):
     Quartz.CGEventPost(TAP, mouse(Quartz.kCGEventMouseMoved, x1, y1, btn))
     sleep_ms(40)
     stamp('drag', '%s,%s' % (x1, y1))
+    MOUSE_DOWN[:] = [(up_t, x1, y1, btn)]
     Quartz.CGEventPost(TAP, mouse(down_t, x1, y1, btn))
     sleep_ms(60)
     for i in range(1, steps + 1):
@@ -343,6 +405,7 @@ def cmd_drag(x1, y1, x2, y2, steps=20, ms=400):
         Quartz.CGEventPost(TAP, mouse(drag_t, x, y, btn))
         sleep_ms(ms / float(steps))
     Quartz.CGEventPost(TAP, mouse(up_t, x2, y2, btn))
+    del MOUSE_DOWN[:]
     out({'ok': True, 'cmd': 'drag', 'from': [x1, y1], 'to': [x2, y2]})
 
 
@@ -422,7 +485,15 @@ def main(argv):
     if not argv:
         raise SystemExit(__doc__)
     cmd, args = argv[0], argv[1:]
+    posts_input = cmd not in ('info', 'clock')
+    if posts_input:
+        if not os.environ.get('NOVAREF_LOCK_TOKEN'):
+            out({'ok': False, 'cmd': cmd, 'error': 'input needs the drive lock (run it through novaref)'})
+            return 1
+        signal.signal(signal.SIGTERM, on_sigterm)
     try:
+        if posts_input:
+            load_held()
         if front:
             ensure_front(front)
         if cmd == 'info':
@@ -446,12 +517,22 @@ def main(argv):
             cmd_wheel(float(args[0]), float(args[1]), int(args[2]),
                       int(args[3]) if len(args) > 3 else 1,
                       int(args[4]) if len(args) > 4 else 100)
+        elif cmd == 'release-held':
+            out({'ok': True, 'cmd': cmd, 'released': release_held()})
         elif cmd == 'clock':
             out({'ok': True, 'cmd': 'clock'})
         else:
             out({'ok': False, 'error': 'unknown helper command %s' % cmd})
             return 2
+        if posts_input:
+            save_held()
+    except Stopped:
+        out({'ok': False, 'cmd': cmd, 'error': 'stopped: this run lost the drive lock',
+             'released': release_held()})
+        return 1
     except Exception as e:
+        if posts_input:
+            save_held()
         out({'ok': False, 'cmd': cmd, 'error': '%s: %s' % (
             type(e).__name__, e)})
         return 1
