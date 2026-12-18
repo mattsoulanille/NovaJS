@@ -87,6 +87,49 @@ function buildPackType4Pict(cmpCount: 3 | 4, planes: number[][][]): DataView {
     return new DataView(new Uint8Array(bytes).buffer);
 }
 
+describe("PICTParse packType 1 at 32 bits (unpacked xRGB)", () => {
+    /** A directBitsRect whose pixmap is `bounds` ([x, y, width, height]) of
+     * 4-byte pixels and whose source rectangle is `source`. */
+    function unpacked(bounds: number[], source: number[], pixels: number[],
+        rowBytes = bounds[2] * 4): DataView {
+        const b = new Bytes();
+        const rect = ([x, y, w, h]: number[]) => {
+            b.u16(y); b.u16(x); b.u16(y + h); b.u16(x + w);
+        };
+        pictHeader(b, source[2], source[3]);
+        b.u16(0x009A); b.u32(0); b.u16(0x8000 | rowBytes); rect(bounds);
+        b.u16(0); b.u16(1); b.zeros(12);                    // packType 1
+        b.u16(16); b.u16(32); b.u16(3); b.u16(8); b.zeros(12);
+        rect(source); rect(source); b.u16(0);
+        b.push(...pixels);
+        b.u16(0x00FF);
+        return b.dataView();
+    }
+
+    it("reads a one-pixel-wide strip (Polycon's button middles), ignoring "
+        + "the high byte", () => {
+        const png = new PICTParse(unpacked([0, 0, 1, 2], [0, 0, 1, 2],
+            [0, 12, 34, 56, 90, 78, 90, 123])).PNG;
+        expect([png.width, png.height]).toEqual([1, 2]);
+        expect([...png.data]).toEqual([12, 34, 56, 255, 78, 90, 123, 255]);
+    });
+
+    it("takes the source rectangle's part of the pixmap", () => {
+        const pixels = [1, 2, 3, 4, 5, 6].flatMap(v => [0, v, v, v]);
+        const png = new PICTParse(unpacked([10, 20, 2, 3], [11, 21, 1, 2], pixels)).PNG;
+        expect([...png.data]).toEqual([4, 4, 4, 255, 6, 6, 6, 255]);
+    });
+
+    it("rejects a pixmap its data cannot hold, or a source outside it", () => {
+        expect(() => new PICTParse(unpacked([0, 0, 1, 60000], [0, 0, 1, 60000], [])))
+            .toThrow();
+        expect(() => new PICTParse(unpacked([0, 0, 2, 1], [0, 0, 2, 1],
+            [0, 0, 0, 0], 4))).toThrowError("Short unpacked RGB row");
+        expect(() => new PICTParse(unpacked([0, 0, 1, 1], [0, 0, 1, 2],
+            [0, 0, 0, 0]))).toThrowError("Unpacked RGB source is outside its pixmap");
+    });
+});
+
 describe("PICTParse packType 4 (component-packed direct bits)", () => {
     const R = [[10, 20, 30, 40], [11, 21, 31, 41]];
     const G = [[50, 60, 70, 80], [51, 61, 71, 81]];

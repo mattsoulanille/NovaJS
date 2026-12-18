@@ -394,6 +394,10 @@ class PICTParse {
             this.skipRegion();
         }
 
+        if (px.packType === 1 && px.pixelSize === 32 && px.cmpSize === 8) {
+            return this.readUnpackedRgb(px.rowBytes, px.bounds, sourceRect);
+        }
+
         var raw, pxArray, pxShortArray: Array<number>;
 
         if (px.packType === 3) {
@@ -514,6 +518,42 @@ class PICTParse {
         }
         return png;
 
+    }
+
+    /**
+     * packType 1 at 32 bits: whole rows of 4-byte xRGB pixels, neither
+     * PackBits-compressed nor split into component planes, with no byte
+     * count before a row (Polycon's one-pixel-wide button strips, PICTs
+     * 7501 / 7504 / 7507). The high byte is ignored, as for packed RGB.
+     * The data holds `bounds`' rows; the picture is the part of them
+     * `source` names. Everything is checked before the image is allocated.
+     */
+    readUnpackedRgb(rowBytes: number,
+        bounds: ReturnType<PICTParse['readWHRect']>,
+        source: ReturnType<PICTParse['readWHRect']>): PNG {
+        const left = source.x - bounds.x;
+        const top = source.y - bounds.y;
+        if (source.width <= 0 || source.height <= 0 || left < 0 || top < 0
+            || left + source.width > bounds.width
+            || top + source.height > bounds.height) {
+            throw new Error("Unpacked RGB source is outside its pixmap");
+        }
+        if (rowBytes < bounds.width * 4) {
+            throw new Error("Short unpacked RGB row");
+        }
+        const data = this.readData(rowBytes * bounds.height);
+        const png = new PNG({ width: source.width, height: source.height });
+        for (let y = 0; y < source.height; y++) {
+            for (let x = 0; x < source.width; x++) {
+                const from = (top + y) * rowBytes + (left + x) * 4;
+                const to = (y * source.width + x) * 4;
+                png.data[to] = data.getUint8(from + 1);
+                png.data[to + 1] = data.getUint8(from + 2);
+                png.data[to + 2] = data.getUint8(from + 3);
+                png.data[to + 3] = 0xFF;
+            }
+        }
+        return png;
     }
 
     /**

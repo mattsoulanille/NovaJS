@@ -75,6 +75,51 @@ function ima4Packet(predictor: number, stepIndex: number, nibbles: number[]): nu
     return bytes;
 }
 
+/** An extended (extSH) sampled sound header, without its samples. */
+function extSoundHeader(b: ResourceBuilder, rate: number, channels: number,
+    frames: number, sampleSize: number) {
+    return b
+        .uint32(0)              // samplePtr
+        .uint32(channels)       // numChannels
+        .uint32(Math.round(rate * (1 << 16)))
+        .uint32(0).uint32(0)    // loopStart, loopEnd
+        .uint8(0xff)            // encode: extSH
+        .uint8(60)              // baseFrequency
+        .uint32(frames)         // numFrames
+        .skip(22)               // AIFFSampleRate .. AESRecording
+        .uint16(sampleSize)
+        .skip(14);              // futureUse1-4
+}
+
+describe("SndResource extended PCM (Polycon's snd 602)", () => {
+    it("reads interleaved signed big-endian 16-bit frames", () => {
+        const { sound } = buildSnd(b => extSoundHeader(b, 22050, 2, 2, 16)
+            .int16(-32768).int16(32767).int16(-45).int16(0));
+        expect(sound.rate).toBe(22050);
+        expect(sound.channels).toBe(2);
+        expect(sound.pcm.bitsPerSample).toBe(16);
+        expect([...sound.pcm.data]).toEqual([-32768, 32767, -45, 0]);
+    });
+
+    it("reads 8-bit frames as unsigned, silence at 0x80", () => {
+        const { sound } = buildSnd(b => extSoundHeader(b, 11025, 1, 3, 8)
+            .uint8(0).uint8(0x80).uint8(0xff));
+        expect(sound.pcm.bitsPerSample).toBe(8);
+        expect([...sound.pcm.data]).toEqual([0, 0x80, 0xff]);
+        expect(sound.samples[1]).toBe(0);
+    });
+
+    it("rejects a length the data cannot hold, no channels, or another depth", () => {
+        const read = (channels: number, frames: number, depth: number) => () =>
+            buildSnd(b => extSoundHeader(b, 22050, channels, frames, depth).int16(0)).sound;
+        expect(read(1, 1, 16)).not.toThrow();
+        expect(read(1, 2, 16)).toThrowError(/^bad extended sound/);
+        expect(read(0x10000, 0x10000, 16)).toThrowError(/^bad extended sound/);
+        expect(read(0, 1, 16)).toThrowError(/^bad extended sound/);
+        expect(read(1, 1, 24)).toThrowError("unsupported extended sound depth 24");
+    });
+});
+
 describe("SndResource", () => {
     let s1: SndResource;
     let s2: SndResource;

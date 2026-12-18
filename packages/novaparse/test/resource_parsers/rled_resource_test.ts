@@ -143,4 +143,23 @@ describe("RledResource frames that end early", () => {
         expect([...frames[0].data.subarray(0, 4)]).toEqual([255, 0, 0, 255]);
         expect([...frames[0].data.subarray(4, 12)]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
     });
+
+    it("start the next frame at its own first row", () => {
+        const frames = new RledResource(new ResourceBuilder()
+            .uint16(1).uint16(2).uint16(16).uint16(0).uint16(2).skip(6)
+            .uint32(0x01000000).uint32(0x02000002).uint16(0x7C00).uint16(0).uint32(0)
+            .uint32(0x01000000).uint32(0x02000002).uint16(0x001F).uint16(0).uint32(0)
+            .resource("rlëD", 503), defaultIDSpace).frames;
+        expect(frames.map(f => [...f.data])).toEqual([
+            [255, 0, 0, 255, 0, 0, 0, 0], [0, 0, 255, 255, 0, 0, 0, 0]]);
+    });
+
+    it("do not excuse a frame with more lines than it has rows", () => {
+        const rled = new RledResource(new ResourceBuilder()
+            .uint16(1).uint16(1).uint16(16).uint16(0).uint16(1).skip(6)
+            .uint32(0x01000000).uint32(0x01000000)
+            .uint32(0x02000002).uint16(0x7C00).uint16(0).uint32(0)
+            .resource("rlëD", 504), defaultIDSpace);
+        expect(() => rled.frames).toThrowError(/wrong number of lines in frame/);
+    });
 });

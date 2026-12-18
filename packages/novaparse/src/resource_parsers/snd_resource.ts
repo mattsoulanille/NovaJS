@@ -207,7 +207,7 @@ class Sample {
     /**
      * The sample data in the depth it is stored at, ready to be handed to a
      * consumer verbatim: unsigned bytes for a plain 8-bit (stdSH) sound,
-     * signed 16-bit for an ima4-compressed one. Nothing is resampled,
+     * signed 16-bit for an ima4-compressed or 16-bit one. Nothing is resampled,
      * requantized or filtered — the whole point is that this is the original
      * waveform, bit for bit where the source is already PCM.
      */
@@ -234,7 +234,31 @@ class Sample {
             }
             throw new Error(`unknown compression format ${this.format} (currently only ima4 supported)`);
         }
-        throw new Error(`long headers unsupported`);
+        // An extended header (extSH, encode 0xff; Polycon's snd 602): plain
+        // PCM, `length` frames of one interleaved sample per channel, 8-bit
+        // unsigned or 16-bit signed big-endian.
+        const { sampleSize } = this;
+        if (sampleSize !== 8 && sampleSize !== 16) {
+            throw new Error(`unsupported extended sound depth ${sampleSize}`);
+        }
+        const count = this.length * this.nchannels;
+        if (this.nchannels < 1
+            || count * (sampleSize / 8) > r.dat.byteLength - r.i) {
+            throw new Error(`bad extended sound: ${this.length} frames of `
+                + `${this.nchannels} channels at ${sampleSize} bits`);
+        }
+        if (sampleSize === 8) {
+            const data = new Uint8Array(count);
+            for (let i = 0; i < count; i++) {
+                data[i] = r.read("B");
+            }
+            return { bitsPerSample: 8, data };
+        }
+        const data = new Int16Array(count);
+        for (let i = 0; i < count; i++) {
+            data[i] = r.read("h");
+        }
+        return { bitsPerSample: 16, data };
     }
 
     /**
@@ -311,7 +335,8 @@ export class SndResource extends BaseResource {
     // sound commands: http://mirror.informatimago.com/next/developer.apple.com/documentation/mac/Sound/Sound-47.html#HEADING47-0
     // http://mirror.informatimago.com/next/developer.apple.com/documentation/mac/Sound/Sound-44.html#HEADING44-0
 
-    //ok, so, nova only uses ima4 and 8 bit pcm samples, so lets just read those
+    // The stock data uses only ima4 and 8-bit PCM; a conversion may carry
+    // extended (16-bit or multi-channel) PCM too.
     get sound(): ParsedSound {
         const r = new Reader(this.data);
         const format = r.read("H");
