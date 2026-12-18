@@ -41412,6 +41412,45 @@ beams); high for 7's front sectors (the side and rear ones weren't run on NPCs).
 `bl_lead.txt`, `bl_leadw.txt`, `tools/blindscan.mjs`, `beamscan.py`,
 `leadscan.py`.
 
+### A jammed 0x8000 missile and its parent (wave 55), NOVAREF_OWNER=wave55: about one jammed missile in eight (59 of about 466, 13%; 95% range 10-16%) turns back and hits the ship that fired it; the rest fly straight on (2026-12-18)
+
+**Question** (wave 5 saw "a few in 49"): how often does a jammed missile with
+wëap Seeker 0x8000, "may attack parent ship if jammed", turn on its parent?
+NovaJS: 10%, eyeballed.
+
+**Rig.** Run-only `scripts/novaref/kits/w55_parent.mjs` on wave 5's rig: the
+kit's JamM Parent V100 (wëap 236, Seeker 0x8000, JamVuln 100, GuidedTurn 60) as a
+primary with Reload 5 and 600 shield damage; the target, 900 px east, carries one
++100 jammer (oütf 522, ModType 33), so every missile is jammed; the player (Kit
+Lancer Lite, 30000 shield, no recharge) sits still with Space held 40.1 s. Each
+hit on the player takes 3 px off his shield bar (`tools/shieldbar.py`).
+
+| run | trigger | launched (one per 0.172 s: Reload 5 at 29.1 ticks a second) | hits on the player | hits on the target |
+|---|---|---|---|---|
+| parent_c | 40.07 s | about 233 | 27 | 0 |
+| parent_d | 40.07 s | about 233 | 32 | not read |
+
+(`parent_c`'s recording agrees on the launches: one of the four exit points
+flashes every 0.70 s, i.e. one launch per 0.175 s. `parent_a` / `parent_b` are
+void: wave 51 reused wave 5's jammer hull, shïp 777, so nothing was jammed.)
+
+**Findings.**
+1. **59 of about 466 jammed missiles hit their parent: 13%** (95%: 10-16%). It
+   is a floor for "turned on the parent" if some missed him, but the turned
+   missiles seen on the frame sheets curl round and come straight back.
+2. The others fly straight on along the launch heading.
+
+**NovaJS (main 6cca6451):** `ATTACK_PARENT_IF_JAMMED_PROBABILITY` = 0.1
+(`N/nova_plugin/combat/jamming_plugin.ts:128`): **close**, at the low end of the
+range. **Proposed:** 0.125 (one in eight, GUESS for the round number), and
+replace "eyeballed" in its comment by this measurement.
+
+Confidence: high for 10-16% at full jamming (JamVuln 100, jamming 100, one
+missile); not tried at partial jamming, or for an NPC parent.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/parent_c`,
+`parent_d`, `parent_c2_sheet.png`, `tools/shieldbar.py`, `tools/launches.py`.
+
 ## Pending
 
 | id | question | status |
