@@ -41153,6 +41153,100 @@ apart); medium for the 31 px fleet spacing (radar-limited) and for +-800 px
 `old/*.jsonl` (the two older recordings' radar), `tools/arrivals.py`,
 `tools/jumpnorm.py`.
 
+### The shän ShieldImage (wave 55), NOVAREF_OWNER=wave55: any hit on a ship whose shield is still up lights its shield image, whatever the weapon or the damage (bolt, beam, blast, ion, armor-only, even 0 damage); it is ADDED over the hull at the shield's remaining fraction and fades in a straight line, 1/32 each 1/30 s (0.98 s from a full shield); a new hit starts it again, a beam holds it; a shot that passes through shields, and any hit at or down to 0 shield, shows nothing; on NPCs and the player alike (2026-12-18)
+
+**Question.** NovaJS never draws the shield bubble. When does the original,
+for how long, does it fade, which frame, what do repeated hits do, how is it
+blended? Matthew pointed at Extra Outfits v18's shield-bubbles plug-in.
+
+**Who has one** (`tools/shansurvey.mjs`, ShieldImageID > 0). Of the 289 stock
+shäns: **none**. In Matthew's library (`tmp/evn_test`):
+
+| scenario | shäns with a shield image |
+|---|---|
+| ShieldBubbles v1 (Extra Outfits / Plug pack V18 / World of the Wraith / Xtra Outfts Custom) | 302 of 309: every stock ship |
+| SuperNova Graphics, files 01-07 and 09-22 | 286 of 287 |
+| White Dwarf | 238 of 245 |
+| Colosseum | 61 of 62 |
+| Polycon | 41 of 89 |
+| Acheron (with Renegade Enhance) | 17 of 18 |
+| Singularity | 5 of 13 |
+| ARPIA2, CSE New Switzerland | 1 each |
+
+Nearly all are ONE frame, a few px bigger than the hull (Starbridge 48 px, its
+bubble 50 px). Colosseum has three with 36 frames. So stock play loses nothing,
+but a whole optional plug-in and several total conversions show it on every hit.
+
+**Rig.** Run-only `scripts/novaref/kits/w55_shield.mjs` over the test kit, at
+Kit Sub Range: the player on the port, one ship 150 px north (mïsn 1023).
+`sh_kit`: both hulls a 48 px disc of one blue, the shield image ONE 96 px disc
+of one brown, shield 3000, no recharge. Nine secondaries, two taps each, and a
+rapid primary. `sh_npc`: the ship hostile with a 1-damage bolt every 1.5 s, the
+image a 36-frame ring with a spoke, the player turning 14 s. `sh_bub`: the real
+**ShieldBubbles v1** (Matthew's Mac original, installed for the run, removed
+after) on a stock Leviathan (target) and Starbridge (player). 60 fps window
+recordings; the colour of fixed patches per frame (`tools/patch.mjs`).
+
+**Readings** (`sh_kit`; rim = bubble over black, R of RGB; the target panel's
+shield):
+
+| hit | shield after it | bubble? | peak | gone after |
+|---|---|---|---|---|
+| 1-damage bolt (twice) | 99% | yes | 111 | 0.98 s |
+| 300-damage bolt, 1st / 2nd | 89% / 79% | yes | 102 / 88 | 0.87 / 0.80 s |
+| armor-only bolt (shield damage 0) (twice) | 79% | yes | 88 | 0.78 / 0.80 s |
+| 0-damage bolt (twice) | 79% | **yes** | 88 | 0.78 s |
+| ionization-only bolt (twice) | 79% | yes | 88 | 0.77 / 0.78 s |
+| wëap 0x0020 "passes through shields" (twice) | armor hit | **no** | 0 | |
+| beam, about 1.1 s | 77% | yes | 88-89 throughout | 0.75 s after its last damage |
+| blast only (300 px, no direct hit) (twice) | 77% | yes | 88 | 0.75 / 0.77 s |
+| 1-damage bolts every 4 frames for 1.5 s | 77% | yes | back to 88 at each hit | 0.65 s after the last |
+| the bolt that takes the shield to 0 | 0 | **no** | 0 | |
+| bolts at 0 shield (armor hits; four kinds) | 0 | **no** | 0 | |
+
+The fade (first hit, R at 0.067 s steps): 102, 95, 88, 78, 71, 64, 64, 49, 42,
+35, 37, 29, 22, 16, 7, 0: straight, in about 32 even steps from full. Over the
+blue hull (blue 118) the same frames read red 101 / blue 178, and 87 / 169: the
+hull's own colour PLUS the bubble, so it is added, not blended over.
+
+**Findings.**
+1. **Every hit the shield takes part in shows it**: its damage doesn't matter
+   (0 too), nor whether the shot is a bolt, a beam, a blast or an ion shot.
+2. **Not** a weapon that passes through shields, and not a hit that leaves the
+   shield at 0 or finds it there. Armor hits show nothing.
+3. **The peak is the shield's remaining fraction** (99% 111, 89% 102, 79% 88:
+   32 / 29 / 26 of 32 steps), read after the hit.
+4. **It fades at a fixed rate**, one 32nd every 1/30 s, so a weak shield's
+   bubble is both dimmer and shorter: duration = fraction x about 1 s.
+5. **A hit sets it to the peak again** (no stacking). A beam does so every
+   frame: it holds.
+6. **Additive**, above the hull, centred on the ship.
+7. **The player's own ship shows it** exactly as NPCs do.
+8. **The frame:** with 36 frames, the one for the ship's heading (spoke on the
+   nose while turning, median 0.9 degrees, 290 frames over 31 headings). With
+   one frame, that one at every heading. The BaseSetCount x FramesPer form
+   wasn't run.
+9. **ShieldBubbles' real art behaves the same**: rim 236 -> 43 over 0.8 s at
+   100%, 182 -> 19 over 0.73 s at 79%, nothing for the pass-through shot, the
+   draining shot and the armor hits. (Its rlëD ids, 14025-17610, load fine, so
+   the README's "rlëD ids above 1999 crash the game" isn't general.)
+
+**NovaJS (main 6cca6451):** `ShipAnimationSystem`
+(`N/display/ship_animation_plugin.ts:328-335`) always hides the parsed
+`shieldImage` sprite: **mismatch**. **Proposed:** a display-only value per ship,
+`alpha32`: on any hit that isn't a shield-passing weapon's and leaves shield >
+0, set it to round(32 x shield / max shield); take 1 off every 1/30 s; draw the
+image above the hull at `alpha32 / 32` with the ADD blend, frame = heading frame
+(frame 0 if there is one). It needs a per-ship "last shield hit" signal on the
+display side that also fires for 0-damage hits; no sim change beyond that.
+
+Confidence: high for 1-7 and 9 (one to four repeats of each case on the kit
+hull, then all again on real art); high for 8 as far as it goes.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/sh_kit`,
+`sh_npc`, `sh_bub` (`patch.jsonl` beside each recording), `sh_bub_sheet.png`,
+`shansurvey.txt`, `tools/patch.mjs`, `tools/spokes.py`.
+
 ## Pending
 
 | id | question | status |
