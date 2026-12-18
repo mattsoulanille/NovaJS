@@ -41590,8 +41590,12 @@ destroyed, with 0x0080: still, as the Bible says. A destroyed one wasn't seen.
 s) to Leave (27.4 s). Without it: once at touch-down, then again 9.0 s and 12.2
 s later (a repeat at a varying interval).
 
-**NovaJS (main 6cca6451):** none of it exists (`messageBuoy`, `animDelay`,
-`frame0Bias` and the sound flag are parsed at most). **Proposed:**
+**NovaJS (main 6cca6451):** only a wormhole animates: in order, at 30 /
+AnimDelay frames a second (`N/nova_plugin/travel/make_planet.ts:38-43`), which
+**matches** its stock data (Flags2 0x2200, AnimDelay 2, no bias). Every other
+stellar is still, `messageBuoy` and `frame0Bias` are parsed and read by nothing
+(`syst_resource.ts:38`, `spob_resource.ts:75`), and no sound loops by the flag:
+**mismatch**. **Proposed:**
 - buoy: on a player's jump arrival, if the sÿst's MessageBuoy is n >= 1, show
   entry n of STR# 1000 on the status line instead of the arrival line, for
   about 8.6 s (GUESS: the arrival line's own duration, which wasn't seen here);
