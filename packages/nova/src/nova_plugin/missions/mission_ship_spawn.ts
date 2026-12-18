@@ -9,7 +9,9 @@ import { FiringGroupComponent, markImmuneToPlayer } from '../ship/index.js';
 import { auxShipsMatchSystem, SystemInfo } from './mission_ship_logic.js';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import {
-    MissionShipComponent, missionJumpInDelayMs, PendingMissionJumpComponent,
+    MISSION_ARRIVAL_BRAKE_MS, MISSION_ARRIVAL_SPEED,
+    MissionArrivalBrakeComponent, MissionShipComponent, missionJumpInDelayMs,
+    PendingMissionJumpComponent,
 } from '../player/index.js';
 import {
     GOAL_CHASE_OFF, GOAL_ESCORT, GOAL_RESCUE, ShipObjective, shipsToSpawn, GOAL_NONE,
@@ -48,9 +50,13 @@ import { TargetComponent } from '../ship/index.js';
  * baked into the records, so every peer sees identical ships.
  *
  * mïsn ShipStart placement:
- *  - 1 (jump in from hyperspace): jump-in kinematics at the system
- *    edge after a short delay. Following escorts that arrive with
- *    their owner use the owner's arrival instead (MissionShipArrival).
+ *  - 1 (jump in from hyperspace): the whole batch jumps in together after
+ *    one random delay, about 2,000 px from the system centre, flying in
+ *    fast and braking to its cruise (JumpInBatch, measured in wave 54); a
+ *    take-off in a system the batch has already arrived in finds it there
+ *    at once (alreadyHereState, #413). Following escorts that arrive
+ *    with their owner use the owner's arrival instead
+ *    (MissionShipArrival).
  *  - 0 (randomly in the system): scattered in the gameplay box.
  *  - 2 (randomly, cloaked): scattered. Cloaking follows the hull's
  *    ordinary NPC rules (no forced initial cloak). A RESCUE ship
@@ -230,6 +236,12 @@ interface SpawnContext {
      * of a gate (see MissionShipArrival): a following escort comes in with
      * them. */
     arrival?: MissionShipArrival;
+    /** The owner is not arriving but LIFTING OFF from here (or their saved
+     * pilot starts a session here): where their ship starts. A ShipStart 1
+     * batch
+     * that has already arrived in this system is placed around it
+     * (alreadyHereState). Absent for every other entry. */
+    launchFrom?: Position;
 }
 
 /**
@@ -272,6 +284,14 @@ export interface MissionShipArrival {
     velocity: Vector;
     /** The owner's sprite frame width (formation spacing). */
     frameWidth: number;
+    /**
+     * The owner came in by HYPERSPACE JUMP, so `rotation` is their arrival
+     * heading, away from the system they came from: a ShipStart 1 batch
+     * jumps in from that side (drawJumpInBatch). Absent for a gate, a
+     * session start or a recovery re-entry, after which its bearing is
+     * random, as after a lift-off.
+     */
+    hyperspace?: true;
     /**
      * The owner comes out of a HYPERGATE or a WORMHOLE: `position` is that
      * gate's centre and `rotation` the emergence direction (see
@@ -419,6 +439,120 @@ function arrivesWithOwner(arrival: MissionShipArrival,
         || (shipStart !== 0 && shipStart !== SHIP_START_RANDOM_CLOAKED);
 }
 
+/**
+ * How far from the SYSTEM CENTRE (not the player) a ShipStart 1 batch jumps
+ * in, px: a uniform draw. MEASURED (reference "ShipStart 1 arrival delay
+ * (wave 54)", finding 3): the first radar fixes of 36 arrivals lay
+ * 1,584-2,216 px from the centre (mean 1,898, sd 166) whether the player
+ * sat at the centre, 2,000 px off it or about 1,200 px off it after a
+ * jump. A first fix comes 0-0.25 s after the arrival, about 165 px along
+ * the braking track on average (MISSION_ARRIVAL_SPEED's straight-line
+ * brake), so the arrival itself averages about 2,060 px with a spread of
+ * about 140 px once that track is taken out: uniform 1,800-2,300.
+ */
+export const MISSION_ARRIVAL_DISTANCE = { min: 1800, max: 2300 } as const;
+
+/**
+ * How far a ShipStart 1 batch's bearing after a JUMP strays from the
+ * direction of the system the player came from, radians either way.
+ * MEASURED (wave 54, finding 4): arrivals into Bravo at 264-275 degrees
+ * (the player came from due west), re-entries into Alpha at 85-96 (from
+ * due east). Medium confidence: both test systems had one link only, so
+ * "the player's origin" and "the linked system" were not told apart;
+ * NovaJS uses the player's own arrival heading (MissionShipArrival
+ * .hyperspace).
+ */
+export const MISSION_ARRIVAL_BEARING_JITTER = 6 * Math.PI / 180;
+
+/**
+ * How far each ship of a ShipStart 1 batch sits to either side of the
+ * batch's arrival lane, px (a uniform draw per ship, across the lane, so
+ * the distance from the centre hardly changes). MEASURED loosely (wave
+ * 54, finding 2, medium confidence, two runs): all four of a ShipCount 4
+ * showed in one radar refresh within about 300 px of each other. GUESS:
+ * the shape of the spread.
+ */
+export const MISSION_ARRIVAL_SPREAD = 150;
+
+/**
+ * How far from the player a ShipStart 1 ship is placed on a take-off in a
+ * system its batch has already arrived in, px: a uniform draw, at a random
+ * bearing, at rest. MEASURED (wave 54, "Later entries without a jump-in"):
+ * 141-937 px from the player (348-761 px in the take-offs from the centre
+ * port), on the radar in the first space frame, sitting still for 1-1.7 s
+ * before it moved off at its cruise. GUESS: the uniform shape and the
+ * bearing (where the ship had flown to before the landing was not
+ * recorded).
+ */
+export const MISSION_ALREADY_HERE_DISTANCE = { min: 150, max: 900 } as const;
+
+/**
+ * ONE draw for a whole ShipStart 1 batch (wave 54: all of a ShipCount
+ * arrive together, from one side): the delay, the bearing from the system
+ * centre and the distance out. After a hyperspace jump the bearing is the
+ * side the player came from (MissionShipArrival.hyperspace, give or take
+ * MISSION_ARRIVAL_BEARING_JITTER); after a lift-off, a gate or a session
+ * start, any bearing.
+ */
+export interface JumpInBatch {
+    delayMs: number;
+    bearing: Angle;
+    distance: number;
+}
+
+function drawJumpInBatch(ctx: SpawnContext): JumpInBatch {
+    const bearing = ctx.arrival?.hyperspace
+        ? ctx.arrival.rotation.add(Math.PI
+            + (ctx.random() * 2 - 1) * MISSION_ARRIVAL_BEARING_JITTER)
+        : new Angle(ctx.random() * 2 * Math.PI);
+    const { min, max } = MISSION_ARRIVAL_DISTANCE;
+    const distance = min + ctx.random() * (max - min);
+    return { delayMs: missionJumpInDelayMs(ctx.random), bearing, distance };
+}
+
+/**
+ * Where one ship of a ShipStart 1 batch comes out of hyperspace: on the
+ * batch's lane (its bearing and distance from the system centre), up to
+ * MISSION_ARRIVAL_SPREAD to either side, flying straight for the centre at
+ * MISSION_ARRIVAL_SPEED (the arrival brake then takes it down to its
+ * cruise: MissionArrivalBrake).
+ */
+function jumpInBatchState(batch: JumpInBatch, random: () => number) {
+    const out = batch.bearing.getUnitVector();
+    const across = (random() * 2 - 1) * MISSION_ARRIVAL_SPREAD;
+    const position = new Position(
+        out.x * batch.distance - out.y * across,
+        out.y * batch.distance + out.x * across);
+    const inward = new Vector(-position.x, -position.y).normalize();
+    return {
+        position,
+        rotation: inward.angle,
+        velocity: inward.scale(MISSION_ARRIVAL_SPEED),
+    };
+}
+
+/**
+ * Where a ShipStart 1 ship is on a take-off in a system its batch has
+ * already arrived in (#413; ShipObjective.arrived): at rest, at a random
+ * bearing MISSION_ALREADY_HERE_DISTANCE from the player's ship.
+ */
+function alreadyHereState(near: Position, random: () => number) {
+    const bearing = new Angle(random() * 2 * Math.PI).getUnitVector();
+    const { min, max } = MISSION_ALREADY_HERE_DISTANCE;
+    const distance = min + random() * (max - min);
+    return {
+        position: new Position(near.x + bearing.x * distance,
+            near.y + bearing.y * distance),
+        rotation: new Angle(random() * 2 * Math.PI),
+        velocity: new Vector(0, 0),
+    };
+}
+
+/** How a ShipStart 1 special ship comes into the system (buildShip). */
+type ShipStartOneEntry =
+    | { kind: 'jumpIn', batch: JumpInBatch }
+    | { kind: 'alreadyHere', near: Position };
+
 /** Builds one mission ship from a dude draw; null if data is missing. */
 async function buildShip(ctx: SpawnContext, missionId: string,
     dudeId: string, options: {
@@ -440,6 +574,9 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         /** Where its ShipStart -1..-16 nav default stands in the system
          * it spawns in (navDefaultPosition), when it has one. */
         navDefault?: Position,
+        /** A ShipStart 1 special ship: its batch's jump-in, or the
+         * already-arrived placement (buildShipsForMission). */
+        startOne?: ShipStartOneEntry,
     }): Promise<Entity | null> {
     let dude, shipData;
     try {
@@ -494,7 +631,13 @@ async function buildShip(ctx: SpawnContext, missionId: string,
             rotation: options.replace.rotation,
             velocity: options.replace.velocity,
         }
+        : options.shipStart === 1 && options.startOne?.kind === 'jumpIn'
+            ? jumpInBatchState(options.startOne.batch, ctx.random)
+        : options.shipStart === 1 && options.startOne?.kind === 'alreadyHere'
+            ? alreadyHereState(options.startOne.near, ctx.random)
         : options.shipStart === 1
+            // An aux ship (AuxShips have no ShipStart): ordinary traffic's
+            // jump-in.
             ? jumpInState(shipData, { next: ctx.random })
             : options.shipStart < 0 && options.navDefault
             ? {
@@ -599,15 +742,21 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         return ship;
     }
 
-    if (options.shipStart === 1 && !arrival && !options.replace) {
-        // Bible: "after a short delay": a random 2.0-3.2 s
-        // (MISSION_JUMP_IN_DELAY_MS, partly measured, wave 54), drawn
-        // after this ship's placement. Aux ships have no ShipStart field.
+    if (options.shipStart === 1 && options.startOne?.kind === 'jumpIn'
+        && !arrival && !options.replace) {
+        // Bible: "after a short delay": the batch's one random 2.0-4.0 s
+        // (MISSION_JUMP_IN_DELAY_MS, wave 54). Then the arrival brake takes
+        // it from MISSION_ARRIVAL_SPEED to its cruise. Aux ships have no
+        // ShipStart field.
         ship.components.set(PendingMissionJumpComponent, {
-            remainingMs: missionJumpInDelayMs(ctx.random),
+            remainingMs: options.startOne.batch.delayMs,
             movement: ship.components.get(MovementStateComponent)!,
         });
         ship.components.delete(MovementStateComponent);
+        ship.components.set(MissionArrivalBrakeComponent, {
+            fromSpeed: MISSION_ARRIVAL_SPEED,
+            remainingMs: MISSION_ARRIVAL_BRAKE_MS,
+        });
     }
 
     const npc = ship.components.get(NpcComponent);
@@ -760,7 +909,18 @@ export async function buildMissionShipSpawns(playerEntity: Entity,
     /** The owner's arrival by hyperspace, or out of a hypergate or a
      * wormhole (see MissionShipArrival); absent for a lift-off or a
      * session start. */
-    arrival?: MissionShipArrival): Promise<Entity[]> {
+    arrival?: MissionShipArrival,
+    /**
+     * This entry starts a NEW VISIT to the system: a jump, a gate, a
+     * recovery re-entry. Every ShipStart 1 batch's `arrived` is cleared,
+     * so its ships jump in again (wave 54: every jump into the system
+     * repeats the jump-in). False for a lift-off (the default when `live`
+     * is given) and for the session start (system_entry.ts), which keep
+     * it: a take-off finds an arrived batch already there. GUESS for the
+     * session start: the original only ever opens a pilot on the port it
+     * saved at, so entering the ship is a take-off.
+     */
+    newVisit: boolean = live === undefined): Promise<Entity[]> {
     const missions = playerEntity.components.get(MissionsComponent)
         ?? new Map();
     // The ships of missions that auto-aborted at accept while docked
@@ -773,10 +933,25 @@ export async function buildMissionShipSpawns(playerEntity: Entity,
     if (missions.size === 0 && autoAborted.length === 0) {
         return [];
     }
+    if (newVisit) {
+        for (const active of missions.values()) {
+            if (active.shipObjective?.arrived !== undefined) {
+                delete active.shipObjective.arrived;
+            }
+        }
+    }
+    // A lift-off or a session start: where the owner's ship starts, for a
+    // batch that has already arrived here (alreadyHereState).
+    const launchFrom = !newVisit
+        ? playerEntity.components.get(MovementStateComponent)?.position
+            ?? new Position(0, 0)
+        : undefined;
     const ctx: SpawnContext = {
         gameData, universe, ownerUuid, random, nextSlot: firstSlot,
         bits: playerEntity.components.get(ControlBitsComponent) ?? new Set(),
         ...(arrival ? { arrival } : {}),
+        ...(launchFrom
+            ? { launchFrom: Position.fromVectorLike(launchFrom) } : {}),
     };
     const system = universe.getSystemInfo(systemId);
     const ships: Entity[] = [];
@@ -882,6 +1057,13 @@ async function buildShipsForMission(ctx: SpawnContext, missionId: string,
             ? await navDefaultPosition(ctx.gameData, systemId,
                 -objective.shipStart)
             : undefined;
+        // ShipStart 1: the batch already here on a take-off (#413), or
+        // ONE jump-in draw for all of it (wave 54).
+        const startOne: ShipStartOneEntry | undefined =
+            count === 0 || objective.shipStart !== 1 ? undefined
+            : ctx.launchFrom && objective.arrived
+                ? { kind: 'alreadyHere', near: ctx.launchFrom }
+                : { kind: 'jumpIn', batch: drawJumpInBatch(ctx) };
         for (let i = count; i > 0; i--) {
             const ship = await buildShip(ctx, missionId, objective.dudeId, {
                 aux: false,
@@ -895,6 +1077,7 @@ async function buildShipsForMission(ctx: SpawnContext, missionId: string,
                 // comes in with them (MissionShipArrival).
                 follows: objective.systemId === null,
                 ...(navDefault ? { navDefault } : {}),
+                ...(startOne ? { startOne } : {}),
                 ...(active.autoAbortOnBoard
                     ? { autoAbortOnBoard: true } : {}),
                 // A përs replacement is by the Bible's own wording a

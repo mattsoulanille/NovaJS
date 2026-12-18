@@ -13,7 +13,9 @@ import { FiringGroupComponent } from '../ship/index.js';
 import { EscortPayrollComponent } from '../player/index.js';
 import { ArmorComponent } from '../ship/index.js';
 import {
-    MISSION_JUMP_IN_DELAY_MS, MissionShipComponent, PendingMissionJumpComponent,
+    MISSION_ARRIVAL_BRAKE_MS, MISSION_ARRIVAL_SPEED, MISSION_JUMP_IN_DELAY_MS,
+    MissionArrivalBrakeComponent, MissionShipComponent,
+    PendingMissionJumpComponent,
 } from '../player/index.js';
 import { ShipComponent } from '../ship/index.js';
 import { Angle } from 'nova_ecs/datatypes/angle';
@@ -24,6 +26,10 @@ import {
     buildAcceptedMissionShips,
     buildMissionShipSpawns,
     liveMissionShips,
+    MISSION_ALREADY_HERE_DISTANCE,
+    MISSION_ARRIVAL_BEARING_JITTER,
+    MISSION_ARRIVAL_DISTANCE,
+    MISSION_ARRIVAL_SPREAD,
     MISSION_SHIP_NO_DEPART_MS,
     MissionShipUniverse,
 } from './mission_ship_spawn.js';
@@ -1098,3 +1104,216 @@ describe('buildMissionShipSpawns: a following escort jumps in with the '
                 }
             });
     });
+
+describe('buildMissionShipSpawns: a ShipStart 1 batch (reference wave 54, '
+    + '#412 / #413)', () => {
+    /** A deterministic, varied random source (a plain LCG). */
+    function seeded(seed: number): () => number {
+        let x = seed;
+        return () => {
+            x = (x * 1103515245 + 12345) % 2147483648;
+            return x / 2147483648;
+        };
+    }
+    function pending(ship: Entity) {
+        return ship.components.get(PendingMissionJumpComponent)!;
+    }
+    /** Degrees clockwise from up, as the reference's bearings are. */
+    function bearingDeg(x: number, y: number): number {
+        return ((Math.atan2(x, -y) * 180 / Math.PI) + 360) % 360;
+    }
+    function batch(objective: Partial<ShipObjective>, random: () => number,
+        live?: Parameters<typeof buildMissionShipSpawns>[7],
+        arrival?: Parameters<typeof buildMissionShipSpawns>[8],
+        newVisit?: boolean) {
+        const shipObjective = makeObjective(
+            { shipStart: 1, total: 4, ...objective });
+        const player = makePlayer(shipObjective);
+        player.components.set(MovementStateComponent, {
+            position: new Position(500, -300), velocity: new Vector(0, 0),
+            rotation: new Angle(0), turning: 0, turnBack: false,
+            accelerating: 0,
+        });
+        return {
+            shipObjective,
+            ships: buildMissionShipSpawns(player, OWNER, 'nova:128',
+                makeGameData(), makeUniverse(), 0, random, live, arrival,
+                newVisit),
+        };
+    }
+    /** The owner jumped in heading due east, i.e. from the west. */
+    const fromTheWest = {
+        position: new Position(-1150, 0), rotation: new Angle(Math.PI / 2),
+        velocity: new Vector(135, 0), frameWidth: 0, hyperspace: true,
+    } as const;
+
+    it('draws ONE delay for the whole batch, within '
+        + 'MISSION_JUMP_IN_DELAY_MS', async () => {
+            const seen = new Set<number>();
+            for (let seed = 1; seed <= 25; seed++) {
+                const ships = await batch({}, seeded(seed)).ships;
+                expect(ships.length).toBe(4);
+                const delays = new Set(
+                    ships.map(ship => pending(ship).remainingMs));
+                expect(delays.size).withContext(`seed ${seed}`).toBe(1);
+                const [delay] = delays;
+                expect(delay).toBeGreaterThanOrEqual(
+                    MISSION_JUMP_IN_DELAY_MS.min);
+                expect(delay).toBeLessThanOrEqual(
+                    MISSION_JUMP_IN_DELAY_MS.max);
+                seen.add(delay);
+            }
+            // Random, not fixed.
+            expect(seen.size).toBeGreaterThan(10);
+        });
+
+    it('brings the batch in together about 2,000 px from the system '
+        + 'centre, flying straight at it at MISSION_ARRIVAL_SPEED, braking',
+        async () => {
+            for (let seed = 1; seed <= 25; seed++) {
+                const ships = await batch({}, seeded(seed)).ships;
+                const at = ships.map(ship => pending(ship).movement);
+                for (const [index, movement] of at.entries()) {
+                    const context = `seed ${seed} ship ${index}`;
+                    const { x, y } = movement.position;
+                    const out = Math.hypot(x, y);
+                    expect(out).withContext(context).toBeGreaterThanOrEqual(
+                        MISSION_ARRIVAL_DISTANCE.min);
+                    expect(out).withContext(context).toBeLessThanOrEqual(
+                        Math.hypot(MISSION_ARRIVAL_DISTANCE.max,
+                            MISSION_ARRIVAL_SPREAD));
+                    const { velocity } = movement;
+                    expect(velocity.length).withContext(context)
+                        .toBeCloseTo(MISSION_ARRIVAL_SPEED, 6);
+                    // Straight at the centre, nose first.
+                    expect((velocity.x * x + velocity.y * y)
+                        / (velocity.length * out)).toBeCloseTo(-1, 9);
+                    expect(movement.rotation.distanceTo(
+                        velocity.angle).angle).toBeCloseTo(0, 9);
+                    expect(ships[index].components.get(
+                        MissionArrivalBrakeComponent)).toEqual({
+                            fromSpeed: MISSION_ARRIVAL_SPEED,
+                            remainingMs: MISSION_ARRIVAL_BRAKE_MS,
+                        });
+                }
+                // Within about 300 px of each other.
+                for (const a of at) {
+                    for (const b of at) {
+                        expect(Math.hypot(a.position.x - b.position.x,
+                            a.position.y - b.position.y))
+                            .toBeLessThanOrEqual(
+                                2 * MISSION_ARRIVAL_SPREAD + 1e-6);
+                    }
+                }
+            }
+        });
+
+    it('comes in from any bearing after a lift-off (the player\'s place '
+        + 'does not matter)', async () => {
+            const quadrants = new Set<number>();
+            for (let seed = 1; seed <= 40; seed++) {
+                const [ship] = await batch({ total: 1 }, seeded(seed),
+                    liveMissionShips([], OWNER)).ships;
+                const { x, y } = pending(ship).movement.position;
+                quadrants.add(Math.floor(bearingDeg(x, y) / 90));
+            }
+            expect(quadrants.size).toBe(4);
+        });
+
+    it('comes in from the side the player came from after a hyperspace '
+        + 'jump', async () => {
+            const [straight] = await batch({ total: 1 }, () => 0.5,
+                undefined, fromTheWest).ships;
+            const middle = pending(straight).movement.position;
+            expect(middle.x).toBeCloseTo(-(MISSION_ARRIVAL_DISTANCE.min
+                + MISSION_ARRIVAL_DISTANCE.max) / 2, 6);
+            expect(middle.y).toBeCloseTo(0, 6);
+            const lateral = Math.atan2(MISSION_ARRIVAL_SPREAD,
+                MISSION_ARRIVAL_DISTANCE.min) * 180 / Math.PI;
+            for (let seed = 1; seed <= 25; seed++) {
+                for (const ship of await batch({}, seeded(seed),
+                    undefined, fromTheWest).ships) {
+                    const { x, y } = pending(ship).movement.position;
+                    expect(Math.abs(bearingDeg(x, y) - 270))
+                        .toBeLessThanOrEqual(
+                            MISSION_ARRIVAL_BEARING_JITTER * 180 / Math.PI
+                            + lateral + 1e-6);
+                }
+            }
+        });
+
+    it('marks no arrival itself: the simulation does, on the arrival tick',
+        async () => {
+            const { shipObjective, ships } = batch({}, seeded(3));
+            await ships;
+            expect(shipObjective.arrived).toBeUndefined();
+        });
+
+    it('is found already there on a take-off after it arrived: at once, '
+        + 'near the player, at rest (#413)', async () => {
+            for (let seed = 1; seed <= 25; seed++) {
+                const { shipObjective, ships: built } = batch(
+                    { arrived: true }, seeded(seed),
+                    liveMissionShips([], OWNER));
+                const ships = await built;
+                expect(ships.length).toBe(4);
+                expect(shipObjective.arrived).toBeTrue();
+                for (const ship of ships) {
+                    expect(ship.components.has(PendingMissionJumpComponent))
+                        .toBeFalse();
+                    expect(ship.components.has(MissionArrivalBrakeComponent))
+                        .toBeFalse();
+                    const movement =
+                        ship.components.get(MovementStateComponent)!;
+                    const near = Math.hypot(movement.position.x - 500,
+                        movement.position.y + 300);
+                    expect(near).toBeGreaterThanOrEqual(
+                        MISSION_ALREADY_HERE_DISTANCE.min);
+                    expect(near).toBeLessThanOrEqual(
+                        MISSION_ALREADY_HERE_DISTANCE.max);
+                    expect(movement.velocity.length).toBe(0);
+                }
+            }
+        });
+
+    it('jumps in on a take-off before it ever arrived', async () => {
+        const ships = await batch({}, seeded(5),
+            liveMissionShips([], OWNER)).ships;
+        for (const ship of ships) {
+            expect(ship.components.has(PendingMissionJumpComponent))
+                .toBeTrue();
+        }
+    });
+
+    it('jumps in again on every jump into the system: the arrival is '
+        + 'forgotten', async () => {
+            const { shipObjective, ships: built } = batch({ arrived: true },
+                seeded(7), undefined, fromTheWest);
+            const ships = await built;
+            expect(shipObjective.arrived).toBeUndefined();
+            expect(ships.length).toBe(4);
+            for (const ship of ships) {
+                expect(ship.components.has(PendingMissionJumpComponent))
+                    .toBeTrue();
+            }
+        });
+
+    it('forgets the arrival on a jump even into a system it does not '
+        + 'spawn in', async () => {
+            const { shipObjective, ships } = batch(
+                { arrived: true, systemId: 'nova:129' }, seeded(7));
+            expect(await ships).toEqual([]);
+            expect(shipObjective.arrived).toBeUndefined();
+        });
+
+    it('is found already there at the session start of a pilot saved after '
+        + 'it arrived (newVisit false)', async () => {
+            const { shipObjective, ships } = batch({ arrived: true },
+                seeded(9), undefined, undefined, false);
+            for (const ship of await ships) {
+                expect(ship.components.has(PendingMissionJumpComponent))
+                    .toBeFalse();
+            }
+            expect(shipObjective.arrived).toBeTrue();
+        });
+});

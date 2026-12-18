@@ -509,9 +509,10 @@ describe('the Derelict Decoy trap, boarded (mïsn 133)', () => {
             // The auto-aborted ambush stays off radar until its delay
             // expires. In particular, the ordinary ship movement provider
             // must not give the pirates random positions on the first tick.
-            // Each drew its own delay, and arrives on exactly its own tick.
+            // One delay for the whole batch: they arrive on one tick.
             const arrivals = new Map(pirateUuids.map(uuid =>
                 [uuid, jumpInTicks(world.entities.get(uuid)!)]));
+            expect(new Set(arrivals.values()).size).toBe(1);
             const last = Math.max(...arrivals.values());
             for (let tick = 1; tick <= last; tick++) {
                 world.step();
@@ -522,11 +523,10 @@ describe('the Derelict Decoy trap, boarded (mïsn 133)', () => {
                         .toBe(tick >= arrival);
                 }
             }
-            // ShipStart 1, "jump in from hyperspace": they arrive at the
-            // jump ring and fly in, rather than materialising next to the
-            // player. Every one of them is exactly JUMP_DISTANCE plus its
-            // own approach margin from the middle (jumpInState), which is
-            // well outside the scatter box a ShipStart 0 spawn uses.
+            // ShipStart 1, "jump in from hyperspace": they arrive about
+            // 2,000 px out and fly in, rather than materialising next to
+            // the player (MISSION_ARRIVAL_DISTANCE), well outside the
+            // scatter box a ShipStart 0 spawn uses.
             for (const uuid of pirateUuids) {
                 const at = world.entities.get(uuid)!
                     .components.get(MovementStateComponent)!.position;

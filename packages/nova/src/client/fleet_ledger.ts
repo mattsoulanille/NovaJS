@@ -944,7 +944,10 @@ export async function prepareMissionShips(gameData: SimulationGameData,
     firstSlot: number, world?: World,
     /** A hyperspace or gate arrival: a following mission escort comes in
      * with the player (mission_ship_spawn.ts's MissionShipArrival). */
-    arrival?: MissionShipArrival): Promise<Entity[]> {
+    arrival?: MissionShipArrival,
+    /** The entry starts a new visit to the system (buildMissionShipSpawns'
+     * `newVisit`); defaults to "not a lift-off". */
+    newVisit?: boolean): Promise<Entity[]> {
     try {
         const universe = MissionUniverse.shared(gameData);
         await universe.load();
@@ -959,7 +962,7 @@ export async function prepareMissionShips(gameData: SimulationGameData,
         return await buildMissionShipSpawns(playerEntity, playerUuid,
             systemId, gameData, universe, firstSlot, Math.random,
             world ? liveMissionShips(world.entities, playerUuid) : undefined,
-            arrival);
+            arrival, newVisit ?? world === undefined);
     } catch (e) {
         console.warn('Failed to prepare mission ships:', e);
         return [];

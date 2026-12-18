@@ -786,6 +786,11 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     //
     // A gate / wormhole arrival (the held batch) brings it out of the
     // arrival gate with the player instead (gateEmergenceArrival).
+    //
+    // A ShipStart 1 batch jumps in from the side a HYPERSPACE arrival came
+    // from (`hyperspace`: the arrival heading points away from it), and
+    // every entry but the session start is a new visit that jumps an
+    // already-arrived batch in again (reference wave 54, #413).
     const movement = entity.components.get(MovementStateComponent);
     const arrival = holdBatch
         ? await gateEmergenceArrival(gameData, entity, plan.arrivalSpob)
@@ -795,10 +800,12 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
             velocity: Vector.fromVectorLike(movement.velocity),
             frameWidth: entity.components.get(ShipDataComponent)
                 ?.spriteFrameWidth ?? 0,
+            ...(plan.kind === 'hyper' ? { hyperspace: true as const } : {}),
         } : undefined;
     scope.check();
     const missionShips = await prepareMissionShips(gameData, entity, uuid,
-        to, arrivingEscorts.length + hires.length, undefined, arrival);
+        to, arrivingEscorts.length + hires.length, undefined, arrival,
+        plan.kind !== 'startup');
     scope.check();
     // A gate/wormhole arrival reconciles the pinned route with where the
     // player actually is (a hyperspace arrival's route is already right —
