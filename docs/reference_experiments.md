@@ -41306,6 +41306,112 @@ Confidence: high for 1-5 (34 moves, 16 of them undisturbed).
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/title_c`,
 `title_fade.txt` (every move), `tools/gemfade.py`.
 
+### Turret blind spots, the weapon's against the ship's (wave 55), NOVAREF_OWNER=wave55: a hull's blind sector acts exactly like a weapon's own, for every turret it carries, and the two sets add up; the TARGET's bearing decides, not the aim, for all three sectors; a beam turret is only tested when a beam starts; a front-quadrant gun and a fixed gun ignore the bits; NPCs obey them too (2026-12-18)
+
+**Question** (Matthew: "Turret blind spot" and "ship blind spot", two cases).
+The brief took blind spots for unmeasured; waves 45, 47 and 50 had already
+read the weapon's three 90-degree sectors, the hull's REAR one, and one lead
+into a rear sector (their sections above). Left over: the hull's front and side
+flags, hull and weapon together, leads across the front and side edges, a beam
+turret, guns that are not full turrets but carry the bits, and NPC shooters.
+
+**Rig.** Run-only `scripts/novaref/kits/w55_blind.mjs` (wave 47's Kit Blind
+Spin: the player on the port, the target 300 px north). Every weapon fires at
+once, each drawing its own exact colour at its own speed, so one spin reads all:
+white turret (no flags), red 0x1000 front, green 0x2000 sides, blue 0x4000 rear
+(wëap Flags, Guidance 4), yellow Guidance 7 with 0x1000, magenta fixed gun with
+0x7000. Player hull: a 96 px ring whose spoke gives the heading.
+- `bl_spin_none` / `_front` / `_side` / `_rear`: one spin each (29.2 deg/s, 2.5
+  turns), shïp Flags 0 / 0x1000 / 0x2000 / 0x4000 (`tools/blindscan.mjs`).
+- `bl_beam`: the same spin with turret beams (Guidance 3, Count 90, about 1.67 s
+  lit, a new one every 2.05 s): red 0x1000, green 0x4000 (`tools/beamscan.py`).
+- `bl_lead` / `bl_leadw`: the player coasts past the target at 109 px/s, east and
+  then west, spinning at 87 deg/s and firing slow bolts (147-191 px/s), so the
+  aim is up to 32 degrees off the target's bearing (`tools/leadscan.py`).
+- `bl_npc` / `bl_npc2`: hostile anchored AI 3 ships that turn to face the player,
+  one colour per case (W55_SHIPS picks the hulls).
+
+**The sectors the target was in while each turret FIRED** (bearing off the nose,
+to 5 degrees; the spoke's constant +5 offset, read off the fixed gun, removed):
+
+| hull flag | white (none) | red (weapon front) | green (weapon sides) | blue (weapon rear) |
+|---|---|---|---|---|
+| none | all round | 45 .. 180 .. -45 | -50..50 and 135 .. 180 .. -135 | -140..140 |
+| front | 45 .. 180 .. -45 | 45 .. 180 .. -45 | 130 .. 180 .. -135 | 45..140 and -140..-40 |
+| sides | -50..55 and 130 .. 180 .. -135 | 130 .. 180 .. -135 | -50..45 and 130 .. 180 .. -135 | **-50..45 only** |
+| rear | -140..140 | 40..135 and -140..-45 | **-50..50 only** | -140..140 |
+
+Yellow (Guidance 7, its own front bit) and magenta (fixed, all three bits)
+fired all the way round under every hull flag. Yellow AIMED at a target within
++-45 (its shots followed it, -28 to +48 off the nose) and fired straight ahead
+otherwise.
+
+**Leads.** Moments when the target and the aim were in different sectors:
+
+| target | aim | the turret blind to the TARGET's sector | the turret blind to the AIM's sector |
+|---|---|---|---|
+| -26 front | -49 side | red held | green fired |
+| 32 front | 49 side | red held | green fired |
+| -57 side | -35 front | green held | red fired |
+| 124 / 129 side | 156 / 144 rear | green held | blue fired |
+| -160 / -145 rear | -132 / -118 side | blue held | green fired |
+
+(Five more within 5 degrees of an edge read either way, as the heading's 5
+degrees allow.)
+
+**Beams.** Red (front-blind) started at 55, 112, 167, -135, -72 and so on, never
+with the target in front (the beat due at about -6 is missing in both turns), but
+a beam lit at -72 stayed lit, on the target, to -17: 28 degrees INTO the front
+sector. Green (rear-blind) started at 112 and stayed to 157 the same way, and
+skipped every beat with the target astern.
+
+**NPCs.** `bl_npc`: twelve ships of five cases on one spot, all facing the
+player: white (no flags), blue (weapon rear) and yellow (hull rear) bolts in
+flight the whole time, red (weapon front) none, although Tab found that ship.
+`bl_npc2`: only the hull-front case and the control: Tab found the hull-front
+ship 4 times in 12, and in 359 sampled frames the control's bolts were in every
+one and the hull-front ship's in none. An NPC whose turret can't fire ahead
+keeps facing its target and never fires; it does not turn to bring it to bear.
+
+**Findings.**
+1. **The two cases are one rule.** shïp Flags 0x1000 / 0x2000 / 0x4000 blind every
+   Guidance 3 / 4 turret the hull carries in the same 90-degree sectors as the
+   weapon's own flags (front |b| < 45, sides 45-135, rear > 135).
+2. **Together they add up**: a turret fires only where neither is blind (sides +
+   rear leaves the front only).
+3. **The target's bearing decides, for every sector.** The aim may fall in a
+   blind sector, and a target in a blind one is not shot at even when the lead
+   is in a live one.
+4. **A beam turret is tested only when a beam starts.** A lit beam follows its
+   target through a blind sector for the rest of its Count.
+5. **A front-quadrant gun ignores its own front bit:** it still aims at a target
+   inside its arc. (A hull's flags didn't stop its aiming either.)
+6. **A fixed gun ignores the bits.**
+7. **NPCs obey them** (front sectors, weapon and hull).
+
+**NovaJS (main 6cca6451), `N/nova_plugin/combat/blind_spots.ts` and
+`fire_weapon_plugin.ts:780-806`:**
+- 1-3, 6, 7: **match** (`combineBlindSpots` ORs the two, `getQuadrant` tests the
+  target, `isTurretedGuidance` leaves fixed guns out). The comments that call the
+  target test a GUESS ("docs/reference_experiments.md has no blind-spot run",
+  `blind_spots.ts`, `blindSpotBlocksQuadrant`) are out of date: waves 45, 47, 50
+  and this one measured it.
+- 4: the test runs when a beam is fired; that a lit beam goes on through the
+  sector was not checked in NovaJS.
+- 5: **mismatch**: `isTurretedGuidance` includes the quadrant guns, so a target in
+  a blind sector makes them fire straight instead of aiming. Only a quadrant gun
+  whose own arc is blind shows it, and no stock or installed weapon or hull does
+  (the comment there), so it matters little. **Proposed:** leave 'frontQuadrant'
+  and 'rearQuadrant' out of `isTurretedGuidance` (rear, Guidance 8: GUESS).
+
+Confidence: high for 1-3, 5, 6 (10 turns, 4 hulls x 6 weapons, every edge within
+5 degrees of 45 / 135; eight clear leads); high for 4 (13 red and 14 green
+beams); high for 7's front sectors (the side and rear ones weren't run on NPCs).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/bl_*`,
+`bl_lead.txt`, `bl_leadw.txt`, `tools/blindscan.mjs`, `beamscan.py`,
+`leadscan.py`.
+
 ## Pending
 
 | id | question | status |
