@@ -41060,6 +41060,99 @@ Confidence: high for 1-5 as seen (one run each).
 **Evidence:** `~/.local/share/novaref/evidence/20261212-scencheck/` on seal
 (`report.html`, `metrics.json`, `seal/`).
 
+### Ordinary hyperspace arrivals (Forgejo #412, wave 55), NOVAREF_OWNER=wave55: ordinary traffic jumps in exactly as the ShipStart 1 mission ships do: first seen about 1,900 px (1,620-2,070) from the SYSTEM CENTRE wherever the player is, at about 1,000 px/s, down to its cruise within about 0.8 s whatever its Speed or Accel, from a random bearing (also after a player's jump); a flët arrives as one tight group (escorts about 31 px round the lead); ships already in the system when the player enters are scattered inside about +-800 px of the centre (2026-12-18)
+
+**Question** (#412): wave 54 measured mission ships (ShipStart 1). Does
+ordinary sÿst traffic (düde, flët) arrive the same way? Where, how fast, how
+does it brake, from which side? What is simply there when the player enters?
+
+**Rig.** Run-only `scripts/novaref/kits/w55_arrivals.mjs` over the test kit:
+sÿst 1469 Kit Chain Alpha and 1470 Kit Chain Bravo, linked to each other, whose
+only landable stellar belongs to an enemy (gövt 347) of the AI 1 traffic's
+gövt 346, so each trader that jumps in finds no stop and jumps out again (a
+steady stream, slow hulls too). Alpha's port, the player's start, is at
+(1200, 0): OFF the centre. Modes `fast` (Speed / Accel 1000, AvgShips 5),
+`slow` (50, AvgShips 5), `flet` (flët 304 only: a lead and two to three
+escorts, Speed 300, AvgShips 4). The player (Kit Lancer, unarmed) sits still
+170 s; `arr_jump` jumps Alpha <-> Bravo six times, 14 s in each. Two older
+recordings with the player AT the centre were read the same way: wave 13's
+`watch/life` (AI 1, 583 s) and wave 41's `a11_a` (AI 1, 7 min). Read with wave
+54's radar method (`tools/frames.mjs`; 31.5 world px per radar px, a radar
+refresh every 0.25 s) by `tools/arrivals.py` (every track that begins more than
+1,200 px from the centre and flies in); `tools/jumpnorm.py` for the jump run.
+
+| set | player | arrivals | first fix from the centre (px, median) | speed over the first 0.25 s (px/s, median) | cruise after (px/s) |
+|---|---|---|---|---|---|
+| wave 13 | at the centre | 56 | 1,774-2,072 (1,936) | 639-1,575 (1,056) | 148 |
+| wave 41 | at the centre | 16 | 1,753-2,029 (1,878) | 664-1,575 (968) | 223 |
+| `arr_fast`, Speed 1000 | 1,200 px east of it | 23 (20 complete) | 1,689-2,021 (1,873) | 727-1,330 (974) | 264 |
+| `arr_slow`, Speed 50 | 1,200 px east | 29 | 1,619-2,044 (1,850) | 604-1,377 (955) | about 25 |
+| `arr_flet`, Speed 300 | 1,200 px east | 10 fleets (9 complete) | 1,791-2,062 (1,902) | 860-1,350 (956) | 109 |
+| `arr_jump`, Bravo (the player came from the west) | about 1,000 px west, then moving | 9 | 1,744-1,967 (1,911) | 864-1,163 (1,057) | 264 |
+| `arr_jump`, Alpha (from the east) | | 2 | 1,967-2,005 | 1,089-1,222 | 250 |
+
+(The three `fast` and one `flet` arrivals left out of "complete" flew into the
+radar's reach from beyond it, all from the far, western side: they arrived more
+than 2,770 px from the player, which fits the centre, not the player.)
+
+Mean distance from the centre at each radar refresh (0.25 s) after the first
+fix: wave 13 1,916 / 1,654 / 1,509 / 1,465 / 1,437 px; `fast` 1,863 / 1,619 /
+1,490 / 1,410 / 1,340; `slow` 1,874 / 1,623 / 1,500 / 1,468 / 1,461; `flet`
+1,894 / 1,648 / 1,512 / 1,474 / 1,449. The first three are the same for a hull
+of Speed 50 and one of Speed 1000.
+
+Bearings from the centre by 45-degree octant (clockwise from up), all 145:
+wave 13 6 / 6 / 4 / 7 / 8 / 12 / 6 / 7; the rest 7 / 13 / 14 / 12 / 8 / 11 / 10
+/ 14. After the player's jumps into Bravo (from the west, 270): 295, 230, 357,
+151, 266, 157, 244, 355, 245; into Alpha (from the east, 90): 166, 356.
+
+**Already there at the player's entry.** At Enter Ship and in the first frame
+of every jump arrival 2-5 ships were on the radar (27 ships in 8 entries),
+moving at their cruise: x and y each within 775 px of the centre, 120-1,003 px
+away, spread evenly. They did not jump in.
+
+**Findings.**
+1. **Ordinary traffic arrives exactly like a ShipStart 1 mission ship**: the
+   same first-fix distance (wave 54: 1,584-2,216 px), the same speed (794-1,352)
+   and the same 0.8 s brake, for a düde's single ship and for a flët.
+2. **The distance is from the system centre**, not from the player.
+3. **The speed and the brake don't depend on the hull** (Speed / Accel 50,
+   300, 1000 alike). Only the cruise after the brake does.
+4. **The bearing is random**, also right after the player's own jump. (A
+   mission ship comes from the player's side then: wave 54, 18 entries within
+   6 degrees. Traffic doesn't: 11 entries all round.)
+5. **A flët arrives as one group**, lead and escorts in the same refresh, the
+   escorts about one radar px (31 px) from the lead, and stays so while braking.
+6. **What is there at the entry is inside about +-800 px of the centre** on
+   each axis, moving, not jumping in.
+
+A përs was not run.
+
+**NovaJS (main 6cca6451):**
+- 1-3: `jumpInState` (`N/nova_plugin/spawn/npc_spawn_plugin.ts:1188`) puts an
+  arrival at `JUMP_DISTANCE` (1,000) + 3 s x its own Speed from the centre, at
+  its own top speed, with no brake: **mismatch** (a Speed-50 hull about 1,050 px
+  out at a crawl). The centre reference **matches**.
+- 4: a random bearing: **matches**.
+- 5: `spawnFleet` puts the lead at that state and the escorts in formation:
+  **matches** in kind (NovaJS's spacing was not compared).
+- 6: `INITIAL_SPAWN_HALF_SIZE` = 2,000 (`:185`) with velocity 0: **mismatch**.
+- **Proposed:** give every ordinary jump-in wave 54's arrival (1,800-2,300 px
+  from the centre, 1,450 px/s inward, the 0.8 s straight-line brake:
+  `MISSION_ARRIVAL_SPEED` / `MISSION_ARRIVAL_BRAKE_MS` in
+  `N/nova_plugin/missions/mission_ship_spawn.ts`), keep the random bearing for
+  traffic, and scatter the first population inside +-800 px. That is a sim
+  change (genesis and spawn draws).
+
+Confidence: high for 1-4 (145 arrivals in six sets, two of them recorded weeks
+apart); medium for the 31 px fleet spacing (radar-limited) and for +-800 px
+(27 ships, largest coordinate 772).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/arr_fast`,
+`arr_slow`, `arr_flet`, `arr_jump`, `arrivals_all.tsv` (every arrival),
+`old/*.jsonl` (the two older recordings' radar), `tools/arrivals.py`,
+`tools/jumpnorm.py`.
+
 ## Pending
 
 | id | question | status |
