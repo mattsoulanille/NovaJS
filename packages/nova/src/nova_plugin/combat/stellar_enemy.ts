@@ -49,12 +49,19 @@ import {
  * government counts its government an enemy (govtDisposition: enemies
  * classes, a xenophobic stellar govt), or when it would itself attack the
  * stellar's government on sight (on_sight.ts's attacksOnSight: a warship
- * or interceptor of a government hostile to it). GUESS, the second half:
- * the Bible's "any time an enemy ship is present" says no more, and it is
+ * or interceptor of a government hostile to it). MEASURED (reference
+ * "Which NPCs an armed stellar fires at (wave 55)"): an armed stellar
+ * fired at a listed enemy's warship and its unarmed trader, at a ship
+ * whose government lists the stellar's (not the other way round), and at a
+ * xenophobic one; not at one that only always attacks the player (gövt
+ * Flags 0x0004), a neutral or an independent. All of them were unarmed.
+ * Not measured, so GUESSES: a TRADER of a government that only hates one
+ * way, and a xenophobic trader (both spared here, since traders attack
+ * nobody on sight), and a provoked-only stellar. The second half is also
  * what lets ARPIA's independent Goal (no government at all) fire on the
  * xenophobic Spaceball, which the plug-in is built around (Matthew,
  * 2026-11-29: "a planetary weapon that shoots the soccer ball, disabling
- * it"); unmeasured on the original.
+ * it").
  *
  * Disabled, exploding, cloaked and shïp-untargetable ships are the
  * caller's to leave out (StellarFireControlSystem, the PD candidate scan).
@@ -112,8 +119,9 @@ export function isStellarEnemy(targetUuid: string, target: Entity,
             // Armed or not: the stellar's quarrel is with a hunter of a
             // government hostile to it, and ARPIA's Spaceball, the ship the
             // Goal's weapon exists for, is an UNARMED AI 4 (an unarmed
-            // hunter hunts nobody itself: on_sight.ts's isArmed; whether the
-            // original's stellars skip one is unmeasured).
+            // hunter hunts nobody itself: on_sight.ts's isArmed). MEASURED:
+            // the original's stellar shot unarmed AI 3 ships of both kinds
+            // (the section above, st_blue and st_magenta).
             true, targetGovt, planetGovt, undefined, law);
 }
 

@@ -28,7 +28,7 @@
  * turret whose target sits in a live sector fires at whatever angle
  * guidance asks for, even when that lead angle lies inside a blind
  * spot; a turret whose target sits in a blind sector does not fire at
- * all. See shouldBlindSpotBlockFiring.
+ * all. See blindSpotBlocksQuadrant.
  */
 export interface TurretBlindSpots {
     /** wëap/shïp Flags 0x1000: the ±45° cone around the ship's nose. */

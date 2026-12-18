@@ -5,8 +5,7 @@ import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
 import {
     blindSpotBlocksFiring, blindSpotBlocksQuadrant, combineBlindSpots,
-    getQuadrant, isBlindQuadrant, isQuadrantGuidance, isTurretedGuidance,
-    Quadrant,
+    getQuadrant, isBlindQuadrant, isTurretedGuidance, Quadrant,
 } from './blind_spots.js';
 
 const ORIGIN = new Position(0, 0);
@@ -74,11 +73,17 @@ describe('getQuadrant', () => {
 });
 
 describe('isTurretedGuidance', () => {
-    it('covers full turrets and both quadrant turrets', () => {
-        for (const guidance of ['turret', 'beamTurret', 'frontQuadrant',
-            'rearQuadrant'] as GuidanceType[]) {
+    it('covers the full turrets', () => {
+        for (const guidance of ['turret', 'beamTurret'] as GuidanceType[]) {
             expect(isTurretedGuidance(guidance)).withContext(guidance).toBeTrue();
         }
+    });
+
+    // Reference "Turret blind spots, the weapon's against the ship's
+    // (wave 55)", finding 5 (Guidance 7; 8 is a GUESS from it).
+    it('excludes the quadrant guns', () => {
+        expect(isTurretedGuidance('frontQuadrant')).toBeFalse();
+        expect(isTurretedGuidance('rearQuadrant')).toBeFalse();
     });
 
     // The Bible words both flag sets as being about TURRETS, and the
@@ -99,24 +104,6 @@ describe('isTurretedGuidance', () => {
     it('excludes point defense', () => {
         expect(isTurretedGuidance('pointDefense')).toBeFalse();
         expect(isTurretedGuidance('pointDefenseBeam')).toBeFalse();
-    });
-});
-
-// The guidance types that fire straight along their axis, rather than
-// holding fire, when there is nothing they may aim at.
-describe('isQuadrantGuidance', () => {
-    it('is exactly guidance 7 and 8', () => {
-        for (const guidance of ['frontQuadrant', 'rearQuadrant'] as
-            GuidanceType[]) {
-            expect(isQuadrantGuidance(guidance)).withContext(guidance)
-                .toBeTrue();
-        }
-        for (const guidance of ['turret', 'beamTurret', 'unguided', 'beam',
-            'guided', 'rocket', 'freefallBomb', 'bay', 'pointDefense',
-            'pointDefenseBeam'] as GuidanceType[]) {
-            expect(isQuadrantGuidance(guidance)).withContext(guidance)
-                .toBeFalse();
-        }
     });
 });
 
@@ -241,13 +228,23 @@ describe('blindSpotBlocksQuadrant', () => {
     });
 
     it('blocks nothing when there is no target to be blind to', () => {
-        // A quadrant turret with no target "fires straight ahead"
-        // (Bible, wëap Guidance 7); there is no bearing to test.
         expect(blocks({
-            guidance: 'frontQuadrant',
             weaponBlindSpots: spots({ front: true, sides: true, rear: true }),
             targetQuadrant: undefined,
         })).toBeFalse();
+    });
+
+    it('never blocks a quadrant gun, its own sector blind or not', () => {
+        for (const [guidance, targetQuadrant] of [
+            ['frontQuadrant', 'frontQuadrant'],
+            ['rearQuadrant', 'rearQuadrant'],
+        ] as Array<[GuidanceType, Quadrant]>) {
+            const all = spots({ front: true, sides: true, rear: true });
+            expect(blocks({
+                guidance, targetQuadrant,
+                weaponBlindSpots: all, shipBlindSpots: all,
+            })).withContext(guidance).toBeFalse();
+        }
     });
 
     it('blocks every sector for an all-blind turret', () => {

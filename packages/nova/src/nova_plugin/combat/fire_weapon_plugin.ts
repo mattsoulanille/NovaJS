@@ -34,7 +34,7 @@ import {
 } from '../ship/index.js';
 import { AnimationComponent, ProjectileComponent } from '../core/index.js';
 import {
-    blindSpotBlocksQuadrant, getQuadrant, isQuadrantGuidance,
+    blindSpotBlocksQuadrant, getQuadrant,
 } from './blind_spots.js';
 import { CloakActiveComponent, CloakScannerComponent, isTargetable } from '../ship/index.js';
 import { ImmuneToPlayerComponent } from '../ship/index.js';
@@ -753,37 +753,29 @@ export abstract class WeaponEntry {
             // sat at -128 / -134 deg, and held fire once the target
             // passed about 135.
             //
-            // What a blind target COSTS depends on the guidance, and the
-            // rule is one sentence: a target in a blind sector is no
-            // target at all, as far as aiming goes.
-            //  - A full turret (guidance 3/4) does not fire without a
-            //    target (the targetless return above), so it holds fire.
-            //    Returning here rather than clearing `firing` means the
-            //    weapon burns no ammo and its reload clock does not
-            //    restart (WeaponsSystem only stamps those when a shot
-            //    comes back), so the turret is ready the instant the
-            //    target crosses back into a live sector.
-            //  - A quadrant turret (guidance 7/8) "fires straight ahead
-            //    if no target" (EVN Bible wëap Guidance 7, ~:3100), so it
-            //    fires straight along its axis — out of the nose for 7,
-            //    out of the tail for 8 — exactly as it does at a target
-            //    merely outside its ±45° arc. Matthew's playtest report
-            //    (2026-11-26): "Railguns should still fire (straight
-            //    forward) if the target is not within their firing
-            //    arc." The stock Fixed Railguns (nova:156-158) are
-            //    guidance 7 and ride on rear-blind hulls (the Aurora
-            //    Cruisers nova:154/247-255, the Thunderforge nova:380, and
-            //    any rear-blind hull a pilot fits them to, such as the
-            //    Fed Destroyer nova:141), where a target astern used to
-            //    silence them outright. A blind spot stops a turret AIMING into
-            //    a sector; it never stopped a gun firing forward.
-            const blind = blindSpotBlocksQuadrant({
+            // The turret holds fire. Returning here rather than clearing
+            // `firing` means the weapon burns no ammo and its reload clock
+            // does not restart (WeaponsSystem only stamps those when a
+            // shot comes back), so the turret is ready the instant the
+            // target crosses back into a live sector.
+            //
+            // A quadrant gun (guidance 7/8) ignores the blind-spot bits
+            // (isTurretedGuidance, measured): it aims at a target inside
+            // its ±45° arc and otherwise "fires straight ahead if no
+            // target" (EVN Bible wëap Guidance 7, ~:3100), out of the nose
+            // for 7 and the tail for 8. Matthew's playtest report
+            // (2026-11-26): "Railguns should still fire (straight forward)
+            // if the target is not within their firing arc" — the stock
+            // Fixed Railguns (nova:156-158) are guidance 7 on rear-blind
+            // hulls (the Aurora Cruisers nova:154/247-255, the
+            // Thunderforge nova:380), where a target astern once silenced
+            // them.
+            if (blindSpotBlocksQuadrant({
                 guidance: this.data.guidance,
                 weaponBlindSpots: this.data.turretBlindSpots,
                 shipBlindSpots: shipData?.turretBlindSpots,
                 targetQuadrant: quadrant,
-            });
-            if (blind && !isQuadrantGuidance(this.data.guidance)) {
+            })) {
                 return undefined;
             }
 
@@ -797,7 +789,7 @@ export abstract class WeaponEntry {
             if ((this.data.guidance === quadrant
                 || this.data.guidance === 'turret'
                 || this.data.guidance === 'beamTurret' || stellar)
-                && targetMovement && !blind) {
+                && targetMovement) {
                 angle = this.guidance(exitPoint, movement, targetMovement,
                     aimsTurretsAccurately(entity));
             }

@@ -1495,16 +1495,11 @@ export const EscortCommandBehaviorSystem = new System({
                     continue;
                 }
                 // Turret blind spots. A candidate this turret may not
-                // AIM at (fire_weapon_plugin refuses a full turret's
-                // shot, and sends a quadrant turret's straight along its
-                // axis instead) must not be CHOSEN here either, or the
-                // escort latches `firing` on a target it cannot engage
-                // and ignores one it could. Live for full turrets (stock
-                // shïp and wëap blind spots exist); for a quadrant
-                // turret it bites only when a blind spot covers that
-                // turret's own sector (a ship blind astern keeps its
-                // rear-quadrant turrets from picking a victim astern),
-                // and it keeps the two halves reading the same rule.
+                // fire at (fire_weapon_plugin refuses the shot) must not
+                // be CHOSEN here either, or the escort latches `firing`
+                // on a target it cannot engage and ignores one it could.
+                // The quadrant guns ignore the bits, here as there
+                // (blind_spots.ts isTurretedGuidance).
                 if (blindSpotBlocksFiring({
                     guidance: weaponData.guidance,
                     weaponBlindSpots: weaponData.turretBlindSpots,

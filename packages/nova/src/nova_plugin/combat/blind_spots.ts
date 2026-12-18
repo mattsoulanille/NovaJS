@@ -49,39 +49,20 @@ export function getQuadrant(source: Position, angle: Angle,
  * weapons (nova:128 Light Blaster and nova:146 Pulse Laser among
  * them), which visibly still shoot forward in the original game.
  *
- * The front/rear-quadrant turrets are included because they ARE
- * turrets ("Front-quadrant turret", "Rear-quadrant turret", ~:3100):
- * a blind spot stops them AIMING into that sector. It does not stop
- * them firing: a quadrant turret with nothing it may aim at fires
- * straight along its axis (see isQuadrantGuidance), so for them the
- * predicate below only decides aimed shot versus straight shot.
- * Across the stock data and every installed plug-in there is no
- * quadrant weapon whose own quadrant is blind, and no ship with a
- * front blind spot at all, so in practice a blind sector is always one
- * the quadrant turret could not have aimed into anyway.
+ * The QUADRANT guns (Guidance 7 and 8) ignore them too. MEASURED
+ * (reference "Turret blind spots, the weapon's against the ship's (wave
+ * 55)", finding 5): a Guidance 7 gun with its own front bit (0x1000) set
+ * still aimed at a target inside its +/-45 degree arc, and fired straight
+ * ahead otherwise, under every hull flag. The rear gun (Guidance 8) is a
+ * GUESS from it. A fixed gun with all three bits fired all the way round
+ * (finding 6).
  *
  * Point defense is NOT included: those turrets pick their own victim
  * out of the world every frame rather than tracking the ship's target,
  * and the Bible attaches no blind-spot rule to them.
  */
 export function isTurretedGuidance(guidance: GuidanceType): boolean {
-    return guidance === 'turret' || guidance === 'beamTurret'
-        || guidance === 'frontQuadrant' || guidance === 'rearQuadrant';
-}
-
-/**
- * The quadrant turrets (wëap Guidance 7 and 8). Unlike a full turret,
- * which holds fire without a target, these fire straight along their
- * axis when there is nothing they may aim at: "fires straight ahead if
- * no target" (EVN Bible wëap Guidance 7, ~:3100), and the rear-quadrant
- * turret's mirror of it (straight out of the tail). "Nothing they may
- * aim at" covers no target, a target outside the ±45° arc, and a target
- * in a blind sector alike (Matthew, 2026-11-26: railguns "should still
- * fire (straight forward) if the target is not within their firing
- * arc").
- */
-export function isQuadrantGuidance(guidance: GuidanceType): boolean {
-    return guidance === 'frontQuadrant' || guidance === 'rearQuadrant';
+    return guidance === 'turret' || guidance === 'beamTurret';
 }
 
 const NO_BLIND_SPOTS: TurretBlindSpots =
@@ -90,7 +71,10 @@ const NO_BLIND_SPOTS: TurretBlindSpots =
 /**
  * The ship-level and weapon-level sets OR'ed together. Each is a
  * restriction on where the turret may shoot, so neither can re-open a
- * sector the other closes.
+ * sector the other closes. MEASURED (the same section, findings 1 and 2):
+ * the hull's bits blind every turret it carries in the same 90 degree
+ * sectors as the weapon's own, and a turret fires only where neither is
+ * blind.
  */
 export function combineBlindSpots(a: TurretBlindSpots | undefined,
     b: TurretBlindSpots | undefined): TurretBlindSpots {
@@ -121,7 +105,7 @@ export function isBlindQuadrant(blindSpots: TurretBlindSpots,
 }
 
 /**
- * Whether a turret's blind spots stop it AIMING at this target.
+ * Whether a turret's blind spots stop it firing at this target.
  *
  * THE ODD PART, and the whole reason this is a separate predicate: the
  * rule gates on where the TARGET is, not on where the turret is
@@ -129,19 +113,22 @@ export function isBlindQuadrant(blindSpots: TurretBlindSpots,
  * whatever angle guidance asks for — including a lead angle that falls
  * inside a blind sector, and including a beam that sweeps through one.
  * So this is one test, on one bearing, taken before the shot is aimed.
- * (A GUESS: docs/reference_experiments.md has no blind-spot run.)
+ * MEASURED for all three sectors (the same section, finding 3: with the
+ * aim up to 32 degrees off the target's bearing, a turret blind to the
+ * target's sector held fire and one blind to the aim's fired), as waves
+ * 45, 47 and 50 had read the rear one. NPCs obey it too (finding 7).
  *
- * What `true` costs the shooter depends on its guidance
- * (fireFromEntity): a full turret (3/4) holds fire, even though it
- * could point somewhere legal; a quadrant turret (7/8) treats the
- * target as no target and fires straight along its axis
- * (isQuadrantGuidance).
+ * A BEAM turret is tested only when a beam STARTS (finding 4): one
+ * already lit follows its target through a blind sector for the rest of
+ * its Count. That holds because only fireFromEntity asks; BeamSystem,
+ * which re-aims the lit beam every tick, must not.
+ *
+ * `true` means the turret holds fire (fireFromEntity), even though it
+ * could point somewhere legal.
  *
  * `targetPosition` undefined means there is nothing to test a bearing
- * against, so nothing is blocked: a targetless full turret has already
- * been stopped by fireFromEntity for its own reasons, and a targetless
- * quadrant turret is in the Bible's "fires straight ahead if no
- * target" case, which names no target to be blind to.
+ * against, so nothing is blocked: a targetless turret has already been
+ * stopped by fireFromEntity for its own reasons.
  *
  * Determinism: pure geometry over replicated MovementState plus static
  * game data, so every peer answers identically. No PRNG, no clock.

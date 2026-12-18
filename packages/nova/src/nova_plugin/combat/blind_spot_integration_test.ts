@@ -11,6 +11,7 @@ import {
     getIntegrationGameData, getPluginGameData, getSyntheticGameData,
 } from '../../communication/simulation_test_fixture.js';
 import { completeEntity, loadWeaponsGameData } from '../spawn/index.js';
+import { BeamDataComponent, BeamStateComponent } from './beam_plugin.js';
 import { WeaponEntries } from './fire_weapon_plugin.js';
 import { makeShip } from '../ship/index.js';
 import { makeSystem } from '../make_system.js';
@@ -226,18 +227,20 @@ describe('turret blind spots', () => {
     // astern of such a hull used to SILENCE them, because the ship's
     // blind spot refused the shot outright. A quadrant turret "fires
     // straight ahead if no target" (Bible wëap Guidance 7), and a target
-    // it may not aim at — outside its arc, or in a blind sector — is no
-    // target as far as aiming goes.
+    // outside its arc is no target as far as aiming goes. The blind-spot
+    // bits don't apply to it at all (reference "Turret blind spots, the
+    // weapon's against the ship's (wave 55)", finding 5).
     describe('quadrant turrets with nothing they may aim at', () => {
         /**
          * The shot `weaponId` fires this tick (inaccuracy off), its
          * heading relative to the shooter's (which faces rotation 0),
          * or undefined when nothing fires. `guidance` swaps the
          * weapon's guidance on THIS world's entry only, for the
-         * rear-quadrant mirror the scenario has no weapon for.
+         * rear-quadrant mirror the scenario has no weapon for, and
+         * `blind` gives it every blind-spot bit of its own.
          */
         async function shotHeading(bearing: Bearing, weaponId: string,
-            shipId = SKIFF, guidance?: 'rearQuadrant'):
+            shipId = SKIFF, guidance?: 'rearQuadrant', blind = false):
             Promise<number | undefined> {
             const { world } = await setUp(bearing, shipId);
             await loadWeaponsGameData(world, [weaponId]);
@@ -245,6 +248,12 @@ describe('turret blind spots', () => {
                 .getCached(weaponId)!;
             if (guidance) {
                 weapon.data = { ...weapon.data, guidance } as typeof weapon.data;
+            }
+            if (blind) {
+                weapon.data = {
+                    ...weapon.data,
+                    turretBlindSpots: { front: true, sides: true, rear: true },
+                } as typeof weapon.data;
             }
             const shot = weapon.fireFromEntity('shooter', false);
             if (!shot) {
@@ -294,17 +303,26 @@ describe('turret blind spots', () => {
             }
         });
 
-        // The mirror for guidance 8 (straight out of the tail). On the
-        // rear-blind hull the turret's OWN sector is blind, so a target
-        // astern may not be aimed at either: the shot goes straight back.
-        // No stock or plug-in ship mounts a rear-quadrant turret on a
-        // rear-blind hull; this pins the one rule, not a data case.
-        it('fires a rear-quadrant turret straight astern when it may not '
-            + 'aim', async () => {
+        it('aims it inside its arc with its own front bit set', async () => {
+            const heading = await shotHeading('offBow', BOW_CHASER, SKIFF,
+                undefined, true);
+            expect(heading).toBeDefined();
+            expect(heading!).toBeCloseTo(
+                (await shotHeading('offBow', BOW_CHASER))!, 9);
+            expect(Math.abs(heading!)).toBeGreaterThan(0.3);
+            // Astern it still fires, straight ahead.
+            expect((await shotHeading('astern', BOW_CHASER, SKIFF,
+                undefined, true))!).toBeCloseTo(STRAIGHT_AHEAD, 9);
+        });
+
+        // The mirror for guidance 8 (straight out of the tail), which
+        // ignores the bits too (a GUESS from guidance 7).
+        it('fires a rear-quadrant turret straight astern at a target '
+            + 'outside its arc, and aims it inside, rear-blind or not',
+            async () => {
                 for (const [bearing, ship] of [
                     ['ahead', SKIFF],
                     ['abeam', REAR_BLIND_HULL],
-                    ['offQuarter', REAR_BLIND_HULL],
                 ] as Array<[Bearing, string]>) {
                     const heading = await shotHeading(bearing, BOW_CHASER,
                         ship, 'rearQuadrant');
@@ -314,11 +332,14 @@ describe('turret blind spots', () => {
                         .withContext(`${bearing} ${ship}`)
                         .toBeCloseTo(Math.PI, 9);
                 }
-                // The control: aimed at a target off its tail when it may.
-                const aimed = await shotHeading('offQuarter', BOW_CHASER,
-                    SKIFF, 'rearQuadrant');
-                expect(Math.abs(aimed!)).toBeLessThan(Math.PI - 0.3);
-                expect(Math.abs(aimed!)).toBeGreaterThan(3 * Math.PI / 4);
+                for (const ship of [SKIFF, REAR_BLIND_HULL]) {
+                    const aimed = await shotHeading('offQuarter', BOW_CHASER,
+                        ship, 'rearQuadrant');
+                    expect(Math.abs(aimed!)).withContext(ship)
+                        .toBeLessThan(Math.PI - 0.3);
+                    expect(Math.abs(aimed!)).withContext(ship)
+                        .toBeGreaterThan(3 * Math.PI / 4);
+                }
             });
 
         // Full turrets keep holding fire at a blind target (the specs
@@ -327,6 +348,41 @@ describe('turret blind spots', () => {
             async () => {
                 expect(await shotHeading('astern', SENTRY_TURRET,
                     REAR_BLIND_HULL)).toBeUndefined();
+            });
+    });
+
+    // Reference "Turret blind spots, the weapon's against the ship's
+    // (wave 55)", finding 4: a rear-blind beam turret lit at 112 degrees
+    // stayed on its target to 157, and skipped every beat with it astern.
+    describe('a beam turret', () => {
+        it('holds a lit beam on its target through a blind sector, and '
+            + 'starts none there', async () => {
+                const { world } = await setUp('abeam');
+                await loadWeaponsGameData(world, [ARC_TURRET]);
+                const weapon = world.resources.get(WeaponEntries)!
+                    .getCached(ARC_TURRET)!;
+                // Long enough to watch (the Arc Turret burns one frame).
+                weapon.data = {
+                    ...weapon.data, shotDuration: 500, onScreenDuration: 500,
+                } as typeof weapon.data;
+                const beam = weapon.fireFromEntity('shooter', false)!;
+                expect(beam).toBeDefined();
+                world.step();
+
+                pin(world.entities.get('victim')!, BEARINGS.astern);
+                expect(weapon.fireFromEntity('shooter', false))
+                    .withContext('a new beam astern').toBeUndefined();
+                for (let i = 0; i < 10; i++) {
+                    world.step();
+                    const lit = [...world.entities.values()].filter(
+                        entity => entity.components.has(BeamDataComponent));
+                    expect(lit.length).withContext(`tick ${i}`).toBe(1);
+                    expect(Math.abs(lit[0]!.components
+                        .get(MovementStateComponent)!.rotation.angle))
+                        .withContext(`tick ${i}`).toBeGreaterThan(3);
+                    expect(lit[0]!.components.get(BeamStateComponent)!
+                        .targetHit).withContext(`tick ${i}`).toBe('victim');
+                }
             });
     });
 
