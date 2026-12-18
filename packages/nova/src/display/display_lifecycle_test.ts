@@ -17,7 +17,7 @@ import {
     DiscoveryStore, DiscoveryStoreResource, CreditsComponent, GameDateComponent, MissionsComponent,
 } from '../nova_plugin/player/index.js';
 import { ActiveRanksComponent, ControlBitsComponent } from '../nova_plugin/ncb/index.js';
-import { PlanetComponent } from '../nova_plugin/travel/index.js';
+import { PlanetComponent, PlanetDataComponent } from '../nova_plugin/travel/index.js';
 import { installHeadlessPixi } from '../spaceport/headless_pixi_fixture.js';
 import { MenuControls } from '../spaceport/menu_controls.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
@@ -53,6 +53,7 @@ import {
 import { StatusBarPlugin } from './status_bar.js';
 import { StatusMessagePlugin } from './status_message_plugin.js';
 import { TargetCornersPlugin } from './target_corners_plugin.js';
+import { UiSoundEvent } from './ui_sound.js';
 
 /**
  * ============================================================================
@@ -153,6 +154,7 @@ describe('display world UI lifecycle', () => {
             data: {
                 ...gameData.data,
                 SpriteSheetFrames: { get: async () => ({ frames: {} }) },
+                Sound: { get: async () => undefined },
             },
             spriteFromPict: () => new PIXI.Sprite(),
             spriteFromPictAsync: async () => new PIXI.Sprite(),
@@ -311,6 +313,70 @@ describe('display world UI lifecycle', () => {
                 expect(spaceport.destroyed).toBe(true);
                 expect(spaceportsOn(world)).toBe(0);
                 expect(cachedTextures()).toBe(before);
+            });
+
+        it('loops a Flags2 0x0010 stellar\'s sound for the whole visit, '
+            + 'venues included, and until the Leave; any other\'s on the '
+            + 'main screen only', async () => {
+                const gameData = await getSyntheticGameData();
+                await MissionUniverse.shared(gameData).load();
+                const SOUND = 'test:ambient';
+                for (const loopSpaceportSound of [true, false]) {
+                    const planetId = SYNTHETIC.planets.moon;
+                    const world = await spaceportWorld([planetId]);
+                    world.entities.get(`planet ${planetId}`)!.components
+                        .set(PlanetDataComponent, {
+                            ...await gameData.data.Planet.get(planetId),
+                            spaceportSound: SOUND, loopSpaceportSound,
+                        });
+                    let looping = false;
+                    let starts = 0;
+                    world.events.get(UiSoundEvent).subscribe(({ data }) => {
+                        if (data.id === SOUND) {
+                            starts += data.loop && !looping ? 1 : 0;
+                            looping = !data.stop;
+                        }
+                    });
+                    const keys = world.resources.get(ControlsSubject)!;
+                    let left = 0;
+                    world.events.get(LeaveSpaceportEvent)
+                        .subscribe(() => left++);
+                    world.step();
+                    expect(looping).withContext('in flight').toBeFalse();
+
+                    world.emit(OpenSpaceportEvent, {
+                        planetId, ship: pilot((await gameData.ids).Ship[0]),
+                    });
+                    world.step();
+                    const spaceport = world.entities
+                        .get(`planet ${planetId}`)!.components
+                        .get(SpaceportComponent)!;
+                    await waitFor(() => spaceport.onMainScreen, 'landed');
+                    world.step();
+                    expect(looping).withContext('landed').toBeTrue();
+
+                    // A dialog or venue takes the keyboard off it.
+                    const over = new MenuControls(keys);
+                    over.bind();
+                    world.step();
+                    world.step();
+                    expect(looping).withContext('under a venue')
+                        .toBe(loopSpaceportSound);
+                    over.unbind();
+                    world.step();
+                    expect(looping).toBeTrue();
+                    expect(starts).toBe(loopSpaceportSound ? 1 : 2);
+
+                    await waitFor(() => {
+                        keys.next({ action: 'depart', state: 'start' });
+                        world.step();
+                        return left > 0;
+                    }, 'the Leave');
+                    world.step();
+                    world.step();
+                    expect(looping).withContext('left').toBeFalse();
+                    await world.removePlugin(SpaceportPlugin);
+                }
             });
 
         it('ignores a landing at a stellar the world does not have',

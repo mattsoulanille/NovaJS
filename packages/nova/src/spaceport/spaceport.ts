@@ -528,6 +528,15 @@ export class Spaceport extends Menu<Entity> {
     }
 
     /**
+     * True for the whole visit: from the spaceport coming up to the Leave
+     * (Menu.show hides the container then), whatever venue, dialog or
+     * popup is on top, and false once its world is torn down.
+     */
+    get docked(): boolean {
+        return this.stillDocked();
+    }
+
+    /**
      * Wires one of the spaceport's own buttons so it acts only on the bare
      * main screen ({@link onMainScreen}) and never during a Leave. The
      * original's venues and dialogs are modal: nothing behind one reacts

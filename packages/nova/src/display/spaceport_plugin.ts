@@ -217,7 +217,7 @@ const SpaceportResizeSystem = new System({
 });
 
 // Every dockable stellar with its parsed PlanetData; the ambient system
-// picks the one whose spaceport is currently on its main screen.
+// picks the one the player is landed at.
 const SpaceportAmbientQuery =
     new Query([SpaceportComponent, PlanetDataComponent] as const);
 // The ambient snd currently looping (or last looped), so it can be stopped
@@ -227,9 +227,22 @@ const SpaceportAmbientState =
 
 /**
  * Loops the landed stellar's ambient sound (spöb CustSndID -> PlanetData.
- * spaceportSound) while the player is on the spaceport MAIN screen, and
- * stops it inside any venue (outfitter/shipyard/trade/bar/BBS) or overlay
- * and on launch. Client-local per-player: it plays on the UiSoundEvent
+ * spaceportSound).
+ *
+ * A stellar flagged for it (Flags2 0x0010, "Play this stellar's sound in a
+ * continuous loop") loops it for the whole visit, without a gap from the
+ * touch-down to the Leave (reference "Message buoys, animated stellars and
+ * looped landing sounds", #307, wave 55; GUESS: in the venues too, only
+ * the main screen was recorded). Any other way out of the port hides or
+ * destroys the spaceport, which ends the loop the same.
+ *
+ * Every other stellar loops it on the spaceport MAIN screen only, stopping
+ * inside any venue (outfitter/shipyard/trade/bar/BBS) or overlay and on
+ * launch. The original does not loop those: it plays the sound at the
+ * touch-down and again after a pause (9.0 and 12.2 s, the only two gaps
+ * measured), which is too little to copy yet.
+ *
+ * Client-local per-player: it plays on the UiSoundEvent
  * channel, gated purely by this client's own on-screen state. Ambient
  * sounds are looped per the Bible ("ambient sound to play"); @pixi/sound
  * stop() resets playback, so re-entering the main screen restarts the loop
@@ -241,7 +254,8 @@ export const SpaceportAmbientSystem = new System({
         SingletonComponent] as const,
     step(state, runQuery, displayAssets, emit) {
         const active = runQuery(SpaceportAmbientQuery)
-            .find(([spaceport]) => spaceport.onMainScreen);
+            .find(([spaceport, planet]) => planet.loopSpaceportSound
+                ? spaceport.docked : spaceport.onMainScreen);
         const desiredId = active ? active[1].spaceportSound : null;
 
         if (state.currentId && state.currentId !== desiredId) {
