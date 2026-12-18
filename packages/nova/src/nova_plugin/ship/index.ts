@@ -24,6 +24,7 @@ export * from './fleet_pool.js';
 export * from './fleet_holds.js';
 export * from './jettison_cargo.js';
 export * from './ship_explosion.js';
+export * from './shield_flash.js';
 export * from './death_plugin.js';
 export * from './cloak_plugin.js';
 export * from './firing_group.js';

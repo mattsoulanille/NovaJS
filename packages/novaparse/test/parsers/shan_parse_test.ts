@@ -190,6 +190,20 @@ describe("ShanParse weapImage / weapDecay plumbing", () => {
             .toEqual(animation.images.baseImage.frames);
     });
 
+    it("emits the shieldImage as an ADDITIVE overlay", async () => {
+        // No stock shän has one, so the Shuttle's is given rlëD 1930.
+        // Additive: reference "The shän ShieldImage (wave 55)".
+        const shan = new ShanResource(
+            rf.shän[128], idSpaceWithAllSprites());
+        shan.globalID = "nova:128";
+        shan.prefix = "nova";
+        shan.images.shieldImage = { ...shan.images.baseImage, ID: 1930 };
+        const { images } = await ShanParse(shan, notFound);
+        expect(images.shieldImage!.id).toEqual("nova:1930");
+        expect(images.shieldImage!.blendMode).toEqual(BLEND_MODES.ADD);
+        expect(images.baseImage.blendMode).toEqual(BLEND_MODES.NORMAL);
+    });
+
     it("carries WeapDecay onto the Animation", async () => {
         // shän 380's WeapDecay is 50, the Bible's "good median" rate.
         expect((await parse(380)).weapDecay).toEqual(50);

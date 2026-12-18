@@ -1809,6 +1809,14 @@ export const STATE_HASH_INTERVAL = 60;
 //    that goes with them (the arrival brake) is kept to one room by the
 //    same gate: the derived wire schema fingerprint changes
 //    (384a67be3c1a9fbc -> 5caecc7962b71a22).
+//
+//    Also under 8, no further bump: the shield bubble (shän ShieldImage,
+//    reference wave 55). A new component, ShieldFlash (its strength and the
+//    sim time of the hit; ship/shield_flash.ts), rides snapshots and the
+//    desync hash while a bubble is up, on ships whose shän has the image
+//    only (no stock ship). No input or message kind changes and no
+//    sim-rule change; the derived wire schema fingerprint changes
+//    (5caecc7962b71a22 -> bab608d71139a76f).
 
 export const PROTOCOL_VERSION = 8;
 

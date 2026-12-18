@@ -35,7 +35,10 @@ export async function ShanParse(shan: ShanResource, notFoundFunction: (message: 
         let blendMode = BLEND_MODES.NORMAL;
         if (imageName === "lightImage"
             || imageName === "glowImage"
-            || imageName === "weapImage") {
+            || imageName === "weapImage"
+            // Measured: the shield bubble's colour is ADDED to the hull's
+            // (reference "The shän ShieldImage (wave 55)").
+            || imageName === "shieldImage") {
             blendMode = BLEND_MODES.ADD;
         }
 

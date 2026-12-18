@@ -24,6 +24,9 @@ import { Component } from 'nova_ecs/component';
 import { GetEntity } from 'nova_ecs/arg_types';
 import { Stat } from '../core/index.js';
 import { ExplodingComponent } from './exploding_component.js';
+import {
+    ShieldFlashComponent, ShieldFlashEndSystem, shieldFlashOf, ShieldFlashType,
+} from './shield_flash.js';
 
 // const DamageQuery = new Query([Optional(ShieldComponent), Optional(ArmorComponent),
 // Optional(IonizationComponent), Optional(IonizationColorComponent),
@@ -70,9 +73,9 @@ const DamageSystem = new System({
     args: [Emit, DamagedEvent, Optional(ShieldComponent), Optional(ArmorComponent),
         Optional(IonizationComponent), Optional(IonizationColorComponent),
         Optional(ProjectileComponent), TimeResource, UUID,
-        Optional(ShipDataComponent)] as const,
+        Optional(ShipDataComponent), GetEntity] as const,
     step(emit, { damage, scale = 1, nonLethal, armorFloor }, shield, armor, ionization,
-        ionizationColor, isProjectile, time, uuid, shipData) {
+        ionizationColor, isProjectile, time, uuid, shipData, { components }) {
 
         const hasShield = shield && shield.max > 0;
         if (isProjectile && !hasShield) {
@@ -123,6 +126,11 @@ const DamageSystem = new System({
         if (shield && !damage.passThroughShield) {
             shield.current -= damage.shield * scale;
             if (shield.current > 0) {
+                // The hit lights the shield's image, if the ship has one.
+                const flash = shieldFlashOf(shipData, shield, time);
+                if (flash) {
+                    components.set(ShieldFlashComponent, flash);
+                }
                 return;
             }
         }
@@ -707,9 +715,12 @@ export const DeathPlugin: Plugin = {
         world.resources.get(SerializerResource)?.addEvent(ZeroArmorEvent, passthroughType<Time>('ZeroArmorEventType'));
         world.resources.get(SerializerResource)?.addComponent(
             TractorShotComponent, TractorModeType);
+        world.resources.get(SerializerResource)?.addComponent(
+            ShieldFlashComponent, ShieldFlashType);
         //const runQuery = world.resources.get(RunQuery)!;
         //const emit = world.resources.get(Emit)!;
         world.addSystem(DamageSystem);
+        world.addSystem(ShieldFlashEndSystem);
         world.addSystem(KnockbackSystem);
         world.addSystem(PlayerDeathSystem);
         world.addSystem(ShipZeroArmorSystem);
@@ -718,6 +729,7 @@ export const DeathPlugin: Plugin = {
     },
     remove(world) {
         world.removeSystem(DamageSystem);
+        world.removeSystem(ShieldFlashEndSystem);
         world.removeSystem(KnockbackSystem);
         world.removeSystem(PlayerDeathSystem);
         world.removeSystem(ShipZeroArmorSystem);

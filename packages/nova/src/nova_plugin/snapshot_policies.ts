@@ -31,8 +31,9 @@ import {
     FiringGroupComponent, FoldStateComponent, FuelComponent,
     ImmuneToPlayerComponent, IonizationColorComponent, IonizationComponent,
     IsIonizedComponent, OutfitsState, OutfitsStateComponent, OwnerComponent,
-    RepairComponent, ShieldComponent, ShipComponent, ShipDataComponent,
-    ShipExplosionComponent, ShipPhysicsComponent, SourceComponent,
+    RepairComponent, ShieldComponent, ShieldFlashComponent, ShipComponent,
+    ShipDataComponent, ShipExplosionComponent, ShipPhysicsComponent,
+    SourceComponent,
     StellarDefenderComponent, TargetComponent, VulnerableToPD, WeaponsState,
     WeaponsStateComponent,
 } from "./ship/index.js";
@@ -367,6 +368,8 @@ export function configureSnapshotPolicies(world: World) {
     policies.set(VulnerableToPD, { policy: 'share' });
     policies.set(IsIonizedComponent, { policy: 'share' });
     policies.set(IonizationColorComponent, shallowClone);
+    // Always replaced via components.set(), never mutated in place.
+    policies.set(ShieldFlashComponent, { policy: 'share' });
     // Immutable after creation (never mutated in place): sharing avoids
     // both rollback clone churn and DeltaFrameEncoder re-encoding/diffing.
     policies.set(TumbleAnimationComponent, { policy: 'share' });

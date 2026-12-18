@@ -199,11 +199,22 @@ export class AnimationGraphic {
         const base = this.sprites.get('baseImage')?.size ?? this.size;
         this.baseSize.x = base.x;
         this.baseSize.y = base.y;
+        // A shield image is nearly always ONE frame, drawn the same at
+        // every heading (measured: reference "The shän ShieldImage (wave
+        // 55)", finding 8), where the shän's other layers have a whole
+        // turn of them.
+        const shield = this.sprites.get('shieldImage');
+        if (shield) {
+            shield.fixedFrame = shield.frames
+                < shield.animationImage.frames.normal.length;
+        }
         this.rotation = this.rotation;
-        // The weapon-effect overlay only shows while firing, so a freshly
-        // built graphic starts transparent rather than flashing for the
-        // frame before ShipAnimationSystem first runs.
+        // The weapon-effect overlay only shows while firing, and the shield
+        // image after a hit, so a freshly built graphic starts with both
+        // transparent rather than flashing for the frame before
+        // ShipAnimationSystem first runs.
         this.weapAlpha = 0;
+        this.shieldAlpha = 0;
         this.built = true;
         return this;
     }
@@ -237,6 +248,7 @@ export class AnimationGraphic {
         this.foldProgress = 0;
         this.weaponFlashAlpha = 0;
         this.weapAlpha = 0;
+        this.shieldAlpha = 0;
         // A pooled graphic must not inherit the previous ship's shot
         // clock, or the new ship flashes on its first frame (or, worse,
         // misses its first real shot because the stale value happens to
@@ -287,9 +299,25 @@ export class AnimationGraphic {
         }
     }
 
+    /**
+     * Alpha of the shield bubble (shän ShieldImage), hidden outright at 0:
+     * ShipAnimationSystem lights it when the shield takes a hit
+     * (nova_plugin/ship/shield_flash.ts).
+     */
+    set shieldAlpha(alpha: number) {
+        const shieldImage = this.sprites.get('shieldImage');
+        if (shieldImage) {
+            shieldImage.pixiSprite.alpha = alpha;
+            shieldImage.pixiSprite.visible = alpha > 0;
+        }
+    }
+
     setFramesToUse(frames: string) {
-        for (const sprite of this.sprites.values()) {
-            sprite.setFramesToUse(frames);
+        for (const [name, sprite] of this.sprites) {
+            // A banking hull's shield image seldom has the banked sets:
+            // it keeps its one set of headings.
+            sprite.setFramesToUse(name === 'shieldImage'
+                && !sprite.holdsFrames(frames) ? 'normal' : frames);
         }
     }
 
@@ -312,7 +340,9 @@ export class AnimationGraphic {
             const layers = [];
             for (const [name, sprite] of this.sprites) {
                 const textures = sprite.frameTextures;
-                if (textures) {
+                // A shield image that doesn't turn has no in-betweens, and
+                // the layers are only smoothed if all of them have.
+                if (textures && !sprite.fixedFrame) {
                     layers.push({
                         name, image: sprite.animationImage, textures,
                     });

@@ -13,7 +13,8 @@ import {
     SourceComponent, CloakActiveComponent, CloakScannerComponent,
     DisabledComponent,
     FoldStateComponent, foldRatePerSecond, moveToward, IonizationColorComponent,
-    IsIonizedComponent, ShipComponent, WeaponsStateComponent,
+    IsIonizedComponent, ShieldFlashComponent, shieldFlashLevel,
+    SHIELD_FLASH_LEVELS, ShipComponent, WeaponsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import { JumpComponent } from "../nova_plugin/travel/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
@@ -92,8 +93,8 @@ const UNCLOAKED_ALPHA = 1.0;
  * them BLEND_MODES.ADD) for the engine flare, running lights and muzzle
  * flash — light emitted by the ship rather than a surface of it, and
  * tinting an additive sprite darkens the light it adds rather than
- * colouring anything. shieldImage is a separate hit effect that is
- * currently never shown at all.
+ * colouring anything. shieldImage is additive too: the bubble a hit lights
+ * over the ship (ShieldFlashComponent).
  */
 export const IONIZATION_TINTED_LAYERS: readonly string[] =
     ['baseImage', 'altImage'];
@@ -323,15 +324,20 @@ export const ShipAnimationSystem = new System({
         Optional(DisabledComponent), PlayerScannerQuery, GetEntity, UUID,
         ActiveBeamsQuery, LocalPlayerQuery, Entities,
         Optional(SimulationTimeResource),
-        Optional(ActiveBeamSourcesResource)] as const,
+        Optional(ActiveBeamSourcesResource),
+        Optional(ShieldFlashComponent)] as const,
     step(ship, weaponStates, gameData, animation, time, ionized, ionizationColor,
         cloakActive, disabled, playerScanners, entity, uuid, activeBeams,
-        localPlayers, entities, simTime, activeBeamSources) {
-        // For now, always hide the ship's shield. Tracker issue: flash
-        // the shän shieldImage when the shields take a hit.
-        const shield = animation.sprites.get('shieldImage');
-        if (shield) {
-            shield.pixiSprite.visible = false;
+        localPlayers, entities, simTime, activeBeamSources, shieldFlash) {
+        // The shield bubble (shän ShieldImage) a hit lit, at what is left
+        // of it: ship/shield_flash.ts has the measured rule. It is one of
+        // the ship's layers, so it fades with the cloak and the murk below
+        // like the rest: a hit doesn't give a cloaked ship away (GUESS: not
+        // measured on the original).
+        if (animation.sprites.has('shieldImage')) {
+            animation.shieldAlpha = shieldFlash && simTime
+                ? shieldFlashLevel(shieldFlash, simTime.time)
+                / SHIELD_FLASH_LEVELS : 0;
         }
 
         // Draw the ship's weapon-effect overlay (shän WeapImage: the Fed

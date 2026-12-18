@@ -56,6 +56,9 @@ export class SpriteSheetSprite {
     /** The shän layer this sprite draws and the in-betweens its graphic
      * shares, for the 'ship' style. */
     layerName = '';
+    /** Draw frame 0 unturned at every heading (a shield image of one frame:
+     * AnimationGraphic). */
+    fixedFrame = false;
     smoothLink?: SmoothRotationLink;
 
     constructor({ displayAssets, image }: { displayAssets: DisplayAssetDataInterface, image: AnimationImage }) {
@@ -104,6 +107,12 @@ export class SpriteSheetSprite {
         if (frames in this.image.frames) {
             this.textureSet = this.image.frames[frames];
         }
+    }
+
+    /** Whether the sheet (once loaded) holds the whole named frame set. */
+    holdsFrames(frames: string): boolean {
+        const set = this.image.frames[frames];
+        return set !== undefined && set.start + set.length <= this.frames;
     }
 
     /**
@@ -172,6 +181,11 @@ export class SpriteSheetSprite {
 
     set rotation(angle: number) {
         if (!this.textures) {
+            return;
+        }
+        if (this.fixedFrame) {
+            this.frame = 0;
+            this.wrappedRotation = mod(angle, TWO_PI);
             return;
         }
         // Divide rotation equally among the available rotation textures
