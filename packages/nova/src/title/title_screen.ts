@@ -807,10 +807,10 @@ export class TitleScreen {
     /**
      * Advances the title's animations on the original's 60 Hz tick: the
      * logo's flames (a random other frame every 5 ticks), the button
-     * roll-in and the emblem's fades. Call each frame. Both stand still while a title dialog is
-     * up (the original's modal dialogs run their own loop: About opened
-     * mid roll-in froze the rows and the logo, and closing it resumed
-     * them where they stood).
+     * roll-in and the emblem's fades. Call each frame. All stand still
+     * while a title dialog is up (the original's modal dialogs run their
+     * own loop: About opened mid roll-in froze the rows and the logo, and
+     * closing it resumed them where they stood).
      */
     tick(deltaMs: number) {
         if (!this.container.visible) {
