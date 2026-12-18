@@ -41247,6 +41247,65 @@ hull, then all again on real art); high for 8 as far as it goes.
 `sh_npc`, `sh_bub` (`patch.jsonl` beside each recording), `sh_bub_sheet.png`,
 `shansurvey.txt`, `tools/patch.mjs`, `tools/spokes.py`.
 
+### The title's centre emblem on hover (Forgejo #410, wave 55), NOVAREF_OWNER=wave55: it fades: the picture on show fades OUT to the empty glass at 4/32 a tick (about 0.13 s), and only then the new one fades IN at the same rate; the two never overlap, the ATMOS logo fades like any other, and a move in mid-fade turns the fade round from where it stands (2026-12-18)
+
+**Question** (#410; Matthew: the rollover graphic fades in). Hovering onto a
+button, from button to button, and off to empty space: is there a fade, how
+long, what curve, and does the new picture stack on the idle one?
+
+**Rig.** The stock title, no plug-in, the stock base pilot; nothing is clicked.
+`title_c`: 34 mouse moves inside four `keys` steps (novaref's new `move:x,y`
+token, stamped like a key), window recording at 60 fps. The pointer visited
+Open Pilot, Set Prefs, About Nova, Quit Nova and empty space; each move then
+waited 1.2 s, or 50-105 ms for the mid-fade cases. `tools/gemfade.py` fits every
+frame of the emblem as glass + a x (old picture) + b x (new picture), each
+picture taken from its settled frame. (`title_a` / `title_b` failed before the
+title: their pilot flew a kit hull, and without the kit the game shows an
+alert.)
+
+Typical moves (ms after the mouse event: a / b):
+
+| move | fade |
+|---|---|
+| idle -> Open Pilot | 29: 0.82/0, 62: 0.54/0, 96: 0.27/0, 129: 0.04/0, 162: 0/0, 212: 0/0.08, 229: 0/0.35, 262: 0/0.65, 296: 0/0.73, 329: 0/0.99 |
+| Open Pilot -> idle | 42: 0.67/0, 76: 0.36/0, 109: 0.09/0, 159: 0/0, 209: 0/0.26, 259: 0/0.52, 292: 0/0.80, 309: 0/0.99 |
+| About -> Quit | 42: 0.64/0, 75: 0.36/0, 108: 0.10/0, 142: 0/0, 175: 0/0.04, 208: 0/0.29, 242: 0/0.55, 275: 0/0.82, 308: 0/1 |
+| idle -> Open, off again after 56 ms | the idle picture 0.82, 0.54, then back up 0.79, 0.99 (75 ms); Open never showed |
+| idle -> Open, on to Set Prefs after 101 ms | idle on down 0.43, 0.13, 0.03, 0; then Set Prefs in 0.20, 0.50, 0.73, 0.99; Open never showed |
+| four buttons 75 ms apart | Set Prefs never showed; About reached 0.46, went down again (0.20, 0.05, 0), then Quit came in |
+
+**Findings.**
+1. **There is a fade, both ways:** out first, then in. The whole change takes
+   about 0.3 s from the mouse event (0.30-0.36 s in 12 of 16 undisturbed moves;
+   the others up to 0.5 s, where the recording shows the game stuttering).
+2. **The curve is straight**, about 0.27 of full strength per 33 ms: 4/32 a 60 Hz
+   tick, the rate the title's roll-in fades the emblem in with ("Title button
+   roll-in"). 8 ticks out, 8 ticks in.
+3. **No stacking:** in no frame were both pictures above 0.04. Between them the
+   gem shows the empty glass.
+4. **The idle picture is treated like the others** (it fades out on a hover and
+   back in after it).
+5. **Only the picture wanted NOW counts.** A move during the fade-out changes
+   what will come in; back to the picture on show turns it round at its current
+   strength; a move during a fade-in fades that picture out again from where it
+   was.
+6. The gem itself is not a hot spot.
+
+New Pilot and Enter Ship were not hovered (the pointer sat one row lower than
+meant); nothing suggests they differ.
+
+**NovaJS (main 6cca6451):** `TitleScreen.updateEmblem`
+(`N/title/title_screen.ts:587`) swaps the texture at once: **mismatch**.
+**Proposed:** keep `shown` (a frame and its strength, 0-32) and `wanted`; each
+60.15 Hz tick: if `shown.frame != wanted`, take 4 off the strength, and at 0
+switch the frame; else add 4 up to 32. `TitleRollIn` already has the tick clock
+and the 4/32 step.
+
+Confidence: high for 1-5 (34 moves, 16 of them undisturbed).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/title_c`,
+`title_fade.txt` (every move), `tools/gemfade.py`.
+
 ## Pending
 
 | id | question | status |
