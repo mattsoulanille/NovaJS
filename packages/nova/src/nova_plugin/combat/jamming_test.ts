@@ -315,6 +315,17 @@ describe('decideJamReaction (seeker-flag reactions)', () => {
             .toEqual('flyStraight');
     });
 
+    it('turns one jammed 0x8000 missile in eight on its parent', () => {
+        // Reference "A jammed 0x8000 missile and its parent (wave 55)":
+        // 59 of about 466, 95% range 10-16%.
+        expect(ATTACK_PARENT_IF_JAMMED_PROBABILITY).toEqual(1 / 8);
+        const seeker = flags({ attackParentIfJammed: true });
+        expect(decideJamReaction(true, 0.1249, seeker).kind)
+            .toEqual('retargetParent');
+        expect(decideJamReaction(true, 0.125, seeker).kind)
+            .toEqual('flyStraight');
+    });
+
     it('retargets the parent only when the reaction roll is in its slice', () => {
         const all = flags({
             attackParentIfJammed: true,

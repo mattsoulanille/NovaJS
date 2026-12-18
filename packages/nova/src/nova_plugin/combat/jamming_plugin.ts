@@ -119,13 +119,16 @@ import { certainlyBeyond, spatialBroadphase, ToroidalGrid } from '../core/index.
  * Given a jammed attackParentIfJammed (0x8000) missile, the probability that
  * it actually turns on its parent (instead of falling through to the decoy
  * rule and then veer/fly-straight).
- * JUDGMENT CALL: the Bible gives no rate (its only hint is the word "may" in
- * "May attack parent ship if jammed") and the reference left the parent half
- * unmeasured; 10% is an eyeballed starting point. Tune freely.
+ * MEASURED (reference "A jammed 0x8000 missile and its parent (wave 55)"):
+ * of about 466 missiles jammed for certain (JamVuln 100 against a +100
+ * jammer), 59 came back and hit the ship that fired them, 13% (95% range
+ * 10-16%); the rest flew straight on. One in eight is a GUESS for the round
+ * number inside that range. Not measured at partial jamming or for an NPC
+ * parent.
  * (Its decoy twin, DECOY_RETARGET_PROBABILITY 0.1, is gone: a jammed
  * decoyedByAsteroids missile now always goes for a rock in range.)
  */
-export const ATTACK_PARENT_IF_JAMMED_PROBABILITY = 0.1;
+export const ATTACK_PARENT_IF_JAMMED_PROBABILITY = 0.125;
 
 /**
  * A ship's jamming strength for each of the four jamming types, derived from
