@@ -39,7 +39,9 @@ const rows = resourceRows(rez);
 const fork = new Uint8Array(buildResourceFork(rows, { dataOffset: 256 }));
 fs.writeFileSync(output, fork);
 
-const back = resourceRows(parseResourceFork(fs.readFileSync(output).buffer.slice(0)));
+// Small files can share a Node buffer pool with unrelated bytes.
+const saved = fs.readFileSync(output);
+const back = resourceRows(parseResourceFork(saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength)));
 let mismatch = null;
 if (back.length !== rows.length) mismatch = `count ${back.length} != ${rows.length}`;
 for (let i = 0; !mismatch && i < rows.length; i++) {

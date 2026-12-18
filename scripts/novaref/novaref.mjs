@@ -738,7 +738,9 @@ async function cmdAppSetupTc(args) {
     if (freeKb < 4 * 1024 * 1024) throw new NovarefError(`only ${freeKb} KB free on the old Mac`);
     // Plain ustar without xattrs: the old Mac's bsdtar fails on today's pax
     // xattr records (com.apple.provenance), and data forks need none.
-    const tar = spawnSync("tar", ["--format", "ustar", "--no-xattrs", "--no-mac-metadata", "-cf", "-", "-C", local, ...files], {
+    // GNU tar has no --no-mac-metadata option.
+    const metadataFlags = process.platform === "darwin" ? ["--no-mac-metadata"] : [];
+    const tar = spawnSync("tar", ["--format", "ustar", "--no-xattrs", ...metadataFlags, "-cf", "-", "-C", local, "--", ...files], {
         env: { ...process.env, COPYFILE_DISABLE: "1" }, maxBuffer: 1024 * 1024 * 1024,
     });
     if (tar.status !== 0) throw new NovarefError(`tar failed: ${tar.stderr}`);

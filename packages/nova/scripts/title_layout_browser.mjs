@@ -178,44 +178,55 @@ try {
     } else {
         check(report.buttons.every(b => b.visible && b.size[0] > 0), 'every button drawn');
     }
-    check(report.logo.frames > 0 && report.logo.ink.every(v => v > 0.02),
-        `every logo frame has ink (${report.logo.ink.join(', ')})`);
-
-    // The logo's screen area over 3 s: how far each sample is from the first.
-    const [lx, ly, lw, lh] = report.logo.screen;
-    const clip = {
-        x: Math.max(0, lx), y: Math.max(0, ly),
-        width: Math.max(1, Math.min(lw, 1100 - lx)), height: Math.max(1, Math.min(lh, 820 - ly)),
-    };
-    const samples = [];
-    for (let i = 0; i < 15; i++) {
-        const buf = await page.screenshot({ clip, encoding: 'base64' });
-        samples.push(buf);
-        await wait(200);
+    // Classic, Override and White Dwarf suppress the animated logo
+    // with a 1x1 placeholder. A visible frame is still required otherwise.
+    const placeholder = report.layout.logo.frameWidth === 1 && report.layout.logo.frameHeight === 1;
+    if (placeholder) {
+        check(report.logo.size.join() === '1,1', 'logo is a one-pixel placeholder');
+    } else {
+        await checkLogo();
     }
-    const lit = await page.evaluate(async (pngs) => {
-        const out = [];
-        for (const b64 of pngs) {
-            const img = new Image();
-            img.src = `data:image/png;base64,${b64}`;
-            await img.decode();
-            const c = document.createElement('canvas');
-            c.width = img.width; c.height = img.height;
-            const ctx = c.getContext('2d');
-            ctx.drawImage(img, 0, 0);
-            const d = ctx.getImageData(0, 0, c.width, c.height).data;
-            let sum = 0;
-            for (let i = 0; i < d.length; i += 4) {
-                sum += d[i] + d[i + 1] + d[i + 2];
-            }
-            out.push(sum / (d.length / 4) / 3);
+
+    async function checkLogo() {
+        check(report.logo.frames > 0 && report.logo.ink.every(v => v > 0.02),
+            `every logo frame has ink (${report.logo.ink.join(', ')})`);
+
+        // The logo's screen area over 3 s: how far each sample is from the first.
+        const [lx, ly, lw, lh] = report.logo.screen;
+        const clip = {
+            x: Math.max(0, lx), y: Math.max(0, ly),
+            width: Math.max(1, Math.min(lw, 1100 - lx)), height: Math.max(1, Math.min(lh, 820 - ly)),
+        };
+        const samples = [];
+        for (let i = 0; i < 15; i++) {
+            const buf = await page.screenshot({ clip, encoding: 'base64' });
+            samples.push(buf);
+            await wait(200);
         }
-        return out;
-    }, samples);
-    const minLit = Math.min(...lit), maxLit = Math.max(...lit);
-    console.log(`logo area mean brightness over 3 s: ${lit.map(v => v.toFixed(1)).join(' ')}`);
-    check(minLit > 0.6 * maxLit,
-        `the logo never blanks (darkest sample ${minLit.toFixed(1)} vs brightest ${maxLit.toFixed(1)})`);
+        const lit = await page.evaluate(async (pngs) => {
+            const out = [];
+            for (const b64 of pngs) {
+                const img = new Image();
+                img.src = `data:image/png;base64,${b64}`;
+                await img.decode();
+                const c = document.createElement('canvas');
+                c.width = img.width; c.height = img.height;
+                const ctx = c.getContext('2d');
+                ctx.drawImage(img, 0, 0);
+                const d = ctx.getImageData(0, 0, c.width, c.height).data;
+                let sum = 0;
+                for (let i = 0; i < d.length; i += 4) {
+                    sum += d[i] + d[i + 1] + d[i + 2];
+                }
+                out.push(sum / (d.length / 4) / 3);
+            }
+            return out;
+        }, samples);
+        const minLit = Math.min(...lit), maxLit = Math.max(...lit);
+        console.log(`logo area mean brightness over 3 s: ${lit.map(v => v.toFixed(1)).join(' ')}`);
+        check(minLit > 0.6 * maxLit,
+            `the logo never blanks (darkest sample ${minLit.toFixed(1)} vs brightest ${maxLit.toFixed(1)})`);
+    }
 
     // Hover each button: its rollover frame shows in the emblem.
     for (const b of report.buttons) {
@@ -227,9 +238,12 @@ try {
             const button = title.buttons.find(x => x.spec.label === label);
             const frame = title.container.getChildByName('TitleFrame');
             const emblem = frame.getChildByName('TitleEmblem');
-            return emblem.texture === title.emblemTextures[button.spec.rollover];
+            // Classic and Override have no rollover art. Verify hit
+            // testing there, and the selected texture wherever supplied.
+            return title.hovered === button && (title.titleLayout.rollover.source === 'none'
+                || emblem.texture === title.emblemTextures[button.spec.rollover]);
         }, b.label);
-        check(hovered, `hovering ${b.label} shows its rollover frame`);
+        check(hovered, `hovering ${b.label} selects the button and any rollover art`);
         if (b.label === 'Enter Ship') {
             await page.screenshot({ path: path.join(OUT, `${LABEL}_hover_enter_ship.png`) });
         }
@@ -252,6 +266,8 @@ try {
         { timeout: 10000, polling: 50 }).catch(() => undefined);
     const opened = await page.evaluate(() => window.novaClientState?.().dialog);
     check(opened !== undefined, `releasing About opens it (${opened})`);
+    await wait(800);
+    await page.screenshot({ path: path.join(OUT, `${LABEL}_about.png`) });
     await page.keyboard.press('Enter');
     await wait(500);
 

@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { frameAt, parseFfmpegStart, stepEntersShip, syncEvents } from "../frame_sync.mjs";
 import { acquireLock, listWaiters, lockStatus, lockVerdict, setPriority } from "../lock.mjs";
@@ -611,4 +612,14 @@ test("acquireLock never leaves a temp file behind", async () => {
 test("parseKeys: click:x,y is a content-coordinate click inside a keys step", () => {
     const steps = parseKeys("Escape wait 120 click:318,302 a", { hold: 80, gap: 60 });
     assert.deepEqual(steps.slice(2), [{ k: "Escape" }, { wait: 120 }, { click: [318, 302], win: true }, { k: "a" }]);
+});
+
+test("rez_to_ndat: a small file reads back as written", () => {
+    // Node reads a small file into a pool it shares with other bytes.
+    const rez = new URL("../../../packages/resource_fork/testdata/test.rez", import.meta.url);
+    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "novaref-rez-")), "test.ndat");
+    const r = spawnSync(process.execPath,
+        [fileURLToPath(new URL("../rez_to_ndat.mjs", import.meta.url)), fileURLToPath(rez), out], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(JSON.parse(r.stdout).ok, true);
 });

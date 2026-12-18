@@ -1098,6 +1098,21 @@ Use `"app": "minimal"` in a scenario. The copy shares Pilots, Plug-ins and
 prefs with the real game, so the same parking, uninstall and restore rules
 apply.
 
+## Windows plug-ins from Linux
+
+After the workspace build, run
+`node scripts/novaref/rez_to_ndat.mjs "Pack.rez" "Pack.plug"` and
+check the JSON result before adding the output to a scenario's
+`plugins` list. The converter writes a bare resource map. On Linux
+novaref recognizes that map in a .plug file and writes the Mac resource
+fork and plug-in FinderInfo over SSH. A .ndat name selects data-fork
+installation instead, for replacement Nova Files. The original can
+silently ignore those files in Plug-ins. Check the run log for
+`"layout":"resource-fork"` and `"replaced":false` on each plug-in.
+
+Keep each pack flat on seal. On NovaJS put the pack's original .rez
+files together under `Plug-ins/<pack name>/` to share one namespace.
+
 ## Total-conversion apps (`app setup-tc`, fuelprice 2026-12-02)
 
 A total conversion (TC) REPLACES the Nova Files; installing its files as
