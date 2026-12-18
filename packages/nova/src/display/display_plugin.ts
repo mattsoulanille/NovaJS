@@ -16,6 +16,7 @@ import { CloakSoundPlugin } from "./cloak_sound_plugin.js";
 import { CursorPlugin } from "./cursor_plugin.js";
 import { ExplosionPlugin } from "./explosion_plugin.js";
 import { GateAnimationPlugin } from "./gate_animation_plugin.js";
+import { StellarAnimationPlugin } from "./stellar_animation_plugin.js";
 import { GateSilhouettePlugin } from "./gate_silhouette_plugin.js";
 import { GateMapPlugin } from "./gate_map_plugin.js";
 import { JumpFadePlugin } from "./jump_fade_plugin.js";
@@ -228,6 +229,7 @@ export const Display: Plugin = {
         await add(BoardingDisplayPlugin);
         await add(GateMapPlugin);
         await add(GateAnimationPlugin);
+        await add(StellarAnimationPlugin);
         await add(GateSilhouettePlugin);
         await add(SoundPlugin);
         await add(CloakSoundPlugin);
@@ -258,6 +260,7 @@ export const Display: Plugin = {
         await remove(SoundPlugin);
         await remove(SystemEnvironmentPlugin);
         await remove(GateSilhouettePlugin);
+        await remove(StellarAnimationPlugin);
         await remove(GateAnimationPlugin);
         await remove(GateMapPlugin);
         await remove(BoardingDisplayPlugin);

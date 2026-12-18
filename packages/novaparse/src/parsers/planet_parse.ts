@@ -378,7 +378,11 @@ export async function PlanetParse(spob: SpobResource, notFoundFunction: (m: stri
         barDesc,
         barPict,
         animationDelay: spob.animationDelay,
+        firstFrameBias: Math.max(1, spob.frame0Bias),
+        firstFrameBetween: Boolean(spob.flags2 & 0x0001),
+        randomFrameOrder: Boolean(spob.flags2 & 0x0002),
         spaceportSound,
+        loopSpaceportSound: Boolean(spob.flags2 & 0x0010),
         vulnerableTo: <Array<DamageType>>["planetBuster"],
         physics: {
             shield: 1000,

@@ -17,6 +17,7 @@ function buildSpob(opts: {
     type?: number,
     landingPictID?: number,
     animationDelay?: number,
+    frame0Bias?: number,
     techLevel?: number,
     /** The eight SpecialTech slots (short lists are padded with -1). */
     specialTech?: number[],
@@ -58,7 +59,7 @@ function buildSpob(opts: {
         .int16(opts.defenseCount ?? 0)         // defenseCount
         .uint16(opts.flags2)                   // flags2
         .int16(opts.animationDelay ?? 0)       // animationDelay
-        .int16(0)                              // frame0Bias
+        .int16(opts.frame0Bias ?? 0)           // frame0Bias
         .array(links, v => b.int16(v))         // hyperlinks
         .string(opts.onDominate ?? "", 0xff)   // onDominate
         .string(opts.onRelease ?? "", 0xff)    // onRelease
@@ -249,6 +250,36 @@ describe("PlanetParse stellar graphic (spïn -> rlëD resolution)", () => {
                 }).resource("spöb", 200), idSpace);
             const planet = await parse(spob);
             expect(planet.animationDelay).toBe(7);
+        });
+
+    it("carries Frame0Bias, at least 1", async () => {
+        for (const [frame0Bias, expected] of [[-1, 1], [0, 1], [1, 1], [3, 3]]) {
+            const planet = await parse(new SpobResource(
+                buildSpob({
+                    flags2: 0, hyperlinks: [], ambientSound: -1, fee: 0,
+                    frame0Bias,
+                }).resource("spöb", 200), idSpace));
+            expect(planet.firstFrameBias).withContext(`${frame0Bias}`)
+                .toBe(expected);
+        }
+    });
+
+    it("decodes the animation and sound bits of Flags2 (0x0001, 0x0002, "
+        + "0x0010, 0x0080), each on its own", async () => {
+            const decoded = async (flags2: number) => {
+                const planet = await parse(new SpobResource(
+                    buildSpob({ flags2, hyperlinks: [], ambientSound: -1, fee: 0 })
+                        .resource("spöb", 200), idSpace));
+                return [planet.firstFrameBetween, planet.randomFrameOrder,
+                    planet.loopSpaceportSound,
+                    planet.destruction.animateOnlyWhenDestroyed];
+            };
+            expect(await decoded(0)).toEqual([false, false, false, false]);
+            expect(await decoded(0x0001)).toEqual([true, false, false, false]);
+            expect(await decoded(0x0002)).toEqual([false, true, false, false]);
+            expect(await decoded(0x0010)).toEqual([false, false, true, false]);
+            expect(await decoded(0x0080)).toEqual([false, false, false, true]);
+            expect(await decoded(0xff6c)).toEqual([false, false, false, false]);
         });
 });
 

@@ -176,7 +176,8 @@ export interface PlanetDestructionData {
     /**
      * spöb Flags2 0x0080: "the stellar's graphic is animated after it's been
      * destroyed and static when it is not destroyed. The normal behavior is
-     * the opposite of this".
+     * the opposite of this". Nothing destroys a stellar yet, so such a
+     * one stands still.
      */
     animateOnlyWhenDestroyed: boolean;
     /**
@@ -355,12 +356,30 @@ export interface PlanetData extends SpaceObjectData {
     barPict: string | null;
 
     /**
-     * The spöb AnimDelay: frames between animation frames in 30ths of a
-     * second (EVN Bible p. 61). 0 means unset. The display turns this into a
-     * frame rate (30 / animationDelay) for continuously-animated stellars
-     * such as wormholes.
+     * The spöb AnimDelay: "The time to wait between frames, in 30ths of a
+     * second", as stored (0 or less: a new frame every drawn frame,
+     * reference "Message buoys, animated stellars and looped landing
+     * sounds", #307). It and the three fields below animate every stellar
+     * whose sprite has several frames (nova's
+     * display/stellar_animation_plugin.ts); a wormhole swirls at
+     * 30 / animationDelay frames a second instead.
      */
     animationDelay: number;
+
+    /**
+     * The spöb Frame0Bias: how many times longer than the others the first
+     * frame shows. "If greater than 1, this is used as a multiplier":
+     * anything else is 1 here.
+     */
+    firstFrameBias: number;
+
+    /** spöb Flags2 0x0001: "the first frame will be shown after each
+     * subsequent frame". */
+    firstFrameBetween: boolean;
+
+    /** spöb Flags2 0x0002: "the next frame in the sequence will be picked at
+     * random. The same frame will not be picked twice in a row." */
+    randomFrameOrder: boolean;
 
     /**
      * Global id of the ambient snd resource played on a loop while the
@@ -371,6 +390,10 @@ export interface PlanetData extends SpaceObjectData {
      * so those never carry a spaceport ambient sound.
      */
     spaceportSound: string | null;
+
+    /** spöb Flags2 0x0010: "Play this stellar's sound in a continuous loop":
+     * spaceportSound loops for the whole visit. */
+    loopSpaceportSound: boolean;
 
     /*
      * Stellar defence, weapons, domination, destruction, deadliness and
@@ -457,7 +480,11 @@ export function getDefaultPlanetData(): PlanetData {
         barDesc: "",
         barPict: null,
         animationDelay: 0,
+        firstFrameBias: 1,
+        firstFrameBetween: false,
+        randomFrameOrder: false,
         spaceportSound: null,
+        loopSpaceportSound: false,
         defense: null,
         weapon: null,
         domination: {

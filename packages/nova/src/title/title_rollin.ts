@@ -48,6 +48,8 @@
  * draws it and plays the sounds.
  */
 
+import { randomOther } from '../util/random_other.js';
+
 /** One Mac tick (TickCount runs at 60.15 Hz). */
 export const MAC_TICK_MS = 1000 / 60.15;
 
@@ -328,11 +330,5 @@ export const LOGO_TICKS = 5;
  */
 export function nextLogoFrame(current: number, frames: number,
     random: () => number = Math.random): number {
-    if (frames <= 1) {
-        return 0;
-    }
-    // One draw over the other frames: the same distribution as redrawing
-    // until it differs, without the loop.
-    const pick = Math.min(frames - 2, Math.floor(random() * (frames - 1)));
-    return pick >= current ? pick + 1 : pick;
+    return randomOther(current, frames, random);
 }
