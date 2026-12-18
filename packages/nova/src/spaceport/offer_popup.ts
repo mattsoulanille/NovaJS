@@ -273,18 +273,6 @@ export class OfferPopup {
             // (wave 16: the empty BBS's Okay takes the next Return). Plain
             // Return only, no repeat (MenuControls.pressDefaultButton).
             this.controls.defaultButton = () => this.choice.next('accept');
-            // `y` presses the accept button and `n` the refuse button,
-            // whatever the mïsn renamed them to; on a popup with no
-            // Refuse (a can't-refuse offer's Okay, a notice) `n` does
-            // nothing (MenuControls.pressAnswerKey).
-            this.controls.answerButtons = {
-                yes: () => this.choice.next('accept'),
-                no: () => {
-                    if (this.hasRefuse) {
-                        this.choice.next('refuse');
-                    }
-                },
-            };
         }
         // The wheel scrolls the text only with the "Scroll wheel in text"
         // enhancement on; the original's wheel does nothing here. Bound on
@@ -317,6 +305,25 @@ export class OfferPopup {
                 popups.splice(0, popups.length - 4);
             }
         }
+    }
+
+    /**
+     * The letter keys of the popup that is up (MenuControls
+     * .pressAnswerKey): the first letter of each caption as drawn presses
+     * that button, and `y` / `n` the accept / refuse button whatever the
+     * mïsn renamed it to. With no Refuse (a can't-refuse offer's Okay, a
+     * notice) `n` does nothing.
+     */
+    private answerKeys({ accept, refuse }: ResolvedPopupButtons):
+        MenuControls['answerButtons'] {
+        const yes = () => this.choice.next('accept');
+        const captions = [{ caption: accept, press: yes }];
+        if (!refuse) {
+            return { yes, captions };
+        }
+        const no = () => this.choice.next('refuse');
+        captions.push({ caption: refuse, press: no });
+        return { yes, no, captions };
     }
 
     /**
@@ -395,6 +402,9 @@ export class OfferPopup {
         }
 
         this.container.visible = true;
+        if (this.controls) {
+            this.controls.answerButtons = this.answerKeys(buttons);
+        }
         this.controls?.bind();
         this.listenPageKeys();
         try {

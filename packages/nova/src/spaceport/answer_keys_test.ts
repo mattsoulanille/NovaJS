@@ -163,6 +163,61 @@ describe('y / n on a choice dialog', () => {
                 }
             });
 
+        // Reference "Letter keys in a mission offer (K11, wave 55)": `l`
+        // refused and `g` accepted these renamed buttons; `y` / `n` on
+        // them are NovaJS's own.
+        for (const enhYesNoKeys of [true, false]) {
+            it('the first letter of a caption presses that button, with '
+                + `enhYesNoKeys ${enhYesNoKeys ? 'on' : 'off'}`, async () => {
+                    overrideEnhancements({ enhYesNoKeys });
+                    try {
+                        for (const [accept, refuse, key, expected] of [
+                            ['Go after them', 'Let it go', 'g', 'accept'],
+                            ['Go after them', 'Let it go', 'L', 'refuse'],
+                            ['Yes', 'No', 'y', 'accept'],
+                            ['Yes', 'No', 'n', 'refuse'],
+                            // The caption beats y / n's own meaning.
+                            ['No problem', 'You wish', 'n', 'accept'],
+                            ['No problem', 'You wish', 'y', 'refuse'],
+                        ]) {
+                            const offer = raise({ accept, refuse });
+                            expect(MenuControls.pressAnswerKey({ key }))
+                                .withContext(`${key} on ${accept}`).toBeTrue();
+                            await offer.shown;
+                            expect(offer.answer()).toEqual(
+                                expected as PopupChoice);
+                        }
+                    } finally {
+                        overrideEnhancements({});
+                    }
+                });
+        }
+
+        it('a letter both captions start with presses neither (GUESS), and '
+            + 'other keys stay game keys', async () => {
+                const offer = raise({ accept: 'Not now', refuse: 'Never' });
+                expect(MenuControls.pressAnswerKey(N)).toBeTrue();
+                expect(MenuControls.pressAnswerKey({ key: 'o' })).toBeFalse();
+                expect(MenuControls.pressAnswerKey({ key: ' ' })).toBeFalse();
+                expect(MenuControls.pressAnswerKey({ key: 'Enter' }))
+                    .toBeFalse();
+                await settle();
+                expect(offer.answer()).toBeUndefined();
+            });
+
+        it('a held caption letter answers one offer, not the next', async () => {
+            const first = raise({ accept: 'Go', refuse: 'Let it go' });
+            expect(MenuControls.pressAnswerKey({ key: 'g' })).toBeTrue();
+            await first.shown;
+            const second = raise({ accept: 'Go', refuse: 'Let it go' });
+            expect(MenuControls.pressAnswerKey({ key: 'g', repeat: true }))
+                .toBeTrue();
+            expect(MenuControls.pressAnswerKey({ key: 'g', metaKey: true }))
+                .toBeFalse();
+            await settle();
+            expect(second.answer()).toBeUndefined();
+        });
+
         it('a can\'t-refuse offer\'s lone Okay: n does nothing, y presses '
             + 'it', async () => {
                 const offer = raise({ accept: 'Okay', refuse: null });
@@ -205,6 +260,12 @@ describe('y / n on a choice dialog', () => {
             const confirmed = alert.show('Jettison?');
             expect(MenuControls.pressAnswerKey(Y)).toBeTrue();
             expect(await confirmed).toBeTrue();
+            const byLetter = alert.show('Sell?', 'Sell');
+            expect(MenuControls.pressAnswerKey({ key: 's' })).toBeTrue();
+            expect(await byLetter).toBeTrue();
+            const cancelledByLetter = alert.show('Jettison?');
+            expect(MenuControls.pressAnswerKey({ key: 'c' })).toBeTrue();
+            expect(await cancelledByLetter).toBeFalse();
             expect(MenuControls.focused).toBeUndefined();
         });
     });
@@ -269,6 +330,21 @@ describe('y / n on a choice dialog', () => {
                 expect(callbacks.bribe).not.toHaveBeenCalled();
                 expect(drawn()).toContain('Accept Price');
                 expect(MenuControls.pressAnswerKey(Y)).toBeTrue();
+                await settle();
+                expect(callbacks.bribe).toHaveBeenCalledTimes(1);
+            });
+
+        it('a price popup: the captions\' letters press Lower Price and '
+            + 'Accept Price', async () => {
+                callbacks.lowerPrice.and.returnValue({} as never);
+                await haggle({ amount: 3000, canAfford: true,
+                    purpose: 'mercy' });
+                expect(MenuControls.pressAnswerKey({ key: 'l' })).toBeTrue();
+                expect(callbacks.lowerPrice).toHaveBeenCalledTimes(1);
+                await settle();
+                await haggle({ amount: 3000, canAfford: true,
+                    purpose: 'mercy' });
+                expect(MenuControls.pressAnswerKey({ key: 'a' })).toBeTrue();
                 await settle();
                 expect(callbacks.bribe).toHaveBeenCalledTimes(1);
             });

@@ -23,6 +23,18 @@ import { enhancementEnabled } from '../enhancements.js';
  * so global controls (jump, land, fire) never gain repeat behavior. */
 const REPEATABLE = new Set<ControlAction>(['up', 'down', 'left', 'right']);
 
+/** One button of a choice dialog, for the letter that presses it. */
+export interface CaptionButton {
+    /** The caption as drawn. */
+    caption: string;
+    press: () => void;
+}
+
+/** A letter key's letter, lower case; undefined for any other key. */
+function letterOf(text: string): string | undefined {
+    return /^\p{L}$/u.test(text) ? text.toLowerCase() : undefined;
+}
+
 export class MenuControls {
     private static stack: MenuControls[] = [];
 
@@ -67,19 +79,31 @@ export class MenuControls {
     cancelButton?: () => void;
 
     /**
-     * What `y` and `n` press on this surface when it is a choice dialog:
-     * `yes` the accept / affirmative button, `no` the refuse / negative
-     * one, whatever their captions read (a mission offer's renamed "Go
-     * after them" / "Let it go" too). A surface that sets it takes both
-     * letters off their game controls while it is focused, even when one
-     * side is missing: a can't-refuse offer's lone Okay answers `y` and
-     * `n` does nothing. Like {@link defaultButton} it is not a
+     * What letter keys press on this surface when it is a choice dialog.
+     *
+     * `captions` are its buttons: the first letter of a caption presses
+     * that button, always, as the original's mission offer does (`y` / `n`
+     * on Yes / No; `g` / `l` on "Go after them" / "Let it go"; reference
+     * "Letter keys in a mission offer (K11, wave 55)"). The other dialogs
+     * that set it follow the same rule as a GUESS.
+     *
+     * `yes` / `no` are NovaJS's own (enhYesNoKeys): `y` presses the accept
+     * / affirmative button and `n` the refuse / negative one, whatever
+     * their captions read. With it on, a surface takes both letters off
+     * their game controls while it is focused, even when one side is
+     * missing: a can't-refuse offer's lone Okay answers `y` and `n` does
+     * nothing. A letter that a caption starts with goes to the caption.
+     *
+     * Like {@link defaultButton} it is not a
      * ControlAction: the relay hands the raw key to {@link pressAnswerKey}
      * first. A surface without it (the shipyard's `y` Your Ships, the
      * hail dialog's main page, where the original's `y` does nothing)
      * keeps the letters as ordinary control keys.
      */
-    answerButtons?: { yes?: () => void, no?: () => void };
+    answerButtons?: {
+        yes?: () => void, no?: () => void,
+        captions?: readonly CaptionButton[],
+    };
 
     private controlsSubscription: Subscription | undefined;
     /** Set by {@link release}: this surface is dead and must never take
@@ -133,35 +157,45 @@ export class MenuControls {
     }
 
     /**
-     * `y` / `n` on a choice dialog: presses the focused surface's
-     * {@link answerButtons} yes / no. Matches the letter the key types
-     * (event.key, either case), so it follows the keyboard layout; never
-     * with Command, Control or Option held, never a key repeat (a held `y`
-     * that accepts one offer must not answer the next one too), never
-     * while a text field owns the keyboard. Returns whether the key was
-     * the surface's to take, so the relay can consume it: true for both
-     * letters whenever the focused surface has answer buttons, even when
-     * the one asked for is absent or the key is a repeat.
+     * A letter on a choice dialog (the focused surface's
+     * {@link answerButtons}): presses the button whose caption starts with
+     * it; failing that, with the enhYesNoKeys enhancement on, `y` / `n`
+     * press the yes / no button whatever it reads. A letter that starts
+     * BOTH captions presses neither (GUESS, the safe choice: what the
+     * original does was not measured).
      *
-     * A NovaJS enhancement (enhYesNoKeys, default on): with it off the
-     * letters are ordinary control keys on every surface, as before.
+     * Matches the letter the key types (event.key, either case), so it
+     * follows the keyboard layout; never with Command, Control or Option
+     * held, never a key repeat (a held `y` that accepts one offer must not
+     * answer the next one too), never while a text field owns the
+     * keyboard. Returns whether the key was the surface's to take, so the
+     * relay can consume it: true for every letter with a meaning here,
+     * even when it presses nothing (a repeat, a shared first letter, an
+     * absent yes / no button).
      */
     static pressAnswerKey(event: {
         key: string, repeat?: boolean, altKey?: boolean, ctrlKey?: boolean,
         metaKey?: boolean,
     }): boolean {
-        const letter = event.key.toLowerCase();
-        if ((letter !== 'y' && letter !== 'n') || event.altKey
-            || event.ctrlKey || event.metaKey || isTextEntryActive()
-            || !enhancementEnabled('enhYesNoKeys')) {
+        const letter = letterOf(event.key);
+        const answers = MenuControls.focused?.answerButtons;
+        if (!letter || !answers || event.altKey || event.ctrlKey
+            || event.metaKey || isTextEntryActive()) {
             return false;
         }
-        const answers = MenuControls.focused?.answerButtons;
-        if (!answers) {
+        const named = (answers.captions ?? []).filter(({ caption }) =>
+            letterOf(caption.trim().charAt(0)) === letter);
+        let press: (() => void) | undefined;
+        if (named.length > 0) {
+            press = named.length === 1 ? named[0].press : undefined;
+        } else if ((letter === 'y' || letter === 'n')
+            && enhancementEnabled('enhYesNoKeys')) {
+            press = letter === 'y' ? answers.yes : answers.no;
+        } else {
             return false;
         }
         if (!event.repeat) {
-            (letter === 'y' ? answers.yes : answers.no)?.();
+            press?.();
         }
         return true;
     }

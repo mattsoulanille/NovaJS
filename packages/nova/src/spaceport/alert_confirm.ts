@@ -131,14 +131,23 @@ export class AlertConfirmDialog {
             this.confirmButton.container);
 
         this.controls = new MenuControls(controlEvents, {});
-        // `y` presses OK and `n` Cancel, through the key relay
-        // (MenuControls.pressAnswerKey), like any choice dialog's.
-        this.controls.answerButtons = okOnly
-            ? { yes: () => this.result.next(true) }
-            : {
-                yes: () => this.result.next(true),
-                no: () => this.result.next(false),
-            };
+    }
+
+    /** `y` presses OK and `n` Cancel, and each button's first letter it
+     * (GUESS: not tried on the original's alert), through the key relay
+     * (MenuControls.pressAnswerKey), like any choice dialog's. */
+    private answerKeys(accept: string): MenuControls['answerButtons'] {
+        const yes = () => this.result.next(true);
+        if (this.okOnly) {
+            return { yes, captions: [{ caption: accept, press: yes }] };
+        }
+        const no = () => this.result.next(false);
+        return {
+            yes, no, captions: [
+                { caption: accept, press: yes },
+                { caption: 'Cancel', press: no },
+            ],
+        };
     }
 
     /** Whether the alert is up. */
@@ -187,6 +196,7 @@ export class AlertConfirmDialog {
         }
         this.aqua.visible = !this.nova;
         this.container.visible = true;
+        this.controls.answerButtons = this.answerKeys(confirm);
         this.controls.bind();
         // Headless (specs, under node) there is no window: the alert is
         // answered through confirm() / cancel() instead.

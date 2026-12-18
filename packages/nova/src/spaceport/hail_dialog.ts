@@ -19,7 +19,7 @@ import {
     escortButtonSlots, fitImage,
     frameOrigin, Rect, stellarSpriteOrigin,
 } from './hail_layout.js';
-import { MenuControls } from './menu_controls.js';
+import { CaptionButton, MenuControls } from './menu_controls.js';
 
 /**
  * ============================================================================
@@ -1850,8 +1850,11 @@ export class HailDialog {
             // `y` accepts the price. `n` presses nothing: Lower Price is
             // a counter-offer, not a refusal, and this popup has no
             // button that declines (MenuControls.answerButtons).
+            // Either answers to its caption's first letter (GUESS: not
+            // tried on the original's price popup).
             this.controls.answerButtons = {
                 yes: () => accept.activate(),
+                captions: [captionButton(lower), captionButton(accept)],
             };
             return;
         }
@@ -1888,6 +1891,17 @@ export class HailDialog {
         this.controls.answerButtons = {
             yes: payButton ? () => payButton.activate() : undefined,
             no: () => cancel.activate(),
+            captions: [...(payButton ? [captionButton(payButton)] : []),
+                captionButton(cancel)],
         };
     }
+}
+
+/** A button, for the letter key its caption starts with. */
+function captionButton(button: Button): CaptionButton {
+    return {
+        // Read at the press: a caption may arrive after the button is made.
+        get caption() { return button.label; },
+        press: () => button.activate(),
+    };
 }

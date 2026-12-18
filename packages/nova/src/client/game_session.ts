@@ -668,10 +668,11 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
             event.preventDefault();
             return;
         }
-        // `y` / `n` answer the choice dialog that holds the keyboard (a
+        // A letter answers the choice dialog that holds the keyboard (a
         // mission offer, the jettison confirm, a hail price;
-        // MenuControls.answerButtons). Elsewhere they stay game keys:
-        // `y` hails in flight and opens Your Ships in the shipyard.
+        // MenuControls.answerButtons): the first letter of a button's
+        // caption, or `y` / `n`. Elsewhere letters stay game keys: `y`
+        // hails in flight and opens Your Ships in the shipyard.
         if (event.type === 'keydown'
             && MenuControls.pressAnswerKey(event)) {
             event.preventDefault();
