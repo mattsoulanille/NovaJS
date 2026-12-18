@@ -41746,6 +41746,104 @@ ever, the original helps.
 **Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/assist_rank`,
 `assist_none`, `honors`.
 
+### Paint, bombs, the nonlethal bomb and the IFF scrambler (oütf ModTypes 43, 47, 50, 48; Forgejo #309, wave 55), NOVAREF_OWNER=wave55: a paint is used up when BOUGHT and sets the pilot's ship colour: each 5-bit channel becomes floor(sprite x paint / 32); a bomb goes off about 8-10 s into the first flight and kills; a nonlethal one goes off as soon, cuts the armor to exactly a third and is gone; the scrambler keeps a government of its class from attacking the player over his RECORD or as a XENOPHOBE, but not one whose flags say it always attacks him (2026-12-18)
+
+**Rig.** Run-only `scripts/novaref/kits/w55_outfits.mjs`, Kit Sub Range (given an
+outfitter): Paint A 43 / (31, 16, 8), Paint B 43 / (4, 28, 31), Bomb 47 / dësc
+4792, Dud Bomb 47 / -1, Fizz Bomb 50 / bööm 139, Scrambler 48 / class 50. The
+player's hull is a 96 px square of six plain bands, so a colour change reads off
+directly.
+
+#### Paint (43)
+
+| run | the pilot | white (31) | grey (16) | red | green | blue | yellow |
+|---|---|---|---|---|---|---|---|
+| paint_p0 | no paint | 255 255 255 | 132 132 132 | 255 0 0 | 0 255 0 | 0 0 255 | 255 255 0 |
+| paint_pa / pb / pab | A, B or both put in by pilot-make | as unpainted | as unpainted | " | " | " | " |
+| paintbuy2 | **bought A** | 247 123 57 | 123 66 33 | 247 0 0 | 0 123 0 | 0 0 57 | 247 123 0 |
+| paintbuy2 | **then bought B** | 24 222 247 | 16 115 123 | 24 0 0 | 0 222 0 | 0 0 247 | 24 222 0 |
+| paintagain | that pilot saved and opened again | as above | " | " | " | " | " |
+
+(8-bit values on screen; 247 = 30, 222 = 27, 123 = 15, 66 = 8, 57 = 7, 33 = 4,
+24 = 3 of 31.)
+
+1. **Per channel, out = floor(sprite x paint / 32)** in 5 bits: every one of the
+   36 painted values fits. So a full 31 still darkens a little (31 -> 30).
+2. **The last paint bought replaces the one before**; they don't mix.
+3. **Buying it is all it does.** The outfit isn't kept: no count, Sell greyed, not
+   in the saved pilot's outfits. It sets the pilot's ship colour (the pilot
+   file's `shipColor`, 32 / 32 / 32 when unpainted, **4 / 28 / 31** after B), which
+   is saved. A pilot file that merely holds the outfit shows nothing; the real
+   PaintStation v1's Red in a stock Shuttle's hold (`paint_preal`) didn't either.
+   It can be bought again and again (100 credits each here).
+
+Not tried: whether a new ship keeps the colour, the engine glow, the shop
+picture. No way back to unpainted was seen (a white paint gives 31 / 32).
+
+#### Bomb (47) and nonlethal bomb (50)
+
+| run | aboard | goes off after (s in space) | what happens |
+|---|---|---|---|
+| bomb | Bomb x1 | 8.8 | "Your Bomb has exploded!" on the status line; the ship is destroyed; its dësc in a box with Okay about 5 s later |
+| bombs | Bomb x1 | 9.1 | the same; after Okay the title says the pilot "has been killed" and Enter Ship does nothing until a pilot is opened |
+| dud | Dud Bomb x1 (ModVal -1) | 10.0 | the same without the box: the title 5.3 s later |
+| fizz | Fizz Bomb x20 | 8.8 | **"Your Fizz Bomb have exploded!"**, a small explosion (the bööm) on the ship; shield untouched, **armor 100% -> 33%** at once; nothing more in 4 minutes |
+| fizz_land | Fizz Bomb x20 | 8.7 | the same; after a landing none of the twenty is left |
+| fizz1_land | Fizz Bomb x1 | 8.4 | the same, armor again 100% -> 33%; landed after it: none left aboard, the armor repaired; a second flight of 15 s: nothing |
+
+4. **Both go off 8.4-10.0 s into the flight** (six readings): soon and nearly
+   fixed, not rare. (The Bible's "randomly" may be these 1.6 s.)
+5. **The nonlethal bomb sets the armor to a third** (150 px of bar to 50, 3000
+   armor), the same for one or twenty; all of them are used up at once. It does
+   not disable the ship (its bars and the next landing worked).
+
+#### IFF scrambler (48)
+
+Anchored, armed ships, up to nine, one case per colour; samples (five a second,
+about 92 s) in which a bolt of that colour flies at the player
+(`tools/boltcount2.py`: a round 6 px disc that moves toward him).
+
+| ships | class 50? | why they attack the player | without (iff0, x_iff0) | with it (iff1, iff1p, x_iff1b) |
+|---|---|---|---|---|
+| magenta, gövt 342 | yes | his record in their system (-2000) | 65 of 457, red brackets | **0 of 457, 0 of 461**, yellow (neutral) brackets |
+| green, gövt 344 | yes | Flags 0x0001, xenophobic | 33 of 457, red brackets | **0 of 457**, yellow brackets (it goes on shooting the blue ships) |
+| red, gövt 340 | yes | Flags 0x0004, always attacks the player | 36 of 457 | **still attacks**: 39 of 457, 37 of 461, red brackets |
+| blue, gövt 341 | no (the control) | Flags 0x0004 | 36 of 457 (x_iff0) | red brackets; its ships sat too close to the hull to count their shots |
+
+(`x_iff1` is void: open_pilot failed. A first count with a looser test took red
+target brackets for red bolts; these are the recount.)
+
+6. **The scrambler makes a government with its class treat the player as a
+   neutral**, where it was hostile over his record or as a xenophobe.
+7. **It does not stop a 0x0004 government**, class or no class.
+8. In `iff1p` the player's blast (two hits of 10 damage, the magenta ship's
+   shield 99%) did not turn the fooled ship: still yellow, no shot in 20 s. A
+   real attack wasn't tried ("without provocation", the Bible).
+
+**NovaJS (main 6cca6451):** the four ModTypes are parsed into `paintColor`,
+`bomb`, `nonlethalBomb` and `iffScramblerClass`
+(`packages/novaparse/src/parsers/outfit_parse.ts:277-306`) and nothing reads
+them: **missing** (#309). **Proposed:**
+- paint: at purchase, charge, don't add the outfit, set a saved ship colour;
+  draw the hull with each channel x paint / 32 (a multiply tint; the floor is at
+  most 1/31);
+- bomb: while aboard, arm on entering space; after 8.4-10 s (GUESS: uniform)
+  destroy the ship, say "Your <name> has exploded!", and after the death
+  sequence show the dësc if ModVal isn't -1;
+- nonlethal: the same fuse; show the bööm, set armor to min(armor, a third),
+  remove every copy;
+- scrambler: in the disposition towards a player, skip the record and the
+  xenophobic flag for a govt one of whose Class1-4 is the ModVal; keep its
+  0x0004.
+
+Confidence: high for paint (36 values exact, plus the pilot file); high for what
+the bombs do, medium for the fuse (six readings); high for 6-7 (three runs
+against two); low for 8.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261217-w55/` `runs/paint*`,
+`bomb`, `bombs`, `dud`, `fizz`, `fizz1_land`, `fizz_land`, `iff0`, `iff1`, `iff1p`,
+`x_iff0`, `x_iff1b`.
+
 ## Pending
 
 | id | question | status |
@@ -41803,6 +41901,7 @@ ever, the original helps.
 | Wave 51 leftovers | E6: the saturation hold (floor at q 0.7 or strictly below at 2/3: a saturated Turn-95 hull tells them apart), the saturated thrust's 0.30 vs 1/3, a Turn-35 / 55 hull uncharged. E10: whether the ~1 s beam is the NPC's or the turret's (a player Count-30 turret beam, an NPC fixed beam). KB: the thrusting excess on a second inertialess hull (Accel 100-300), the tractor's range edge (425-500 px), a moving inertialess hull under it, the brake between the beamer's Mass and 300 t. T: leads in the front / side blind sectors. CD: wave 46's parked craft. A13: the spells' cause. R18: surviving guards. Kit: next free sÿst 1494, spöb 1216-1399 (and 518-999), shïp NONE (retire an old kit hull), düde 607 / 328 / 552, wëap 331, oütf 519 (and 630 / 631), gövt 283 and below, bits 9336 (avoid the stock bits 9011-9015, 9111, 9200-9208, 9215-9216, 9333-9334, 9500-9501, 9666, 9812, 9995, 9998-9999), rlëD 1113; mïsn 967 (then retire another old kit mission: wave 14's 1082-1084); përs: override a stock one (kits/w48_pers225.mjs). | **Wave 52** (the "... wave 52" sections above): E6B (the uncharged turn is max(1, floor(Turn / 10)) whole degrees a frame on every hull: Turn 7 / 9 / 15 turn 1, 35 three, 55 five, 95 nine; a saturated Turn 95 turns 2, so the hold is q 0.7 with floor: NovaJS's base turn is continuous, mismatch), NK (the hub's added item: an NPC's kill satisfies a destroy goal and the ReturnStel landing completes it; an NPC's disable earns a disable goal's ShipDone and its kill fails it: NovaJS matches, the ARPIA report is not a bug), E10 (only an NPC's TURRETED beam lives Count / 30 s; the NPC fixed and the player turret beams Count / 56: NovaJS mismatch for NPC turret beams), MJ (ModVal counts hops; the arrival is opposite the departure heading; a held j chains whole multi-jumps a day each; an unexplored drawn system is passed and stays unexplored; passed systems' mission ships are not observed: NovaJS mismatch on the hop count, the arrival side and the explored mark), TR (a still hull is held at 450 / 475 / 490 px, so the pull edge is beyond 490: NovaJS 450; a shot that starts pulling pulls to its end: NovaJS decides per unit). Not reached: CD, A13, R18, the thrusting excess, T's front / side sectors, the E6 thrust's 0.30 vs 1/3. Left: see "Wave 52 leftovers". |
 | Wave 52 leftovers | MJ: a "blocked" system on the route, the arrival law for a departure that is not eastward, a passed level-1 (visited, not landed) system. TR: the pull edge in (490, 500] on the axis and the diagonal vs the axis, a moving inertialess hull under a tractor, the brake between the beamer's Mass and 300 t, a player turret tractor (0.54 s by E10). E6: an ionized Turn-7 / 9 hull, Turn 1-6 uncharged, the saturated thrust's 0.30 vs 1/3. E10: a point-defence beam's clock, damage per unit on each clock. NK: an NPC that stops at the disable. KB: the thrusting excess on a second inertialess hull (Accel 100-300). T: leads in the front / side blind sectors. CD: wave 46's parked craft. A13: the spells' cause. R18: surviving guards. Kit: THE RESOURCE NAME LIST IS FULL (64 KB: short names, or retire old resources to free names); next free sÿst 1513 (check 1514+), spöb 1292-1399 (and 518-999), shïp NONE (retire the rest of wave 40's E11 yard, 615-625), düde 555+, wëap 334, oütf 522 (and 630 / 631), gövt 283 and below, bits 9351 (not a stock bit), rlëD 1113; mïsn 997 (retired, unused), then retire another old kit mission; përs: override a stock one (kits/w48_pers225.mjs). | open |
 | Wave 53 leftovers | NB: whether the nebula rect's left / right / bottom edges are strict like the top (y > YPos measured twice); when exactly OnExplore runs (it ran by a landing with the map never opened); a nëbu with 4-7 or unsorted PICTs | open |
+| Wave 55 leftovers | #412: a përs's arrival; whether a frame that isn't square or a turned ship changes a dying ship's explosion square (J). Blind spots: a Guidance 8 gun with its own rear bit, NPCs with side / rear flags. Shield image: the BaseSetCount x FramesPer form. Offers (E): two captions with the same first letter; the first letter in other dialogs; `o` on an Okay box. Parent missiles (F): partial jamming, an NPC parent. Armed stellars (H): a trader whose govt only hates one way, Flags2 0x0200. #307: a destroyed animated stellar (0x0080), the un-looped landing sound's gaps. #309: whether a paint survives a ship trade, the bombs' fuse over more flights, a real attack on a scrambled government. Battle assistance (L): any case where the original helps (a stock ränk with 0x0400, a pilot with his shield down, an attacker the ränk's govt hates) | open |
 | Jump flash leftovers | A second (and third) hypergate transit at 60 fps (`jf_gate`, one run so far: one white refresh); a jump into a much heavier system (a big stock fleet battle) to see whether the white ever reaches three refreshes; whether a wormhole's frozen last origin frame (50-83 ms) grows with the destination's load | Open (2026-11-28, `20261128-jumpflash/scen/jf_gate.json` and `jf_worm.json` are ready to rerun) |
 | BBS-long | A Mission BBS with more jobs than its twelve list rows (a kit port offering 20+ jobs): does the original's list show a scroll bar or arrows; do the wheel, PageUp / PageDown / Home / End move it; does Down past the last row shown scroll it by one row (and where does the selection sit); does Up from the first job wrap to the last? NovaJS (2026-11-28) puts a scroll bar and the wheel behind the `enhBbsScrollBar` NovaJS Enhancement (`N/spaceport/list_scroll_bar.ts`, `N/spaceport/mission_board.ts`); off, the list only follows the selection the arrow keys move, scrolled into view a row at a time, which is unmeasured. | not run |
 | Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech? refsound 2026-11-30 matched the targeting set twice, weakly: 1013 at 0.43, 1010 at 0.30) and victory speech, masked by weapons fire. |
@@ -41915,7 +42014,7 @@ cosmetic or rare.
 | K8 | Radar centre arrow range and hypergate ring vs dot (#358) | `N/display/status_bar_radar.ts:209-225,646-668` | VID flying out from a kit stellar. **Answered (wave 22)**: every station (spöb Flags 0x0010, the working hypergates too) is a 2 x 2 dot; a planet rings from 89-96 px. **Applied in 4c6a58ab** (threshold 96; wormholes rings, unmeasured). **Wave 23**: a wormhole is a 2 x 2 dot; applied 2026-11-24 by the wormhole flag (not 0x0020: Jupiter is a ring; see "K8 wormhole on the radar, wave 23"). Centre arrow range not asked **Wave 43** ("The radar's centre arrow (K8), wave 43"): drawn whenever the system CENTRE is off the radar (onset at about 84 of 88 radar px, about 2,750 px), whatever stellars are on the radar (a port 4,000 px from an empty centre: the arrow from the start); NovaJS gates on "no stellar on the radar": mismatch, proposed gate on the centre's offset **Wave 44** ("The centre arrow's onset (K8 leftover), wave 44"): the gate is the centre's DISTANCE, a circle of 2,404-2,650 px, not per axis (NovaJS after a5bb1c25: per axis at 2,864 px: mismatch) **Applied 2026-11-27 (a2256069)**: `centerArrowShown` = the centre's distance (squared) > `CENTER_ARROW_RADIUS` 2,500 px (GUESS inside 2,404-2,650), a fixed world radius, not a share of the radar's span (GUESS: only the stock status bar measured); `CENTER_ARROW_ONSET` and the unused `RadarPane.range` removed **Wave 45** ("The centre arrow's onset radius (K8 leftover), wave 45"): no arrow at 2,450-2,600 px: the radius is 2,601-2,650 (main's 2,500 is low; proposed 2,625). **Applied 2026-11-27 (716dc346)**: `CENTER_ARROW_RADIUS` 2,500 -> 2,625 (GUESS, the middle of 2,601-2,650); the hypot gate kept | L |
 | K10 | Target bracket corners: distance from the centre, shape, what sets them | `N/display/target_corners_plugin.ts:98-117,180`, `N/display/planet_corners_plugin.ts:36` | **answered (wave 9)**: base frame + 15 px per side, square from max(w, h), fixed glyphs, additive fly-in. **Mismatch** (NovaJS: +-0.354 x the largest layer, inside the sprite); fix applied in c43cddcc | L |
 | K12 | Trade Center: tons per Buy / Sell click, modifier clicks, `b` / `s`, Return, the option-click dialog | `N/spaceport/trade_center.ts`, `N/spaceport/quantity_dialog.ts` | **answered (2026-11-28, "Trade Center quantities")**: 10 tons a click (shift / command / control too; `b` / `s` too), fewer when short; option-click asks (prefill = the max; an over-entry is refused and the max put back); Return = Done. **Applied** on the tradeqty branch | M |
-| K11 | Do `y` / `n` answer a mission offer (default and renamed buttons)? | `N/spaceport/menu_controls.ts` answerButtons | **open**: rig ready, not run ("y / n in a mission offer (K11)"); NovaJS applies them behind `enhYesNoKeys` | L |
+| K11 | Do `y` / `n` answer a mission offer (default and renamed buttons)? | `N/spaceport/menu_controls.ts` answerButtons | **answered (wave 55, "Letter keys in a mission offer (K11, wave 55)")**: the key is the first letter of the button's caption, so `y` / `n` for the default buttons only. Default: **matches**; renamed: a departure behind `enhYesNoKeys`; the caption's own letter is **missing** | L |
 | DT | dësc conditional blocks beyond the Bible: `{oXXX ...}` (Extra Outfits' Inertial Damper), other letters, compound and malformed blocks | `N/nova_plugin/ncb/desc_text.ts` (every dësc reader) | **answered (wave 54, "dësc test operators, wave 54")**: one b / g / p term, reached by skipping ANY other characters (across the text; none left: the text ends at the "{"), sticky `!`, measured string rules. **Mismatch** (NovaJS printed such blocks raw, and the landing text ignored the bits); fix applied on this branch | M |
 
 ### Edge cases
