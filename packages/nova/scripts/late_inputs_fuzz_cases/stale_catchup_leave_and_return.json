@@ -1,0 +1,11 @@
+{"seed":1020,"durationMs":45000,"archiveAsync":false,"staleToNew":false,"zeroTimerMs":0,"intervalTicks":1800,"speedVoteRefillMs":0,"mode":"churn","peers":[
+{"uuid":"p0","profile":"good","upMs":44,"downMs":36,"jitterMs":0,"frames":"steady","slowDataMs":0,"keysPerSec":12},
+{"uuid":"p1","profile":"bad","upMs":175,"downMs":182,"jitterMs":0,"frames":"steady","slowDataMs":0,"keysPerSec":6}
+],"ops":[
+{"at":36503,"kind":"enter","peer":"p1","vote":false},
+{"at":37036,"kind":"key","peer":"p1","action":"firePrimary"},
+{"at":37408,"kind":"stall","peer":"p1","way":"up","forMs":2041},
+{"at":37871,"kind":"resync","peer":"p1"},
+{"at":38205,"kind":"leave","peer":"p1"},
+{"at":38263,"kind":"enter","peer":"p1","vote":true}
+]}

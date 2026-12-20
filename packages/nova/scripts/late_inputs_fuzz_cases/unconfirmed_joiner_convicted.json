@@ -1,0 +1,10 @@
+{"seed":3,"durationMs":11900,"archiveAsync":false,"staleToNew":false,"zeroTimerMs":0,"intervalTicks":600,"speedVoteRefillMs":0,"mode":"mixed","peers":[
+{"uuid":"p0","profile":"window","upMs":35,"downMs":60,"jitterMs":0,"frames":"steady","slowDataMs":0,"keysPerSec":6},
+{"uuid":"p1","profile":"bad","upMs":146,"downMs":76,"jitterMs":0,"frames":"steady","slowDataMs":0,"keysPerSec":12}
+],"ops":[
+{"at":0,"kind":"enter","peer":"p0","vote":false},
+{"at":182,"kind":"enter","peer":"p1","vote":true},
+{"at":482,"kind":"stall","peer":"p1","way":"down","forMs":3108},
+{"at":644,"kind":"tap","peer":"p0","action":"accelerate"},
+{"at":3558,"kind":"stall","peer":"p1","way":"down","forMs":2974}
+]}
