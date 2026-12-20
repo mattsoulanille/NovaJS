@@ -288,11 +288,16 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
             // ShipComponent, so planets, asteroids and shots no longer carry
             // unused IonizationColor / TargetIndex components. Genesis hashes
             // and both Random states did not move.
+            //
+            // Genesis and stepped hashes of both systems were re-pinned for
+            // #305: every düde ship and person now carries a Booty component
+            // (ship/booty.ts: its düde's booty Flags, its përs's Credits).
+            // Both Random states did not move (the spawn draws nothing more).
             const gameData = await getSyntheticGameData();
             const pins: Array<[string, string, string, number[]]> = [
-                [THESSALY, 'e6f9bd2c', '66ca011b',
+                [THESSALY, '7258f869', '52a55010',
                     [2371270647, 961659501, 2459625435, 396450625]],
-                [SYNTHETIC.systems.kestrel, 'c2edaab2', '22d236e3',
+                [SYNTHETIC.systems.kestrel, '6204c4d8', 'a2713b1f',
                     [4129999877, 2737187703, 3462068314, 1491742324]],
             ];
             for (const [systemId, genesis, stepped, random] of pins) {

@@ -261,6 +261,66 @@ describe('a ship-upgrade permit bought at the real outfitter', () => {
             await shown;
         }, 120_000);
 
+    it('charges a unit an OnSell\'s Dxxx consumes against THIS visit\'s '
+        + 'receipt too (#312), so it cannot refund a later free unit in full',
+        async () => {
+            // The same mechanism from the other direction. The pilot owns
+            // one Pulse Blaster and one outfit whose OnSell is `D128`,
+            // buys a second blaster this visit (a receipt), then sells
+            // the other outfit, whose OnSell takes a blaster away. One
+            // blaster is left and the receipt is spent; before the fix
+            // the receipt survived (see the end for what that costs).
+            const gameData = await getSyntheticGameData();
+            const entity = await dockedSkiff(100_000);
+            const outfitter = new Outfitter(displayAssets(), gameData,
+                new Subject<ControlEvent>());
+            await outfitter.buildPromise;
+            const shown = outfitter.show(entity);
+            await untilShown(outfitter);
+
+            const blaster = await gameData.data.Outfit.get(PULSE_BLASTER);
+            const ship = (outfitter as any).shipData;
+            // The pilot's own Shield Capacitor (aboard since before the
+            // visit), with an OnSell bolted on. It keeps a real id for
+            // the reason the build order above does.
+            const scrapper = {
+                ...await gameData.data.Outfit.get(SHIELD_CAPACITOR),
+                onSell: 'D128',
+            };
+            const working = (): Map<string, number> => (outfitter as any).outfits;
+            const receipts: Map<string, number> =
+                (outfitter as any).visitPurchases;
+            (outfitter as any).applyBuy(blaster);
+            expect(working().get(PULSE_BLASTER)).toBe(2);
+            expect(receipts.get(PULSE_BLASTER)).toBe(1);
+
+            (outfitter as any).applySell(scrapper);
+            expect(working().has(SHIELD_CAPACITOR)).toBe(false);
+            expect(working().get(PULSE_BLASTER)).toBe(1);
+            expect(receipts.get(PULSE_BLASTER) ?? 0).toBe(0);
+
+            // Where the stale receipt costs credits. Since the count on
+            // entry also gates a full refund (R9), the one blaster left
+            // sells at resale either way; but a blaster that then comes
+            // aboard for nothing (a `G128`) is above the count on entry,
+            // and the left-over receipt would sell it back at full price.
+            const grant = {
+                ...await gameData.data.Outfit.get(DOCK_VOUCHER),
+                name: 'Free Pulse Blaster', price: 0, onPurchase: 'G128',
+            };
+            (outfitter as any).applyBuy(grant);
+            expect(working().get(PULSE_BLASTER)).toBe(2);
+            const before = (outfitter as any).credits.credits;
+            (outfitter as any).applySell(blaster);
+            expect((outfitter as any).credits.credits - before)
+                .toBe(outfitResaleValue(blaster, ship));
+            expect(outfitResaleValue(blaster, ship))
+                .toBeLessThan(outfitPrice(blaster, ship));
+
+            outfitter.dismiss();
+            await shown;
+        }, 120_000);
+
     it('refunds in full only above the count on entry: the reference\'s '
         + 'sequence from two aboard (reference "Outfit resale (R9), wave '
         + '36": +half, +half; buy, +half; buy 3, +full, +half, +half)',

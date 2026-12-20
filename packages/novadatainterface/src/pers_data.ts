@@ -73,9 +73,8 @@ export interface PersFlags {
  *
  * Field semantics follow the EVN Bible's përs section (pp. 47-49).
  * The boarding/hailing behaviors (LinkMission offers, hail quotes,
- * boarding grants) are carried as data; the engine implements what it
- * can (spawning, name display) and leaves the rest as documented
- * hooks until hailing/boarding exist.
+ * boarding grants) are carried as data; nova's spawn/pers_plugin.ts says
+ * which of them the engine implements.
  */
 export interface PersData extends BaseData {
     linkSyst: PersLinkSyst;

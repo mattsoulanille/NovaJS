@@ -256,6 +256,14 @@ export interface OutfitData extends BaseData {
      */
     scanMask: number,
     /**
+     * oütf ItemClass (EVN Bible, oütf): "The item's classification, used
+     * in the përs resource for items that are given out by non-player
+     * characters' ships. Set to 0 or -1 if unused." Matched against
+     * PersData.grantClass when a person is boarded (nova's
+     * ship/booty.ts). Always 0 for a built-in (implicit) outfit.
+     */
+    itemClass: number,
+    /**
      * oütf LCName, the lower-case name the game uses mid-sentence ("your
      * posession of a <LCName> has been detected", a contraband scan's
      * status line). Empty when the oütf leaves it blank; callers fall back
@@ -490,6 +498,7 @@ export function getDefaultOutfitData(): OutfitData {
         increasesMax: null,
         miningScoop: false,
         scanMask: 0,
+        itemClass: 0,
         lcName: "",
         lcPlural: "",
         shortName: "",

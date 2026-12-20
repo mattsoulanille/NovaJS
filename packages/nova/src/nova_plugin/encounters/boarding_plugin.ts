@@ -25,6 +25,9 @@ import {
     plunderTripsSelfDestruct, boarderMarines, boarderEffectiveCrew,
     captureTripsSelfDestruct,
 } from '../ship/index.js';
+import {
+    BootyComponent, bootyCargo, bootyCredits, bootyGrant, BootyType,
+} from '../ship/index.js';
 import { AggressionComponent } from '../combat/index.js';
 import {
     AutopilotLandedSystem, endPlanetBribes, GateDepartureSystem, LandEvent,
@@ -186,6 +189,19 @@ export const BayCaptureEvent =
     new EcsEvent<{ shipId: string }>('BayCaptureEvent');
 export const BayCaptureEventType = t.type({ shipId: t.string });
 registerSimulationBridgeEvent({ event: BayCaptureEvent });
+
+/**
+ * Emitted (targeted at the boarding ship) when the person it has just
+ * boarded grants it outfits (përs GrantClass / GrantCount / GrantProb,
+ * ship/booty.ts): the items are already in the boarder's loadout. Carries
+ * the oütf id and the count so the display can name them on the status
+ * line (status_message_plugin.ts); the sim never reads it back.
+ */
+export const BoardGrantEvent =
+    new EcsEvent<{ outfit: string, count: number }>('BoardGrantEvent');
+export const BoardGrantEventType =
+    t.type({ outfit: t.string, count: t.number });
+registerSimulationBridgeEvent({ event: BoardGrantEvent });
 
 /**
  * Emitted (targeted at the boarding ship) when the capture prompt is
@@ -858,9 +874,59 @@ const BoardingGateSystem = new System({
         // over the synced outfit list: no draw.
         const marines = boarderMarines(boarderOutfits,
             id => gameData.data.Outfit.getCached(id)?.marines);
+        // WHAT THIS HULK YIELDS (ship/booty.ts, #305): its düde's booty
+        // Flags or its përs's Credits and grant, stamped at the spawn. The
+        // draws are hashes of this board's one seeded roll (boardDraw), so
+        // nothing more is taken from the PRNG whatever the hulk carries.
+        const booty = targetEntity!.components.get(BootyComponent);
+        const draw = (what: string) =>
+            boardDraw(what, uuid, targetUuid!, moneyRoll);
+        // A cargo bit: the freight comes aboard the hulk now, for the Cargo
+        // take below to find (GUESS: at the board, not at the spawn; see
+        // booty.ts). Not twice: a hulk that already gave its cargo up keeps
+        // an empty hold.
+        const freight = priorBoarded?.cargoTaken ? undefined : bootyCargo(
+            booty, targetShipData!.physics.freeCargo,
+            draw('cargo:pick'), draw('cargo:amount'));
+        if (freight) {
+            const hold = new Map(
+                targetEntity!.components.get(CargoComponent) ?? []);
+            // Never past the hull's space: a hulk whose freight was left
+            // aboard, and which has landed or jumped since (a new life
+            // segment, clearPlunderRecord), is only topped up.
+            const tons = Math.min(freight[1],
+                targetShipData!.physics.freeCargo - cargoUsed(hold));
+            if (tons > 0) {
+                hold.set(freight[0], (hold.get(freight[0]) ?? 0) + tons);
+                targetEntity!.components.set(CargoComponent, hold);
+            }
+        }
+        // A person's grant: rolled once in the ship's life, as its first
+        // plunder session opens (GUESS, booty.ts), and given like a set
+        // string's Gxxx (missions/mission_accept.ts): weapons and physics
+        // are computed FROM the outfit set, so they are dropped for their
+        // providers to rebuild. The outfits were staged when the person's
+        // spawn table was built (spawn/npc_spawn_plugin.ts).
+        if (booty?.grant) {
+            const granted = boarderOutfits ? bootyGrant(booty,
+                draw('grant:chance'), draw('grant:pick'),
+                draw('grant:amount')) : undefined;
+            const { grant: _spent, ...rest } = booty;
+            targetEntity!.components.set(BootyComponent, rest);
+            if (granted && boarderOutfits) {
+                boarderOutfits.set(granted.outfit, {
+                    count: (boarderOutfits.get(granted.outfit)?.count ?? 0)
+                        + granted.count,
+                });
+                entity.components.delete(WeaponsStateComponent);
+                entity.components.delete(ShipPhysicsComponent);
+                emit(BoardGrantEvent, granted, [uuid]);
+            }
+        }
         entity.components.set(BoardingComponent, {
             target: targetUuid!,
-            creditsAvailable: creditBooty(targetShipData!.price, moneyRoll),
+            creditsAvailable: bootyCredits(
+                booty, targetShipData!.price, moneyRoll),
             ammoAvailable,
             // This board's capture odds (reference "Capture odds, wave
             // 31": drawn per board), frozen so the dialog's figure and
@@ -1311,6 +1377,10 @@ function convertToEscort(target: Entity, targetUuid: string,
     target.components.set(FiringGroupComponent, { group: leaderUuid });
     target.components.delete(GovtComponent);
     target.components.delete(BoardedComponent);
+    // The prize is the player's ship now, not its düde's or its person's:
+    // it yields what any escort does (ship/booty.ts), and no Booty rides
+    // its entity into the pilot's save.
+    target.components.delete(BootyComponent);
     // The old owner's bay identity, in full.
     target.components.delete(BayFighterComponent);
     target.components.delete(SourceComponent);
@@ -2044,6 +2114,19 @@ const BoardingActionSystem = new System({
 });
 
 /**
+ * A uniform draw in [0, 1) for one question (`what`) about a board, hashed
+ * like {@link captureOddsDraw} from the boarder, the victim and the board's
+ * own seeded roll: the same on every peer, different from board to board
+ * and from question to question, and nothing more from the seeded PRNG.
+ */
+export function boardDraw(what: string, boarderUuid: string,
+    victimUuid: string, boardRoll: number): number {
+    const bits = Math.floor(boardRoll * 0x100000000) >>> 0;
+    return avalanche(hashString(
+        `board:${what}:${boarderUuid}:${victimUuid}:${bits}`)) / 0x100000000;
+}
+
+/**
  * The per-board draw behind a board's capture odds (boardCaptureOdds): a
  * hash of the boarder, the victim and the board's own seeded money draw,
  * so it differs from board to board as the original's odds do (reference
@@ -2198,6 +2281,17 @@ export const BoardingPlugin: Plugin = {
         deltaMaker.addComponent(BoardedComponent, {
             componentType: BoardedState,
         });
+        // What a boarded ship yields (ship/booty.ts). AUTHORED, not
+        // derived (the düde and the përs are gone once the ship spawns),
+        // so it rides snapshots and insertion records like the ship's
+        // government. Delta-registered because a person's grant is struck
+        // from it once it has been rolled.
+        world.addComponent(BootyComponent);
+        deltaMaker.addComponent(BootyComponent, {
+            componentType: BootyType,
+        });
+        world.resources.get(SerializerResource)?.addEvent(
+            BoardGrantEvent, BoardGrantEventType);
         world.resources.get(SerializerResource)?.addEvent(
             BoardingBlockedEvent, BoardingBlockedEventType);
         world.resources.get(SerializerResource)?.addEvent(

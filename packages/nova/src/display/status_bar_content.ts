@@ -948,6 +948,22 @@ export function playerHailMessage(senderShipName: string | undefined,
 }
 
 /**
+ * The status line for the outfits a boarded person hands over (përs
+ * GrantClass, nova_plugin/ship/booty.ts): the only notice the player gets,
+ * since the items go straight into the loadout. GUESS: the wording is
+ * NovaJS's, opened with stock STR# 2002 #115 "You salvaged"; whether the
+ * original prints anything for a grant is not measured. The outfit name
+ * comes from game data, with a generic wording when it is not cached.
+ */
+export function grantedOutfitsMessage(outfitName: string | undefined,
+    count: number): string {
+    const what = outfitName ?? (count === 1 ? 'an item' : 'items');
+    return count === 1
+        ? `You salvaged ${outfitName ? 'the ' : ''}${what} from this ship.`
+        : `You salvaged ${count} x ${what} from this ship.`;
+}
+
+/**
  * Status-line feedback for the bay-capture shortcut: a disabled ship that
  * fits one of your bays is captured outright, with no plunder dialog and
  * no boarding contest, so this line is the ONLY notice the player gets.

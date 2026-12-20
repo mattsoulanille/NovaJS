@@ -24,10 +24,10 @@ import {
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { Optional } from 'nova_ecs/optional';
-import { ArrivalRoute, bayCaptureMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, HYPERSPACE_ARRIVAL_LEADS, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DESTROYED_MESSAGE, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TAKE_OFF_LEADS, takeOffMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterRecalledAtJumpMessage, fightersAbandonedText } from "./status_bar_content.js";
+import { ArrivalRoute, bayCaptureMessage, grantedOutfitsMessage, boardingBlockedMessage, captureAssignedMessage, captureRepelledMessage, cargoRetrievedMessage, contrabandScanMessage, escortRepairedMessage, HYPERGATE_CLEARED_FORMS, hypergateClearedMessage, HYPERSPACE_ARRIVAL_LEADS, JUMP_COLLAPSED_MESSAGE, jumpArrivalMessage, landingBlockedMessage, landingRequestMessage, playerHailMessage, playerPlunderedMessage, plunderSelfDestructMessage, SHIP_DESTROYED_MESSAGE, SHIP_DISABLED_MESSAGE, SHIP_REPAIRED_MESSAGE, stellarClearedMessage, TAKE_OFF_LEADS, takeOffMessage, TARGET_BOARDED_MESSAGE, energyTransferMessage, repairsCompleteMessage, fighterRecalledAtJumpMessage, fightersAbandonedText } from "./status_bar_content.js";
 import { FightersRecalledAtJumpEvent } from '../nova_plugin/escorts/index.js';
 import { LandingBlockedEvent, LandingClearedEvent, LandingRequestEvent } from "../nova_plugin/travel/index.js";
-import { AssistCompleteEvent, BayCaptureEvent, BOARD_SOUND, CaptureAssignedEvent, BoardingBlockedEvent, BoardingRepelledEvent, EscortRepairedEvent, MissionCargoRetrievedEvent, PlunderSelfDestructEvent, RescueBoardedEvent, SentHail, SentHailComponent, ShipDisabledEvent, ShipRepairedEvent } from "../nova_plugin/encounters/index.js";
+import { AssistCompleteEvent, BayCaptureEvent, BoardGrantEvent, BOARD_SOUND, CaptureAssignedEvent, BoardingBlockedEvent, BoardingRepelledEvent, EscortRepairedEvent, MissionCargoRetrievedEvent, PlunderSelfDestructEvent, RescueBoardedEvent, SentHail, SentHailComponent, ShipDisabledEvent, ShipRepairedEvent } from "../nova_plugin/encounters/index.js";
 import { missionCargoName } from '../nova_plugin/missions/index.js';
 import {
     ContrabandScanEvent, DistressCallEvent, distressCallMessage, distressLine,
@@ -817,6 +817,22 @@ const ShowBayCaptureMessage = new System({
     },
 });
 
+// A boarded person handed over outfits (përs GrantClass; the sim has
+// already put them in the loadout). Targeted at the boarder, so it shows
+// on that player's client only; the outfit's name comes from game data.
+const ShowBoardGrantMessage = new System({
+    name: 'ShowBoardGrantMessage',
+    events: [BoardGrantEvent],
+    args: [BoardGrantEvent, StatusLineResource, TimeResource,
+        SimulationGameDataResource, PlayerShipSelector] as const,
+    step({ outfit, count }, statusLine, { time }, gameData) {
+        statusLine.setMessage(
+            grantedOutfitsMessage(displayNameOf(
+                gameData.data.Outfit.getCached(outfit)?.name), count),
+            time);
+    },
+});
+
 // The player jumped with fighters out that cannot make a jump: they are
 // called home (escorts/player_escort_plugin.ts FighterJumpRecallSystem) and one
 // of them says "<hull>:  Don't leave without us!" (reference "Fighters
@@ -981,6 +997,7 @@ export const StatusMessagePlugin: Plugin = {
         world.addSystem(ShowShipRepairedMessage);
         world.addSystem(ShowStellarDominatedMessage);
         world.addSystem(ShowBayCaptureMessage);
+        world.addSystem(ShowBoardGrantMessage);
         world.addSystem(ShowCargoRetrievedMessage);
         world.addSystem(ShowRescueBoardedMessage);
         world.addSystem(ShowAssistCompleteMessage);
@@ -1009,6 +1026,7 @@ export const StatusMessagePlugin: Plugin = {
         world.removeSystem(ShowShipRepairedMessage);
         world.removeSystem(ShowStellarDominatedMessage);
         world.removeSystem(ShowBayCaptureMessage);
+        world.removeSystem(ShowBoardGrantMessage);
         world.removeSystem(ShowCargoRetrievedMessage);
         world.removeSystem(ShowRescueBoardedMessage);
         world.removeSystem(ShowAssistCompleteMessage);

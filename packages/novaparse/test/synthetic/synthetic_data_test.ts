@@ -12,7 +12,7 @@ import { SPRITE_GEOMETRY } from "../../src/synthetic/art.js";
 import {
     AVAIL_LOC, BITS, CHARS, CLOAK_MODVAL, DIALOG_PICT_SIZES, DUDES, FLETS, GOVTS,
     JUNKS, MISNS, NEBULAE, nebulaPict, OUTFS, PERSONS, RANKS, RLED, SHIPS, sid, SPOBS,
-    STRN, SYNTHETIC,
+    STRING_TABLES, STRN, SYNTHETIC,
     SYST, SYSTS, VEIL_MODVAL, WEAPS,
 } from "../../src/synthetic/universe.js";
 
@@ -408,6 +408,9 @@ describe("the synthetic Nova data set", () => {
             expect(start.isDefault).toBeTrue();
             expect(start.cargoNames).toEqual(["Food", "Industrial", "Medical",
                 "Luxury Goods", "Metal", "Equipment"]);
+            // STR# 4004, read from the scenario's own table.
+            expect(start.commodityBasePrices).toEqual(STRING_TABLES
+                .find(table => table.id === STRN.cargoPrices)!.strings.map(Number));
             expect(start.govtStatuses).toEqual([{ govt: SYNTHETIC.govts.meridian, status: 0 }]);
 
             const misc = await novaParse.data.StringTable.get(sid(STRN.misc));

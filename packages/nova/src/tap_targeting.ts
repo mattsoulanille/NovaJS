@@ -28,7 +28,8 @@ export interface TapHandlers {
      * Whether a tap at these client coordinates landed on UI rather than
      * on space — an open menu/dialog, a button, the status bar. Such a tap
      * must not fall through to target a ship or land on a planet drawn
-     * underneath.
+     * underneath. Asked when the press begins, before anything else has
+     * heard it, and again at the release; either answer blocks the tap.
      */
     isBlocked?(clientX: number, clientY: number): boolean;
 }
@@ -99,33 +100,74 @@ export function pickNearest(entities: Iterable<[string, Entity]>,
     return { bestShip, bestPlanet };
 }
 
+/** Where {@link installTapTargeting} hears a press before anyone else. */
+export interface PressRoot {
+    addEventListener(type: 'pointerdown',
+        listener: (event: PointerEvent) => void, capture: true): void;
+}
+
+/**
+ * @param pressRoot The window above `view` (the default). The press is
+ * judged in its capture phase, which runs before every listener on the
+ * view, PIXI's included.
+ */
 export function installTapTargeting(view: HTMLElement,
-    handlers: TapHandlers): void {
+    handlers: TapHandlers,
+    pressRoot: PressRoot = view.ownerDocument.defaultView!): void {
     let start: {
         pointerId: number, x: number, y: number, time: number,
+        /** The press began on UI: the whole gesture is not a tap. */
+        blocked: boolean,
     } | undefined;
 
-    view.addEventListener('pointerdown', event => {
+    // A gesture belongs to whatever was under the pointer when the press
+    // BEGAN (#363). The click that closes a dialog (Close Channel, an
+    // offer's No, the spaceport's Leave) is over by the time its release
+    // gets here: PIXI hears pointerup first (capturing, on the window) and
+    // the button has already hidden its dialog, so asking isBlocked then
+    // finds bare space and the same click targeted a ship or landed on a
+    // planet behind the dialog. Some surfaces close on the press itself
+    // (the news dialog, list rows), and PIXI's pointerdown listener on the
+    // view was added before this one, so the question is asked from the
+    // window's capture phase, ahead of everything that could change the
+    // answer.
+    pressRoot.addEventListener('pointerdown', event => {
+        if (event.target !== view) {
+            // The press began on some other element (a DOM overlay, a
+            // touch control). If that element goes away mid-press the
+            // release reaches the view; it is still not a tap on space.
+            start = undefined;
+            return;
+        }
         // Track single-pointer presses only; a second finger (pinch,
-        // button press) voids the tap.
+        // button press) voids the tap. A press that began on UI is
+        // tracked too, as blocked, so that a second finger joining it
+        // does not start a tap of its own.
         start = start ? undefined : {
             pointerId: event.pointerId,
             x: event.clientX,
             y: event.clientY,
             time: performance.now(),
+            blocked: handlers.isBlocked?.(event.clientX, event.clientY)
+                ?? false,
         };
-    });
+    }, true);
     view.addEventListener('pointerup', event => {
         const press = start;
         if (!press || event.pointerId !== press.pointerId) {
             return;
         }
         start = undefined;
+        if (press.blocked) {
+            return;
+        }
         if (performance.now() - press.time > TAP_MS
             || Math.hypot(event.clientX - press.x,
                 event.clientY - press.y) > TAP_SLOP_PX) {
             return;
         }
+        // Asked again at the release: a dialog that opened during the
+        // press (a key, an arriving offer) owns the click as well.
         if (handlers.isBlocked?.(event.clientX, event.clientY)) {
             return;
         }
