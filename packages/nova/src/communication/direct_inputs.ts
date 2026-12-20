@@ -46,14 +46,25 @@ export interface DirectInputLink {
     readonly received: Observable<{ source: string, bytes: Uint8Array }>;
 }
 
+/** A direct message longer than this is dropped unread, and a record that
+ * would make one is not sent: a player's keys of one frame take a few dozen
+ * bytes. */
+export const DIRECT_INPUTS_MAX_BYTES = 4096;
+/** A direct record holds no more inputs than this. */
+export const DIRECT_INPUTS_MAX_INPUTS = 32;
+
 /** Whether a record may go directly (see above). */
 export function mayGoDirect(record: InputRecord): boolean {
-    return record.seq !== undefined && !record.inputs.some(inputNeedsStaging);
+    return record.seq !== undefined
+        && record.inputs.length <= DIRECT_INPUTS_MAX_INPUTS
+        && !record.inputs.some(inputNeedsStaging);
 }
 
 /** `record` for the direct connections, as the socket would encode it. */
 export function encodeDirectInputs(timeline: string, record: InputRecord,
     codec: WireCodec = liveWireCodec()): Uint8Array {
+    // (Longer than DIRECT_INPUTS_MAX_BYTES and the other end drops it: the
+    // relay's copy is the one that counts.)
     const frame: WireMessage = {
         message: {
             type: MessageType.message,
@@ -70,6 +81,9 @@ export function encodeDirectInputs(timeline: string, record: InputRecord,
 export function decodeDirectInputs(bytes: Uint8Array,
     codec: WireCodec = liveWireCodec()):
     { timeline: string, record: InputRecord } | undefined {
+    if (bytes.length > DIRECT_INPUTS_MAX_BYTES) {
+        return undefined;
+    }
     const decoded = decodeWire(codec, WireMessageType, bytes);
     if (isLeft(decoded)) {
         return undefined;
@@ -78,6 +92,7 @@ export function decodeDirectInputs(bytes: Uint8Array,
     const rollback = communicator?.type === MessageType.message
         ? communicator.message.message?.rollback : undefined;
     return rollback?.kind === 'directInputs'
+        && rollback.record.inputs.length <= DIRECT_INPUTS_MAX_INPUTS
         ? { timeline: rollback.timeline, record: rollback.record } : undefined;
 }
 

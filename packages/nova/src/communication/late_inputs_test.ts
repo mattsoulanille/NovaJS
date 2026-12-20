@@ -16,7 +16,10 @@ import { ControlledByComponent } from '../nova_plugin/player/index.js';
 import { makeShip } from '../nova_plugin/ship/index.js';
 import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
-import { decodeDirectInputs, encodeDirectInputs, mayGoDirect } from './direct_inputs.js';
+import {
+    decodeDirectInputs, DIRECT_INPUTS_MAX_BYTES, DIRECT_INPUTS_MAX_INPUTS,
+    encodeDirectInputs, mayGoDirect,
+} from './direct_inputs.js';
 import {
     InputRecord, unwrapRollbackMessage, wrapRollbackMessage,
 } from './rollback_protocol.js';
@@ -819,6 +822,9 @@ describe('a direct copy of another player\'s record', () => {
             ({ peerId: 'them', tick, seq, inputs });
         return {
             host, sent, settle, record,
+            /** Straight from `source`, not looked at until the next step. */
+            push: (record: InputRecord, source = 'them') =>
+                received.next({ source, bytes: encodeDirectInputs('room', record) }),
             /** Straight from `source`. */
             direct: (record: InputRecord, source = 'them', timeline = 'room') => {
                 received.next({ source, bytes: encodeDirectInputs(timeline, record) });
@@ -953,6 +959,72 @@ describe('a direct copy of another player\'s record', () => {
         expect(mayGoDirect({ tick: 1, seq: 1, inputs: [
             { kind: 'addEntity', uuid: 'ship', entity: { components: [] } }] }))
             .toBeFalse();
+    });
+
+    it('never takes the relay\'s record out with it: a copy of a number the '
+        + 'player used twice is dropped where the relay\'s record is', async () => {
+        const { direct, relayed, record, at, settle, host } = await joined();
+        // A player that left and came back numbers its records from 0 again:
+        // the relay's log holds its 0 twice, the later tick first here.
+        relayed(record(230, 0));
+        relayed(record(95, 0, turn('turnRight')));
+        const earliest = () => (host as unknown as {
+            rollback: { earliestTick: number } }).rollback.earliestTick;
+        // On until the earlier of them is long out of reach.
+        for (let i = 0; i < 40 && earliest() < 160; i++) {
+            host.step(20);
+            settle(220);
+        }
+        expect(earliest()).toBeGreaterThanOrEqual(160);
+        expect(earliest()).toBeLessThan(230);
+        direct(record(230, 0));
+        expect(at(230)).toEqual([record(230, 0)]);
+        settle(250);
+        host.step(1);
+        expect(at(230)).toEqual([record(230, 0)]);
+    });
+
+    it('is counted a player at a time: one that sends too many loses its own, '
+        + 'and nobody else\'s', async () => {
+        const { push, record, at, events, host } = await joined();
+        for (let seq = 0; seq < 200; seq++) {
+            push(record(150, seq));
+        }
+        push({ ...record(150, 0), peerId: 'other' }, 'other');
+        host.step(1);
+        expect(at(150).filter(r => r.peerId === 'them').length).toBe(128);
+        expect(at(150).filter(r => r.peerId === 'other').length).toBe(1);
+        // Those are still provisional: no more of that player's go in.
+        for (let seq = 200; seq < 210; seq++) {
+            push(record(150, seq));
+        }
+        push({ ...record(150, 1), peerId: 'other' }, 'other');
+        host.step(1);
+        expect(at(150).filter(r => r.peerId === 'them').length).toBe(128);
+        expect(at(150).filter(r => r.peerId === 'other').length).toBe(2);
+        expect(events()['directApplied']).toBe(130);
+        expect(events()['directDropped']).toBe(82);
+    });
+
+    it('is not read when it is too long or holds too many inputs, and such a '
+        + 'record is not sent', async () => {
+        const many = (count: number): InputRecord => ({ tick: 1, seq: 1,
+            inputs: Array.from({ length: count }, () => turn()[0]!) });
+        expect(mayGoDirect(many(DIRECT_INPUTS_MAX_INPUTS))).toBeTrue();
+        expect(mayGoDirect(many(DIRECT_INPUTS_MAX_INPUTS + 1))).toBeFalse();
+        expect(decodeDirectInputs(encodeDirectInputs('room',
+            many(DIRECT_INPUTS_MAX_INPUTS)))).toBeDefined();
+        expect(decodeDirectInputs(encodeDirectInputs('room',
+            many(DIRECT_INPUTS_MAX_INPUTS + 1)))).toBeUndefined();
+        const long = encodeDirectInputs('room'.repeat(1200), many(1));
+        expect(long.length).toBeGreaterThan(DIRECT_INPUTS_MAX_BYTES);
+        expect(decodeDirectInputs(long)).toBeUndefined();
+        // A timeline that long is nobody's, but the sender checks all the same.
+        const { host, sent } = await joined();
+        (host as unknown as { roomTimeline: string }).roomTimeline = 'room'.repeat(1200);
+        host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
+        host.step(1);
+        expect(sent).toEqual([]);
     });
 });
 
