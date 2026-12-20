@@ -899,13 +899,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * got there: a control lag of all it was behind.) The exceptions:
      *
      *  - further behind than the window, the first tick that will still be
-     *    open when the record arrives; a record before it would come back
-     *    moved. (The clock's estimate is as old as the way here, so by then
-     *    the clock is a whole round trip past it.);
+     *    open when the record arrives (a whole round trip past the clock's
+     *    estimate, which is already as old as the way here); a record before
+     *    it would come back moved;
      *  - in the batch of a catch-up, its last tick: the player pressed the
      *    key now, not at the start of the time the batch makes up for, all
-     *    of which it would act through before the next frame is drawn. (Past
-     *    the clock's next one too: a batch ends a lead ahead of the clock.);
+     *    of which it would act through before the next frame is drawn (even
+     *    past the clock's next tick: a batch ends a lead ahead of the clock);
      *  - entering a system, the tick the entry steps to (entryTarget).
      */
     private earliestStamp(count: number, batchEnd: number): number {

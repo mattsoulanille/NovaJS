@@ -228,7 +228,8 @@ function hasAmmo(ammoType: AmmoType, outfits: OutfitsState | undefined,
 
 /**
  * Spends one round of `ammoType`. Returns the outfit whose count went down
- * (an in-place edit: the caller follows it up with outfitsEdited), or undefined when no outfit count changed.
+ * (an in-place edit: the caller follows it up with outfitsEdited), or
+ * undefined when no outfit count changed.
  */
 function consumeAmmo(ammoType: AmmoType, outfits: OutfitsState | undefined,
     fuel: Stat | undefined, gameData: SimulationGameDataInterface)
