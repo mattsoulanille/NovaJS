@@ -112,14 +112,14 @@ describe('RoomClock', () => {
     describe('the lead it is given (send_lead.ts)', () => {
         const noted = (roundTripMs: number) => {
             const lead = new SendLead();
-            lead.note({ roundTripMs, batchMs: SIMULATION_STEP_MS, now: 0 });
+            lead.note(roundTripMs, 0);
             return lead;
         };
 
         it('is a time: twice the ticks at 2x', () => {
-            // 8 ticks of round trip, 1 of batch, 1 of margin.
+            // 4 ticks, and half of a round trip of 12.
             for (const [speed, ticks] of [[1, 10], [2, 20]] as const) {
-                const clock = new RoomClock(noted(8 * SIMULATION_STEP_MS));
+                const clock = new RoomClock(noted(12 * SIMULATION_STEP_MS));
                 clock.setSpeed({ speed, atTick: 0, fastVotes: 0, totalVoters: 1 },
                     100, 0);
                 expect(clock.behindTicks(100, 0)).toBeCloseTo(ticks, 6);
@@ -127,7 +127,7 @@ describe('RoomClock', () => {
         });
 
         it('has the right ticks of each speed across a change', () => {
-            const clock = new RoomClock(noted(8 * SIMULATION_STEP_MS));
+            const clock = new RoomClock(noted(12 * SIMULATION_STEP_MS));
             // 1x until tick 104, then 2x: 4 steps at 1x, 6 at 2x.
             clock.setSpeed({ speed: 2, atTick: 104, fastVotes: 1, totalVoters: 1 },
                 100, 0);
@@ -139,14 +139,18 @@ describe('RoomClock', () => {
             const clock = new RoomClock(lead);
             clock.sync(100, 0);
             expect(clock.pacing(104, 0)!.rate).toBeCloseTo(1, 6);
-            lead.note({ roundTripMs: 200, batchMs: SIMULATION_STEP_MS,
-                retimed: true, now: 0 });
-            let rate = 0;
-            for (let i = 0; i < 200; i++) {
-                rate = clock.pacing(104, 0)!.rate;
-                expect(rate).toBeLessThanOrEqual(1.05);
+            for (let i = 0; i < 4; i++) lead.note(300, 0);
+            // The local clock, running at the rate it is given.
+            let local = 104;
+            let fastest = 0;
+            for (let ms = 10; ms <= 30_000; ms += 10) {
+                const { rate } = clock.pacing(local, ms)!;
+                local += rate * 10 / SIMULATION_STEP_MS;
+                fastest = Math.max(fastest, rate);
             }
-            expect(rate).toBeCloseTo(1.05, 6);
+            // 9 ticks further ahead, at 1% fast.
+            expect(local - 104 - 30_010 / SIMULATION_STEP_MS).toBeCloseTo(9, 1);
+            expect(fastest).toBeLessThan(1.02);
         });
     });
 

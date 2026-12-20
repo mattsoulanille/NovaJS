@@ -133,19 +133,18 @@ const CATCH_UP_CHUNK_TICKS = 30;
  */
 const CATCH_UP_PASSES = 4;
 /**
- * How often, at most, this peer measures its round trip to the relay when
- * no record of its own does (probeRoundTrip). Asked as tickSyncs arrive,
+ * How often, at most, this peer measures its round trip to the relay
+ * (probeRoundTrip). Asked as tickSyncs arrive,
  * four a second, so every other one.
  */
 const PROBE_INTERVAL_MS = 400;
 /** A probe unanswered this long was lost with its connection. */
 const PROBE_TIMEOUT_MS = 10_000;
 /**
- * The largest step batch counted toward the send-ahead lead, in ms: what
- * the frame pump owes at most for a slow frame (MAX_CATCHUP_STEPS). Larger
- * ones are catch-ups, after which no batch lags the clock by that much.
+ * The largest step batch that is not a catch-up, in ms: what the frame pump
+ * owes at most for a slow frame (MAX_CATCHUP_STEPS).
  */
-const MAX_LEAD_BATCH_MS = 6 * SIMULATION_STEP_MS;
+const ORDINARY_BATCH_MS = 6 * SIMULATION_STEP_MS;
 
 /**
  * How many recent checkpoint states the peer pins for desync dumps:
@@ -336,9 +335,6 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * the last one was. */
     private probeSentAt?: number;
     private lastProbeAt = -Infinity;
-    /** The simulation ms of the last ordinary step batch: how far the
-     * first tick of a batch trails the pacing target. */
-    private batchMs = SIMULATION_STEP_MS;
     /** This peer's latest Caps Lock / in-space speed vote (#371). */
     private localSpeedVote?: { wantFast: boolean, inSpace: boolean };
     /** Which socket uuid last published `localSpeedVote` (re-sent on reconnect). */
@@ -407,14 +403,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private stagingRecords = new Map<InputRecord, number>();
     /**
      * This peer's published records the relay has not echoed back yet,
-     * by seq: the tick each was applied at here, and when it was sent (its
-     * echo measures the round trip, noteEcho). The relay echoes every
+     * by seq: the tick each was applied at here. The relay echoes every
      * record it logs to its sender (a retimed one at its new tick), so an
      * entry here is a record whose final tick this peer does not know —
      * an uplink stall delays it, and the relay may yet retime it.
      */
-    private unconfirmedRecords =
-        new Map<number, { tick: number, sentAt: number, batchMs: number }>();
+    private unconfirmedRecords = new Map<number, number>();
     /** Tick of the last uploaded dump, for deduping the relay's
      * request fallback against our own unprompted push. */
     private lastDumpTick = -Infinity;
@@ -602,10 +596,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         const communicator = world.resources.get(CommunicatorResource);
         if (communicator) {
             subscribeRollbackMessages(communicator, {
-                inputs: record => {
-                    this.noteEcho(record);
-                    this.integrateStaged(record);
-                },
+                inputs: record => this.integrateStaged(record),
                 tickSync: (tick, settled) => {
                     this.openTicks = tick - settled;
                     this.roomClock.sync(tick);
@@ -789,11 +780,6 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // log; stepping it would fork a fresh timeline.
             return;
         }
-        const batchMs = count * SIMULATION_STEP_MS
-            / this.roomClock.speedAt(this.rollback.tick);
-        if (batchMs > 0 && batchMs <= MAX_LEAD_BATCH_MS) {
-            this.batchMs = batchMs;
-        }
         this.scheduleReinsertions();
         this.integrateRemoteInputs();
         if (this.resyncing) {
@@ -872,9 +858,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // (Only a record carrying our id can be recognised in
                 // its echo.)
                 if (this.publishInputs(record) && peerId !== undefined) {
-                    this.unconfirmedRecords.set(record.seq!, {
-                        tick, sentAt: perfNow(), batchMs: this.batchMs,
-                    });
+                    this.unconfirmedRecords.set(record.seq!, tick);
                 }
             }
             this.rollback.step();
@@ -930,7 +914,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             undefined, MAX_LEAD_MS)!;
         const firstOpen = Math.ceil(arrival) + 1 - this.openTicks;
         const catchingUp = count * SIMULATION_STEP_MS
-            / this.roomClock.speedAt(batchEnd) > MAX_LEAD_BATCH_MS;
+            / this.roomClock.speedAt(batchEnd) > ORDINARY_BATCH_MS;
         return Math.min(clockNext,
             Math.max(firstOpen, catchingUp ? batchEnd : -Infinity));
     }
@@ -1441,7 +1425,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         this.relayConfirmedTick = tick;
-        for (const [seq, { tick: recordTick }] of this.unconfirmedRecords) {
+        for (const [seq, recordTick] of this.unconfirmedRecords) {
             if (tick - recordTick > ECHO_TIMEOUT_TICKS) {
                 this.unconfirmedRecords.delete(seq);
                 this.logRollbackEvent('echoMissing', { seq, tick: recordTick });
@@ -1451,33 +1435,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     /**
-     * A relayed record arrived. The echo of one of this peer's own measures
-     * the round trip its records make, which is what the send-ahead lead
-     * must cover (send_lead.ts): taken here, as it arrives, not at the next
-     * step, which integrates it. (Not an insertion's: a whole ship, or a
-     * fleet, takes longer on a slow link than any key does.)
-     */
-    private noteEcho(record: InputRecord) {
-        const communicator = this.world.resources.get(CommunicatorResource);
-        if (record.seq === undefined || record.peerId !== communicator?.uuid
-            || record.inputs.some(inputNeedsStaging)) {
-            return;
-        }
-        const sent = this.unconfirmedRecords.get(record.seq);
-        if (sent) {
-            const now = perfNow();
-            this.roomClock.lead.note({
-                roundTripMs: now - sent.sentAt, batchMs: sent.batchMs,
-                retimed: record.tick !== sent.tick, now,
-            });
-        }
-    }
-
-    /**
-     * Measures the round trip without a record of this peer's: asks the
-     * relay for the input log from a tick that never comes, which it
-     * answers at once with an empty one. So the lead follows the connection
-     * while the player gives no input, and is right for the next one.
+     * Measures the round trip, for the send-ahead lead (send_lead.ts): asks
+     * the relay for the input log from a tick that never comes, which it
+     * answers at once with an empty one.
      */
     private probeRoundTrip() {
         const now = perfNow();
@@ -1502,9 +1462,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         const now = perfNow();
-        this.roomClock.lead.note({
-            roundTripMs: now - this.probeSentAt, batchMs: this.batchMs, now,
-        });
+        this.roomClock.lead.note(now - this.probeSentAt, now);
         this.probeSentAt = undefined;
     }
 
@@ -1533,7 +1491,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         for (const record of this.remoteInputs) {
             confirmed = Math.min(confirmed, record.tick - 1);
         }
-        for (const { tick } of this.unconfirmedRecords.values()) {
+        for (const tick of this.unconfirmedRecords.values()) {
             confirmed = Math.min(confirmed, tick - 1);
         }
         return confirmed;

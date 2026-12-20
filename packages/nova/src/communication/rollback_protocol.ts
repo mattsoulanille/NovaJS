@@ -1870,7 +1870,9 @@ export const STATE_HASH_INTERVAL = 60;
 //    every record through which was sent before the message. A peer confirms
 //    by `settled` alone (checkpoint hashes, and how far it steps past what it
 //    knows), keeps 360 ticks of history where it kept 240, and rolls back up
-//    to the window plus its lead for a late record of another peer's. The
+//    to the window plus its lead for a late record of another peer's. (The
+//    lead itself, send_lead.ts, is now 4 ticks and half the round trip, and
+//    a peer behind the clock stamps its own next tick.) The
 //    derived wire schema fingerprint changes (cb20575d5545e744 ->
 //    21f24e280547ea3b), which is what refuses a mixed room. The number goes
 //    up as well because this is no schema-only change: the same `tick` with

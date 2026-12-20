@@ -156,6 +156,10 @@ Ruling of 2026-12-19: a player's own ship must feel the same whatever the networ
 
 **The arithmetic, at 2x** (120 ticks a second; everything is half that at 1x). A peer's local tick runs ahead of what it has confirmed by its lead (at most 36), the window (120) and a tickSync interval (30): 186. It holds at 320 (`MAX_UNCONFIRMED_TICKS`), which leaves 134 ticks, 1.1 s, for the room's traffic to stall before its own ship freezes, the same as before the window; the snapshot ring holds 360, so a record at the confirmed tick + 1 can always be rolled back to. The echo timeout (600 ticks past settled) and the archive's 2400 ticks of checkpoint hashes are far outside.
 
+**The lead, now that being late costs the sender nothing** (`send_lead.ts`). A record rolls its receiver back by the sender's round trip plus the receiver's lead less the sender's, so over the two directions the leads cancel and only decide who pays. Four ticks and half the (median) round trip splits it evenly. It used to be the whole of the longest recent round trip, which a stalling link drove to its cap: the badly connected player's own machine then rolled back 18 ticks for every key of everyone else's, and its clock ran 5% fast or slow to follow the lead.
+
+**A peer behind the clock** stamps its keys for its own next tick, not the clock's (`earliestStamp`), as long as the relay would still log them there: its ship answers at once, however far its simulation trails.
+
 **Older than the window.** Still moved, to the first open tick: the relay cannot wait for ever, and a stall longer than the window rolls its own player's ship back by what is over.
 
 ## Decisions

@@ -9,106 +9,70 @@ import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
 import { unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { RollbackRelay } from './rollback_relay.js';
 import {
-    LEAD_FALL_MS_PER_S, LEAD_MARGIN_MS, MAX_LEAD_MS, MIN_LEAD_MS, SendLead,
-    WINDOW_MS,
+    LEAD_SLEW_MS_PER_S, MAX_LEAD_MS, MIN_LEAD_MS, SendLead,
 } from './send_lead.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 
-const BATCH_MS = SIMULATION_STEP_MS;
-
 describe('SendLead', () => {
     let lead: SendLead;
-    const note = (roundTripMs: number, now: number, retimed = false) =>
-        lead.note({ roundTripMs, batchMs: BATCH_MS, retimed, now });
-    const covering = (roundTripMs: number) =>
-        roundTripMs + BATCH_MS + LEAD_MARGIN_MS;
+    const half = (roundTripMs: number) => MIN_LEAD_MS + roundTripMs / 2;
 
     beforeEach(() => {
         lead = new SendLead();
     });
 
-    it('is the old four ticks until something is measured, and never less', () => {
+    it('is four ticks until something is measured, and never less', () => {
         expect(lead.leadMs(0)).toBe(MIN_LEAD_MS);
-        note(1, 0);
-        note(1, 0);
+        lead.note(0, 0);
         expect(lead.leadMs(0)).toBe(MIN_LEAD_MS);
     });
 
-    it('covers the round trip, the batch and a margin', () => {
-        note(80, 0);
-        expect(lead.leadMs(0)).toBeCloseTo(covering(80), 9);
+    it('is that and half the round trip', () => {
+        lead.note(80, 0);
+        expect(lead.leadMs(0)).toBeCloseTo(half(80), 9);
     });
 
-    it('rises at once when a record came back retimed', () => {
-        for (let t = 0; t < 10_000; t += 500) note(40, t);
-        note(150, 10_000, true);
-        expect(lead.leadMs(10_000)).toBeCloseTo(covering(150), 9);
-    });
-
-    it('ignores one slow probe, and takes the second', () => {
-        for (let t = 0; t < 10_000; t += 500) note(80, t);
-        note(150, 10_000);
-        expect(lead.leadMs(10_000)).toBeCloseTo(covering(80), 9);
-        note(140, 10_500);
-        expect(lead.leadMs(10_500)).toBeCloseTo(covering(140), 9);
-    });
-
-    it('does not chase a stall no lead would have covered', () => {
-        for (let t = 0; t < 10_000; t += 500) note(80, t);
-        note(2000, 10_000, true);
-        expect(lead.leadMs(10_000)).toBeCloseTo(covering(80), 9);
+    it('shares what rollbacks cost evenly between a near and a far peer', () => {
+        const far = new SendLead();
+        lead.note(20, 0);
+        far.note(120, 0);
+        // How far a record goes back at its receiver (send_lead.ts).
+        const depth = (from: SendLead, roundTripMs: number, to: SendLead) =>
+            roundTripMs + to.leadMs(0) - from.leadMs(0);
+        expect(depth(lead, 20, far)).toBeCloseTo(70, 9);
+        expect(depth(far, 120, lead)).toBeCloseTo(70, 9);
     });
 
     it('is capped for a connection that is always slower', () => {
-        for (let t = 0; t < 3000; t += 500) note(900, t);
+        for (let t = 0; t < 3000; t += 500) lead.note(900, t);
         expect(lead.leadMs(3000)).toBe(MAX_LEAD_MS);
     });
 
-    it('falls slowly, and only once the slow ones have aged out', () => {
-        note(160, 0);
-        note(160, 0);
-        const high = lead.leadMs(0);
-        let previous = high;
-        for (let t = 250; t <= 60_000; t += 250) {
-            note(80, t);
-            const now = lead.leadMs(t);
-            if (t <= WINDOW_MS) {
-                expect(now).withContext(`${t}`).toBe(high);
+    it('does not move for stalls', () => {
+        for (let t = 0; t < 60_000; t += 400) {
+            lead.note(t % 2000 === 1200 ? 400 : 50, t);
+            expect(lead.leadMs(t)).toBeCloseTo(half(50), 9);
+        }
+    });
+
+    it('follows a connection that changed, slowly', () => {
+        lead.note(50, 0);
+        let previous = lead.leadMs(0);
+        for (const roundTripMs of [200, 80]) {
+            const start = previous === half(50) ? 0 : 60_000;
+            for (let t = start + 400; t <= start + 60_000; t += 400) {
+                lead.note(roundTripMs, t);
+                const now = lead.leadMs(t);
+                expect(Math.abs(now - previous)).toBeLessThanOrEqual(
+                    LEAD_SLEW_MS_PER_S * 0.4 + 1e-9);
+                previous = now;
             }
-            expect(previous - now).toBeLessThanOrEqual(
-                LEAD_FALL_MS_PER_S / 4 + 1e-9);
-            previous = now;
+            expect(previous).toBeCloseTo(half(roundTripMs), 9);
         }
-        expect(previous).toBeCloseTo(covering(80), 9);
-    });
-
-    it('settles near the worst of a jittery connection, and stays there', () => {
-        // 80 ms, and up to 15 more each way.
-        let seed = 1;
-        const jitter = () => (seed = seed * 16807 % 2147483647) / 2147483647 * 15;
-        const seen: number[] = [];
-        for (let t = 0; t < 120_000; t += 250) {
-            note(80 + jitter() + jitter(), t);
-            if (t > 20_000) seen.push(lead.leadMs(t));
-        }
-        expect(Math.min(...seen)).toBeGreaterThan(covering(80 + 15));
-        expect(Math.max(...seen)).toBeLessThan(covering(80 + 30));
-    });
-
-    it('is the second longest of them all, however many there are', () => {
-        // (An analog stick's record every tick.)
-        let seed = 3;
-        const all: number[] = [];
-        for (let t = 0; t < WINDOW_MS; t += SIMULATION_STEP_MS) {
-            all.push(60 + (seed = seed * 16807 % 2147483647) % 100);
-            note(all.at(-1)!, t);
-        }
-        const [, second] = [...all].sort((a, b) => b - a);
-        expect(lead.leadMs(WINDOW_MS)).toBeCloseTo(covering(second!), 9);
     });
 
     it('keeps what it had while nothing is measured', () => {
-        note(160, 0);
+        lead.note(160, 0);
         const high = lead.leadMs(0);
         expect(lead.leadMs(300_000)).toBe(high);
     });
@@ -122,26 +86,28 @@ describe('SendLead', () => {
         });
 
         it('drops the round trips a busy page made slow', () => {
-            note(90, 0);
-            note(400, 500);
-            note(300, 1000);
+            lead.note(90, 0);
+            lead.note(400, 500);
+            lead.note(300, 1000);
             lead.leadMs(1000);
             lead.settleEntry();
-            expect(lead.leadMs(1000)).toBeCloseTo(covering(90), 9);
+            expect(lead.leadMs(1000)).toBeCloseTo(half(90), 9);
         });
 
-        it('keeps what it remembered over a lower least', () => {
+        it('moves from what it remembered as slowly as ever', () => {
             lead = new SendLead(150);
-            note(60, 0);
+            lead.leadMs(0);
+            lead.note(60, 0);
             lead.settleEntry();
             expect(lead.leadMs(0)).toBe(150);
+            expect(lead.leadMs(1000)).toBeCloseTo(150 - LEAD_SLEW_MS_PER_S, 9);
         });
     });
 });
 
 /**
  * The host, the pump's accumulator and the relay over a link with a delay,
- * on a virtual clock: do records reach the relay in time?
+ * on a virtual clock: are records logged where they were sent for?
  */
 describe('the send-ahead lead over a delayed link', () => {
     let relay: RollbackRelay | undefined;
@@ -233,7 +199,7 @@ describe('the send-ahead lead over a delayed link', () => {
         '80 ms and up to 15 ms jitter each way': { rttMs: 80, jitterMs: 15 },
         '120 ms at 20 frames a second': { rttMs: 120, frameMs: 50 },
     })) {
-        it(`brings every record in on time at ${name}, the first one too`, () => {
+        it(`has every record logged where it was applied at ${name}, the first one too`, () => {
             const { run, press, retimed, stamps } = makeLink(options);
             // Settled by the probes alone: no input before this.
             run(15_000);

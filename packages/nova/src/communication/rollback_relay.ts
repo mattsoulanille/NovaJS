@@ -69,8 +69,8 @@ export interface DesyncInfo {
  * player's own ship must feel the same whatever the network does, at the
  * cost of what everyone else sees of a player with a bad connection).
  *
- * A whole second, because what makes records late is not the steady delay
- * (the send-ahead lead, send_lead.ts, covers most of that) but a link that
+ * A whole second, because what makes records late is less the steady delay
+ * (the send-ahead lead, send_lead.ts, covers much of that) than a link that
  * stalls: a busy wireless network or a lost packet's retransmission holds
  * everything for 200 to 800 ms. What it costs:
  *
