@@ -134,6 +134,13 @@ export interface FleetInsertionResult {
      * issue #258) — find the escort in the world it just entered.
      */
     reinserted: Map<string, string>;
+    /**
+     * The hires that went in, as they were handed over. For a caller
+     * whose WORLD then fails to come up (a system entry that fails after
+     * its insertions, client/system_entry.ts): these are pending again.
+     * Empty from {@link insertEscortBatch}, which inserts no hires.
+     */
+    hiresInserted: PendingHire[];
     /** The slot after the last one this insertion handed out. */
     nextSlot: number;
 }
@@ -302,7 +309,10 @@ export async function insertEscortBatch(bridge: FleetBridge,
             }
         }
     }
-    return { failed, reinserted, nextSlot: baseSlot + escorts.length };
+    return {
+        failed, reinserted, hiresInserted: [],
+        nextSlot: baseSlot + escorts.length,
+    };
 }
 
 /**
@@ -349,9 +359,12 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
     // ships in formation on the player and whatever already flies on it.
     const hireSlot = baseSlot + escorts.length;
     const built: Entity[] = [];
+    /** The hire each built escort was built from. */
+    const builtFrom = new Map<Entity, PendingHire>();
     const hireWidths = new Map<Entity, number>();
     let slot = hireSlot;
-    for (const { shipId, cargo } of hires) {
+    for (const hire of hires) {
+        const { shipId, cargo } = hire;
         let escort: Entity | undefined;
         try {
             const shipData = await getShip(shipId);
@@ -370,6 +383,7 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
             break;
         }
         built.push(escort);
+        builtFrom.set(escort, hire);
         slot++;
     }
     const frameWidthOf = await resolveFrameWidths(
@@ -399,10 +413,12 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
                 : undefined;
             return member ? [member] : [];
         })], frameWidthOf(player));
+    const hiresInserted: PendingHire[] = [];
     for (const escort of built) {
         const uuid = mintUuid();
         try {
             await bridge.addEntity(uuid, escort);
+            hiresInserted.push(builtFrom.get(escort)!);
         } catch (e) {
             // The hull is built and is the player's from this moment: it
             // goes back on a roster under its minted uuid, like a carried
@@ -424,5 +440,5 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
             console.warn('Failed to spawn mission ship:', e);
         }
     }
-    return { failed, reinserted, nextSlot: slot };
+    return { failed, reinserted, hiresInserted, nextSlot: slot };
 }

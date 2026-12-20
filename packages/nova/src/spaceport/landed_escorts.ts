@@ -293,10 +293,23 @@ export function takeEscortsForTransition(jumpRoster: CarriedEscort[],
  * are already back exactly once, so they are left out here (matched by
  * entity): handing them back again put two rows of one escort on a roster,
  * and the next insertion put both into the world.
+ *
+ * `reinserted` is roster uuid -> the uuid the escort WENT IN under, for the
+ * escorts the failed transition had already inserted when it failed (the
+ * world they went into is closed with it). Such a row comes back keyed by
+ * that uuid, not the one it was taken under (issue #340):
+ * prepareCarriedEscorts rewrote the batch's references to one another — a
+ * fighter's PlayerEscort parent, its OwnerComponent and SourceComponent —
+ * to the uuids it minted, and the retry's prepareCarriedEscorts remaps
+ * from the ROW uuids. Handed back under the old ones, a fighter's
+ * references named a carrier no row answered to: it was put on the player
+ * instead and could never find its bay again. (The same re-keying
+ * insertEscortBatch does for a row whose own insertion rejected.)
  */
 export function restoreFailedTransitionBatch(batch: readonly CarriedEscort[],
     fromLanded: readonly CarriedEscort[],
-    held: Iterable<CarriedEscort> = []):
+    held: Iterable<CarriedEscort> = [],
+    reinserted: ReadonlyMap<string, string> = new Map()):
     { landed: CarriedEscort[], jumping: CarriedEscort[] } {
     const landedSet = new Set(fromLanded);
     const heldEntities = new Set([...held].map(row => row.entity));
@@ -306,7 +319,9 @@ export function restoreFailedTransitionBatch(batch: readonly CarriedEscort[],
         if (heldEntities.has(escort.entity)) {
             continue;
         }
-        (landedSet.has(escort) ? landed : jumping).push(escort);
+        const uuid = reinserted.get(escort.uuid);
+        (landedSet.has(escort) ? landed : jumping).push(
+            uuid === undefined ? escort : { ...escort, uuid });
     }
     return { landed, jumping };
 }

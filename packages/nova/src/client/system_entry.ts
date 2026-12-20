@@ -111,6 +111,58 @@ export type WorldWiring = (world: World,
     bridge: AsyncSimulationBridgeClient, systemId: string) => void;
 
 /**
+ * The three things a system entry BUILDS, as a seam: the simulation's
+ * serializer, the simulation itself (a worker and the two ends of its
+ * bridge), and the display world. The game always uses
+ * {@link BROWSER_ENTRY_DEPS}; a spec hands {@link jumpTo} stand-ins, which
+ * is what lets a whole entry — claim, insertions, a late failure, the
+ * hand-back — run under node with no Worker and no PIXI renderer (issue
+ * #340's test gap).
+ */
+export interface SystemEntryDeps {
+    makeSerializer(gameData: ClientRuntime['gameData']):
+        Promise<LiveSystem['serializer']>;
+    makeSimulation(serializer: LiveSystem['serializer']): {
+        worker: Worker,
+        host: ReturnType<typeof makeBrowserSimulationBridgeClient>['host'],
+        client: AsyncSimulationBridgeClient,
+    };
+    makeDisplayWorld(runtime: ClientRuntime, systemId: string,
+        sliceBudget?: FrameBudget): Promise<World>;
+    /** The plugin makeDisplayWorld's worlds are built with, to discard one. */
+    display: Plugin;
+}
+
+export const BROWSER_ENTRY_DEPS: SystemEntryDeps = {
+    makeSerializer: gameData => makeSimulationSerializer(gameData),
+    makeSimulation(serializer) {
+        // A page playing on its own folder names itself in the worker's
+        // URL, so the service worker serves the worker that folder's data
+        // too (client/byo/sw_protocol.ts BYO_HOST_PARAM, docs/byo_data.md).
+        const worker = new Worker('/simulation_bridge_browser_worker_bundle.js'
+            + (window.novaBoot?.local?.workerQuery ?? ''), {
+            type: 'module',
+        });
+        return { worker, ...makeBrowserSimulationBridgeClient(worker, serializer) };
+    },
+    makeDisplayWorld: (runtime, systemId, sliceBudget) =>
+        makeDisplayWorld(runtime, systemId, sliceBudget),
+    display: Display,
+};
+
+/**
+ * What an entry got done before it failed, for {@link jumpTo}'s hand-back:
+ * roster uuid -> the uuid the escort was INSERTED under
+ * (FleetInsertionResult.reinserted). The insertion rewrote the batch's
+ * references to one another (a fighter's parent and carrier) to those
+ * uuids, so a row handed back after that point must be keyed by its new
+ * one or the retry cannot match the pair up again (issue #340).
+ */
+interface EntryProgress {
+    reinserted: ReadonlyMap<string, string>;
+}
+
+/**
  * Moves the player to another system. Takes the escorts riding along out
  * of the client's rosters first, and — whatever happens — never drops
  * them on the floor.
@@ -124,7 +176,8 @@ export type WorldWiring = (world: World,
  * recovers it.)
  */
 export async function jumpTo(runtime: ClientRuntime, plan: TransitPlan,
-    wire: WorldWiring): Promise<void> {
+    wire: WorldWiring, deps: SystemEntryDeps = BROWSER_ENTRY_DEPS):
+    Promise<void> {
     // Take the escorts that left this system with the player BEFORE the
     // teardown drops the old system's state. Anything left over belongs
     // to another peer's player, whose own client carries it.
@@ -158,9 +211,10 @@ export async function jumpTo(runtime: ClientRuntime, plan: TransitPlan,
     // next check, and the teardown waits for that before it resets the
     // rosters — so the batch handed back below lands before the reset,
     // never after it (issue #30).
+    const progress: EntryProgress = { reinserted: new Map() };
     try {
         await runtime.transitions.run(scope => enterSystem(runtime, plan,
-            jumpEscorts, scope, wire));
+            jumpEscorts, scope, wire, deps, progress));
     } catch (e) {
         // Never drop a single escort — but put each one back on the
         // roster it came from, so a landed escort keeps its landed
@@ -173,8 +227,12 @@ export async function jumpTo(runtime: ClientRuntime, plan: TransitPlan,
         if (!isSessionEnded(e)) {
             // Less what enterSystem already put back itself before it
             // failed (a held batch, a rejected insertion): see `held`.
+            // An escort that had ALREADY GONE IN when the entry failed (a
+            // late failure: the staging, the catch-up) comes back under
+            // the uuid it went in under, which is what its wing's
+            // references now name (EntryProgress).
             const back = restoreFailedTransitionBatch(jumpEscorts, fromLanded,
-                [...fleet.jumping, ...fleet.landed]);
+                [...fleet.jumping, ...fleet.landed], progress.reinserted);
             fleet.landed.push(...back.landed);
             fleet.jumping.push(...back.jumping);
         }
@@ -410,7 +468,8 @@ export async function gateEmergenceArrival(
 
 async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     jumpEscorts: CarriedEscort[], scope: TransitionScope,
-    wire: WorldWiring): Promise<void> {
+    wire: WorldWiring, deps: SystemEntryDeps, progress: EntryProgress):
+    Promise<void> {
     const { state, fleet, gameData, multiRoom, app, communicator } = runtime;
     const { entity, to, uuid } = plan;
     // The session may already have ended while the caller was awaiting
@@ -471,7 +530,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
                 const held = heldOrigin;
                 heldOrigin = undefined;
                 if (held) {
-                    await discardDisplayWorld(app, held.world);
+                    await discardDisplayWorld(app, held.world, deps.display);
                     clearDisplayEntities(held.world);
                 }
             });
@@ -517,7 +576,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // The simulation serializer's codecs depend only on `gameData`, not on
     // the destination system, so building and caching it once avoids
     // constructing a throwaway simulation world on the main thread every jump.
-    const serializer = await scope.race(makeSimulationSerializer(gameData));
+    const serializer = await scope.race(deps.makeSerializer(gameData));
     // Test/driving lever (see visual_compare/driver.mjs): the simulation
     // serializer's componentsByName registry is the only in-page handle
     // on the synced-component singletons (e.g. the Boarding component),
@@ -580,15 +639,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // pushed onto it just above. See prepareCarriedEntitiesForFreshWorld.
     prepareCarriedEntitiesForFreshWorld(entity, uuid, jumpEscorts, leftAt);
 
-    // A page playing on its own folder names itself in the worker's URL,
-    // so the service worker serves the worker that folder's data too
-    // (client/byo/sw_protocol.ts BYO_HOST_PARAM, docs/byo_data.md).
-    const worker = new Worker('/simulation_bridge_browser_worker_bundle.js'
-        + (window.novaBoot?.local?.workerQuery ?? ''), {
-        type: 'module',
-    });
-    const { host, client: bridge } = makeBrowserSimulationBridgeClient(
-        worker, serializer);
+    const { worker, host, client: bridge } = deps.makeSimulation(serializer);
 
     // From here on there is a Worker to account for. It is published (as
     // part of the LiveSystem) only at the very end, so a rejection
@@ -680,7 +731,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // or exit-to-title always discards the built world.
     buildBudget?.reset();
     let builtDisplayWorld: World | undefined;
-    const displayWorldPromise = makeDisplayWorld(runtime, to, buildBudget)
+    const displayWorldPromise = deps.makeDisplayWorld(runtime, to, buildBudget)
         .then(world => {
             builtDisplayWorld = world;
             return world;
@@ -690,7 +741,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         const world = builtDisplayWorld
             ?? await displayWorldPromise.catch(() => undefined);
         if (world) {
-            await discardDisplayWorld(app, world);
+            await discardDisplayWorld(app, world, deps.display);
         }
     });
 
@@ -848,6 +899,17 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         restorePendingHires(entity, hires);
         throw e;
     }
+    // THE FLEET IS IN, BUT THE ENTRY CAN STILL FAIL (the staging and the
+    // catch-up below fetch and step): from here a failure closes the
+    // world the fleet just went into, so what went in has to come back
+    // out with it (issue #340). The carried escorts are jumpTo's to hand
+    // back, under the uuids they went in under (`progress`); the hires
+    // that went in are pending again on the player's hull, for the retry
+    // to put in as this entry did. (One whose own insertion rejected is
+    // already on the jump roster as a built escort, below, and one whose
+    // hull could not be loaded was never built: neither is put back.)
+    progress.reinserted = inserted.reinserted;
+    scope.onFailure(() => restorePendingHires(entity, inserted.hiresInserted));
     window.myShip = entity;
     if (holdBatch) {
         // Held for the gate arrival: they come out of the arrival gate
@@ -912,7 +974,8 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         const toDiscard = heldOrigin;
         heldOrigin = undefined;
         window.displayWorld = displayWorld;
-        await swapDisplayWorlds(app, toDiscard.world, displayWorld);
+        await swapDisplayWorlds(app, toDiscard.world, displayWorld,
+            deps.display);
         scope.check();
     } else {
         root.visible = true;
