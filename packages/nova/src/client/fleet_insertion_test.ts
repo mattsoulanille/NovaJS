@@ -258,13 +258,13 @@ describe('fleet insertion', () => {
                 expect(result.nextSlot).toBe(2);
             });
 
-        it('a hire whose ship DATA cannot be loaded is logged and skipped '
-            + 'without stopping the rest', async () => {
+        it('a hire whose ship DATA cannot be loaded rejects the whole '
+            + 'insertion before anything goes in (issue #341)', async () => {
                 const { bridge, inserted } = stubBridge();
-                const warn = spyOn(console, 'warn');
-                const result = await insertPlayerAndFleet({
+                const hires = [hire('test:ship'), hire('missing')];
+                await expectAsync(insertPlayerAndFleet({
                     bridge, playerUuid: PLAYER, player: ship('player'),
-                    escorts: [], hires: [hire('missing'), hire('test:ship')],
+                    escorts: [], hires,
                     ownerUuid: PEER, baseSlot: 0, mintUuid: minter(),
                     getShip: async id => {
                         if (id === 'missing') {
@@ -272,10 +272,10 @@ describe('fleet insertion', () => {
                         }
                         return getDefaultShipData();
                     },
-                });
-                expect(warn).toHaveBeenCalled();
-                expect(inserted.length).toBe(2); // player + one hire
-                expect(result.nextSlot).toBe(1);
+                })).toBeRejectedWithError('no such ship');
+                // Not the player, not the hire that could be built: the
+                // caller still holds every hire, and retries the lot.
+                expect(inserted).toEqual([]);
             });
     });
 

@@ -65,8 +65,9 @@ import type { PendingHire } from '../spaceport/pending_escorts.js';
  *    complete carried escort from that moment, so it goes back on a
  *    roster under its minted uuid exactly like a carried escort, and the
  *    standing flush (or the next system entry) re-inserts it. A hire
- *    whose ship DATA cannot be loaded has nothing to build and is logged
- *    and dropped — there is no entity to keep.
+ *    whose ship DATA cannot be loaded rejects the whole insertion BEFORE
+ *    the player goes in (issue #341): nothing is in the world, and the
+ *    caller puts every hire back as pending and retries.
  *  - A mission ship that cannot be spawned is logged and dropped: the
  *    mission machinery rebuilds the shortfall on the next lift-off or
  *    system entry (mission_ship_spawn.ts's buildMissionShipSpawns), which
@@ -134,6 +135,13 @@ export interface FleetInsertionResult {
      * issue #258) — find the escort in the world it just entered.
      */
     reinserted: Map<string, string>;
+    /**
+     * The hires that went in, as they were handed over. For a caller
+     * whose WORLD then fails to come up (a system entry that fails after
+     * its insertions, client/system_entry.ts): these are pending again.
+     * Empty from {@link insertEscortBatch}, which inserts no hires.
+     */
+    hiresInserted: PendingHire[];
     /** The slot after the last one this insertion handed out. */
     nextSlot: number;
 }
@@ -302,7 +310,10 @@ export async function insertEscortBatch(bridge: FleetBridge,
             }
         }
     }
-    return { failed, reinserted, nextSlot: baseSlot + escorts.length };
+    return {
+        failed, reinserted, hiresInserted: [],
+        nextSlot: baseSlot + escorts.length,
+    };
 }
 
 /**
@@ -339,6 +350,17 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
     } else {
         player.components.set(NoRespawnComponent, {});
     }
+    // THE HIRES' HULLS ARE LOADED BEFORE ANYTHING GOES IN (issue #341). A
+    // hire is only a ship id until its hull is built, and the hull's data
+    // is a fetch that can fail. Loaded after the player was in, a failure
+    // had nowhere to go: the launch stood, and the hire the player paid
+    // for was logged and dropped. Loaded here, it rejects the whole
+    // insertion with nothing in the world, so the caller puts the hires
+    // back as pending with everything else and tries again.
+    const hireData = new Map<PendingHire, ShipData>();
+    for (const hire of hires) {
+        hireData.set(hire, await getShip(hire.shipId));
+    }
     // The player first. A rejection here means NOTHING went in: rethrow
     // with the caller's rosters untouched.
     await bridge.addEntity(playerUuid, player);
@@ -349,20 +371,17 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
     // ships in formation on the player and whatever already flies on it.
     const hireSlot = baseSlot + escorts.length;
     const built: Entity[] = [];
+    /** The hire each built escort was built from. */
+    const builtFrom = new Map<Entity, PendingHire>();
     const hireWidths = new Map<Entity, number>();
     let slot = hireSlot;
-    for (const { shipId, cargo } of hires) {
-        let escort: Entity | undefined;
-        try {
-            const shipData = await getShip(shipId);
-            escort = buildHiredEscort(shipData, playerUuid, player, slot,
-                ownerUuid, cargo);
-            if (escort) {
-                hireWidths.set(escort, shipData.spriteFrameWidth);
-            }
-        } catch (e) {
-            console.warn(`Failed to build hired escort ${shipId}:`, e);
-            continue;
+    for (const hire of hires) {
+        const { shipId, cargo } = hire;
+        const shipData = hireData.get(hire)!;
+        const escort = buildHiredEscort(shipData, playerUuid, player, slot,
+            ownerUuid, cargo);
+        if (escort) {
+            hireWidths.set(escort, shipData.spriteFrameWidth);
         }
         if (!escort) {
             console.warn('Hired escorts skipped: leader has no movement '
@@ -370,6 +389,7 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
             break;
         }
         built.push(escort);
+        builtFrom.set(escort, hire);
         slot++;
     }
     const frameWidthOf = await resolveFrameWidths(
@@ -399,10 +419,12 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
                 : undefined;
             return member ? [member] : [];
         })], frameWidthOf(player));
+    const hiresInserted: PendingHire[] = [];
     for (const escort of built) {
         const uuid = mintUuid();
         try {
             await bridge.addEntity(uuid, escort);
+            hiresInserted.push(builtFrom.get(escort)!);
         } catch (e) {
             // The hull is built and is the player's from this moment: it
             // goes back on a roster under its minted uuid, like a carried
@@ -424,5 +446,5 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
             console.warn('Failed to spawn mission ship:', e);
         }
     }
-    return { failed, reinserted, nextSlot: slot };
+    return { failed, reinserted, hiresInserted, nextSlot: slot };
 }

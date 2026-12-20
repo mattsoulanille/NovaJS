@@ -80,11 +80,18 @@ const PlanetSpaceportQuery = new Query(
  * visit. The spaceport publishes the swap through DockedShip.swapEntity
  * as it happens, and this callback carries it back out to the client.
  * Optional: a client that keeps no handle of its own needs nothing here.
+ *
+ * `relaunchNotice` marks a spaceport that comes BACK UP rather than a
+ * landing: the lift-off its Leave asked for could not be made, and the
+ * player is still on the pad (client/docking.ts, issue #341). It is the
+ * same landing, so nothing of the landing pass runs again; the text is
+ * shown over the spaceport (Spaceport.showAfterFailedLaunch).
  */
 export const OpenSpaceportEvent = new EcsEvent<{
     planetId: string, ship: Entity, uuid?: string,
     landedEscorts?: () => { player: string, uuid: string, entity: Entity }[],
     onShipSwap?: (ship: Entity) => void,
+    relaunchNotice?: string,
 }>('OpenSpaceportEvent');
 export const LeaveSpaceportEvent = new EcsEvent<Entity>('LeaveSpaceportEvent');
 
@@ -96,7 +103,8 @@ const OpenSpaceportSystem = new System({
         DisplayAssetDataResource, ControlsSubject, Stage, OpenStarmapResource,
         OpenPlayerInfoResource, Optional(OpenMissionInfoResource),
         Optional(WorldLayer), GetWorld, SingletonComponent] as const,
-    step({ planetId, ship, uuid, landedEscorts, onShipSwap }, runQuery,
+    step({ planetId, ship, uuid, landedEscorts, onShipSwap, relaunchNotice },
+        runQuery,
         { x, y }, emit, dockedHolder, entities, gameData, displayAssets,
         controls, stage, openStarmap, openPlayerInfo, openMissionInfo,
         worldLayer, world) {
@@ -177,7 +185,9 @@ const OpenSpaceportSystem = new System({
         const centre = screenCentre({ x, y });
         spaceport.container.position.x = centre.x;
         spaceport.container.position.y = centre.y;
-        spaceport.show(ship).then(newShip => emit(LeaveSpaceportEvent, newShip));
+        (relaunchNotice === undefined ? spaceport.show(ship)
+            : spaceport.showAfterFailedLaunch(ship, relaunchNotice))
+            .then(newShip => emit(LeaveSpaceportEvent, newShip));
     }
 });
 
