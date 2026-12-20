@@ -28,6 +28,16 @@ export interface StellarInfo {
      * stellar); such stellars are treated as visible. See stellarVisible.
      */
     systemVisibilities?: string[];
+    /**
+     * This stellar is missing from some stacked copy of its system, so a
+     * story change can remove it: never a RANDOM mission destination
+     * (mission_offer.ts resolveStellarRef; EVN Bible, mïsn, "a stellar
+     * which is guaranteed to always exist throughout the course of the
+     * game, regardless of system swapping"). Set by MissionUniverse
+     * (transientStellars); absent for a caller with no system topology,
+     * which then excludes nothing.
+     */
+    transient?: boolean;
 }
 
 export function stellarInfoOf(planet: PlanetData): StellarInfo {

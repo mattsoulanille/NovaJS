@@ -28,14 +28,16 @@ import { ControlledByComponent } from '../player/index.js';
  *
  * NovaJS SIMPLIFICATIONS (documented, since the Bible leaves the exact
  * numbers to the engine):
- *  - Booty flags are not modeled per-dude yet. A boarded ship instead
- *    yields the cargo it is actually carrying (its CargoComponent, up to
- *    the boarder's free hold), a money booty derived from its purchase
- *    price (creditBooty, fitted to the original), its remaining fuel
- *    (the plunder dialog's "Energy"), and its AMMUNITION. This reuses the live
- *    cargo/fuel/price/outfit data every ship already has; wiring the
- *    dude Booty-flag table (and the "repelled, nothing to take" case) is
- *    a documented follow-up.
+ *  - The dude Booty flags, a person's Credits and a person's grant are
+ *    in booty.ts (#305): a düde ship pays money only with 0x0040, and a
+ *    cargo bit puts that commodity in its hold as it is boarded. Booty
+ *    0x0000 is NOT a refusal, whatever the Bible says: the original
+ *    opens the plunder dialog with nothing in it (see booty.ts). A
+ *    boarded ship then yields the cargo in its CargoComponent (up to
+ *    the boarder's free hold), that money (creditBooty, fitted to the
+ *    original), its remaining fuel (the plunder dialog's "Energy"), and
+ *    its AMMUNITION. A ship with no düde or përs behind it keeps the
+ *    money of its price and the hold it has.
  *  - AMMO (planAmmoPlunder): the Bible has no explicit "ammo" Booty flag
  *    — the plunder dialog's Ammo action lets the boarder restock the
  *    disabled ship's ammunition for weapons the boarder ALSO mounts.

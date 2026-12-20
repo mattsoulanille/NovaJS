@@ -1045,6 +1045,51 @@ describe('missions against real Nova data', () => {
         });
 
     /**
+     * #302: stock stellars that a story change removes. Brass (nova:214,
+     * Glimmer) is in three of Glimmer's six stacked copies and the other
+     * three hold "Nova" where it stood; Nirvana (nova:1420) is in only
+     * some of the five Procyon copies. Earth's system is not stacked, and
+     * Auroran LP I (nova:333) is in both copies of SPC-1421.
+     */
+    it('never draws a random destination the story removes (#302)',
+        async () => {
+            const gameData = await getIntegrationGameData();
+            const universe = MissionUniverse.shared(gameData);
+            await universe.load();
+            const byId = new Map(
+                universe.stellarCandidates.map(s => [s.id, s]));
+            expect(byId.get('nova:214')!.transient).toBeTrue();
+            expect(byId.get('nova:1420')!.transient).toBeTrue();
+            expect(byId.get('nova:128')!.transient).toBeUndefined();
+            expect(byId.get('nova:333')!.transient).toBeUndefined();
+            // The rule reads a same-named duplicate as the same stellar, so
+            // it bars few: 26 of the 411 placed stock stellars.
+            expect(universe.stellarCandidates.filter(s => s.transient).length)
+                .toBe(26);
+
+            const start = await gameData.data.PlayerStart.get('nova:128');
+            const shipData = await gameData.data.Ship.get(start.ship);
+            const entity = makeShip(shipData);
+            entity.components.set(GameDateComponent, { ...start.date });
+            entity.components.set(CreditsComponent, { credits: 0 });
+            entity.components.set(ControlBitsComponent, new Set());
+            const session = await MissionSession.create(
+                entity, gameData, universe, 'nova:128'); // docked at Earth
+            const delivery = universe.getMission('nova:211')!;
+            const context = session.machinery.offerContext();
+            const drawn = new Set<string>();
+            for (let i = 0; i < 2000; i++) {
+                drawn.add(makeMissionOffer(delivery,
+                    { ...context, random: () => i / 2000 })!.travelPlanet!);
+            }
+            expect(drawn.size).toBeGreaterThan(5);
+            expect(drawn.has('nova:214')).toBeFalse();
+            for (const id of drawn) {
+                expect(byId.get(id)!.transient).toBeUndefined();
+            }
+        });
+
+    /**
      * BUG 2: a "deliver cargo to Brass" mission would not complete on
      * landing at Brass. Root cause: the random Federation destination froze
      * to a HIDDEN Brass duplicate id (nova:503/505/512) while the player

@@ -89,21 +89,56 @@ describe('pickNearest', () => {
 });
 
 describe('installTapTargeting: taps on UI do not fall through', () => {
-    /** A view that records listeners so a tap can be replayed by hand. */
+    /**
+     * A view and the window above it. Listeners are recorded so a tap can
+     * be replayed by hand, in the order a browser calls them: the
+     * window's capturing listeners first, then the view's own.
+     */
     function fakeView() {
         const listeners = new Map<string, ((e: any) => void)[]>();
-        const view = {
-            addEventListener: (type: string, fn: (e: any) => void) => {
-                listeners.set(type, [...(listeners.get(type) ?? []), fn]);
-            },
-        } as unknown as HTMLElement;
-        const fire = (type: string, e: object) =>
-            (listeners.get(type) ?? []).forEach(fn => fn(e));
-        const tap = (clientX: number, clientY: number) => {
-            fire('pointerdown', { pointerId: 1, clientX, clientY });
-            fire('pointerup', { pointerId: 1, clientX, clientY });
+        const add = (where: string) => (type: string, fn: (e: any) => void) => {
+            const key = `${where}:${type}`;
+            listeners.set(key, [...(listeners.get(key) ?? []), fn]);
         };
-        return { view, tap };
+        const view = {
+            addEventListener: add('view'),
+        } as unknown as HTMLElement;
+        const pressRoot = {
+            addEventListener: (type: string, fn: (e: any) => void,
+                capture?: boolean) => {
+                expect(capture).toBeTrue();
+                add('root')(type, fn);
+            },
+        };
+        /**
+         * What PIXI does with the event before the view's listeners hear
+         * it: a pressed button closing its dialog, say. (PIXI listens for
+         * pointerdown on the view, capturing and added first, and for
+         * pointerup on the window, capturing.)
+         */
+        const pixi: { down?: () => void, up?: () => void } = {};
+        /** `target` is the element under the pointer (default: the view). */
+        const fire = (type: 'pointerdown' | 'pointerup',
+            e: { target?: unknown, [key: string]: unknown }) => {
+            const event = { target: view, ...e };
+            (listeners.get(`root:${type}`) ?? []).forEach(fn => fn(event));
+            if (event.target === view) {
+                (type === 'pointerdown' ? pixi.down : pixi.up)?.();
+                (listeners.get(`view:${type}`) ?? []).forEach(fn => fn(event));
+            }
+        };
+        const down = (clientX: number, clientY: number, target?: unknown) =>
+            fire('pointerdown', {
+                pointerId: 1, clientX, clientY,
+                ...(target === undefined ? {} : { target }),
+            });
+        const up = (clientX: number, clientY: number) =>
+            fire('pointerup', { pointerId: 1, clientX, clientY });
+        const tap = (clientX: number, clientY: number) => {
+            down(clientX, clientY);
+            up(clientX, clientY);
+        };
+        return { view, pressRoot, tap, down, up, pixi };
     }
 
     async function harness(isBlocked: (x: number, y: number) => boolean) {
@@ -114,16 +149,18 @@ describe('installTapTargeting: taps on UI do not fall through', () => {
         const world = new World('tap');
         world.resources.set(Space, new PIXI.Container());
         world.entities.set('planet', planetAt(100, 100));
+        world.entities.set('ship', shipAt(400, 400));
         const landed: string[] = [];
-        const { view, tap } = fakeView();
+        const targeted: string[] = [];
+        const { view, pressRoot, tap, down, up, pixi } = fakeView();
         installTapTargeting(view, {
             getWorld: () => world,
             getMyPeerId: () => undefined,
-            targetShip: () => { },
+            targetShip: uuid => targeted.push(uuid),
             navigateToPlanet: uuid => landed.push(uuid),
             isBlocked,
-        });
-        return { tap, landed };
+        }, pressRoot);
+        return { tap, down, up, pixi, landed, targeted };
     }
 
     it('lands on the planet under a tap on bare space', async () => {
@@ -132,10 +169,85 @@ describe('installTapTargeting: taps on UI do not fall through', () => {
         expect(landed).toEqual(['planet']);
     });
 
+    it('targets the ship under a tap on bare space', async () => {
+        const { tap, targeted, landed } = await harness(() => false);
+        tap(400, 400);
+        expect(targeted).toEqual(['ship']);
+        expect(landed).toEqual([]);
+    });
+
     it('ignores the tap when it landed on UI (open map, dialog, status '
         + 'bar) even with a planet drawn underneath', async () => {
         const { tap, landed } = await harness(() => true);
         tap(100, 100);
         expect(landed).toEqual([]);
+    });
+
+    // #363: the click that closes a dialog must not reach space. A button
+    // acts on the release (spaceport/button.ts) or on the press itself
+    // (the news dialog, list rows), and PIXI hears both before this
+    // module's view listeners do, so by the release the dialog is gone.
+    describe('a press that began on a dialog (#363)', () => {
+        it('is ignored when the button closed the dialog on the release '
+            + '(Close Channel, Done, an offer\'s No)', async () => {
+            let open = true;
+            const { tap, pixi, landed, targeted } = await harness(() => open);
+            pixi.up = () => open = false;
+            tap(100, 100);
+            expect(landed).toEqual([]);
+            open = true;
+            tap(400, 400);
+            expect(targeted).toEqual([]);
+        });
+
+        it('is ignored when the dialog closed on the press itself (the '
+            + 'news dialog, a list row)', async () => {
+            let open = true;
+            const { tap, pixi, landed, targeted } = await harness(() => open);
+            pixi.down = () => open = false;
+            tap(100, 100);
+            expect(landed).toEqual([]);
+            open = true;
+            tap(400, 400);
+            expect(targeted).toEqual([]);
+        });
+
+        it('leaves the next, ordinary click working', async () => {
+            let open = true;
+            const { tap, pixi, landed, targeted } = await harness(() => open);
+            pixi.up = () => open = false;
+            tap(100, 100);
+            expect(landed).toEqual([]);
+            tap(100, 100);
+            expect(landed).toEqual(['planet']);
+            tap(400, 400);
+            expect(targeted).toEqual(['ship']);
+        });
+
+        it('is ignored when the press began on another element (a DOM '
+            + 'overlay) that went away before the release', async () => {
+            const { down, up, tap, landed } = await harness(() => false);
+            down(100, 100, { some: 'overlay' });
+            up(100, 100);
+            expect(landed).toEqual([]);
+            // An earlier press on the view that never got its release
+            // must not carry over either.
+            down(100, 100);
+            down(100, 100, { some: 'overlay' });
+            up(100, 100);
+            expect(landed).toEqual([]);
+            tap(100, 100);
+            expect(landed).toEqual(['planet']);
+        });
+
+        it('still ignores a tap when a dialog opened under the pointer '
+            + 'during the press', async () => {
+            let open = false;
+            const { down, up, landed } = await harness(() => open);
+            down(100, 100);
+            open = true;
+            up(100, 100);
+            expect(landed).toEqual([]);
+        });
     });
 });

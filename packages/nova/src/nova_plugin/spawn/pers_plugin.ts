@@ -35,12 +35,13 @@ import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
  * their hail-gating and after-accept flags, live in
  * spaceport/ship_mission_offer.ts and display/ship_mission_offer_plugin.ts.
  *
+ * Boarding grants (GrantClass/Count/Chance) and the përs Credits booty
+ * are stamped on the spawned ship (ship/booty.ts) and paid out when the
+ * person is boarded (encounters/boarding_plugin.ts).
+ *
  * DOCUMENTED GAPS (hooks for future work):
- *  - Boarding grants (GrantClass/Count/Chance) and the përs Credits
- *    booty are parsed (novadatainterface/pers_data.ts) but inert: a
- *    boarded person yields the same booty as any hull of its class.
- *    Flags 0x0100 (deactivate after the LinkMission is accepted) and
- *    0x8000 (disaster info when hailed) are inert too.
+ *  - Flags 0x0100 (deactivate after the LinkMission is accepted) and
+ *    0x8000 (disaster info when hailed) are inert.
  *  - Per-player përs-alive tracking: the original's pilot file
  *    records which people have been killed and stops spawning them.
  *    Spawning is shared-sim state here, so it draws from the shared

@@ -672,6 +672,73 @@ describe('makeMissionOffer', () => {
     });
 
     /**
+     * #302, EVN Bible mïsn: the random destination is "a stellar which is
+     * guaranteed to always exist throughout the course of the game,
+     * regardless of system swapping", and a mission that finds none is
+     * "prevented from being offered". MissionUniverse marks the others
+     * `transient`.
+     */
+    describe('#302: a transient stellar is never a random destination', () => {
+        const fed = makeGovt('nova:128', { classes: [1] });
+        function drawable(travelStel: number,
+            candidates: StellarInfo[]): Set<string | undefined> {
+            const seen = new Set<string | undefined>();
+            for (let i = 0; i < 100; i++) {
+                seen.add(makeMissionOffer(makeMission({ travelStel }),
+                    makeContext({
+                        getGovt: id => (id === 'nova:128' ? fed : undefined),
+                        stellarCandidates: candidates,
+                        random: () => i / 100,
+                    }))?.travelPlanet ?? undefined);
+            }
+            return seen;
+        }
+
+        it('skips it for -2, -3 and a govt-ranged draw', () => {
+            const candidates = [
+                makeStellar({ govt: 'nova:128' }),
+                makeStellar({ id: 'nova:214', govt: 'nova:128',
+                    transient: true }),
+                makeStellar({ id: 'nova:215', govt: 'nova:128' }),
+                makeStellar({ id: 'nova:216', uninhabited: true,
+                    transient: true }),
+                makeStellar({ id: 'nova:217', uninhabited: true }),
+            ];
+            expect([...drawable(-2, candidates)]).toEqual(['nova:215']);
+            expect([...drawable(-3, candidates)]).toEqual(['nova:217']);
+            expect([...drawable(10000, candidates)]).toEqual(['nova:215']);
+        });
+
+        it('does not offer the mission when only transient stellars '
+            + 'qualify (no fallback, unlike the distance rule)', () => {
+            const candidates = [
+                makeStellar({ id: 'nova:214', transient: true }),
+                makeStellar({ id: 'nova:215', transient: true }),
+            ];
+            expect([...drawable(-2, candidates)]).toEqual([undefined]);
+            // The stellar the player stands on is the last resort of the
+            // "elsewhere" rule: a transient one is not even that.
+            expect(makeMissionOffer(makeMission({ travelStel: -2 }),
+                makeContext({
+                    stellar: makeStellar({ transient: true }),
+                    stellarCandidates: [makeStellar({ transient: true })],
+                }))).toBeNull();
+        });
+
+        it('leaves a destination the mission names itself alone', () => {
+            const offer = makeMissionOffer(
+                makeMission({ travelStel: 214, travelStelId: 'nova:214' }),
+                makeContext({
+                    stellarCandidates: [
+                        makeStellar(),
+                        makeStellar({ id: 'nova:214', transient: true }),
+                    ],
+                }));
+            expect(offer?.travelPlanet).toBe('nova:214');
+        });
+    });
+
+    /**
      * Reference "Random mission destinations (R13), wave 38": a chain
      * Origin - N1 - N2 - N3 (hyperlinks along the chain only) plus a
      * system linked to nothing. Neither the offering system nor its
