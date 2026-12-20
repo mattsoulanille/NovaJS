@@ -352,6 +352,27 @@ describe('RollbackRelay', () => {
                 .toEqual([[210, 'control'], [211, 'removePeer'], [212, 'control']]);
         });
 
+        it('keeps it after every removal of its own, if it left again before '
+            + 'the first had come', () => {
+            relay.advanceTicks(200);
+            // Its last key, sent ahead by the longest lead at 2x.
+            send(236, 0);
+            const members = (...uuids: string[]) =>
+                server.peers.current.next(new Set(['server', ...uuids]));
+            members('b');
+            // In and out again, its entry cut short; and in.
+            members('a', 'b');
+            relay.advanceTicks(3);
+            members('b');
+            members('a', 'b');
+            relay.advanceTicks(3);
+            send(207, 0);
+            expect(relay.inputLog.map(record =>
+                [record.tick, record.inputs[0]!.kind])).toEqual([
+                    [236, 'control'], [237, 'removePeer'], [237, 'removePeer'],
+                    [238, 'control']]);
+        });
+
         it('gives a joiner each late record once, whether it came before the '
             + 'catch-up or after', () => {
             const empty = { entities: [], singleton: [], resources: [] };

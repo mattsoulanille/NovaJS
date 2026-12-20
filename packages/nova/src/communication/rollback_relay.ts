@@ -304,7 +304,7 @@ export class RollbackRelay {
      * every later record of its own (a peer that has just resynced may
      * stamp a key's release before the press it sent ahead). */
     private lastRecordTicks = new Map<string, number>();
-    /** Departed peers' removal ticks, until they settle: the same socket
+    /** Departed peers' latest removal ticks, until they settle: the same socket
      * may enter again (a player who jumps out and back), and a record from
      * after its return must not land before the removal. */
     private removalTicks = new Map<string, number>();
@@ -487,8 +487,10 @@ export class RollbackRelay {
             this.syncWallClock();
             const record: InputRecord = {
                 peerId: this.room.uuid,
-                tick: departureTick(this.tick,
-                    this.lastRecordTicks.get(peerId)),
+                // (Nor before a removal still to come, of an earlier stay:
+                // removalTicks then names the last of them.)
+                tick: Math.max(this.removalTicks.get(peerId) ?? 0,
+                    departureTick(this.tick, this.lastRecordTicks.get(peerId))),
                 inputs: [{ kind: 'removePeer', peerId }],
             };
             this.lastRecordTicks.delete(peerId);
