@@ -1,4 +1,5 @@
 import 'jasmine';
+import { MAX_LEAD_MS } from './send_lead.js';
 import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
@@ -68,7 +69,7 @@ describe('RollbackRelay', () => {
     it('removes a departed peer after its last records, not before them',
         () => {
             // A peer stamps its records a few ticks AHEAD of the relay
-            // clock (room_clock.ts PACING_LEAD_TICKS) and may leave on the
+            // clock (send_lead.ts) and may leave on the
             // heels of its last one (a wormhole entry: the client follows
             // its own transit away at once). Its removal comes after.
             relay.advanceTicks(10);
@@ -95,6 +96,15 @@ describe('RollbackRelay', () => {
         expect(departureTick(10, 14)).toBe(15);
         expect(departureTick(10, 10_000))
             .toBe(11 + DEPARTURE_MAX_DEFER_TICKS);
+    });
+
+    it('defers it past the record of a peer at the longest lead, at 2x', () => {
+        // (A record is stamped for the tick after the sender's own, and
+        // what takeTickInputs holds back goes a few ticks later still.)
+        const longest = 2 * MAX_LEAD_MS / SIMULATION_STEP_MS;
+        expect(longest).toBeCloseTo(36, 9);
+        const last = 10 + longest + 1 + 10;
+        expect(departureTick(10, last)).toBe(last + 1);
     });
 
     it('stamps the sender and clamps inputs out of the past', () => {

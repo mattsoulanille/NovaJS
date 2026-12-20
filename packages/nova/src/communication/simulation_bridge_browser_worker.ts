@@ -1,8 +1,7 @@
 import * as Comlink from "comlink";
 import { Serializer } from "nova_ecs/plugins/serializer_plugin";
 import { AsyncSimulationBridgeClient } from "./async_simulation_bridge_client.js";
-import { AsyncSimulationBridgeHostApi } from "./simulation_bridge_api.js";
-import type { SimulationFrame } from "./simulation_frame.js";
+import { AsyncSimulationBridgeHostApi, StepResult } from "./simulation_bridge_api.js";
 import type { WorkerRoomState } from "./worker_room_communicator.js";
 import type { GameDataSeed } from "../client/gamedata/simulation_game_data.js";
 import type { DataDeclaration } from "./rollback_protocol.js";
@@ -18,6 +17,9 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
             roomState: BrowserWorkerRoomState,
             initialSpeedVote?: { wantFast: boolean, inSpace: boolean },
             packProjectiles?: boolean,
+            /** The send-ahead lead of this peer's last system
+             * (send_lead.ts): where the new one starts. */
+            initialLeadMs?: number,
             /**
              * Game data the worker's fresh SimulationGameData starts
              * with: the destination's genesis data from the main
@@ -39,7 +41,7 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
     ): Promise<{ joinRefusal?: string }>;
     updateRoomState(state: BrowserWorkerRoomState): Promise<void>;
     receiveRoomMessage(source: string, message: unknown): Promise<void>;
-    stepAndSnapshot(count?: number): Promise<{ hostMs: number; frame: SimulationFrame }>;
+    stepAndSnapshot(count?: number): Promise<StepResult>;
 }
 
 export function makeBrowserSimulationBridgeClient(worker: Worker, serializer: Serializer) {

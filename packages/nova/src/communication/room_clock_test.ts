@@ -1,6 +1,7 @@
 import 'jasmine';
 import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
 import { RoomClock } from './room_clock.js';
+import { SendLead } from './send_lead.js';
 
 describe('RoomClock', () => {
     it('extrapolates at 1x by default and switches at the exact atTick boundary', () => {
@@ -105,6 +106,47 @@ describe('RoomClock', () => {
             expect(clock.behindTicks(190, 0)).toBeCloseTo(18, 6);
             expect(clock.behindTicks(190, 3 * SIMULATION_STEP_MS))
                 .toBeCloseTo(24, 6);
+        });
+    });
+
+    describe('the lead it is given (send_lead.ts)', () => {
+        const noted = (roundTripMs: number) => {
+            const lead = new SendLead();
+            lead.note({ roundTripMs, batchMs: SIMULATION_STEP_MS, now: 0 });
+            return lead;
+        };
+
+        it('is a time: twice the ticks at 2x', () => {
+            // 8 ticks of round trip, 1 of batch, 1 of margin.
+            for (const [speed, ticks] of [[1, 10], [2, 20]] as const) {
+                const clock = new RoomClock(noted(8 * SIMULATION_STEP_MS));
+                clock.setSpeed({ speed, atTick: 0, fastVotes: 0, totalVoters: 1 },
+                    100, 0);
+                expect(clock.behindTicks(100, 0)).toBeCloseTo(ticks, 6);
+            }
+        });
+
+        it('has the right ticks of each speed across a change', () => {
+            const clock = new RoomClock(noted(8 * SIMULATION_STEP_MS));
+            // 1x until tick 104, then 2x: 4 steps at 1x, 6 at 2x.
+            clock.setSpeed({ speed: 2, atTick: 104, fastVotes: 1, totalVoters: 1 },
+                100, 0);
+            expect(clock.behindTicks(100, 0)).toBeCloseTo(4 + 12, 6);
+        });
+
+        it('moves the peer by the slew alone', () => {
+            const lead = noted(0);
+            const clock = new RoomClock(lead);
+            clock.sync(100, 0);
+            expect(clock.pacing(104, 0)!.rate).toBeCloseTo(1, 6);
+            lead.note({ roundTripMs: 200, batchMs: SIMULATION_STEP_MS,
+                retimed: true, now: 0 });
+            let rate = 0;
+            for (let i = 0; i < 200; i++) {
+                rate = clock.pacing(104, 0)!.rate;
+                expect(rate).toBeLessThanOrEqual(1.05);
+            }
+            expect(rate).toBeCloseTo(1.05, 6);
         });
     });
 

@@ -73,6 +73,12 @@ export interface ClientRuntime {
      * entry asks it for the sim worker's seed.
      */
     nextHopPrefetch?: NextHopPrefetch;
+    /**
+     * The send-ahead lead the live system's simulation last ran at
+     * (communication/send_lead.ts): what this peer's connection needs,
+     * which the next system's worker starts from.
+     */
+    sendLeadMs?: number;
     /** Which room a system entry joins (bring-your-own data, room_keys.ts). */
     roomKeys?: RoomKeys;
 }

@@ -144,15 +144,15 @@ export function mintRoomSeed(): number {
 
 /**
  * How far past the relay's clock a departed peer's removal may be put off
- * to come after its last records. A peer stamps its records about
- * PACING_LEAD_TICKS (room_clock.ts) ahead of the relay's clock, so a
- * client that leaves on the heels of its own last input (a wormhole: the
+ * to come after its last records. A peer stamps its records ahead of the
+ * relay's clock, by its connection's round trip and more (send_lead.ts: at
+ * most MAX_LEAD_MS, 36 ticks at 2x), so a client that leaves on the heels of its own last input (a wormhole: the
  * entry is the `land` press, and the client follows its own transit to
  * the next system at once) used to be removed at the relay's next tick,
  * BEFORE that press: every other world removed the ship as a disconnect,
  * the entry never happened there, and the room's random stream and the
  * wormhole's exit window (gate_transit_plugin.ts) never saw it. One
- * second covers any honest lead; a record stamped farther out is
+ * second (half of one at 2x) covers any honest lead; a record stamped farther out is
  * outlived by the removal, as every record was before.
  */
 export const DEPARTURE_MAX_DEFER_TICKS = 60;
@@ -1121,7 +1121,8 @@ export class RollbackRelay {
                 // permanent Map entry per distinct value. Peers hash
                 // only checkpoint ticks they have already SETTLED (30
                 // ticks at 1x / 60 at 2x behind their own clock, which
-                // leads the relay's by ~4*speed), so a legitimate report
+                // leads the relay's by at most 18 / 36, send_lead.ts
+                // MAX_LEAD_MS), so a legitimate report
                 // is always at or behind the relay clock; the margin only
                 // spares a joiner's replayed checkpoints and clock jitter.
                 const sweepTicks = STATE_HASH_SWEEP_TICKS * this.activeSpeed;

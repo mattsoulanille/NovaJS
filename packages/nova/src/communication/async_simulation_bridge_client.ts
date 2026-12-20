@@ -10,7 +10,7 @@ import {
     RefusedMission,
 } from "../nova_plugin/missions/index.js";
 import { AnalogControlState } from "../nova_plugin/player/index.js";
-import { AsyncSimulationBridgeHostApi } from "./simulation_bridge_api.js";
+import { AsyncSimulationBridgeHostApi, StepResult } from "./simulation_bridge_api.js";
 import { decodeEntityOrThrow } from "./simulation_bridge_client.js";
 import { SimulationFrame } from "./simulation_frame.js";
 
@@ -87,15 +87,17 @@ export class AsyncSimulationBridgeClient {
      * separate `step` + `snapshot` calls for mock hosts that only implement
      * the base interface.
      */
-    async stepAndSnapshot(count = 1): Promise<{ hostMs: number | undefined; frame: SimulationFrame }> {
+    async stepAndSnapshot(count = 1):
+        Promise<Partial<StepResult> & Pick<StepResult, 'frame'>> {
         const combinedHost = this.host as AsyncSimulationBridgeHostApi & {
-            stepAndSnapshot?: (count?: number) => Promise<{ hostMs?: number; frame: SimulationFrame }>;
+            stepAndSnapshot?: (count?: number) => Promise<Partial<StepResult> & Pick<StepResult, 'frame'>>;
         };
         if (typeof combinedHost.stepAndSnapshot === 'function') {
             const result = await this.guard(() => combinedHost.stepAndSnapshot!(count));
             return {
                 hostMs: typeof result.hostMs === 'number' ? result.hostMs : undefined,
                 frame: result.frame,
+                ...(result.leadMs !== undefined ? { leadMs: result.leadMs } : {}),
             };
         }
         const hostMs = await this.step(count);

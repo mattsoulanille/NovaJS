@@ -728,6 +728,7 @@ export class FramePump {
                     const result = await bridge.stepAndSnapshot(steps);
                     hostMs = result.hostMs;
                     frame = result.frame;
+                    runtime.sendLeadMs = result.leadMs;
                 } else {
                     hostMs = await bridge.step(steps);
                     frame = await bridge.snapshot();

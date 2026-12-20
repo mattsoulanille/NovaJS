@@ -76,6 +76,16 @@ export interface SimulationBridgeHostApi {
     perfCounters(): SimulationPerfCounters;
 }
 
+/** One step-and-snapshot round trip to the host. */
+export interface StepResult {
+    /** The batch's wall-clock ms IN the host (see step below). */
+    hostMs: number;
+    frame: SimulationFrame;
+    /** The send-ahead lead this peer runs at (send_lead.ts), for the host
+     * of its next system to start from. */
+    leadMs?: number;
+}
+
 /**
  * The worker's own view of what the simulation cost over one telemetry
  * window: everything since the previous perfCounters() call. Wall-clock
@@ -140,6 +150,9 @@ export interface SimulationStatus {
      * lateRecord, resync, ...) has been logged since the host started:
      * the desync dumps' rollback log, tallied, for live diagnostics. */
     rollbackEvents?: Record<string, number>;
+    /** How far ahead of the relay's clock this peer runs, in ms of real
+     * time (send_lead.ts). */
+    leadMs?: number;
 }
 
 export interface AsyncSimulationBridgeHostApi {

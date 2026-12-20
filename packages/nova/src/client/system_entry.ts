@@ -641,6 +641,8 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
             },
             ...(DEBUG_FLAGS.projectileEntities
                 ? { packProjectiles: false } : {}),
+            ...(runtime.sendLeadMs !== undefined
+                ? { initialLeadMs: runtime.sendLeadMs } : {}),
             ...(encodedSeed
                 ? {
                     gameDataSeedBytes: Comlink.transfer(

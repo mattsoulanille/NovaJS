@@ -1851,6 +1851,15 @@ export const STATE_HASH_INTERVAL = 60;
 //    verdict. The derived wire schema fingerprint is unchanged
 //    (cb20575d5545e744), so only the build stamp keeps the builds on either
 //    side of it apart.
+//
+//    Also under 8, no further bump, and NO schema change: the send-ahead
+//    lead follows each peer's connection (#362, send_lead.ts), 4 to 18
+//    ticks (8 to 36 at 2x) where it was 4 for everyone, so records are
+//    stamped further ahead of the relay's clock. Client pacing only. The
+//    client now sends `inputLogRequest`, which none did before: for a tick
+//    that never comes, twice a second, to time its empty answer. The relay
+//    answers it as it always has. The derived wire schema fingerprint is
+//    unchanged (cb20575d5545e744).
 
 export const PROTOCOL_VERSION = 8;
 
@@ -2087,13 +2096,13 @@ export type RollbackProtocolMessage =
         fastVotes: number, totalVoters: number,
     }
     /**
-     * Ask the server for the input log from a tick; answered with an
-     * `inputLog`, which the bridge integrates record by record. DORMANT
-     * ON THE WIRE: no shipped client sends the request — late join and
-     * resync both go through `joinRequest`/`catchUp`, which carry a
-     * baseline as well as the log. The pair is kept as the log-only
-     * resync path the bridge already understands (simulation_bridge.ts)
-     * and the relay tests exercise; it exposes nothing `joinRequest`
+     * Ask the server for the input log from a tick; answered at once with
+     * an `inputLog`, which the bridge integrates record by record. The
+     * shipped client asks only for a tick that never comes, and times the
+     * empty answer: its round trip to the relay, for the send-ahead lead
+     * (simulation_bridge_host.ts probeRoundTrip). For the log itself, late
+     * join and resync both go through `joinRequest`/`catchUp`, which carry
+     * a baseline as well. The pair exposes nothing `joinRequest`
      * does not (the same log, to a room member only, server-stamped).
      * Removing it is a protocol change: bump PROTOCOL_VERSION with it.
      */

@@ -44,10 +44,12 @@ import {
 import { EncodedSimulationBridgeEvent, getRegisteredSimulationBridgeEvents } from "./simulation_bridge_events.js";
 import {
     SimulationBridgeHostApi, SimulationHashes, SimulationPerfCounters,
-    SimulationStatus,
+    SimulationStatus, StepResult,
 } from "./simulation_bridge_api.js";
 import { DeltaFrameEncoder, SimulationFrame } from "./simulation_frame.js";
 import { RoomClock } from "./room_clock.js";
+import { SendLead } from "./send_lead.js";
+import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
 import { inputThroughWire } from "./wire_schemas.js";
 import { takeTickInputs } from "./tick_inputs.js";
 
@@ -126,6 +128,20 @@ const CATCH_UP_CHUNK_TICKS = 30;
  * previous one left behind.
  */
 const CATCH_UP_PASSES = 4;
+/**
+ * How often, at most, this peer measures its round trip to the relay when
+ * no record of its own does (probeRoundTrip). Asked as tickSyncs arrive,
+ * four a second, so every other one.
+ */
+const PROBE_INTERVAL_MS = 400;
+/** A probe unanswered this long was lost with its connection. */
+const PROBE_TIMEOUT_MS = 10_000;
+/**
+ * The largest step batch counted toward the send-ahead lead, in ms: what
+ * the frame pump owes at most for a slow frame (MAX_CATCHUP_STEPS). Larger
+ * ones are catch-ups, after which no batch lags the clock by that much.
+ */
+const MAX_LEAD_BATCH_MS = 6 * SIMULATION_STEP_MS;
 
 /**
  * How many recent checkpoint states the peer pins for desync dumps:
@@ -292,6 +308,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * carries what it held back. */
     private holdingBack = false;
     /**
+     * During the entry catch-up, the tick it is stepping to: inputs are
+     * stamped no earlier, where they reach the relay in time. The room
+     * clock's next tick, where a catch-up stamps them otherwise, is a round
+     * trip too early, so the relay retimed every arrival's own insertion
+     * and the ship was rolled back just after it appeared.
+     */
+    private entryTarget = -Infinity;
+    /**
      * Remote peers' input records, relayed by the server. Buffered
      * here until per-peer input application lands (Phase 3 step 3).
      */
@@ -303,7 +327,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * The room's clock: the server's canonical tick from its periodic
      * tickSync, and when it arrived — extrapolated between syncs.
      */
-    private roomClock = new RoomClock();
+    private readonly roomClock: RoomClock;
+    /** When the round-trip probe in flight was sent, if one is, and when
+     * the last one was. */
+    private probeSentAt?: number;
+    private lastProbeAt = -Infinity;
+    /** The simulation ms of the last ordinary step batch: how far the
+     * first tick of a batch trails the pacing target. */
+    private batchMs = SIMULATION_STEP_MS;
     /** This peer's latest Caps Lock / in-space speed vote (#371). */
     private localSpeedVote?: { wantFast: boolean, inSpace: boolean };
     /** Which socket uuid last published `localSpeedVote` (re-sent on reconnect). */
@@ -367,12 +398,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private stagingRecords = new Map<InputRecord, number>();
     /**
      * This peer's published records the relay has not echoed back yet,
-     * by seq: the tick each was applied at here. The relay echoes every
+     * by seq: the tick each was applied at here, and when it was sent (its
+     * echo measures the round trip, noteEcho). The relay echoes every
      * record it logs to its sender (a retimed one at its new tick), so an
      * entry here is a record whose final tick this peer does not know —
      * an uplink stall delays it, and the relay may yet retime it.
      */
-    private unconfirmedRecords = new Map<number, number>();
+    private unconfirmedRecords =
+        new Map<number, { tick: number, sentAt: number, batchMs: number }>();
     /** Tick of the last uploaded dump, for deduping the relay's
      * request fallback against our own unprompted push. */
     private lastDumpTick = -Infinity;
@@ -510,6 +543,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             identityGraceMs = IDENTITY_GRACE_MS,
             initialSpeedVote,
             packProjectiles = true,
+            initialLeadMs,
             dataDeclaration }: {
                 resyncCooldownMs?: number,
                 resyncJoinTimeoutMs?: number,
@@ -520,6 +554,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 identityGraceMs?: number,
                 initialSpeedVote?: SpeedVote,
                 packProjectiles?: boolean,
+                /** The send-ahead lead this peer last ran at, in an
+                 * earlier system (leadMs): where this one starts. */
+                initialLeadMs?: number,
                 /**
                  * This peer's game data (bring-your-own data,
                  * docs/byo_data.md), declared on every joinRequest so
@@ -531,6 +568,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     ) {
         this.frameEncoder = new DeltaFrameEncoder({ packProjectiles });
         this.dataDeclaration = dataDeclaration;
+        this.roomClock = new RoomClock(new SendLead(initialLeadMs));
         this.identityGraceMs = identityGraceMs;
         this.resyncCooldownMs = resyncCooldownMs;
         this.resyncJoinTimeoutMs = resyncJoinTimeoutMs;
@@ -555,12 +593,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         const communicator = world.resources.get(CommunicatorResource);
         if (communicator) {
             subscribeRollbackMessages(communicator, {
-                inputs: record => this.integrateStaged(record),
+                inputs: record => {
+                    this.noteEcho(record);
+                    this.integrateStaged(record);
+                },
                 tickSync: tick => {
                     this.roomClock.sync(tick);
                     this.noteRelayClock(tick, { starts: true });
+                    this.probeRoundTrip();
                 },
                 inputLog: records => {
+                    if (records.length === 0) {
+                        this.noteProbeReply();
+                    }
                     for (const record of records) {
                         this.integrateStaged(record);
                     }
@@ -736,6 +781,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // log; stepping it would fork a fresh timeline.
             return;
         }
+        const batchMs = count * SIMULATION_STEP_MS
+            / this.roomClock.speedAt(this.rollback.tick);
+        if (batchMs > 0 && batchMs <= MAX_LEAD_BATCH_MS) {
+            this.batchMs = batchMs;
+        }
         this.scheduleReinsertions();
         this.integrateRemoteInputs();
         if (this.resyncing) {
@@ -788,7 +838,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // steady state the local tick leads the clock and
                 // this is a no-op.
                 const estimated = this.roomClock.estimatedServerTick();
-                const base = Math.max(this.rollback.tick + 1,
+                const base = Math.max(this.rollback.tick + 1, this.entryTarget,
                     estimated === undefined ? 0 : Math.ceil(estimated) + 1);
                 // Never before this peer's previous record, and a held-
                 // back remainder strictly after the record it was held
@@ -821,7 +871,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // (Only a record carrying our id can be recognised in
                 // its echo.)
                 if (this.publishInputs(record) && peerId !== undefined) {
-                    this.unconfirmedRecords.set(record.seq!, tick);
+                    this.unconfirmedRecords.set(record.seq!, {
+                        tick, sentAt: perfNow(), batchMs: this.batchMs,
+                    });
                 }
             }
             this.rollback.step();
@@ -870,6 +922,16 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * (offline play) and while a resync rebuilds the world.
      */
     async catchUpToRoomClock(): Promise<number> {
+        // The first input must already be stamped with the right lead.
+        this.roomClock.lead.settleEntry();
+        try {
+            return await this.stepToRoomClock();
+        } finally {
+            this.entryTarget = -Infinity;
+        }
+    }
+
+    private async stepToRoomClock(): Promise<number> {
         let stepped = 0;
         for (let pass = 0; pass < CATCH_UP_PASSES; pass++) {
             const behind = this.roomClock.behindTicks(this.rollback.tick);
@@ -877,6 +939,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             if (remaining <= 0) {
                 break;
             }
+            this.entryTarget = this.rollback.tick + remaining;
             while (remaining > 0) {
                 if (this.resyncing || this.resyncFailed) {
                     return stepped;
@@ -1334,13 +1397,77 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         this.relayConfirmedTick = tick;
-        for (const [seq, recordTick] of this.unconfirmedRecords) {
+        for (const [seq, { tick: recordTick }] of this.unconfirmedRecords) {
             if (tick - recordTick > ECHO_TIMEOUT_TICKS) {
                 this.unconfirmedRecords.delete(seq);
                 this.logRollbackEvent('echoMissing', { seq, tick: recordTick });
                 void this.resync();
             }
         }
+    }
+
+    /**
+     * A relayed record arrived. The echo of one of this peer's own measures
+     * the round trip its records make, which is what the send-ahead lead
+     * must cover (send_lead.ts): taken here, as it arrives, not at the next
+     * step, which integrates it. (Not an insertion's: a whole ship, or a
+     * fleet, takes longer on a slow link than any key does.)
+     */
+    private noteEcho(record: InputRecord) {
+        const communicator = this.world.resources.get(CommunicatorResource);
+        if (record.seq === undefined || record.peerId !== communicator?.uuid
+            || record.inputs.some(inputNeedsStaging)) {
+            return;
+        }
+        const sent = this.unconfirmedRecords.get(record.seq);
+        if (sent) {
+            const now = perfNow();
+            this.roomClock.lead.note({
+                roundTripMs: now - sent.sentAt, batchMs: sent.batchMs,
+                retimed: record.tick !== sent.tick, now,
+            });
+        }
+    }
+
+    /**
+     * Measures the round trip without a record of this peer's: asks the
+     * relay for the input log from a tick that never comes, which it
+     * answers at once with an empty one. So the lead follows the connection
+     * while the player gives no input, and is right for the next one.
+     */
+    private probeRoundTrip() {
+        const now = perfNow();
+        if (this.probeSentAt !== undefined
+            && now - this.probeSentAt < PROBE_TIMEOUT_MS) {
+            return;
+        }
+        const communicator = this.world.resources.get(CommunicatorResource);
+        const server = relayServer(communicator);
+        if (!communicator || !server || this.resyncFailed
+            || now - this.lastProbeAt < PROBE_INTERVAL_MS) {
+            return;
+        }
+        this.probeSentAt = this.lastProbeAt = now;
+        communicator.sendMessage(wrapRollbackMessage({
+            kind: 'inputLogRequest', fromTick: Number.MAX_SAFE_INTEGER,
+        }), server);
+    }
+
+    private noteProbeReply() {
+        if (this.probeSentAt === undefined) {
+            return;
+        }
+        const now = perfNow();
+        this.roomClock.lead.note({
+            roundTripMs: now - this.probeSentAt, batchMs: this.batchMs, now,
+        });
+        this.probeSentAt = undefined;
+    }
+
+    /** How far ahead of the relay's clock this peer is running, in ms of
+     * real time (send_lead.ts): what its next system's host starts from. */
+    leadMs(): number {
+        return this.roomClock.lead.leadMs(perfNow());
     }
 
     /**
@@ -1362,7 +1489,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         for (const record of this.remoteInputs) {
             confirmed = Math.min(confirmed, record.tick - 1);
         }
-        for (const tick of this.unconfirmedRecords.values()) {
+        for (const { tick } of this.unconfirmedRecords.values()) {
             confirmed = Math.min(confirmed, tick - 1);
         }
         return confirmed;
@@ -1990,6 +2117,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             desyncCount: this.desyncCount,
             joined: this.lastJoinSucceeded,
             rollbackEvents: Object.fromEntries(this.rollbackEventCounts),
+            leadMs: this.leadMs(),
             ...(this.resyncFailed ? { resyncFailed: true } : {}),
             ...(this.identityRecoveryFailed
                 ? { identityRecoveryFailed: true } : {}),
@@ -2227,12 +2355,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         this.schedule({ kind: 'nebulaExplored', record });
     }
 
-    stepAndSnapshot(count = 1): { hostMs: number; frame: SimulationFrame } {
+    stepAndSnapshot(count = 1): StepResult {
         const start = perfNow();
         this.step(count);
         const hostMs = perfNow() - start;
         const frame = this.snapshot();
-        return { hostMs, frame };
+        return { hostMs, frame, leadMs: this.leadMs() };
     }
 
     snapshot(): SimulationFrame {

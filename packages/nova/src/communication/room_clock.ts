@@ -1,15 +1,8 @@
 import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
 import { RoomSpeed, RoomSpeedState } from "./rollback_protocol.js";
+import { SendLead } from "./send_lead.js";
 import { SimulationPacing } from "./simulation_frame.js";
 
-/**
- * Tick pacing: the peer aims to run this many ticks (at 1x; scaled by the
- * room's active speed so the wall-clock send-ahead margin stays ~67 ms at
- * 2x as well) ahead of the extrapolated server clock, so its input records
- * reach the relay before the relay's clock passes their tick. (A record
- * behind the relay clock gets retimed and echoed back as a rollback.)
- */
-const PACING_LEAD_TICKS = 4;
 /** Clock slew per tick of drift: 1% rate change per tick. */
 const PACING_GAIN = 0.01;
 /**
@@ -56,6 +49,10 @@ interface ClockSample {
  * pacing slew is derived from.
  */
 export class RoomClock {
+    /** `lead`: how far ahead of the server's clock this peer aims to run
+     * (send_lead.ts). */
+    constructor(readonly lead = new SendLead()) { }
+
     /** Recent syncs, oldest first (see SYNC_WINDOW_MS). */
     private samples: ClockSample[] = [];
     /** Lightly smoothed pacing drift; tickSync arrival jitter shifts
@@ -137,11 +134,14 @@ export class RoomClock {
     /** The room's clock now: each recent sync extrapolated piecewise-
      * linearly across any scheduled speed boundary `speedAtTick`, and
      * the furthest of them taken — the least delayed one (messages
-     * arrive late, never early). */
-    estimatedServerTick(now = performance.now()): number | undefined {
+     * arrive late, never early). `aheadMs`: not now, but that much
+     * later. */
+    estimatedServerTick(now = performance.now(), aheadMs = 0):
+        number | undefined {
         let estimate: number | undefined;
         for (const sample of this.samples) {
-            const extrapolated = this.extrapolate(sample, now);
+            const extrapolated = this.extrapolate(sample,
+                Math.max(0, now - sample.at) + aheadMs);
             if (estimate === undefined || extrapolated > estimate) {
                 estimate = extrapolated;
             }
@@ -149,8 +149,7 @@ export class RoomClock {
         return estimate;
     }
 
-    private extrapolate({ tick: syncTick, at }: ClockSample, now: number): number {
-        const elapsed = Math.max(0, now - at);
+    private extrapolate({ tick: syncTick }: ClockSample, elapsed: number): number {
         if (syncTick < this.speedAtTick && this.prevSpeed !== this.nextSpeed) {
             const ticksBefore = this.speedAtTick - syncTick;
             const msBefore = ticksBefore * (SIMULATION_STEP_MS / this.prevSpeed);
@@ -164,27 +163,25 @@ export class RoomClock {
     }
 
     /**
-     * How far `localTick` trails the pacing target — the extrapolated
-     * server tick plus the speed-scaled send-ahead lead — right now:
-     * the raw drift {@link pacing} slews against, without its smoothing
-     * (and without touching it). Negative when the peer runs ahead.
-     * Undefined until the first sync.
+     * How far `localTick` trails the pacing target right now: the raw
+     * drift {@link pacing} slews against, without its smoothing (and
+     * without touching it). Negative when the peer runs ahead. Undefined
+     * until the first sync.
+     *
+     * The target is where the server's clock will be in the send-ahead
+     * lead's time (send_lead.ts): a lead in ms, so twice the ticks at 2x,
+     * and the right number of each across a speed change.
      */
     behindTicks(localTick: number, now = performance.now()): number | undefined {
-        const estimatedServerTick = this.estimatedServerTick(now);
-        if (estimatedServerTick === undefined) {
-            return undefined;
-        }
-        return estimatedServerTick
-            + PACING_LEAD_TICKS * this.speedAt(localTick) - localTick;
+        const target = this.estimatedServerTick(now, this.lead.leadMs(now));
+        return target === undefined ? undefined : target - localTick;
     }
 
     /**
      * How this peer's clock should slew to track the room's: the room's
      * base speed at `localTick` (1x before `atTick`, 2x from `atTick`
      * onward, or vice versa) multiplied by a small slew factor proportional
-     * to the drift between `localTick` and the extrapolated server tick
-     * plus a speed-scaled send-ahead lead.
+     * to {@link behindTicks}.
      */
     pacing(localTick: number, now = performance.now()): SimulationPacing | undefined {
         const behindTicks = this.behindTicks(localTick, now);

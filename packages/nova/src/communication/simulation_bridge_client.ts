@@ -11,7 +11,7 @@ import {
     RefusedMission,
 } from "../nova_plugin/missions/index.js";
 import { AnalogControlState } from "../nova_plugin/player/index.js";
-import { SimulationBridgeHostApi } from "./simulation_bridge_api.js";
+import { SimulationBridgeHostApi, StepResult } from "./simulation_bridge_api.js";
 import { SimulationFrame } from "./simulation_frame.js";
 
 /** Decodes a wire entity, throwing a described error on failure. */
@@ -43,16 +43,13 @@ export class SimulationBridgeClient {
         this.host.step(count);
     }
 
-    stepAndSnapshot(count = 1): { hostMs: number; frame: SimulationFrame } {
+    stepAndSnapshot(count = 1): StepResult {
         const combinedHost = this.host as SimulationBridgeHostApi & {
-            stepAndSnapshot?: (count?: number) => { hostMs: number; frame: SimulationFrame };
+            stepAndSnapshot?: (count?: number) => StepResult;
         };
         if (typeof combinedHost.stepAndSnapshot === 'function') {
             const result = combinedHost.stepAndSnapshot(count);
-            return {
-                hostMs: result.hostMs,
-                frame: structuredClone(result.frame),
-            };
+            return { ...result, frame: structuredClone(result.frame) };
         }
         const start = globalThis.performance?.now() ?? Date.now();
         this.host.step(count);

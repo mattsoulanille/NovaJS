@@ -30,6 +30,7 @@ import {
 } from "../nova_plugin/missions/index.js";
 import { makeSystem } from "../nova_plugin/make_system.js";
 import { SimulationBridgeHost } from "./simulation_bridge_host.js";
+import { StepResult } from "./simulation_bridge_api.js";
 import { SimulationFrame } from "./simulation_frame.js";
 import { BrowserSimulationBridgeWorkerApi, BrowserWorkerRoomState } from "./simulation_bridge_browser_worker.js";
 import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
@@ -53,6 +54,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         /** False: shots reach the display as entities (DEBUG_FLAGS
          * .projectileEntities), not on the packed lane. */
         packProjectiles?: boolean;
+        initialLeadMs?: number;
         gameDataSeed?: GameDataSeed;
         gameDataSeedBytes?: ArrayBuffer;
         dataDeclaration?: DataDeclaration;
@@ -79,6 +81,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         this.bridge = new SimulationBridgeHost(world, simulationGameData, {
             initialSpeedVote: args.initialSpeedVote,
             packProjectiles: args.packProjectiles ?? true,
+            initialLeadMs: args.initialLeadMs,
             dataDeclaration: args.dataDeclaration,
         });
         // Replay buffered traffic now that the bridge is subscribed —
@@ -197,7 +200,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         return performance.now() - start;
     }
 
-    async stepAndSnapshot(count?: number): Promise<{ hostMs: number; frame: SimulationFrame }> {
+    async stepAndSnapshot(count?: number): Promise<StepResult> {
         const result = this.requireBridge().stepAndSnapshot(count);
         const packed = result.frame.packedProjectiles;
         if (packed && packed.data.byteLength > 0) {
