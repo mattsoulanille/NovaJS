@@ -16,7 +16,7 @@ import {
 } from '../../communication/simulation_test_fixture.js';
 import { deriveEntityComponents, IdFactoryResource } from '../core/index.js';
 import { makeSystem, SIMULATION_STEP_MS } from '../make_system.js';
-import { FormationComponent, NpcComponent } from '../npc/index.js';
+import { FormationComponent } from '../npc/index.js';
 import {
     getShipMovementPhysics, ShipDataComponent, ShipPhysicsComponent,
 } from '../ship/index.js';
@@ -25,7 +25,7 @@ import {
     HYPERSPACE_ARRIVAL_DISTANCE, HYPERSPACE_ARRIVAL_SPEED, JumpComponent,
 } from '../travel/index.js';
 import {
-    buildNpcSpawnTables, INITIAL_SPAWN_HALF_SIZE, jumpInState, NpcSpawnEntry,
+    buildNpcSpawnTables, jumpInState, NpcSpawnEntry,
     NpcSpawnTables, PersComponent, PersSpawnEntry, spawnNpc,
 } from './index.js';
 
@@ -333,33 +333,6 @@ describe('an ordinary NPC hyperspace arrival (#412)', () => {
         expect(person.components.has(ArrivalBrakeComponent)).toBeFalse();
         expect(speed(person)).toBeLessThan(cruise(person) + 1e-6);
     });
-
-    it('is not what the genesis scatter does: a ship already in the system '
-        + 'has no brake and sits inside the scatter square', async () => {
-            // The starting scatter is a separate question (#412): this
-            // pins that the arrival change left it alone.
-            const { world, thessaly } = await rig();
-            const gameData = await getSyntheticGameData();
-            const before = new Set(world.entities.keys());
-            for (let i = 0; i < 20; i++) {
-                spawnNpc(world, gameData,
-                    world.resources.get(IdFactoryResource)!,
-                    world.resources.get(RandomResource)!,
-                    thessaly.entries, false, []);
-            }
-            const ships = [...world.entities].filter(([uuid, entity]) =>
-                !before.has(uuid) && entity.components.has(NpcComponent));
-            // (A flët draw puts in more than one.)
-            expect(ships.length).toBeGreaterThanOrEqual(20);
-            for (const [, ship] of ships) {
-                expect(ship.components.has(ArrivalBrakeComponent)).toBeFalse();
-                expect(speed(ship)).toBe(0);
-                expect(Math.abs(movement(ship).position.x))
-                    .toBeLessThanOrEqual(INITIAL_SPAWN_HALF_SIZE);
-                expect(Math.abs(movement(ship).position.y))
-                    .toBeLessThanOrEqual(INITIAL_SPAWN_HALF_SIZE);
-            }
-        });
 
     it('brakes the same after a rollback to the middle of the brake, and '
         + 'for a late joiner restored there', async () => {

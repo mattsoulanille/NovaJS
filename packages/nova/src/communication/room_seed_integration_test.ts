@@ -288,11 +288,20 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
             // ShipComponent, so planets, asteroids and shots no longer carry
             // unused IonizationColor / TargetIndex components. Genesis hashes
             // and both Random states did not move.
+            //
+            // Genesis and stepped hashes of both systems were re-pinned for
+            // #412's starting scatter (reference "Ordinary hyperspace
+            // arrivals, wave 55", finding 6): the ships already there are
+            // spread over +-800 px (INITIAL_SPAWN_HALF_SIZE, was 2,000) and
+            // move at their cruise (alreadyThereState), so every genesis
+            // NPC's position and velocity changed. The draws did not (the
+            // same x, y, heading for each ship), and both Random states
+            // after 300 steps did not move.
             const gameData = await getSyntheticGameData();
             const pins: Array<[string, string, string, number[]]> = [
-                [THESSALY, 'e6f9bd2c', '66ca011b',
+                [THESSALY, 'c820cbf1', '7b89687d',
                     [2371270647, 961659501, 2459625435, 396450625]],
-                [SYNTHETIC.systems.kestrel, 'c2edaab2', '22d236e3',
+                [SYNTHETIC.systems.kestrel, 'cd01614e', 'f7632492',
                     [4129999877, 2737187703, 3462068314, 1491742324]],
             ];
             for (const [systemId, genesis, stepped, random] of pins) {
@@ -607,6 +616,8 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
                     .toBeGreaterThanOrEqual(spawnerOf(a.world).targetCount);
                 // Scattered (genesis placement), not jumping in at the
                 // edge: the entrant finds the system already populated.
+                // (The + 50: a flët's escorts sit in slots round a lead
+                // that is itself inside the square.)
                 for (const entity of a.world.entities.values()) {
                     if (entity.components.has(NpcComponent)) {
                         const { position } =

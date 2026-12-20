@@ -41151,7 +41151,14 @@ A përs was not run.
   (`beginArrivalBrake`, `N/nova_plugin/travel/arrival_brake.ts`; the mission
   ships' brake under a neutral name). A flët's escorts sit in their formation
   slots at the lead's velocity and brake with it. Hypergate arrivals and
-  reinforcement fleets are unchanged. 6 (the starting scatter) is NOT done here.
+  reinforcement fleets are unchanged.
+- **6 is done too (#412, his second ruling of 2026-12-20):** the starting
+  population is spread over +-800 px (`INITIAL_SPAWN_HALF_SIZE`), each ship
+  at its hull's cruise (`alreadyThereState`). GUESS: the heading, a uniform
+  draw (not recorded). Not measured, so left as they were: a starts-disabled
+  govt's ships (derelicts: +-2,000 px, at rest, `DERELICT_SPAWN_HALF_SIZE`)
+  and a mission's scattered ships (`MISSION_SCATTER_HALF_SIZE`, 2,000, at
+  rest).
 
 Confidence: high for 1-4 (145 arrivals in six sets, two of them recorded weeks
 apart); medium for the 31 px fleet spacing (radar-limited) and for +-800 px

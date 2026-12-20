@@ -32,6 +32,7 @@ import {
     MISSION_ALREADY_HERE_DISTANCE,
     MISSION_ARRIVAL_BEARING_JITTER,
     MISSION_ARRIVAL_SPREAD,
+    MISSION_SCATTER_HALF_SIZE,
     MISSION_SHIP_NO_DEPART_MS,
     MissionShipUniverse,
 } from './mission_ship_spawn.js';
@@ -1317,5 +1318,13 @@ describe('buildMissionShipSpawns: a ShipStart 1 batch (reference wave 54, '
                     .toBeFalse();
             }
             expect(shipObjective.arrived).toBeTrue();
+        });
+});
+
+describe("a mission's randomly placed ships (ShipStart 0 and 2)", () => {
+    it('keep their own, unmeasured, +-2,000 px square: #412 narrowed the '
+        + "traffic's starting scatter only", () => {
+            // Reference wave 55 measured ordinary traffic, not these.
+            expect(MISSION_SCATTER_HALF_SIZE).toBe(2000);
         });
 });

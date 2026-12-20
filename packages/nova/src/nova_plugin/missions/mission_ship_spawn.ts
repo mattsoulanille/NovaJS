@@ -22,7 +22,6 @@ import {
 } from '../npc/index.js';
 import {
     applyStartsDisabledData,
-    INITIAL_SPAWN_HALF_SIZE,
     makeHulk,
     jumpInState,
     makeNpcShip,
@@ -198,10 +197,19 @@ export async function navDefaultPosition(
     }
 }
 
+/**
+ * A mission ship that "appears randomly" (ShipStart 0 and 2, and the
+ * fallbacks) is scattered over a square of this half-size round the system
+ * centre, px, at rest. NOT MEASURED: it was the traffic's starting scatter
+ * too until #412 narrowed that one to the original's 800 px (reference wave
+ * 55, which did not look at mission ships), so this keeps its own constant.
+ */
+export const MISSION_SCATTER_HALF_SIZE = 2000;
+
 function scatter(random: () => number): Position {
     return new Position(
-        (random() * 2 - 1) * INITIAL_SPAWN_HALF_SIZE,
-        (random() * 2 - 1) * INITIAL_SPAWN_HALF_SIZE);
+        (random() * 2 - 1) * MISSION_SCATTER_HALF_SIZE,
+        (random() * 2 - 1) * MISSION_SCATTER_HALF_SIZE);
 }
 
 /**

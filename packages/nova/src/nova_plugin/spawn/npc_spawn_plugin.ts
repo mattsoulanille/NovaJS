@@ -182,9 +182,27 @@ export function npcRespawnDelay(random: Random): number {
     return NPC_RESPAWN_MIN_MS
         + random.next() * (NPC_RESPAWN_MAX_MS - NPC_RESPAWN_MIN_MS);
 }
-/** Initial spawns scatter within this half-size box (the region where
- * planets and gameplay live; matches the asteroid field). */
-export const INITIAL_SPAWN_HALF_SIZE = 2000;
+/**
+ * The ships already in a system when a player enters it (the starting
+ * population: genesis, or a seeded room's first entrant) are spread evenly
+ * over a square of this half-size round the system centre, px, each moving
+ * at its own cruise (alreadyThereState).
+ *
+ * MEASURED (reference "Ordinary hyperspace arrivals (Forgejo #412, wave
+ * 55)", "Already there at the player's entry", finding 6): 27 ships in 8
+ * entries, x and y each within 775 px of the centre, 120-1,003 px from it,
+ * spread evenly, moving at their cruise; they did not jump in. Medium
+ * confidence in the 800 (27 ships, largest coordinate 772). NovaJS had them
+ * over 2,000 px, at rest. Matthew ruled yes on 2026-12-20 (#412).
+ */
+export const INITIAL_SPAWN_HALF_SIZE = 800;
+/**
+ * ...but a ship that STARTS DISABLED (gövt Flags1 0x0800: the Drifting
+ * Derelicts, applyStartsDisabled) is not traffic and was not part of that
+ * measurement: it keeps the spread it always had, this half-size, and is at
+ * rest (a hulk has no cruise).
+ */
+export const DERELICT_SPAWN_HALF_SIZE = 2000;
 /** Total table weight given to all roaming (LinkSyst) fleets combined,
  * relative to dude weights that typically sum to ~100. */
 const ROAMING_FLEET_WEIGHT = 15;
@@ -985,13 +1003,7 @@ function spawnPers(world: World,
     if (atEdge) {
         state = jumpInState(random);
     } else {
-        state = {
-            position: new Position(
-                (random.next() * 2 - 1) * INITIAL_SPAWN_HALF_SIZE,
-                (random.next() * 2 - 1) * INITIAL_SPAWN_HALF_SIZE),
-            rotation: new Angle(random.next() * 2 * Math.PI),
-            velocity: new Vector(0, 0),
-        };
+        state = alreadyThereState(gameData, pers.govt, shipData, random);
     }
     const ship = makeNpcShip(shipData, pers.aiType, pers.govt,
         state.position, state.rotation, state.velocity);
@@ -1188,6 +1200,36 @@ export function makeHulk(entity: Entity, stats: {
 }
 
 /**
+ * Where a ship that is ALREADY IN THE SYSTEM when a player enters it is,
+ * and how it moves (the starting population; not an arrival): somewhere in
+ * the INITIAL_SPAWN_HALF_SIZE square round the centre, flying at its hull's
+ * cruise (reference wave 55, finding 6). GUESS: its heading, a uniform
+ * draw (the recordings gave the ships' speed, not where they were going).
+ * A ship of a starts-disabled govt (a derelict) is at rest, anywhere in the
+ * DERELICT_SPAWN_HALF_SIZE square, as it always was.
+ *
+ * Deterministic: the staged govt cache, and exactly three draws whatever
+ * the ship (x, y, heading), the same three as before #412's scatter change.
+ */
+export function alreadyThereState(gameData: SimulationGameDataInterface,
+    govt: string | null, shipData: ShipData, random: { next(): number }) {
+    const derelict = govt !== null
+        && !!gameData.data.Govt.getCached(govt)?.flags.startsDisabled;
+    const halfSize = derelict ? DERELICT_SPAWN_HALF_SIZE
+        : INITIAL_SPAWN_HALF_SIZE;
+    const position = new Position(
+        (random.next() * 2 - 1) * halfSize,
+        (random.next() * 2 - 1) * halfSize);
+    const rotation = new Angle(random.next() * 2 * Math.PI);
+    return {
+        position,
+        rotation,
+        velocity: derelict ? new Vector(0, 0)
+            : rotation.getUnitVector().scale(shipData.physics.speed),
+    };
+}
+
+/**
  * Jump-in kinematics: where an NPC arriving from hyperspace appears and how
  * it moves. Whatever its hull: at a random bearing (also right after a
  * player's own jump), HYPERSPACE_ARRIVAL_DISTANCE from the system centre,
@@ -1374,7 +1416,8 @@ function leaveFromGate(ship: Entity, heading: Angle) {
  * Spawns one draw from the spawn table — the candidate tables as `bits`
  * see them (spawn_bits.ts; the empty set by default): a single dude
  * ship, or a whole fleet (lead + escorts in formation slots). `atEdge` selects jump-in
- * kinematics (respawns) vs. scattered in-system placement (genesis).
+ * kinematics (respawns; jumpInState) vs. a ship already under way in the
+ * system (the starting population; alreadyThereState).
  * Deterministic: seeded Random only, ids from the IdFactory, and
  * getCached reads staged at genesis.
  *
@@ -1410,10 +1453,6 @@ export function spawnNpc(world: World,
     }
     const insert = (uuid: string, entity: Entity) =>
         insertNpc(world, gameData, uuid, entity);
-
-    const scatter = () => new Position(
-        (random.next() * 2 - 1) * INITIAL_SPAWN_HALF_SIZE,
-        (random.next() * 2 - 1) * INITIAL_SPAWN_HALF_SIZE);
 
     if (entry.dude) {
         const choice = pickWeighted(entry.dude.ships, random);
@@ -1453,11 +1492,8 @@ export function spawnNpc(world: World,
             throughGate = gate !== undefined;
             state = gate ?? jumpInState(random);
         } else {
-            state = {
-                position: scatter(),
-                rotation: new Angle(random.next() * 2 * Math.PI),
-                velocity: new Vector(0, 0),
-            };
+            state = alreadyThereState(gameData, entry.dude.govt, shipData,
+                random);
         }
         const ship = makeNpcShip(shipData,
             entry.dude.aiType, entry.dude.govt,
@@ -1502,11 +1538,10 @@ export function spawnNpc(world: World,
         throughGate = gate !== undefined;
         leadState = gate ?? jumpInState(random);
     } else {
-        leadState = {
-            position: scatter(),
-            rotation: new Angle(random.next() * 2 * Math.PI),
-            velocity: new Vector(0, 0),
-        };
+        // The escorts sit in their slots at the lead's velocity
+        // (spawnFleet), so the flët is under way as one group.
+        leadState = alreadyThereState(gameData, fleet.govt, leadData,
+            random);
     }
     const inserted = spawnFleet(world, gameData, ids, random, fleet,
         leadData, leadState);
