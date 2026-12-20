@@ -104,6 +104,21 @@ describe('MultiRoomCommunicator', () => {
         expect(r1Room1.peers.current.value).toEqual(newPeers);
     });
 
+    it('says a peer\'s socket closed when the underlying communicator loses '
+        + 'it, and not when it leaves a room', () => {
+        const disconnected: string[] = [];
+        server.peerDisconnected.subscribe(peer => disconnected.push(peer));
+        server.join('room1');
+        r2.join('room1');
+        r2.leave('room1');
+        expect(disconnected).toEqual([]);
+
+        mockPeers.delete(c2.uuid!);
+        serverCommunicator.peers.current.next(
+            new Set([c1.uuid!, serverCommunicator.uuid!]));
+        expect(disconnected).toEqual([c2.uuid!]);
+    });
+
     /**
      * #339: re-joining after a reconnect is `connected` flipping false then
      * true (joinCurrentRooms re-sends `inRoom` for every room) — the path

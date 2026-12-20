@@ -142,6 +142,38 @@ const SPEED_VOTE_BURST = 3;
  */
 const DIRECT_SIGNAL_BURST = 200;
 const DIRECT_SIGNAL_REFILL_PER_S = 20;
+
+/**
+ * Each player's allowance of `directSignal`s. It belongs to the player's
+ * socket, not to its stay in a room: the server makes one for all its rooms
+ * and forgets a player when its socket closes (server_plugin.ts), so leaving
+ * a room and entering it again, or another, refills nothing.
+ */
+export class DirectSignalAllowance {
+    private readonly buckets = new Map<string, { tokens: number, at: number }>();
+
+    /** Charges one message to `peer`; false when it has none left. */
+    take(peer: string, now: number): boolean {
+        const bucket = this.buckets.get(peer)
+            ?? { tokens: DIRECT_SIGNAL_BURST, at: now };
+        bucket.tokens = Math.min(DIRECT_SIGNAL_BURST, bucket.tokens
+            + Math.max(0, now - bucket.at) / 1000 * DIRECT_SIGNAL_REFILL_PER_S);
+        bucket.at = now;
+        this.buckets.set(peer, bucket);
+        if (bucket.tokens < 1) {
+            return false;
+        }
+        bucket.tokens--;
+        return true;
+    }
+
+    /** The player's socket closed. */
+    forget(peer: string) {
+        this.buckets.delete(peer);
+    }
+}
+
+const utf8 = new TextEncoder();
 const DEFAULT_SPEED_VOTE_REFILL_MS = 250;
 
 /**
@@ -349,7 +381,7 @@ export class RollbackRelay {
      */
     private speedVotes = new Map<string, { wantFast: boolean, inSpace: boolean }>();
     /** Each peer's allowance of connection setup messages (passDirectSignal). */
-    private directSignalLimits = new Map<string, { tokens: number, at: number }>();
+    private readonly directSignalAllowance: DirectSignalAllowance;
     /** Newcomers that sent `inRoom: true` but have not yet sent `joinRequest` or `speedVote`. */
     private pendingJoinPeers = new Set<string>();
     /** Per-peer speedVote token bucket + trailing-edge coalescer (#371). */
@@ -379,6 +411,7 @@ export class RollbackRelay {
             onDesyncDump, roomSeed, roomRules, data,
             desyncThreshold = DEFAULT_DESYNC_THRESHOLD,
             speedVoteRefillMs = DEFAULT_SPEED_VOTE_REFILL_MS,
+            directSignalAllowance = new DirectSignalAllowance(),
             settleWindowMs = SETTLE_WINDOW_MS,
             now = () => performance.now(),
             every = (ms, fire) => {
@@ -428,6 +461,10 @@ export class RollbackRelay {
                 /** Token refill interval (ms) for per-peer speedVote rate
                  * limiting (0 disables rate limiting). */
                 speedVoteRefillMs?: number,
+                /** The players' allowances of connection setup messages
+                 * (#420). The server passes one for all its rooms; without
+                 * one the room keeps its own, for as long as it is open. */
+                directSignalAllowance?: DirectSignalAllowance,
                 /** How long ticks stay open to late records. */
                 settleWindowMs?: number,
                 /** Injectable wall clock (ms) for deterministic rate-limit specs. */
@@ -450,6 +487,7 @@ export class RollbackRelay {
         this.burstHalfTicks = Math.round(SETTLE_BURST_MS / stepMs * 2);
         this.pinnedData = data;
         this.speedVoteRefillMs = speedVoteRefillMs;
+        this.directSignalAllowance = directSignalAllowance;
         this.now = now;
         this.getBaseline = baseline;
         this.getFreshBaseline = freshBaseline;
@@ -519,7 +557,6 @@ export class RollbackRelay {
             this.pendingJoinPeers.delete(peerId);
             this.speedVotes.delete(peerId);
             this.clearSpeedVoteLimit(peerId);
-            this.directSignalLimits.delete(peerId);
             this.recomputeSpeed();
             // An emptied room starts over: the next first joiner (maybe
             // a newer build) defines the reference.
@@ -726,30 +763,26 @@ export class RollbackRelay {
      */
     private passDirectSignal(source: string, to: string, signal: DirectSignal,
         peers: Set<string>) {
-        if (to === source || !peers.has(to)) {
+        if (to === source || !peers.has(source) || !peers.has(to)) {
             return;
         }
-        const length = 'sdp' in signal ? signal.sdp.length
-            : 'candidate' in signal
-                ? signal.candidate.length + (signal.mid?.length ?? 0) : 0;
-        if (length > DIRECT_SIGNAL_MAX_LENGTH) {
-            warnThrottled(`relay-direct-long:${source}`, () =>
-                `Dropping a ${signal.type} of ${length} characters from ${source}`);
-            return;
-        }
-        const now = this.now();
-        const bucket = this.directSignalLimits.get(source)
-            ?? { tokens: DIRECT_SIGNAL_BURST, at: now };
-        bucket.tokens = Math.min(DIRECT_SIGNAL_BURST, bucket.tokens
-            + Math.max(0, now - bucket.at) / 1000 * DIRECT_SIGNAL_REFILL_PER_S);
-        bucket.at = now;
-        this.directSignalLimits.set(source, bucket);
-        if (bucket.tokens < 1) {
+        // Charged before anything is measured: one that is dropped for its
+        // size costs what one that is passed on does.
+        if (!this.directSignalAllowance.take(source, this.now())) {
             warnThrottled(`relay-direct-flood:${source}`, () =>
                 `Dropping connection setup messages from ${source}: too many`);
             return;
         }
-        bucket.tokens--;
+        // In bytes as sent (UTF-8), not characters.
+        const text = 'sdp' in signal ? signal.sdp
+            : 'candidate' in signal ? signal.candidate + (signal.mid ?? '') : '';
+        const length = text.length * 3 <= DIRECT_SIGNAL_MAX_LENGTH ? 0
+            : utf8.encode(text).length;
+        if (length > DIRECT_SIGNAL_MAX_LENGTH) {
+            warnThrottled(`relay-direct-long:${source}`, () =>
+                `Dropping a ${signal.type} of ${length} bytes from ${source}`);
+            return;
+        }
         this.room.sendMessage(wrapRollbackMessage(
             { kind: 'directSignaled', from: source, signal }), to);
     }

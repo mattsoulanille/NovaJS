@@ -12,7 +12,7 @@ import { SingletonComponent } from 'nova_ecs/world';
 import { Subscription } from 'rxjs';
 import { hashSimulationState } from "./simulation_digest.js";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
-import { mintRoomSeed, RollbackRelay } from "../communication/rollback_relay.js";
+import { DirectSignalAllowance, mintRoomSeed, RollbackRelay } from "../communication/rollback_relay.js";
 import { RoomArchive } from "../communication/room_archive.js";
 import type { DesyncRecorder } from "../server/desync_recorder.js";
 import { DEFAULT_ROOM_RULES, RoomRules, SimulationGameDataResource } from "./core/index.js";
@@ -208,6 +208,11 @@ export const ServerPlugin: Plugin = {
         const roomRules = world.resources.get(RoomRulesResource)
             ?? DEFAULT_ROOM_RULES;
         const relays = new Map<string, RollbackRelay>();
+        // One allowance of connection setup messages (#420) per socket,
+        // whatever rooms it is in or returns to.
+        const directSignalAllowance = new DirectSignalAllowance();
+        multiRoom.peerDisconnected.subscribe(peer =>
+            directSignalAllowance.forget(peer));
         const archives = new Map<string, RoomArchive>();
         // The black-box recorder: every desync conviction becomes a
         // timestamped directory under desyncs/ for offline analysis.
@@ -246,6 +251,7 @@ export const ServerPlugin: Plugin = {
                         // Every room of this server runs the server's
                         // rules, logged beside the seed.
                         roomRules,
+                        directSignalAllowance,
                         // An archived room simulates the server's own
                         // files, so only peers with those files may
                         // join it (docs/byo_data.md).

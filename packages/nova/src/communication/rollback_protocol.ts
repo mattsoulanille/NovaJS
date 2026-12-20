@@ -1946,8 +1946,9 @@ export const STATE_HASH_INTERVAL = 60;
 //    DirectSignal shapes (hello, welcome, bye, an offer's or an answer's
 //    session description, an address to try), only from a member of the
 //    room to another member of it, never to the sender or the server, at
-//    most DIRECT_SIGNAL_MAX_LENGTH characters, and at most a bucket's worth
-//    per sender (200, refilled at 20 a second). It touches neither the
+//    most DIRECT_SIGNAL_MAX_LENGTH bytes, and at most a bucket's worth per
+//    sender (200, refilled at 20 a second; the sender's for as long as its
+//    socket is open, in whatever rooms, and charged for what is dropped too). It touches neither the
 //    clock nor the log. A client acts on one only when it came from the
 //    server and the player has direct connections turned on. No input kind
 //    changes, and no sim rule. The derived wire schema fingerprint changes
@@ -2389,7 +2390,7 @@ export const DirectSignalType: t.Type<DirectSignal, unknown> = t.union([
 ]);
 
 /** The longest session description or address line the relay passes on, in
- * characters. (A data channel's description is about 500.) */
+ * bytes of UTF-8. (A data channel's description is about 500.) */
 export const DIRECT_SIGNAL_MAX_LENGTH = 4096;
 
 export const RollbackProtocolMessageType: t.Type<RollbackProtocolMessage, unknown> =
