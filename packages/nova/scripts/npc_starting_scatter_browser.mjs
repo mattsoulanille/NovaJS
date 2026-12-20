@@ -9,7 +9,7 @@
 // it lists every other ship: where it is and how fast it moves over the
 // first half second. A screenshot of the first second goes to OUT. Exit
 // code 1 when a ship that is not disabled starts outside the square (plus
-// 150 px for a flët's escort slots) or at rest, when an entry found no
+// 400 px for a flët's escort slots: a big flët is several rows deep) or at rest, when an entry found no
 // ships at all, or on a console error.
 //
 //   PORT=<server port> node scripts/npc_starting_scatter_browser.mjs
@@ -29,6 +29,7 @@ const OUT = process.env.OUT ?? path.join(os.tmpdir(), `nova-npc-scatter-${proces
 const CHROME = process.env.CHROME_PATH
     ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const HALF_SIZE = 800;
+const FLEET_SLACK = 400;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -52,8 +53,10 @@ function installSampler() {
                         else if (c.name === 'MovementState') movement = v;
                     }
                     if (!ship || player || !movement) continue;
-                    // Only the ships there from the start.
-                    if (!rec.ships[uuid] && age > 100) continue;
+                    // Only the ships there from the start: the display may
+                    // get them a little after it is in space on a busy
+                    // machine, and a replacement takes 4 s or more.
+                    if (!rec.ships[uuid] && age > 500) continue;
                     const track = rec.ships[uuid] ??= {
                         name: entity.name, disabled, samples: [],
                     };
@@ -74,7 +77,8 @@ function summarize(uuid, track) {
     const speed = seconds > 0
         ? Math.hypot(later[1] - first[1], later[2] - first[2]) / seconds : 0;
     const x = Math.round(first[1]), y = Math.round(first[2]);
-    const inside = Math.abs(x) <= HALF_SIZE + 150 && Math.abs(y) <= HALF_SIZE + 150;
+    const inside = Math.abs(x) <= HALF_SIZE + FLEET_SLACK
+        && Math.abs(y) <= HALF_SIZE + FLEET_SLACK;
     return {
         uuid, name: track.name, disabled: track.disabled, x, y,
         speed: Math.round(speed),
