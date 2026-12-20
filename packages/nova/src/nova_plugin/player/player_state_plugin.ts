@@ -214,8 +214,58 @@ export function missionCargoKey(missionId: string): string {
 /** EV Nova allows at most 16 concurrently active missions. */
 export const MAX_ACTIVE_MISSIONS = 16;
 
-/** Active missions keyed by mission id (a mission can't be active twice). */
+/**
+ * Active missions keyed by MISSION SLOT. A mission can be active more than
+ * once: an `Sxxx` on a mission that is already active starts ANOTHER COPY
+ * of it, with ships of its own, until all 16 slots are in use (reference
+ * "`Sxxx` on a mission that is already active", Forgejo #437, wave 56).
+ * The first copy is keyed by the mission's own global id, as every mission
+ * always was; each further copy by `<mission id>/<n>` (missionSlotKey),
+ * and its ActiveMission.id is that same key, so everything that names the
+ * mission by its `id` (its ships, its cargo, its notices) names that copy.
+ * Mission DATA is looked up by missionDataId(key).
+ */
 export const MissionsType = map(t.string, ActiveMissionType);
+
+/** A copy's key: `<global mission id>/<n>`, n >= 2. A global id always
+ * ends in `:<number>`, so the suffix cannot be misread. */
+const MISSION_COPY_KEY = /^(.*:-?\d+)\/(\d+)$/;
+
+/** The global mïsn id a mission slot key (or a plain id) names. */
+export function missionDataId(key: string): string {
+    return MISSION_COPY_KEY.exec(key)?.[1] ?? key;
+}
+
+/**
+ * The key a NEW copy of `missionId` takes on `missions`: the mission's own
+ * id while no copy holds it, else the lowest free `<id>/<n>` from 2 up.
+ */
+export function missionSlotKey(missions: ReadonlyMap<string, unknown>,
+    missionId: string): string {
+    if (!missions.has(missionId)) {
+        return missionId;
+    }
+    for (let n = 2; ; n++) {
+        const key = `${missionId}/${n}`;
+        if (!missions.has(key)) {
+            return key;
+        }
+    }
+}
+
+/** The keys of every active copy of `missionId`, first copy first. */
+export function missionCopyKeys(missions: ReadonlyMap<string, unknown>,
+    missionId: string): string[] {
+    return [...missions.keys()]
+        .filter(key => missionDataId(key) === missionId)
+        .sort((a, b) => copyNumber(a) - copyNumber(b));
+}
+
+/** 1 for the first copy (the plain id), n for `<id>/<n>`. */
+function copyNumber(key: string): number {
+    const n = MISSION_COPY_KEY.exec(key)?.[2];
+    return n === undefined ? 1 : Number(n);
+}
 export type Missions = t.TypeOf<typeof MissionsType>;
 export const MissionsComponent = new Component<Missions>('Missions');
 

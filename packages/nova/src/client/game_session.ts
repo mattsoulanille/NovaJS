@@ -54,7 +54,7 @@ import {
     SimulationGameDataResource,
 } from '../nova_plugin/core/index.js';
 import { GateTransitEvent, FinishJumpEvent, LandEvent } from '../nova_plugin/travel/index.js';
-import type { AcceptedMission } from '../nova_plugin/missions/index.js';
+import type { AcceptedMission, MissionSetString } from '../nova_plugin/missions/index.js';
 import {
     applyAbortMission, applyAcceptMission, applyMissionSetString,
     applyNebulaExplored, applyRefuseMission, MissionSystemMoveEvent,
@@ -253,15 +253,18 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump,
         // every peer.
         world.events.get(AcceptShipMissionEvent).subscribe(({ data }) => {
             const serializer = bridge.getSerializer();
-            const record: AcceptedMission = data.ships.length > 0
-                ? {
-                    ...data.record,
-                    ships: data.ships.map(ship => ({
-                        uuid: v4(),
-                        entity: serializer.encode(ship),
-                    })),
-                }
-                : data.record;
+            const encodeShips = (ships: Entity[]) => ships.map(ship => ({
+                uuid: v4(),
+                entity: serializer.encode(ship),
+            }));
+            const record: AcceptedMission = {
+                ...data.record,
+                ...(data.ships.length > 0
+                    ? { ships: encodeShips(data.ships) } : {}),
+                ...(data.startedShips?.length
+                    ? { startedMissionShips: encodeShips(data.startedShips) }
+                    : {}),
+            };
             // (Replayed without its ships: they belong to the system left.)
             noteSent(data.record, (scratch, peerId) => {
                 // The hull that made the offer stands in the scratch world
@@ -331,9 +334,20 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump,
         // marked it, on its own input kind
         // (missions/mission_set_string_record.ts MissionSetStringType).
         world.events.get(MissionSetStringEvent).subscribe(({ data }) => {
+            // (Replayed without its started ships, like an accept's.)
             noteSent(data.record, (scratch, peerId) =>
                 applyMissionSetString(scratch, peerId, data.record));
-            void bridge.missionSetString(data.record).catch(e => {
+            const serializer = bridge.getSerializer();
+            const record: MissionSetString = data.startedShips?.length
+                ? {
+                    ...data.record,
+                    startedMissionShips: data.startedShips.map(ship => ({
+                        uuid: v4(),
+                        entity: serializer.encode(ship),
+                    })),
+                }
+                : data.record;
+            void bridge.missionSetString(record).catch(e => {
                 console.warn('Failed to send a mission set string:', e);
             });
         });

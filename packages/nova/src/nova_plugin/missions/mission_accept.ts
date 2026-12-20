@@ -221,6 +221,19 @@ const SET_STRING_EFFECT_PROPS = {
     missionsStarted: t.array(t.tuple([t.string, EncodedActiveMissionType])),
     missionsEnded: t.array(t.string),
     /**
+     * The ships of `missionsStarted` that come AT ONCE: a mission an
+     * in-flight `Sxxx` starts (an OnShipDone, an in-flight accept's
+     * OnAccept) sends its ShipStart 1 ships into the system the player is
+     * flying in on the spot, where its stellar-start (ShipStart -1) ships
+     * wait for the next system entry like any other mission's (reference
+     * "`Sxxx` on a mission that is already active, and when its ships
+     * come", Forgejo #303, wave 56). Built and baked by the owning client
+     * like an accept's `ships`, and inserted after the missions they
+     * belong to, only for a mission the player holds after the apply. Additive:
+     * older records carry none.
+     */
+    startedMissionShips: t.array(AcceptedMissionShipType),
+    /**
      * Signed per-system legal-record change (LegalRecordsComponent), keyed
      * by global sÿst id: PayVal's record-cleaning encodings on an
      * `applyPayOnAutoAbort` auto-abort, and a CompGovt change from a
@@ -358,6 +371,13 @@ export type AcceptedMission = t.TypeOf<typeof AcceptedMissionType>;
  */
 function applyMissionListDeltas(missions: Map<string, ActiveMission>,
     effects: SetStringEffects, source: string): void {
+    // Ends first: the record was built by running the string in order, so
+    // an `Axxx` that freed a slot before an `Sxxx` at 16 missions must free
+    // it here too, or the sim skips a start the owner saw happen. The two
+    // lists never share a key (they are diffed by key presence).
+    for (const id of effects.missionsEnded ?? []) {
+        missions.delete(id);
+    }
     for (const [id, encoded] of effects.missionsStarted ?? []) {
         if (missions.has(id) || missions.size >= MAX_ACTIVE_MISSIONS) {
             continue;
@@ -369,9 +389,6 @@ function applyMissionListDeltas(missions: Map<string, ActiveMission>,
             continue;
         }
         missions.set(id, decoded.right);
-    }
-    for (const id of effects.missionsEnded ?? []) {
-        missions.delete(id);
     }
 }
 
@@ -791,7 +808,42 @@ export function applySetStringEffects(world: World, uuid: string,
         world.emit(MissionSystemMoveRequestEvent,
             { ...effects.moveToSystem }, [uuid]);
     }
+    insertStartedMissionShips(world, ship, effects.startedMissionShips);
     return ship;
+}
+
+/**
+ * The ShipStart 1 ships of the missions an in-flight set string started
+ * (SetStringEffects.startedMissionShips), into the world now. Only a ship
+ * whose mission the player holds after the apply goes in (a start the cap
+ * or a duplicate record skipped has no ships), and a uuid already in the
+ * world is left alone, so a replayed record inserts nothing twice.
+ */
+function insertStartedMissionShips(world: World, player: Entity,
+    ships: readonly AcceptedMissionShip[] | undefined): void {
+    const serializer = world.resources.get(SerializerResource);
+    const missions = player.components.get(MissionsComponent);
+    if (!serializer || !missions || !ships?.length) {
+        return;
+    }
+    for (const ship of ships) {
+        if (world.entities.has(ship.uuid)) {
+            continue;
+        }
+        const decoded = serializer.decode(ship.entity as EncodedEntity);
+        if (isLeft(decoded)) {
+            console.warn(`Dropping started mission ship ${ship.uuid}: `
+                + serializer.describeDecodeFailure(
+                    ship.entity as EncodedEntity, decoded.left));
+            continue;
+        }
+        const missionShip = decoded.right.components.get(MissionShipComponent);
+        if (!missionShip || !missions.has(missionShip.mission)) {
+            continue;
+        }
+        deriveEntityComponents(world, decoded.right);
+        world.entities.set(ship.uuid, decoded.right);
+    }
 }
 
 /**

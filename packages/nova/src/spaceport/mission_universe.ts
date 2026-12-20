@@ -9,6 +9,7 @@ import { displayName, isInhabited } from '../nova_plugin/core/index.js';
 import { evaluateNCBTest } from '../nova_plugin/ncb/index.js';
 import { StellarInfo, stellarInfoOf, SystemInfo } from '../nova_plugin/missions/index.js';
 import { LegalGeography, lawSystemOf } from '../nova_plugin/reputation/index.js';
+import { missionDataId } from '../nova_plugin/player/index.js';
 import { loadOrSkip } from './skip_failed_loads.js';
 
 /** A system's Visibility test against the player's bits (blank = visible;
@@ -416,7 +417,9 @@ export class MissionUniverse {
     }
 
     getMission(id: string): MissionData | undefined {
-        return this.missionsById.get(id);
+        // A mission slot key names its mission's data too: the copies an
+        // `Sxxx` adds are keyed `<id>/<n>` (missionDataId, #437).
+        return this.missionsById.get(missionDataId(id));
     }
 
     /** Whether an oütf with this global id exists (see outfitIds). */

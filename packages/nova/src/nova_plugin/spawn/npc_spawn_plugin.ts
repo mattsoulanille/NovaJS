@@ -480,7 +480,8 @@ export function fleetAllowedInSystem(link: FleetData['linkSyst'],
 /**
  * Whether a përs's LinkSyst admits it into the given system. The
  * shared govt-relative cases delegate to fleetAllowedInSystem (the
- * ranges are identical); përs adds 9999 = independent systems.
+ * ranges are identical); përs adds 9999 = independent systems and
+ * 'none' (an unrecognised LinkSyst: no system at all, Forgejo #467).
  */
 export function persAllowedInSystem(link: PersData['linkSyst'],
     systemId: string, systemGovt: string | null,
@@ -488,6 +489,9 @@ export function persAllowedInSystem(link: PersData['linkSyst'],
     linkGovtData: GovtData | undefined): boolean {
     if (link.type === 'independentSystems') {
         return systemGovt === null;
+    }
+    if (link.type === 'none') {
+        return false;
     }
     return fleetAllowedInSystem(link, systemId, systemGovt,
         systemGovtData, linkGovtData);

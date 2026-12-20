@@ -167,6 +167,28 @@ describe("PersParse", () => {
             .toEqual({ type: 'enemySystems', govt: 'nova:133' });
     });
 
+    it("parses an unrecognised LinkSyst as no system, with a warning",
+        async () => {
+            // Forgejo #467, wave 56: 30000 + govt, 29999, 31000 + govt
+            // and 5000 put a person in NO system in the original.
+            // (The fixture's missing wëap 302 warns too; count only
+            // the LinkSyst warnings.)
+            const warn = spyOn(console, 'warn');
+            const linkWarnings = () => warn.calls.allArgs()
+                .filter(args => `${args[0]}`.includes('LinkSyst'));
+            for (const value of [30005, 29999, 31005, 5000, -2]) {
+                warn.calls.reset();
+                expect((await parsePers(value)).linkSyst)
+                    .toEqual({ type: 'none' });
+                expect(linkWarnings().length).toBe(1);
+                expect(linkWarnings()[0][0]).toContain(`${value}`);
+            }
+            // -1 still means anywhere, silently.
+            warn.calls.reset();
+            expect((await parsePers(-1)).linkSyst).toEqual({ type: 'any' });
+            expect(linkWarnings().length).toBe(0);
+        });
+
     it("degrades a missing LinkSyst reference to any system", async () => {
         // sÿst 500 and gövt 170 (10042) are not in the id space.
         expect((await parsePers(500)).linkSyst).toEqual({ type: 'any' });

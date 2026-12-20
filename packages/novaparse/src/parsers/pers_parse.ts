@@ -43,8 +43,17 @@ function parseLinkSyst(linkSystem: number, idSpace: NovaResources,
             return { type, govt: govt.globalID };
         }
     }
-    // -1 (and anything unrecognized) means any system.
-    return { type: 'any' };
+    if (linkSystem === -1) {
+        return { type: 'any' };
+    }
+    // Any other value is in no range the Bible lists for përs (Extra
+    // Outfits uses 30000 + govt and 29999, the mïsn-only forms). The
+    // original puts such a person in NO system by the random draw
+    // (Forgejo #467, wave 56: 30147, 29999, 31147 and 5000 each came in
+    // 0 of 76 visits where as many -1 persons came in 21).
+    console.warn("përs " + persId + " has LinkSyst " + linkSystem
+        + ", which is in no range; it appears in no system");
+    return { type: 'none' };
 }
 
 /** STR# ids holding përs comm/hail quotes, per the Bible. */

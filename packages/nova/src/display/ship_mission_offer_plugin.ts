@@ -41,7 +41,7 @@ import {
 } from '../spaceport/offer_popup.js';
 import { playerIdentitySubs } from '../spaceport/player_identity.js';
 import {
-    buildShipMissionAccept, buildShipMissionOffer, buildShipMissionRefusal,
+    buildInFlightStartedShips, buildShipMissionAccept, buildShipMissionOffer, buildShipMissionRefusal,
 } from '../spaceport/ship_mission_accept.js';
 import {
     ShipOfferGates, shipOfferConsequence, ShipOfferTrigger,
@@ -118,6 +118,9 @@ import { SweepPlanetCornersSystem } from "./planet_corners_plugin.js";
 export const AcceptShipMissionEvent = new EcsEvent<{
     record: AcceptedMission,
     ships: Entity[],
+    /** The ShipStart 1 ships of missions the OnAccept's `Sxxx` started,
+     * encoded into `record.startedMissionShips` (#303). */
+    startedShips?: Entity[],
 }>('AcceptShipMissionEvent');
 
 /**
@@ -454,7 +457,20 @@ async function acceptShipOffer(world: World,
         }
     }
 
-    world.emit(AcceptShipMissionEvent, { record: accept.record, ships });
+    // The OnAccept's own `Sxxx` starts send their jump-in ships now too
+    // (#303, wave 56: on screen 11 s after the Yes).
+    let startedShips: Entity[] = [];
+    try {
+        startedShips = await buildInFlightStartedShips(accept.record,
+            player.uuid, systemId, gameData, universe,
+            player.entity.components.get(ControlBitsComponent) ?? new Set());
+    } catch (e) {
+        console.warn('Failed to build the ships of missions an in-flight '
+            + 'OnAccept started:', e);
+    }
+
+    world.emit(AcceptShipMissionEvent,
+        { record: accept.record, ships, startedShips });
 
     // The OnAccept's Qxxx messages on the status line (no stellar to
     // leave in flight): the stock Refuel Trader's "<OSN>: Ready for

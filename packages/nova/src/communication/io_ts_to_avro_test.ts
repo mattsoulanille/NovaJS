@@ -445,9 +445,11 @@ describe('io-ts to Avro derivation', () => {
                 'untyped $.rollback<catchUp>.baseline.snapshot.singleton[][1]',
                 // addEntity's component data, without a serializer. The
                 // mission ships' entities share the same EncodedEntity
-                // codec, so this one node stands for both (the deriver
-                // reports an anonymous list schema at its first site).
-                'untyped $.rollback<inputs>.record.inputs[]<acceptMission>.accepted.ships[].entity.components[][1]',
+                // codec, so this one node stands for all of them (the
+                // deriver reports an anonymous list schema at its first
+                // site, which is now the set-string effects' started
+                // mission ships, #303, ahead of an accept's own `ships`).
+                'untyped $.rollback<inputs>.record.inputs[]<acceptMission>.accepted.startedMissionShips[].entity.components[][1]',
                 // The mission the client resolved (ActiveMission) and
                 // the special ships it spawns USED to be untyped here
                 // too; #269 typed them (EncodedActiveMissionType, the

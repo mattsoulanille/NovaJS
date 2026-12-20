@@ -6,10 +6,14 @@ import { BaseData, getDefaultBaseData } from "./base_data.js";
  * LinkSyst). The Bible's ranges: -1 any system; 128-2175 a specific
  * sÿst; 9999 independent systems; 10000-10255 a govt's systems;
  * 15000-15255 a govt's allies' systems; 20000-20255 any but a govt's
- * systems; 25000-25255 a govt's enemies' systems.
+ * systems; 25000-25255 a govt's enemies' systems. Any other value
+ * (30000 + govt, 29999, 31000 + govt, 5000, ...) is 'none': the
+ * original puts such a person in NO system (Forgejo #467, wave 56:
+ * 0 of 76 visits). A sÿst Person slot ignores LinkSyst altogether.
  */
 export type PersLinkSyst =
     { type: 'any' }
+    | { type: 'none' }
     | { type: 'system', id: string }
     | { type: 'independentSystems' }
     | { type: 'govtSystems', govt: string }

@@ -27,20 +27,14 @@ import { MissionUniverse } from './mission_universe.js';
  * put the follower NOWHERE for the 18 s watched; it was on the port after
  * a landing and take-off, and in the next system after a jump.
  *
- * NovaJS gets there by construction: OnShipDone runs at the owner's next
- * DATE ADVANCE (a jump's, before the arrival's spawns; a landing's, before
- * the lift-off's — display/mission_ship_done_plugin.ts "OnShipDone IS
- * STILL DEFERRED"), and a ShipSyst -6 batch is only ever built at a
- * system ENTRY (buildMissionShipSpawns). Nothing builds ships in flight
- * for a mission a set string starts: the in-flight ship-offer accept
- * builds the ACCEPTED mission's ships only (ship_mission_offer_plugin.ts),
- * and the missions its OnAccept `S` starts wait for the next entry too.
- * (One difference the ships do not show: the original has the follow-up
- * ACTIVE from the kill, NovaJS from the date advance.)
- *
- * These pin that chain on the synthetic courier (the goal's mission,
- * OnShipDone rewritten to start the follow-up) and the bounty rewritten
- * to the kit's mïsn 1027 shape: ShipSyst -6, one ship.
+ * Corrected by reference wave 56 (#303): that holds for ships that start
+ * on a stellar (ShipStart -1, the kit's). Ships that jump in (ShipStart 1)
+ * come at once; those ride the OnShipDone's own in-flight record
+ * (start_active_mission_test.ts). These pin the -1 / date-advance side:
+ * a ShipSyst -6 batch the date advance's OnShipDone starts is built at the
+ * next system ENTRY (buildMissionShipSpawns), on the synthetic courier
+ * (the goal's mission, OnShipDone rewritten to start the follow-up) and the
+ * bounty rewritten to the kit's mïsn 1027 shape: ShipSyst -6, one ship.
  */
 describe('an in-flight OnShipDone `S` of a ShipSyst -6 mission (R15, wave 40)',
     () => {

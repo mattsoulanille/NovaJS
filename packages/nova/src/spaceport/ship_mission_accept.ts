@@ -1,3 +1,4 @@
+import { isLeft } from 'fp-ts/lib/Either.js';
 import { Entity } from 'nova_ecs/entity';
 import { PersData } from 'novadatainterface/pers_data';
 import { PlanetData } from 'novadatainterface/planet_data';
@@ -6,7 +7,8 @@ import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_
 import { CargoComponent, OutfitsStateComponent, ShipComponent } from '../nova_plugin/ship/index.js';
 import {
     abortMission, AbortedMission,
-    AcceptedMission, AcceptedMissionShip, acceptOffer, EncodedActiveMission,
+    AcceptedMission, AcceptedMissionShip, acceptOffer, buildStartedMissionShips,
+    EncodedActiveMission,
     failMissionInFlight, failureOwed,
     LOCATION_SHIP, makeMissionOffer, MissionEvent, MissionOffer,
     MissionSetString, MissionSetStringKind,
@@ -892,4 +894,49 @@ export async function buildStellarSetString(player: Entity,
     copyRequests(requests, options.requests);
     return nameShip(diffSetStringEffects(before, session.target, '',
         outcome, universe.legalGeography()), requests, options.displayAssets);
+}
+
+/**
+ * The ships that come AT ONCE for the missions an in-flight set string's
+ * `Sxxx` started (`effects.missionsStarted`): their ShipStart 1 special
+ * ships, built here on the owning client (buildStartedMissionShips, #303)
+ * for the caller to encode into the record's `startedMissionShips`. Each
+ * started mission is written back into `missionsStarted` as the build left
+ * it (a mïsn Flags 0x0100 hull frozen at this first spawn stays frozen).
+ * `bits` are the player's control bits BEFORE the string; its own
+ * `bitsSet` / `bitsCleared` are applied on top, as the sim will.
+ */
+export async function buildInFlightStartedShips(effects: SetStringEffects,
+    ownerUuid: string, systemId: string | undefined,
+    gameData: SimulationGameDataInterface, universe: MissionUniverse,
+    bits: ReadonlySet<number>): Promise<Entity[]> {
+    const started = effects.missionsStarted ?? [];
+    if (!systemId || started.length === 0) {
+        return [];
+    }
+    const decoded: [string, ActiveMission][] = [];
+    for (const [key, encoded] of started) {
+        const active = ActiveMissionType.decode(encoded);
+        if (!isLeft(active)) {
+            decoded.push([key, active.right]);
+        }
+    }
+    const bitsAfter = new Set(bits);
+    for (const bit of effects.bitsSet ?? []) {
+        bitsAfter.add(bit);
+    }
+    for (const bit of effects.bitsCleared ?? []) {
+        bitsAfter.delete(bit);
+    }
+    await universe.load();
+    const ships = await buildStartedMissionShips(decoded, ownerUuid,
+        systemId, gameData, universe, { bits: bitsAfter });
+    if (ships.length > 0) {
+        const after = new Map(decoded);
+        effects.missionsStarted = started.map(([key, encoded]) => {
+            const active = after.get(key);
+            return [key, active ? ActiveMissionType.encode(active) : encoded];
+        });
+    }
+    return ships;
 }

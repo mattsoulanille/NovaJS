@@ -11,9 +11,10 @@ import { Resource } from 'nova_ecs/resource';
 import { System } from 'nova_ecs/system';
 import { EcsEvent } from 'nova_ecs/events';
 import { SingletonComponent } from 'nova_ecs/world';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import {
     ControlsSubject, DisplayAssetDataResource, roomRulesOf,
-    SimulationGameDataResource,
+    SimulationGameDataResource, SoundEventData,
 } from '../nova_plugin/core/index.js';
 import { PlanetComponent, PlanetDataComponent } from '../nova_plugin/travel/index.js';
 import {
@@ -230,13 +231,85 @@ const SpaceportResizeSystem = new System({
 // picks the one the player is landed at.
 const SpaceportAmbientQuery =
     new Query([SpaceportComponent, PlanetDataComponent] as const);
-// The ambient snd currently looping (or last looped), so it can be stopped
-// when the player enters a venue or launches. null = nothing playing.
-const SpaceportAmbientState =
-    new Resource<{ currentId: string | null }>('SpaceportAmbientState');
+
+/** The shortest pause, start to start, between two plays of a landing
+ * sound that does not loop (reference wave 56, #417: 72 gaps, 8.4-15.7 s). */
+export const LANDING_SOUND_MIN_GAP_MS = 8000;
+/** The longest such pause. */
+export const LANDING_SOUND_MAX_GAP_MS = 16000;
 
 /**
- * Loops the landed stellar's ambient sound (spöb CustSndID -> PlanetData.
+ * The pause before a non-looping landing sound plays again, counted from
+ * the START of its last play. Uniform over 8-16 s: the measured gaps showed
+ * no peak, but "uniform" is a GUESS (#417). Display only, so the draw is
+ * an ordinary non-sim random number, never the simulation's stream.
+ */
+export function landingSoundGapMs(random: () => number = Math.random) {
+    return LANDING_SOUND_MIN_GAP_MS
+        + random() * (LANDING_SOUND_MAX_GAP_MS - LANDING_SOUND_MIN_GAP_MS);
+}
+
+/** What the ambient system remembers between frames. */
+export interface SpaceportAmbientStateData {
+    /** The snd last asked for (a loop, or the repeating one-shot), so it
+     * can be stopped when it is no longer wanted. null: nothing. */
+    currentId: string | null;
+    /** Whether `currentId` is held as a loop (Flags2 0x0010). */
+    looping: boolean;
+    /** Display time (ms) the one-shot plays next; null while looping. */
+    nextPlayAt: number | null;
+}
+
+/** The ambient system's state, and its random source (a display-only one,
+ * overridable by specs). */
+export const SpaceportAmbientState =
+    new Resource<SpaceportAmbientStateData>('SpaceportAmbientState');
+export const SpaceportAmbientRandom =
+    new Resource<() => number>('SpaceportAmbientRandom');
+
+/**
+ * One frame of the landing sound: given what is wanted now (`desired`, or
+ * null for silence) and the display time, updates `state` and returns the
+ * UiSoundEvents to emit. Pure apart from `random`; exported for specs.
+ */
+export function stepSpaceportAmbient(state: SpaceportAmbientStateData,
+    desired: { id: string, loop: boolean } | null, now: number,
+    random: () => number = Math.random): SoundEventData[] {
+    const out: SoundEventData[] = [];
+    if (state.currentId && (state.currentId !== desired?.id
+        || state.looping !== desired.loop)) {
+        out.push({ id: state.currentId, stop: true });
+        state.currentId = null;
+        state.nextPlayAt = null;
+    }
+    if (!desired) {
+        return out;
+    }
+    if (desired.loop) {
+        out.push({ id: desired.id, loop: true });
+        state.currentId = desired.id;
+        state.looping = true;
+        state.nextPlayAt = null;
+        return out;
+    }
+    if (state.currentId !== desired.id || state.nextPlayAt === null) {
+        // The touch-down (or back on the main screen): play at once.
+        out.push({ id: desired.id });
+        state.currentId = desired.id;
+        state.looping = false;
+        state.nextPlayAt = now + landingSoundGapMs(random);
+    } else if (now >= state.nextPlayAt) {
+        // Again, laid over the last play if that is still sounding.
+        out.push({ id: desired.id });
+        const next = state.nextPlayAt + landingSoundGapMs(random);
+        // After a stall, count from now rather than replay a backlog.
+        state.nextPlayAt = next > now ? next : now + landingSoundGapMs(random);
+    }
+    return out;
+}
+
+/**
+ * Plays the landed stellar's ambient sound (spöb CustSndID -> PlanetData.
  * spaceportSound).
  *
  * A stellar flagged for it (Flags2 0x0010, "Play this stellar's sound in a
@@ -246,40 +319,42 @@ const SpaceportAmbientState =
  * the main screen was recorded). Any other way out of the port hides or
  * destroys the spaceport, which ends the loop the same.
  *
- * Every other stellar loops it on the spaceport MAIN screen only, stopping
+ * Every other stellar plays it at the touch-down and then again a random
+ * 8-16 s after each START (uniform: a GUESS), whatever the sound's length,
+ * so a sound longer than the pause is laid over its own last play
+ * (reference "The landing sound without spöb Flags2 0x0010: its gaps",
+ * #417, wave 56). It is heard on the spaceport MAIN screen only: it is cut
  * inside any venue (outfitter/shipyard/trade/bar/BBS) or overlay and on
- * launch. The original does not loop those: it plays the sound at the
- * touch-down and again after a pause (9.0 and 12.2 s, the only two gaps
- * measured), which is too little to copy yet.
+ * launch (the original was silent in the outfitter; the other venues were
+ * not run). Back on the main screen it plays at once and the pauses start
+ * again (UNMEASURED: the original's return from a venue was not timed).
  *
- * Client-local per-player: it plays on the UiSoundEvent
- * channel, gated purely by this client's own on-screen state. Ambient
- * sounds are looped per the Bible ("ambient sound to play"); @pixi/sound
- * stop() resets playback, so re-entering the main screen restarts the loop
- * rather than resuming mid-sample.
+ * Client-local per-player: it plays on the UiSoundEvent channel, gated
+ * purely by this client's own on-screen state, on the display clock, and
+ * draws its pauses from a display-only random source (Math.random), never
+ * the simulation's.
  */
 export const SpaceportAmbientSystem = new System({
     name: 'SpaceportAmbientSound',
-    args: [SpaceportAmbientState, RunQuery, DisplayAssetDataResource, Emit,
+    args: [SpaceportAmbientState, SpaceportAmbientRandom, RunQuery,
+        DisplayAssetDataResource, TimeResource, Emit,
         SingletonComponent] as const,
-    step(state, runQuery, displayAssets, emit) {
+    step(state, random, runQuery, displayAssets, { time }, emit) {
         const active = runQuery(SpaceportAmbientQuery)
             .find(([spaceport, planet]) => planet.loopSpaceportSound
                 ? spaceport.docked : spaceport.onMainScreen);
-        const desiredId = active ? active[1].spaceportSound : null;
-
-        if (state.currentId && state.currentId !== desiredId) {
-            emit(UiSoundEvent, { id: state.currentId, stop: true });
-            state.currentId = null;
+        const desiredId = active?.[1].spaceportSound ?? null;
+        if (desiredId && desiredId !== state.currentId) {
+            // Newly desired: warm the asset so the first play isn't silent
+            // while it streams in (playSound reads getCached).
+            displayAssets.data.Sound.get(desiredId).catch(() => { });
         }
-        if (desiredId) {
-            if (state.currentId !== desiredId) {
-                // Newly desired: warm the asset so the loop isn't silent
-                // while it streams in (playSound reads getCached).
-                displayAssets.data.Sound.get(desiredId).catch(() => { });
-            }
-            emit(UiSoundEvent, { id: desiredId, loop: true });
-            state.currentId = desiredId;
+        const desired = desiredId
+            ? { id: desiredId, loop: Boolean(active?.[1].loopSpaceportSound) }
+            : null;
+        for (const event of stepSpaceportAmbient(state, desired, time,
+            random)) {
+            emit(UiSoundEvent, event);
         }
     },
     // #156 pin (shared: *): SpaceportPlugin registers after
@@ -290,7 +365,11 @@ export const SpaceportAmbientSystem = new System({
 export const SpaceportPlugin: Plugin = {
     name: 'SpaceportPlugin',
     build(world) {
-        world.resources.set(SpaceportAmbientState, { currentId: null });
+        world.resources.set(SpaceportAmbientState,
+            { currentId: null, looping: false, nextPlayAt: null });
+        if (!world.resources.has(SpaceportAmbientRandom)) {
+            world.resources.set(SpaceportAmbientRandom, Math.random);
+        }
         // Created here if the status bar plugin hasn't already; both
         // set-if-absent so build order is moot.
         if (!world.resources.get(DockedShipResource)) {
@@ -307,6 +386,7 @@ export const SpaceportPlugin: Plugin = {
         world.removeSystem(SpaceportResizeSystem);
         world.removeSystem(SpaceportAmbientSystem);
         world.resources.delete(SpaceportAmbientState);
+        world.resources.delete(SpaceportAmbientRandom);
         // Every stellar the player landed at got a full Spaceport
         // (outfitter, shipyard, trade center, bar, mission board: a couple
         // of thousand PIXI.Text objects each). Text owns a canvas texture

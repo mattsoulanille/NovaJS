@@ -297,6 +297,34 @@ describe("attributesGovtId", () => {
     });
 });
 
+describe("ShipParse: inherentGovt (the mïsn AvailShipType govt)", () => {
+    // Reference wave 56 (Forgejo #448): AvailShipType 2275 ("must be a
+    // ship of govt 275") was offered, and 3275 withheld, to hulls with
+    // InherentGovt 275, 1275 and 2275 alike; a -1 hull got only 3275.
+    async function parseWithInherent(inherentGovt: number) {
+        return parse({
+            inherentGovt,
+            idSpace: {
+                dësc: {}, bööm: {}, shän: {}, PICT: {}, oütf: {}, wëap: {},
+                gövt: { 275: { globalID: "nova:275" } }, shïp: {},
+            } as unknown as ShipResource["idSpace"],
+        });
+    }
+
+    it("resolves all three InherentGovt forms to the same govt", async () => {
+        for (const form of [275, 1275, 2275]) {
+            expect((await parseWithInherent(form)).inherentGovt)
+                .withContext(`InherentGovt ${form}`).toBe("nova:275");
+        }
+    });
+
+    it("is null for -1, a dangling id, or no range", async () => {
+        expect((await parseWithInherent(-1)).inherentGovt).toBeNull();
+        expect((await parseWithInherent(1276)).inherentGovt).toBeNull();
+        expect((await parseWithInherent(3275)).inherentGovt).toBeNull();
+    });
+});
+
 describe("ShipParse: hail traits inherited from the attributes govt", () => {
     const silentGovt = { cantBeHailed: true, noDistressMessages: true };
     const chattyGovt = { cantBeHailed: false, noDistressMessages: false };
