@@ -429,7 +429,7 @@ export async function ShipParse(ship: ShipResource,
         ? ship.idSpace.gövt[attributesLocalId] : undefined;
 
     // ESCORT UPGRADE TARGET (EVN Bible shïp UpgradeTo ~:2661): a LOCAL shïp
-    // id, resolved to a global one exactly like inherentGovt below. BOTH of
+    // id, resolved to a global one exactly like the inherent govt above. BOTH of
     // the Bible's "can't be upgraded" sentinels — 0 and -1 — land under 128
     // and become null, so a consumer has one thing to test. An id that names
     // no ship in this id space is reported through notFoundFunction like
@@ -592,11 +592,12 @@ export async function ShipParse(ship: ShipResource,
         excludeEqualDisplayWeight: Boolean(ship.flags3N & 0x4000),
         strength: ship.strength,
         inherentAI: ship.inherentAI,
-        // Resolve the ship's inherent gövt to its global id (-1 / missing
-        // becomes null), for the mïsn AvailShipType ship-govt ranges.
-        inherentGovt: ship.inherentGovt >= 128
-            ? (ship.idSpace.gövt[ship.inherentGovt]?.globalID ?? null)
-            : null,
+        // The ship's inherent gövt as a global id (-1 / missing becomes
+        // null), for the mïsn AvailShipType ship-govt ranges. All three
+        // InherentGovt forms count, like interfaceGovt: reference wave 56
+        // (Forgejo #448) offered an AvailShipType 2275 job, and withheld a
+        // 3275 one, to hulls with InherentGovt 275, 1275 AND 2275 alike.
+        inherentGovt: interfaceGovt,
         // The ïntf status bar's govt reads the SAME field through the Bible's
         // three InherentGovt encodings (both / attributes-only 1128-1383 /
         // combat-only 2128-2383), because the gövt Interface rule fires on

@@ -424,7 +424,11 @@ export interface ShipData extends SpaceObjectData {
      * The ship class's inherent government as a global gövt id (shïp
      * InherentGovt), or null when it has none. Used by the mïsn
      * AvailShipType ship-govt ranges (2128+/3128+) to gate offers by
-     * the government of the ship the player is flying.
+     * the government of the ship the player is flying. All three of the
+     * field's forms count (128-383, 1128-1383 attributes only, 2128-2383
+     * combat only): the original made a hull with InherentGovt 275, 1275
+     * or 2275 alike "a ship of govt 275" (reference wave 56, Forgejo
+     * #448), so this is the same govt as `interfaceGovt`.
      */
     inherentGovt: string | null;
     /**
@@ -437,9 +441,8 @@ export interface ShipData extends SpaceObjectData {
      * this govt type" (gövt Interface), so all three encodings count —
      * 128-383 (both associations), 1128-1383 (attributes only) and
      * 2128-2383 (combat only), the last two carrying the govt id offset by
-     * 1000/2000 (EVN Bible, shïp InherentGovt). `inherentGovt` deliberately
-     * keeps its narrower 128-383 reading, because it feeds the mission
-     * AvailShipType gate rather than the display.
+     * 1000/2000 (EVN Bible, shïp InherentGovt). `inherentGovt` reads
+     * the field the same way (wave 56 measured the mission gate).
      */
     interfaceGovt: string | null;
     /**
