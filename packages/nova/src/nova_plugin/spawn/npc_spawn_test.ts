@@ -246,6 +246,16 @@ describe('persAllowedInSystem (përs LinkSyst ranges)', () => {
             federation, undefined)).toBeFalse();
     });
 
+    it("'none' (an unrecognised LinkSyst) admits no system (#467)", () => {
+        // Wave 56: such a person came in 0 of 76 visits, in systems of
+        // its govt, a class mate's, another govt's and none.
+        const link = { type: 'none' } as const;
+        expect(persAllowedInSystem(link, 'nova:130', null,
+            undefined, undefined)).toBeFalse();
+        expect(persAllowedInSystem(link, 'nova:130', 'nova:128',
+            federation, undefined)).toBeFalse();
+    });
+
     it('delegates the shared ranges to the flët rules', () => {
         expect(persAllowedInSystem({ type: 'any' }, 'nova:130', null,
             undefined, undefined)).toBeTrue();
