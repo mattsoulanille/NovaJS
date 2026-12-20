@@ -147,6 +147,18 @@ function materialiseDefaults(raw: RawSaveData): RawSaveData {
         && !ratings.some(entry => Array.isArray(entry) && entry[0] === 'kills')) {
         raw.combatRatings = [...ratings, ['kills', 0]];
     }
+    // An EMPTY outfit list in a save this old keeps the meaning it had
+    // when it was written, "the hull's stock outfits" (issue #419): until
+    // 2026-08-13 a ship bought at the shipyard was a bare hull with no
+    // outfit list, and a save caught between its Leave and its lift-off
+    // wrote `[]` for it. Every build up to the #419 fix restored an empty
+    // list as the stock loadout, so this changes nothing for such a save;
+    // from v3 on (2026-09-06) every hull a save is written from carries
+    // its list, and an empty one means the pilot owns no outfits.
+    if (Array.isArray(raw.outfits) && raw.outfits.length === 0
+        && raw.stockOutfits === undefined) {
+        raw.stockOutfits = true;
+    }
     return raw;
 }
 

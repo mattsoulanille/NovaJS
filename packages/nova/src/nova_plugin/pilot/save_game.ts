@@ -363,6 +363,24 @@ export const SaveData = t.intersection([
         // restorePlayerState to seed into `legalRecords` with the
         // scenario's systems in hand. Never written by this build.
         govtRecords: t.array(t.tuple([t.string, t.number])),
+        // `outfits` above is NOT the ship's loadout: the hull's stock
+        // outfits apply instead (issue #419). An empty `outfits` used to
+        // mean two things, "the pilot owns no outfits" (sold them all, or
+        // used up the only one) and "the writer had no outfit list" (the
+        // entity carried no OutfitsStateComponent), and the restore gave
+        // both the stock loadout, handing the first pilot its outfits
+        // back for free. Now an empty list means none, and this flag is
+        // the other case, set in two places only:
+        //  - extractSaveData, for an entity with no OutfitsStateComponent
+        //    (a bare hull that never entered a world: specs and tooling;
+        //    no path of this build saves a live pilot from one);
+        //  - the v2 -> v3 migration, for an older save whose list is
+        //    empty: a build before 2026-08-13 could write one for a hull
+        //    just bought at the shipyard, meaning its stock outfits
+        //    (save_migrations.ts materialiseDefaults).
+        // Optional, with no migration of its own: absent means the list
+        // is the loadout.
+        stockOutfits: t.boolean,
     }),
 ]);
 export type SaveData = t.TypeOf<typeof SaveData>;
@@ -482,6 +500,11 @@ export function extractSaveData(entity: Entity, systemId: string,
     if (controlBits) {
         save.plugins = [...controlBits.resolver.pluginOrder];
     }
+    if (!outfitsState) {
+        // No outfit list to write: the hull's stock loadout applies, which
+        // an empty `outfits` alone no longer says (see `stockOutfits`).
+        save.stockOutfits = true;
+    }
     const shipName = sanitizeShipName(
         entity.components.get(PlayerNamesComponent)?.ship);
     if (shipName !== undefined) {
@@ -511,6 +534,23 @@ export function extractSaveData(entity: Entity, systemId: string,
             .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
     }
     return save;
+}
+
+/**
+ * The loadout a save gives the hull it names, in OutfitsStateComponent's
+ * shape; undefined when the save holds no outfit list (`stockOutfits`), in
+ * which case the hull keeps its stock outfits. An EMPTY list is a loadout:
+ * the pilot owns no outfits, and must not get the stock ones back (issue
+ * #419). For the spawn path (client/player_start.ts), which sets it before
+ * the hull enters a world: the stock deriver skips a component that is
+ * already there.
+ */
+export function savedLoadout(save: Pick<SaveData, 'outfits' | 'stockOutfits'>):
+    Map<string, { count: number }> | undefined {
+    if (save.stockOutfits) {
+        return undefined;
+    }
+    return new Map(save.outfits.map(([id, count]) => [id, { count }]));
 }
 
 /** What restorePlayerState could not put on the entity. */

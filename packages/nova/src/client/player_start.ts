@@ -40,6 +40,7 @@ import {
     getActiveSaveKey, loadSave, missingSaveContent, MissingSaveContentError,
     normaliseBuiltInAmmo,
     resetSave, restoreClientSaveState, restorePlayerState, savedFleetArmament,
+    savedLoadout,
 } from '../nova_plugin/pilot/index.js';
 import { ensurePlayerStateComponents } from '../spaceport/mission_session.js';
 import { systemVisible } from '../spaceport/system_graph_data.js';
@@ -225,9 +226,13 @@ export async function preparePlayerStart(runtime: ClientRuntime,
     // Restore owned outfits onto the ship. The staging derivers skip a
     // component that is already present, so setting OutfitsStateComponent
     // here preserves the saved loadout instead of the ship's stock one.
-    if (usingSavedShip && save && save.outfits.length > 0) {
-        ship.components.set(OutfitsStateComponent,
-            new Map(save.outfits.map(([id, count]) => [id, { count }])));
+    // An EMPTY saved list is a loadout too: a pilot who sold everything
+    // reopens with nothing, not with the stock outfits (issue #419). Only
+    // a save that holds no list at all leaves the hull its stock ones
+    // (savedLoadout).
+    const loadout = usingSavedShip && save ? savedLoadout(save) : undefined;
+    if (loadout) {
+        ship.components.set(OutfitsStateComponent, loadout);
     }
     // The CURRENT connection's uuid, read now (all the awaits above can
     // outlive a reconnect, #354). The startup insertion re-stamps it again
