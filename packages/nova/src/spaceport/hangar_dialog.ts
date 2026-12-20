@@ -1027,19 +1027,31 @@ export class HangarDialog {
     private showing = false;
 
     /**
-     * Closes the hangar from outside: the shipyard is being dismissed
-     * because its display world is torn down. Its keys are RELEASED for
-     * good (MenuControls.release), since a show() continuation that has
-     * not run yet must not bind them again.
+     * Closes the hangar from outside without tearing it down: the shipyard
+     * under it is being closed and may open again (the Spaceport reopens a
+     * venue after its entry offers, and reuses the shipyard for every
+     * landing at the stellar). Its keys are unbound, not released, so the
+     * next show() binds them again (#439). A show() still loading is
+     * stopped by `closed` (show() checks it before it binds).
      */
-    dismiss() {
+    close() {
         if (this.sellConfirm.shown) {
             this.sellConfirm.cancel();
         }
-        this.controls.release();
+        this.controls.unbind();
         this.descriptionPane.unbindPageKeys();
         if (this.showing) {
             this.closed.next();
         }
+    }
+
+    /**
+     * Closes the hangar for good: its display world is torn down. Its keys
+     * are RELEASED (MenuControls.release), since a show() continuation
+     * that has not run yet must not bind them again.
+     */
+    dismiss() {
+        this.controls.release();
+        this.close();
     }
 }

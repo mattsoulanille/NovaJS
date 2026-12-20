@@ -508,6 +508,12 @@ export class MissionSession {
                 entity.components.get(OutfitsStateComponent) ?? []) {
                 this.outfits.set(id, count);
             }
+            // The calendar moved too, and this session may serve the rest
+            // of the landing (landed_transaction.ts): an offer accepted
+            // after this, and the dates the BBS and briefings show, count
+            // from the day the hull is on now, not the day it landed (#438).
+            this.currentDay = dayNumber(
+                entity.components.get(GameDateComponent) ?? getDefaultGameDate());
         }
         return this.state.events;
     }

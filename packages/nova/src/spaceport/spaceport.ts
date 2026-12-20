@@ -591,6 +591,10 @@ export class Spaceport extends Menu<Entity> {
      * client's eyes.
      */
     override dismiss() {
+        // The one venue with keys that must die with the world: the
+        // shipyard's hangar (Shipyard.teardown). Its plain dismiss is the
+        // reusable close that openVenue and leave() use (#439).
+        this.shipyard?.teardown();
         for (const venue of this.venues) {
             venue.dismiss();
         }
@@ -1861,9 +1865,10 @@ export class Spaceport extends Menu<Entity> {
         // focus stack for the keys); should one be, it is closed first —
         // its done() releases its visit onto the transaction synchronously,
         // before the commit below — rather than left holding the keyboard.
-        // Only one that is up: a shipyard's dismiss releases its hangar's
-        // keys for good (a teardown's), and the spaceport is reused at the
-        // next landing here.
+        // Only one that is up. (A shipyard's dismiss only closes its
+        // hangar; the release for good is Shipyard.teardown's, so the
+        // spaceport reused at the next landing here still has Your Ships
+        // keys: #439.)
         for (const venue of this.venues) {
             if (venue.container.visible) {
                 venue.dismiss();

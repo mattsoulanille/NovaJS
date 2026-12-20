@@ -921,10 +921,25 @@ export class Shipyard extends Menu<Entity> {
         }
     }
 
-    /** A teardown closes the hangar too, so its keys are released. */
+    /**
+     * Closing the shipyard from outside closes the hangar over it too. Not
+     * a teardown: the Spaceport dismisses a venue to reopen it after its
+     * entry offers, and at a Leave, and reuses the shipyard at the next
+     * landing here, so the hangar's keys must bind again (#439). The
+     * teardown is {@link teardown}.
+     */
     override dismiss() {
-        this.hangar.dismiss();
+        this.hangar.close();
         super.dismiss();
+    }
+
+    /**
+     * The display world is going away (Spaceport.dismiss): the hangar's
+     * keys are released for good, then the shipyard closes.
+     */
+    teardown() {
+        this.hangar.dismiss();
+        this.dismiss();
     }
 
     /** Done: the visit (its purchases already adopted) is released. */
