@@ -420,6 +420,33 @@ describe('the settle window', () => {
         expect(room.desyncs).toEqual([]);
     }, 240_000);
 
+    it('lets a player in whose game data loads slowly, without a resync',
+        async () => {
+            room = new Room(31);
+            const tap = tapper(room, 0.2);
+            const a = await room.enter('a', { delayMs: 20 });
+            await room.run(4000, tap);
+            // The catch-up's ships take longer to load than the rollback
+            // ring is long, while a goes on pressing keys.
+            const gameData = await getSyntheticGameData();
+            const getShip = gameData.data.Ship.get.bind(gameData.data.Ship);
+            const enteredAt = room.now;
+            let slow = true;
+            spyOn(gameData.data.Ship, 'get').and.callFake(async (...args) => {
+                const ship = await getShip(...args);
+                while (slow && room.now < enteredAt + 10_000) {
+                    await new Promise(resolve => setTimeout(resolve, 1));
+                }
+                return ship;
+            });
+            const b = await room.enter('b', { delayMs: 20 }, tap);
+            slow = false;
+            await room.run(3000, tap);
+            expect(count(b, 'lateRecord') + count(b, 'resync')).toBe(0);
+            expectAllAlike(await room.settle());
+            expectOnce(a);
+        }, 240_000);
+
     it('fits the rollback ring at 2x, with a second of stalled traffic to '
         + 'spare', () => {
         const at2x = (ms: number) => Math.ceil(ms / SIMULATION_STEP_MS * 2);

@@ -1126,6 +1126,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // snaps through the gap at a visible fast-forward. Chunked so
         // the worker keeps servicing room traffic mid-rebuild, and
         // re-targeted afterward since the clock moves while it runs.
+        this.takeBufferedRecords();
         await this.rollback.fastForward(Math.max(catchUp.tick,
             Math.ceil(this.roomClock.estimatedServerTick() ?? 0)),
             FAST_FORWARD_YIELD_TICKS);
@@ -1134,6 +1135,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             if (target - this.rollback.tick <= 30) {
                 break;
             }
+            this.takeBufferedRecords();
             await this.rollback.fastForward(target, FAST_FORWARD_YIELD_TICKS);
         }
         // Events emitted during the replay describe history: a
@@ -1156,6 +1158,24 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             records: catchUp.records.length,
         });
         return true;
+    }
+
+    /**
+     * Puts the records that were relayed while a reconstruction staged its
+     * game data where the replay will come to them. Left to the first step
+     * after it, those older than the snapshot ring by then (a slow load: a
+     * cold cache takes seconds) were lateRecords, and the player's entry
+     * began with a resync.
+     */
+    private takeBufferedRecords() {
+        const own = this.world.resources.get(CommunicatorResource)?.uuid;
+        this.remoteInputs = this.remoteInputs.filter(record => {
+            if (record.tick <= this.rollback.tick || record.peerId === own) {
+                return true;
+            }
+            this.addRecord(record.tick, record);
+            return false;
+        });
     }
 
     /**
