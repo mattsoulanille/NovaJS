@@ -115,7 +115,7 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
         const gameData = await getSyntheticGameData();
         const worlds: { inserted: Inserted[], closed: boolean }[] = [];
         const stage = new PIXI.Container();
-        const failing = { catchUp: 0 };
+        const failing = { catchUp: 0, join: false };
         const discarded: World[] = [];
         const NoDisplay: Plugin = {
             name: 'NoDisplay',
@@ -133,7 +133,8 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
                     addEntity: async (uuid: string, entity: Entity) => {
                         record.inserted.push({ uuid, entity });
                     },
-                    snapshot: async () => emptyFrame(),
+                    snapshot: async () => failing.join
+                        ? { ...emptyFrame(), resyncFailed: true } : emptyFrame(),
                     catchUpToRoomClock: async () => {
                         if (failing.catchUp > 0) {
                             failing.catchUp--;
@@ -180,6 +181,7 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
             },
             capsLock: { active: false },
             applyDisplayScale() { /* no scale to push */ },
+            saves: { saveNow: () => false },
         } as unknown as ClientRuntime;
 
         const player = new Entity('player')
@@ -326,6 +328,33 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
             expect(fleet.jumping).toEqual([]);
             expect(fleet.landed).toEqual([]);
             expect(pendingHires(player)).toEqual([]);
+        });
+
+    it('whose room join the server never answered ends in the lost-sync '
+        + 'state, with nothing put into the frozen world (#440)', async () => {
+            const { enter, failing, worlds, state, stage } = await bench();
+            const original = Object.getOwnPropertyDescriptor(globalThis, 'location');
+            // (A bare world has no UI layer for the dialog: the page is
+            // reloaded at once instead.)
+            const reload = jasmine.createSpy('reload');
+            Object.defineProperty(globalThis, 'location',
+                { value: { reload }, configurable: true, writable: true });
+            spyOn(console, 'error');
+            try {
+                failing.join = true;
+                await enter();
+            } finally {
+                if (original) {
+                    Object.defineProperty(globalThis, 'location', original);
+                } else {
+                    delete (globalThis as { location?: unknown }).location;
+                }
+            }
+            expect(state.state.kind).toBe('desynced');
+            expect(reload).toHaveBeenCalledTimes(1);
+            expect(worlds.length).toBe(1);
+            expect(worlds[0]!.inserted).toEqual([]);
+            expect(stage.children.length).toBe(1);
         });
 
     function byName(a: Entity, b: Entity) {
