@@ -891,8 +891,15 @@ const BoardingGateSystem = new System({
         if (freight) {
             const hold = new Map(
                 targetEntity!.components.get(CargoComponent) ?? []);
-            hold.set(freight[0], (hold.get(freight[0]) ?? 0) + freight[1]);
-            targetEntity!.components.set(CargoComponent, hold);
+            // Never past the hull's space: a hulk whose freight was left
+            // aboard, and which has landed or jumped since (a new life
+            // segment, clearPlunderRecord), is only topped up.
+            const tons = Math.min(freight[1],
+                targetShipData!.physics.freeCargo - cargoUsed(hold));
+            if (tons > 0) {
+                hold.set(freight[0], (hold.get(freight[0]) ?? 0) + tons);
+                targetEntity!.components.set(CargoComponent, hold);
+            }
         }
         // A person's grant: rolled once in the ship's life, as its first
         // plunder session opens (GUESS, booty.ts), and given like a set

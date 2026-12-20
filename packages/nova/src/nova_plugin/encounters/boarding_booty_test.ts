@@ -185,6 +185,24 @@ describe('booty on a boarded ship (#305)', () => {
                     ?? 0).toBe(hold[0][1] - taken);
             });
 
+        it('whose freight was left aboard is never filled past its hold by '
+            + 'a later board', async () => {
+                const { world, target } = await bootyWorld(
+                    { flags: DUDE_BOOTY.food });
+                const space = target.components.get(ShipDataComponent)!
+                    .physics.freeCargo;
+                for (let board = 0; board < 4; board++) {
+                    press(world, BOARDER, 'board');
+                    press(world, BOARDER, 'plunderDone');
+                    // A new life segment (landed or jumped).
+                    target.components.delete(BoardedComponent);
+                    const [[, tons]] = cargoOf(target);
+                    expect(tons).toBeGreaterThanOrEqual(Math.floor(space / 2));
+                    expect(tons).toBeLessThanOrEqual(space);
+                }
+                expect(cargoOf(target)).toEqual([['cargo:0', space]]);
+            });
+
         it('of several cargo bits holds one of its commodities', async () => {
             const { world, target } = await bootyWorld({
                 flags: DUDE_BOOTY.medical | DUDE_BOOTY.equipment,
