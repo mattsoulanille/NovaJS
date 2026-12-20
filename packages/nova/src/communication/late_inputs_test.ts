@@ -514,6 +514,31 @@ describe('the settle window', () => {
         expect(room.desyncs).toEqual([]);
     }, 240_000);
 
+    it('rebuilds a world that applied an input the room never echoed, however '
+        + 'lately it was rebuilt', async () => {
+        room = new Room(83);
+        // (The resync cooldown reads Date.now.)
+        spyOn(Date, 'now').and.callFake(() => room.now);
+        const a = await room.enter('a', { delayMs: 20 });
+        const b = await room.enter('b', { delayMs: 50 });
+        a.host.setSpeedVote(true, true);
+        b.host.setSpeedVote(true, true);
+        const tap = tapper(room, 0.25);
+        await room.run(3000, tap);
+        expect([...room.speeds]).toContain(2);
+        // Its uplink stalls past the echo timeout (6 s), and again as the
+        // rebuild is done.
+        for (const stallMs of [6500, 9500]) {
+            b.stalledWay.up = room.now + stallMs;
+            await room.run(stallMs + 400, tap);
+        }
+        expect(count(b, 'echoMissing')).toBeGreaterThan(1);
+        expect(count(b, 'resync')).toBe(2);
+        await room.run(3000);
+        expectAllAlike(await room.settle());
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
+
     it('fits the rollback ring at 2x, with a second of stalled traffic to '
         + 'spare', () => {
         const at2x = (ms: number) => Math.ceil(ms / SIMULATION_STEP_MS * 2);

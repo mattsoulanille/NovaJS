@@ -1449,7 +1449,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             if (tick - recordTick > ECHO_TIMEOUT_TICKS) {
                 this.unconfirmedRecords.delete(seq);
                 this.logRollbackEvent('echoMissing', { seq, tick: recordTick });
-                void this.resync();
+                // Whatever the cooldown says: this timeline is a fork of the
+                // room's, and nothing here would remember it. (It cannot
+                // storm: the catch-up forgets every unechoed record, and the
+                // next needs the whole timeout again.)
+                void this.resync(true);
             }
         }
     }
@@ -1656,9 +1660,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * and rejoin the room, resimulating the relay's input log — the
      * same reconstruction a late joiner performs.
      */
-    // `force` bypasses the time cooldown but NOT the `resyncing` guard. It
-    // exists solely for the staging-failure path (integrateStaged): a peer
-    // that cannot load an inserted entity's data is diverged for good, so it
+    // `force` bypasses the time cooldown but NOT the `resyncing` guard. It is
+    // for the forks this peer knows of and would forget: a record the room
+    // never echoed (noteSettled), and a staging failure (integrateStaged): a
+    // peer that cannot load an inserted entity's data is diverged for good, so it
     // must resync even if the cooldown is still cooling from an earlier
     // resync — otherwise the record is dropped and the peer forks silently
     // until the desync detector fires ~10s later. The `resyncing` guard is
