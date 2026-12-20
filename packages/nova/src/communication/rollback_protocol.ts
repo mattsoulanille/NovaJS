@@ -2216,10 +2216,13 @@ export type RollbackProtocolMessage =
      * `timeline`), new whenever the room's log starts over; a re-entry
      * compares it with the one it last joined (#354). `request`: the
      * joinRequest's, which this answers. Both optional in the codec only so
-     * a test relay double may omit them. */
+     * a test relay double may omit them. `unclocked`: this relay's clock is
+     * driven by hand (specs): no tickSync will follow, so `settled` is no
+     * reading to hold anything back by. */
     | {
         kind: 'catchUp', tick: number, settled: number, records: InputRecord[],
         baseline?: ArchiveBaseline, timeline?: string, request?: string,
+        unclocked?: boolean,
         roomSpeed?: RoomSpeedState,
     }
     /** A peer's world hash for a settled tick (peer -> server). */
@@ -2343,6 +2346,7 @@ export const RollbackProtocolMessageType: t.Type<RollbackProtocolMessage, unknow
                 baseline: ArchiveBaselineType,
                 timeline: t.string,
                 request: t.string,
+                unclocked: t.boolean,
                 roomSpeed: RoomSpeedStateType,
             }),
         ])),

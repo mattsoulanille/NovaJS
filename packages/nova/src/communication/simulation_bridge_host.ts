@@ -393,9 +393,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * the same messages' `tick`, confirms nothing: records for ticks up to
      * a settle window behind it may still come.)
      *
-     * Undefined until the first tickSync: a relay that runs no clock (the
-     * in-process specs drive theirs by hand) gives no confirmation, and
-     * the host then behaves as it always did.
+     * Undefined until this peer joins a room (offline play), and in one
+     * whose relay runs no clock (the in-process specs drive theirs by hand,
+     * rollback_protocol.ts `unclocked`) until a tickSync comes.
      */
     private relayConfirmedTick?: number;
     /** How far behind its clock the relay still logs records, in ticks, as
@@ -613,7 +613,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 tickSync: (tick, settled) => {
                     this.openTicks = tick - settled;
                     this.roomClock.sync(tick);
-                    this.noteSettled(settled, { starts: true });
+                    this.noteSettled(settled, true);
                     this.probeRoundTrip();
                 },
                 inputLog: records => {
@@ -1097,7 +1097,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // holds every record through its settled tick.
                 // (Replacing, not raising: a restarted relay's clock
                 // starts over.)
-                this.noteSettled(reply.settled, { starts: false });
+                this.noteSettled(reply.settled, !reply.unclocked);
                 this.openTicks = reply.tick - reply.settled;
                 // The room clock stamps from here, after whatever of this
                 // peer's own the log already has (a resync's pressed key,
@@ -1150,12 +1150,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // snaps through the gap at a visible fast-forward. Chunked so
         // the worker keeps servicing room traffic mid-rebuild, and
         // re-targeted afterward since the clock moves while it runs.
+        // But no further than step() would go without hearing from the room.
+        const roomTick = () => Math.min(
+            Math.max(catchUp.tick,
+                Math.ceil(this.roomClock.estimatedServerTick() ?? 0)),
+            (this.confirmedThrough() ?? Infinity) + MAX_UNCONFIRMED_TICKS);
         this.takeBufferedRecords();
-        await this.rollback.fastForward(Math.max(catchUp.tick,
-            Math.ceil(this.roomClock.estimatedServerTick() ?? 0)),
-            FAST_FORWARD_YIELD_TICKS);
+        await this.rollback.fastForward(roomTick(), FAST_FORWARD_YIELD_TICKS);
         for (let pass = 0; pass < 3; pass++) {
-            const target = Math.ceil(this.roomClock.estimatedServerTick() ?? 0);
+            const target = roomTick();
             if (target - this.rollback.tick <= 30) {
                 break;
             }
@@ -1467,15 +1470,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     /**
-     * The relay's settled tick arrived (see relayConfirmedTick). A tickSync
-     * `starts` the confirmation; a catch-up reply only moves one that a
-     * running relay clock has started.
+     * The relay's settled tick arrived, in a tickSync or a catch-up reply
+     * (see relayConfirmedTick). `starts`: it begins the confirmation if
+     * nothing has yet.
      *
      * Also the echo timeout: the relay logs and echoes each record when
      * it receives it, so a record of ours whose tick settled long ago
      * without an echo never made it into the room's log.
      */
-    private noteSettled(tick: number, { starts }: { starts: boolean }) {
+    private noteSettled(tick: number, starts: boolean) {
         if (this.relayConfirmedTick === undefined && !starts) {
             return;
         }
