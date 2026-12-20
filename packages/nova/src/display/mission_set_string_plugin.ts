@@ -1,4 +1,5 @@
-import { GetEntity, GetWorld } from 'nova_ecs/arg_types';
+import { GetEntity, GetWorld, UUID } from 'nova_ecs/arg_types';
+import { Entity } from 'nova_ecs/entity';
 import { EcsEvent } from 'nova_ecs/events';
 import { Plugin } from 'nova_ecs/plugin';
 import { Resource } from 'nova_ecs/resource';
@@ -15,7 +16,10 @@ import {
     MissionsComponent, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
-import { buildMissionSetString } from '../spaceport/ship_mission_accept.js';
+import {
+    buildInFlightStartedShips, buildMissionSetString,
+} from '../spaceport/ship_mission_accept.js';
+import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 
 /**
  * A mission's OnShipDone or in-flight OnFailure on its way to the
@@ -24,6 +28,9 @@ import { buildMissionSetString } from '../spaceport/ship_mission_accept.js';
  */
 export const MissionSetStringEvent = new EcsEvent<{
     record: MissionSetString,
+    /** The ShipStart 1 ships of missions the string's `Sxxx` started,
+     * encoded into `record.startedMissionShips` (#303). */
+    startedShips?: Entity[],
 }>('MissionSetStringEvent');
 
 /**
@@ -65,8 +72,9 @@ export const MissionSetStringSentResource =
 export const MissionSetStringSystem = new System({
     name: 'MissionSetStringSystem',
     args: [MissionSetStringSentResource, SimulationGameDataResource,
-        PlayerShipSelector, MissionsComponent, GetEntity, GetWorld] as const,
-    step(sent, gameData, _player, missions, entity, world) {
+        PlayerShipSelector, MissionsComponent, GetEntity, UUID,
+        GetWorld] as const,
+    step(sent, gameData, _player, missions, entity, uuid, world) {
         const owed = owedMissionSetString(missions);
         if (!owed) {
             sent.key = undefined;
@@ -82,12 +90,20 @@ export const MissionSetStringSystem = new System({
         const systemId = world.resources.get(SystemIdResource);
         const displayAssets = world.resources.get(DisplayAssetDataResource);
         const requests = emptySetStringRequests();
-        void buildMissionSetString(entity, owed, gameData,
-            MissionUniverse.shared(gameData),
+        const universe = MissionUniverse.shared(gameData);
+        void buildMissionSetString(entity, owed, gameData, universe,
             { systemId, displayAssets, requests })
             .then(async record => {
                 if (record) {
-                    world.emit(MissionSetStringEvent, { record });
+                    // An `Sxxx` in it sends the new mission's jump-in
+                    // ships at once (#303, wave 56: the next fleet came
+                    // 6-10 s after the kill).
+                    const startedShips = await buildInFlightStartedShips(
+                        record, uuid, systemId, gameData, universe,
+                        entity.components.get(ControlBitsComponent)
+                        ?? new Set());
+                    world.emit(MissionSetStringEvent,
+                        { record, startedShips });
                     // Its `Qxxx` line (stock: 30-odd OnShipDones and
                     // in-flight OnFailures, e.g. mïsn nova:156's Q25059
                     // "Holographic recording complete.  Return to P'ar

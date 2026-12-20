@@ -1923,6 +1923,18 @@ export const STATE_HASH_INTERVAL = 60;
 //    The derived wire schema fingerprint changes (ff28554b7b3c5f04 ->
 //    04642f19b9ca234c), and the join gate keeps older and newer builds
 //    apart.
+//
+//    Also under 9, no further bump (maintainer's standing ruling for
+//    schema-only changes): the ships of a mission an in-flight `Sxxx`
+//    starts (#303, reference wave 56). Every record that carries
+//    SetStringEffects (an accept, a refusal, an abort, a mission set
+//    string, a capture, a stellar set string) gains an OPTIONAL
+//    `startedMissionShips`, the ShipStart 1 ships of its `missionsStarted`,
+//    baked by the owner like an accept's `ships` and inserted after the
+//    missions (mission_accept.ts insertStartedMissionShips). No input or
+//    message kind changes. The derived wire schema fingerprint changes
+//    (04642f19b9ca234c -> 90ad007b974a1332), and the join gate keeps older
+//    and newer builds apart.
 
 export const PROTOCOL_VERSION = 9;
 

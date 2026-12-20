@@ -1148,3 +1148,50 @@ export async function buildAcceptedMissionShips(missionId: string,
     return buildShipsForMission(ctx, missionId, active, systemId,
         universe.getSystemInfo(systemId), options.replace);
 }
+
+/**
+ * The ships that come AT ONCE for the missions an in-flight set string
+ * started (`missionsStarted` on its record: an OnShipDone's or an in-flight
+ * OnAccept's `Sxxx`): those of each started mission whose special ships
+ * jump in (ShipStart 1) and whose spawn system is the one the player is
+ * flying in. MEASURED (reference "`Sxxx` on a mission that is already
+ * active, and when its ships come", Forgejo #303, wave 56): such a fleet
+ * came in the same visit, 6-10 s after the kill that started it, and 11 s
+ * after an in-flight accept's Yes; a stellar-start (ShipStart -1) fleet
+ * only at the next system entry, which the per-entry sweep
+ * (buildMissionShipSpawns) already gives it, so it is left out here, as
+ * are the other ShipStart values (not measured).
+ *
+ * `started` holds the record's `[slot key, ActiveMission]` pairs, decoded;
+ * `bits` the player's control bits after the string. The ships take one
+ * jump-in draw per mission, exactly as at a system entry.
+ */
+export async function buildStartedMissionShips(
+    started: ReadonlyArray<readonly [string, MissionShipSource]>,
+    ownerUuid: string, systemId: string,
+    gameData: SimulationGameDataInterface, universe: MissionShipUniverse,
+    options: {
+        random?: () => number,
+        bits?: ReadonlySet<number>,
+        firstSlot?: number,
+    } = {}): Promise<Entity[]> {
+    const ships: Entity[] = [];
+    const ctx: SpawnContext = {
+        gameData, universe, ownerUuid,
+        random: options.random ?? Math.random,
+        nextSlot: options.firstSlot ?? 0,
+        bits: options.bits ?? new Set(),
+    };
+    const system = universe.getSystemInfo(systemId);
+    for (const [key, active] of started) {
+        if (active.shipObjective?.shipStart !== 1) {
+            continue;
+        }
+        // Special ships only: aux ships are atmosphere the next entry
+        // brings (not measured for an in-flight start).
+        ships.push(...await buildShipsForMission(ctx, key,
+            { ...active, shipObjective: active.shipObjective },
+            systemId, system, undefined, { special: 0, aux: Infinity }));
+    }
+    return ships;
+}
