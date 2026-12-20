@@ -1035,10 +1035,15 @@ describe('with direct connections between the players', () => {
         const b = await room.enter('b', { delayMs: 30 });
         const tap = tapper(room, 0.3);
         await room.run(2000, tap);
-        // Later than the window: the relay moves them, and b follows it.
+        // Later than the window: the relay moves them, and b follows it. (b
+        // replaces a copy whose moved record comes first, and withdraws one
+        // the settled tick reaches first; which of the two a record at the
+        // window's edge gets is the room's timing. The unit spec above pins
+        // replacing.)
+        const changed = () => count(b, 'directReplaced') + count(b, 'directWithdrawn');
         a.stalledWay.up = room.now + 1700;
         await room.run(4000, tap);
-        expect(count(b, 'directReplaced')).toBeGreaterThan(0);
+        expect(changed()).toBeGreaterThan(0);
         // Its socket dies: what it sent in the last moments never arrives.
         const withdrawn = count(b, 'directWithdrawn');
         a.stalledWay.up = Infinity;
