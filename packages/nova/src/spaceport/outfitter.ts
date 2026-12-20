@@ -912,6 +912,40 @@ export class Outfitter extends Menu<Entity> {
         }
     }
 
+    /**
+     * Runs an outfit's OnPurchase or OnSell, and charges every unit it
+     * takes off the ship against this visit's receipts.
+     *
+     * A `Dxxx` in the set string (its own or a build order's, e.g.
+     * BYOM:455 "Dismantle ir missile" `D455 D135`), or an `Hxxx`
+     * dropping the nonpersistent outfits, may consume a unit bought THIS
+     * visit. Only units still aboard can be refunded in full, or a
+     * pre-owned unit of the same outfit would be sold back at 100% on
+     * the strength of the consumed one's receipt. So a unit the set
+     * string removes is charged against this visit's receipts FIRST, for
+     * every outfit it touched (the receipt of the outfit being bought or
+     * sold is not the only one a set string can spend: BYOM:455's `D135`
+     * spends an IR Missile's).
+     *
+     * Shared by both directions (#312): OnSell used to run bare, so its
+     * removals left their receipts behind.
+     */
+    private runSetStringChargingReceipts(setString: string,
+        prefix: string) {
+        // What was aboard as the set string starts, for every outfit
+        // with a receipt from this visit.
+        const ownedBefore = new Map([...this.visitPurchases.keys()]
+            .map(id => [id, this.owned(id)] as const));
+        this.runSetString(setString, prefix);
+        for (const [id, before] of ownedBefore) {
+            const removed = before - this.owned(id);
+            if (removed > 0) {
+                this.visitPurchases.set(id,
+                    Math.max(0, this.visitPurchases.get(id) - removed));
+            }
+        }
+    }
+
     /** Applies one unit's purchase: charge, count, ModType 21, OnPurchase. */
     private applyBuy(outfit: OutfitData, units = 1) {
         // Charge the item's price. Callers gate on canBuyOutfit (which
@@ -975,28 +1009,10 @@ export class Outfitter extends Menu<Entity> {
             this.visitPurchases.set(outfit.id,
                 Math.max(0, this.visitPurchases.get(outfit.id) - units));
         }
-        // What was aboard as the OnPurchase starts, for every outfit with
-        // a receipt from this visit (see the Dxxx note below).
-        const ownedBefore = new Map([...this.visitPurchases.keys()]
-            .map(id => [id, this.owned(id)] as const));
-        this.runSetString(outfit.onPurchase, setStringPrefix(outfit));
-        // A `Dxxx` in the set string (its own or a build order's, e.g.
-        // BYOM:455 "Dismantle ir missile" `D455 D135`), or an `Hxxx`
-        // dropping the nonpersistent outfits, may have consumed a unit
-        // bought THIS visit. Only units still aboard can be refunded in
-        // full, or a pre-owned unit of the same outfit would be sold back
-        // at 100% on the strength of the consumed one's receipt — so a
-        // unit the set string removes is charged against this visit's
-        // receipts FIRST, for every outfit it touched (the receipt of the
-        // outfit being bought is not the only one a build order can
-        // spend: BYOM:455's `D135` spends an IR Missile's).
-        for (const [id, before] of ownedBefore) {
-            const removed = before - this.owned(id);
-            if (removed > 0) {
-                this.visitPurchases.set(id,
-                    Math.max(0, this.visitPurchases.get(id) - removed));
-            }
-        }
+        // Units the OnPurchase removes are charged against this visit's
+        // receipts (see runSetStringChargingReceipts).
+        this.runSetStringChargingReceipts(outfit.onPurchase,
+            setStringPrefix(outfit));
         // oütf 0x0010: "Remove any items of this type after purchase
         // (useful for permits and other intangible purchases)" (Bible
         // ~:1966). The price is paid and the OnPurchase has run; the item
@@ -1061,7 +1077,10 @@ export class Outfitter extends Menu<Entity> {
         if ((outfit.physics.freeCargo ?? 0) > 0) {
             this.dropFreightOverHold();
         }
-        this.runSetString(outfit.onSell, setStringPrefix(outfit));
+        // The unit sold is already off the ship and its receipt settled
+        // above, so only what the OnSell itself removes is charged.
+        this.runSetStringChargingReceipts(outfit.onSell,
+            setStringPrefix(outfit));
     }
 
     /**
