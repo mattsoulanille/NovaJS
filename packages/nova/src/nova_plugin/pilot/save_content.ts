@@ -25,7 +25,11 @@ import type { SaveData } from './save_game.js';
 
 /** One piece of a save that the installed game data does not define. */
 export interface MissingSaveContent {
-    readonly kind: 'ship' | 'outfit';
+    /**
+     * `hire`: the ship of a bar hire that had not lifted off when the
+     * save was written (SaveData.pendingHires).
+     */
+    readonly kind: 'ship' | 'outfit' | 'hire';
     /** The global id the save names, e.g. `missing-plugin:128`. */
     readonly id: string;
     /**
@@ -58,8 +62,12 @@ export interface SaveContentIds {
 }
 
 /**
- * The ship and outfits `save` names that `ids` does not define, ship
- * first, outfits in save order, each id once. An implicit outfit id is
+ * The ship, outfits and pending hires `save` names that `ids` does not
+ * define, ship first, outfits in save order, then the hires' ships, each
+ * id once per kind. A hire is checked because the first system entry
+ * builds its hull, and a hull that cannot be loaded fails that entry
+ * (client/fleet_insertion.ts): unreported, such a pilot could not be
+ * opened at all. An implicit outfit id is
  * defined exactly when its weapon is: one whose weapon went with a
  * removed plug-in is reported under its own (outfit) id.
  */
@@ -93,8 +101,20 @@ export function missingSaveContent(save: SaveData, ids: SaveContentIds):
             missing.push(record('outfit', id));
         }
     }
+    const seenHires = new Set<string>();
+    for (const { ship } of save.pendingHires ?? []) {
+        if (!ships.has(ship) && !seenHires.has(ship)) {
+            seenHires.add(ship);
+            missing.push(record('hire', ship));
+        }
+    }
     return missing;
 }
+
+/** How a missing piece is named to the player. */
+const KIND_LABEL: Record<MissingSaveContent['kind'], string> = {
+    ship: 'ship', outfit: 'outfit', hire: 'hired escort',
+};
 
 /**
  * The pre-#310 prefix of each installed plug-in whose prefix CHANGED
@@ -161,7 +181,7 @@ export function describeMissingSaveContent(
             list = [];
             byPlugin.set(plugin, list);
         }
-        list.push(`${kind} ${id}`);
+        list.push(`${KIND_LABEL[kind]} ${id}`);
         if (plugin !== undefined && renamed && renamed.length > 0) {
             renamedAs.set(plugin, renamed);
         }

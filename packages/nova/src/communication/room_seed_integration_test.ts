@@ -293,11 +293,20 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
             // #305: every düde ship and person now carries a Booty component
             // (ship/booty.ts: its düde's booty Flags, its përs's Credits).
             // Both Random states did not move (the spawn draws nothing more).
+            //
+            // Genesis and stepped hashes of both systems were re-pinned for
+            // #412's starting scatter (reference "Ordinary hyperspace
+            // arrivals, wave 55", finding 6): the ships already there are
+            // spread over +-800 px (INITIAL_SPAWN_HALF_SIZE, was 2,000) and
+            // move at their cruise (alreadyThereState), so every genesis
+            // NPC's position and velocity changed. The draws did not (the
+            // same x, y, heading for each ship), and both Random states
+            // after 300 steps did not move.
             const gameData = await getSyntheticGameData();
             const pins: Array<[string, string, string, number[]]> = [
-                [THESSALY, '7258f869', '52a55010',
+                [THESSALY, '225a26f6', '04065a5e',
                     [2371270647, 961659501, 2459625435, 396450625]],
-                [SYNTHETIC.systems.kestrel, '6204c4d8', 'a2713b1f',
+                [SYNTHETIC.systems.kestrel, '1dd3f7bc', '2bdb3ab6',
                     [4129999877, 2737187703, 3462068314, 1491742324]],
             ];
             for (const [systemId, genesis, stepped, random] of pins) {
@@ -612,6 +621,8 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
                     .toBeGreaterThanOrEqual(spawnerOf(a.world).targetCount);
                 // Scattered (genesis placement), not jumping in at the
                 // edge: the entrant finds the system already populated.
+                // (The + 50: a flët's escorts sit in slots round a lead
+                // that is itself inside the square.)
                 for (const entity of a.world.entities.values()) {
                     if (entity.components.has(NpcComponent)) {
                         const { position } =

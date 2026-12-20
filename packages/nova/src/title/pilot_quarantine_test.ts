@@ -1,4 +1,5 @@
 import 'jasmine';
+import { pendingHires } from '../spaceport/pending_escorts.js';
 import { MockGameData } from 'novadatainterface/mock_game_data';
 import {
     builtInAmmoOutfitId, builtInOutfitWeaponId, builtInWeaponOutfitId,
@@ -309,6 +310,39 @@ describe('a save naming an uninstalled plug-in (issue #131)', () => {
             expect(decodeSave(JSON.stringify(checkpointState(history, 0)))
                 ?.outfits).toEqual([[STOCK_OUTFIT, 1], [MISSING_OUTFIT, 2]]);
         });
+
+        it('lets go a pending hire whose ship is missing, says so, and '
+            + 'keeps the other hire (issue #341)', async () => {
+                const MISSING_HIRE = 'missing-plugin:131';
+                const { stranded } = pilots({
+                    pendingHires: [
+                        { ship: MISSING_HIRE, cargo: [['cargo:0', 5]] },
+                        { ship: STOCK_SHIP, cargo: [] },
+                    ],
+                });
+                // Refused first, naming the hire and what Load Anyway does.
+                let refused: unknown;
+                try {
+                    await preparePlayerStart(runtimeFor(gameData()).runtime,
+                        new URLSearchParams(), () => 'peer-1');
+                } catch (e) {
+                    refused = e;
+                }
+                const notice = quarantineOnEntryFailure(refused, store)!;
+                expect(notice).toContain(`hired escort ${MISSING_HIRE}`);
+                expect(notice).toContain('the hired escorts that had not yet '
+                    + 'lifted off and whose ships are missing are let go');
+                const start = await preparePlayerStart(
+                    runtimeFor(gameData()).runtime, new URLSearchParams(),
+                    () => 'peer-1', { loadAnyway: true });
+                expect(pendingHires(start.ship).map(hire => hire.shipId))
+                    .toEqual([STOCK_SHIP]);
+                // The save as it was is in the history, hire and all.
+                const history = loadHistory(stranded.saveKey, store)!;
+                expect(decodeSave(JSON.stringify(checkpointState(history, 0)))
+                    ?.pendingHires?.map(hire => hire.ship))
+                    .toEqual([MISSING_HIRE, STOCK_SHIP]);
+            });
 
         it('can be rewound once the plug-in is back, to fly the pilot\'s '
             + 'own ship again', async () => {

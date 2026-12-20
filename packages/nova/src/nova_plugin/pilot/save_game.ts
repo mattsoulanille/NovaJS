@@ -58,6 +58,10 @@ import {
     saveDefaults,
 } from './save_migrations.js';
 import { clientStorage } from '../../client/client_storage.js';
+import {
+    PendingEscortCargoComponent, PendingEscortsComponent, pendingHires,
+    restorePendingHires,
+} from '../../spaceport/pending_escorts.js';
 
 /**
  * Persistent save game for the local player.
@@ -363,6 +367,43 @@ export const SaveData = t.intersection([
         // restorePlayerState to seed into `legalRecords` with the
         // scenario's systems in hand. Never written by this build.
         govtRecords: t.array(t.tuple([t.string, t.number])),
+        // `outfits` above is NOT the ship's loadout: the hull's stock
+        // outfits apply instead (issue #419). An empty `outfits` used to
+        // mean two things, "the pilot owns no outfits" (sold them all, or
+        // used up the only one) and "the writer had no outfit list" (the
+        // entity carried no OutfitsStateComponent), and the restore gave
+        // both the stock loadout, handing the first pilot its outfits
+        // back for free. Now an empty list means none, and this flag is
+        // the other case, set in two places only:
+        //  - extractSaveData, for an entity with no OutfitsStateComponent
+        //    (a bare hull that never entered a world: specs and tooling;
+        //    no path of this build saves a live pilot from one);
+        //  - the v2 -> v3 migration, for an older save whose list is
+        //    empty: a build before 2026-08-13 could write one for a hull
+        //    just bought at the shipyard, meaning its stock outfits
+        //    (save_migrations.ts materialiseDefaults).
+        // Optional, with no migration of its own: absent means the list
+        // is the loadout.
+        stockOutfits: t.boolean,
+        // The escorts hired at the bar that have not lifted off yet, each
+        // with what the trade center put in its hold (issue #341;
+        // PendingEscortsComponent and PendingEscortCargoComponent,
+        // spaceport/pending_escorts.ts). A hire is only a ship id until
+        // the lift-off builds its entity, so it is not in `escorts`; its
+        // fee is already out of `credits`. Without this the "Departed"
+        // checkpoint, and any save written between the bar and the
+        // lift-off, kept the payment and lost the ship. Restored onto the
+        // entity, the hires go in at the restored pilot's first system
+        // entry, as a lift-off would have put them in (system_entry.ts).
+        // Optional, with no migration, like `dominated`: absent means
+        // none, which is what every older save meant. Written only while
+        // a hire is waiting.
+        pendingHires: t.array(t.type({
+            // The hired hull's shïp global id.
+            ship: t.string,
+            // Its hold: commodity key -> tons, as `cargo` above.
+            cargo: t.array(t.tuple([t.string, t.number])),
+        })),
     }),
 ]);
 export type SaveData = t.TypeOf<typeof SaveData>;
@@ -482,6 +523,16 @@ export function extractSaveData(entity: Entity, systemId: string,
     if (controlBits) {
         save.plugins = [...controlBits.resolver.pluginOrder];
     }
+    const hires = pendingHires(entity);
+    if (hires.length > 0) {
+        save.pendingHires = hires.map(({ shipId, cargo }) =>
+            ({ ship: shipId, cargo: [...cargo] }));
+    }
+    if (!outfitsState) {
+        // No outfit list to write: the hull's stock loadout applies, which
+        // an empty `outfits` alone no longer says (see `stockOutfits`).
+        save.stockOutfits = true;
+    }
     const shipName = sanitizeShipName(
         entity.components.get(PlayerNamesComponent)?.ship);
     if (shipName !== undefined) {
@@ -511,6 +562,23 @@ export function extractSaveData(entity: Entity, systemId: string,
             .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
     }
     return save;
+}
+
+/**
+ * The loadout a save gives the hull it names, in OutfitsStateComponent's
+ * shape; undefined when the save holds no outfit list (`stockOutfits`), in
+ * which case the hull keeps its stock outfits. An EMPTY list is a loadout:
+ * the pilot owns no outfits, and must not get the stock ones back (issue
+ * #419). For the spawn path (client/player_start.ts), which sets it before
+ * the hull enters a world: the stock deriver skips a component that is
+ * already there.
+ */
+export function savedLoadout(save: Pick<SaveData, 'outfits' | 'stockOutfits'>):
+    Map<string, { count: number }> | undefined {
+    if (save.stockOutfits) {
+        return undefined;
+    }
+    return new Map(save.outfits.map(([id, count]) => [id, { count }]));
 }
 
 /** What restorePlayerState could not put on the entity. */
@@ -684,6 +752,13 @@ export function restorePlayerState(entity: Entity, save: SaveData,
     } else {
         entity.components.delete(StoredShipsComponent);
     }
+    // Replaced or removed, like the cooldowns above: the bar's hires that
+    // had not lifted off, for the first system entry to put in beside the
+    // pilot (system_entry.ts takes them as a lift-off would).
+    entity.components.delete(PendingEscortsComponent);
+    entity.components.delete(PendingEscortCargoComponent);
+    restorePendingHires(entity, (save.pendingHires ?? []).map(hire =>
+        ({ shipId: hire.ship, cargo: new Map(hire.cargo) })));
     if (save.autoAbortShips.length > 0) {
         // Back on the entity as it was; buildMissionShipSpawns drains it at
         // the restored pilot's first system entry.

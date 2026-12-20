@@ -45,7 +45,8 @@ import {
 import { FormationComponent, FormationMember } from '../nova_plugin/npc/index.js';
 import { PlanetComponent } from '../nova_plugin/travel/index.js';
 import {
-    ControlledByComponent, escortCopyKey, PlayerEscortComponent,
+    ControlledByComponent, escortCopyKey, PendingAutoAbortShip,
+    PendingAutoAbortShipsComponent, PlayerEscortComponent,
     PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import {
@@ -57,6 +58,7 @@ import {
     formationMemberOf, GateEmergence, takeCarriedEscorts,
 } from '../spaceport/landed_escorts.js';
 import { runLiftoffAutoAborts } from '../spaceport/mission_session.js';
+import type { PendingHire } from '../spaceport/pending_escorts.js';
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import {
     buildHiredEscort, FleetInsertionResult, insertEscortBatch,
@@ -117,6 +119,16 @@ export interface LostFighter {
     carrier: string;
     /** Global id of the bay wëap it was launched from. */
     bayWeaponId: string;
+}
+
+/** What one lift-off attempt has taken and not yet put anywhere (see
+ * FleetLedger's `holds`). */
+export interface LaunchHold {
+    readonly player: string;
+    /** The landed and lost escorts the attempt took off their rosters. */
+    escorts: CarriedEscort[];
+    /** The bar's hires it took off the docked hull. */
+    hires: PendingHire[];
 }
 
 export class FleetLedger {
@@ -240,6 +252,44 @@ export class FleetLedger {
      * (fighterjump)"). Taken by the system entry that shows it.
      */
     private abandonedFighters = 0;
+
+    /**
+     * ========================================================================
+     * WHAT A LIFT-OFF ATTEMPT IS HOLDING (issue #341)
+     * ========================================================================
+     *
+     * A spaceport lift-off takes the landed and lost escorts off their
+     * rosters and the bar's hires off the docked hull, and then AWAITS —
+     * the restock's data, the hulls', the mission ships', the insertion.
+     * Until that settles the fleet is on no roster and not yet in the
+     * world, and a save taken in between (the periodic save, closing the
+     * tab) used to write the bare hull: reopened, the escorts and the
+     * hires were gone. So the attempt files what it has taken here for as
+     * long as it holds it, and the save reads it as one more roster
+     * ({@link escortsToSave}) and as hires still pending
+     * ({@link heldHires}). The attempt releases the hold when it ends
+     * either way: on a failure everything is back on its roster by then,
+     * on a success the fleet is in the world.
+     */
+    private readonly holds = new Set<LaunchHold>();
+
+    /** Opens a hold for a lift-off of `player` that took `hires`. */
+    holdForLaunch(player: string, hires: readonly PendingHire[]): LaunchHold {
+        const hold: LaunchHold = { player, escorts: [], hires: [...hires] };
+        this.holds.add(hold);
+        return hold;
+    }
+
+    /** The attempt is over (see {@link holds}). */
+    releaseHold(hold: LaunchHold): void {
+        this.holds.delete(hold);
+    }
+
+    /** The hires lift-off attempts of `player` are holding right now. */
+    heldHires(player: string): PendingHire[] {
+        return [...this.holds].filter(hold => hold.player === player)
+            .flatMap(hold => hold.hires);
+    }
 
     /** Notes `count` of the local player's fighters abandoned at a jump. */
     noteAbandonedFighters(count: number): void {
@@ -503,8 +553,12 @@ export class FleetLedger {
      * port visit (takeEscortsForTransition).
      */
     async takeLandedEscortsRestocked(player: string,
-        gameData: SimulationGameData): Promise<CarriedEscort[]> {
+        gameData: SimulationGameData,
+        /** A lift-off's hold: the batch is on it from the moment it
+         * leaves the roster, restock included (see `holds`). */
+        hold?: LaunchHold): Promise<CarriedEscort[]> {
         const taken = this.takeLandedEscorts(player);
+        hold?.escorts.push(...taken);
         try {
             await restockCarriedEscorts(taken, {
                 getOutfit: id => gameData.data.Outfit.get(id),
@@ -515,6 +569,9 @@ export class FleetLedger {
             // The roster was emptied before the (network-bound) restock;
             // a failure there must not take the batch with it (issue #31).
             this.landed.push(...taken);
+            if (hold) {
+                hold.escorts = hold.escorts.filter(row => !taken.includes(row));
+            }
             throw e;
         }
         return taken;
@@ -537,8 +594,11 @@ export class FleetLedger {
      */
     escortsToSave(player: string, displayWorld: World | undefined):
         EscortToSave[] {
+        // A lift-off attempt's hold last: a row it still lists that is
+        // back on a roster, or in the world by now, is the same ship and
+        // is written once (collectEscortsToSave unions by identity).
         return collectEscortsToSave(player, displayWorld?.entities ?? [],
-            this.rosters);
+            [...this.rosters, ...[...this.holds].map(hold => hold.escorts)]);
     }
 
     /**
@@ -583,6 +643,7 @@ export class FleetLedger {
         this.jumping.length = 0;
         this.lost.length = 0;
         this.lostFighters.length = 0;
+        this.holds.clear();
         this.recentDeaths.clear();
         this.restoredSave = undefined;
         this.slotFloor = undefined;
@@ -922,6 +983,31 @@ export async function flushCarriedJumpEscorts(ctx: FleetContext,
 }
 
 /**
+ * The queue of auto-aborted missions' ships (PendingAutoAbortShipsComponent)
+ * that the last {@link prepareMissionShips} took off each player entity.
+ */
+const takenAutoAbortShips = new WeakMap<Entity, PendingAutoAbortShip[]>();
+
+/**
+ * Puts back the auto-aborted missions' queued ships that
+ * {@link prepareMissionShips} took off `playerEntity`, for a caller whose
+ * insertion then FAILED (a lift-off that rejected, issue #341; a system
+ * entry that failed with its world, issue #340). The ships built from the
+ * queue never reached a world that lasted, and the queue is spawned once:
+ * without this the retry found it empty and the ships never appeared. The
+ * OnAborts already ran and are not run again (their `onAbortPending` is
+ * off the batches kept here). A no-op when nothing was taken, or when the
+ * entity has a queue again.
+ */
+export function restoreAutoAbortShips(playerEntity: Entity): void {
+    const taken = takenAutoAbortShips.get(playerEntity);
+    takenAutoAbortShips.delete(playerEntity);
+    if (taken && !playerEntity.components.has(PendingAutoAbortShipsComponent)) {
+        playerEntity.components.set(PendingAutoAbortShipsComponent, taken);
+    }
+}
+
+/**
  * Mission special/aux ships entering with the player — the owning
  * client's half of the multiplayer design in mission_ship_plugin.ts.
  * Must run BEFORE the player entity is encoded into its own insertion
@@ -958,6 +1044,16 @@ export async function prepareMissionShips(gameData: SimulationGameData,
             await runLiftoffAutoAborts(playerEntity, gameData, universe);
         } catch (e) {
             console.warn('Failed to run lift-off auto-aborts:', e);
+        }
+        // The queue as the spawn below is about to take it (its OnAborts
+        // run), for a caller whose insertion then fails
+        // (restoreAutoAbortShips).
+        const queued = playerEntity.components.get(
+            PendingAutoAbortShipsComponent);
+        if (queued && queued.length > 0) {
+            takenAutoAbortShips.set(playerEntity, queued);
+        } else {
+            takenAutoAbortShips.delete(playerEntity);
         }
         return await buildMissionShipSpawns(playerEntity, playerUuid,
             systemId, gameData, universe, firstSlot, Math.random,

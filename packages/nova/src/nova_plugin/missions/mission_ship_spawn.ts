@@ -9,10 +9,11 @@ import { FiringGroupComponent, markDudeBooty, markImmuneToPlayer } from '../ship
 import { auxShipsMatchSystem, SystemInfo } from './mission_ship_logic.js';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import {
-    MISSION_ARRIVAL_BRAKE_MS, MISSION_ARRIVAL_SPEED,
-    MissionArrivalBrakeComponent, MissionShipComponent, missionJumpInDelayMs,
-    PendingMissionJumpComponent,
+    MissionShipComponent, missionJumpInDelayMs, PendingMissionJumpComponent,
 } from '../player/index.js';
+import {
+    beginArrivalBrake, HYPERSPACE_ARRIVAL_DISTANCE, HYPERSPACE_ARRIVAL_SPEED,
+} from '../travel/index.js';
 import {
     GOAL_CHASE_OFF, GOAL_ESCORT, GOAL_RESCUE, ShipObjective, shipsToSpawn, GOAL_NONE,
     GOAL_OBSERVE } from '../player/index.js';
@@ -21,7 +22,6 @@ import {
 } from '../npc/index.js';
 import {
     applyStartsDisabledData,
-    INITIAL_SPAWN_HALF_SIZE,
     makeHulk,
     jumpInState,
     makeNpcShip,
@@ -197,10 +197,19 @@ export async function navDefaultPosition(
     }
 }
 
+/**
+ * A mission ship that "appears randomly" (ShipStart 0 and 2, and the
+ * fallbacks) is scattered over a square of this half-size round the system
+ * centre, px, at rest. NOT MEASURED: it was the traffic's starting scatter
+ * too until #412 narrowed that one to the original's 800 px (reference wave
+ * 55, which did not look at mission ships), so this keeps its own constant.
+ */
+export const MISSION_SCATTER_HALF_SIZE = 2000;
+
 function scatter(random: () => number): Position {
     return new Position(
-        (random() * 2 - 1) * INITIAL_SPAWN_HALF_SIZE,
-        (random() * 2 - 1) * INITIAL_SPAWN_HALF_SIZE);
+        (random() * 2 - 1) * MISSION_SCATTER_HALF_SIZE,
+        (random() * 2 - 1) * MISSION_SCATTER_HALF_SIZE);
 }
 
 /**
@@ -440,19 +449,6 @@ function arrivesWithOwner(arrival: MissionShipArrival,
 }
 
 /**
- * How far from the SYSTEM CENTRE (not the player) a ShipStart 1 batch jumps
- * in, px: a uniform draw. MEASURED (reference "ShipStart 1 arrival delay
- * (wave 54)", finding 3): the first radar fixes of 36 arrivals lay
- * 1,584-2,216 px from the centre (mean 1,898, sd 166) whether the player
- * sat at the centre, 2,000 px off it or about 1,200 px off it after a
- * jump. A first fix comes 0-0.25 s after the arrival, about 165 px along
- * the braking track on average (MISSION_ARRIVAL_SPEED's straight-line
- * brake), so the arrival itself averages about 2,060 px with a spread of
- * about 140 px once that track is taken out: uniform 1,800-2,300.
- */
-export const MISSION_ARRIVAL_DISTANCE = { min: 1800, max: 2300 } as const;
-
-/**
  * How far a ShipStart 1 batch's bearing after a JUMP strays from the
  * direction of the system the player came from, radians either way.
  * MEASURED (wave 54, finding 4): arrivals into Bravo at 264-275 degrees
@@ -505,7 +501,7 @@ function drawJumpInBatch(ctx: SpawnContext): JumpInBatch {
         ? ctx.arrival.rotation.add(Math.PI
             + (ctx.random() * 2 - 1) * MISSION_ARRIVAL_BEARING_JITTER)
         : new Angle(ctx.random() * 2 * Math.PI);
-    const { min, max } = MISSION_ARRIVAL_DISTANCE;
+    const { min, max } = HYPERSPACE_ARRIVAL_DISTANCE;
     const distance = min + ctx.random() * (max - min);
     return { delayMs: missionJumpInDelayMs(ctx.random), bearing, distance };
 }
@@ -514,8 +510,8 @@ function drawJumpInBatch(ctx: SpawnContext): JumpInBatch {
  * Where one ship of a ShipStart 1 batch comes out of hyperspace: on the
  * batch's lane (its bearing and distance from the system centre), up to
  * MISSION_ARRIVAL_SPREAD to either side, flying straight for the centre at
- * MISSION_ARRIVAL_SPEED (the arrival brake then takes it down to its
- * cruise: MissionArrivalBrake).
+ * HYPERSPACE_ARRIVAL_SPEED (the arrival brake then takes it down to its
+ * cruise: ArrivalBrake).
  */
 function jumpInBatchState(batch: JumpInBatch, random: () => number) {
     const out = batch.bearing.getUnitVector();
@@ -527,7 +523,7 @@ function jumpInBatchState(batch: JumpInBatch, random: () => number) {
     return {
         position,
         rotation: inward.angle,
-        velocity: inward.scale(MISSION_ARRIVAL_SPEED),
+        velocity: inward.scale(HYPERSPACE_ARRIVAL_SPEED),
     };
 }
 
@@ -637,8 +633,8 @@ async function buildShip(ctx: SpawnContext, missionId: string,
             ? alreadyHereState(options.startOne.near, ctx.random)
         : options.shipStart === 1
             // An aux ship (AuxShips have no ShipStart): ordinary traffic's
-            // jump-in.
-            ? jumpInState(shipData, { next: ctx.random })
+            // jump-in, with its arrival brake (below).
+            ? jumpInState({ next: ctx.random })
             : options.shipStart < 0 && options.navDefault
             ? {
                 // On top of the nav default, at rest (wave 29's hulks).
@@ -655,6 +651,12 @@ async function buildShip(ctx: SpawnContext, missionId: string,
             };
     const ship = makeNpcShip(shipData, dude.aiType, dude.govt,
         state.position, state.rotation, state.velocity);
+    if (options.shipStart === 1 && !arrival && !options.replace
+        && !options.startOne) {
+        // It comes in by jumpInState (above): ordinary traffic's arrival,
+        // so ordinary traffic's brake (reference wave 55, #412).
+        beginArrivalBrake(ship);
+    }
     markImmuneToPlayer(ship, dude);
     markDudeBooty(ship, dude);
     if (options.name) {
@@ -747,17 +749,14 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         && !arrival && !options.replace) {
         // Bible: "after a short delay": the batch's one random 2.0-4.0 s
         // (MISSION_JUMP_IN_DELAY_MS, wave 54). Then the arrival brake takes
-        // it from MISSION_ARRIVAL_SPEED to its cruise. Aux ships have no
+        // it from HYPERSPACE_ARRIVAL_SPEED to its cruise. Aux ships have no
         // ShipStart field.
         ship.components.set(PendingMissionJumpComponent, {
             remainingMs: options.startOne.batch.delayMs,
             movement: ship.components.get(MovementStateComponent)!,
         });
         ship.components.delete(MovementStateComponent);
-        ship.components.set(MissionArrivalBrakeComponent, {
-            fromSpeed: MISSION_ARRIVAL_SPEED,
-            remainingMs: MISSION_ARRIVAL_BRAKE_MS,
-        });
+        beginArrivalBrake(ship);
     }
 
     const npc = ship.components.get(NpcComponent);

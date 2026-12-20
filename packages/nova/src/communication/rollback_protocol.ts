@@ -1900,6 +1900,19 @@ export const STATE_HASH_INTERVAL = 60;
 //    caed03c3d082a0ee), and the join gate keeps older and newer builds
 //    apart.
 //
+//    Also under 9, no further bump: ordinary NPC traffic jumps in like the
+//    original's (reference wave 55, #412). The arrival brake's component
+//    is no longer a mission ship's alone: MissionArrivalBrake is now
+//    ArrivalBrake (travel/arrival_brake.ts; the same two numbers), which
+//    every düde ship, flët and përs that jumps in wears for its first
+//    0.8 s, through snapshots and the wire. Sim rule alongside: such a
+//    ship arrives 1,800-2,300 px from the system centre at 1,450 px/s
+//    where it came in 1,000 px + 3 s of its own top speed out, at that
+//    speed, and each arrival draws twice (bearing, distance) where it drew
+//    once. No input or message kind changes. The derived wire schema
+//    fingerprint changes (caed03c3d082a0ee -> ff28554b7b3c5f04), and the
+//    join gate keeps older and newer builds apart.
+//
 //    Also under 9, no further bump (maintainer's standing ruling for
 //    schema-only changes): a catch-up names the request it answers (#441).
 //    joinRequest and catchUp gain an OPTIONAL `request`, which a peer sets
@@ -1907,7 +1920,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    and the relay repeats; a reply with another one is ignored. catchUp
 //    also gains an OPTIONAL `unclocked`, which only a relay driven by hand
 //    (specs) sets: any other catchUp confirms its `settled` like a tickSync.
-//    The derived wire schema fingerprint changes (caed03c3d082a0ee ->
+//    The derived wire schema fingerprint changes (ff28554b7b3c5f04 ->
 //    083637312fe9190e), and the join gate keeps older and newer builds
 //    apart.
 

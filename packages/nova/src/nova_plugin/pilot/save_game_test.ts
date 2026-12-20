@@ -151,14 +151,27 @@ describe('save_game schema', () => {
         expect(data).toEqual(SAMPLE);
     });
 
-    it('extracts an empty outfit list when the ship has no outfits', () => {
-        const entity = new Entity('player');
-        entity.components.set(ShipComponent, { id: 'nova:164' });
-        const data = extractSaveData(entity, 'nova:131');
-        expect(data).toEqual({
-            ...saveDefaults(), ship: 'nova:164', outfits: [], system: 'nova:131',
+    it('extracts an empty outfit list, marked as no list at all, when the '
+        + 'ship has no outfit component (issue #419)', () => {
+            const entity = new Entity('player');
+            entity.components.set(ShipComponent, { id: 'nova:164' });
+            const data = extractSaveData(entity, 'nova:131');
+            expect(data).toEqual({
+                ...saveDefaults(), ship: 'nova:164', outfits: [],
+                system: 'nova:131', stockOutfits: true,
+            });
         });
-    });
+
+    it('extracts an unmarked empty list for a ship that owns no outfits '
+        + '(issue #419)', () => {
+            const entity = new Entity('player');
+            entity.components.set(ShipComponent, { id: 'nova:164' });
+            entity.components.set(OutfitsStateComponent, new Map());
+            expect(extractSaveData(entity, 'nova:131')).toEqual({
+                ...saveDefaults(), ship: 'nova:164', outfits: [],
+                system: 'nova:131',
+            });
+        });
 
     it('returns undefined when the entity has no ship component', () => {
         const entity = new Entity('not a ship');
@@ -277,7 +290,7 @@ describe('save_game schema', () => {
             expect(emptied.autoAbortShips).toEqual([]);
             expect(emptied).toEqual({
                 ...saveDefaults(), ship: 'nova:164', outfits: [],
-                system: 'nova:130',
+                system: 'nova:130', stockOutfits: true,
             });
             const bare = new Entity('bare');
             restorePlayerState(bare, decodeSave(encodeSave(emptied))!);
@@ -360,7 +373,7 @@ describe('save_game schema', () => {
             const drained = extractSaveData(entity, 'nova:130')!;
             expect(drained).toEqual({
                 ...saveDefaults(), ship: 'nova:164', outfits: [],
-                system: 'nova:130',
+                system: 'nova:130', stockOutfits: true,
             });
         });
 

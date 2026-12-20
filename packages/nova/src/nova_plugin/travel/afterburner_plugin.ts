@@ -2,6 +2,7 @@ import { GetEntity } from 'nova_ecs/arg_types';
 import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
 import { MovementPhysicsComponent, MovementStateComponent, MovementSystem } from 'nova_ecs/plugins/movement_plugin';
+import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { System } from 'nova_ecs/system';
 import { DisabledComponent } from '../ship/index.js';
@@ -10,10 +11,8 @@ import {
     IonizationComponent, IonizationRechargeSystem, ionSlowdown,
 } from '../ship/index.js';
 import { JumpComponent, JumpSequenceSystem, JUMP_BASE_SPEED, jumpBurnMs, jumpRate } from './jump_plugin.js';
-import {
-    MissionArrivalBrakeComponent, missionArrivalBrakeCap,
-    ShipControlStateComponent, StrictPlayComponent,
-} from '../player/index.js';
+import { ShipControlStateComponent, StrictPlayComponent } from '../player/index.js';
+import { ArrivalBrakeComponent, arrivalBrakeCap, ArrivalBrakeType } from './arrival_brake.js';
 import { ControlShipSystem } from './ship_controller_plugin.js';
 import { getShipMovementPhysics, ShipPhysicsComponent } from '../ship/index.js';
 
@@ -124,10 +123,10 @@ export function decayedSpeedCap(ceiling: number, speed: number,
  * speed exactly at departure. Ionization still slows turning, but the
  * hyperdrive burn itself is not ion-slowed.
  *
- * A ShipStart 1 mission ship's ARRIVAL BRAKE (MissionArrivalBrake,
- * player/mission_ship_component.ts) replaces the overspeed bleed while it
- * lasts: the cap is missionArrivalBrakeCap, a straight line from the
- * arrival speed down to the hull's cap over MISSION_ARRIVAL_BRAKE_MS, and
+ * A hyperspace arrival's ARRIVAL BRAKE (ArrivalBrake, arrival_brake.ts:
+ * ordinary NPC traffic and ShipStart 1 mission ships) replaces the overspeed bleed while it
+ * lasts: the cap is arrivalBrakeCap, a straight line from the
+ * arrival speed down to the hull's cap over HYPERSPACE_ARRIVAL_BRAKE_MS, and
  * the velocity is cut to it here, so an INERTIALESS hull (whose movement
  * does not clamp to the cap) brakes the same way. Counted down here and
  * taken off the ship when it runs out.
@@ -140,7 +139,7 @@ export const EffectiveMovementPhysicsSystem = new System({
         Optional(IonizationComponent),
         Optional(JumpComponent),
         Optional(DisabledComponent), Optional(StrictPlayComponent),
-        Optional(MissionArrivalBrakeComponent), GetEntity] as const,
+        Optional(ArrivalBrakeComponent), GetEntity] as const,
     step(shipPhysics, movementPhysics, movementState, time,
         controlState, fuel, ionization, jump, disabled,
         strictPlay, arrivalBrake, entity) {
@@ -178,9 +177,9 @@ export const EffectiveMovementPhysicsSystem = new System({
             // own, so no overspeed is left for the slow bleed below.
             arrivalBrake.remainingMs -= time.delta_ms;
             if (arrivalBrake.remainingMs <= 0) {
-                entity.components.delete(MissionArrivalBrakeComponent);
+                entity.components.delete(ArrivalBrakeComponent);
             }
-            const cap = missionArrivalBrakeCap(arrivalBrake, ceiling);
+            const cap = arrivalBrakeCap(arrivalBrake, ceiling);
             movementPhysics.maxVelocity = cap;
             if (movementState.velocity.length > cap) {
                 movementState.velocity =
@@ -231,6 +230,10 @@ export const EffectiveMovementPhysicsSystem = new System({
 export const AfterburnerPlugin: Plugin = {
     name: 'AfterburnerPlugin',
     build(world) {
+        // The arrival brake rides insertion records, snapshots and the
+        // wire (arrival_brake.ts); this plugin's system runs it.
+        world.resources.get(SerializerResource)
+            ?.addComponent(ArrivalBrakeComponent, ArrivalBrakeType);
         world.addSystem(EffectiveMovementPhysicsSystem);
     },
     remove(world) {

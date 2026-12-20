@@ -20,11 +20,14 @@ import type { Cargo } from '../nova_plugin/ship/index.js';
  * follow the player through jumps and gates (PlayerEscortComponent and
  * the sweep systems in nova_plugin/escorts/player_escort_plugin.ts) and are
  * written into the save as whole serialized entities (`escorts`, added
- * in SAVE_VERSION 2 — see save_game.ts, `SavedEscort`). What is NOT
- * saved is this component itself: it is display-side bookkeeping on the
- * docked ship, popped by browser.ts at lift-off, and it is not part of
- * SaveData — so a save written while docked, between hiring at the bar
- * and lifting off, does not carry the not-yet-spawned hires.
+ * in SAVE_VERSION 2 — see save_game.ts, `SavedEscort`). Until then a hire
+ * is only this component's ship id (and its hold, below), and the save
+ * carries both as `pendingHires` (issue #341): the fee is out of the
+ * saved credits from the moment the bar is left, so the "Departed"
+ * checkpoint, and a save written between the bar and the lift-off, must
+ * hold the ship it paid for. A restored pilot's hires go in at its first
+ * system entry. The component is still never serialized into an insertion
+ * record: the lift-off pops it first.
  */
 export const PendingEscortsComponent =
     new Component<string[]>('PendingEscorts');
@@ -47,7 +50,7 @@ export const PendingEscortsComponent =
  * serialized (the lift-off pops both through {@link takePendingHires}
  * before the hull is encoded), carried across a hull swap with it
  * (shipyard_rules' CARRIED_COMPONENTS, mission_session's changeHeldHull),
- * and not in the save. Alignment holds because the pending list is only
+ * and saved with it (`pendingHires`). Alignment holds because the pending list is only
  * ever APPENDED to (commitPendingEscorts) or moved WHOLE (the pops and
  * their put-backs); nothing removes a single hire. Written copy-on-write
  * ({@link setPendingHireCargo}), so a hull a rollback goes back to keeps

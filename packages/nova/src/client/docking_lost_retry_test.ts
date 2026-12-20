@@ -299,8 +299,13 @@ describe('the docking frame takes the lost roster at a lift-off (issue #257)',
                     expect(fleet.jumping).toEqual([]);
                     // The re-run: the landed escort leaves the pad restocked,
                     // the lost one exactly as it stood.
+                    // (The spaceport launch pauses before it tries again,
+                    // issue #341; the gate lift-off re-runs at once.)
                     playerRejects = false;
-                    await runDockingFrame(runtime, live);
+                    for (let i = 0; i < 200
+                        && state.state.kind !== 'inSpace'; i++) {
+                        await runDockingFrame(runtime, live);
+                    }
                     expect(inserted.length).toBe(3);
                     expect(inserted[0]).toBe(PLAYER);
                     expect(state.state.kind).toBe('inSpace');

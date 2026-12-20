@@ -80,6 +80,9 @@ function loadAnywayExplanation(missing: readonly MissingSaveContent[]):
             ? ['the ship is replaced by the starting ship'] : [],
         ...missing.some(m => m.kind === 'outfit')
             ? ['the missing outfits are left off'] : [],
+        ...missing.some(m => m.kind === 'hire')
+            ? ['the hired escorts that had not yet lifted off and whose '
+                + 'ships are missing are let go'] : [],
     ];
     return `${LOAD_ANYWAY_BUTTON} flies the pilot without it (`
         + `${losses.join(' and ')}) and notes the load in the pilot's `
@@ -124,18 +127,36 @@ export function recordLoadAnyway(saveKey: string, save: SaveData,
 }
 
 /**
- * `save` without the outfits `missing` names, for a Load Anyway: a
- * missing outfit cannot be built, and kept in the save it would refuse
- * the pilot again at the next entry. (A missing ship needs nothing here:
- * the player start already falls back to the chär's ship for an id the
- * data does not define, and drops the saved outfits with it.)
+ * `save` without the outfits and the pending hires `missing` names, for a
+ * Load Anyway: a missing outfit cannot be built, a hire's missing hull
+ * cannot be loaded (and fails the system entry that would launch it),
+ * and kept in the save either would refuse the pilot again at the next
+ * entry. (A missing ship needs nothing here: the player start already
+ * falls back to the chär's ship for an id the data does not define, and
+ * drops the saved outfits with it.)
  */
-export function withoutMissingOutfits(save: SaveData,
+export function withoutMissingContent(save: SaveData,
     missing: readonly MissingSaveContent[]): SaveData {
-    const gone = new Set(missing.filter(m => m.kind === 'outfit')
-        .map(m => m.id));
-    return gone.size === 0 ? save
-        : { ...save, outfits: save.outfits.filter(([id]) => !gone.has(id)) };
+    const ids = (kind: MissingSaveContent['kind']) => new Set(
+        missing.filter(m => m.kind === kind).map(m => m.id));
+    const outfits = ids('outfit');
+    const hires = ids('hire');
+    if (outfits.size === 0 && hires.size === 0) {
+        return save;
+    }
+    const kept = { ...save };
+    if (outfits.size > 0) {
+        kept.outfits = save.outfits.filter(([id]) => !outfits.has(id));
+    }
+    if (hires.size > 0 && save.pendingHires) {
+        const left = save.pendingHires.filter(({ ship }) => !hires.has(ship));
+        if (left.length > 0) {
+            kept.pendingHires = left;
+        } else {
+            delete kept.pendingHires;
+        }
+    }
+    return kept;
 }
 
 /** A successful entry: the active pilot's save validated. */

@@ -13,10 +13,13 @@ import { FiringGroupComponent } from '../ship/index.js';
 import { EscortPayrollComponent } from '../player/index.js';
 import { ArmorComponent } from '../ship/index.js';
 import {
-    MISSION_ARRIVAL_BRAKE_MS, MISSION_ARRIVAL_SPEED, MISSION_JUMP_IN_DELAY_MS,
-    MissionArrivalBrakeComponent, MissionShipComponent,
+    MISSION_JUMP_IN_DELAY_MS, MissionShipComponent,
     PendingMissionJumpComponent,
 } from '../player/index.js';
+import {
+    ArrivalBrakeComponent, HYPERSPACE_ARRIVAL_BRAKE_MS,
+    HYPERSPACE_ARRIVAL_DISTANCE, HYPERSPACE_ARRIVAL_SPEED,
+} from '../travel/index.js';
 import { ShipComponent } from '../ship/index.js';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
@@ -28,8 +31,8 @@ import {
     liveMissionShips,
     MISSION_ALREADY_HERE_DISTANCE,
     MISSION_ARRIVAL_BEARING_JITTER,
-    MISSION_ARRIVAL_DISTANCE,
     MISSION_ARRIVAL_SPREAD,
+    MISSION_SCATTER_HALF_SIZE,
     MISSION_SHIP_NO_DEPART_MS,
     MissionShipUniverse,
 } from './mission_ship_spawn.js';
@@ -1168,7 +1171,7 @@ describe('buildMissionShipSpawns: a ShipStart 1 batch (reference wave 54, '
         });
 
     it('brings the batch in together about 2,000 px from the system '
-        + 'centre, flying straight at it at MISSION_ARRIVAL_SPEED, braking',
+        + 'centre, flying straight at it at HYPERSPACE_ARRIVAL_SPEED, braking',
         async () => {
             for (let seed = 1; seed <= 25; seed++) {
                 const ships = await batch({}, seeded(seed)).ships;
@@ -1178,22 +1181,22 @@ describe('buildMissionShipSpawns: a ShipStart 1 batch (reference wave 54, '
                     const { x, y } = movement.position;
                     const out = Math.hypot(x, y);
                     expect(out).withContext(context).toBeGreaterThanOrEqual(
-                        MISSION_ARRIVAL_DISTANCE.min);
+                        HYPERSPACE_ARRIVAL_DISTANCE.min);
                     expect(out).withContext(context).toBeLessThanOrEqual(
-                        Math.hypot(MISSION_ARRIVAL_DISTANCE.max,
+                        Math.hypot(HYPERSPACE_ARRIVAL_DISTANCE.max,
                             MISSION_ARRIVAL_SPREAD));
                     const { velocity } = movement;
                     expect(velocity.length).withContext(context)
-                        .toBeCloseTo(MISSION_ARRIVAL_SPEED, 6);
+                        .toBeCloseTo(HYPERSPACE_ARRIVAL_SPEED, 6);
                     // Straight at the centre, nose first.
                     expect((velocity.x * x + velocity.y * y)
                         / (velocity.length * out)).toBeCloseTo(-1, 9);
                     expect(movement.rotation.distanceTo(
                         velocity.angle).angle).toBeCloseTo(0, 9);
                     expect(ships[index].components.get(
-                        MissionArrivalBrakeComponent)).toEqual({
-                            fromSpeed: MISSION_ARRIVAL_SPEED,
-                            remainingMs: MISSION_ARRIVAL_BRAKE_MS,
+                        ArrivalBrakeComponent)).toEqual({
+                            fromSpeed: HYPERSPACE_ARRIVAL_SPEED,
+                            remainingMs: HYPERSPACE_ARRIVAL_BRAKE_MS,
                         });
                 }
                 // Within about 300 px of each other.
@@ -1225,11 +1228,11 @@ describe('buildMissionShipSpawns: a ShipStart 1 batch (reference wave 54, '
             const [straight] = await batch({ total: 1 }, () => 0.5,
                 undefined, fromTheWest).ships;
             const middle = pending(straight).movement.position;
-            expect(middle.x).toBeCloseTo(-(MISSION_ARRIVAL_DISTANCE.min
-                + MISSION_ARRIVAL_DISTANCE.max) / 2, 6);
+            expect(middle.x).toBeCloseTo(-(HYPERSPACE_ARRIVAL_DISTANCE.min
+                + HYPERSPACE_ARRIVAL_DISTANCE.max) / 2, 6);
             expect(middle.y).toBeCloseTo(0, 6);
             const lateral = Math.atan2(MISSION_ARRIVAL_SPREAD,
-                MISSION_ARRIVAL_DISTANCE.min) * 180 / Math.PI;
+                HYPERSPACE_ARRIVAL_DISTANCE.min) * 180 / Math.PI;
             for (let seed = 1; seed <= 25; seed++) {
                 for (const ship of await batch({}, seeded(seed),
                     undefined, fromTheWest).ships) {
@@ -1261,7 +1264,7 @@ describe('buildMissionShipSpawns: a ShipStart 1 batch (reference wave 54, '
                 for (const ship of ships) {
                     expect(ship.components.has(PendingMissionJumpComponent))
                         .toBeFalse();
-                    expect(ship.components.has(MissionArrivalBrakeComponent))
+                    expect(ship.components.has(ArrivalBrakeComponent))
                         .toBeFalse();
                     const movement =
                         ship.components.get(MovementStateComponent)!;
@@ -1315,5 +1318,13 @@ describe('buildMissionShipSpawns: a ShipStart 1 batch (reference wave 54, '
                     .toBeFalse();
             }
             expect(shipObjective.arrived).toBeTrue();
+        });
+});
+
+describe("a mission's randomly placed ships (ShipStart 0 and 2)", () => {
+    it('keep their own, unmeasured, +-2,000 px square: #412 narrowed the '
+        + "traffic's starting scatter only", () => {
+            // Reference wave 55 measured ordinary traffic, not these.
+            expect(MISSION_SCATTER_HALF_SIZE).toBe(2000);
         });
 });
