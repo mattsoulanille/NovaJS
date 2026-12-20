@@ -40,6 +40,7 @@ import {
     saveControlsOverride, saveGameSettings, savePilotProfile,
 } from './client_prefs.js';
 import {
+    anchorCopyPoint, anchorRestoredSave,
     appendCheckpoint, checkpointState, decodeHistoryValue, historyKeyFor,
     loadHistory, OpenAtDepartureResult, PilotHistory, PilotHistoryCodec,
     removeHistory, rewindToLastDeparture, truncateAfter, writeHistory,
@@ -1109,7 +1110,11 @@ function checkpointPilotFile(id: string, checkpointIndex: number,
     // is plain JSON — it came out of JSON.parse — so a structured clone
     // is the same deep copy cloneJson makes, without pretending its
     // `unknown`-typed base and patch values are known to be JsonValue.)
-    const truncated = structuredClone(truncateAfter(history, checkpointIndex));
+    // A copy at a checkpoint that is not a departure is anchored there
+    // ("Copied at: ..."), or opening it at its last departure would rewind
+    // it to the departure before (issue #450).
+    const truncated = anchorCopyPoint(
+        structuredClone(truncateAfter(history, checkpointIndex)));
     const name = checkpointCopyName(record.name, checkpoint.label);
     const file: PilotFile = {
         format: PILOT_FILE_FORMAT,
@@ -1402,6 +1407,33 @@ export function forkDefaultName(id: string, at: ForkPoint,
         name = checkpointCopyName(record.name, label);
     }
     return uniquePilotName(name, registry.pilots);
+}
+
+/** The part of the pilot store (client/pilot_store.ts) a restore needs. */
+export interface SetAsideCopies {
+    contestedBackups(saveKey: string): readonly { key: string }[];
+    restoreBackup(backupKey: string): Promise<boolean>;
+}
+
+/**
+ * The Open Pilot dialog's Restore copy...: gives pilot `id` its newest
+ * set-aside copy (`copies`, the pilot store: the save it replaces is set
+ * aside in turn), then records the restored save in the pilot's history as
+ * an open-time anchor (anchorRestoredSave), so opening it with "Open
+ * pilots at their last departure" on keeps the copy instead of rewinding
+ * it to the departure the history names (issue #450). Resolves the pilot
+ * restored, or undefined when it or its copy is gone (nothing changed).
+ */
+export async function restoreSetAsideCopy(id: string, copies: SetAsideCopies,
+    storage?: PrefsStorage, at: number = Date.now()):
+    Promise<PilotRecord | undefined> {
+    const pilot = loadRegistry(storage).pilots.find(p => p.id === id);
+    const [setAside] = pilot ? copies.contestedBackups(pilot.saveKey) : [];
+    if (!pilot || !setAside || !await copies.restoreBackup(setAside.key)) {
+        return undefined;
+    }
+    anchorRestoredSave(pilot.saveKey, storage, at);
+    return pilot;
 }
 
 /**
