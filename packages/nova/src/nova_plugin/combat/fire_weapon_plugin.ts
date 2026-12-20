@@ -43,19 +43,19 @@ import { ExplodingComponent, ExplodingFinishedSystem } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { applyExitPoint, closestExitPointIndex, ExitPointData, getExitPointData } from './exit_point.js';
 import { FiringGroup, FiringGroupComponent } from '../ship/index.js';
-import { isInFlock, pointDefenseFlockFacts } from './flock.js';
+import { isInFlock, pointDefenseInFlock, pointDefenseTargetCovered } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { GovtComponent } from '../core/index.js';
 import { firstOrderLead, firstOrderWithFallback } from './guidance.js';
 import { isHostileTarget, isPointDefenseEnemy } from './hostility.js';
-import { PointDefenseCandidate, selectPointDefenseTarget } from './point_defense.js';
+import { PointDefenseCandidate, PointDefenseKind, selectPointDefenseTarget } from './point_defense.js';
 import { certainlyBeyond } from '../core/index.js';
 import { ShipComponent, ShipDataComponent, ShipDataProvider } from '../ship/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { WeaponsStateComponent } from '../ship/index.js';
 import { aimsTurretsAccurately } from '../player/index.js';
 import { burstSize, ShotEnd, submunitionFires } from './submunition_rule.js';
-import { engineLimitsOf, roomRulesOf, ShotFamilyBudget, splitFamilyBudget } from '../core/index.js';
+import { engineLimitsOf, PointDefenseRule, roomRulesOf, ShotFamilyBudget, splitFamilyBudget } from '../core/index.js';
 
 // Re-exported so the ~40 existing importers of these three keep working.
 export { OwnerComponent, SourceComponent, VulnerableToPD };
@@ -387,6 +387,80 @@ function getPointDefenseIndex(
     return index;
 }
 
+/** The turret's side of every question a PointDefensePrey answers. */
+interface PointDefenseViewer {
+    viewerUuid: string;
+    viewerEntity: Entity;
+    source: string;
+    entities: EntityMap;
+    getEntity: (uuid: string) => Entity | undefined;
+    coverRule: PointDefenseRule;
+    gameData: SimulationGameDataInterface;
+    now: number;
+    systemId: string | undefined;
+}
+
+/**
+ * Something PD-vulnerable in a turret's reach. The facts that cost something
+ * (the flock walks, the hostility verdict) are worked out when the choice asks
+ * for them, which for most of what is in reach it never does: it is farther
+ * than prey already found, or a missile flying at somebody else. Each is a pure
+ * function of the world, which does not change during a choice.
+ */
+class PointDefensePrey implements PointDefenseCandidate {
+    readonly uuid: string;
+    readonly movement: MovementState;
+    readonly kind: PointDefenseKind;
+    readonly owner: string;
+    readonly target: string | undefined;
+    private readonly entity: Entity;
+
+    constructor(row: PointDefenseRow, readonly distanceSquared: number,
+        private readonly viewer: PointDefenseViewer) {
+        const [movement, owner, uuid, target, entity] = row;
+        this.movement = movement;
+        this.uuid = uuid;
+        this.entity = entity;
+        this.kind = entity.components.has(ShipComponent)
+            ? 'fighter' : 'missile';
+        this.owner = owner?.owner ?? uuid;
+        this.target = target?.target;
+    }
+
+    // inFlock is checked for MISSILES too, and deliberately: a shot fired by
+    // our escort carries that escort as its owner, so only the flock walk (not
+    // the owner comparison) recognises it as ours.
+    get inFlock() {
+        const { viewerUuid, source, getEntity } = this.viewer;
+        return pointDefenseInFlock(this.uuid, this.entity,
+            this.kind === 'fighter', viewerUuid, source, getEntity);
+    }
+
+    get targetCovered() {
+        const { source, coverRule, getEntity } = this.viewer;
+        return pointDefenseTargetCovered(this.entity, this.kind === 'fighter',
+            source, coverRule, getEntity);
+    }
+
+    get hostile() {
+        if (this.kind !== 'fighter') {
+            return false;
+        }
+        // The same three filters the nearest-hostile scan applies
+        // (hostility.ts): a hulk in its death throes, a ship dead in space,
+        // and a ship this one cannot see are not targets. Without them a
+        // hostile wreck's stale 'attack' posture could keep a turret firing
+        // into it. And shïp Flags2 0x0004 (A13 wave 41; GUESS for PD).
+        const { components } = this.entity;
+        return !components.has(ExplodingComponent)
+            && !components.has(DisabledComponent)
+            && isTargetable(components.get(CloakActiveComponent),
+                this.viewer.viewerEntity.components.get(CloakScannerComponent))
+            && !components.get(ShipDataComponent)?.untargetable
+            && isPointDefenseEnemy(this.uuid, this.entity, this.viewer);
+    }
+}
+
 /**
  * Attaches (and removes) the point defense marker on SHIPS, from the
  * ship class's own data.
@@ -576,93 +650,65 @@ export abstract class WeaponEntry {
      */
     private choosePointDefenseTarget(exitPoint: Position, source: string,
         ownerUuid: string, firer: Entity) {
+        const { entities } = this;
         const viewerUuid = ownerUuid ?? source;
-        const viewerEntity = this.entities.get(viewerUuid) ?? firer;
-        const myScanner = viewerEntity.components.get(CloakScannerComponent);
-        const getEntity = (uuid: string) => this.entities.get(uuid);
-        // Whom this turret covers besides its own ship (room rule).
-        const coverRule = roomRulesOf(this.entities).pointDefense;
-
-        const candidates: (PointDefenseCandidate
-            & { movement: MovementState })[] = [];
-        const range = Math.sqrt(this.pointDefenseRangeSquared);
-        const consider = (row: PointDefenseRow) => {
-            const [movement, candidateOwner, uuid, candidateTarget, entity] = row;
-            // Far candidates are rejected without building the offset;
-            // the exact test below decides the rest.
-            const position = movement.position;
-            if (certainlyBeyond(position.x, exitPoint.x, range)
-                || certainlyBeyond(position.y, exitPoint.y, range)) {
-                return;
-            }
-            const distanceSquared =
-                position.subtract(exitPoint).lengthSquared;
-            if (distanceSquared > this.pointDefenseRangeSquared) {
-                return;
-            }
-            const isShip = entity.components.has(ShipComponent);
-            if (isShip) {
-                // The same three filters the nearest-hostile scan
-                // applies (hostility.ts): a hulk in its death throes, a
-                // ship dead in space, and a ship this one cannot see are
-                // not targets. Without them a hostile wreck's stale
-                // 'attack' posture could keep a turret firing into it.
-                if (entity.components.has(ExplodingComponent)
-                    || entity.components.has(DisabledComponent)
-                    || !isTargetable(
-                        entity.components.get(CloakActiveComponent),
-                        myScanner)
-                    // shïp Flags2 0x0004 (A13 wave 41; GUESS for PD).
-                    || entity.components.get(ShipDataComponent)
-                        ?.untargetable) {
-                    return;
-                }
-            }
-            candidates.push({
-                uuid,
-                kind: isShip ? 'fighter' : 'missile',
-                distanceSquared,
-                owner: candidateOwner?.owner ?? uuid,
-                target: candidateTarget?.target,
-                hostile: isShip && isPointDefenseEnemy(uuid, entity, {
-                    viewerUuid,
-                    viewerEntity,
-                    entities: this.entities,
-                    gameData: this.gameData,
-                    now: this.time.time,
-                    systemId: this.systemId,
-                }),
-                // inFlock is checked for MISSILES too, and deliberately: a
-                // shot fired by our escort carries that escort as its
-                // owner, so only the flock walk (not the owner comparison)
-                // recognises it as ours. targetCovered: the room's rule.
-                ...pointDefenseFlockFacts(uuid, entity, isShip, viewerUuid,
-                    source, coverRule, getEntity),
-                movement,
-            });
-        };
+        const rangeSquared = this.pointDefenseRangeSquared;
+        const range = Math.sqrt(rangeSquared);
+        let rows: readonly PointDefenseRow[];
+        let near: readonly number[] | undefined;
         if (spatialBroadphase.enabled) {
             const index = getPointDefenseIndex(
-                this.world, this.entities, this.runQuery);
-            const near = index.grid.near(
-                exitPoint.x, exitPoint.y, range, index.near);
-            for (let k = 0; k < near.length; k++) {
-                const row = index.rows[near[k]];
-                if (!this.entities.has(row[2])) {
-                    continue;
-                }
-                consider(row);
-            }
+                this.world, entities, this.runQuery);
+            rows = index.rows;
+            // (selectPointDefenseTarget's answer does not depend on order.)
+            near = index.grid.near(
+                exitPoint.x, exitPoint.y, range, index.near, false);
         } else {
-            for (const row of this.runQuery(PointDefenseQuery)) {
-                consider(row);
-            }
+            rows = this.runQuery(PointDefenseQuery);
+        }
+        const count = near ? near.length : rows.length;
+        if (count === 0) {
+            return undefined;
         }
 
-        return selectPointDefenseTarget(candidates, {
+        // Nothing below writes anything, so what is in reach can be gathered
+        // first and its facts worked out only as the choice asks for them.
+        const viewer: PointDefenseViewer = {
+            viewerUuid,
+            viewerEntity: entities.get(viewerUuid) ?? firer,
+            source,
+            entities,
+            getEntity: uuid => entities.get(uuid),
+            // Whom this turret covers besides its own ship (room rule).
+            coverRule: roomRulesOf(entities).pointDefense,
+            gameData: this.gameData,
+            now: this.time.time,
+            systemId: this.systemId,
+        };
+        const prey: PointDefensePrey[] = [];
+        for (let k = 0; k < count; k++) {
+            const row = rows[near ? near[k] : k];
+            // Far candidates are rejected without building the offset;
+            // the exact test below decides the rest.
+            const position = row[0].position;
+            if (certainlyBeyond(position.x, exitPoint.x, range)
+                || certainlyBeyond(position.y, exitPoint.y, range)) {
+                continue;
+            }
+            const distanceSquared = position.subtract(exitPoint).lengthSquared;
+            if (distanceSquared > rangeSquared
+                || (near && !entities.has(row[2]))) {
+                continue;
+            }
+            prey.push(new PointDefensePrey(row, distanceSquared, viewer));
+        }
+        if (prey.length === 0) {
+            return undefined;
+        }
+        return selectPointDefenseTarget(prey, {
             owner: viewerUuid,
             source,
-            rangeSquared: this.pointDefenseRangeSquared,
+            rangeSquared,
         });
     }
 

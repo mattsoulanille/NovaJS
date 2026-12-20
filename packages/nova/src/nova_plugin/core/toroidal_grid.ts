@@ -110,9 +110,12 @@ export class ToroidalGrid {
     /**
      * Fills `out` with the indices, ascending, of every item that may lie
      * within `radius` of (x, y) (see the class doc for the guarantee) and
-     * returns it.
+     * returns it. `ordered` false leaves them in any order, for a caller
+     * whose choice does not depend on it (with a non-finite item, whose
+     * distance ranks against nothing, they are in order all the same).
      */
-    near(x: number, y: number, radius: number, out: number[]): number[] {
+    near(x: number, y: number, radius: number, out: number[],
+        ordered = true): number[] {
         out.length = 0;
         const n = this.cellsPerAxis;
         // The cells spanned by [x - r, x + r] x [y - r, y + r], r padded
@@ -126,6 +129,9 @@ export class ToroidalGrid {
         const hiY = Math.floor((y + r + BOUNDARY) / this.cellSize);
         // Written negated so that a NaN span (a non-finite point or
         // radius) answers every item too.
+        if (this.count === 0) {
+            return out;
+        }
         if (!(hiX - loX + 1 < n && hiY - loY + 1 < n)) {
             for (let i = 0; i < this.count; i++) {
                 out.push(i);
@@ -136,9 +142,9 @@ export class ToroidalGrid {
         const next = this.next;
         let sources = 0;
         for (let cx = loX; cx <= hiX; cx++) {
-            const row = mod(cx, n) * n;
+            const row = wrapCell(cx, n) * n;
             for (let cy = loY; cy <= hiY; cy++) {
-                let idx = head[row + mod(cy, n)];
+                let idx = head[row + wrapCell(cy, n)];
                 if (idx !== -1) {
                     sources++;
                     while (idx !== -1) {
@@ -156,8 +162,8 @@ export class ToroidalGrid {
         }
         // Each bucket is ascending already (indices are handed out in
         // order); several buckets need merging.
-        if (sources > 1) {
-            out.sort(ascending);
+        if (sources > 1 && (ordered || this.unplaced.length)) {
+            sortAscending(out);
         }
         return out;
     }
@@ -165,6 +171,29 @@ export class ToroidalGrid {
 
 function ascending(a: number, b: number) {
     return a - b;
+}
+
+/** mod(cell, n), without dividing for a cell that needs no wrapping. */
+function wrapCell(cell: number, n: number) {
+    return cell >= 0 && cell < n ? cell : mod(cell, n);
+}
+
+/** Sorts distinct integers: by insertion while there are few. */
+function sortAscending(items: number[]) {
+    const count = items.length;
+    if (count > 32) {
+        items.sort(ascending);
+        return;
+    }
+    for (let i = 1; i < count; i++) {
+        const item = items[i];
+        let j = i - 1;
+        while (j >= 0 && items[j] > item) {
+            items[j + 1] = items[j];
+            j--;
+        }
+        items[j + 1] = item;
+    }
 }
 
 /**

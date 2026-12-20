@@ -161,15 +161,16 @@ export function isPointDefenseCandidate(candidate: PointDefenseCandidate,
     if (candidate.owner === firer.owner) {
         return false;
     }
-    if (candidate.inFlock) {
-        return false;
-    }
+    // The order of the tests is for speed alone: the turret's candidates work
+    // out inFlock, targetCovered and hostile when they are asked
+    // (fire_weapon_plugin's PointDefensePrey), and most missiles in reach are
+    // flying at somebody else.
     if (candidate.kind === 'missile') {
-        return candidate.target === firer.owner
+        return (candidate.target === firer.owner
             || candidate.target === firer.source
-            || candidate.targetCovered === true;
+            || candidate.targetCovered === true) && !candidate.inFlock;
     }
-    return candidate.hostile;
+    return !candidate.inFlock && candidate.hostile;
 }
 
 /**
@@ -192,10 +193,9 @@ export function selectPointDefenseTarget<T extends PointDefenseCandidate>(
     candidates: Iterable<T>, firer: PointDefenseFirer): T | undefined {
     let best: T | undefined;
     for (const candidate of candidates) {
-        if (!isPointDefenseCandidate(candidate, firer)) {
-            continue;
-        }
-        if (best === undefined || outranks(candidate, best)) {
+        // Rank first: it is the cheaper question.
+        if ((best === undefined || outranks(candidate, best))
+            && isPointDefenseCandidate(candidate, firer)) {
             best = candidate;
         }
     }

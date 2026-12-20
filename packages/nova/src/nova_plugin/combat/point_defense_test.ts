@@ -46,6 +46,49 @@ describe('point defense target selection', () => {
         };
     }
 
+    it('chooses the same whether the facts are gathered first or asked for', () => {
+        // The rule as it was written before its facts were worked out on
+        // demand: every candidate judged, then ranked.
+        const eager = (candidates: readonly PointDefenseCandidate[]) =>
+            candidates.filter(c => c.distanceSquared <= FIRER.rangeSquared
+                && c.uuid !== FIRER.source && c.uuid !== FIRER.owner
+                && c.owner !== FIRER.owner && !c.inFlock
+                && (c.kind === 'missile'
+                    ? c.target === FIRER.owner || c.target === FIRER.source
+                        || c.targetCovered === true
+                    : c.hostile))
+                .sort((a, b) => a.kind !== b.kind ? (a.kind === 'missile' ? -1 : 1)
+                    : a.distanceSquared - b.distanceSquared
+                        || (a.uuid < b.uuid ? -1 : 1))[0]?.uuid;
+        let state = 7;
+        const random = () => {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+            return state / 4294967296;
+        };
+        const pick = <T>(...options: T[]) =>
+            options[Math.floor(random() * options.length)];
+        let chosen = 0;
+        for (let scene = 0; scene < 3000; scene++) {
+            const candidates = Array.from({ length: Math.floor(random() * 9) },
+                (_, i): PointDefenseCandidate => ({
+                    uuid: pick(`c${i}`, `a${i}`, `turretShip`, `carrier`, `z${i}`),
+                    kind: pick('missile', 'fighter'),
+                    // Few distances, so that they tie.
+                    distanceSquared: pick(0, 10, 50, 100, 101) ** 2,
+                    owner: pick('enemy', 'enemy', 'carrier', 'other'),
+                    target: pick(undefined, 'carrier', 'turretShip', 'other'),
+                    targetCovered: pick(undefined, true, false),
+                    hostile: pick(true, false),
+                    inFlock: random() < 0.2,
+                }));
+            const expected = eager(candidates);
+            chosen += expected === undefined ? 0 : 1;
+            expect(selectPointDefenseTarget(candidates, FIRER)?.uuid)
+                .toBe(expected);
+        }
+        expect(chosen).toBeGreaterThan(1000);
+    });
+
     describe('priority', () => {
         it('shoots the missile even when a fighter is closer', () => {
             const chosen = selectPointDefenseTarget(
