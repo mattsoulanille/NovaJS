@@ -316,8 +316,8 @@ describe('display world UI lifecycle', () => {
             });
 
         it('loops a Flags2 0x0010 stellar\'s sound for the whole visit, '
-            + 'venues included, and until the Leave; any other\'s on the '
-            + 'main screen only', async () => {
+            + 'venues included, and until the Leave; plays any other\'s on '
+            + 'the main screen only', async () => {
                 const gameData = await getSyntheticGameData();
                 await MissionUniverse.shared(gameData).load();
                 const SOUND = 'test:ambient';
@@ -329,11 +329,16 @@ describe('display world UI lifecycle', () => {
                             ...await gameData.data.Planet.get(planetId),
                             spaceportSound: SOUND, loopSpaceportSound,
                         });
+                    // `looping`: a loop is held, or (no Flags2 0x0010) the
+                    // repeating one-shot is wanted; `starts` counts loop
+                    // starts and one-shot plays.
                     let looping = false;
                     let starts = 0;
                     world.events.get(UiSoundEvent).subscribe(({ data }) => {
                         if (data.id === SOUND) {
-                            starts += data.loop && !looping ? 1 : 0;
+                            const oneShot = !data.loop && !data.stop;
+                            starts += oneShot || (data.loop && !looping)
+                                ? 1 : 0;
                             looping = !data.stop;
                         }
                     });
