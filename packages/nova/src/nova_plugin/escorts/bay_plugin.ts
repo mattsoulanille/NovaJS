@@ -35,7 +35,7 @@ import { WeaponConstructors, WeaponEntry, WeaponsComponent } from '../combat/ind
 import { BeamCollisionSystem, BeamDamageSystem, BeamResetSystem, BeamSystem, BlastCollisionSystem, DropExplodingTargetSystem, ProjectileProximityFuseSystem, TargetIndexProvider } from '../combat/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
 import { DeathAIComponent } from '../npc/index.js';
-import { FormationCarrySystem, FormationComponent, FormationSystem, NpcAfterburnerSystem, NpcComponent, NpcSteeringSystem, nextFormationSlot } from '../npc/index.js';
+import { FormationCarrySystem, FormationComponent, formationsIn, FormationSystem, NpcAfterburnerSystem, NpcComponent, NpcSteeringSystem, nextFormationSlot } from '../npc/index.js';
 import { GravitySystem, StellarAutoClearanceSystem } from '../travel/index.js';
 import { EscortLandingComponent, PlayerEscortComponent, SetControlledShipSystem } from '../player/index.js';
 import { ShipComponent, ShipDataComponent, shipSlotFree } from '../ship/index.js';
@@ -930,10 +930,10 @@ export const BayDockRangeSystem = new System({
  * whenever the escort chain tops out at a player ship and is NEVER
  * cleared (that is the whole point of it — see player_escort.ts), so it
  * still marks a player's fighter after the carrier escort it flew from
- * has died. Those stay the player's escorts-of-escort, under the escort
- * command framework as before (the player's own carrier cannot die
- * without ending the game; a dead carrier escort's wing is dropped at the
- * next carry, save_game.ts's SavedFleetOwner note).
+ * has died. Those stay the player's: OrphanedPlayerFighterSystem (below)
+ * re-parents them onto the player's ship (#430). A dead carrier escort's
+ * wing is still dropped at the next carry (save_game.ts's SavedFleetOwner
+ * note).
  */
 export const OrphanedBayFighterSystem = new System({
     name: 'OrphanedBayFighterAI',
@@ -975,6 +975,88 @@ export const OrphanedBayFighterSystem = new System({
     before: [NpcSteeringSystem],
     // #237 pin (shared: *): BayPlugin's registration order.
     after: [ReturnVulnerabilitySystem],
+});
+
+/**
+ * A PLAYER'S FIGHTER WHOSE CARRIER IS GONE becomes the player's own direct
+ * escort (#430).
+ *
+ * A fighter launched by a carrier ESCORT (or by one of the player's own
+ * fighters, the nested bays above) is the player's (PlayerEscortComponent)
+ * but hangs off its carrier: its formation, its OwnerComponent and its
+ * marker's `parent` all name the carrier, and its orders only reach it
+ * through the carrier (EscortCommandPropagationSystem). Once the carrier
+ * has left the world (destroyed, or docked into the player's ship) every
+ * one of those links named a ship that is not there: FormationSystem
+ * dropped the formation, escortParent still answered "the carrier", so the
+ * player's order keys skipped it, and with its fight over nothing steered
+ * it: it flew off in a straight line for as long as the player stayed.
+ *
+ * So the links are re-pointed at the player, all together, as the nested-
+ * bay ruling above already reads a fighter with its carrier gone: the
+ * owner and the marker's parent become the player, and, unless it is
+ * already flying home, it takes a formation slot on the player. Its
+ * current order stands: a fight with a live victim goes on, and once it is
+ * over the fighter keeps station on the player (FormationSystem) and takes
+ * the player's orders directly. Ordered home it docks at the player's
+ * ship, credited to nothing (fighterHome, dockFighter: no refund unless
+ * home is its own carrier). SourceComponent keeps naming the dead carrier
+ * for exactly that reason.
+ *
+ * UNMEASURED: nothing in docs/reference_experiments.md records what the
+ * original does with a dead escort carrier's fighters (the wave-45 runs
+ * watched an NPC carrier's, and an escort carrier whose victim outlived
+ * the watch). This is the smallest change that gives them back to the
+ * player; it waits on a reference run.
+ *
+ * Waits while the player is out of the world (EscortReattachSystem's
+ * case) and while the carrier is still in it, death sequence included.
+ *
+ * DETERMINISM: one pass per tick on the singleton, in uuid order, as
+ * EscortReattachSystem and ReturnHomeSupersededSystem do: nextFormationSlot
+ * takes a max over the live formations and each re-parent writes one, so
+ * two fighters orphaned on the same tick would otherwise get their slots
+ * in entity-map order. Synced components only; no PRNG, no clock. The
+ * replaced components are written whole (OwnerComponent's snapshot policy
+ * is 'share'), never edited in place.
+ */
+const PlayerFightersQuery = new Query([UUID, GetEntity, BayFighterComponent,
+    SourceComponent, PlayerEscortComponent] as const, 'PlayerFighters');
+
+export const OrphanedPlayerFighterSystem = new System({
+    name: 'OrphanedPlayerFighter',
+    args: [PlayerFightersQuery, Entities, SingletonComponent] as const,
+    step(fighters, entities) {
+        const orphans = fighters.filter(([uuid, entity, , source, owned]) =>
+            source !== owned.player && source !== uuid
+            && !entities.has(source) && entities.has(owned.player)
+            && (owned.parent !== owned.player
+                || entity.components.get(OwnerComponent)?.owner
+                !== owned.player))
+            .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+        for (const [, entity, , , owned] of orphans) {
+            const player = owned.player;
+            entity.components.set(OwnerComponent, { owner: player });
+            entity.components.set(PlayerEscortComponent,
+                { ...owned, parent: player });
+            if (entity.components.has(ReturnComponent)
+                || entity.components.get(FormationComponent)?.leader
+                === player) {
+                continue;
+            }
+            entity.components.set(FormationComponent, {
+                leader: player,
+                slot: nextFormationSlot(formationsIn(entities), player),
+            });
+        }
+    },
+    // #237 pins (shared: *): in OrphanedBayFighterSystem's place, just
+    // ahead of it, so it inherits that system's order against everything
+    // else (EscortCommandPropagationSystem, NpcSteeringSystem, the jump
+    // and NPC brains). The two never touch the same fighter
+    // (OrphanedBayFighterSystem skips PlayerEscort-marked ones).
+    after: [ReturnVulnerabilitySystem],
+    before: [OrphanedBayFighterSystem],
 });
 
 /** Flips a fighter into the return-and-collect flow: fly home and be
@@ -1189,6 +1271,7 @@ export const BayPlugin: Plugin = {
         world.addSystem(CollectableEscortAI);
         world.addSystem(BayDockRangeSystem);
         world.addSystem(OrphanedBayFighterSystem);
+        world.addSystem(OrphanedPlayerFighterSystem);
         world.addSystem(BayLaunchBrakeSystem);
     }
 }
