@@ -998,6 +998,24 @@ a heading by measurement. Traps met:
 - An exact colour drawn 1 px wide comes back paler from the recording (a pure
   green beam reads about (100, 240, 96)): test which channel dominates.
 
+Wave 56 (2026-12-20) used no shared-kit ids either: run-only `kits/w56_*.mjs`,
+variants by `W56_*` (each header lists them). Run-only ids: mïsn 997, spöb 1292
+/ 1293, düde 560-562, gövt 275-279, wëap 350, the stock mïsn 891 / 892 and all
+the stock përs (128-643) overridden. Traps met:
+- **`screen_locked: true` at the start was only the sleeping display**, and
+  `move` / `shot` did not wake it: `caffeinate -d -u -t 60` through
+  `$NOVAREF_GUARD` (evidence `tools/wake.sh`) did, within a second.
+- **A goalless AI 1 mission ship flies off at once.** To keep it in the system
+  give it a ShipGoal and Speed / Accel / Turn 0, and look at a shot: `arr_misn`
+  read "no effect" from a mission whose ships had left.
+- **A long player beam kills what nobody sees** (1,500 px of reach, 320 of view):
+  shorten it when kills are to be counted.
+- **A sÿst Person slot ignores the person's LinkSyst**: it can't test one.
+- **Read a run only after its `exit` line** (evidence `tools/read.sh`): a recording
+  still being copied back decodes, with no timestamps.
+- Queue runs from a list that can be edited while it plays, with a STOP file
+  (evidence `tools/queue.sh`), not by killing processes.
+
 **Caches:** the game reads Plug-ins only at launch, so a plug-in change
 always needs a fresh launch (`run` does this). Pilots are read when they
 are opened and written when the player leaves a spaceport (wave 5: not on landing). The prefs domain

@@ -19264,6 +19264,10 @@ pilots).
 
 ### In-flight `S` starts (R15), wave 40: a mission an OnShipDone `S` starts in flight puts its ShipSyst -6 ships in NOTHING until the next system entry: none came in the 18 s after the kill (nor on a Tab census), they were there after a landing and take-off, and again in the next system after a jump (2026-11-26)
 
+**Corrected, wave 56** ("`Sxxx` on a mission that is already active"): this holds for
+ships that start on a stellar (ShipStart -1, as here). Ships that jump in (ShipStart
+1) come at once.
+
 **Rig** (`wave40Resources` "R15"). sÿst 1415 Kit R15 Range (port spöb 1976,
 linked to 1421 Kit R15 Next). mïsn 1026 (bit 9259, AvailLoc 3) puts shïp 626
 Kit R15 Target (an immobile red disc, armor 25: one Kit Escort Gun bolt) on
@@ -41640,6 +41644,9 @@ cargo names) and the animation are applied as proposed; buoys after a gate or a
 mission's move are not shown (GUESS). Not applied: the Bible's 'STR ' patches of
 single buoy entries (Appendix III).
 
+**Measured since, wave 56** ("The landing sound without spöb Flags2 0x0010"): the pause is
+random, 8-16 s from start to start.
+
 Confidence: high for the animation table (45 s of every mode; "never twice
 running" over 95 and 71 random frames) and for which entries show the buoy;
 medium for 8.6 s (two lines timed); low for the un-looped sound's gaps (two).
@@ -41894,6 +41901,327 @@ firing against two that don't, with two controls beside them) and 7; none for 8.
 `bomb`, `bombs`, `dud`, `fizz`, `fizz1_land`, `fizz_land`, `iff0`, `iff1`, `iff1p`,
 `o_iff0`, `o_iff1` (and the dropped `x_iff0`, `x_iff1b`).
 
+### Escorts, mission ships and a system's AvgShips (Forgejo #431, wave 56), NOVAREF_OWNER=wave56: ships that fly WITH the player take no traffic place: five hired escorts, or five mission ships that protect him, leave an AvgShips-5 system's arrivals as they were (37-38 in 240 s, 33 with none); any other mission ship takes one: five parked mission ships stopped the traffic altogether (0 arrivals in 240 s), three let in about half as many (20) (2026-12-20)
+
+**Question** (#431): NovaJS counts every NPC, the player's escorts and mission
+ships included, against AvgShips, so a system empties out round a fleet. Does
+the original?
+
+**Rig.** Run-only `scripts/novaref/kits/w56_avgships.mjs`: wave 55's `fast`
+arrivals rig ("Ordinary hyperspace arrivals"): sÿst 1469 Kit Chain Alpha,
+AvgShips 5, whose AI 1 red traffic finds no stop and jumps out again, so
+departures are steady and each replacement is a jump-in on the radar. The
+player sits still for 240 s on the port, 1,200 px from the centre. Read with
+wave 55's `tools/frames.mjs` / `arrivals.py`. The companions are green discs:
+
+| run | beside the player | arrivals in 240 s | moving radar dots by 20 s |
+|---|---|---|---|
+| `arr_none` | nothing | **33** | 1.8 4.0 2.3 2.0 1.8 2.0 1.2 1.9 2.6 1.0 2.0 1.9 |
+| `arr_esc5` | 5 hired escorts (from the pilot) | **38** | 2.5 3.6 2.1 2.0 3.0 1.7 4.0 2.8 1.0 1.5 2.7 1.4 |
+| `arr_guard` | 5 mission ships, ShipGoal 3, ShipBehav 1 (protect the player) | **37** | 3.8 2.7 2.1 3.1 2.2 1.8 2.0 1.6 2.6 2.8 2.9 2.7 |
+| `arr_misn` | 5 mission ships, no goal, AI 1: they flew off within seconds | **39** | 2.5 2.7 2.4 3.5 3.6 1.5 3.4 2.5 0.9 3.7 1.5 2.7 |
+| `arr_misn2` | 5 immobile mission ships, ShipGoal 0, ShipBehav -1, on the port | **0** | 1.9 0 0 0 0 0 0 0 0 0 0 0 |
+| `arr_misn3` | 3 of the same | **20** | 2.9 1.6 1.2 0.9 1.4 1.2 1.6 1.8 0.9 1.4 0.6 1.6 |
+
+(The radar doesn't reach the far side of the system, so the dots are fewer than
+AvgShips. All five companions were there in the first and the last shot of
+every run except `arr_misn`'s.)
+
+**Findings.**
+1. **Hired escorts don't count.** As many of them as AvgShips changed nothing.
+2. **Nor do mission ships that protect the player** (they sit in his formation
+   like escorts).
+3. **Other mission ships do count.** With five of them parked, the traffic there
+   at the take-off left within 20 s and nothing ever replaced it; five more
+   departures would have been replaced within seconds.
+4. **They take places one by one:** three left about half the arrivals (20 against a
+   mean of 37; two of five places open would give about 15, so the count is rough).
+5. Once such ships leave (`arr_misn`), their places are filled again.
+
+**NovaJS (main 2be0c6bc):** `LiveNpcsQuery` / `trafficCount`
+(`N/nova_plugin/spawn/npc_spawn_plugin.ts:1804`, `:1817`) counts every ship with
+an NpcComponent but reinforcements and defence ships. **Wrong** for hired
+escorts and for ShipBehav 1 / escort-goal mission ships, **right** for other
+mission ships. **Proposed:** leave out a ship whose flock root is a player
+(`flockPlayer`, `N/nova_plugin/npc/allegiance.ts`), and keep counting the other
+mission ships. Not #431's first suggestion ("leave out anything with
+MultiplayerData"), which would drop those too.
+
+Not run: captured escorts, deployed fighters, a person's ship, a ShipSyst -6
+mission's ships.
+
+Confidence: high for 1-3 (0 against 33-39 in equal watches); medium for 4 (one
+run).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261220-w56/` `runs/arr_*`
+(`arrivals.tsv`), `tools/poptime.py`, `esc5_shots.png`, `guard_shots.png`.
+
+### `Sxxx` on a mission that is already active, and when its ships come (Forgejo #437, #303, wave 56), NOVAREF_OWNER=wave56: `S` on an active mission starts ANOTHER COPY of it, with ships of its own, so the stock 891 / 892 pair sends fleet after fleet, red, yellow, red, until all 16 mission slots are in use, then nothing; a mission started by `S` in flight sends its ships at once if they jump in (ShipStart 1), but only at the next system entry if they start on a stellar (ShipStart -1) (2026-12-20)
+
+**Question** (#437): stock mïsn 891 / 892 "Auroran Interception Fleet" hand over
+to each other (OnShipDone `S892` / `S891`), and neither ever completes. What does
+`S891` do while 891 is still active? (#303): when do the ships of a mission that an
+`S` starts in flight appear?
+
+**Rig.** Run-only `scripts/novaref/kits/w56_pingpong.mjs` over wave 40's R15
+system (port spöb 1976). It overrides the stock 891 / 892 and keeps every field of
+theirs (invisible, ShipSyst -6, ShipStart 1, ShipGoal 0, ShipBehav 0) but the
+fleet: 891 brings two red discs, 892 three yellow ones, armor 25. mïsn 1026,
+offered at the port, has OnAccept `S891`. Each visit: take off, 9 s, a Tab-and-
+shoot burst, 9 s, land. Timeline by `tools/fleets.py`; the pilot is saved at the
+Leave.
+
+**The pair** (`pair2`; the player's beam cut to 380 px, so every kill is on screen).
+Red and yellow alternated without a break: a fleet killed early in a visit was
+followed by the other colour within the SAME visit, 6-10 s later. The pilot's
+active missions, saved after each visit:
+
+| after visit | active missions (R15 is the mission that offered the pair) |
+|---|---|
+| 0 (accepted) | R15, 891 |
+| 1 | R15, 891, 892, 891 |
+| 2 | R15, 891, 892, 891, 892, 891 |
+| 3 | R15, 891, 892, 891, 892, 891, 892, 891, 892 |
+| 4 | 11: five 891, five 892 |
+| 5 | 13: six and six |
+| 6 | 15: seven and seven |
+| 7 | **16: eight 891, seven 892, R15** |
+
+`pair` (the beam at 1,500 px) reached the same 16 in five visits; in the two
+visits after that nothing came at all.
+
+**The control** (`chain`; 892's OnShipDone empty): one red fleet, one yellow fleet,
+then nothing in five more visits; the pilot held R15, 891, 892. So a done fleet
+doesn't come back by itself.
+
+**When the ships come.**
+
+| run | who starts it in flight | ShipStart | the ships |
+|---|---|---|---|
+| `pair`, `pair2` | OnShipDone `S` | 1 (jump in) | **same visit**, 6-10 s after the kill |
+| `top` (the pair with ShipStart -1) | OnShipDone `S` | -1 | **next entry**: one fleet a visit, there 0.3-0.5 s into the next take-off; 6 copies after 5 visits |
+| `accept` (#303) | an in-flight accept's OnAccept `S` | 1 | **same visit**: on screen 11 s after the Yes |
+| `accept` | the same OnAccept's second `S` | -1 | not in the next 33 s (Tab x 6: not there); there after a landing and take-off |
+| `accept` | the ACCEPTED mission's own ship (ShipSyst -1) | -1 | the same: only after the next take-off |
+| wave 40, R15 | OnShipDone `S` | -1 | only at the next entry |
+
+**Findings.**
+1. **`Sxxx` doesn't look whether the mission is active: it takes another slot.** Each
+   copy has its own ships and its own OnShipDone. Only the 16-slot limit stops it.
+2. **So the stock ping-pong does not end after two fleets**: it goes on until 889's
+   OnSuccess aborts the pair (`A891 A892`) or the slots are full. Those slots are
+   then gone for other missions. (Whether `A891` removes one copy or all: not answered; run `abort` meant to offer a
+   mission with OnAccept `A891`, but it was never offered.)
+3. **A jump-in (ShipStart 1) fleet of a mission started in flight comes at once**, by
+   OnShipDone and by OnAccept alike. Wave 40's "only at the next system entry" holds
+   for ships that start on a stellar (-1), not for all.
+4. An in-flight accept's own ShipStart -1 ship waits for the next entry too.
+
+**NovaJS (main 2be0c6bc):** `startMissionById`
+(`N/nova_plugin/missions/mission_accept_offer.ts:330`) does nothing when the mission
+is active: **wrong** (two fleets, then nothing). The cap of 16 is **right**. #303:
+the ships of an OnAccept `S` come only at the next entry: **wrong** for ShipStart 1,
+**right** for -1. **Proposed:** let `S` add a copy, which needs the missions keyed by
+a slot and not by the mission's id (`state.missions` is a map by id today); or, much
+smaller, let `S` on an active mission whose ship goal is DONE re-arm it, which looks
+the same to the player for this pair but doesn't use up slots. And send ShipStart 1
+ships of an in-flight start at once.
+
+Confidence: high for 1-2 (two runs, 14 copies each, and the control); high for 3
+with OnShipDone (over 20 fleets), medium with OnAccept (one run); medium for 4.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261220-w56/` `runs/pair`, `pair2`
+(`pilot-v0` .. `pilot-after`), `chain`, `top`, `accept`, `abort` (no answer), `accept_sheet.png`.
+
+### Cloak bits without a cloaking device (Forgejo #449, wave 56), NOVAREF_OWNER=wave56: an AI ship cloaks on its shïp Flags2 bits only with a device aboard: a hull that lists one at count 0, and one that lists none, fly drawn all the time, as without the bit (2026-12-20)
+
+**Question** (#449): stock shïps 321 and 406 have the AI cloak bits but list
+their Cloaking Organ with ItemCount 0; 185 and 356 have the bits and list no
+device. Do they cloak in the original? (The Bible says AI ships ignore the
+DefaultItems fields.)
+
+**Rig.** Run-only `scripts/novaref/kits/w56_cloak.mjs`, traffic of 24 px discs in
+the empty sÿst 1540 Kit Cloak Range, the player parked on the port. Read by
+`tools/discs.mjs` (every disc by hue at any brightness, so a fade shows) and
+`tools/cloaksum.py`.
+
+**`c_idle`:** ten AI 3 ships (two of each on average), all with Flags2 0x0800
+("cloak when just flying around") but red, alike otherwise; 212 s.
+
+| hull | oütf 266 (268 for yellow) | passes in view | began in mid-screen | darkest | frames in view |
+|---|---|---|---|---|---|
+| green | count 1 | 7 | **7** (four at brightness 52-255, at the port) | **52** | 12% |
+| yellow | count 1 (the Polaris organ 268) | 7 | **7** | **47** | 15% |
+| blue | **count 0** | 11 | 0 (2 more took off from the port, drawn) | 245 | 47% |
+| orange | **not listed** | 4 (and 3 there at the start) | 0 | 247 | 41% |
+| red | count 1, **no cloak bit** (the control) | 11 (and 4 at the start) | 0 (3 took off) | 239 | 42% |
+
+The cloaking hulls were seen only at the port: faded in there (the fade-in caught
+in six of 14), flew off drawn. The count-0 and the no-device hulls crossed the
+screen's edge in full view, inbound and outbound, exactly like the control.
+
+**The stock hulls themselves** (their bytes, drawn as discs, AI 1 traders; Flags2
+0x0200, "cloak when running away"). The player beams a Tab-picked ship for 2.5 s.
+
+| run | hull | under fire |
+|---|---|---|
+| `c_run185` (unarmed) | 185 as it is, **no device** | shot from 100% down to "Disabled", never darker than **247** in 2,300 frames |
+| `c_run185` | 185 with oütf 266 count 1 | **faded in four attacks**, 255 to 64-115 within a second of the first hit |
+| `c_run` (armed) | 321 as it is, the organ at **count 0** | hit down to 55%, never darker than **246** in 498 frames |
+| `c_run` | 321 with the organ at count 1 | faded in mid-screen (58-104) four times |
+
+406 and 356 were not flown: they differ from 321 and 185 in nothing the cloak reads.
+
+**Findings.**
+1. **The bits alone do nothing: the device must be aboard, at count 1 or more.**
+   Count 0 is "none".
+2. So the original does read an AI ship's DefaultItems, at least the cloak's,
+   against the Bible's "AI-controlled ships will ignore these fields".
+3. Stock 321 / 406 / 185 / 356 therefore never cloak.
+
+**NovaJS (main 2be0c6bc):** needs the outfit-derived capability
+(`N/nova_plugin/npc/npc_cloak.ts:256`) and skips a count of 0
+(`N/nova_plugin/ship/cloak_plugin.ts:210`, `:249`): **right**. No change.
+
+Confidence: high for 1 (14 passes with the device, 15 without, one control); high for the two stock hulls
+(each beside its own copy with a working device).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261220-w56/` `runs/c_idle`,
+`c_run`, `c_run185`, `c_idle_panels.png`, `c_run185_panels.png`.
+
+### A përs LinkSyst of 30000 + govt, and other values outside its ranges (Forgejo #467, wave 56), NOVAREF_OWNER=wave56: such a person never appears: a LinkSyst of 30000 + govt, 29999, 31000 + govt or 5000 is NOWHERE, not "any system" and not "that government or a class mate" (2026-12-20)
+
+**Question** (#467): Extra Outfits v18 gives 24 persons a LinkSyst of 30000 + govt
+or 29999. The Bible lists no such përs range (the mïsn fields have 30000: "a
+system of this govt or a class mate"). Where do they turn up?
+
+**Rig.** Run-only `scripts/novaref/kits/w56_linksyst.mjs`. It overrides ALL 516
+stock persons with eight kinds, 64 or 65 of each, one colour a kind, all fast AI 1
+traders that come to the port where the player sits. "g" is gövt 275, so 30000 + g
+is 30147. The system (sÿst 1540) has AvgShips 30 of small grey traffic and no
+Person slots, so persons come only by the game's own draw. Its owner is g, a class
+mate of g, another government, or none. Runs `d_ent_*`: 19 visits each (Enter
+Ship, then 18 take-offs with 10 s of watching; nearly all persons are drawn at an
+entry); `d_rand_g` / `d_rand_other`: one visit of 5 minutes. `tools/entsum.py`
+counts the visits in which each colour came.
+
+| LinkSyst | owner g (19 visits + 5 min) | a class mate of g (19) | another govt (19 + 5 min) | no govt (19) |
+|---|---|---|---|---|
+| -1 (any) | **4** + 2 | **4** | **9** + 0 | **4** |
+| 10147 (10000 + g) | **3** + 1 | 0 | 0 | 0 |
+| 9999 (no government) | 0 | 0 | 0 | **4** |
+| **30147** (30000 + g) | **0** | **0** | **0** | **0** |
+| **29999** | **0** | **0** | **0** | **0** |
+| 31147 (31000 + g) | 0 | 0 | 0 | 0 |
+| 5000 (in no range) | 0 | 0 | 0 | 0 |
+| 1470 (another system) | 0 | 0 | 0 | 0 |
+
+**Findings.**
+- **An unknown LinkSyst matches no system at all.** Each of the four came in none of
+  76 visits, where the -1 persons, exactly as many, came in 21.
+- The plain values do what the Bible says: 10000 + g in g's system only (not in a
+  class mate's), 9999 in a system with no government only, a system id nowhere else.
+- So Extra Outfits' 24 persons (Patrol 42, Me'Lan, ...) don't appear in the original
+  by the random draw, whatever their author meant.
+- **A sÿst's Person slot ignores LinkSyst** (`d_slot_g`, `d_slot_mate`): with the
+  eight kinds in the eight slots at 100 %, all eight were there at every entry, the
+  person linked to another system too.
+
+**NovaJS (main 2be0c6bc):** `parseLinkSyst`
+(`packages/novaparse/src/parsers/pers_parse.ts:15`) reads any value it doesn't
+know as "any system": **wrong**. **Proposed:** an unrecognised value
+means nowhere (#467's option c), with one warning per value at load. The same
+fall-through in `fleet_parse.ts` (flët LinkSyst) was not measured. That a Person
+slot ignores LinkSyst: **right** (`N/nova_plugin/spawn/npc_spawn_plugin.ts:126`).
+
+Confidence: high (0 of 76 visits against 21 for the same number of -1 persons, and
+each value's own system was among them).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261220-w56/` `runs/d_*`.
+
+### The landing sound without spöb Flags2 0x0010: its gaps (Forgejo #417, wave 56), NOVAREF_OWNER=wave56: it plays again at a RANDOM time, 8 to 16 s after its last START, whatever the sound's length (72 gaps on three sounds, 8.4-15.7 s); a sound longer than that is laid over its own last play (2026-12-20)
+
+**Question** (#417, wave 55's leftover): a stellar without Flags2 0x0010 plays its
+CustSndID at touch-down, then again after a pause (two gaps timed: 9.0 and 12.2
+s). Fixed, random, or tied to the sound's length? And inside the venues?
+
+**Rig.** Run-only `scripts/novaref/kits/w56_landsnd.mjs`: the kit's spöb 2045, Flags2
+0, with three stock sounds in turn: snd 151 "Beep2" (0.10 s), 10018 "Sea + Gull"
+(3.43 s), 10034 "Rundown station" (17.78 s). Landed and left alone; sound through
+the BlackHole loopback, the spells of sound read by `tools/onsets.py`.
+
+| snd | length | gaps | start to start (s) | mean | median |
+|---|---|---|---|---|---|
+| 151 | 0.10 s | 18 | 8.54-15.68 | 12.7 | 13.6 |
+| 10018 | 3.43 s | 21 | 8.38-15.14 | 10.9 | 10.3 |
+| 10034 | 17.78 s | 33 | 8.39-15.66 | 12.0 | 12.2 |
+
+All 72 by the second, from 8: 10 / 15 / 5 / 5 / 8 / 12 / 8 / 9: no peak, nothing
+under 8 or over 16.
+
+**Reading 10034.** Its sound never stopped (431 s without a gap), so its starts come
+from the correlation with its own first 7 s (`tools/restarts.mjs`; checked on 10018:
+starts right to 0.03 s). The sample repeats itself after 8.93 s, so a hit exactly
+8.93 s after a start is not a new play. One 19.82 s gap is left out: most likely a
+start the overlap hid.
+
+**Findings.**
+1. **The pause is random: start to start between 8 and 16 s** (GUESS: uniform).
+2. **It counts from the START of the last play**, not its end: the three sounds share
+   one range, though the longest lasts longer than any gap.
+3. **A long sound overlaps itself**: the new play is mixed over the old one, which
+   goes on (the starts correlate at 0.65-0.95, not 1).
+4. The first play is at touch-down, and the first repeat follows the same rule.
+5. **Not in a venue** (`e_venue`, snd 151): plays at 4.8, 18.0 and 33.4 s on the main
+   screen; the outfitter opened at 43.1 s and in its 99 s nothing played (the
+   rule would have given six to twelve). Other venues: not run.
+
+**NovaJS (main 2be0c6bc):** `SpaceportAmbientSystem`
+(`N/display/spaceport_plugin.ts:261`) loops the sound without a pause on the main
+screen: **wrong**. **Proposed:** at touch-down play it once; then again after a
+uniform 8-16 s from each start, without stopping the last play (display only, so an
+ordinary random draw will do). Silent while a venue is open (as NovaJS already is).
+
+Confidence: high for 1-3 (72 gaps); medium for "uniform" and for 5 (one
+venue, one visit).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261220-w56/` `runs/e_*` (`e_venue`: the outfitter),
+`e10034_starts.txt`, `tools/gapstats.py`.
+
+### AvailShipType's govt forms and a hull's InherentGovt (Forgejo #448, wave 56), NOVAREF_OWNER=wave56: the hull's InherentGovt matches in ALL three forms: 275, 1275 (attributes only) and 2275 (combat only) each made the hull "a ship of govt 275" (2026-12-20)
+
+**Question** (#448): mïsn AvailShipType 2128-2383 asks for "a ship of this inherent
+govt", 3128-3383 for any other. A hull's InherentGovt can be written plain (128+:
+both associations), 1128+ (attributes only) or 2128+ (combat only). Which does the
+mission test?
+
+**Rig.** Run-only `scripts/novaref/kits/w56_inherent.mjs`: the player's hull with
+InherentGovt 275, 1275, 2275 or -1, and three jobs on one port's Mission BBS:
+AvailShipType 2275 ("must be"), 3275 ("must not be") and none. One visit each.
+
+| hull's InherentGovt | AvailShipType 2275 (must be) | 3275 (must not be) | none |
+|---|---|---|---|
+| 275 (both) | **offered** | not | offered |
+| 1275 (attributes only) | **offered** | not | offered |
+| 2275 (combat only) | **offered** | not | offered |
+| -1 | not | **offered** | offered |
+
+**Finding.** The mission test takes the hull's government from any of its three
+forms (either association, like `interfaceGovtId`).
+
+**NovaJS (main 2be0c6bc):** `inherentGovt` (`packages/novaparse/src/parsers/ship_parse.ts:597`)
+resolves only 128-383, so 1275 / 2275 read as no government: 2275 jobs withheld and
+3275 jobs offered to such a hull: **wrong**. It hits most stock hulls (192 of 225 with an
+inherent govt use 1128+), though no stock or installed mission uses these ranges.
+**Proposed:** decode the three forms before the lookup (the same as
+`interfaceGovtId` in that file) and drop the "deliberately narrower" note in
+`novadatainterface/src/ship_data.ts`.
+
+Confidence: high (one visit per hull, but each answer is a plain yes / no on one BBS,
+with "none" and -1 as controls).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261220-w56/` `runs/f_*`, `f_sheet.png`.
+
 ## Pending
 
 | id | question | status |
@@ -41951,7 +42279,8 @@ firing against two that don't, with two controls beside them) and 7; none for 8.
 | Wave 51 leftovers | E6: the saturation hold (floor at q 0.7 or strictly below at 2/3: a saturated Turn-95 hull tells them apart), the saturated thrust's 0.30 vs 1/3, a Turn-35 / 55 hull uncharged. E10: whether the ~1 s beam is the NPC's or the turret's (a player Count-30 turret beam, an NPC fixed beam). KB: the thrusting excess on a second inertialess hull (Accel 100-300), the tractor's range edge (425-500 px), a moving inertialess hull under it, the brake between the beamer's Mass and 300 t. T: leads in the front / side blind sectors. CD: wave 46's parked craft. A13: the spells' cause. R18: surviving guards. Kit: next free sÿst 1494, spöb 1216-1399 (and 518-999), shïp NONE (retire an old kit hull), düde 607 / 328 / 552, wëap 331, oütf 519 (and 630 / 631), gövt 283 and below, bits 9336 (avoid the stock bits 9011-9015, 9111, 9200-9208, 9215-9216, 9333-9334, 9500-9501, 9666, 9812, 9995, 9998-9999), rlëD 1113; mïsn 967 (then retire another old kit mission: wave 14's 1082-1084); përs: override a stock one (kits/w48_pers225.mjs). | **Wave 52** (the "... wave 52" sections above): E6B (the uncharged turn is max(1, floor(Turn / 10)) whole degrees a frame on every hull: Turn 7 / 9 / 15 turn 1, 35 three, 55 five, 95 nine; a saturated Turn 95 turns 2, so the hold is q 0.7 with floor: NovaJS's base turn is continuous, mismatch), NK (the hub's added item: an NPC's kill satisfies a destroy goal and the ReturnStel landing completes it; an NPC's disable earns a disable goal's ShipDone and its kill fails it: NovaJS matches, the ARPIA report is not a bug), E10 (only an NPC's TURRETED beam lives Count / 30 s; the NPC fixed and the player turret beams Count / 56: NovaJS mismatch for NPC turret beams), MJ (ModVal counts hops; the arrival is opposite the departure heading; a held j chains whole multi-jumps a day each; an unexplored drawn system is passed and stays unexplored; passed systems' mission ships are not observed: NovaJS mismatch on the hop count, the arrival side and the explored mark), TR (a still hull is held at 450 / 475 / 490 px, so the pull edge is beyond 490: NovaJS 450; a shot that starts pulling pulls to its end: NovaJS decides per unit). Not reached: CD, A13, R18, the thrusting excess, T's front / side sectors, the E6 thrust's 0.30 vs 1/3. Left: see "Wave 52 leftovers". |
 | Wave 52 leftovers | MJ: a "blocked" system on the route, the arrival law for a departure that is not eastward, a passed level-1 (visited, not landed) system. TR: the pull edge in (490, 500] on the axis and the diagonal vs the axis, a moving inertialess hull under a tractor, the brake between the beamer's Mass and 300 t, a player turret tractor (0.54 s by E10). E6: an ionized Turn-7 / 9 hull, Turn 1-6 uncharged, the saturated thrust's 0.30 vs 1/3. E10: a point-defence beam's clock, damage per unit on each clock. NK: an NPC that stops at the disable. KB: the thrusting excess on a second inertialess hull (Accel 100-300). T: leads in the front / side blind sectors. CD: wave 46's parked craft. A13: the spells' cause. R18: surviving guards. Kit: THE RESOURCE NAME LIST IS FULL (64 KB: short names, or retire old resources to free names); next free sÿst 1513 (check 1514+), spöb 1292-1399 (and 518-999), shïp NONE (retire the rest of wave 40's E11 yard, 615-625), düde 555+, wëap 334, oütf 522 (and 630 / 631), gövt 283 and below, bits 9351 (not a stock bit), rlëD 1113; mïsn 997 (retired, unused), then retire another old kit mission; përs: override a stock one (kits/w48_pers225.mjs). | open |
 | Wave 53 leftovers | NB: whether the nebula rect's left / right / bottom edges are strict like the top (y > YPos measured twice); when exactly OnExplore runs (it ran by a landing with the map never opened); a nëbu with 4-7 or unsorted PICTs | open |
-| Wave 55 leftovers | #412: a përs's arrival; whether a frame that isn't square or a turned ship changes a dying ship's explosion square (J). Blind spots: a Guidance 8 gun with its own rear bit, NPCs with side / rear flags. Shield image: the BaseSetCount x FramesPer form. Offers (E): two captions with the same first letter; the first letter in other dialogs; `o` on an Okay box. Parent missiles (F): partial jamming, an NPC parent. Armed stellars (H): a trader whose govt only hates one way, Flags2 0x0200. #307: a destroyed animated stellar (0x0080), the un-looped landing sound's gaps. #309: whether a paint survives a ship trade, the bombs' fuse over more flights, a real attack on a scrambled government. Battle assistance (L): any case where the original helps (a stock ränk with 0x0400, a pilot with his shield down, an attacker the ränk's govt hates) | open |
+| Wave 55 leftovers | #412: a përs's arrival; whether a frame that isn't square or a turned ship changes a dying ship's explosion square (J). Blind spots: a Guidance 8 gun with its own rear bit, NPCs with side / rear flags. Shield image: the BaseSetCount x FramesPer form. Offers (E): two captions with the same first letter; the first letter in other dialogs; `o` on an Okay box. Parent missiles (F): partial jamming, an NPC parent. Armed stellars (H): a trader whose govt only hates one way, Flags2 0x0200. #307: a destroyed animated stellar (0x0080). #309: whether a paint survives a ship trade, the bombs' fuse over more flights, a real attack on a scrambled government. Battle assistance (L): any case where the original helps (a stock ränk with 0x0400, a pilot with his shield down, an attacker the ränk's govt hates) | open |
+| Wave 56 leftovers | #431: captured escorts, deployed fighters, a person's ship and a ShipSyst -6 mission's ships against AvgShips. #437: whether `Axxx` on a mission held in several copies removes one or all; what the player's mission list shows of the copies. #467: the same out-of-range values in a flët's LinkSyst. #417: whether the pause is uniform in 8-16 s (72 gaps can't tell), the other venues. #449: shïps 406 and 356 were not flown. #448: nothing left. | open |
 | Jump flash leftovers | A second (and third) hypergate transit at 60 fps (`jf_gate`, one run so far: one white refresh); a jump into a much heavier system (a big stock fleet battle) to see whether the white ever reaches three refreshes; whether a wormhole's frozen last origin frame (50-83 ms) grows with the destination's load | Open (2026-11-28, `20261128-jumpflash/scen/jf_gate.json` and `jf_worm.json` are ready to rerun) |
 | BBS-long | A Mission BBS with more jobs than its twelve list rows (a kit port offering 20+ jobs): does the original's list show a scroll bar or arrows; do the wheel, PageUp / PageDown / Home / End move it; does Down past the last row shown scroll it by one row (and where does the selection sit); does Up from the first job wrap to the last? NovaJS (2026-11-28) puts a scroll bar and the wheel behind the `enhBbsScrollBar` NovaJS Enhancement (`N/spaceport/list_scroll_bar.ts`, `N/spaceport/mission_board.ts`); off, the list only follows the selection the arrow keys move, scrolled into view a row at a time, which is unmeasured. | not run |
 | Escort command sounds (escortsounds) | Which snd each escort command plays. | **answered 2026-11-29:** see "Escort command sounds, NOVAREF_OWNER=escortsounds" above. Left: `f` with a target (targeting speech? refsound 2026-11-30 matched the targeting set twice, weakly: 1013 at 0.43, 1010 at 0.30) and victory speech, masked by weapons fire. |
@@ -42023,7 +42352,7 @@ cosmetic or rare.
 | R12 | Escort daily wage formula | `N/spaceport/escort_fees.ts:122, 179-181`, `daily_budget.ts:82-89` | **measured (wave 37, "Escort wages (R12), wave 37")**: 1% of Cost a day (crew / Strength / mass nothing), charged on leaving the spaceport; an unpaid escort defects. **Wave 38**: paid in roster order, every unaffordable one defects, one plural dialog ("some of your escorts have defected."). **hirefee**: floored (Cost 99,999 draws 999), no PriceMod or markdown; applied | M |
 | R13 | TravelStel -2 destination selection | `N/nova_plugin/missions/mission_offer.ts:119` | **measured (wave 38, "Random mission destinations (R13), wave 38")**: -2 draws from the whole galaxy (unreachable, unexplored systems too; duplicates possible); a govt-ranged draw never named the offering system, its neighbour or an uninhabited stellar, but did name a system two jumps away. **Applied (wave-38 fixes, 3fb7a0a1)**: the offering system and its neighbours excluded for every random and ranged code, ranged codes need an inhabited port | M |
 | R14 | Is a mission with no offer dësc auto-accepted? | `mission_offer.ts:35-62` | **measured (wave 40, "A mission with no offer text (R14), wave 40")**: Flags 0: an EMPTY No / Yes offer (refusable); Flags 0x0004 | 0x0400: accepted silently (NovaJS auto-accepts every blank offer). **Applied 2026-11-26 (cb33d629, 3bac9036)**: `offerAutoAccepts` needs can't-refuse (0x0004, GUESS: 0x0400 alone not run) as well as a blank text; a refusable blank offer is asked in an empty dialog (spaceport, ship offers) or listed with an empty description (BBS); an offer with blank button labels shows No / Yes (stock Sigma1 too), not Refuse / Accept **Wave 42** ("A text-less offer with Flags 0x0400 alone (R14, ...), wave 42"): 0x0400 alone is OFFERED in the empty No / Yes dialog: only 0x0004 makes it silent (NovaJS's `offerAutoAccepts` matches) | L |
-| R15 | In-flight `S` starts: ShipSyst -6 spawn timing | `N/display/ship_mission_offer_plugin.ts:295-330` | **measured (wave 40, "In-flight `S` starts (R15), wave 40")**: an OnShipDone `S` starts the mission at once, but its ShipSyst -6 ships appear only at the next system entry (a landing's take-off, a jump). **Checked 2026-11-26 (1ce362b0): matches** by construction (OnShipDone runs at the next date advance, before the jump's arrival spawns or the lift-off's; -6 batches are built only at an entry; an in-flight ship-offer accept builds the accepted mission's ships only); a spec pins it. One difference the ships do not show: NovaJS makes the `S`'d mission active at that date advance, the original at the kill | L |
+| R15 | In-flight `S` starts: ShipSyst -6 spawn timing | `N/display/ship_mission_offer_plugin.ts:295-330` | **measured (wave 40, "In-flight `S` starts (R15), wave 40")**: an OnShipDone `S` starts the mission at once, but its ShipSyst -6 ships appear only at the next system entry (a landing's take-off, a jump). **Checked 2026-11-26 (1ce362b0): matches** by construction (OnShipDone runs at the next date advance, before the jump's arrival spawns or the lift-off's; -6 batches are built only at an entry; an in-flight ship-offer accept builds the accepted mission's ships only); a spec pins it. One difference the ships do not show: NovaJS makes the `S`'d mission active at that date advance, the original at the kill | L **Corrected, wave 56** ("`Sxxx` on a mission that is already active"): ShipStart 1 ships come at once; this row holds for ShipStart -1. |
 | R16 | Auto-abort ships, DatePostInc on deferred auto-abort | `N/nova_plugin/missions/mission_ship_spawn.ts:479-492` | CPg, PD date **Measured, immediate case (wave 41, "DatePostInc on an immediate auto-abort (R16), wave 41")**: DatePostInc 7 moved the date a week further, at the in-flight abort, not at the accept (NovaJS adds it at the accept); the deferred (përs) case still open **Applied 2026-11-26 (f598f1ee)**: a docked accept that queues its ships adds DatePostInc with the queued OnAbort at the lift-off (`runQueuedAutoAbortOnAborts`); an abort at the accept (in flight, or no ships) adds it there **Wave 42** ("Not reached in wave 42: R16's deferred (përs) auto-abort"): the kit's first përs (1151) never appeared in six rolls; a short try overriding stock përs 225 met only a stock any-system person; still open **Wave 43** ("The deferred (përs) auto-abort (R16), wave 43"): with a stock përs overridden (the kit's 1151 never appears) the hail's accept keeps the mission ACTIVE with the special ship in the person's place ("Waiting"); one board ("Target ship has been boarded.", no dialog) ends it at once in flight and moves the date by its DatePostInc there (June 28th -> July 5th); NovaJS ends it only at the next date advance and never adds the DatePostInc (mismatch) **Applied 2026-11-26 (a03da1e5)**: the owner's display (`DeferredAutoAbortSystem`, display/mission_info_plugin.ts) sends the player-local half the moment the sim marks the mission `autoAbortPending` at the board: `buildDeferredAutoAbort` runs `runDeferredAutoAbort` (the cleanRecord Pay, DatePostInc, `autoAbortMission`: OnAbort, no CompReward reversal) on a detached copy and sends it as the existing in-flight `abortMission` record (DatePostInc as its `dateDelta`); the abort's notices are dropped (no dialog on the original); `applyAbortMission` untethers every special ship of a pending deferred abort, so the boarded ship stays as an ordinary ship instead of vanishing with its mission (GUESS for non-rescue ShipBehavs); the date-advance pass (`runPendingAutoAborts`) stays as the fallback and now adds DatePostInc too; no schema change **Wave 44** ("The deferred (përs) auto-abort's bits (R16 leftover), wave 44"): the board runs OnAbort, not OnSuccess (NovaJS main 53f9c897 matches) | L |
 | R17 | Mission destination always lands (bad record, MinStatus 32767)? | `N/nova_plugin/reputation/stellar_clearance.ts:53-75` | **measured (wave 40, "A mission destination with MinStatus 32767 (R17), wave 40")**: the destination accepts the landing request ("Landing request received") where the same pilot without the mission is denied; touchdown not reached (NovaJS's override matches) **Wave 41** ("The touchdown at a MinStatus-32767 mission stellar (R17 leftover), wave 41"): the touchdown too: cleared, landed, mission completed (+1,000); without the mission denied | L |
 | R18 | Tribute: rating threshold, defence-fleet waves, reset on jump-out (#353) | not implemented | **measured (waves 38-39, "Tribute (R18), wave 39")**: below rating 12,800 a laugh (hostile, no launch); from 12,800 with defence ships LEFT (the pilot's per-stellar count) the fleet answer and the first wave; destroyed -> the count is 0 and the next demand dominates; -600 record per answered demand, nothing for the kills; Tribute (or 1,000 x TechLevel) from every dominated stellar at every day's advance; survives leaving; wave 38's instant dominations were a zero count in the pilot **Wave 40** ("Tribute leftovers (R18), wave 40"): 12,799 laughs with a fleet left; a laugh costs 1 x KillPenalty, an answered demand 6 x (four- and six-ship fleets alike), spread by the kill rule with each owner's view (neutral systems gain); a killed defender is replaced at once (two up for DefCount 1062); a station's surrender line #27. **Applied 2026-11-26 (cc824ff8)**: a laugh charges 1 and an answered demand 6 kills of the stellar's govt through `applyCrime` (the kill's per-system owner's view; record only, no rank revoked: GUESS; a govt-less stellar charges nothing: GUESS), and the hail dialog sends the demand record for a laugh too; the station's lines already matched (STR# 3002 13 / 26, 0-based); replacements stay Matthew's six-up ruling **Wave 41** ("Leaving a tribute fight (R18 leftover), wave 41"): a jump out and back ends the fight (no defender on return, still Hostile); the next demand gets the fleet line and a fresh wave of two (NovaJS's ruling matches) **Wave 42** ("The defence count kept after a leave (R18 leftover), wave 42"): the pilot's count drops by the defenders LAUNCHED: a wave of two left alive at the jump-out left the planet 4 of 6 (NovaJS resets per visit by the #353 ruling: a known, ruled difference); a killed defender's effect not reached **Wave 43** ("A killed tribute defender (R18 leftover), wave 43"): a killed defender is replaced at once and the replacement comes off the kept count like a launch (two kills: 6 -> 2); the kills raised no combat rating (one run; NovaJS per-visit by the ruling) **Wave 44** ("A plain kill of the tribute guard's hull (R18 leftover), wave 44"): the same hull outside a defence fleet adds Strength / 5 at 0 and at 12,800, so a defender's kill adds nothing (NovaJS matches) **Wave 45** ("tk_e's third launch (R18 leftover), wave 45"): 6 -> 3 reproduced; the third ship not seen in flight. **Wave 47**: tk_e without the Space presses kept all six (with them, 3). | M |
