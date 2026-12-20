@@ -63,6 +63,7 @@ import {
 import {
     ACKNOWLEDGEMENTS_DESC_ID, loadAboutText, loadCreditsLayout, loadNoPilotLine,
 } from './about_text.js';
+import { makeGameExit } from './game_exit.js';
 import { runPilotFork } from './pilot_fork.js';
 import {
     LOAD_ANYWAY_BUTTON, pilotQuarantineNote, quarantineOnEntryFailure,
@@ -680,79 +681,29 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             && (displayPlayerJumping(current.system.world)
                 || playerLeftByHyperspace(current.system.world)));
 
-    // Escape while flying leaves the game and returns to the title:
-    // save, remove the player's ship for every peer, tear the game
-    // session down, and re-show the title. Re-entry (Enter Ship) then
-    // works again.
-    const exitToTitle = async () => {
-        // No teardown yet means startGame has not resolved: the entry is
-        // still in flight and owns the session. Showing the title now
-        // would leave it to mount the space view over the title art.
-        if (!exitAllowed(state.state) || teardownGame === undefined) {
-            return;
-        }
-        try {
-            await teardownGame?.();
-        } catch (e) {
-            console.error('Failed to exit to title:', e);
-        }
-        teardownGame = undefined;
-        showTitle();
-    };
-
-    // A death with "Respawn after death" off ends the pilot's game
-    // (client/player_death.ts): once the view has held, leave WITHOUT a
-    // save (the session's saves already stopped at the hit, so the pilot
-    // stays at its last save), which also takes the ship's escorts out of
-    // the room for every peer; then unload the pilot and show the title
-    // with no pilot loaded and "<pilot> has been killed" (reference "The
-    // player's death (death)"). Open Pilot / New Pilot load one again.
-    const exitKilled = async () => {
-        cancelPlayerKill();
-        if (teardownGame === undefined) {
-            return;
-        }
-        const pilotName = getActivePilot()?.name
+    // Leaving the game for the title (title/game_exit.ts): Escape while
+    // flying, and the end of a game-ending death's hold. One exit at a
+    // time: a second Escape while the teardown is still awaiting joins
+    // the exit in flight (#343). Re-entry (Enter Ship) then works again.
+    const gameExit = makeGameExit({
+        exitAllowed: () => exitAllowed(state.state),
+        teardown: () => teardownGame,
+        clearTeardown: () => { teardownGame = undefined; },
+        showTitle,
+        playerKillPending,
+        cancelPlayerKill,
+        pilotName: () => getActivePilot()?.name
             ?? (pilotScenario() === undefined ? loadPilotProfile()?.name : undefined)
-            ?? 'Pilot';
-        try {
-            await teardownGame();
-        } catch (e) {
-            console.error('Failed to exit to title after a death:', e);
-        }
-        teardownGame = undefined;
-        unloadActivePilot();
-        killedNotice = killedLine(pilotName);
-        showTitle();
-    };
-    playerKilled.subscribe(() => { void exitKilled(); });
-
-    // Escape returns to the title, but ONLY while actually flying: a
-    // landed menu / dialog / text field owns (or reserves) Escape, so
-    // stand down whenever one is up. During a hyperspace jump the key is
-    // simply dropped (exitAllowed), not held for the arrival. The state machine knows the
-    // spaceport dock; starmap/gate map/player info/hail/boarding set
-    // MenuControls.focused; text inputs are caught by isTextEntryActive.
-    //
-    // A key REPEAT never quits. In fullscreen Escape reaches the game
-    // (client/fullscreen.ts installEscapeKeyLock), and holding it is how
-    // Chrome leaves fullscreen: a hold that began in the spaceport (its
-    // first press lifts off) or over a dialog (its first press closes it)
-    // must not go on to quit the game once the ship is flying.
-    document.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape' || event.repeat
-            || !exitAllowed(state.state)
-            || teardownGame === undefined) {
-            return;
-        }
-        if (MenuControls.focused || isTextEntryActive()) {
-            return;
-        }
-        event.preventDefault();
-        // During a game-ending death's hold, Escape cuts the hold short:
-        // the title still comes back with no pilot loaded.
-        void (playerKillPending() ? exitKilled() : exitToTitle());
+            ?? 'Pilot',
+        pilotKilled: name => {
+            unloadActivePilot();
+            killedNotice = killedLine(name);
+        },
+        escapeOwnedByUi: () => MenuControls.focused !== undefined
+            || isTextEntryActive(),
     });
+    playerKilled.subscribe(() => { void gameExit.exitKilled(); });
+    document.addEventListener('keydown', event => gameExit.onKeyDown(event));
 
     /** Runs a title dialog as a state of the machine. */
     const withDialog = async (dialog: TitleDialog,

@@ -54,6 +54,7 @@ import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { dockedShip, liveSystem, LiveSystem } from './client_state.js';
 import { runDockingFrame } from './docking.js';
 import { FrameBacklog } from './frame_backlog.js';
+import type { LostTransferWatch } from './lost_transfer.js';
 import {
     flushCarriedJumpEscorts, flushLandedEscorts,
 } from './fleet_ledger.js';
@@ -411,6 +412,13 @@ export class FramePump {
      */
     heldControls: ((bridge: LiveSystem['bridge']) =>
         ReadonlySet<ControlAction>) | undefined;
+    /**
+     * The watch for the local player's ship leaving the world with no
+     * event to say why (client/lost_transfer.ts, #342). Told of the
+     * ship's removals as frames are applied, and asked once a frame
+     * whether one has gone unexplained for long enough to act on.
+     */
+    lostTransfers: LostTransferWatch | undefined;
     /** The display's predictor for the local player's own ship. */
     readonly turnPredictor = new LocalTurnPredictor(SIMULATION_STEP_MS);
     /** The step request each frame in the backlog answers, for it. */
@@ -775,6 +783,9 @@ export class FramePump {
                     this.backlogWarned = false;
                 }
             }
+            // A player's ship that left the world unexplained and has not
+            // come back is followed from its last state (#342).
+            this.lostTransfers?.check(displayWorld, frameTime);
             // The display world is NOT stepped here: tick() steps it every
             // ticker frame, whether or not this round trip made it back in
             // time, so a missed pump no longer freezes the picture.
@@ -904,9 +915,16 @@ export class FramePump {
             ?? dockedShip(runtime.state.state)?.uuid;
         applySimulationFrame(frame, serializer, displayWorld, {
             emitEvents: true,
-            onRemove: (uuid, entity) => runtime.fleet.noteRemoved(
-                uuid, entity, localPlayer, serializer, displayWorld.entities),
+            onRemove: (uuid, entity) => {
+                runtime.fleet.noteRemoved(uuid, entity, localPlayer,
+                    serializer, displayWorld.entities);
+                // The player's own ship, removed with no event in this
+                // frame to say why (#342).
+                this.lostTransfers?.noteRemoved(displayWorld, uuid, entity,
+                    serializer, clock.pumpFrameMs);
+            },
         });
+        this.lostTransfers?.endFrame();
         // For the local player's turn prediction: is the simulation
         // steering the ship by the keys it was told (and not taking the
         // controls away: disabled, jumping)?

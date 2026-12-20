@@ -41,6 +41,65 @@ export async function pooledMap<T, R>(items: readonly T[],
 }
 
 /**
+ * The stellars a story change can remove (#302): those that some stacked
+ * copy of their system does not hold. EVN Bible, mïsn: "if you have
+ * multiple systems that occupy the same coordinates at different times in
+ * the game and not all of them contain stellar object X, no missions will
+ * use stellar object X as their random destination."
+ *
+ * Stacked copies are the sÿsts at one map position, whatever their names
+ * and Visibility (the Bible's own test is the coordinates; every stock
+ * stack also shares a display name).
+ *
+ * GUESS (unmeasured on the original): a copy "contains stellar object X"
+ * when it lists X itself OR a stellar of the same displayed name, X's
+ * duplicate, where a landing completes a mission frozen to X (sameStellar;
+ * the Bible's TravelStel "duplicate stellar" rule). Read by resource id
+ * alone, the rule would bar 111 of the 411 placed stock stellars, among
+ * them every stellar of a system whose copies each hold their own spöb
+ * ids; read this way it bars 26, the ones a story really removes or
+ * renames (Nirvana and UHP-1002 in the Procyon copies; Brass, which
+ * becomes Nova).
+ *
+ * A stellar no loaded sÿst lists is not in the result.
+ */
+export function transientStellars(
+    systems: readonly Pick<SystemData, 'position' | 'planets'>[],
+    planetName: (planetId: string) => string | undefined): Set<string> {
+    const stacks = new Map<string, string[][]>();
+    for (const system of systems) {
+        const key = `${system.position[0]}|${system.position[1]}`;
+        const stack = stacks.get(key) ?? [];
+        stack.push(system.planets);
+        stacks.set(key, stack);
+    }
+    const nameOf = (planetId: string) => {
+        const name = planetName(planetId);
+        return name === undefined ? undefined : displayName(name);
+    };
+    const transient = new Set<string>();
+    for (const stack of stacks.values()) {
+        if (stack.length < 2) {
+            continue;
+        }
+        const names = stack.map(planets => new Set(
+            planets.map(nameOf).filter(name => name !== undefined)));
+        for (const [index, planets] of stack.entries()) {
+            for (const planetId of planets) {
+                const name = nameOf(planetId);
+                const everywhere = stack.every((others, other) =>
+                    other === index || others.includes(planetId)
+                    || (name !== undefined && names[other].has(name)));
+                if (!everywhere) {
+                    transient.add(planetId);
+                }
+            }
+        }
+    }
+    return transient;
+}
+
+/**
  * The static data the mission system needs, loaded once per session
  * and shared by the mission computer, the bar, and landing
  * processing: every mission (for offers and for Sxxx lookups), every
@@ -283,12 +342,16 @@ export class MissionUniverse {
                 }
             }
         }
+        const transient = transientStellars(
+            [...this.systemsById.values()],
+            id => this.planetsById.get(id)?.name);
         this.stellarCandidates = [...this.planetsById.values()]
             .filter(planet => this.planetSystem.has(planet.id))
             .map(planet => ({
                 ...stellarInfoOf(planet),
                 systemVisibilities:
                     this.planetVisibilities.get(planet.id) ?? [],
+                ...(transient.has(planet.id) ? { transient: true } : {}),
             }));
 
         this.systemInfos = [...this.systemsById.values()].map(system => ({

@@ -25,7 +25,8 @@ import {
 } from "./combat/index.js";
 import {
     AppliedOutfitsComponent, ArmorComponent, BlastDamageComponent,
-    BlastIgnoreComponent, BoardedComponent, BoardingComponent, Cargo,
+    BlastIgnoreComponent, BoardedComponent, BoardingComponent,
+    BootyComponent, Cargo,
     CargoComponent, CloakActiveComponent, CloakComponent,
     CloakScannerComponent, DisabledComponent, ExplodingComponent,
     FiringGroupComponent, FoldStateComponent, FuelComponent,
@@ -194,6 +195,9 @@ export function configureSnapshotPolicies(world: World) {
     policies.set(ShootAllWeaponsComponent, { policy: 'share' });
     policies.set(DeathAIComponent, { policy: 'share' });
     policies.set(ImmuneToPlayerComponent, { policy: 'share' });
+    // What a boarded ship yields (ship/booty.ts): stamped at the spawn,
+    // never edited afterwards.
+    policies.set(BootyComponent, { policy: 'share' });
     policies.set(ReturnWhenTargetRemovedComponent, { policy: 'share' });
     // The queue reference is shared machinery, not per-entity state.
     policies.set(ReturnToQueueComponent, { policy: 'share' });

@@ -21,7 +21,7 @@ import { Query } from 'nova_ecs/query';
 import { System } from 'nova_ecs/system';
 import { World } from 'nova_ecs/world';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
-import { loadShipGameData, primeWeaponEntries } from './entity_data_loader.js';
+import { loadOutfitsGameData, loadShipGameData, primeWeaponEntries } from './entity_data_loader.js';
 import { deriveEntityComponents } from '../core/index.js';
 import { DisabledComponent, ShipSpawnKind, shipSlotFree } from '../ship/index.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
@@ -35,7 +35,9 @@ import { loadWithRetries } from '../core/index.js';
 import { ControlBitsComponent } from '../ncb/index.js';
 import { ControlledByComponent, GOAL_RESCUE } from '../player/index.js';
 import { DeathAIComponent } from '../npc/index.js';
-import { FiringGroupComponent, markImmuneToPlayer } from '../ship/index.js';
+import {
+    FiringGroupComponent, markDudeBooty, markImmuneToPlayer, markPersBooty,
+} from '../ship/index.js';
 import { FormationComponent, NpcComponent, formationSlotPosition, formationSpacing } from '../npc/index.js';
 import {
     GATE_ARRIVAL_LEAD_MS, GATE_ARRIVAL_SPACING_MS, GATE_SILHOUETTE_MS,
@@ -230,6 +232,8 @@ export const DudeSpawn = t.intersection([t.type({
     /** düde Flags 0x0100 (ship/immune_to_player.ts). Written only when
      * set, so a table without such a düde keeps its bytes. */
     immuneToPlayer: t.boolean,
+    /** düde booty Flags (ship/booty.ts), written only when not 0. */
+    booty: t.number,
 })]);
 export type DudeSpawn = t.TypeOf<typeof DudeSpawn>;
 
@@ -312,6 +316,20 @@ export const PersSpawnEntry = t.intersection([t.type({
      * its traffic (spawnListedPersons).
      */
     listed: t.boolean,
+    /** përs Credits, when above 0 (ship/booty.ts). */
+    credits: t.number,
+    /**
+     * përs GrantClass / GrantCount / GrantProb, with the class resolved
+     * at GENESIS to the oütfs of that ItemClass (sorted ids, staged with
+     * their weapons like the ship: the grant edits the boarder's loadout
+     * in flight). Absent when the person grants nothing or no outfit has
+     * the class.
+     */
+    grant: t.type({
+        outfits: t.array(t.string),
+        count: t.number,
+        chance: t.number,
+    }),
 })]);
 export type PersSpawnEntry = t.TypeOf<typeof PersSpawnEntry>;
 
@@ -339,7 +357,7 @@ export const NpcGateArrivalType = t.intersection([t.type({
      * only when set). */
     dude: t.intersection([
         t.type({ aiType: t.number, govt: t.union([t.string, t.null]) }),
-        t.partial({ immuneToPlayer: t.boolean }),
+        t.partial({ immuneToPlayer: t.boolean, booty: t.number }),
     ]),
     /** A whole flët (its escorts' counts are drawn as it comes out). */
     fleet: FleetSpawn,
@@ -545,6 +563,7 @@ export async function stageDudeSpawn(world: World, dudeId: string)
         ? {
             aiType: dude.aiType, govt: dude.govt, ships,
             ...(dude.immuneToPlayer ? { immuneToPlayer: true } : {}),
+            ...(dude.booty ? { booty: dude.booty } : {}),
         } : undefined;
 }
 
@@ -652,6 +671,7 @@ export async function buildNpcSpawnTable(world: World, systemId: string,
                 dude: {
                     aiType: dude.aiType, govt: dude.govt, ships,
                     ...(dude.immuneToPlayer ? { immuneToPlayer: true } : {}),
+                    ...(dude.booty ? { booty: dude.booty } : {}),
                 },
             } : undefined;
         }));
@@ -861,6 +881,39 @@ export async function buildPersSpawnTable(world: World, systemId: string,
         }
     })]);
 
+    // përs GrantClass: the oütfs of that ItemClass, resolved and staged
+    // HERE for the same reason as holdsForOffer above: the board that
+    // grants one (encounters/boarding_plugin.ts) must not consult game
+    // data. Every oütf is read once, and only for a cast that grants.
+    const grantClasses = new Set(eligible.map(({ pers }) => pers)
+        .filter(pers => pers.grantClass > 0 && pers.grantCount > 0
+            && pers.grantChance > 0)
+        .map(pers => pers.grantClass));
+    const grantOutfits = new Map<number, string[]>();
+    if (grantClasses.size > 0) {
+        const outfitIds = [...(await gameData.ids).Outfit].sort();
+        const outfits = await Promise.all(outfitIds.map(id =>
+            loadWithRetries(() => gameData.data.Outfit.get(id), `oütf ${id}`)));
+        for (const outfit of outfits) {
+            if (grantClasses.has(outfit.itemClass)) {
+                const list = grantOutfits.get(outfit.itemClass) ?? [];
+                list.push(outfit.id);
+                grantOutfits.set(outfit.itemClass, list);
+            }
+        }
+        await loadOutfitsGameData(world, [...grantOutfits.values()].flat());
+    }
+    const grantOf = (pers: PersData) => {
+        const outfits = grantOutfits.get(pers.grantClass);
+        return outfits && outfits.length > 0 && pers.grantCount > 0
+            && pers.grantChance > 0
+            ? {
+                grant: {
+                    outfits, count: pers.grantCount, chance: pers.grantChance,
+                },
+            } : {};
+    };
+
     return eligible.map(({ pers, chance, activeOn }) => ({
             id: pers.id,
             name: pers.name,
@@ -874,6 +927,8 @@ export async function buildPersSpawnTable(world: World, systemId: string,
             ...(activeOn !== undefined ? { activeOn } : {}),
             ...(evenShare ? { evenShare: true } : {}),
             ...(listed ? { listed: true } : {}),
+            ...(pers.credits > 0 ? { credits: pers.credits } : {}),
+            ...grantOf(pers),
         }));
 }
 
@@ -1013,6 +1068,7 @@ function spawnPers(world: World,
         name: pers.name,
         subtitle: pers.subtitle,
     });
+    markPersBooty(ship, pers);
     deriveEntityComponents(world, ship);
     if (atEdge) {
         // After the derive: the brake lifts the speed cap it made.
@@ -1391,6 +1447,7 @@ export function emergeGateArrivals(world: World,
                 arrival.dude.govt, state.position, state.rotation,
                 state.velocity);
             markImmuneToPlayer(ship, arrival.dude);
+            markDudeBooty(ship, arrival.dude);
             leaveFromGate(ship, state.rotation);
             if (insertNpc(world, gameData, ids.next('npc'), ship)) {
                 count++;
@@ -1485,6 +1542,8 @@ export function spawnNpc(world: World,
                         aiType: entry.dude.aiType, govt: entry.dude.govt,
                         ...(entry.dude.immuneToPlayer
                             ? { immuneToPlayer: true } : {}),
+                        ...(entry.dude.booty
+                            ? { booty: entry.dude.booty } : {}),
                     },
                 });
                 return spawnedPers;
@@ -1499,6 +1558,7 @@ export function spawnNpc(world: World,
             entry.dude.aiType, entry.dude.govt,
             state.position, state.rotation, state.velocity);
         markImmuneToPlayer(ship, entry.dude);
+        markDudeBooty(ship, entry.dude);
         if (throughGate) {
             leaveFromGate(ship, state.rotation);
         }

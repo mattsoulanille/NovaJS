@@ -1880,6 +1880,23 @@ export const STATE_HASH_INTERVAL = 60;
 //    and an incident's log now holds final inputs only through its
 //    `settledTick`.
 //
+//    Also under 9, no further bump (maintainer's standing ruling for
+//    schema-only changes): what a boarded ship yields comes from its data
+//    (#305). A new component, Booty (ship/booty.ts: a düde ship's booty
+//    Flags, a person's Credits and GrantClass items), serializer- and
+//    delta-registered; the NpcSpawner's DudeSpawn entries and its gate
+//    arrivals' `dude` gain an optional `booty`, its PersSpawnEntry an
+//    optional `credits` and `grant`; a new bridge event, BoardGrantEvent.
+//    Sim-rule change alongside (encounters/boarding_plugin.ts
+//    BoardingGateSystem): a plunder session's money is the düde's 0x0040
+//    or the person's Credits, a düde's cargo bit puts freight in the
+//    hulk's hold as it is boarded, and a person's grant is added to the
+//    boarder's outfits; all from hashes of the board's one seeded draw,
+//    so the PRNG sequence is unchanged. No input or message kind changes.
+//    The derived wire schema fingerprint changes (21f24e280547ea3b ->
+//    caed03c3d082a0ee), and the join gate keeps older and newer builds
+//    apart.
+//
 //    Also under 9, no further bump: ordinary NPC traffic jumps in like the
 //    original's (reference wave 55, #412). The arrival brake's component
 //    is no longer a mission ship's alone: MissionArrivalBrake is now
@@ -1890,7 +1907,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    where it came in 1,000 px + 3 s of its own top speed out, at that
 //    speed, and each arrival draws twice (bearing, distance) where it drew
 //    once. No input or message kind changes. The derived wire schema
-//    fingerprint changes (21f24e280547ea3b -> a733c0091838de1d), and the
+//    fingerprint changes (caed03c3d082a0ee -> ff28554b7b3c5f04), and the
 //    join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 9;

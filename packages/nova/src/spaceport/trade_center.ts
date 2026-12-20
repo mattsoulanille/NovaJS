@@ -120,6 +120,8 @@ export class TradeCenter extends Menu<Entity> {
     private oopses: OopsData[] = [];
     /** Standard cargo names (STR# 4000), loaded from any chär. */
     private cargoNames: string[] = [];
+    /** The scenario's STR# 4004; undefined means the stock prices. */
+    private basePrices: number[] | undefined;
     private goods: TradeGood[] = [];
     /**
      * The landing's transaction, attached by the Spaceport; a standalone
@@ -293,14 +295,21 @@ export class TradeCenter extends Menu<Entity> {
                 ids.Junk, id => this.simulationData.data.Junk.get(id));
             this.oopses = await loadEachOrSkip('Trade center', 'oops',
                 ids.Oops, id => this.simulationData.data.Oops.get(id));
-            // Standard commodity names (STR# 4000) ride on every chär.
+            // Standard commodity names (STR# 4000) and base prices (STR#
+            // 4004) ride on every chär.
             try {
                 if (ids.PlayerStart[0]) {
-                    this.cargoNames = [...(await this.simulationData.data
-                        .PlayerStart.get(ids.PlayerStart[0])).cargoNames];
+                    const start = await this.simulationData.data
+                        .PlayerStart.get(ids.PlayerStart[0]);
+                    this.cargoNames = [...start.cargoNames];
+                    // Absent on start data built before the field
+                    // existed: the stock prices then, as before.
+                    this.basePrices = start.commodityBasePrices
+                        ? [...start.commodityBasePrices] : undefined;
                 }
             } catch (e) {
-                console.warn('Trade center cargo names unavailable:', e);
+                console.warn('Trade center cargo names and prices '
+                    + 'unavailable:', e);
             }
         })();
         return this.loadPromise;
@@ -370,7 +379,8 @@ export class TradeCenter extends Menu<Entity> {
         // other visit released before this one opened).
         const bits = this.transaction?.state.bits ?? new Set<number>();
         this.goods = this.planet
-            ? standardTradeGoods(this.planet, this.cargoNames) : [];
+            ? standardTradeGoods(this.planet, this.cargoNames,
+                this.basePrices) : [];
         // Jünk rows follow the standard commodities, as in the
         // original's exchange listing: one High (sell-here) slot and one
         // Low (buy-here) slot, each the highest-id jünk that qualifies
@@ -383,7 +393,8 @@ export class TradeCenter extends Menu<Entity> {
         if (date) {
             const events = activePriceEvents(
                 this.oopses, this.planetId, dayNumber(date), bits);
-            this.goods = applyPriceEvents(this.goods, events);
+            this.goods = applyPriceEvents(this.goods, events,
+                this.basePrices);
             this.eventText = this.goods.map(priceEventSentence)
                 .filter(Boolean).join(' ');
         } else {

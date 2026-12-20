@@ -5,7 +5,7 @@ import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
 import { SimulationGameDataInterface } from '../../client/gamedata/simulation_game_data.js';
-import { FiringGroupComponent, markImmuneToPlayer } from '../ship/index.js';
+import { FiringGroupComponent, markDudeBooty, markImmuneToPlayer } from '../ship/index.js';
 import { auxShipsMatchSystem, SystemInfo } from './mission_ship_logic.js';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import {
@@ -658,6 +658,7 @@ async function buildShip(ctx: SpawnContext, missionId: string,
         beginArrivalBrake(ship);
     }
     markImmuneToPlayer(ship, dude);
+    markDudeBooty(ship, dude);
     if (options.name) {
         // Entity.name is a debugging label; the DISPLAYED name rides the
         // serializer-registered MissionShipComponent below, which is what
