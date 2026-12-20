@@ -327,6 +327,10 @@ export async function runDockingFrame(runtime: ClientRuntime,
         // before the entity is encoded into the addEntity input record.
         // Each hire carries the hold the trade center filled while docked.
         const pendingEscorts = takePendingHires(launching);
+        // What this attempt has taken, where a save can find it while the
+        // attempt awaits (FleetLedger's holds): the hires now, the
+        // escorts as they come off their rosters.
+        const hold = fleet.holdForLaunch(docked.uuid, pendingEscorts);
         // Filled in INSIDE the try: everything from here to the insertion
         // can reject, and the catch must find whatever was taken so far
         // (issue #341: the restock used to be awaited out here, where a
@@ -340,7 +344,8 @@ export async function runDockingFrame(runtime: ClientRuntime,
             // re-attached in the simulation instead (EscortReattachSystem).
             // A restock that rejects has put the roster back itself.
             returningEscorts =
-                await fleet.takeLandedEscortsRestocked(docked.uuid, gameData);
+                await fleet.takeLandedEscortsRestocked(docked.uuid, gameData,
+                    hold);
             // THE LOST-ESCORT RETRY AT A LIFT-OFF (issue #257, extending
             // ruling #148): escorts lost without dying — an insertion that
             // never took, a correction, a desync — are retried at the next
@@ -357,6 +362,7 @@ export async function runDockingFrame(runtime: ClientRuntime,
                 returningEscorts.map(escort => escort.uuid),
                 [...returningEscorts.map(escort => escort.entity),
                     ...world.entities.values()]);
+            hold.escorts.push(...lostEscorts);
             if (lostEscorts.length > 0) {
                 console.info(`Respawning ${lostEscorts.length} escort(s) that `
                     + 'were lost without being destroyed.');
@@ -400,6 +406,12 @@ export async function runDockingFrame(runtime: ClientRuntime,
                     id => gameData.data.Ship.get(id)),
                 getShip: id => gameData.data.Ship.get(id),
             });
+            // The hires are built ships from here (in the world, or on a
+            // roster below when their own insertion rejected): no longer
+            // pending in a save. The escorts stay on the hold until the
+            // attempt ends; a save unions them with the world and the
+            // rosters by identity.
+            hold.hires = [];
             // An escort whose own insertion rejected goes back on a
             // roster; the standing flush retries it. WHICH roster keeps
             // the restock rule straight (issue #257): a lost-origin
@@ -447,6 +459,7 @@ export async function runDockingFrame(runtime: ClientRuntime,
             fleet.landed.push(...returningEscorts);
             fleet.lost.push(...lostEscorts);
             restorePendingHires(launching, pendingEscorts);
+            fleet.releaseHold(hold);
             // A transition that took the bridge away (a teardown, a
             // resync) is not a failed launch: the pump treats it as the
             // frame's end, and nothing is counted.
@@ -479,6 +492,7 @@ export async function runDockingFrame(runtime: ClientRuntime,
             openSpaceport(runtime, live, docked, LAUNCH_FAILED_NOTICE);
             return;
         }
+        fleet.releaseHold(hold);
         launchRetries.delete(docked);
         if (launching.components.has(PlayerShipSelector)) {
             window.myShip = launching;

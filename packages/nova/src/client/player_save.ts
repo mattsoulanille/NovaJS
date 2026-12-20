@@ -151,6 +151,15 @@ export class PlayerPersistence {
                 // and can never dock (see SaveData.playerUuid).
                 data.playerUuid = player;
             }
+            // The hires a lift-off attempt has popped off the hull and
+            // not yet put into the world (FleetLedger's holds, issue
+            // #341) are still this pilot's pending hires.
+            const held = this.fleet.heldHires(player);
+            if (held.length > 0) {
+                data.pendingHires = [...data.pendingHires ?? [],
+                    ...held.map(({ shipId, cargo }) =>
+                        ({ ship: shipId, cargo: [...cargo] }))];
+            }
         }
         return data;
     }
