@@ -38,9 +38,18 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
             dataDeclaration?: DataDeclaration,
         },
         sendMessage: (message: unknown, destination?: string | Set<string>) => void | Promise<void>,
+        /** Sends an input record to the players connected directly (#420,
+         * client/direct_connections.ts). Called only while
+         * `setDirectOpen(true)` stands. */
+        sendDirect?: (bytes: Uint8Array) => void | Promise<void>,
     ): Promise<{ joinRefusal?: string }>;
     updateRoomState(state: BrowserWorkerRoomState): Promise<void>;
     receiveRoomMessage(source: string, message: unknown): Promise<void>;
+    /** An input record another player sent directly, as it arrived. A path
+     * of its own: it is not a room message, which only the server sends. */
+    receiveDirect(source: string, bytes: Uint8Array): Promise<void>;
+    /** Whether any direct connection is open. */
+    setDirectOpen(open: boolean): Promise<void>;
     stepAndSnapshot(count?: number): Promise<StepResult>;
 }
 

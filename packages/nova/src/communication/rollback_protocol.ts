@@ -1935,6 +1935,24 @@ export const STATE_HASH_INTERVAL = 60;
 //    derived wire schema fingerprint changes (04642f19b9ca234c ->
 //    9f14d673a736ac87), and the join gate keeps older and newer builds
 //    apart.
+//
+//    Also under 9, no further bump: the setup of those direct connections
+//    (#420, client/direct_connections.ts). Two message kinds: `directSignal`
+//    (peer -> server: a room member's uuid and a DirectSignal) and
+//    `directSignaled` (server -> that member: the sender's uuid, stamped by
+//    the relay, and the same DirectSignal). THE ONE THING A PEER CAN HAVE
+//    THE SERVER PASS TO ANOTHER PEER, and so a trust boundary of its own:
+//    the relay (rollback_relay.ts passDirectSignal) passes on only the
+//    DirectSignal shapes (hello, welcome, bye, an offer's or an answer's
+//    session description, an address to try), only from a member of the
+//    room to another member of it, never to the sender or the server, at
+//    most DIRECT_SIGNAL_MAX_LENGTH characters, and at most a bucket's worth
+//    per sender (200, refilled at 20 a second). It touches neither the
+//    clock nor the log. A client acts on one only when it came from the
+//    server and the player has direct connections turned on. No input kind
+//    changes, and no sim rule. The derived wire schema fingerprint changes
+//    (9f14d673a736ac87 -> 67a3412ad28ffeef), and the join gate keeps older
+//    and newer builds apart.
 
 export const PROTOCOL_VERSION = 9;
 
@@ -2162,6 +2180,14 @@ export type RollbackProtocolMessage =
      * peer, direct_inputs.ts; #420), never through the server. `timeline`:
      * the room's the sender was on (a catchUp's). */
     | { kind: 'directInputs', timeline: string, record: InputRecord }
+    /** One step of setting up a direct connection (#420), for the room
+     * member `to` (peer -> server). The relay passes it on as a
+     * `directSignaled` when `to` is another member of this room, and not
+     * otherwise; see DirectSignal. */
+    | { kind: 'directSignal', to: string, signal: DirectSignal }
+    /** A `directSignal` passed on (server -> the peer it named). `from` is
+     * the socket it came from, stamped by the relay. */
+    | { kind: 'directSignaled', from: string, signal: DirectSignal }
     /** The server's clock, broadcast periodically. `settled`: the last
      * tick whose inputs are final, a settle window behind it
      * (rollback_relay.ts). Every record for a tick at or before it was sent
@@ -2335,12 +2361,50 @@ export const DesyncDumpType: t.Type<DesyncDump, unknown> = t.intersection([
     t.partial({ desyncTick: WireTick }),
 ]);
 
+/**
+ * What two players tell each other, through the relay, to set up a direct
+ * connection between them (#420, client/direct_connections.ts). The only
+ * thing a player can have the server pass to another player, so it is narrow:
+ * these shapes and nothing else, to a member of the same room, stamped with
+ * the sender, limited in size and rate (rollback_relay.ts). `hello` says
+ * "I have direct connections turned on" and asks for a `welcome`, which says
+ * the same; `bye` takes it back. The rest is WebRTC's: a session description
+ * each way, and the addresses to try.
+ */
+export type DirectSignal =
+    | { type: 'hello' } | { type: 'welcome' } | { type: 'bye' }
+    | { type: 'offer', sdp: string } | { type: 'answer', sdp: string }
+    | { type: 'candidate', candidate: string, mid?: string, line?: number };
+
+export const DirectSignalType: t.Type<DirectSignal, unknown> = t.union([
+    t.strict({ type: t.literal('hello') }),
+    t.strict({ type: t.literal('welcome') }),
+    t.strict({ type: t.literal('bye') }),
+    t.strict({ type: t.literal('offer'), sdp: t.string }),
+    t.strict({ type: t.literal('answer'), sdp: t.string }),
+    t.exact(t.intersection([
+        t.type({ type: t.literal('candidate'), candidate: t.string }),
+        t.partial({ mid: t.string, line: WireTick }),
+    ])),
+]);
+
+/** The longest session description or address line the relay passes on, in
+ * characters. (A data channel's description is about 500.) */
+export const DIRECT_SIGNAL_MAX_LENGTH = 4096;
+
 export const RollbackProtocolMessageType: t.Type<RollbackProtocolMessage, unknown> =
     t.union([
         t.strict({ kind: t.literal('inputs'), record: InputRecordType }),
         t.strict({
             kind: t.literal('directInputs'), timeline: t.string,
             record: InputRecordType,
+        }),
+        t.strict({
+            kind: t.literal('directSignal'), to: t.string, signal: DirectSignalType,
+        }),
+        t.strict({
+            kind: t.literal('directSignaled'), from: t.string,
+            signal: DirectSignalType,
         }),
         t.strict({ kind: t.literal('tickSync'), tick: WireTick, settled: WireTick }),
         t.strict({

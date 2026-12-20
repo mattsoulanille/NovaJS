@@ -38,6 +38,9 @@ import { liveWireCodec, WireMessage, WireMessageType } from './wire_schemas.js';
 export interface DirectInputLink {
     /** To every player this one is connected to directly. */
     send(bytes: Uint8Array): void;
+    /** Whether anyone is connected at the moment; when absent, `send` is
+     * called for every record. */
+    open?(): boolean;
     /** What they sent. `source` is the player at the other end of the
      * connection the bytes arrived on, never what the bytes say. */
     readonly received: Observable<{ source: string, bytes: Uint8Array }>;

@@ -3,7 +3,7 @@ import { Subscription } from "rxjs";
 import { v4 } from "uuid";
 import { warnThrottled } from "../common/log_throttle.js";
 import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
-import { ArchiveBaseline, canonicalDesyncHash, DataDeclaration, DesyncDump, InputRecord, PROTOCOL_VERSION, RoomSpeed, RoomSpeedState, STATE_HASH_INTERVAL, unwrapRollbackMessage, wrapRollbackMessage } from "./rollback_protocol.js";
+import { ArchiveBaseline, canonicalDesyncHash, DataDeclaration, DesyncDump, DIRECT_SIGNAL_MAX_LENGTH, DirectSignal, InputRecord, PROTOCOL_VERSION, RoomSpeed, RoomSpeedState, STATE_HASH_INTERVAL, unwrapRollbackMessage, wrapRollbackMessage } from "./rollback_protocol.js";
 import {
     DATA_FINGERPRINT_VERSION, describeDataManifestDiff, diffDataManifests,
 } from "novaparse/data_manifest";
@@ -133,6 +133,15 @@ const TICK_SYNC_INTERVAL_MS = 250;
  * and coalesces any rapid flood to at most 4 updates/second (last one wins).
  */
 const SPEED_VOTE_BURST = 3;
+
+/**
+ * Per-peer token bucket for `directSignal` (#420): setting up a connection
+ * to one player takes an offer or an answer and a dozen or so addresses, all
+ * at once, so the burst covers a full room's worth, and the refill is far
+ * more than a player who is not flooding ever needs.
+ */
+const DIRECT_SIGNAL_BURST = 200;
+const DIRECT_SIGNAL_REFILL_PER_S = 20;
 const DEFAULT_SPEED_VOTE_REFILL_MS = 250;
 
 /**
@@ -339,6 +348,8 @@ export class RollbackRelay {
      * `{ wantFast: false, inSpace: true }`.
      */
     private speedVotes = new Map<string, { wantFast: boolean, inSpace: boolean }>();
+    /** Each peer's allowance of connection setup messages (passDirectSignal). */
+    private directSignalLimits = new Map<string, { tokens: number, at: number }>();
     /** Newcomers that sent `inRoom: true` but have not yet sent `joinRequest` or `speedVote`. */
     private pendingJoinPeers = new Set<string>();
     /** Per-peer speedVote token bucket + trailing-edge coalescer (#371). */
@@ -508,6 +519,7 @@ export class RollbackRelay {
             this.pendingJoinPeers.delete(peerId);
             this.speedVotes.delete(peerId);
             this.clearSpeedVoteLimit(peerId);
+            this.directSignalLimits.delete(peerId);
             this.recomputeSpeed();
             // An emptied room starts over: the next first joiner (maybe
             // a newer build) defines the reference.
@@ -702,6 +714,44 @@ export class RollbackRelay {
             this.compareStateHashes(tick,
                 tick < this.settledTick - sweepTicks);
         }
+    }
+
+    /**
+     * Passes one player's connection setup message on to another (#420,
+     * rollback_protocol.ts DirectSignal). THE ONE THING A PLAYER CAN HAVE
+     * THE SERVER SEND TO ANOTHER PLAYER, so: only to another member of this
+     * room, stamped with the socket it came from, a validated shape
+     * (unwrapRollbackMessage), limited in size and in rate. Anything else is
+     * dropped. Nothing here touches the clock, the log or the archive.
+     */
+    private passDirectSignal(source: string, to: string, signal: DirectSignal,
+        peers: Set<string>) {
+        if (to === source || !peers.has(to)) {
+            return;
+        }
+        const length = 'sdp' in signal ? signal.sdp.length
+            : 'candidate' in signal
+                ? signal.candidate.length + (signal.mid?.length ?? 0) : 0;
+        if (length > DIRECT_SIGNAL_MAX_LENGTH) {
+            warnThrottled(`relay-direct-long:${source}`, () =>
+                `Dropping a ${signal.type} of ${length} characters from ${source}`);
+            return;
+        }
+        const now = this.now();
+        const bucket = this.directSignalLimits.get(source)
+            ?? { tokens: DIRECT_SIGNAL_BURST, at: now };
+        bucket.tokens = Math.min(DIRECT_SIGNAL_BURST, bucket.tokens
+            + Math.max(0, now - bucket.at) / 1000 * DIRECT_SIGNAL_REFILL_PER_S);
+        bucket.at = now;
+        this.directSignalLimits.set(source, bucket);
+        if (bucket.tokens < 1) {
+            warnThrottled(`relay-direct-flood:${source}`, () =>
+                `Dropping connection setup messages from ${source}: too many`);
+            return;
+        }
+        bucket.tokens--;
+        this.room.sendMessage(wrapRollbackMessage(
+            { kind: 'directSignaled', from: source, signal }), to);
     }
 
     private clearSpeedVoteLimit(peerId: string) {
@@ -1181,6 +1231,9 @@ export class RollbackRelay {
                     wrapRollbackMessage({ kind: 'inputs', record }), peers);
                 break;
             }
+            case 'directSignal':
+                this.passDirectSignal(source, message.to, message.signal, peers);
+                break;
             case 'joinRequest': {
                 const protocol = message.protocol ?? 0;
                 this.peerProtocols.set(source, protocol);

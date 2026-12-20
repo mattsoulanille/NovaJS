@@ -100,8 +100,8 @@ const ECHO_TIMEOUT_TICKS = 600;
  * dropped: no honest sender leads by that much, and it would sit in the
  * timeline until the tick came. */
 const DIRECT_MAX_AHEAD_TICKS = 120;
-/** Direct copies waiting to be looked at; more than this in one step is a
- * flood, and the relay's copies will do. */
+/** Direct copies waiting to be looked at, and provisional records at once;
+ * more than this is a flood, and the relay's copies will do. */
 const DIRECT_MAX_BUFFERED = 256;
 /** Minimum time between automatic desync recoveries. */
 const RESYNC_COOLDOWN_MS = 10_000;
@@ -1698,6 +1698,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         for (const record of records) {
             const key = directKey(record)!;
             if (this.relayed.has(key) || this.provisional.has(key)
+                || this.provisional.size >= DIRECT_MAX_BUFFERED
                 || record.tick <= settled
                 || record.tick <= this.rollback.earliestTick
                 || record.tick > this.rollback.tick + DIRECT_MAX_AHEAD_TICKS) {
@@ -1766,7 +1767,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     /** A copy of this peer's record for the players it is connected to
      * directly. */
     private publishDirect(record: InputRecord) {
-        if (!this.directLink || this.roomTimeline === undefined
+        if (!this.directLink || this.directLink.open?.() === false
+            || this.roomTimeline === undefined
             || !this.lastJoinSucceeded || !mayGoDirect(record)) {
             return;
         }
@@ -2502,6 +2504,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             joined: this.lastJoinSucceeded,
             rollbackEvents: Object.fromEntries(this.rollbackEventCounts),
             leadMs: this.leadMs(),
+            rollbackDepth: {
+                count: this.rollbackCount, sum: this.rollbackDepthSum,
+                max: this.rollbackMaxDepth,
+            },
             ...(this.directGain.count > 0 ? {
                 directGainMs: this.directGain.sumMs / this.directGain.count,
             } : {}),

@@ -73,6 +73,66 @@ describe('RollbackRelay', () => {
         expect(relay.inputLog.length).toBe(1);
     });
 
+    describe('a direct connection\'s setup message (#420)', () => {
+        const signal = (from: MockCommunicator, to: string, sdp = 'v=0') =>
+            from.sendMessage(wrapRollbackMessage({ kind: 'directSignal', to,
+                signal: { type: 'offer', sdp } }) as never, 'server');
+
+        it('goes to the room member it names, stamped with its sender, and '
+            + 'to nobody else', () => {
+            signal(peerA, 'b');
+            expect(received(peerB)).toEqual([{ kind: 'directSignaled', from: 'a',
+                signal: { type: 'offer', sdp: 'v=0' } }]);
+            expect(received(peerA)).toEqual([]);
+            expect(relay.inputLog.length).toBe(0);
+        });
+
+        it('is dropped for the sender itself, the server, and anyone who is '
+            + 'not in the room', () => {
+            const outsider = new MockCommunicator('c');
+            peerA.mockPeers.set('c', outsider);
+            signal(peerA, 'a');
+            signal(peerA, 'server');
+            signal(peerA, 'c');
+            // Nor from one who is not in it.
+            outsider.mockPeers = peerA.mockPeers;
+            signal(outsider, 'b');
+            for (const peer of [peerA, peerB, outsider, server]) {
+                expect(received(peer).filter(message =>
+                    message.kind === 'directSignaled')).toEqual([]);
+            }
+        });
+
+        it('is dropped when it is too long, or not one of the shapes', () => {
+            signal(peerA, 'b', 'x'.repeat(4097));
+            peerA.sendMessage({ rollback: { kind: 'directSignal', to: 'b',
+                signal: { type: 'offer', sdp: 'v=0', extra: { anything: 1 } } } } as never,
+                'server');
+            peerA.sendMessage({ rollback: { kind: 'directSignal', to: 'b',
+                signal: { type: 'inputs', record: {} } } } as never, 'server');
+            expect(received(peerB)).toEqual([{ kind: 'directSignaled', from: 'a',
+                signal: { type: 'offer', sdp: 'v=0' } }]);
+        });
+
+        it('is limited in rate, a player at a time', () => {
+            let now = 1000;
+            relay.close();
+            relay = new RollbackRelay(server, { autoClock: false, now: () => now });
+            for (let i = 0; i < 500; i++) {
+                signal(peerA, 'b');
+            }
+            expect(received(peerB).length).toBe(200);
+            // b's own allowance is untouched.
+            signal(peerB, 'a');
+            expect(received(peerA).length).toBe(1);
+            now += 1000;
+            for (let i = 0; i < 500; i++) {
+                signal(peerA, 'b');
+            }
+            expect(received(peerB).length).toBe(220);
+        });
+    });
+
     it('removes a departed peer after its last records, not before them',
         () => {
             // A peer stamps its records a few ticks AHEAD of the relay
