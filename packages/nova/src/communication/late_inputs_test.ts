@@ -8,6 +8,7 @@ import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multipla
 import { SerializerPlugin, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimePlugin, TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
+import { Subject } from 'rxjs';
 import { advanceSimulationDebt } from '../client/frame_pump.js';
 import { staleDerivedComponents } from '../nova_plugin/core/index.js';
 import { makeSystem, SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
@@ -15,6 +16,7 @@ import { ControlledByComponent } from '../nova_plugin/player/index.js';
 import { makeShip } from '../nova_plugin/ship/index.js';
 import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
+import { decodeDirectInputs, encodeDirectInputs, mayGoDirect } from './direct_inputs.js';
 import {
     InputRecord, unwrapRollbackMessage, wrapRollbackMessage,
 } from './rollback_protocol.js';
@@ -62,6 +64,8 @@ class Peer {
     lastPump?: number;
     nextStalls: number[];
     readonly lastDue = new Map<string, number>();
+    /** What the other players sent it directly (#420). */
+    readonly direct = new Subject<{ source: string, bytes: Uint8Array }>();
     constructor(readonly uuid: string, readonly comm: MockCommunicator,
         readonly link: Link) {
         this.nextStalls = (link.stalls ?? []).map(() => 0);
@@ -76,8 +80,18 @@ class Room {
     readonly archive: RoomArchive;
     /** The whole log (the relay's own is trimmed). */
     readonly logged: InputRecord[];
-    private queue: { peer: Peer, way: 'up' | 'down', due: number,
+    private queue: { peer: Peer, way: 'up' | 'down' | 'direct', due: number,
         deliver: () => void }[] = [];
+    /**
+     * The players' direct connections (#420), when they have them: every
+     * player to every other, unordered and unreliable. A copy takes `delayMs`
+     * and up to `jitterMs` more (so they overtake each other), is lost with
+     * probability `loss` and comes twice with probability `duplicate`.
+     */
+    direct?: { delayMs: number, jitterMs?: number, loss?: number,
+        duplicate?: number };
+    /** Direct copies delivered. */
+    directDelivered = 0;
     /** The relay's own timers, and the server's event loop, which runs none
      * of them and reads nothing until serverStalledUntil. */
     private readonly timers: { due: number, ms: number, fire: () => void }[] = [];
@@ -93,7 +107,9 @@ class Room {
 
     constructor(seed: number) {
         this.seed = seed;
-        spyOn(performance, 'now').and.callFake(() => this.now);
+        // (A spec's second room takes the clock over.)
+        (jasmine.isSpy(performance.now) ? performance.now as jasmine.Spy
+            : spyOn(performance, 'now')).and.callFake(() => this.now);
         this.members();
         this.relay = new RollbackRelay(this.server, {
             roomSeed: 7,
@@ -160,6 +176,27 @@ class Room {
         this.queue.push({ peer, way, due, deliver });
     }
 
+    private sendDirect(from: Peer, bytes: Uint8Array) {
+        const direct = this.direct;
+        if (!direct) {
+            return;
+        }
+        for (const to of this.peers.values()) {
+            if (to === from || this.random() < (direct.loss ?? 0)) {
+                continue;
+            }
+            const copies = this.random() < (direct.duplicate ?? 0) ? 2 : 1;
+            for (let i = 0; i < copies; i++) {
+                const due = this.now + direct.delayMs
+                    + this.random() * (direct.jitterMs ?? 0);
+                this.queue.push({ peer: to, way: 'direct', due, deliver: () => {
+                    this.directDelivered++;
+                    to.direct.next({ source: from.uuid, bytes: bytes.slice() });
+                } });
+            }
+        }
+    }
+
     /** A player enters, while the room goes on (`onFrame` as in run). */
     async enter(uuid: string, link: Link, onFrame?: (peer: Peer) => void):
         Promise<Peer> {
@@ -183,7 +220,12 @@ class Room {
         this.members();
         peer.world = world;
         peer.world.resources.set(CommunicatorResource, peer.comm);
-        peer.host = new SimulationBridgeHost(peer.world, gameData);
+        peer.host = new SimulationBridgeHost(peer.world, gameData, {
+            directLink: {
+                send: bytes => this.sendDirect(peer, bytes),
+                received: peer.direct,
+            },
+        });
         expect(await peer.host.joinRoom(60_000)).toBeTrue();
         const ids = await gameData.ids;
         const ship = makeShip(await gameData.data.Ship.get([...ids.Ship].sort()[0]!));
@@ -211,6 +253,16 @@ class Room {
             }
             this.members();
         });
+    }
+
+    /** A player's socket dies: what it sent and has not arrived never does. */
+    cut(uuid: string) {
+        const peer = this.peers.get(uuid)!;
+        peer.ready = false;
+        this.queue = this.queue.filter(message =>
+            message.peer !== peer || message.way === 'direct');
+        this.peers.delete(uuid);
+        this.members();
     }
 
     /** Runs `ms` of real time at 60 frames a second. */
@@ -723,4 +775,358 @@ describe('the tick a key goes on, for a peer behind the room\'s clock', () => {
         // Nor the clock's next one, which the batch goes past by the lead.
         expect(press(28)).toBe(148);
     });
+});
+
+/**
+ * Direct copies of inputs (#420, direct_inputs.ts): what a player sends
+ * straight to the others is provisional, and the relay's copy is the truth.
+ */
+describe('a direct copy of another player\'s record', () => {
+    const turn = (action: 'turnLeft' | 'turnRight' = 'turnLeft') =>
+        [{ kind: 'control' as const, events: [{ action, state: 'start' as const }] }];
+
+    /** A host in a room at tick 100, of which the relay has settled 40. */
+    async function joined() {
+        const comm = new MockCommunicator('me');
+        comm.peers.current.next(new Set(['server', 'me', 'them']));
+        comm.sendMessage = message => {
+            const rollback = unwrapRollbackMessage(message);
+            if (rollback?.kind === 'joinRequest') {
+                queueMicrotask(() => fromServer({
+                    kind: 'catchUp', tick: 0, settled: 0, records: [],
+                    timeline: 'room', request: rollback.request,
+                }));
+            }
+        };
+        const fromServer = (message: Parameters<typeof wrapRollbackMessage>[0]) =>
+            comm.messages.next({ source: 'server', message: wrapRollbackMessage(message) });
+        // (A whole system: a bare world's clock does not come back with a
+        // snapshot, so it rolls back once at most.)
+        const gameData = await getSyntheticGameData();
+        const world = await makeSystem('nova:128', gameData, 'worker');
+        world.resources.set(CommunicatorResource, comm);
+        const received = new Subject<{ source: string, bytes: Uint8Array }>();
+        const sent: Uint8Array[] = [];
+        const host = new SimulationBridgeHost(world, gameData, {
+            directLink: { send: bytes => sent.push(bytes), received },
+        });
+        expect(await host.joinRoom(1000)).toBeTrue();
+        host.step(100 - host.status().tick);
+        const settle = (settled: number) => fromServer(
+            { kind: 'tickSync', tick: host.status().tick, settled });
+        settle(40);
+        const record = (tick: number, seq: number, inputs = turn()): InputRecord =>
+            ({ peerId: 'them', tick, seq, inputs });
+        return {
+            host, sent, settle, record,
+            /** Straight from `source`. */
+            direct: (record: InputRecord, source = 'them', timeline = 'room') => {
+                received.next({ source, bytes: encodeDirectInputs(timeline, record) });
+                host.step(1);
+            },
+            /** The relay's copy. */
+            relayed: (record: InputRecord) => {
+                fromServer({ kind: 'inputs', record });
+                host.step(1);
+            },
+            /** The records on a tick of this world's timeline. */
+            at: (tick: number): InputRecord[] => (host as unknown as {
+                rollback: { getInputs(tick: number): InputRecord[] | undefined },
+            }).rollback.getInputs(tick) ?? [],
+            events: () => host.status().rollbackEvents ?? {},
+        };
+    }
+
+    it('goes on its stamped tick at once, as the player\'s at the other end '
+        + 'of the connection', async () => {
+        const { direct, record, at, events } = await joined();
+        direct({ ...record(95, 0), peerId: 'somebody else' });
+        expect(at(95)).toEqual([record(95, 0)]);
+        expect(events()).toEqual(jasmine.objectContaining(
+            { directApplied: 1, rollback: 1 }));
+        // One for a tick to come costs no rollback.
+        direct(record(110, 1));
+        expect(at(110)).toEqual([record(110, 1)]);
+        expect(events()['rollback']).toBe(1);
+    });
+
+    it('is confirmed by the relay\'s copy without a rollback', async () => {
+        const { direct, relayed, record, at, events, host } = await joined();
+        direct(record(95, 0));
+        relayed(record(95, 0));
+        expect(at(95)).toEqual([record(95, 0)]);
+        expect(events()).toEqual(jasmine.objectContaining(
+            { directApplied: 1, directConfirmed: 1, rollback: 1 }));
+        expect(host.status().directGainMs).toBeDefined();
+    });
+
+    it('gives way to the relay\'s copy on another tick, or with other inputs',
+        async () => {
+            const { direct, relayed, record, at, events } = await joined();
+            direct(record(95, 0));
+            relayed(record(98, 0));
+            expect(at(95)).toEqual([]);
+            expect(at(98)).toEqual([record(98, 0)]);
+            direct(record(99, 1));
+            relayed(record(99, 1, turn('turnRight')));
+            expect(at(99)).toEqual([record(99, 1, turn('turnRight'))]);
+            expect(events()['directReplaced']).toBe(2);
+            // Rolled back for each copy that changed something.
+            expect(events()['rollback']).toBe(4);
+        });
+
+    it('is dropped when the relay\'s copy came first, and when it comes twice',
+        async () => {
+            const { direct, relayed, record, at, events } = await joined();
+            relayed(record(95, 0));
+            direct(record(95, 0));
+            direct(record(96, 1));
+            direct(record(96, 1));
+            expect(at(95)).toEqual([record(95, 0)]);
+            expect(at(96)).toEqual([record(96, 1)]);
+            expect(events()).toEqual(jasmine.objectContaining(
+                { directApplied: 1, directDropped: 2, rollback: 2 }));
+        });
+
+    it('comes out when the relay\'s settled tick reaches it and the relay\'s '
+        + 'copy has not come, and goes in where the relay logs it later',
+        async () => {
+            const { direct, relayed, record, at, events, settle, host } = await joined();
+            direct(record(95, 0));
+            direct(record(97, 1));
+            settle(94);
+            host.step(1);
+            expect(at(95)).toEqual([record(95, 0)]);
+            settle(96);
+            host.step(1);
+            expect(at(95)).toEqual([]);
+            expect(at(97)).toEqual([record(97, 1)]);
+            expect(events()['directWithdrawn']).toBe(1);
+            relayed(record(99, 0));
+            expect(at(99)).toEqual([record(99, 0)]);
+            // The relay's copy and the settled tick that follows it, in one
+            // step: confirmed, not taken out.
+            relayed(record(97, 1));
+            settle(100);
+            host.step(1);
+            expect(at(97)).toEqual([record(97, 1)]);
+            expect(events()['directWithdrawn']).toBe(1);
+        });
+
+    it('is dropped when its tick has settled, is far ahead, is another '
+        + 'timeline\'s, or claims to come from the server or this player',
+        async () => {
+            const { direct, record, at, events, host } = await joined();
+            direct(record(40, 0));
+            direct(record(host.status().tick + 200, 1));
+            direct(record(95, 2), 'them', 'another room');
+            direct(record(95, 3), 'server');
+            direct(record(95, 4), 'me');
+            expect(at(40)).toEqual([]);
+            expect(at(95)).toEqual([]);
+            expect(events()['directApplied']).toBeUndefined();
+            expect(events()['rollback']).toBeUndefined();
+        });
+
+    it('is forgotten when the world is rebuilt from the room', async () => {
+        const { direct, relayed, record, at, events, host, settle } = await joined();
+        direct(record(95, 0));
+        expect(await host.resync(true)).toBeTrue();
+        host.step(100 - host.status().tick);
+        expect(at(95)).toEqual([]);
+        settle(96);
+        host.step(1);
+        expect(events()['directWithdrawn']).toBeUndefined();
+        relayed(record(98, 0));
+        expect(at(98)).toEqual([record(98, 0)]);
+    });
+
+    it('is sent for this player\'s own records, as the socket encodes them, '
+        + 'but not one that needs game data loaded first', async () => {
+        const { host, sent } = await joined();
+        host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
+        host.step(1);
+        expect(sent.map(bytes => decodeDirectInputs(bytes))).toEqual([{
+            timeline: 'room',
+            record: { peerId: 'me', tick: host.status().tick, seq: 0, inputs: turn() },
+        }]);
+        expect(mayGoDirect({ tick: 1, seq: 1, inputs: [
+            { kind: 'addEntity', uuid: 'ship', entity: { components: [] } }] }))
+            .toBeFalse();
+    });
+});
+
+describe('with direct connections between the players', () => {
+    let room: Room;
+    afterEach(() => room?.close());
+    const count = (peer: Peer, event: string) =>
+        peer.host.status().rollbackEvents?.[event] ?? 0;
+    const KEYS = ['turnLeft', 'turnRight', 'accelerate', 'firePrimary'] as const;
+    function tapper(room: Room, chance = 0.08) {
+        const down = new Map<Peer, Set<string>>();
+        return (peer: Peer) => {
+            if (room.random() > chance) {
+                return;
+            }
+            const held = down.get(peer) ?? new Set();
+            down.set(peer, held);
+            const action = KEYS[Math.floor(room.random() * KEYS.length)]!;
+            if (held.delete(action)) {
+                peer.host.controlEvents([{ action, state: false }]);
+            } else {
+                held.add(action);
+                peer.host.controlEvents([{ action, state: 'start' }]);
+            }
+        };
+    }
+
+    /** Two players 80 ms from the server each, tapping for 20 s. */
+    async function house(direct: Room['direct']) {
+        room = new Room(61);
+        room.direct = direct;
+        const a = await room.enter('a', { delayMs: 40 });
+        const b = await room.enter('b', { delayMs: 40 });
+        await room.run(3000);
+        const before = [a, b].map(peer => peer.host.rollbackStats());
+        await room.run(20_000, tapper(room));
+        const depth = [a, b].map((peer, i) => {
+            const now = peer.host.rollbackStats();
+            const rollbacks = now.count - before[i]!.count;
+            return (now.meanDepth * now.count
+                - before[i]!.meanDepth * before[i]!.count) / Math.max(1, rollbacks);
+        });
+        const gain = a.host.status().directGainMs;
+        const events = (event: string) => count(a, event) + count(b, event);
+        const result = {
+            depth: (depth[0]! + depth[1]!) / 2, gain,
+            confirmed: events('directConfirmed'),
+            changed: events('directReplaced') + events('directWithdrawn'),
+        };
+        expectAllAlike(await room.settle());
+        expect(room.desyncs).toEqual([]);
+        room.close();
+        return result;
+    }
+
+    it('the others\' inputs come sooner by what the server\'s path takes '
+        + 'longer, and the rollbacks for them are shallower', async () => {
+        const through = await house(undefined);
+        const direct = await house({ delayMs: 1 });
+        console.log(`rollback depth, two players 80 ms from the server: `
+            + `${through.depth.toFixed(2)} ticks through it, `
+            + `${direct.depth.toFixed(2)} with a 1 ms direct link `
+            + `(inputs ${direct.gain?.toFixed(1)} ms sooner)`);
+        expect(through.confirmed).toBe(0);
+        expect(direct.confirmed).toBeGreaterThan(100);
+        expect(direct.changed).toBe(0);
+        // 80 ms by the server, 1 ms directly (as a world notices them: once
+        // a frame).
+        expect(direct.gain).toBeGreaterThan(60);
+        expect(direct.gain).toBeLessThan(90);
+        expect(through.depth).toBeGreaterThan(4);
+        expect(direct.depth).toBeLessThan(through.depth / 2);
+    }, 240_000);
+
+    it('a sender whose socket stalls past the window, or dies with records '
+        + 'unsent, has what it sent directly taken back', async () => {
+        room = new Room(67);
+        room.direct = { delayMs: 2 };
+        const a = await room.enter('a', { delayMs: 30 });
+        const b = await room.enter('b', { delayMs: 30 });
+        const tap = tapper(room, 0.3);
+        await room.run(2000, tap);
+        // Later than the window: the relay moves them, and b follows it.
+        a.stalledWay.up = room.now + 1700;
+        await room.run(4000, tap);
+        expect(count(b, 'directReplaced')).toBeGreaterThan(0);
+        // Its socket dies: what it sent in the last moments never arrives.
+        const withdrawn = count(b, 'directWithdrawn');
+        a.stalledWay.up = Infinity;
+        await room.run(400, tap);
+        room.cut('a');
+        await room.run(3000, tap);
+        expect(count(b, 'directWithdrawn')).toBeGreaterThan(withdrawn);
+        expect(count(b, 'lateRecord') + count(b, 'resync')).toBe(0);
+        expectAllAlike(await room.settle());
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
+
+    it('a player\'s keys that come before its ship do nothing until the ship '
+        + 'is there', async () => {
+        room = new Room(71);
+        room.direct = { delayMs: 1 };
+        const a = await room.enter('a', { delayMs: 20 });
+        await room.run(1000);
+        // What the server sends a waits, a's direct connections do not: b's
+        // keys come before the record that inserts b's ship.
+        a.stalledWay.down = room.now + 700;
+        const b = await room.enter('b', { delayMs: 20 });
+        const applied = count(a, 'directApplied');
+        const tap = tapper(room, 0.5);
+        for (let i = 0; i < 12; i++) {
+            tap(b);
+            await room.run(17);
+        }
+        expect(count(a, 'directApplied')).toBeGreaterThan(applied);
+        expect(a.world.entities.has('ship b')).toBeFalse();
+        await room.run(2000, tap);
+        expect(a.world.entities.has('ship b')).toBeTrue();
+        expect(count(a, 'lateRecord') + count(a, 'resync')).toBe(0);
+        expectAllAlike(await room.settle());
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
+
+    for (const seed of [211, 223, 227, 229]) {
+        it(`everyone agrees through joins, leaves, rebuilds, speed changes and `
+            + `stalls past the window, over a link that loses, repeats and `
+            + `reorders, and that dies half way (seed ${seed})`, async () => {
+            room = new Room(seed);
+            room.interleaveArchive = true;
+            room.direct = { delayMs: 2, jitterMs: 120, loss: 0.2, duplicate: 0.2 };
+            const tap = tapper(room, 0.2);
+            const pick = (below: number) => Math.floor(room.random() * below);
+            const link = () => ({
+                delayMs: 10 + pick(140),
+                stalls: [{ forMs: 200 + pick(1600), everyMs: 2000 + pick(4000) }],
+            });
+            const names = ['a', 'b', 'c'];
+            await room.enter('a', link(), tap);
+            await room.enter('b', link(), tap);
+            let fast = false;
+            const events = ['speed', 'stall', 'return', 'rebuild', 'return',
+                'stall', 'speed', 'rebuild', 'stall', 'return'];
+            for (const [i, event] of events.entries()) {
+                if (i === events.length / 2) {
+                    room.direct = undefined;
+                }
+                const name = names[pick(names.length)]!;
+                const peer = room.peers.get(name);
+                if (event === 'speed') {
+                    fast = !fast;
+                    for (const { host } of room.peers.values()) {
+                        host.setSpeedVote(fast, true);
+                    }
+                } else if (event === 'stall') {
+                    room.serverStalledUntil = room.now + 200 + pick(2500);
+                } else if (event === 'return') {
+                    if (peer && room.peers.size > 1) {
+                        peer.host.controlEvents([{ action: 'accelerate', state: 'start' }]);
+                        peer.host.step(1);
+                        room.leave(name);
+                        while (room.peers.get(name) === peer) {
+                            await room.run(10, tap);
+                        }
+                    }
+                    (await room.enter(name, link(), tap)).host.setSpeedVote(fast, true);
+                } else {
+                    const { host } = peer ?? room.peers.get('a') ?? room.peers.get('b')!;
+                    expect(await room.during(host.resync(true), tap)).toBeTrue();
+                }
+                await room.run(300 + pick(2500), tap);
+            }
+            expect(room.directDelivered).toBeGreaterThan(50);
+            expectAllAlike(await room.settle());
+            expect(room.desyncs).toEqual([]);
+        }, 240_000);
+    }
 });

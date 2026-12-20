@@ -1923,6 +1923,18 @@ export const STATE_HASH_INTERVAL = 60;
 //    The derived wire schema fingerprint changes (ff28554b7b3c5f04 ->
 //    04642f19b9ca234c), and the join gate keeps older and newer builds
 //    apart.
+//
+//    Also under 9, no further bump (the same ruling): a player's inputs can
+//    go straight to the other players (#420, direct_inputs.ts). A new
+//    message kind, `directInputs` (a room timeline and an input record),
+//    which the server never sends, relays or acts on: it crosses only the
+//    players' direct connections, in the socket's envelope and codec so that
+//    what arrives is what the relay's copy holds. What it carries is
+//    provisional; the relay's log decides (simulation_bridge_host.ts
+//    integrateRemoteInputs). No input kind changes, and no sim rule. The
+//    derived wire schema fingerprint changes (04642f19b9ca234c ->
+//    9f14d673a736ac87), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 9;
 
@@ -2146,6 +2158,10 @@ export const RoomSpeedStateType: t.Type<RoomSpeedState, unknown> = t.strict({
  */
 export type RollbackProtocolMessage =
     | { kind: 'inputs', record: InputRecord }
+    /** A copy of an `inputs` record sent straight to another player (peer ->
+     * peer, direct_inputs.ts; #420), never through the server. `timeline`:
+     * the room's the sender was on (a catchUp's). */
+    | { kind: 'directInputs', timeline: string, record: InputRecord }
     /** The server's clock, broadcast periodically. `settled`: the last
      * tick whose inputs are final, a settle window behind it
      * (rollback_relay.ts). Every record for a tick at or before it was sent
@@ -2322,6 +2338,10 @@ export const DesyncDumpType: t.Type<DesyncDump, unknown> = t.intersection([
 export const RollbackProtocolMessageType: t.Type<RollbackProtocolMessage, unknown> =
     t.union([
         t.strict({ kind: t.literal('inputs'), record: InputRecordType }),
+        t.strict({
+            kind: t.literal('directInputs'), timeline: t.string,
+            record: InputRecordType,
+        }),
         t.strict({ kind: t.literal('tickSync'), tick: WireTick, settled: WireTick }),
         t.strict({
             kind: t.literal('speedVote'),

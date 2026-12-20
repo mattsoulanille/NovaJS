@@ -4,13 +4,22 @@
 // Date.now included), over links that delay, jitter and stall.
 //
 //   node scripts/late_inputs_fuzz.mjs <fromSeed> <toSeed> [--out=<dir>]
-//        [--mutate=settledPast|earlySettled|dropOne] [--twice] [--verbose]
+//        [--mutate=settledPast|earlySettled|dropOne|keepUnsettled] [--twice]
+//        [--verbose] [--direct=on|off]
 //   node scripts/late_inputs_fuzz.mjs --scenario=<file.json> [--verbose]
 //   node scripts/late_inputs_fuzz.mjs --cases
 //        (every shrunk failure in late_inputs_fuzz_cases/, all fixed since)
 //   node scripts/late_inputs_fuzz.mjs --shrink=<file.json> [--kind=<failure>] [--out=<dir>]
 //   (--mode=churn|speed|resync|join|twox|server leans the seeds; --trace
 //   prints messages; --dist=<a built dist/src> fuzzes another build)
+//
+// Three seeds in four also give the players DIRECT CONNECTIONS (#420,
+// communication/direct_inputs.ts; --direct=on gives them to all, off to
+// none): copies of their records straight to each other, over a link that
+// delays, loses, repeats and reorders them, and may die half way. There some
+// stays end with the socket dying, so that what was sent last never reaches
+// the relay while its direct copies do. (--mutate=keepUnsettled keeps such
+// copies in the timeline, and must fail.)
 //
 // After each seed: every world against a clean replay of the whole log, the
 // archive's hashes against that replay, every record sent in the log exactly
@@ -131,6 +140,7 @@ const { unwrapRollbackMessage, wrapRollbackMessage } =
 const { RollbackRelay } = await load('communication/rollback_relay.js');
 const { RoomArchive } = await load('communication/room_archive.js');
 const { SimulationBridgeHost } = await load('communication/simulation_bridge_host.js');
+const { Subject } = await import('rxjs');
 const { applyInputRecords, loadInputRecordsGameData } =
     await load('communication/simulation_input.js');
 const { getSyntheticGameData } = await load('communication/simulation_test_fixture.js');
@@ -292,14 +302,35 @@ function makeScenario(seed, mode = MODE) {
     }
     ops.sort((a, b) => a.at - b.at);
     scenario.ops = ops.filter(op => op.at < durationMs);
+    // The direct connections, from a generator of their own: the scenario is
+    // the same with and without them.
+    const d = rng(seed * 15485863 + 29);
+    const direct = {
+        delayMs: d.pick([1, 1, 3, 10, 30, 80]),
+        jitterMs: d.pick([0, 2, 20, 120, 400]),
+        loss: d.pick([0, 0, 0.05, 0.3, 0.7]),
+        duplicate: d.pick([0, 0.05, 0.3]),
+        ...(d.chance(0.4) ? { diesAtMs: d.int(3000, durationMs) } : {}),
+    };
+    const cuts = scenario.ops.filter(op => op.kind === 'leave' && d.chance(0.5));
+    if (args.direct === 'on' || (args.direct !== 'off' && d.chance(0.75))) {
+        scenario.direct = direct;
+        for (const op of cuts) {
+            op.cut = true;
+        }
+    }
     return scenario;
 }
 
 // ------------------------------------------------------------ the mutations
 // (To show that the checks can fail: each breaks one rule on purpose.)
 const originalHandle = RollbackRelay.prototype.handleMessage;
+const originalWithdraw = SimulationBridgeHost.prototype.withdrawSettled;
 function installMutation(name) {
     RollbackRelay.prototype.handleMessage = originalHandle;
+    // A direct copy the relay never logged on its tick stays in the timeline.
+    SimulationBridgeHost.prototype.withdrawSettled = name === 'keepUnsettled'
+        ? () => { } : originalWithdraw;
     if (name === 'settledPast') {
         // The relay logs up to 45 ticks into the settled past.
         RollbackRelay.prototype.handleMessage = function (source, message) {
@@ -493,6 +524,49 @@ async function runScenario(scenario, { mutate } = {}) {
         }
         clock.at(due, way === 'up' ? () => serverDo(deliver) : deliver);
     }
+    const directRandom = rng(scenario.seed * 131 + 5);
+    const directCounts = { sent: 0, delivered: 0 };
+    /** A session's copy for the others: unordered, unreliable. */
+    function sendDirect(from, bytes) {
+        const direct = scenario.direct;
+        if (!direct || from.left || clock.now - 1000 >= (direct.diesAtMs ?? Infinity)) {
+            return;
+        }
+        directCounts.sent++;
+        for (const to of sessions.values()) {
+            if (to === from || to.left || directRandom.chance(direct.loss)) {
+                continue;
+            }
+            const copies = directRandom.chance(direct.duplicate) ? 2 : 1;
+            for (let i = 0; i < copies; i++) {
+                clock.at(clock.now + direct.delayMs + directRandom() * direct.jitterMs,
+                    () => deliverDirect(to, from.uuid, bytes));
+            }
+        }
+    }
+    function deliverDirect(to, source, bytes) {
+        if (to.left) {
+            return;
+        }
+        if (clock.now < to.busyUntil) {
+            whenFree(to, () => deliverDirect(to, source, bytes));
+            return;
+        }
+        directCounts.delivered++;
+        to.direct.next({ source, bytes: bytes.slice() });
+    }
+    /** After its worker's long step, in the order things came. */
+    function whenFree(session, deliver) {
+        const at = session.busyUntil;
+        session.busyQueue.push(deliver);
+        if (session.busyQueue.length === 1) {
+            clock.at(at, () => {
+                const queue = session.busyQueue;
+                session.busyQueue = [];
+                for (const item of queue) { item(); }
+            });
+        }
+    }
     function deliverDown(uuid, sentTo, message) {
         const session = scenario.staleToNew ? sessions.get(uuid) : sentTo;
         if (!session || (session.left && !scenario.staleToNew)) {
@@ -500,15 +574,7 @@ async function runScenario(scenario, { mutate } = {}) {
         }
         if (clock.now < session.busyUntil) {
             // Its worker is in a long step: the message waits its turn.
-            const at = session.busyUntil;
-            session.busyQueue.push(() => deliverDown(uuid, sentTo, message));
-            if (session.busyQueue.length === 1) {
-                clock.at(at, () => {
-                    const queue = session.busyQueue;
-                    session.busyQueue = [];
-                    for (const item of queue) { item(); }
-                });
-            }
+            whenFree(session, () => deliverDown(uuid, sentTo, message));
             return;
         }
         trace('down', uuid, message);
@@ -568,6 +634,7 @@ async function runScenario(scenario, { mutate } = {}) {
             maxLatency: { up: 0, down: 0 }, maxHitch: 0, busyUntil: 0, busyQueue: [],
             forcedResyncs: 0, slowDataMs: spec.slowDataMs, enteredAt: clock.now,
             entities: new Set(), index: allSessions.length,
+            direct: new Subject(), undelivered: new Set(),
             // Back within two seconds of leaving: its first record may be
             // moved after its own removal, which waits for the last record
             // of its stay before (rollback_relay.ts removalTicks).
@@ -581,11 +648,19 @@ async function runScenario(scenario, { mutate } = {}) {
                 return;
             }
             const rollback = unwrapRollbackMessage(message);
-            if (rollback?.kind === 'inputs') {
-                session.sent.push(structuredClone(rollback.record));
+            const sent = rollback?.kind === 'inputs'
+                ? structuredClone(rollback.record) : undefined;
+            if (sent) {
+                session.sent.push(sent);
+                session.undelivered.add(sent);
             }
             const copy = structuredClone(message);
             send(uuid, 'up', session, () => {
+                if (session.cut) {
+                    // Its socket died with this on the way.
+                    return;
+                }
+                session.undelivered.delete(sent);
                 if (members.has(uuid) && session.memberSince !== undefined) {
                     trace('up  ', uuid, copy);
                     server.messages.next({ source: uuid, message: copy });
@@ -605,7 +680,11 @@ async function runScenario(scenario, { mutate } = {}) {
         if (session.left) { return; }
         session.world = world;
         world.resources.set(CommunicatorResource, session.comm);
-        const host = session.host = new SimulationBridgeHost(world, data);
+        const host = session.host = new SimulationBridgeHost(world, data,
+            scenario.direct ? { directLink: {
+                send: bytes => sendDirect(session, bytes),
+                received: session.direct,
+            } } : {});
         if (op.vote) {
             host.setSpeedVote(true, true);
         }
@@ -635,9 +714,17 @@ async function runScenario(scenario, { mutate } = {}) {
         clock.at(clock.now, () => onFrame(session, SIMULATION_STEP_MS));
     }
 
-    function leave(session) {
+    function leave(session, cut) {
         if (!session || session.left) {
             return;
+        }
+        if (cut) {
+            // The socket dies: what it sent and has not arrived never does
+            // (the server hears of the death when the last of it would have
+            // come). Its direct copies are out already.
+            session.cut = true;
+            session.sent = session.sent.filter(
+                record => !session.undelivered.has(record));
         }
         // As a socket closes or the player jumps out: after everything it
         // sent has come through.
@@ -718,7 +805,7 @@ async function runScenario(scenario, { mutate } = {}) {
                 enter(op).catch(error => fail('enterThrew', error?.stack ?? error));
                 break;
             case 'leave':
-                leave(session);
+                leave(session, op.cut && scenario.direct !== undefined);
                 break;
             case 'serverStall':
                 serverBusyUntil = Math.max(serverBusyUntil, clock.now + op.forMs);
@@ -907,6 +994,12 @@ async function runScenario(scenario, { mutate } = {}) {
             if (archiveChecked === 0) {
                 fail('archiveNeverChecked', '');
             }
+            for (const session of parked) {
+                if (session.host.provisional.size > 0) {
+                    fail('provisionalLeft', `${session.uuid} `
+                        + `${[...session.host.provisional.keys()].slice(0, 4)}`);
+                }
+            }
         }
         if (desyncs.length > 0) {
             fail('relayDesync', JSON.stringify(desyncs.map(d =>
@@ -982,6 +1075,13 @@ async function runScenario(scenario, { mutate } = {}) {
                 }
             }
         }
+        if (scenario.direct) {
+            const total = event => allSessions.reduce((sum, session) => sum
+                + (session.host?.status().rollbackEvents?.[event] ?? 0), 0);
+            stats.direct = `${directCounts.delivered}/${total('directApplied')}`
+                + `c${total('directConfirmed')}m${total('directReplaced')}`
+                + `w${total('directWithdrawn')}`;
+        }
         stats.records = logged.length;
         stats.speeds = [...speeds].sort().join('/');
         stats.events = events;
@@ -1022,7 +1122,8 @@ function summary(seed, result) {
     return `seed ${seed} ${result.failures.length ? 'FAIL '
         + result.failures.map(f => f.kind).join(',') : 'ok'} `
         + `records ${s.records} speeds ${s.speeds} tick ${s.endTick} `
-        + `log ${logDigest(result.logged)} | ${sessions}`;
+        + `log ${logDigest(result.logged)}`
+        + `${s.direct ? ` direct ${s.direct}` : ''} | ${sessions}`;
 }
 
 // ------------------------------------------------------------- the shrinker
