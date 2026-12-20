@@ -229,6 +229,19 @@ export class Spaceport extends Menu<Entity> {
     /** Whether a Leave is already in progress (see leave). */
     private leaving = false;
     /**
+     * What to tell the player when the spaceport comes back up because the
+     * lift-off its Leave asked for could not be made
+     * ({@link showAfterFailedLaunch}); read and cleared by the show() it
+     * calls. Undefined for a landing.
+     */
+    private relaunchNotice?: string;
+    /**
+     * Whether this landing's day has been settled by a Leave: the tribute
+     * and the escort wages are owed once per LANDING, and a Leave after a
+     * failed lift-off ({@link showAfterFailedLaunch}) is the same landing.
+     */
+    private daySettled = false;
+    /**
      * What the departing hull carries to the client's lift-off (the visit's
      * `Qxxx` messages and `Mxxx` / `Nxxx` move — landed_departure.ts),
      * built by {@link leave} and put on the committed hull by {@link done}.
@@ -663,6 +676,15 @@ export class Spaceport extends Menu<Entity> {
      * standard spaceport commit pattern.
      */
     override async show(input: Entity): Promise<Entity> {
+        // A spaceport coming back up after a failed lift-off is the SAME
+        // landing (showAfterFailedLaunch): no day passes, no mission is
+        // checked again, nothing is offered a second time.
+        const relaunchNotice = this.relaunchNotice;
+        this.relaunchNotice = undefined;
+        const landing = relaunchNotice === undefined;
+        if (landing) {
+            this.daySettled = false;
+        }
         // Own the keyboard immediately, before the landing processing below.
         // That processing awaits the mission universe, which on the very
         // first landing can still be loading (~thousands of resources); until
@@ -742,14 +764,16 @@ export class Spaceport extends Menu<Entity> {
             // bar while the landing's result dialogs are up (see
             // DockedShip.readoutHold); released when the last is
             // dismissed, or at once if the landing raised none.
-            this.holdReadout();
-            try {
-                events = await this.transaction.processLanding();
-            } catch (e) {
-                console.warn('Mission landing processing failed:', e);
-            }
-            if (landingResultPopups(events).length === 0) {
-                this.releaseReadout();
+            if (landing) {
+                this.holdReadout();
+                try {
+                    events = await this.transaction.processLanding();
+                } catch (e) {
+                    console.warn('Mission landing processing failed:', e);
+                }
+                if (landingResultPopups(events).length === 0) {
+                    this.releaseReadout();
+                }
             }
             // Every location's offers are fixed by the touch-down, after
             // the landing pass (#324): a venue opened later in the landing
@@ -772,7 +796,7 @@ export class Spaceport extends Menu<Entity> {
         // "The Auto-recharger (E7), wave 39"; spaceport/auto_refuel.ts);
         // short of credits it buys what they pay for (wave 40).
         try {
-            if (await hasAutoRefueller(input,
+            if (landing && await hasAutoRefueller(input,
                 id => this.simulationData.data.Outfit.get(id))) {
                 this.buyFuel(input);
             }
@@ -795,7 +819,13 @@ export class Spaceport extends Menu<Entity> {
             this.controls.unbind();
             this.popupBlocker.bind();
             try {
-                await this.presentLandingPopups(input, events);
+                if (landing) {
+                    await this.presentLandingPopups(input, events);
+                } else if (this.stillDocked()) {
+                    // Why the player is looking at the spaceport again.
+                    await this.offerPopup.show(relaunchNotice,
+                        { accept: POPUP_OKAY }, { style: 'briefing' });
+                }
                 // A landing offer's `Hxxx` (stock nova:197, 320, 361, 748)
                 // may have swapped the hull: its stat providers finish
                 // before the spaceport is interactive.
@@ -819,6 +849,27 @@ export class Spaceport extends Menu<Entity> {
         // popups were the dialog it ran under, and the player leaves now.
         this.departIfAsked();
         return result;
+    }
+
+    /**
+     * Brings the spaceport back up over the hull its Leave committed,
+     * because the lift-off that Leave asked for could not be made
+     * (client/docking.ts, issue #341): the player is still on the pad, and
+     * `notice` tells them why they are looking at it again.
+     *
+     * The SAME LANDING, not a new one. The day it cost has been counted
+     * and its missions checked, so none of the landing pass runs again: no
+     * date advance, no completions, no offers put to the player, no
+     * auto-refuel; and the day's tribute and escort wages, settled by the
+     * Leave that failed to lift off, are not charged by the next one
+     * ({@link daySettled}). What does happen is what any venue needs: a
+     * fresh transaction over the hull as it stands (the last one was
+     * committed onto it), with this visit's offer sets as they were.
+     * Resolves, like show(), with the hull the next Leave commits.
+     */
+    showAfterFailedLaunch(input: Entity, notice: string): Promise<Entity> {
+        this.relaunchNotice = notice;
+        return this.show(input);
     }
 
     /**
@@ -1774,8 +1825,12 @@ export class Spaceport extends Menu<Entity> {
             // The landing day's tribute comes in before its wages go out
             // (GUESS on the order: the original advances the date at the
             // Leave and pays both there).
-            this.settleTributeAtLiftOff();
-            reports.push(this.settleEscortWagesAtLiftOff());
+            // Once per landing: a Leave after a failed lift-off has paid
+            // the day already (showAfterFailedLaunch).
+            if (!this.daySettled) {
+                this.settleTributeAtLiftOff();
+                reports.push(this.settleEscortWagesAtLiftOff());
+            }
             reports = reports.filter(report => report !== undefined);
             for (const report of reports) {
                 if (!this.stillDocked()) {
@@ -1941,6 +1996,8 @@ export class Spaceport extends Menu<Entity> {
      * parked on the stellar, repaired, de-ionized.
      */
     protected override done() {
+        // The landing's day is paid from here on (see daySettled).
+        this.daySettled = true;
         if (this.transaction) {
             this.input = this.transaction.commit();
         }

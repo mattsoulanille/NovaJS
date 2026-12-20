@@ -559,6 +559,19 @@ export function requestLaunch(state: ClientState, launching: Entity):
     };
 }
 
+/**
+ * The lift-off could not be made and the client has given up retrying it
+ * (client/docking.ts, issue #341): the ship is still docked, on the hull
+ * the Leave committed (the caller points the docked handle at it,
+ * swapDockedShip), and the spaceport comes back up.
+ */
+export function abandonLaunch(state: ClientState): ClientState {
+    if (state.kind !== 'landed' || state.launching === undefined) {
+        throw new IllegalTransitionError('abandonLaunch', state);
+    }
+    return { kind: 'landed', system: state.system, ship: state.ship };
+}
+
 /** The relaunch record is in: flying again. */
 export function launched(state: ClientState): ClientState {
     if (state.kind !== 'landed' || state.launching === undefined) {

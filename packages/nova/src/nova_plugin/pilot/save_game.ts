@@ -58,6 +58,10 @@ import {
     saveDefaults,
 } from './save_migrations.js';
 import { clientStorage } from '../../client/client_storage.js';
+import {
+    PendingEscortCargoComponent, PendingEscortsComponent, pendingHires,
+    restorePendingHires,
+} from '../../spaceport/pending_escorts.js';
 
 /**
  * Persistent save game for the local player.
@@ -381,6 +385,25 @@ export const SaveData = t.intersection([
         // Optional, with no migration of its own: absent means the list
         // is the loadout.
         stockOutfits: t.boolean,
+        // The escorts hired at the bar that have not lifted off yet, each
+        // with what the trade center put in its hold (issue #341;
+        // PendingEscortsComponent and PendingEscortCargoComponent,
+        // spaceport/pending_escorts.ts). A hire is only a ship id until
+        // the lift-off builds its entity, so it is not in `escorts`; its
+        // fee is already out of `credits`. Without this the "Departed"
+        // checkpoint, and any save written between the bar and the
+        // lift-off, kept the payment and lost the ship. Restored onto the
+        // entity, the hires go in at the restored pilot's first system
+        // entry, as a lift-off would have put them in (system_entry.ts).
+        // Optional, with no migration, like `dominated`: absent means
+        // none, which is what every older save meant. Written only while
+        // a hire is waiting.
+        pendingHires: t.array(t.type({
+            // The hired hull's shïp global id.
+            ship: t.string,
+            // Its hold: commodity key -> tons, as `cargo` above.
+            cargo: t.array(t.tuple([t.string, t.number])),
+        })),
     }),
 ]);
 export type SaveData = t.TypeOf<typeof SaveData>;
@@ -499,6 +522,11 @@ export function extractSaveData(entity: Entity, systemId: string,
     }
     if (controlBits) {
         save.plugins = [...controlBits.resolver.pluginOrder];
+    }
+    const hires = pendingHires(entity);
+    if (hires.length > 0) {
+        save.pendingHires = hires.map(({ shipId, cargo }) =>
+            ({ ship: shipId, cargo: [...cargo] }));
     }
     if (!outfitsState) {
         // No outfit list to write: the hull's stock loadout applies, which
@@ -724,6 +752,13 @@ export function restorePlayerState(entity: Entity, save: SaveData,
     } else {
         entity.components.delete(StoredShipsComponent);
     }
+    // Replaced or removed, like the cooldowns above: the bar's hires that
+    // had not lifted off, for the first system entry to put in beside the
+    // pilot (system_entry.ts takes them as a lift-off would).
+    entity.components.delete(PendingEscortsComponent);
+    entity.components.delete(PendingEscortCargoComponent);
+    restorePendingHires(entity, (save.pendingHires ?? []).map(hire =>
+        ({ shipId: hire.ship, cargo: new Map(hire.cargo) })));
     if (save.autoAbortShips.length > 0) {
         // Back on the entity as it was; buildMissionShipSpawns drains it at
         // the restored pilot's first system entry.

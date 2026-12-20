@@ -485,6 +485,53 @@ describe('the seams between landed venues', () => {
                 expect(roster.length).toBe(1);
             });
 
+            it('a spaceport that comes back up after a failed lift-off is '
+                + 'the SAME landing: it says why, no second day passes and '
+                + 'no second wage is paid (issue #341)', async () => {
+                const visit = await land(10_000, {});
+                const { spaceport, press, departed, venues } = visit;
+                const roster = [escort('none')];
+                spaceport.setLandedEscorts(() => roster, PLAYER);
+                await press('depart');
+                const lifted = await departed;
+                // The landing's day (1 -> 2) and its wage, as above.
+                expect(creditBalance(lifted)).toBe(7_000);
+                expect(lifted.components.get(GameDateComponent))
+                    .toEqual({ day: 2, month: 1, year: 1177 });
+
+                // The client could not put the ship back into the system
+                // and gave up (client/docking.ts): the spaceport reopens
+                // over the hull that Leave committed.
+                const again = spaceport.showAfterFailedLaunch(lifted,
+                    'Your ship could not lift off.');
+                await waitFor(() => venues.offerPopup.container.visible,
+                    'the notice is up');
+                expect(popupText(venues.offerPopup))
+                    .toContain('Your ship could not lift off.');
+                closePopup(venues.offerPopup);
+                await waitFor(() => spaceport.onMainScreen,
+                    'the spaceport is back');
+                expect(lifted.components.get(GameDateComponent))
+                    .toEqual({ day: 2, month: 1, year: 1177 });
+
+                await press('depart');
+                const relifted = await again;
+                expect(venues.offerPopup.container.visible).toBeFalse();
+                expect(creditBalance(relifted)).toBe(7_000);
+                expect(relifted.components.get(GameDateComponent))
+                    .toEqual({ day: 2, month: 1, year: 1177 });
+                expect(roster.length).toBe(1);
+
+                // The next real landing is a new day, with its own wage.
+                const next = spaceport.show(relifted);
+                await waitFor(() => spaceport.onMainScreen, 'landed again');
+                await press('depart');
+                const third = await next;
+                expect(creditBalance(third)).toBe(4_000);
+                expect(third.components.get(GameDateComponent))
+                    .toEqual({ day: 3, month: 1, year: 1177 });
+            });
+
             it('an escort the player cannot pay DEFECTS: the message, an '
                 + 'Okay, and it does not lift off', async () => {
                 const visit = await land(2_000, {});

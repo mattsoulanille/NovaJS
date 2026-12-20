@@ -46,9 +46,14 @@ import {
     PendingDeparture, PendingDepartureComponent,
 } from '../spaceport/landed_departure.js';
 import {
-    dock, dockAtGate, gateLaunched, land, landAtGate, launched, LiveSystem,
-    requestLaunch, swapDockedShip,
+    SimulationBridgeClosedError,
+} from '../communication/async_simulation_bridge_client.js';
+import {
+    abandonLaunch, dock, dockAtGate, DockedShip, gateLaunched, land,
+    landAtGate, launched, liveSystem, LiveSystem, requestLaunch,
+    swapDockedShip,
 } from './client_state.js';
+import type { CarriedEscort } from '../spaceport/landed_escorts.js';
 import { insertPlayerAndFleet } from './fleet_insertion.js';
 import {
     liveFormationMembers, prepareMissionShips, refundLostFighters,
@@ -191,6 +196,80 @@ function fleetContext(runtime: ClientRuntime) {
 }
 
 /**
+ * Opens the spaceport over the docked ship: at the landing, and again
+ * (`relaunchNotice`) when a lift-off had to be given up, see
+ * {@link LAUNCH_ATTEMPTS}.
+ */
+function openSpaceport(runtime: ClientRuntime, live: LiveSystem,
+    ship: DockedShip, relaunchNotice?: string): void {
+    const { state, fleet } = runtime;
+    live.world.emit(OpenSpaceportEvent, {
+        planetId: ship.planetId,
+        ship: ship.entity,
+        // The ship has just been pulled out of the world, but things
+        // it launched (bay fighters) still point at this uuid, so the
+        // outfitter can find them.
+        uuid: ship.uuid,
+        // Live getter, not a snapshot: fighters keep landing into the
+        // roster while the player shops, and each one still counts
+        // against the outfitter's buy caps.
+        landedEscorts: () => fleet.landed,
+        // A ship bought at the shipyard is a NEW entity, and every
+        // save is built from whichever one the docked handle names.
+        // The spaceport publishes the trade as it happens so the
+        // handle follows the hull that will actually lift off
+        // (Spaceport.adoptPurchasedShip).
+        onShipSwap: (hull: Entity) => {
+            try {
+                swapDockedShip(state.state, hull);
+            } catch (e) {
+                console.warn('Ship swap outside a dock ignored:', e);
+            }
+        },
+        ...(relaunchNotice === undefined ? {} : { relaunchNotice }),
+    });
+}
+
+/**
+ * A SPACEPORT LIFT-OFF THAT FAILS IS RETRIED A FEW TIMES, THEN GIVEN UP
+ * (issue #341). The launch can reject before anything has gone in: the
+ * escorts' restock or a hull's data failed to load, or the player's own
+ * insertion was refused. Everything is then back where it was (see the
+ * launch block's catch) and the launch is tried again, which is right for
+ * a load that failed once. But a failure that repeats every time (an
+ * entity the serializer cannot round-trip, a host-side decode error) used
+ * to be retried on every pump frame for ever: the spaceport closed, the
+ * ship nowhere, the console filling at 60 lines a second, and Escape the
+ * only way out.
+ *
+ * So at most this many attempts, the later ones after a pause (in pump
+ * frames, so a retry is not the very next frame of the same hiccup); when
+ * the last fails, the launch is abandoned: the state goes back to plain
+ * `landed`, and the spaceport comes back up over the same hull with
+ * {@link LAUNCH_FAILED_NOTICE}. Nothing is lost by it — the fleet, the
+ * hires and what the visit bought are all still on the pad — and the
+ * player can try Leave again or do something else first.
+ */
+export const LAUNCH_ATTEMPTS = 3;
+/** Pump frames to wait before attempt 2, 3, ... (the last entry repeats). */
+const LAUNCH_RETRY_WAIT_FRAMES = [30, 120];
+/** What the reopened spaceport tells the player (Spaceport.showAfterFailedLaunch). */
+export const LAUNCH_FAILED_NOTICE = 'Your ship could not lift off: the game '
+    + 'failed to put it back into the system. Nothing has been lost. You '
+    + 'are still landed, and can try to leave again.';
+
+/** Failed attempts so far, and the frames left before the next one. */
+interface LaunchRetry {
+    failures: number;
+    wait: number;
+}
+/**
+ * Per docked handle: a handle lives for one landing, so a new landing
+ * starts with a clean count, and a count is dropped with its handle.
+ */
+const launchRetries = new WeakMap<DockedShip, LaunchRetry>();
+
+/**
  * The docking half of a pump frame, in the order the pump always ran
  * its blocks: dock a pending spaceport landing, launch a requested
  * departure, dock a pending hypergate landing, lift off from a gate
@@ -232,33 +311,15 @@ export async function runDockingFrame(runtime: ClientRuntime,
         // file's "visited and landed within" (see discovery.ts). Entering
         // the system already set level 1.
         markDiscovered(live.systemId, DISCOVERY_LANDED);
-        world.emit(OpenSpaceportEvent, {
-            planetId: ship.planetId,
-            ship: ship.entity,
-            // The ship has just been pulled out of the world, but things
-            // it launched (bay fighters) still point at this uuid, so the
-            // outfitter can find them.
-            uuid: ship.uuid,
-            // Live getter, not a snapshot: fighters keep landing into the
-            // roster while the player shops, and each one still counts
-            // against the outfitter's buy caps.
-            landedEscorts: () => fleet.landed,
-            // A ship bought at the shipyard is a NEW entity, and every
-            // save is built from whichever one the docked handle names.
-            // The spaceport publishes the trade as it happens so the
-            // handle follows the hull that will actually lift off
-            // (Spaceport.adoptPurchasedShip).
-            onShipSwap: (hull: Entity) => {
-                try {
-                    swapDockedShip(state.state, hull);
-                } catch (e) {
-                    console.warn('Ship swap outside a dock ignored:', e);
-                }
-            },
-        });
+        openSpaceport(runtime, live, ship);
         current = state.apply(dock);
     }
-    if (current.kind === 'landed' && current.launching) {
+    const retry = current.kind === 'landed' && current.launching
+        ? launchRetries.get(current.ship) : undefined;
+    if (retry && retry.wait > 0) {
+        // Between attempts of a lift-off that failed (LAUNCH_ATTEMPTS).
+        retry.wait--;
+    } else if (current.kind === 'landed' && current.launching) {
         const launching = current.launching;
         const docked = current.ship;
         // Escorts hired in the bar spawn alongside the relaunched player
@@ -266,33 +327,40 @@ export async function runDockingFrame(runtime: ClientRuntime,
         // before the entity is encoded into the addEntity input record.
         // Each hire carries the hold the trade center filled while docked.
         const pendingEscorts = takePendingHires(launching);
-        // Escorts that landed with the player take off with them, still
-        // carrying their damage, outfits, and (for deployed bay fighters)
-        // their bay identity. Escorts that never made it down are
-        // re-attached in the simulation instead (EscortReattachSystem).
-        const returningEscorts =
-            await fleet.takeLandedEscortsRestocked(docked.uuid, gameData);
-        // THE LOST-ESCORT RETRY AT A LIFT-OFF (issue #257, extending
-        // ruling #148): escorts lost without dying — an insertion that
-        // never took, a correction, a desync — are retried at the next
-        // system entry (jumpTo's takeLost); a land-and-lift-off in the
-        // same system is the same "the fleet goes back into the world",
-        // so the launch takes the lost roster too. They ride the ordinary
-        // insertion (fresh uuid, formation station, command reset) but
-        // are NOT restocked: the restock above is for escorts that put
-        // down at the port, and these never did. Kept as their own array
-        // so a failed PLAYER insertion hands each half back to the roster
-        // it came from — a lost escort returned to `landed` would be
-        // restocked by the retry.
-        const lostEscorts = fleet.takeLost(docked.uuid,
-            returningEscorts.map(escort => escort.uuid),
-            [...returningEscorts.map(escort => escort.entity),
-                ...world.entities.values()]);
-        if (lostEscorts.length > 0) {
-            console.info(`Respawning ${lostEscorts.length} escort(s) that `
-                + 'were lost without being destroyed.');
-        }
+        // Filled in INSIDE the try: everything from here to the insertion
+        // can reject, and the catch must find whatever was taken so far
+        // (issue #341: the restock used to be awaited out here, where a
+        // rejection lost the hires just popped).
+        let returningEscorts: CarriedEscort[] = [];
+        let lostEscorts: CarriedEscort[] = [];
         try {
+            // Escorts that landed with the player take off with them, still
+            // carrying their damage, outfits, and (for deployed bay fighters)
+            // their bay identity. Escorts that never made it down are
+            // re-attached in the simulation instead (EscortReattachSystem).
+            // A restock that rejects has put the roster back itself.
+            returningEscorts =
+                await fleet.takeLandedEscortsRestocked(docked.uuid, gameData);
+            // THE LOST-ESCORT RETRY AT A LIFT-OFF (issue #257, extending
+            // ruling #148): escorts lost without dying — an insertion that
+            // never took, a correction, a desync — are retried at the next
+            // system entry (jumpTo's takeLost); a land-and-lift-off in the
+            // same system is the same "the fleet goes back into the world",
+            // so the launch takes the lost roster too. They ride the ordinary
+            // insertion (fresh uuid, formation station, command reset) but
+            // are NOT restocked: the restock above is for escorts that put
+            // down at the port, and these never did. Kept as their own array
+            // so a failed PLAYER insertion hands each half back to the roster
+            // it came from — a lost escort returned to `landed` would be
+            // restocked by the retry.
+            lostEscorts = fleet.takeLost(docked.uuid,
+                returningEscorts.map(escort => escort.uuid),
+                [...returningEscorts.map(escort => escort.entity),
+                    ...world.entities.values()]);
+            if (lostEscorts.length > 0) {
+                console.info(`Respawning ${lostEscorts.length} escort(s) that `
+                    + 'were lost without being destroyed.');
+            }
             // One slot run across all three batches inserted by this
             // launch: the display world does not see any of them until a
             // later frame, so each batch must be told where to start.
@@ -353,23 +421,65 @@ export async function runDockingFrame(runtime: ClientRuntime,
             // own bays are credited now; a hired carrier's when the
             // carrier is back — in this batch, still in flight, or by
             // the flush that puts a failed one down (hence after the
-            // roster pushes above).
-            await refundLostFighters(fleetContext(runtime), bridge, world,
-                docked.uuid, inserted.reinserted);
+            // roster pushes above). The fleet is IN by now, so a refund
+            // that rejects must not reach the catch below, which puts
+            // back a fleet that never went in: it is logged, and the
+            // launch stands.
+            try {
+                await refundLostFighters(fleetContext(runtime), bridge,
+                    world, docked.uuid, inserted.reinserted);
+            } catch (e) {
+                if (e instanceof SimulationBridgeClosedError) {
+                    throw e;
+                }
+                console.warn('Lost-fighter refund failed at lift-off:', e);
+            }
         } catch (e) {
-            // The player's own insertion rejected: nothing went in.
-            // Everything goes back where it was — the escorts to the
-            // landed roster, the lost retry to the lost roster (so the
-            // retry stays un-restocked), the hires onto the docked
-            // entity — and the block runs again next frame with the state
-            // still `landed` and `launching` (issue #31). Before this, the
-            // re-run found an empty roster and a popped hire list: the
-            // fleet was gone from the session and from the next save.
+            // The launch rejected before the fleet went in: the restock,
+            // a hull's data, or the player's own insertion (after which
+            // nothing else can reject). Everything goes back where it was
+            // — the escorts to the landed roster, the lost retry to the
+            // lost roster (so the retry stays un-restocked), the hires
+            // onto the docked entity — with the state still `landed` and
+            // `launching` (issue #31). Before this, the re-run found an
+            // empty roster and a popped hire list: the fleet was gone
+            // from the session and from the next save.
             fleet.landed.push(...returningEscorts);
             fleet.lost.push(...lostEscorts);
             restorePendingHires(launching, pendingEscorts);
-            throw e;
+            // A transition that took the bridge away (a teardown, a
+            // resync) is not a failed launch: the pump treats it as the
+            // frame's end, and nothing is counted.
+            const now = state.state;
+            if (e instanceof SimulationBridgeClosedError
+                || liveSystem(now) !== live
+                || now.kind !== 'landed'
+                || now.launching !== launching) {
+                throw e;
+            }
+            const failures = (launchRetries.get(docked)?.failures ?? 0) + 1;
+            if (failures < LAUNCH_ATTEMPTS) {
+                // Tried again after a pause (LAUNCH_ATTEMPTS); the pump
+                // logs this one.
+                launchRetries.set(docked, {
+                    failures,
+                    wait: LAUNCH_RETRY_WAIT_FRAMES[Math.min(failures,
+                        LAUNCH_RETRY_WAIT_FRAMES.length) - 1],
+                });
+                throw e;
+            }
+            // GIVEN UP: back to the pad, and say so. The hull the Leave
+            // committed is the one that stays docked (it is what the
+            // handle already names unless a trade's swap was missed).
+            launchRetries.delete(docked);
+            console.error(`The lift-off failed ${failures} times; the ship `
+                + 'stays docked and the spaceport reopens:', e);
+            swapDockedShip(now, launching);
+            state.apply(abandonLaunch);
+            openSpaceport(runtime, live, docked, LAUNCH_FAILED_NOTICE);
+            return;
         }
+        launchRetries.delete(docked);
         if (launching.components.has(PlayerShipSelector)) {
             window.myShip = launching;
         }
