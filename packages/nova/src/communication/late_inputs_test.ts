@@ -634,6 +634,9 @@ describe('the tick a key goes on, for a peer behind the room\'s clock', () => {
 
     it('is the last of a catch-up\'s batch, not the first', () => {
         // Not turning, in one frame, for all the time the batch makes up.
-        expect(behind(130).press(20)).toBe(120);
+        const { press } = behind(130);
+        expect(press(20)).toBe(120);
+        // Nor the clock's next one, which the batch goes past by the lead.
+        expect(press(28)).toBe(148);
     });
 });

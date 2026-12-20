@@ -904,7 +904,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      *    the clock is a whole round trip past it.);
      *  - in the batch of a catch-up, its last tick: the player pressed the
      *    key now, not at the start of the time the batch makes up for, all
-     *    of which it would act through before the next frame is drawn;
+     *    of which it would act through before the next frame is drawn. (Past
+     *    the clock's next one too: a batch ends a lead ahead of the clock.);
      *  - entering a system, the tick the entry steps to (entryTarget).
      */
     private earliestStamp(count: number, batchEnd: number): number {
@@ -923,8 +924,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         const firstOpen = Math.ceil(arrival) + 1 - this.openTicks;
         const catchingUp = count * SIMULATION_STEP_MS
             / this.roomClock.speedAt(batchEnd) > ORDINARY_BATCH_MS;
-        return Math.min(clockNext,
-            Math.max(firstOpen, catchingUp ? batchEnd : -Infinity));
+        return Math.max(Math.min(clockNext, firstOpen),
+            catchingUp ? batchEnd : -Infinity);
     }
 
     /**
