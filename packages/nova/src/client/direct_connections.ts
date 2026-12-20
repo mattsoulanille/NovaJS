@@ -1,6 +1,7 @@
 import { Communicator } from 'nova_ecs/plugins/multiplayer_plugin';
 import { Subject, Subscription } from 'rxjs';
 import { warnThrottled } from '../common/log_throttle.js';
+import { DIRECT_INPUTS_MAX_BYTES } from '../communication/direct_inputs.js';
 import { identityOf } from '../communication/multi_room_communicator.js';
 import {
     DIRECT_SIGNAL_MAX_LENGTH, DirectSignal, unwrapRollbackMessage, wrapRollbackMessage,
@@ -58,6 +59,19 @@ const TAG_PONG = 2;
 const PING_INTERVAL_MS = 2000;
 /** A connection that has not opened by then has failed. */
 const CONNECT_TIMEOUT_MS = 20_000;
+/** The data channel that carries everything. */
+const CHANNEL_LABEL = 'inputs';
+/** Addresses taken from the other end, for one connection. */
+const MAX_CANDIDATES = 64;
+/** A new connection to one player is made no sooner than this after the
+ * last: each is a question to the STUN service, and a player who keeps
+ * asking for one gets one in this time. */
+const RECONNECT_INTERVAL_MS = 5000;
+/** Messages taken from one player over its data channel: this many at once,
+ * and this many a second after. A player sends a record a frame at most,
+ * and a ping every few seconds. */
+const MESSAGE_BURST = 240;
+const MESSAGE_REFILL_PER_S = 120;
 
 /** How one other player is reached, for the debug display. */
 export interface DirectPeerStatus {
@@ -83,7 +97,14 @@ interface Link {
     failed: boolean;
     /** Addresses that came before the session description they belong to. */
     candidates: RTCIceCandidateInit[];
+    /** How many addresses this connection has been given in all. */
+    candidatesTaken: number;
     described: boolean;
+    /** The timer of a connection that waits for RECONNECT_INTERVAL_MS to
+     * pass. */
+    waiting?: ReturnType<typeof setTimeout>;
+    /** What is left of its allowance of messages, and as of when. */
+    messages: { tokens: number, at: number };
     roundTripMs?: number;
     timeout?: ReturnType<typeof setTimeout>;
 }
@@ -104,6 +125,10 @@ export class DirectConnections {
     /** How many connections are open, whenever that changes. */
     readonly openCount = new Subject<number>();
     private readonly links = new Map<string, Link>();
+    /** When the last connection to each player was made, for as long as
+     * that holds up the next (a player that leaves and returns, or this
+     * player's setting going off and on, does not start it over). */
+    private readonly madeAt = new Map<string, number>();
     private readonly subscriptions: Subscription[] = [];
     private readonly ping?: ReturnType<typeof setInterval>;
     private uuid?: string;
@@ -239,7 +264,8 @@ export class DirectConnections {
         if (!link) {
             link = {
                 willing: false, greeted: false, open: false, failed: false,
-                candidates: [], described: false,
+                candidates: [], candidatesTaken: 0, described: false,
+                messages: { tokens: MESSAGE_BURST, at: this.now() },
             };
             this.links.set(peer, link);
         }
@@ -293,7 +319,9 @@ export class DirectConnections {
                 link.willing = true;
                 this.drop(from);
                 link.failed = false;
-                void this.answer(from, link, signal.sdp);
+                // (The latest offer is the one answered.)
+                this.whenAllowed(from, link,
+                    () => void this.answer(from, link, signal.sdp));
                 break;
             case 'answer':
                 if (link.connection && this.offers(from) && !link.described) {
@@ -308,13 +336,14 @@ export class DirectConnections {
                     ...(signal.line !== undefined
                         ? { sdpMLineIndex: signal.line } : {}),
                 };
-                if (!link.connection) {
+                if (!link.connection || link.candidatesTaken >= MAX_CANDIDATES) {
                     return;
                 }
+                link.candidatesTaken++;
                 if (link.described) {
                     link.connection.addIceCandidate(candidate)
                         .catch(() => { /* One address fewer to try. */ });
-                } else if (link.candidates.length < 64) {
+                } else {
                     link.candidates.push(candidate);
                 }
                 break;
@@ -328,13 +357,46 @@ export class DirectConnections {
         return this.uuid! < peer;
     }
 
+    /**
+     * Runs `make`, which makes a connection to the player of `link`, now or
+     * when RECONNECT_INTERVAL_MS has passed since the last one was made. One
+     * waits at a time: a later one takes its place.
+     */
+    private whenAllowed(peer: string, link: Link, make: () => void) {
+        clearTimeout(link.waiting);
+        link.waiting = undefined;
+        const now = this.now();
+        const madeAt = this.madeAt.get(peer);
+        const wait = madeAt === undefined ? 0
+            : madeAt + RECONNECT_INTERVAL_MS - now;
+        if (wait <= 0) {
+            make();
+            return;
+        }
+        link.waiting = setTimeout(() => {
+            link.waiting = undefined;
+            if (!this.closed && this.links.get(peer) === link
+                && !link.connection && this.options.enabled()) {
+                make();
+            }
+        }, wait);
+    }
+
     private create(peer: string, link: Link): RTCPeerConnection {
+        const now = this.now();
+        for (const [other, at] of this.madeAt) {
+            if (now - at >= RECONNECT_INTERVAL_MS) {
+                this.madeAt.delete(other);
+            }
+        }
+        this.madeAt.set(peer, now);
         const configuration = { iceServers: [{ urls: DIRECT_STUN_SERVER }] };
         const connection = this.options.makeConnection?.(configuration)
             ?? new RTCPeerConnection(configuration);
         link.connection = connection;
         link.described = false;
         link.candidates = [];
+        link.candidatesTaken = 0;
         connection.onicecandidate = ({ candidate }) => {
             if (link.connection !== connection || !candidate?.candidate
                 || candidate.candidate.length > DIRECT_SIGNAL_MAX_LENGTH) {
@@ -368,10 +430,17 @@ export class DirectConnections {
         if (!link.willing || link.failed || link.connection || !this.offers(peer)) {
             return;
         }
+        this.whenAllowed(peer, link, () => this.offer(peer, link));
+    }
+
+    private offer(peer: string, link: Link) {
+        if (!link.willing || link.failed || link.connection) {
+            return;
+        }
         const connection = this.create(peer, link);
         // Unordered and never resent: a lost record must not hold up the
         // next, and the server's copy of it is on its way anyhow.
-        this.adopt(peer, link, connection.createDataChannel('inputs',
+        this.adopt(peer, link, connection.createDataChannel(CHANNEL_LABEL,
             { ordered: false, maxRetransmits: 0 }));
         void (async () => {
             try {
@@ -389,8 +458,16 @@ export class DirectConnections {
     private async answer(peer: string, link: Link, sdp: string) {
         const connection = this.create(peer, link);
         connection.ondatachannel = ({ channel }) => {
-            if (link.connection === connection) {
+            // One channel, the first of that name; any other is closed.
+            if (link.connection === connection && link.channel === undefined
+                && channel.label === CHANNEL_LABEL) {
                 this.adopt(peer, link, channel);
+            } else {
+                try {
+                    channel.close();
+                } catch {
+                    // Closed already.
+                }
             }
         };
         try {
@@ -445,7 +522,9 @@ export class DirectConnections {
         };
         channel.onmessage = ({ data }) => {
             if (link.channel !== channel || !(data instanceof ArrayBuffer)
-                || data.byteLength < 1) {
+                || data.byteLength < 1
+                || data.byteLength > DIRECT_INPUTS_MAX_BYTES + 1
+                || !this.allowMessage(link)) {
                 return;
             }
             const bytes = new Uint8Array(data);
@@ -474,6 +553,21 @@ export class DirectConnections {
         if (channel.readyState === 'open') {
             channel.onopen(new Event('open'));
         }
+    }
+
+    /** Charges one message to the player's allowance; false when it has
+     * none left. */
+    private allowMessage(link: Link): boolean {
+        const now = this.now();
+        const allowance = link.messages;
+        allowance.tokens = Math.min(MESSAGE_BURST, allowance.tokens
+            + Math.max(0, now - allowance.at) / 1000 * MESSAGE_REFILL_PER_S);
+        allowance.at = now;
+        if (allowance.tokens < 1) {
+            return false;
+        }
+        allowance.tokens--;
+        return true;
     }
 
     private transmit(link: Link, tag: number, body: Uint8Array) {
@@ -531,6 +625,8 @@ export class DirectConnections {
         link.candidates = [];
         link.roundTripMs = undefined;
         clearTimeout(link.timeout);
+        clearTimeout(link.waiting);
+        link.waiting = undefined;
         try {
             channel?.close();
             connection?.close();

@@ -2,7 +2,7 @@ import 'jasmine';
 import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
 import { RollbackRelay } from '../communication/rollback_relay.js';
 import {
-    RollbackProtocolMessage, unwrapRollbackMessage, wrapRollbackMessage,
+    DirectSignal, RollbackProtocolMessage, unwrapRollbackMessage, wrapRollbackMessage,
 } from '../communication/rollback_protocol.js';
 import { DIRECT_STUN_SERVER, DirectConnections } from './direct_connections.js';
 
@@ -37,7 +37,7 @@ class FakeChannel {
     onopen?: (event: Event) => void;
     onclose?: () => void;
     onmessage?: (event: { data: ArrayBuffer }) => void;
-    constructor(readonly options?: RTCDataChannelInit) { }
+    constructor(readonly options?: RTCDataChannelInit, readonly label = 'inputs') { }
     send(data: Uint8Array) {
         const copy = data.slice().buffer;
         const other = this.other;
@@ -59,13 +59,15 @@ class FakeConnection {
     connectionState = 'new';
     channel?: FakeChannel;
     remote?: number;
+    /** Addresses it was given. */
+    candidates = 0;
     onicecandidate?: (event: { candidate: unknown }) => void;
     onconnectionstatechange?: () => void;
     ondatachannel?: (event: { channel: FakeChannel }) => void;
     constructor(private readonly network: FakeNetwork, readonly id: number,
         readonly configuration: RTCConfiguration) { }
-    createDataChannel(_label: string, options: RTCDataChannelInit) {
-        this.channel = new FakeChannel(options);
+    createDataChannel(label: string, options: RTCDataChannelInit) {
+        this.channel = new FakeChannel(options, label);
         return this.channel;
     }
     async createOffer() {
@@ -83,6 +85,7 @@ class FakeConnection {
         this.remote = Number(sdp.split(' ')[1]);
     }
     async addIceCandidate({ candidate }: { candidate: string }) {
+        this.candidates++;
         const other = this.network.made[Number(candidate.split(' ')[1])]!;
         if (!this.network.reachable || this.connectionState === 'closed'
             || other.connectionState === 'closed') {
@@ -128,6 +131,12 @@ describe('DirectConnections', () => {
     const on = new Set<string>();
     /** Every message each player sent the server. */
     let sent: Map<string, RollbackProtocolMessage[]>;
+    /** The connections' clock. */
+    let time = 0;
+    /** As the relay would pass it on. */
+    const fromServer = (to: MockCommunicator, from: string, signal: DirectSignal) =>
+        to.messages.next({ source: 'server', message: wrapRollbackMessage(
+            { kind: 'directSignaled', from, signal }) });
 
     const settle = async () => {
         for (let i = 0; i < 30; i++) {
@@ -153,14 +162,21 @@ describe('DirectConnections', () => {
             send(message, destination);
         };
         members();
+        /** How many connections this player has made. */
+        const count = { made: 0 };
         const connections = new DirectConnections(comm, {
-            enabled: () => on.has(uuid), makeConnection: network.make,
+            enabled: () => on.has(uuid),
+            makeConnection: configuration => {
+                count.made++;
+                return network.make(configuration);
+            },
+            now: () => time,
         });
         made.push(connections);
         const received: { source: string, bytes: number[] }[] = [];
         connections.received.subscribe(({ source, bytes }) =>
             received.push({ source, bytes: [...bytes] }));
-        return { comm, connections, received };
+        return { comm, connections, received, count };
     }
     const states = (connections: DirectConnections) =>
         connections.status().map(({ peer, state }) => `${peer} ${state}`);
@@ -171,6 +187,7 @@ describe('DirectConnections', () => {
         sent = new Map();
         network = new FakeNetwork();
         on.clear();
+        time = 0;
         relay = new RollbackRelay(server, { autoClock: false });
     });
     afterEach(() => {
@@ -241,6 +258,7 @@ describe('DirectConnections', () => {
         a.connections.send(new Uint8Array([1]));
         await settle();
         expect(a.received.concat(b.received)).toEqual([]);
+        time += 6000;
         on.add('b');
         b.connections.sync();
         await settle();
@@ -264,6 +282,7 @@ describe('DirectConnections', () => {
         await settle();
         expect(network.made.length).toBe(tried);
         // Somebody comes in: one more try each.
+        time += 6000;
         network.reachable = true;
         const c = player('c');
         await settle();
@@ -300,6 +319,7 @@ describe('DirectConnections', () => {
         const b = player('b');
         await settle();
         // a's socket reconnects: the server knows it as a2 now.
+        time += 6000;
         room.delete('a');
         a.comm.uuid = 'a2';
         room.set('a2', a.comm);
@@ -335,5 +355,125 @@ describe('DirectConnections', () => {
             kind: 'directSignaled', from: 'z', signal: { type: 'hello' } }) });
         expect(network.made.length).toBe(before);
         expect(states(b.connections)).toEqual(['a server']);
+    });
+
+    it('uses the first data channel called inputs and closes any other',
+        async () => {
+            on.add('a').add('b');
+            const a = player('a');
+            const b = player('b');
+            await settle();
+            const answerer = network.made[1]!;
+            const second = new FakeChannel();
+            const named = new FakeChannel(undefined, 'something else');
+            for (const channel of [second, named]) {
+                channel.readyState = 'open';
+                answerer.ondatachannel!({ channel });
+                expect(channel.readyState).toBe('closed');
+            }
+            // The one in use is as it was.
+            expect(states(b.connections)).toEqual(['a direct']);
+            a.connections.send(new Uint8Array([4]));
+            await settle();
+            expect(b.received).toEqual([{ source: 'a', bytes: [4] }]);
+            // One of another name is not taken as the first either.
+            const lone = new FakeChannel(undefined, 'other');
+            lone.readyState = 'open';
+            const before = network.made.length;
+            time += 6000;
+            fromServer(b.comm, 'a', { type: 'offer', sdp: 'offer 0' });
+            await settle();
+            expect(network.made.length).toBe(before + 1);
+            network.made[before]!.ondatachannel!({ channel: lone });
+            expect(lone.readyState).toBe('closed');
+            expect(states(b.connections)).toEqual(['a connecting']);
+        });
+
+    it('takes so many addresses for a connection and no more, before its '
+        + 'description or after', async () => {
+        on.add('a').add('b');
+        player('a');
+        const b = player('b');
+        await settle();
+        const answerer = network.made[1]!;
+        const taken = answerer.candidates;
+        for (let i = 0; i < 200; i++) {
+            fromServer(b.comm, 'a', { type: 'candidate', candidate: 'candidate 0' });
+        }
+        await settle();
+        expect(answerer.candidates).toBeGreaterThan(taken);
+        expect(answerer.candidates).toBe(64);
+    });
+
+    it('makes one connection to a player in five seconds, however often it '
+        + 'is asked', async () => {
+        on.add('a').add('b');
+        player('a');
+        const b = player('b');
+        await settle();
+        expect(b.count.made).toBe(1);
+        jasmine.clock().install();
+        try {
+            const turns = async () => {
+                for (let i = 0; i < 40; i++) {
+                    await Promise.resolve();
+                }
+            };
+            for (let i = 0; i < 20; i++) {
+                time += 100;
+                fromServer(b.comm, 'a', { type: 'offer', sdp: 'offer 0' });
+                fromServer(b.comm, 'a', { type: 'hello' });
+                await turns();
+            }
+            // Two seconds after the first: none yet.
+            expect(b.count.made).toBe(1);
+            time += 3000;
+            jasmine.clock().tick(3000);
+            await turns();
+            expect(b.count.made).toBe(2);
+            for (let i = 0; i < 20; i++) {
+                time += 100;
+                fromServer(b.comm, 'a', { type: 'offer', sdp: 'offer 0' });
+                await turns();
+            }
+            expect(b.count.made).toBe(2);
+            // Nor does switching it off and on start the count over.
+            on.delete('b');
+            b.connections.sync();
+            on.add('b');
+            b.connections.sync();
+            fromServer(b.comm, 'a', { type: 'offer', sdp: 'offer 0' });
+            await turns();
+            expect(b.count.made).toBe(2);
+        } finally {
+            jasmine.clock().uninstall();
+        }
+    });
+
+    it('takes so many messages from a player at once, and none that is too '
+        + 'long', async () => {
+        on.add('a').add('b');
+        const a = player('a');
+        const b = player('b');
+        await settle();
+        a.connections.send(new Uint8Array(4097));
+        await settle();
+        expect(b.received).toEqual([]);
+        a.connections.send(new Uint8Array(4096));
+        for (let i = 0; i < 500; i++) {
+            a.connections.send(new Uint8Array([i & 255]));
+        }
+        await settle();
+        expect(b.received.length).toBeGreaterThan(200);
+        expect(b.received.length).toBeLessThanOrEqual(240);
+        expect(b.received[0]!.bytes.length).toBe(4096);
+        // A second later, a second's worth more.
+        const before = b.received.length;
+        time += 1000;
+        for (let i = 0; i < 500; i++) {
+            a.connections.send(new Uint8Array([i & 255]));
+        }
+        await settle();
+        expect(b.received.length - before).toBe(120);
     });
 });
