@@ -51,7 +51,7 @@ function buildChar(systems = [200, 201, -1, -1],
     return b;
 }
 
-function parseChar(withCargoNames = false) {
+function parseChar(withCargoNames = false, prices?: string[]) {
     const idSpace = getEmptyNovaResources();
     stub(idSpace, "shïp", 164);
     stub(idSpace, "sÿst", 200);
@@ -72,6 +72,11 @@ function parseChar(withCargoNames = false) {
         idSpace["STR#"][4002] = {
             strings: ["Food", "IndGds", "MedGds"],
         } as unknown as never;
+    }
+
+    if (prices) {
+        // STR# 4004: the standard commodities' base prices.
+        idSpace["STR#"][4004] = { strings: prices } as unknown as never;
     }
 
     const resource = new CharResource(
@@ -180,6 +185,21 @@ describe("CharParse", () => {
         const start = await parseChar(true);
         expect(start.cargoAbbrevs).toEqual(["Food", "IndGds", "MedGds"]);
     });
+
+    it("reads the commodity base prices from STR# 4004 (#311)", async () => {
+        const start = await parseChar(false,
+            ["60", "400", "700", "1000", "250", "500"]);
+        expect(start.commodityBasePrices)
+            .toEqual([60, 400, 700, 1000, 250, 500]);
+    });
+
+    it("keeps the stock price of a commodity STR# 4004 does not give",
+        async () => {
+            expect((await parseChar(false, ["60", "", "700"]))
+                .commodityBasePrices).toEqual([60, 350, 700, 900, 200, 550]);
+            expect((await parseChar(false)).commodityBasePrices)
+                .toEqual([75, 350, 750, 900, 200, 550]);
+        });
 
     it("leaves cargo names empty when STR# 4000-4002 are absent", async () => {
         const start = await parseChar(false);

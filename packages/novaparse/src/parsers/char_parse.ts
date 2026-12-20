@@ -1,4 +1,4 @@
-import { PlayerStartData } from "novadatainterface/player_start_data";
+import { parseCommodityBasePrices, PlayerStartData } from "novadatainterface/player_start_data";
 import { BaseData } from "novadatainterface/base_data";
 import { CharResource } from "../resource_parsers/char_resource.js";
 import { BaseParse } from "./base_parse.js";
@@ -74,12 +74,17 @@ export async function CharParse(char: CharResource,
     const cargoNames = char.idSpace["STR#"][4000]?.strings ?? [];
     const cargoNamesLower = char.idSpace["STR#"][4001]?.strings ?? [];
     const cargoAbbrevs = char.idSpace["STR#"][4002]?.strings ?? [];
+    // STR# 4004: the standard commodities' base prices, as strings. A
+    // plug-in's table replaces stock's like any other resource (#311).
+    const commodityBasePrices = parseCommodityBasePrices(
+        char.idSpace["STR#"][4004]?.strings);
 
     return {
         ...base,
         cargoNames,
         cargoNamesLower,
         cargoAbbrevs,
+        commodityBasePrices,
         credits: char.startingCredits,
         ship,
         systems,
