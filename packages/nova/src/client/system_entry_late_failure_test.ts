@@ -16,7 +16,9 @@ import type {
 import type { SimulationFrame } from '../communication/simulation_frame.js';
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
 import { DisplayRoot } from '../display/stage_resource.js';
-import { NO_DEAL, PlayerEscortComponent } from '../nova_plugin/player/index.js';
+import {
+    NO_DEAL, PendingAutoAbortShipsComponent, PlayerEscortComponent,
+} from '../nova_plugin/player/index.js';
 import {
     OwnerComponent, ShipComponent, SourceComponent,
 } from '../nova_plugin/ship/index.js';
@@ -238,6 +240,23 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
             expect(fleet.jumping).toEqual([]);
             expect(fleet.landed).toEqual([]);
             expect(pendingHires(player)).toEqual([]);
+        });
+
+    it('fails late: the queued ships of auto-aborted missions are back on '
+        + 'the hull for the retry (issue #341, review R5)', async () => {
+            const { enter, failing, player } = await bench();
+            player.components.set(PendingAutoAbortShipsComponent, [{
+                missionId: 'nova:614', shipObjective: { live: new Map() },
+            }] as never);
+            failing.catchUp = 1;
+            await expectAsync(enter())
+                .toBeRejectedWithError('the catch-up step failed');
+            expect(player.components.get(PendingAutoAbortShipsComponent)
+                ?.map(batch => batch.missionId)).toEqual(['nova:614']);
+            // The retry takes it, once.
+            await enter();
+            expect(player.components.has(PendingAutoAbortShipsComponent))
+                .toBeFalse();
         });
 
     it('fails late: every escort is back on exactly one roster, keyed so '

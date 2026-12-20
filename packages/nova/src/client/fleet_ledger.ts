@@ -45,7 +45,8 @@ import {
 import { FormationComponent, FormationMember } from '../nova_plugin/npc/index.js';
 import { PlanetComponent } from '../nova_plugin/travel/index.js';
 import {
-    ControlledByComponent, escortCopyKey, PlayerEscortComponent,
+    ControlledByComponent, escortCopyKey, PendingAutoAbortShip,
+    PendingAutoAbortShipsComponent, PlayerEscortComponent,
     PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import {
@@ -982,6 +983,31 @@ export async function flushCarriedJumpEscorts(ctx: FleetContext,
 }
 
 /**
+ * The queue of auto-aborted missions' ships (PendingAutoAbortShipsComponent)
+ * that the last {@link prepareMissionShips} took off each player entity.
+ */
+const takenAutoAbortShips = new WeakMap<Entity, PendingAutoAbortShip[]>();
+
+/**
+ * Puts back the auto-aborted missions' queued ships that
+ * {@link prepareMissionShips} took off `playerEntity`, for a caller whose
+ * insertion then FAILED (a lift-off that rejected, issue #341; a system
+ * entry that failed with its world, issue #340). The ships built from the
+ * queue never reached a world that lasted, and the queue is spawned once:
+ * without this the retry found it empty and the ships never appeared. The
+ * OnAborts already ran and are not run again (their `onAbortPending` is
+ * off the batches kept here). A no-op when nothing was taken, or when the
+ * entity has a queue again.
+ */
+export function restoreAutoAbortShips(playerEntity: Entity): void {
+    const taken = takenAutoAbortShips.get(playerEntity);
+    takenAutoAbortShips.delete(playerEntity);
+    if (taken && !playerEntity.components.has(PendingAutoAbortShipsComponent)) {
+        playerEntity.components.set(PendingAutoAbortShipsComponent, taken);
+    }
+}
+
+/**
  * Mission special/aux ships entering with the player — the owning
  * client's half of the multiplayer design in mission_ship_plugin.ts.
  * Must run BEFORE the player entity is encoded into its own insertion
@@ -1018,6 +1044,16 @@ export async function prepareMissionShips(gameData: SimulationGameData,
             await runLiftoffAutoAborts(playerEntity, gameData, universe);
         } catch (e) {
             console.warn('Failed to run lift-off auto-aborts:', e);
+        }
+        // The queue as the spawn below is about to take it (its OnAborts
+        // run), for a caller whose insertion then fails
+        // (restoreAutoAbortShips).
+        const queued = playerEntity.components.get(
+            PendingAutoAbortShipsComponent);
+        if (queued && queued.length > 0) {
+            takenAutoAbortShips.set(playerEntity, queued);
+        } else {
+            takenAutoAbortShips.delete(playerEntity);
         }
         return await buildMissionShipSpawns(playerEntity, playerUuid,
             systemId, gameData, universe, firstSlot, Math.random,

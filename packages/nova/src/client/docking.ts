@@ -57,6 +57,7 @@ import type { CarriedEscort } from '../spaceport/landed_escorts.js';
 import { insertPlayerAndFleet } from './fleet_insertion.js';
 import {
     liveFormationMembers, prepareMissionShips, refundLostFighters,
+    restoreAutoAbortShips,
 } from './fleet_ledger.js';
 import type { ClientRuntime } from './runtime.js';
 
@@ -459,6 +460,9 @@ export async function runDockingFrame(runtime: ClientRuntime,
             fleet.landed.push(...returningEscorts);
             fleet.lost.push(...lostEscorts);
             restorePendingHires(launching, pendingEscorts);
+            // ...and the auto-aborted missions' queued ships, which the
+            // mission-ship preparation took off the hull to spawn once.
+            restoreAutoAbortShips(launching);
             fleet.releaseHold(hold);
             // A transition that took the bridge away (a teardown, a
             // resync) is not a failed launch: the pump treats it as the

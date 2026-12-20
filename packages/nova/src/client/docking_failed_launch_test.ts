@@ -10,6 +10,7 @@ import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { World } from 'nova_ecs/world';
 import {
     PlayerEscortComponent, CreditsComponent, NO_DEAL,
+    PendingAutoAbortShipsComponent,
 } from '../nova_plugin/player/index.js';
 import { ShipComponent } from '../nova_plugin/ship/index.js';
 import { CarriedEscort } from '../spaceport/landed_escorts.js';
@@ -121,5 +122,17 @@ describe('a spaceport lift-off that fails loses nothing (issue #341)', () => {
         expect(state.state.kind).toBe('inSpace');
         expect(inserted.length).withContext('player + escort + hire').toBe(3);
         expect(pendingHires(player)).toEqual([]);
+    });
+
+    it('auto-aborted missions\' queued ships survive a failed lift-off', async () => {
+        const { knobs, player, frame } = bench();
+        player.components.set(PendingAutoAbortShipsComponent, [{
+            missionId: 'nova:614', shipObjective: { live: new Map() },
+        }] as never);
+        knobs.refuse = true;
+        const failure = await frame();
+        expect(failure?.message).toBe('refused');
+        expect(player.components.get(PendingAutoAbortShipsComponent)
+            ?.map(batch => batch.missionId)).toEqual(['nova:614']);
     });
 });

@@ -94,7 +94,9 @@ import {
     releaseClaim, TransitPlan,
 } from './client_state.js';
 import { insertPlayerAndFleet } from './fleet_insertion.js';
-import { prepareMissionShips, refundLostFighters } from './fleet_ledger.js';
+import {
+    prepareMissionShips, refundLostFighters, restoreAutoAbortShips,
+} from './fleet_ledger.js';
 import { applyDisplaySpeed } from './frame_pump.js';
 import { FrameBudget, FrameSliceResource } from './frame_slice.js';
 import { ClientRuntime, SERVER_PEER_TIMEOUT_MS } from './runtime.js';
@@ -865,6 +867,11 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     const missionShips = await prepareMissionShips(gameData, entity, uuid,
         to, arrivingEscorts.length + hires.length, undefined, arrival,
         plan.kind !== 'startup');
+    // The auto-aborted missions' queued ships were just taken off the
+    // hull to be spawned once. If this entry fails, now or after the
+    // fleet is in (issue #340), the ships go with the world and the
+    // queue is put back for the retry.
+    scope.onFailure(() => restoreAutoAbortShips(entity));
     scope.check();
     // A gate/wormhole arrival reconciles the pinned route with where the
     // player actually is (a hyperspace arrival's route is already right —
