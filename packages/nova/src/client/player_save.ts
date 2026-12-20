@@ -160,6 +160,20 @@ export class PlayerPersistence {
                     ...held.map(({ shipId, cargo }) =>
                         ({ ship: shipId, cargo: [...cargo] }))];
             }
+            // Likewise the auto-aborted missions' queued ships a lift-off
+            // attempt took off the hull to spawn (issue #468): still queued
+            // until the attempt ends. Only when the hull has no queue of its
+            // own: a failed attempt puts the same queue back on the hull.
+            const heldShips = this.fleet.heldAutoAbortShips(player);
+            if (heldShips.length > 0 && data.autoAbortShips.length === 0) {
+                data.autoAbortShips = heldShips.map(batch => ({
+                    ...batch,
+                    shipObjective: {
+                        ...batch.shipObjective,
+                        live: new Map(batch.shipObjective.live),
+                    },
+                }));
+            }
         }
         return data;
     }

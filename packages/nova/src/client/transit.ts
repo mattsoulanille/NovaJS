@@ -345,14 +345,20 @@ export function followSpaceportSystemMove(runtime: ClientRuntime,
     const origin = activeSystemId(runtime.state.state);
     const { fleet, gameData, saves } = runtime;
     void runtime.transitions.run(async () => {
+        // The batch is off the roster while the restock awaits its data:
+        // held where a save finds it meanwhile, as a lift-off holds it
+        // (FleetLedger's holds, issue #468), until it is back on the roster.
+        const hold = fleet.holdForLaunch(data.uuid, []);
         try {
-            fleet.landed.push(
-                ...await fleet.takeLandedEscortsRestocked(data.uuid, gameData));
+            fleet.landed.push(...await fleet.takeLandedEscortsRestocked(
+                data.uuid, gameData, hold));
         } catch (e) {
             // takeLandedEscortsRestocked has put the batch back; the
             // escorts ride un-restocked rather than not at all.
             console.warn('Escort restock failed on a mission move from the '
                 + 'spaceport:', e);
+        } finally {
+            fleet.releaseHold(hold);
         }
         // The escorts still flying in the system being left (on approach
         // to land, say) come along, as they would through a jump

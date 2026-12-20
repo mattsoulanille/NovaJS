@@ -127,8 +127,17 @@ export interface LaunchHold {
     readonly player: string;
     /** The landed and lost escorts the attempt took off their rosters. */
     escorts: CarriedEscort[];
-    /** The bar's hires it took off the docked hull. */
+    /** The bar's hires it took off the docked hull. Kept until the
+     * attempt ends, less any hire that went back on a roster as a built
+     * escort (its own insertion rejected): until then a hire that went in
+     * is in no world the save reads (issue #468). */
     hires: PendingHire[];
+    /**
+     * The auto-aborted missions' queued ships the mission-ship preparation
+     * took off the hull to spawn once (prepareMissionShips), until the
+     * attempt ends: the save writes them as still queued (issue #468).
+     */
+    autoAbortShips: PendingAutoAbortShip[];
 }
 
 export class FleetLedger {
@@ -275,7 +284,9 @@ export class FleetLedger {
 
     /** Opens a hold for a lift-off of `player` that took `hires`. */
     holdForLaunch(player: string, hires: readonly PendingHire[]): LaunchHold {
-        const hold: LaunchHold = { player, escorts: [], hires: [...hires] };
+        const hold: LaunchHold = {
+            player, escorts: [], hires: [...hires], autoAbortShips: [],
+        };
         this.holds.add(hold);
         return hold;
     }
@@ -289,6 +300,29 @@ export class FleetLedger {
     heldHires(player: string): PendingHire[] {
         return [...this.holds].filter(hold => hold.player === player)
             .flatMap(hold => hold.hires);
+    }
+
+    /** The auto-aborted missions' ships lift-off attempts of `player`
+     * have taken off the hull and are holding right now. */
+    heldAutoAbortShips(player: string): PendingAutoAbortShip[] {
+        return [...this.holds].filter(hold => hold.player === player)
+            .flatMap(hold => hold.autoAbortShips);
+    }
+
+    /**
+     * The insertion has placed `hold`'s escorts under the uuids they are
+     * about to go in under (`placed`, by entity): the hold's rows follow,
+     * because placing rewrote the batch's intra-batch references to the
+     * new uuids (a fighter's carrier link), and a save that wrote a row
+     * under its old uuid would hand the fighter a carrier the save does
+     * not hold (issue #468).
+     */
+    rekeyHold(hold: LaunchHold, placed: ReadonlyMap<Entity, string>): void {
+        hold.escorts = hold.escorts.map(row => {
+            const uuid = placed.get(row.entity);
+            return uuid === undefined || uuid === row.uuid
+                ? row : { ...row, uuid };
+        });
     }
 
     /** Notes `count` of the local player's fighters abandoned at a jump. */
@@ -987,6 +1021,16 @@ export async function flushCarriedJumpEscorts(ctx: FleetContext,
  * that the last {@link prepareMissionShips} took off each player entity.
  */
 const takenAutoAbortShips = new WeakMap<Entity, PendingAutoAbortShip[]>();
+
+/**
+ * The auto-aborted missions' queued ships the last {@link prepareMissionShips}
+ * took off `playerEntity` (empty when it took none): what a lift-off's hold
+ * keeps for the save while the attempt runs (issue #468).
+ */
+export function autoAbortShipsTakenFrom(playerEntity: Entity):
+    PendingAutoAbortShip[] {
+    return takenAutoAbortShips.get(playerEntity) ?? [];
+}
 
 /**
  * Puts back the auto-aborted missions' queued ships that
