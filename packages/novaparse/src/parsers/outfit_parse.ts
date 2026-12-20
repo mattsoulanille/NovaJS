@@ -421,6 +421,8 @@ export async function OutfitParse(outf: OutfResource, notFoundFunction: (m: stri
         miningScoop,
         // oütf ScanMask: matched against a gövt's ScanMask (contraband).
         scanMask: outf.scanMask,
+        // oütf ItemClass: matched against a përs's GrantClass (boarding).
+        itemClass: outf.itemClass,
         lcName: outf.lcName,
         lcPlural: outf.lcPlural,
         // oütf ShortName: the outfitter grid's caption.

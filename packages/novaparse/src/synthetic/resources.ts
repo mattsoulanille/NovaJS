@@ -138,7 +138,7 @@ function outf(def: OutfDef): number[] {
         .string(def.availability ?? "", 255).string(def.onPurchase ?? "", 255)
         .string("", 255) // OnSell.
         .string(def.name, 64).string(def.lcName, 64).string(def.lcPlural, 65)
-        .int16(0) // Item class.
+        .int16(def.itemClass ?? 0) // Item class.
         .uint16(0) // Scan mask.
         .int16(def.availableRandom)
         .int16(NONE) // Require bits apply to: every outfitter.
