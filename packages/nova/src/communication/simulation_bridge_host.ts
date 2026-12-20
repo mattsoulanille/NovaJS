@@ -105,6 +105,17 @@ const DIRECT_MAX_AHEAD_TICKS = 120;
  * records, at once (each player has its own count, so one that floods takes
  * nothing from the others); more than this and the relay's copies will do. */
 const DIRECT_MAX_BUFFERED_PER_PEER = 128;
+/**
+ * A player whose direct copies are replaced or withdrawn more than
+ * DIRECT_CHANGED_LIMIT times in DIRECT_CHANGED_WINDOW_MS has its direct
+ * copies ignored for DIRECT_IGNORED_MS: each one costs this world a rollback,
+ * and the relay's copies carry that player meanwhile. (An honest player gets
+ * there with a socket that stalls past the settle window; it loses nothing
+ * but the shortcut, for a while.)
+ */
+const DIRECT_CHANGED_LIMIT = 5;
+const DIRECT_CHANGED_WINDOW_MS = 5000;
+const DIRECT_IGNORED_MS = 15_000;
 /** Minimum time between automatic desync recoveries. */
 const RESYNC_COOLDOWN_MS = 10_000;
 /**
@@ -449,6 +460,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     /** How many of directInputs, and of provisional, each player has. */
     private directWaiting = new Map<string, number>();
     private provisionalCount = new Map<string, number>();
+    /** When each player's direct copies were lately replaced or withdrawn,
+     * and until when its copies are ignored for it (DIRECT_CHANGED_LIMIT). */
+    private directChanged = new Map<string, { at: number[], ignoredUntil: number }>();
     /**
      * PROVISIONAL records: other players' records that came directly and are
      * applied here, and whose copy from the relay has not come yet
@@ -1572,6 +1586,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                         peer: record.peerId!, seq: record.seq!,
                         from: direct.record.tick, to: record.tick,
                     });
+                    this.noteDirectChanged(record.peerId!);
                     this.removeProvisional(direct.record);
                     correct(direct.record.tick);
                 }
@@ -1701,7 +1716,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         const waiting = this.directWaiting.get(source) ?? 0;
-        if (waiting >= DIRECT_MAX_BUFFERED_PER_PEER) {
+        if (waiting >= DIRECT_MAX_BUFFERED_PER_PEER
+            || perfNow() < (this.directChanged.get(source)?.ignoredUntil ?? 0)) {
             this.countEvent('directDropped');
             return;
         }
@@ -1762,6 +1778,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 this.logRollbackEvent('directWithdrawn', {
                     peer: record.peerId!, seq: record.seq!, tick: record.tick,
                 });
+                this.noteDirectChanged(record.peerId!);
                 this.removeProvisional(record);
                 correct(record.tick);
             }
@@ -1793,6 +1810,22 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
     }
 
+    /** A direct copy of `peer`'s was replaced or withdrawn. */
+    private noteDirectChanged(peer: string) {
+        const now = perfNow();
+        const changed = this.directChanged.get(peer) ?? { at: [], ignoredUntil: 0 };
+        this.directChanged.set(peer, changed);
+        changed.at = changed.at.filter(at => now - at < DIRECT_CHANGED_WINDOW_MS);
+        changed.at.push(now);
+        if (changed.at.length > DIRECT_CHANGED_LIMIT && now >= changed.ignoredUntil) {
+            changed.at = [];
+            changed.ignoredUntil = now + DIRECT_IGNORED_MS;
+            this.logRollbackEvent('directIgnored', {
+                peer, forMs: DIRECT_IGNORED_MS,
+            });
+        }
+    }
+
     /** Forgets the relay's records this world can no longer roll back to: a
      * direct copy of one is stamped no later, and is dropped for its age. */
     private pruneRelayed() {
@@ -1805,6 +1838,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         for (const [key, tick] of this.relayed) {
             if (tick <= earliest) {
                 this.relayed.delete(key);
+            }
+        }
+        const now = perfNow();
+        for (const [peer, changed] of this.directChanged) {
+            if (now >= changed.ignoredUntil
+                && changed.at.every(at => now - at >= DIRECT_CHANGED_WINDOW_MS)) {
+                this.directChanged.delete(peer);
             }
         }
     }

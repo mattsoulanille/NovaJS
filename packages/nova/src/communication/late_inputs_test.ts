@@ -1006,6 +1006,44 @@ describe('a direct copy of another player\'s record', () => {
         expect(events()['directDropped']).toBe(82);
     });
 
+    it('is ignored for a while from a player whose copies keep being taken '
+        + 'back, and not from anyone else', async () => {
+        const { direct, record, at, events, settle, host } = await joined();
+        const clock = spyOn(performance, 'now').and.returnValue(1000);
+        /** A copy of `peer`'s that the relay never logs: in, then out. */
+        const takenBack = (peer: string, seq: number) => {
+            const tick = host.status().tick - 1;
+            direct({ ...record(tick, seq), peerId: peer }, peer);
+            const applied = at(tick).length;
+            settle(tick);
+            host.step(1);
+            return applied;
+        };
+        for (let seq = 0; seq < 6; seq++) {
+            expect(takenBack('them', seq)).toBe(1);
+        }
+        expect(events()['directWithdrawn']).toBe(6);
+        expect(events()['directIgnored']).toBe(1);
+        // Now nothing of that player's goes in directly; another's does.
+        expect(takenBack('them', 6)).toBe(0);
+        expect(takenBack('other', 0)).toBe(1);
+        expect(events()['directWithdrawn']).toBe(7);
+        // Fifteen seconds on it is listened to again.
+        clock.and.returnValue(1000 + 15_001);
+        expect(takenBack('them', 8)).toBe(1);
+        expect(events()['directIgnored']).toBe(1);
+    });
+
+    it('is not read when it holds no inputs, and such a record is not sent',
+        () => {
+            const empty: InputRecord = { tick: 1, seq: 1, inputs: [] };
+            expect(mayGoDirect(empty)).toBeFalse();
+            expect(decodeDirectInputs(encodeDirectInputs('room', empty)))
+                .toBeUndefined();
+            expect(decodeDirectInputs(encodeDirectInputs('room',
+                { ...empty, inputs: turn() }))).toBeDefined();
+        });
+
     it('is not read when it is too long or holds too many inputs, and such a '
         + 'record is not sent', async () => {
         const many = (count: number): InputRecord => ({ tick: 1, seq: 1,
@@ -1116,6 +1154,9 @@ describe('with direct connections between the players', () => {
         a.stalledWay.up = room.now + 1700;
         await room.run(4000, tap);
         expect(changed()).toBeGreaterThan(0);
+        // (So many taken back at once and b stops taking a's copies for
+        // fifteen seconds: on until it listens again.)
+        await room.run(16_000, tap);
         // Its socket dies: what it sent in the last moments never arrives.
         const withdrawn = count(b, 'directWithdrawn');
         a.stalledWay.up = Infinity;

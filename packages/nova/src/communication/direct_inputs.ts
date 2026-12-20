@@ -56,6 +56,7 @@ export const DIRECT_INPUTS_MAX_INPUTS = 32;
 /** Whether a record may go directly (see above). */
 export function mayGoDirect(record: InputRecord): boolean {
     return record.seq !== undefined
+        && record.inputs.length > 0
         && record.inputs.length <= DIRECT_INPUTS_MAX_INPUTS
         && !record.inputs.some(inputNeedsStaging);
 }
@@ -91,7 +92,9 @@ export function decodeDirectInputs(bytes: Uint8Array,
     const communicator = decoded.right.message;
     const rollback = communicator?.type === MessageType.message
         ? communicator.message.message?.rollback : undefined;
+    // (Nor an empty one: nobody sends a record of nothing.)
     return rollback?.kind === 'directInputs'
+        && rollback.record.inputs.length > 0
         && rollback.record.inputs.length <= DIRECT_INPUTS_MAX_INPUTS
         ? { timeline: rollback.timeline, record: rollback.record } : undefined;
 }

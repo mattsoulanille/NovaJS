@@ -4,7 +4,17 @@ import { RollbackRelay } from '../communication/rollback_relay.js';
 import {
     DirectSignal, RollbackProtocolMessage, unwrapRollbackMessage, wrapRollbackMessage,
 } from '../communication/rollback_protocol.js';
-import { DIRECT_STUN_SERVER, DirectConnections } from './direct_connections.js';
+import {
+    dataChannelDescription, DIRECT_STUN_SERVER, DirectConnections, isTcpCandidate,
+} from './direct_connections.js';
+
+/** A data channel's session description, as a browser writes one, from the
+ * fake connection `id`. */
+const sdpOf = (id: number, extra = '') => 'v=0\r\n'
+    + `o=- ${id} 2 IN IP4 127.0.0.1\r\n`
+    + 's=-\r\nt=0 0\r\n'
+    + 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'
+    + 'c=IN IP4 0.0.0.0\r\na=mid:0\r\na=sctp-port:5000\r\n' + extra;
 
 /**
  * Just enough of WebRTC: connections that find each other by the addresses
@@ -71,10 +81,10 @@ class FakeConnection {
         return this.channel;
     }
     async createOffer() {
-        return { type: 'offer', sdp: `offer ${this.id}` };
+        return { type: 'offer', sdp: sdpOf(this.id) };
     }
     async createAnswer() {
-        return { type: 'answer', sdp: `answer ${this.id}` };
+        return { type: 'answer', sdp: sdpOf(this.id) };
     }
     async setLocalDescription() {
         queueMicrotask(() => this.onicecandidate?.({ candidate: {
@@ -82,7 +92,7 @@ class FakeConnection {
         } }));
     }
     async setRemoteDescription({ sdp }: { sdp: string }) {
-        this.remote = Number(sdp.split(' ')[1]);
+        this.remote = Number(/^o=- (\d+)/m.exec(sdp)![1]);
     }
     async addIceCandidate({ candidate }: { candidate: string }) {
         this.candidates++;
@@ -212,7 +222,7 @@ describe('DirectConnections', () => {
         expect(states(b.connections)).toEqual(['a server']);
         // An offer all the same: still nothing.
         a.comm.sendMessage(wrapRollbackMessage({ kind: 'directSignal', to: 'b',
-            signal: { type: 'offer', sdp: 'offer 0' } }), 'server');
+            signal: { type: 'offer', sdp: sdpOf(0) } }), 'server');
         await settle();
         expect(network.made.length).toBe(0);
         expect(sent.get('b')).toEqual([]);
@@ -349,7 +359,7 @@ describe('DirectConnections', () => {
         on.add('a');
         // b is the larger uuid: it answers, it does not offer.
         a.comm.messages.next({ source: 'server', message: wrapRollbackMessage({
-            kind: 'directSignaled', from: 'b', signal: { type: 'offer', sdp: 'offer 9' } }) });
+            kind: 'directSignaled', from: 'b', signal: { type: 'offer', sdp: sdpOf(9) } }) });
         // Nor from somebody who is not in the room.
         a.comm.messages.next({ source: 'server', message: wrapRollbackMessage({
             kind: 'directSignaled', from: 'z', signal: { type: 'hello' } }) });
@@ -381,7 +391,7 @@ describe('DirectConnections', () => {
             lone.readyState = 'open';
             const before = network.made.length;
             time += 6000;
-            fromServer(b.comm, 'a', { type: 'offer', sdp: 'offer 0' });
+            fromServer(b.comm, 'a', { type: 'offer', sdp: sdpOf(0) });
             await settle();
             expect(network.made.length).toBe(before + 1);
             network.made[before]!.ondatachannel!({ channel: lone });
@@ -421,7 +431,7 @@ describe('DirectConnections', () => {
             };
             for (let i = 0; i < 20; i++) {
                 time += 100;
-                fromServer(b.comm, 'a', { type: 'offer', sdp: 'offer 0' });
+                fromServer(b.comm, 'a', { type: 'offer', sdp: sdpOf(0) });
                 fromServer(b.comm, 'a', { type: 'hello' });
                 await turns();
             }
@@ -433,7 +443,7 @@ describe('DirectConnections', () => {
             expect(b.count.made).toBe(2);
             for (let i = 0; i < 20; i++) {
                 time += 100;
-                fromServer(b.comm, 'a', { type: 'offer', sdp: 'offer 0' });
+                fromServer(b.comm, 'a', { type: 'offer', sdp: sdpOf(0) });
                 await turns();
             }
             expect(b.count.made).toBe(2);
@@ -442,7 +452,7 @@ describe('DirectConnections', () => {
             b.connections.sync();
             on.add('b');
             b.connections.sync();
-            fromServer(b.comm, 'a', { type: 'offer', sdp: 'offer 0' });
+            fromServer(b.comm, 'a', { type: 'offer', sdp: sdpOf(0) });
             await turns();
             expect(b.count.made).toBe(2);
         } finally {
@@ -475,5 +485,120 @@ describe('DirectConnections', () => {
         }
         await settle();
         expect(b.received.length - before).toBe(120);
+    });
+
+    it('answers one hello with a welcome, and many with one more five '
+        + 'seconds on', async () => {
+        on.add('a').add('b');
+        player('a');
+        const b = player('b');
+        await settle();
+        const welcomes = () => sent.get('b')!.filter(message =>
+            message.kind === 'directSignal' && message.signal.type === 'welcome').length;
+        // (b came second: it said hello and has had none to answer.)
+        expect(welcomes()).toBe(0);
+        jasmine.clock().install();
+        try {
+            for (let i = 0; i < 50; i++) {
+                time += 10;
+                fromServer(b.comm, 'a', { type: 'hello' });
+            }
+            expect(welcomes()).toBe(1);
+            time += 5000;
+            jasmine.clock().tick(5000);
+            expect(welcomes()).toBe(2);
+            jasmine.clock().tick(60_000);
+            expect(welcomes()).toBe(2);
+            // Long after, a hello is answered at once.
+            time += 60_000;
+            fromServer(b.comm, 'a', { type: 'hello' });
+            expect(welcomes()).toBe(3);
+        } finally {
+            jasmine.clock().uninstall();
+        }
+    });
+
+    it('takes a session description only of one data channel, with no '
+        + 'audio, video or address over TCP', () => {
+        expect(dataChannelDescription(sdpOf(1))).toEqual({ candidates: 0 });
+        expect(dataChannelDescription(sdpOf(1,
+            'a=candidate:1 1 udp 2122260223 192.0.2.1 54321 typ host\r\n'
+            + 'a=candidate:2 1 UDP 1686052607 198.51.100.1 54321 typ srflx\r\n')))
+            .toEqual({ candidates: 2 });
+        for (const refused of [
+            '', 'offer 0', 'v=0\r\n',
+            sdpOf(1, 'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'),
+            sdpOf(1, 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'),
+            sdpOf(1, 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'),
+            sdpOf(1).replace('m=application', 'm=audio'),
+            sdpOf(1).replace('webrtc-datachannel', '5000'),
+            sdpOf(1, 'a=candidate:1 1 tcp 1518280447 192.0.2.1 9 typ host tcptype active\r\n'),
+            sdpOf(1, 'a=candidate:1 1 TCP 1518280447 192.0.2.1 9 typ host\r\n'),
+            // (Whatever ends its lines.)
+            sdpOf(1).replace(/\r\n/g, '\n') + 'm=video 9 UDP/TLS/RTP/SAVPF 96\n',
+        ]) {
+            expect(dataChannelDescription(refused)).withContext(refused).toBeUndefined();
+        }
+        expect(isTcpCandidate('candidate:1 1 tcp 1518280447 192.0.2.1 9 typ host')).toBeTrue();
+        expect(isTcpCandidate('candidate:1 1 udp 2122260223 192.0.2.1 54321 typ host'))
+            .toBeFalse();
+    });
+
+    it('gives the browser no description but a data channel\'s, counts the '
+        + 'addresses in one, and takes none over TCP', async () => {
+        on.add('a').add('b');
+        const a = player('a');
+        const b = player('b');
+        await settle();
+        const described = (connection: FakeConnection) => connection.remote !== undefined;
+        // An offer with a video section: b makes a connection for it and
+        // gives it nothing.
+        time += 6000;
+        fromServer(b.comm, 'a', { type: 'offer',
+            sdp: sdpOf(0, 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\n') });
+        await settle();
+        const refused = network.made[network.made.length - 1]!;
+        expect(described(refused)).toBeFalse();
+        expect(states(b.connections)).toEqual(['a server']);
+        // The addresses inside a description count against the 64, and one
+        // over TCP is not passed on.
+        time += 6000;
+        const lines = Array.from({ length: 60 }, (_, i) =>
+            `a=candidate:${i} 1 udp 1 192.0.2.1 ${1000 + i} typ host\r\n`).join('');
+        fromServer(b.comm, 'a', { type: 'offer', sdp: sdpOf(0, lines) });
+        await settle();
+        const counted = network.made[network.made.length - 1]!;
+        expect(described(counted)).toBeTrue();
+        const given = counted.candidates;
+        fromServer(b.comm, 'a', { type: 'candidate',
+            candidate: 'candidate:1 1 tcp 1 192.0.2.1 9 typ host tcptype active' });
+        for (let i = 0; i < 20; i++) {
+            fromServer(b.comm, 'a', { type: 'candidate',
+                candidate: 'candidate:1 1 udp 1 192.0.2.1 2000 typ host' });
+        }
+        await settle();
+        expect(counted.candidates - given).toBeLessThanOrEqual(4);
+        expect(counted.candidates - given).toBeGreaterThan(0);
+        // And a description with more than the budget is refused whole.
+        time += 6000;
+        fromServer(b.comm, 'a', { type: 'offer', sdp: sdpOf(0, lines + lines) });
+        await settle();
+        expect(described(network.made[network.made.length - 1]!)).toBeFalse();
+        // An answer likewise. (b is out of it: a's offer is answered here.)
+        on.delete('b');
+        b.connections.sync();
+        await settle();
+        time += 6000;
+        const before = network.made.length;
+        fromServer(a.comm, 'b', { type: 'hello' });
+        await settle();
+        const offering = network.made[before]!;
+        expect(offering.connectionState).toBe('new');
+        fromServer(a.comm, 'b', { type: 'answer',
+            sdp: sdpOf(before + 1, 'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n') });
+        await settle();
+        expect(described(offering)).toBeFalse();
+        expect(offering.connectionState).toBe('closed');
+        expect(states(a.connections)).toEqual(['b server']);
     });
 });

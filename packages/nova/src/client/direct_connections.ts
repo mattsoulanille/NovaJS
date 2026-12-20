@@ -70,6 +70,32 @@ const RECONNECT_INTERVAL_MS = 5000;
 /** Messages taken from one player over its data channel: this many at once,
  * and this many a second after. A player sends a record a frame at most,
  * and a ping every few seconds. */
+/**
+ * What a session description from another player must be before it is given
+ * to the browser: one section, the data channel's, and so no audio or video;
+ * `candidates` is how many addresses it carries, which count against
+ * MAX_CANDIDATES. Undefined for any other. An address over TCP is refused
+ * wherever it comes (isTcpCandidate): these connections are UDP.
+ */
+export function dataChannelDescription(sdp: string): { candidates: number } | undefined {
+    const lines = sdp.split(/\r\n|\r|\n/);
+    const media = lines.filter(line => line.startsWith('m='));
+    if (media.length !== 1
+        || !/^m=application \S+ \S+ webrtc-datachannel\s*$/.test(media[0]!)) {
+        return undefined;
+    }
+    const candidates = lines.filter(line => line.startsWith('a=candidate:'));
+    if (candidates.some(line => isTcpCandidate(line.slice(2)))) {
+        return undefined;
+    }
+    return { candidates: candidates.length };
+}
+
+/** Whether an address line ("candidate:1 1 udp ...") is one over TCP. */
+export function isTcpCandidate(candidate: string): boolean {
+    return candidate.trim().split(/\s+/)[2]?.toLowerCase() === 'tcp';
+}
+
 const MESSAGE_BURST = 240;
 const MESSAGE_REFILL_PER_S = 120;
 
@@ -100,6 +126,9 @@ interface Link {
     /** How many addresses this connection has been given in all. */
     candidatesTaken: number;
     described: boolean;
+    /** The timer of a welcome that waits for RECONNECT_INTERVAL_MS to pass
+     * since the last one. */
+    welcoming?: ReturnType<typeof setTimeout>;
     /** The timer of a connection that waits for RECONNECT_INTERVAL_MS to
      * pass. */
     waiting?: ReturnType<typeof setTimeout>;
@@ -129,6 +158,8 @@ export class DirectConnections {
      * that holds up the next (a player that leaves and returns, or this
      * player's setting going off and on, does not start it over). */
     private readonly madeAt = new Map<string, number>();
+    /** When each player was last sent a welcome, likewise. */
+    private readonly welcomedAt = new Map<string, number>();
     private readonly subscriptions: Subscription[] = [];
     private readonly ping?: ReturnType<typeof setInterval>;
     private uuid?: string;
@@ -293,7 +324,7 @@ export class DirectConnections {
             case 'hello':
                 link.willing = true;
                 link.greeted = true;
-                this.signal(from, { type: 'welcome' });
+                this.welcome(from, link);
                 if (link.failed || (link.connection && !link.open
                     && this.offers(from))) {
                     // It is trying again (its side failed, or it came back).
@@ -336,7 +367,8 @@ export class DirectConnections {
                     ...(signal.line !== undefined
                         ? { sdpMLineIndex: signal.line } : {}),
                 };
-                if (!link.connection || link.candidatesTaken >= MAX_CANDIDATES) {
+                if (!link.connection || link.candidatesTaken >= MAX_CANDIDATES
+                    || isTcpCandidate(signal.candidate)) {
                     return;
                 }
                 link.candidatesTaken++;
@@ -349,6 +381,42 @@ export class DirectConnections {
                 break;
             }
         }
+    }
+
+    /**
+     * Answers a hello: at once, or when RECONNECT_INTERVAL_MS has passed
+     * since the last welcome to that player. One for however many hellos
+     * came meanwhile; late, not lost, because a player that has just turned
+     * the setting on waits for it.
+     */
+    private welcome(peer: string, link: Link) {
+        if (link.welcoming !== undefined) {
+            return;
+        }
+        const now = this.now();
+        const last = this.welcomedAt.get(peer);
+        const wait = last === undefined ? 0 : last + RECONNECT_INTERVAL_MS - now;
+        const send = () => {
+            const at = this.now();
+            for (const [other, then] of this.welcomedAt) {
+                if (at - then >= RECONNECT_INTERVAL_MS) {
+                    this.welcomedAt.delete(other);
+                }
+            }
+            this.welcomedAt.set(peer, at);
+            this.signal(peer, { type: 'welcome' });
+        };
+        if (wait <= 0) {
+            send();
+            return;
+        }
+        link.welcoming = setTimeout(() => {
+            link.welcoming = undefined;
+            if (!this.closed && this.links.get(peer) === link && link.willing
+                && this.options.enabled()) {
+                send();
+            }
+        }, wait);
     }
 
     /** Whether this player makes the offer to `peer`: of two, the one with
@@ -399,7 +467,9 @@ export class DirectConnections {
         link.candidatesTaken = 0;
         connection.onicecandidate = ({ candidate }) => {
             if (link.connection !== connection || !candidate?.candidate
-                || candidate.candidate.length > DIRECT_SIGNAL_MAX_LENGTH) {
+                || candidate.candidate.length > DIRECT_SIGNAL_MAX_LENGTH
+                // (The other end takes none over TCP.)
+                || isTcpCandidate(candidate.candidate)) {
                 return;
             }
             this.signal(peer, {
@@ -488,6 +558,14 @@ export class DirectConnections {
     private async describe(peer: string, link: Link,
         description: RTCSessionDescriptionInit) {
         const connection = link.connection!;
+        const checked = dataChannelDescription(description.sdp ?? '');
+        if (!checked
+            || link.candidatesTaken + checked.candidates > MAX_CANDIDATES) {
+            this.failed(peer, link, connection,
+                'its session description is not a data channel\'s alone');
+            return;
+        }
+        link.candidatesTaken += checked.candidates;
         try {
             await connection.setRemoteDescription(description);
         } catch (error) {
