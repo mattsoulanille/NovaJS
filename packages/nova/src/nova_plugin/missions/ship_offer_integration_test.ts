@@ -525,7 +525,7 @@ describe('the Derelict Decoy trap, boarded (mïsn 133)', () => {
             }
             // ShipStart 1, "jump in from hyperspace": they arrive about
             // 2,000 px out and fly in, rather than materialising next to
-            // the player (MISSION_ARRIVAL_DISTANCE), well outside the
+            // the player (HYPERSPACE_ARRIVAL_DISTANCE), well outside the
             // scatter box a ShipStart 0 spawn uses.
             for (const uuid of pirateUuids) {
                 const at = world.entities.get(uuid)!

@@ -276,10 +276,11 @@ export function jumpBurnMs(jump: Pick<JumpState,
  * not this (THE JUMP RATE: the original's slow, normal, semi-fast and
  * fast hulls all topped out at about 1,400 px/s). */
 export const JUMP_BASE_SPEED = 1500;
-/** NPC traffic jumps in this many seconds of flight (at its regular top
- * speed) outside the no-jump radius (npc_spawn_plugin's jumpInState), and
- * NPC_DEPART_RADIUS is measured in it. Not the player's arrival: see
- * PLAYER_JUMP_ARRIVAL_MARGIN_S. */
+/** NPC_DEPART_RADIUS is measured in this many seconds of flight outside
+ * the no-jump radius. (NPC traffic used to jump in that far out, at its own
+ * top speed; since #412 it arrives as the original's does:
+ * arrival_brake.ts, npc_spawn_plugin's jumpInState.) Not the player's
+ * arrival: see PLAYER_JUMP_ARRIVAL_MARGIN_S. */
 export const JUMP_ARRIVAL_MARGIN_S = 3;
 /** A ship that JUMPS IN (the player) arrives this many seconds of flight
  * at its regular top speed outside the STANDARD no-jump radius

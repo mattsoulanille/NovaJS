@@ -42,66 +42,6 @@ export const PendingMissionJumpComponent =
     new Component<t.TypeOf<typeof PendingMissionJumpType>>('PendingMissionJump');
 
 /**
- * How fast a ShipStart 1 mission ship comes out of hyperspace, px/s, the
- * same for every hull, heading for the system centre.
- *
- * MEASURED (reference "ShipStart 1 arrival delay (wave 54)", finding 5):
- * the first two radar fixes of an arrival gave 794-1,352 px/s (mean 1,042
- * over 36 arrivals; Speed 50 and Speed 1000 hulls alike), and the radar
- * then stepped 8-9, 5, 2, 1 radar px a refresh (about 1,070, 630, 250,
- * 125 px/s a quarter second apart) as the ship braked to its cruise. The
- * first fix comes 0-0.25 s after the arrival and its speed is an average
- * over the next 0.25 s, so it is already well into the brake: a straight
- * line from 1,450 px/s down to the cruise over MISSION_ARRIVAL_BRAKE_MS
- * reproduces both the first-fix mean (about 1,040) and the step profile
- * (about 1,040, 630, 235). Not the 1,100 px/s the first fixes suggest at
- * face value, which would show about 800 px/s at them. Close to the
- * player's own hyperspace top speed (JUMP_BASE_SPEED, 1,500).
- */
-export const MISSION_ARRIVAL_SPEED = 1450;
-
-/**
- * How long a ShipStart 1 mission ship's arrival brake takes, ms: its speed
- * cap falls in a straight line from the arrival speed to the hull's own
- * cruise over this long, whatever the hull's Accel (MissionArrivalBrake).
- * MEASURED (wave 54, finding 5): about 0.8 s for Speed 50, 300 and 1000
- * hulls; an Accel-50 hull went from about 1,000 to about 30 px/s in under a
- * second, so the brake is not the hull's acceleration.
- */
-export const MISSION_ARRIVAL_BRAKE_MS = 800;
-
-/**
- * A ShipStart 1 mission ship's arrival brake: put on the ship at spawn
- * beside PendingMissionJump and run, from its first tick in the system, by
- * EffectiveMovementPhysicsSystem (travel/afterburner_plugin.ts), which caps
- * the ship's speed at missionArrivalBrakeCap and takes this off when
- * `remainingMs` (counted down by each tick's delta_ms; relative, like the
- * delay) runs out. `fromSpeed` is the speed the cap starts at (the arrival
- * speed). Synced state: it rides the insertion record, snapshots and the
- * wire like PendingMissionJump.
- */
-export const MissionArrivalBrakeType = t.type({
-    fromSpeed: t.number,
-    remainingMs: t.number,
-});
-export type MissionArrivalBrake = t.TypeOf<typeof MissionArrivalBrakeType>;
-export const MissionArrivalBrakeComponent =
-    new Component<MissionArrivalBrake>('MissionArrivalBrake');
-
-/**
- * The speed cap of a braking arrival whose hull's own cap this tick is
- * `cruise`: a straight line from `fromSpeed` (all MISSION_ARRIVAL_BRAKE_MS
- * left) down to `cruise` (none left), never below `cruise` (a hull faster
- * than the arrival keeps its own cap). Pure.
- */
-export function missionArrivalBrakeCap(brake: MissionArrivalBrake,
-    cruise: number): number {
-    const share = Math.min(1,
-        Math.max(0, brake.remainingMs / MISSION_ARRIVAL_BRAKE_MS));
-    return Math.max(cruise, cruise + (brake.fromSpeed - cruise) * share);
-}
-
-/**
  * The tag a mission's special ship wears in the shared simulation.
  *
  * Split out of mission_ship_plugin.ts (which owns the systems that

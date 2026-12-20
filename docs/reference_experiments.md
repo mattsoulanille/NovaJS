@@ -41143,6 +41143,15 @@ A përs was not run.
   `N/nova_plugin/missions/mission_ship_spawn.ts`), keep the random bearing for
   traffic, and scatter the first population inside +-800 px. That is a sim
   change (genesis and spawn draws).
+- **Since (#412, Matthew's ruling of 2026-12-20), 1-3 and 5 are done:** every
+  ordinary jump-in (a düde's ship, a flët, a përs, a mission's aux ship) gets
+  wave 54's arrival: `jumpInState` draws a random bearing and 1,800-2,300 px
+  (`HYPERSPACE_ARRIVAL_DISTANCE`) and flies it at the centre at
+  `HYPERSPACE_ARRIVAL_SPEED`, and the spawner puts the 0.8 s brake on it
+  (`beginArrivalBrake`, `N/nova_plugin/travel/arrival_brake.ts`; the mission
+  ships' brake under a neutral name). A flët's escorts sit in their formation
+  slots at the lead's velocity and brake with it. Hypergate arrivals and
+  reinforcement fleets are unchanged. 6 (the starting scatter) is NOT done here.
 
 Confidence: high for 1-4 (145 arrivals in six sets, two of them recorded weeks
 apart); medium for the 31 px fleet spacing (radar-limited) and for +-800 px

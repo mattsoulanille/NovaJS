@@ -28,7 +28,9 @@ import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { GovtComponent } from '../core/index.js';
 import { ArmorComponent, ShieldComponent, shieldFloor } from '../ship/index.js';
 import { IdFactory, IdFactoryResource } from '../core/index.js';
-import { JUMP_ARRIVAL_MARGIN_S, JUMP_DISTANCE } from '../travel/index.js';
+import {
+    beginArrivalBrake, HYPERSPACE_ARRIVAL_DISTANCE, HYPERSPACE_ARRIVAL_SPEED,
+} from '../travel/index.js';
 import { loadWithRetries } from '../core/index.js';
 import { ControlBitsComponent } from '../ncb/index.js';
 import { ControlledByComponent, GOAL_RESCUE } from '../player/index.js';
@@ -981,7 +983,7 @@ function spawnPers(world: World,
     }
     let state;
     if (atEdge) {
-        state = jumpInState(shipData, random);
+        state = jumpInState(random);
     } else {
         state = {
             position: new Position(
@@ -1000,6 +1002,10 @@ function spawnPers(world: World,
         subtitle: pers.subtitle,
     });
     deriveEntityComponents(world, ship);
+    if (atEdge) {
+        // After the derive: the brake lifts the speed cap it made.
+        beginArrivalBrake(ship);
+    }
     // Drifting Derelict përs belong to the derelict govt (Flags1 0x0800),
     // so they spawn disabled — a hulk drifting in space (the origin of the
     // "; Only show hail quote when disabled" derelict përs flavour).
@@ -1181,21 +1187,32 @@ export function makeHulk(entity: Entity, stats: {
     entity.components.set(DisabledComponent, { repairAt: null, hulk: true });
 }
 
-/** Jump-in kinematics: where an arriving NPC appears and how it moves
- * (mirrors jump_plugin's arrival: outside the no-jump zone, coasting
- * inward at top speed). The random source is structural so callers on
- * the input-record path (mission ships) can pass plain randomness. */
-export function jumpInState(shipData: ShipData,
-    random: { next(): number }) {
-    const bearing = new Angle(random.next() * 2 * Math.PI);
-    const inward = bearing.getUnitVector().scale(-1);
-    const arrivalDistance = JUMP_DISTANCE
-        + shipData.physics.speed * JUMP_ARRIVAL_MARGIN_S;
+/**
+ * Jump-in kinematics: where an NPC arriving from hyperspace appears and how
+ * it moves. Whatever its hull: at a random bearing (also right after a
+ * player's own jump), HYPERSPACE_ARRIVAL_DISTANCE from the system centre,
+ * flying straight for the centre at HYPERSPACE_ARRIVAL_SPEED. The caller
+ * puts the arrival brake on the ship it makes from this (beginArrivalBrake,
+ * travel/arrival_brake.ts), which takes it down to its own cruise in 0.8 s.
+ *
+ * MEASURED (reference "Ordinary hyperspace arrivals (Forgejo #412, wave
+ * 55)", 145 arrivals of düde ships and flëts): exactly a ShipStart 1
+ * mission ship's arrival (wave 54) but for the bearing, which is random.
+ * A përs was not run (GUESS: the same).
+ *
+ * Deterministic: exactly two draws, the bearing and then the distance (one,
+ * the bearing, before #412). The random source is structural so callers on
+ * the input-record path (mission ships) can pass plain randomness.
+ */
+export function jumpInState(random: { next(): number }) {
+    const out = new Angle(random.next() * 2 * Math.PI).getUnitVector();
+    const { min, max } = HYPERSPACE_ARRIVAL_DISTANCE;
+    const distance = min + random.next() * (max - min);
+    const inward = out.scale(-1);
     return {
-        position: new Position(bearing.getUnitVector().x * arrivalDistance,
-            bearing.getUnitVector().y * arrivalDistance),
+        position: new Position(out.x * distance, out.y * distance),
         rotation: inward.angle,
-        velocity: inward.scale(shipData.physics.speed),
+        velocity: inward.scale(HYPERSPACE_ARRIVAL_SPEED),
     };
 }
 
@@ -1434,7 +1451,7 @@ export function spawnNpc(world: World,
                 return spawnedPers;
             }
             throughGate = gate !== undefined;
-            state = gate ?? jumpInState(shipData, random);
+            state = gate ?? jumpInState(random);
         } else {
             state = {
                 position: scatter(),
@@ -1450,6 +1467,11 @@ export function spawnNpc(world: World,
             leaveFromGate(ship, state.rotation);
         }
         const inserted = insert(ids.next('npc'), ship);
+        if (inserted && atEdge && !throughGate) {
+            // A jump-in (jumpInState). After the insert, which derives the
+            // speed cap the brake lifts.
+            beginArrivalBrake(ship);
+        }
         return spawnedPers + (inserted ? 1 : 0);
     }
 
@@ -1478,7 +1500,7 @@ export function spawnNpc(world: World,
             return spawnedPers;
         }
         throughGate = gate !== undefined;
-        leadState = gate ?? jumpInState(leadData, random);
+        leadState = gate ?? jumpInState(random);
     } else {
         leadState = {
             position: scatter(),
@@ -1488,6 +1510,17 @@ export function spawnNpc(world: World,
     }
     const inserted = spawnFleet(world, gameData, ids, random, fleet,
         leadData, leadState);
+    if (atEdge && !throughGate) {
+        // A jump-in: the whole flët arrives as one group, the escorts in
+        // their slots at the lead's velocity, and brakes together
+        // (reference wave 55, finding 5).
+        for (const uuid of inserted) {
+            const ship = world.entities.get(uuid);
+            if (ship) {
+                beginArrivalBrake(ship);
+            }
+        }
+    }
     if (throughGate && inserted.length > 0) {
         // The lead leaves at once; its escorts go with it
         // (fleetLeaderLeaving).

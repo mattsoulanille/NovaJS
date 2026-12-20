@@ -11,6 +11,7 @@ export * from './ship_controller_plugin.js';
 export * from './jump_readiness.js';
 export * from './jump_plugin.js';
 export * from './afterburner_plugin.js';
+export * from './arrival_brake.js';
 export * from './autopilot_plugin.js';
 export * from './gravity_plugin.js';
 export * from './gate_destination_resolver.js';

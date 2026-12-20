@@ -1879,6 +1879,19 @@ export const STATE_HASH_INTERVAL = 60;
 //    the old meaning published hashes of timelines that could still change,
 //    and an incident's log now holds final inputs only through its
 //    `settledTick`.
+//
+//    Also under 9, no further bump: ordinary NPC traffic jumps in like the
+//    original's (reference wave 55, #412). The arrival brake's component
+//    is no longer a mission ship's alone: MissionArrivalBrake is now
+//    ArrivalBrake (travel/arrival_brake.ts; the same two numbers), which
+//    every düde ship, flët and përs that jumps in wears for its first
+//    0.8 s, through snapshots and the wire. Sim rule alongside: such a
+//    ship arrives 1,800-2,300 px from the system centre at 1,450 px/s
+//    where it came in 1,000 px + 3 s of its own top speed out, at that
+//    speed, and each arrival draws twice (bearing, distance) where it drew
+//    once. No input or message kind changes. The derived wire schema
+//    fingerprint changes (21f24e280547ea3b -> a733c0091838de1d), and the
+//    join gate keeps older and newer builds apart.
 
 export const PROTOCOL_VERSION = 9;
 
