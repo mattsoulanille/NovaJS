@@ -18,7 +18,7 @@
  * the docking, transit and save modules, and its dialogs' actions to the
  * bridge.
  */
-import type { Entity } from 'nova_ecs/entity';
+import { Entity } from 'nova_ecs/entity';
 import { World } from 'nova_ecs/world';
 import Stats from 'stats.js';
 import { v4 } from 'uuid';
@@ -55,7 +55,11 @@ import {
 } from '../nova_plugin/core/index.js';
 import { GateTransitEvent, FinishJumpEvent, LandEvent } from '../nova_plugin/travel/index.js';
 import type { AcceptedMission } from '../nova_plugin/missions/index.js';
-import { MissionSystemMoveEvent } from '../nova_plugin/missions/index.js';
+import {
+    applyAbortMission, applyAcceptMission, applyMissionSetString,
+    applyNebulaExplored, applyRefuseMission, MissionSystemMoveEvent,
+} from '../nova_plugin/missions/index.js';
+import { applyStellarSetString } from '../nova_plugin/encounters/index.js';
 import { MultiRoomResource, NovaPlugin } from '../nova_plugin/nova_plugin.js';
 import {
     EscortJumpEvent, EscortLandedEvent, FighterDockedEvent,
@@ -87,6 +91,7 @@ import {
 } from './fleet_ledger.js';
 import { FpsMeterToggle } from './fps_meter.js';
 import { FramePump } from './frame_pump.js';
+import { LostTransferWatch } from './lost_transfer.js';
 import { PerfTelemetry } from './perf_telemetry.js';
 import { BUILD_VERSION } from '../common/generated_build_version.js';
 import { PrefetchBudget } from './background_prefetch.js';
@@ -147,10 +152,27 @@ function isLocalCarriedEscort(runtime: ClientRuntime, world: World,
  * that leaves the system captures the system as it stands NOW (for the
  * recovery paths) rather than reading the state later.
  */
-function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
+function wireWorld(runtime: ClientRuntime, pump: FramePump,
+    lostTransfers: LostTransferWatch): WorldWiring {
     const wire: WorldWiring = (world: World,
         bridge: AsyncSimulationBridgeClient) => {
         const { gameData, fleet } = runtime;
+        // A record whose set string moves the player to another system
+        // (Mxxx / Nxxx) is remembered until the move's event comes: should
+        // the event be lost, the watch follows the move from the record
+        // (client/lost_transfer.ts, #342).
+        const noteSent = (record: unknown,
+            replay?: (scratch: World, peerId: string | undefined) => void) =>
+            lostTransfers.noteRecordSent(world, record, performance.now(),
+                replay);
+        /** The frame's event accounts for its targets leaving the world. */
+        const explain = (entities: readonly (string | { uuid: string })[]
+            | undefined) => {
+            for (const target of entities ?? []) {
+                lostTransfers.explain(typeof target === 'string'
+                    ? target : target.uuid);
+            }
+        };
         world.events.get(LeaveSpaceportEvent).subscribe(({ data }) => {
             // A landed `Mxxx` / `Nxxx` (spaceport/landed_departure.ts)
             // sends the departure to another system instead of back into
@@ -240,6 +262,16 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
                     })),
                 }
                 : data.record;
+            // (Replayed without its ships: they belong to the system left.)
+            noteSent(data.record, (scratch, peerId) => {
+                // The hull that made the offer stands in the scratch world
+                // as a bare entity: an auto-aborted accept is only honoured
+                // when its offerer is there.
+                if (data.record.offeredBy !== undefined) {
+                    scratch.entities.set(data.record.offeredBy, new Entity());
+                }
+                applyAcceptMission(scratch, peerId, data.record);
+            });
             void bridge.acceptMission(record).catch(e => {
                 console.warn('Failed to accept a ship-offered mission:', e);
             });
@@ -250,6 +282,8 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
         // RefusedMissionType). Nothing to encode — a refusal spawns no
         // ships.
         world.events.get(RefuseShipMissionEvent).subscribe(({ data }) => {
+            noteSent(data.record, (scratch, peerId) =>
+                applyRefuseMission(scratch, peerId, data.record));
             void bridge.refuseMission(data.record).catch(e => {
                 console.warn('Failed to refuse a ship-offered mission:', e);
             });
@@ -259,6 +293,8 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
         // OnRefuse, on its own input kind (mission_accept.ts
         // AbortedMissionType).
         world.events.get(AbortMissionEvent).subscribe(({ data }) => {
+            noteSent(data.record, (scratch, peerId) =>
+                applyAbortMission(scratch, peerId, data.record));
             void bridge.abortMission(data.record).catch(e => {
                 console.warn('Failed to abort a mission:', e);
             });
@@ -273,6 +309,9 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
         // resolved (display/boarding_plugin.ts useCapturedShip), on its own
         // input kind (encounters/boarding_plugin.ts CapturedShipType).
         world.events.get(CaptureShipEvent).subscribe(({ data }) => {
+            // (No replay: a capture swaps in a hull that only the world
+            // it was captured in holds.)
+            noteSent(data.capture);
             void bridge.captureShip(data.capture).catch(e => {
                 console.warn('Failed to use the captured ship:', e);
             });
@@ -281,6 +320,8 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
         // resolved by display/stellar_set_string_plugin.ts, on its own
         // input kind (encounters/tribute.ts StellarSetStringType).
         world.events.get(StellarSetStringEvent).subscribe(({ data }) => {
+            noteSent(data.record, (scratch, peerId) =>
+                applyStellarSetString(scratch, peerId, data.record));
             void bridge.stellarSetString(data.record).catch(e => {
                 console.warn('Failed to send a stellar set string:', e);
             });
@@ -290,6 +331,8 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
         // marked it, on its own input kind
         // (missions/mission_set_string_record.ts MissionSetStringType).
         world.events.get(MissionSetStringEvent).subscribe(({ data }) => {
+            noteSent(data.record, (scratch, peerId) =>
+                applyMissionSetString(scratch, peerId, data.record));
             void bridge.missionSetString(data.record).catch(e => {
                 console.warn('Failed to send a mission set string:', e);
             });
@@ -298,6 +341,8 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
         // map finds the nebula visible and the string would change a bit,
         // on its own input kind (missions/nebula_explored_record.ts).
         world.events.get(NebulaExploredEvent).subscribe(({ data }) => {
+            noteSent(data.record, (scratch, peerId) =>
+                applyNebulaExplored(scratch, peerId, data.record));
             void bridge.nebulaExplored(data.record).catch(e => {
                 console.warn('Failed to send a nebula OnExplore:', e);
             });
@@ -336,6 +381,8 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
                 fleet.noteDeath(typeof target === 'string'
                     ? target : target.uuid);
             }
+            // ...and, for the player's own ship, not a lost transfer.
+            explain(entities);
         });
         // A docking, noted the same way: the fighter's removal is the
         // magazine's business — its round was credited by the dock — so
@@ -369,6 +416,7 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
             if (!data.entity.components.has(PlayerShipSelector)) {
                 return;
             }
+            lostTransfers.explain(data.uuid);
             followHyperspaceJump(runtime, data, wire);
         });
         world.events.get(GateTransitEvent).subscribe(({ data }) => {
@@ -378,6 +426,7 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
             if (!data.entity.components.has(PlayerShipSelector)) {
                 return;
             }
+            lostTransfers.explain(data.uuid);
             followGateTransit(runtime, data, wire);
         });
         world.events.get(MissionSystemMoveEvent).subscribe(({ data }) => {
@@ -388,6 +437,7 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump): WorldWiring {
             if (!data.entity.components.has(PlayerShipSelector)) {
                 return;
             }
+            lostTransfers.explain(data.uuid);
             followMissionSystemMove(runtime, data, wire);
         });
         world.events.get(LeaveGateMapEvent).subscribe(({ data }) => {
@@ -548,7 +598,37 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     // The local ship's turn is drawn from the keys the simulation has been
     // told, not a round trip late (display/local_turn_prediction.ts).
     pump.heldControls = bridge => controlRouter.heldBy(bridge);
-    const wire = wireWorld(runtime, pump);
+    // The player's ship leaving the world with no event to say why
+    // (client/lost_transfer.ts, #342): followed from its last state, by
+    // the same follow-throughs the events take.
+    const lostTransfers: LostTransferWatch = new LostTransferWatch({
+        inSpaceIn: displayWorld => state.state.kind === 'inSpace'
+            && state.state.system.world === displayWorld,
+        connected: () => communicator.connected.value,
+        gameData,
+        legalGeography: () =>
+            MissionUniverse.shared(gameData).legalGeography(),
+        follow: {
+            hyper: data => followHyperspaceJump(runtime, data, wire),
+            gate: data => followGateTransit(runtime, data, wire),
+            move: data => followMissionSystemMove(runtime, data, wire),
+        },
+    });
+    const wire: WorldWiring = wireWorld(runtime, pump, lostTransfers);
+    pump.lostTransfers = lostTransfers;
+    // A reconnect's re-entry takes the fleet out of the room and puts it
+    // back: not a lost transfer, and the watch holds off around it.
+    const connectionChanged = () =>
+        lostTransfers.noteConnectionChange(performance.now());
+    const connectedSubscription =
+        communicator.connected.subscribe(connectionChanged);
+    const identityChangedSubscription =
+        communicator.identity.subscribe(connectionChanged);
+    sessionDisposers.push(() => {
+        connectedSubscription.unsubscribe();
+        identityChangedSubscription.unsubscribe();
+    });
+    window.novaLostTransfers = lostTransfers;
 
     await jumpTo(runtime, {
         kind: 'startup', from: undefined, to: start.systemId,
