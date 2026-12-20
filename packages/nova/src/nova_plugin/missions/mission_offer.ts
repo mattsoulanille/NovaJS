@@ -168,20 +168,30 @@ function resolveStellarRef(ref: number, refId: string | null,
     // would land on the visible copy under a different id and the mission
     // could never complete. Specific-id destinations (refId !== null) are
     // authored deliberately and are left unfiltered.
+    //
+    // Nor a TRANSIENT one (#302): a stellar that some stacked copy of its
+    // system lacks, which a later story change therefore removes, leaving
+    // a mission nobody can finish. EVN Bible, mïsn: the random destination
+    // is "a stellar which is guaranteed to always exist throughout the
+    // course of the game, regardless of system swapping", and a mission
+    // that finds none "will be prevented from being offered". So this
+    // filter has no fallback, unlike the distance one below.
+    const eligible = (s: StellarInfo) =>
+        stellarVisible(s, ctx.bits) && !s.transient;
     let candidates: StellarInfo[];
     if (ref === -2) {
         candidates = ctx.stellarCandidates.filter(
-            s => isPort(s) && stellarVisible(s, ctx.bits));
+            s => isPort(s) && eligible(s));
     } else if (ref === -3) {
         candidates = ctx.stellarCandidates.filter(
-            s => !isInhabited(s) && s.canLand && stellarVisible(s, ctx.bits));
+            s => !isInhabited(s) && s.canLand && eligible(s));
     } else {
         // Govt-ranged and the other ranged codes need an INHABITED port:
         // a landable but uninhabited stellar of the govt was never drawn
         // (reference "Random mission destinations (R13), wave 38", finding
         // 4: 0 of 18; GUESS strength).
         candidates = ctx.stellarCandidates.filter(s => isPort(s)
-            && stellarVisible(s, ctx.bits)
+            && eligible(s)
             && matchesStellarRef(ref, null, s, setStringPrefix(mission),
                 ctx.getGovt));
     }

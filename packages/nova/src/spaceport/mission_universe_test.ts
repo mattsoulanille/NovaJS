@@ -3,7 +3,7 @@ import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultMissionData } from 'novadatainterface/mission_data';
 import { getDefaultPlanetData } from 'novadatainterface/planet_data';
 import { getDefaultSystemData } from 'novadatainterface/system_data';
-import { MissionOffer } from '../nova_plugin/missions/index.js';
+import { makeMissionOffer, MissionOffer } from '../nova_plugin/missions/index.js';
 import { offerSubstitutions } from './mission_offers.js';
 import { MissionUniverse } from './mission_universe.js';
 
@@ -267,3 +267,85 @@ describe('MissionUniverse.load after a failed fetch', () => {
             expect(universe.planetName('nova:128')).toBe('Earth');
         });
 });
+
+/**
+ * #302, EVN Bible mïsn: "if you have multiple systems that occupy the same
+ * coordinates at different times in the game and not all of them contain
+ * stellar object X, no missions will use stellar object X as their random
+ * destination."
+ *
+ * The stock shape: Procyon is stacked five deep and only some copies hold
+ * Nirvana; the Brass system's later copies hold "Nova" in its place.
+ */
+describe('MissionUniverse marks the stellars a story change removes (#302)',
+    () => {
+        const INHABITED = {
+            ...getDefaultPlanetData().flags, uninhabited: false,
+        };
+        async function universe() {
+            const gameData = new MockGameData();
+            const planet = (id: string, name: string) =>
+                gameData.data.Planet.map.set(id, {
+                    ...getDefaultPlanetData(), id, name,
+                    flags: { ...INHABITED },
+                });
+            planet('nova:128', 'Home');
+            planet('nova:200', 'Keeper');       // in both copies, one id
+            planet('nova:201', 'Doomed');       // only before the story
+            planet('nova:202', 'Twin');         // its duplicate is nova:203
+            planet('nova:203', 'Twin;after');
+            planet('nova:204', 'Newcomer');     // only after the story
+            planet('nova:205', 'Alone');        // an unstacked system
+            const system = (id: string, name: string, planets: string[],
+                position: [number, number], visibility = '') =>
+                gameData.data.System.map.set(id, {
+                    ...getDefaultSystemData(), id, name, planets, position,
+                    visibility,
+                });
+            system('nova:128', 'Origin', ['nova:128'], [0, 0]);
+            system('nova:300', 'Stack',
+                ['nova:200', 'nova:201', 'nova:202'], [50, 50], '!b7');
+            system('nova:301', 'Stack',
+                ['nova:200', 'nova:203', 'nova:204'], [50, 50], 'b7');
+            system('nova:302', 'Single', ['nova:205'], [90, 90]);
+            const u = new MissionUniverse(gameData);
+            await u.load();
+            return u;
+        }
+
+        it('a stellar missing from a stacked copy is transient; one every '
+            + 'copy holds, by id or as a same-named duplicate, is not',
+            async () => {
+                const u = await universe();
+                const transient = u.stellarCandidates
+                    .filter(s => s.transient).map(s => s.id).sort();
+                expect(transient).toEqual(['nova:201', 'nova:204']);
+            });
+
+        it('no random destination is a stellar the story removes',
+            async () => {
+                const u = await universe();
+                const drawn = new Set<string | null | undefined>();
+                for (let i = 0; i < 100; i++) {
+                    drawn.add(makeMissionOffer(
+                        { ...getDefaultMissionData(), id: 'nova:900',
+                            travelStel: -2 },
+                        {
+                            stellar: u.stellarCandidates.find(
+                                s => s.id === 'nova:128')!,
+                            stellarCandidates: u.stellarCandidates,
+                            bits: new Set<number>(),
+                            shipId: 'nova:128',
+                            activeMissions: new Map(),
+                            freeCargoSpace: 20,
+                            random: () => i / 100,
+                            getGovt: () => undefined,
+                            currentDay: 1000,
+                        })?.travelPlanet);
+                }
+                // nova:201 "Doomed" is visible now (b7 unset) and gone once
+                // b7 is set; nova:203/204 are hidden now.
+                expect([...drawn].sort())
+                    .toEqual(['nova:200', 'nova:202', 'nova:205']);
+            });
+    });
