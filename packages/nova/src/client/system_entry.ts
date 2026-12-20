@@ -913,8 +913,9 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // back, under the uuids they went in under (`progress`); the hires
     // that went in are pending again on the player's hull, for the retry
     // to put in as this entry did. (One whose own insertion rejected is
-    // already on the jump roster as a built escort, below, and one whose
-    // hull could not be loaded was never built: neither is put back.)
+    // already on the jump roster as a built escort, below, and is not put
+    // back. A hull that could not be loaded rejected the insertion before
+    // anything went in: the catch above put every hire back.)
     progress.reinserted = inserted.reinserted;
     scope.onFailure(() => restorePendingHires(entity, inserted.hiresInserted));
     window.myShip = entity;
