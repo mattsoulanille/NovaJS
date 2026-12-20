@@ -84,6 +84,7 @@ import {
 } from './client_state.js';
 import { ControlRouter } from './control_routing.js';
 import { KeyActions } from './key_actions.js';
+import { onFocusLoss, releaseHeldInputs } from './focus_loss.js';
 import { onLand, onLeaveSpaceport, takePendingDeparture } from './docking.js';
 import { cancelPlayerKill, watchPlayerDeath } from './player_death.js';
 import {
@@ -583,9 +584,6 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     });
     app.ticker.add(arrivalTick);
     sessionDisposers.push(() => app.ticker.remove(arrivalTick));
-    const releaseKeys = () => controlRouter.releaseKeys();
-    window.addEventListener('blur', releaseKeys);
-    sessionDisposers.push(() => window.removeEventListener('blur', releaseKeys));
     // Whether Option is held, for landed UI that follows it live (the
     // shipyard's Buy Ship on the hull you fly: modifier_keys.ts). Its own
     // capture listeners and blur, ahead of every handler below.
@@ -866,6 +864,23 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     touchPresence.start();
     sessionDisposers.push(touchPresence.listen(document,
         () => isInGame(state.state) && !isDockedForExit(state.state)));
+
+    // The window lost focus (Cmd+Tab, a click on another window) or the
+    // page was hidden: the key-ups and finger lifts of whatever is held
+    // now will go elsewhere, so they are made here, and go out the way a
+    // key-up's release does, to the bridge and so to every player
+    // (client/focus_loss.ts, #461).
+    sessionDisposers.push(onFocusLoss(window, document, () => {
+        releaseHeldInputs({
+            touch: touchPresence ? () => touchPresence!.focusLost() : undefined,
+            keyboard: () => keyActions.releaseAll(),
+            simulation: () =>
+                controlRouter.heldBy(liveSystem(state.state)?.bridge),
+            emit: emitControlEvents,
+        });
+        // The held-j route jump follows the key, not the bridge.
+        controlRouter.releaseKeys();
+    }));
 
     // The one Enhancements toggle the simulation sees: "Accurate turret
     // aim" (nova_plugin/player/turret_aim.ts). Every insertion stamps the

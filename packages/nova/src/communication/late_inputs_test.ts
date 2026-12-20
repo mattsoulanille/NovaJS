@@ -961,6 +961,26 @@ describe('a direct copy of another player\'s record', () => {
             .toBeFalse();
     });
 
+    it('is sent for the releases a lost window focus makes, like any key\'s '
+        + '(#461, client/focus_loss.ts)', async () => {
+        const { host, sent } = await joined();
+        const held = ['accelerate', 'turnLeft', 'firePrimary'] as const;
+        host.controlEvents(held.map(action => ({ action, state: 'start' as const })));
+        host.step(1);
+        // Cmd+Tab: one batch letting go of everything held.
+        const releases = held.map(action => ({ action, state: false as const }));
+        host.controlEvents(releases);
+        host.step(1);
+        expect(sent.length).toBe(2);
+        expect(decodeDirectInputs(sent[1])).toEqual({
+            timeline: 'room',
+            record: {
+                peerId: 'me', tick: host.status().tick, seq: 1,
+                inputs: [{ kind: 'control', events: releases }],
+            },
+        });
+    });
+
     it('never takes the relay\'s record out with it: a copy of a number the '
         + 'player used twice is dropped where the relay\'s record is', async () => {
         const { direct, relayed, record, at, settle, host } = await joined();
