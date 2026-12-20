@@ -23,6 +23,9 @@ import {
     openRollback, openTitleDialog, TitleDialog,
 } from '../client/client_state.js';
 import { displayPlayerJumping } from '../client/frame_pump.js';
+import {
+    isLegalRecordsUnavailableError, LEGAL_RECORDS_UNAVAILABLE_NOTICE,
+} from '../client/player_start.js';
 import type { PlayerStartOptions } from '../client/player_start.js';
 import type { ClientRuntime } from '../client/runtime.js';
 import { playerLeftByHyperspace } from '../client/transit.js';
@@ -656,6 +659,14 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             console.error('Failed to enter game:', e);
             notice = quarantineOnEntryFailure(e);
             showTitle();
+            if (isLegalRecordsUnavailableError(e)) {
+                // Refused with the save untouched (issue #463): say so,
+                // and that trying again is all it takes.
+                await withDialog('notice', async () => {
+                    await showNotice(LEGAL_RECORDS_UNAVAILABLE_NOTICE);
+                    return false;
+                });
+            }
         }
         if (notice !== undefined) {
             const text = notice;
