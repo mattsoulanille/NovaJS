@@ -131,10 +131,10 @@ const DEFAULT_DESYNC_THRESHOLD = 3;
 /**
  * A checkpoint report arriving more than this many 1x ticks (scaled by
  * `activeSpeed` so wall time stays ~4s at 2x, R1 #371) after its
- * checkpoint settled (the first moment anyone may report it) comes from a client running well behind the room's
- * clock (a throttled tab, an overloaded machine). Such reports are
- * still compared — a stale client can be convicted — but they get no
- * vote in what the canonical state is.
+ * checkpoint settled, the first moment anyone may report it, comes from a
+ * client running well behind the room's clock (a throttled tab, an
+ * overloaded machine). Such reports are still compared — a stale client
+ * can be convicted — but they get no vote in what the canonical state is.
  */
 const TIMELY_REPORT_TICKS = 240;
 
@@ -183,14 +183,15 @@ export function mintRoomSeed(): number {
 /**
  * How far past the relay's clock a departed peer's removal may be put off
  * to come after its last records. A peer stamps its records ahead of the
- * relay's clock (send_lead.ts: by at most MAX_LEAD_MS, 36 ticks at 2x), so a client that leaves on the heels of its own last input (a wormhole: the
+ * relay's clock (send_lead.ts: by at most MAX_LEAD_MS, 36 ticks at 2x), so
+ * a client that leaves on the heels of its own last input (a wormhole: the
  * entry is the `land` press, and the client follows its own transit to
  * the next system at once) used to be removed at the relay's next tick,
  * BEFORE that press: every other world removed the ship as a disconnect,
  * the entry never happened there, and the room's random stream and the
  * wormhole's exit window (gate_transit_plugin.ts) never saw it. One
- * second (half of one at 2x) covers any honest lead; a record stamped farther out is
- * outlived by the removal, as every record was before.
+ * second (half of one at 2x) covers any honest lead; a record stamped
+ * farther out is outlived by the removal, as every record was before.
  */
 export const DEPARTURE_MAX_DEFER_TICKS = 60;
 
