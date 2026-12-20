@@ -70,7 +70,50 @@ export interface PlayerStartOptions {
      * the pilot's history first (title/pilot_quarantine.ts).
      */
     readonly loadAnyway?: boolean;
+    /**
+     * The pauses before each retry of the systems-and-governments load an
+     * older save's legal records need (see {@link LegalRecordsUnavailableError});
+     * defaults to {@link GEOGRAPHY_RETRY_DELAYS_MS}. For tests.
+     */
+    readonly geographyRetryDelaysMs?: readonly number[];
 }
+
+/**
+ * The pauses, in ms, before each retry of the systems-and-governments
+ * load (loadGeography in preparePlayerStart). A transport failure is not
+ * cached, so a retry can succeed where the first try did not.
+ */
+export const GEOGRAPHY_RETRY_DELAYS_MS: readonly number[] = [250, 1000];
+
+/**
+ * The start was refused: the save holds per-government legal records from
+ * before records were kept per system (save v5 or older, parked as
+ * `govtRecords` by the v6 migration), and the systems and governments
+ * needed to place them could not be loaded even after retries. Going on
+ * without them would start the pilot with every record at its default,
+ * and the first save would make that permanent (issue #463), so nothing
+ * is restored and nothing is written: the stored save stays exactly as it
+ * is, and Enter Ship can be tried again.
+ */
+export class LegalRecordsUnavailableError extends Error {
+    constructor(cause: unknown) {
+        super('The star systems and governments this pilot\'s legal records '
+            + 'need could not be loaded.');
+        this.name = 'LegalRecordsUnavailableError';
+        this.cause = cause;
+    }
+}
+
+/** Whether `e` is a {@link LegalRecordsUnavailableError}. */
+export function isLegalRecordsUnavailableError(e: unknown):
+    e is LegalRecordsUnavailableError {
+    return e instanceof LegalRecordsUnavailableError;
+}
+
+/** What the title tells the player when the start was refused that way. */
+export const LEGAL_RECORDS_UNAVAILABLE_NOTICE = 'The game could not load the '
+    + 'star systems your pilot\'s legal record needs, so the pilot was not '
+    + 'entered. Nothing has been changed. Try Enter Ship again in a moment.';
 
 /**
  * Builds the player for a new session. Side effects, all of them
@@ -268,23 +311,45 @@ export async function preparePlayerStart(runtime: ClientRuntime,
     // and a chär's starting statuses land in the systems of its govts.
     // Only needed for those two, so loaded only then (the browser has the
     // systems warm from the preload bundle anyway).
+    // Tried again after the pauses of GEOGRAPHY_RETRY_DELAYS_MS: one
+    // failed request (a server restart, a dropped connection) must not
+    // decide what a pilot's records are.
+    const loadGeographyOnce = async () => {
+        const [systems, govts] = await Promise.all([
+            Promise.all([...ids.System].sort().map(
+                id => gameData.data.System.get(id))),
+            Promise.all([...ids.Govt].sort().map(async id =>
+                [id, await gameData.data.Govt.get(id)] as const)),
+        ]);
+        return new LegalGeography(systems.map(lawSystemOf), govts);
+    };
+    let geographyError: unknown;
     const loadGeography = async () => {
-        try {
-            const [systems, govts] = await Promise.all([
-                Promise.all([...ids.System].sort().map(
-                    id => gameData.data.System.get(id))),
-                Promise.all([...ids.Govt].sort().map(async id =>
-                    [id, await gameData.data.Govt.get(id)] as const)),
-            ]);
-            return new LegalGeography(systems.map(lawSystemOf), govts);
-        } catch (e) {
-            console.warn('Failed to load the systems for legal records:', e);
-            return undefined;
+        const delays = options.geographyRetryDelaysMs
+            ?? GEOGRAPHY_RETRY_DELAYS_MS;
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await loadGeographyOnce();
+            } catch (e) {
+                geographyError = e;
+                if (attempt >= delays.length) {
+                    console.warn('Failed to load the systems for legal '
+                        + 'records:', e);
+                    return undefined;
+                }
+                await new Promise(resolve =>
+                    setTimeout(resolve, delays[attempt]));
+            }
         }
     };
     if (save) {
-        const geography = (save.govtRecords?.length ?? 0) > 0
-            ? await loadGeography() : undefined;
+        const parkedRecords = (save.govtRecords?.length ?? 0) > 0;
+        const geography = parkedRecords ? await loadGeography() : undefined;
+        if (parkedRecords && !geography) {
+            // Refused before anything is restored or written (issue #463):
+            // see LegalRecordsUnavailableError.
+            throw new LegalRecordsUnavailableError(geographyError);
+        }
         saves.controlBits.parked = restorePlayerState(ship, save,
             controlBitResolver, getRank, geography).parkedControlBits;
     } else if (playerStart) {

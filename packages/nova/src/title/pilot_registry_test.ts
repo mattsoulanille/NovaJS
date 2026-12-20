@@ -740,15 +740,17 @@ describe('pilot registry', () => {
                 const parsed = JSON.parse(copy.text);
                 expect(parsed.name).toBe('Forker (two)');
                 expect(parsed.save.data.credits).toBe(OTHER_SAVE.credits);
+                // Anchored where it was copied ("two" is not a departure,
+                // issue #450).
                 expect(parsed.history.checkpoints.map((c: { label: string }) =>
-                    c.label)).toEqual(['one', 'two']);
+                    c.label)).toEqual(['one', 'two', 'Copied at: two']);
                 // And it imports as a separate pilot.
                 const result = importPilot(copy.text, store);
                 expect(result.ok).toBeTrue();
                 if (!result.ok) { return; }
                 expect(result.pilot.name).toBe('Forker (two)');
                 expect(loadHistory(result.pilot.saveKey, store)!.checkpoints
-                    .length).toBe(2);
+                    .length).toBe(3);
                 expect(exportCheckpointFile(a.id, 7, store)).toBeUndefined();
             });
 
@@ -896,10 +898,11 @@ describe('pilot registry', () => {
                 // Its save is the checkpoint's state...
                 expect(store.raw(fork.saveKey))
                     .toBe(JSON.stringify(JSON.parse(encodeSave(OTHER_SAVE))));
-                // ...its history stops there...
+                // ...its history stops there, anchored at the fork point
+                // ("two" is not a departure, issue #450)...
                 const history = loadHistory(fork.saveKey, store)!;
                 expect(history.checkpoints.map(c => c.label))
-                    .toEqual(['one', 'two']);
+                    .toEqual(['one', 'two', 'Copied at: two']);
                 // ...and it carries the original's profile, controls and
                 // settings.
                 expect(fork.profile).toEqual(a.profile);
@@ -1068,8 +1071,10 @@ describe('pilot registry', () => {
             expect(result.ok).toBeTrue();
             if (!result.ok) { return; }
             const history = loadHistory(result.pilot.saveKey, store)!;
-            expect(history.checkpoints.length).toBe(151);
+            expect(history.checkpoints.length).toBe(152);
             expect(history.checkpoints[150].label).toBe('day 150');
+            expect(history.checkpoints[151].label)
+                .toBe('Copied at: day 150');
             expect(JSON.parse(store.raw(result.pilot.saveKey)!).data.credits)
                 .toBe(150);
             // Every checkpoint of the fork still holds what it held.

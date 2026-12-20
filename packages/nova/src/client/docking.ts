@@ -56,8 +56,8 @@ import {
 import type { CarriedEscort } from '../spaceport/landed_escorts.js';
 import { insertPlayerAndFleet } from './fleet_insertion.js';
 import {
-    liveFormationMembers, prepareMissionShips, refundLostFighters,
-    restoreAutoAbortShips,
+    autoAbortShipsTakenFrom, liveFormationMembers, prepareMissionShips,
+    refundLostFighters, restoreAutoAbortShips,
 } from './fleet_ledger.js';
 import type { ClientRuntime } from './runtime.js';
 
@@ -379,6 +379,10 @@ export async function runDockingFrame(runtime: ClientRuntime,
             // the player entity is encoded, inserted after it.
             const missionShips = await prepareMissionShips(gameData,
                 launching, docked.uuid, live.systemId, missionBaseSlot, world);
+            // The auto-aborted missions' queue those ships came from is off
+            // the hull now: on the hold, so a save still writes it queued
+            // until the attempt ends (issue #468).
+            hold.autoAbortShips = autoAbortShipsTakenFrom(launching);
             fleet.noteSlotsUsed(docked.uuid, missionBaseSlot);
             // A map granted while docked (the landing's day, an outfit's
             // OnPurchase, a mission's set string) explores the area around
@@ -406,13 +410,18 @@ export async function runDockingFrame(runtime: ClientRuntime,
                 liveFollowers: await liveFormationMembers(world, docked.uuid,
                     id => gameData.data.Ship.get(id)),
                 getShip: id => gameData.data.Ship.get(id),
+                // The placed batch's references name the new uuids from
+                // here; the hold's rows follow (issue #468).
+                onEscortsPlaced: placed => fleet.rekeyHold(hold, placed),
             });
-            // The hires are built ships from here (in the world, or on a
-            // roster below when their own insertion rejected): no longer
-            // pending in a save. The escorts stay on the hold until the
-            // attempt ends; a save unions them with the world and the
-            // rosters by identity.
-            hold.hires = [];
+            // A hire whose own insertion rejected is a built escort from
+            // here, going back on a roster below: no longer pending in a
+            // save. The hires that went in stay pending on the hold until
+            // the attempt ends, because the display world (which the save
+            // reads) does not show them before then (issue #468). The
+            // escorts stay on the hold too; a save unions them with the
+            // world and the rosters by identity.
+            hold.hires = [...inserted.hiresInserted];
             // An escort whose own insertion rejected goes back on a
             // roster; the standing flush retries it. WHICH roster keeps
             // the restock rule straight (issue #257): a lost-origin
@@ -526,27 +535,37 @@ export async function runDockingFrame(runtime: ClientRuntime,
         // Any escorts that had already landed also lift off here, exactly
         // as at a spaceport — otherwise a roster captured before the gate
         // dock would be stranded out of the world.
-        const gateEscorts =
-            await fleet.takeLandedEscortsRestocked(docked.uuid, gameData);
-        // THE LOST-ESCORT RETRY AT A LIFT-OFF (issue #257): the same take
-        // the spaceport launch makes — a gate lift-off puts the fleet back
-        // into the world it docked from, which is the same-system
-        // land-and-lift-off the ruling names. Un-restocked, like there.
-        const gateLost = fleet.takeLost(docked.uuid,
-            gateEscorts.map(escort => escort.uuid),
-            [...gateEscorts.map(escort => escort.entity),
-                ...world.entities.values()]);
-        if (gateLost.length > 0) {
-            console.info(`Respawning ${gateLost.length} escort(s) that `
-                + 'were lost without being destroyed.');
-        }
+        // What this lift-off has taken, where a save can find it while it
+        // awaits, as at the spaceport launch above (issue #468: a save in
+        // between used to write no escorts). Filled inside the try, so the
+        // catch finds whatever was taken so far.
+        const hold = fleet.holdForLaunch(docked.uuid, []);
+        let gateEscorts: CarriedEscort[] = [];
+        let gateLost: CarriedEscort[] = [];
         try {
+            gateEscorts = await fleet.takeLandedEscortsRestocked(docked.uuid,
+                gameData, hold);
+            // THE LOST-ESCORT RETRY AT A LIFT-OFF (issue #257): the same
+            // take the spaceport launch makes — a gate lift-off puts the
+            // fleet back into the world it docked from, which is the
+            // same-system land-and-lift-off the ruling names.
+            // Un-restocked, like there.
+            gateLost = fleet.takeLost(docked.uuid,
+                gateEscorts.map(escort => escort.uuid),
+                [...gateEscorts.map(escort => escort.entity),
+                    ...world.entities.values()]);
+            hold.escorts.push(...gateLost);
+            if (gateLost.length > 0) {
+                console.info(`Respawning ${gateLost.length} escort(s) that `
+                    + 'were lost without being destroyed.');
+            }
             const gateBaseSlot = fleet.nextClientSlot(world, docked.uuid);
             // Mission ships despawned while gate-docked; respawn them with
             // the lift-off (same shape as the spaceport launch above).
             const gateMissionShips = await prepareMissionShips(gameData,
                 launching, docked.uuid, live.systemId,
                 gateBaseSlot + gateEscorts.length + gateLost.length, world);
+            hold.autoAbortShips = autoAbortShipsTakenFrom(launching);
             fleet.noteSlotsUsed(docked.uuid,
                 gateBaseSlot + gateEscorts.length + gateLost.length);
             // The same insertion sequence as the spaceport launch, with
@@ -560,6 +579,7 @@ export async function runDockingFrame(runtime: ClientRuntime,
                 liveFollowers: await liveFormationMembers(world, docked.uuid,
                     id => gameData.data.Ship.get(id)),
                 getShip: id => gameData.data.Ship.get(id),
+                onEscortsPlaced: placed => fleet.rekeyHold(hold, placed),
             });
             // Failed insertions by origin, as at the spaceport launch
             // above: lost-origin escorts to the jump roster (un-restocked
@@ -576,11 +596,16 @@ export async function runDockingFrame(runtime: ClientRuntime,
                 docked.uuid, inserted.reinserted);
         } catch (e) {
             // Same failure policy as the spaceport launch above: each half
-            // back to the roster it came from.
+            // back to the roster it came from (a restock that rejected has
+            // put its batch back itself, and left these empty), and the
+            // auto-aborted missions' queue back on the hull.
             fleet.landed.push(...gateEscorts);
             fleet.lost.push(...gateLost);
+            restoreAutoAbortShips(launching);
+            fleet.releaseHold(hold);
             throw e;
         }
+        fleet.releaseHold(hold);
         if (launching.components.has(PlayerShipSelector)) {
             window.myShip = launching;
         }

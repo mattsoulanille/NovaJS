@@ -118,6 +118,13 @@ export interface FleetInsertion {
     liveFollowers?: readonly FormationMember[];
     mintUuid: () => string;
     getShip: (id: string) => Promise<ShipData>;
+    /**
+     * Told, before the first escort goes in, the uuid each carried
+     * escort's entity has been placed under (see insertEscortBatch's
+     * `onPlaced`): what keeps a caller's hold of the batch in step with
+     * the batch's rewritten references (issue #468).
+     */
+    onEscortsPlaced?: (placed: ReadonlyMap<Entity, string>) => void;
 }
 
 export interface FleetInsertionResult {
@@ -285,10 +292,17 @@ export async function insertEscortBatch(bridge: FleetBridge,
     leaderUuid: string, leader: Entity, escorts: readonly CarriedEscort[],
     baseSlot: number, mintUuid: () => string, ownerUuid?: string,
     emergence?: GateEmergence, others: readonly FormationMember[] = [],
-    frameWidthOf: FrameWidthOf = shipDataFrameWidth):
+    frameWidthOf: FrameWidthOf = shipDataFrameWidth,
+    /** Told the uuid each row's entity was placed under, synchronously
+     * after placing and before any insertion is awaited: placing rewrote
+     * the batch's intra-batch references (a fighter's carrier link) to
+     * these uuids, so a caller holding the rows for a save re-keys them
+     * here (issue #468). */
+    onPlaced?: (placed: ReadonlyMap<Entity, string>) => void):
     Promise<FleetInsertionResult> {
     const prepared = prepareCarriedEscorts(escorts, leaderUuid, leader,
         baseSlot, mintUuid, ownerUuid, emergence, others, frameWidthOf);
+    onPlaced?.(new Map(prepared.map(({ uuid, entity }) => [entity, uuid])));
     // prepareCarriedEscorts places each roster row's OWN entity object, so
     // a placed entity pairs back with its row; a failure hands the row
     // back under the uuid it was placed under.
@@ -405,7 +419,7 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
 
     const escortResult = await insertEscortBatch(bridge, playerUuid, player,
         escorts, baseSlot, mintUuid, ownerUuid, undefined, others,
-        frameWidthOf);
+        frameWidthOf, args.onEscortsPlaced);
     const failed = [...escortResult.failed];
     const { reinserted } = escortResult;
 

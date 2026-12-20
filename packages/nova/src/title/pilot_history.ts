@@ -337,6 +337,46 @@ export function metaFromEnvelope(envelope: JsonValue | undefined):
 export const REWOUND_LABEL_PREFIX = 'Rewound to: ';
 
 /**
+ * How anchorCopyPoint labels the checkpoint it adds to a COPY of a pilot
+ * taken at a checkpoint ("Copied at: X": a fork, or the history view's
+ * Export copy). Kind 'rewind', like "Rewound to:", and an open-time anchor
+ * for the same reason (isDepartureAnchor, issue #450).
+ */
+export const COPIED_LABEL_PREFIX = 'Copied at: ';
+
+/**
+ * The label of the checkpoint anchorRestoredSave adds when the Open Pilot
+ * dialog's Restore copy... gives a pilot its set-aside copy (issue #450).
+ */
+export const RESTORED_COPY_LABEL = 'Restored the copy set aside';
+
+/**
+ * Anchors a copy of a pilot taken at its newest checkpoint (`history`
+ * already truncated there, its save that checkpoint's state): when that
+ * checkpoint is not an open-time anchor itself (isDepartureAnchor), a
+ * "Copied at: <label>" checkpoint holding the same state is appended, so
+ * opening the copy with "Open pilots at their last departure" on opens it
+ * where it was copied instead of rewinding it to the departure before
+ * (issue #450). A copy at a departure, or at a rewind's landing, is
+ * returned as it is. Pure.
+ */
+export function anchorCopyPoint(history: PilotHistory, at?: number):
+    PilotHistory {
+    const newest = history.checkpoints[history.checkpoints.length - 1];
+    if (!newest || isDepartureAnchor(newest)) {
+        return history;
+    }
+    return appendCheckpoint(history, latestState(history)!, {
+        label: `${COPIED_LABEL_PREFIX}${newest.label}`,
+        kind: 'rewind',
+        ...(newest.date ? { date: { ...newest.date } } : {}),
+        ...(newest.system ? { system: newest.system } : {}),
+        ...(newest.stellar ? { stellar: newest.stellar } : {}),
+        ...(at !== undefined ? { at } : {}),
+    });
+}
+
+/**
  * Rewinds to checkpoint `index`: the checkpoints after it are dropped, a
  * "Before rewind" checkpoint holding `currentEnvelope` (the pilot's save
  * as it stands right now, which may be ahead of the newest checkpoint)
@@ -615,7 +655,58 @@ export function rewindPilotSave(saveKey: string, index: number,
 export function isDepartureAnchor(checkpoint: Checkpoint): boolean {
     return checkpoint.kind === 'depart'
         || (checkpoint.kind === 'rewind'
-            && checkpoint.label.startsWith(REWOUND_LABEL_PREFIX));
+            && (checkpoint.label.startsWith(REWOUND_LABEL_PREFIX)
+                || checkpoint.label.startsWith(COPIED_LABEL_PREFIX)
+                || checkpoint.label === RESTORED_COPY_LABEL));
+}
+
+/**
+ * The pilot at `saveKey` has just been given its set-aside copy (the Open
+ * Pilot dialog's Restore copy...: the save key alone was swapped): records
+ * the restored save as a "Restored the copy set aside" checkpoint, an
+ * open-time anchor (isDepartureAnchor), so opening the pilot keeps the
+ * copy instead of rewinding to the departure the history's newest
+ * checkpoints name (issue #450). Writes nothing when the pilot has no
+ * readable history (opening then never rewinds) or no readable save, or
+ * when the newest checkpoint is an anchor already holding that save. Returns
+ * whether a checkpoint was written. Never throws.
+ */
+export function anchorRestoredSave(saveKey: string, storage?: HistoryStorage,
+    at: number = Date.now()): boolean {
+    const store = getStorage(storage);
+    if (!store) {
+        return false;
+    }
+    let envelope: JsonValue | undefined;
+    try {
+        const raw = store.getItem(saveKey);
+        envelope = raw == null ? undefined : JSON.parse(raw) as JsonValue;
+    } catch {
+        envelope = undefined;
+    }
+    const history = loadHistory(saveKey, storage);
+    if (envelope === undefined || !history
+        || history.checkpoints.length === 0) {
+        return false;
+    }
+    const newest = history.checkpoints[history.checkpoints.length - 1];
+    if (isDepartureAnchor(newest)
+        && jsonEqual(latestState(history)!, envelope)) {
+        return false; // Opening already keeps this save as it stands.
+    }
+    try {
+        writeHistory(saveKey, appendCheckpoint(history, envelope, {
+            label: RESTORED_COPY_LABEL,
+            kind: 'rewind',
+            ...metaFromEnvelope(envelope),
+            at,
+        }), store);
+    } catch (e) {
+        console.warn('Failed to record the restored copy in the pilot '
+            + 'history', e);
+        return false;
+    }
+    return true;
 }
 
 /** What opening a pilot with "Open pilots at their last departure" does. */

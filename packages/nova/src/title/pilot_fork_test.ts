@@ -39,11 +39,11 @@ const PROFILE: PilotProfile = {
 function setup() {
     const store = new MemoryStorage();
     const pilot = createPilot(PROFILE, store);
-    for (const [credits, label] of [[100, 'Departed Earth'],
-        [50, 'Bought Blaster']] as const) {
+    for (const [credits, label, kind] of [[100, 'Departed Earth', 'depart'],
+        [50, 'Bought Blaster', 'purchase']] as const) {
         store.setItem(pilot.saveKey, save(credits));
         recordCheckpoint(pilot.saveKey, JSON.parse(save(credits)),
-            { label }, store);
+            { label, kind }, store);
     }
     store.setItem(pilot.saveKey, save(10));
     return { store, pilot };

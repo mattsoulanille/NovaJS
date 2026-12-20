@@ -23,6 +23,9 @@ import {
     openRollback, openTitleDialog, TitleDialog,
 } from '../client/client_state.js';
 import { displayPlayerJumping } from '../client/frame_pump.js';
+import {
+    isLegalRecordsUnavailableError, LEGAL_RECORDS_UNAVAILABLE_NOTICE,
+} from '../client/player_start.js';
 import type { PlayerStartOptions } from '../client/player_start.js';
 import type { ClientRuntime } from '../client/runtime.js';
 import { playerLeftByHyperspace } from '../client/transit.js';
@@ -58,7 +61,7 @@ import {
     createPilot, deletePilot, exportCheckpointFile, exportFileName,
     exportPilot, getActivePilot, importOriginalPilot, importPilot, pilotScenario,
     ImportResult, listPilots, noPilotLoaded, openPilot, PilotRecord, pilotToFly,
-    pilotRecency, sortByRecency, unloadActivePilot,
+    pilotRecency, restoreSetAsideCopy, sortByRecency, unloadActivePilot,
 } from './pilot_registry.js';
 import {
     ACKNOWLEDGEMENTS_DESC_ID, loadAboutText, loadCreditsLayout, loadNoPilotLine,
@@ -656,6 +659,14 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             console.error('Failed to enter game:', e);
             notice = quarantineOnEntryFailure(e);
             showTitle();
+            if (isLegalRecordsUnavailableError(e)) {
+                // Refused with the save untouched (issue #463): say so,
+                // and that trying again is all it takes.
+                await withDialog('notice', async () => {
+                    await showNotice(LEGAL_RECORDS_UNAVAILABLE_NOTICE);
+                    return false;
+                });
+            }
         }
         if (notice !== undefined) {
             const text = notice;
@@ -910,13 +921,18 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         onRollback: openRollbackView,
                         onFork: id => forkWithPrompt(id, 'current'),
                         onRestore: async id => {
-                            const pilot = listPilots().find(p => p.id === id);
                             const store = currentPilotStore();
-                            const [setAside] = pilot && store
-                                ? store.contestedBackups(pilot.saveKey) : [];
-                            if (!pilot || !store || !setAside
-                                || !await store.restoreBackup(setAside.key)) {
+                            // Recorded in the pilot's history as where it
+                            // stands, so Open keeps it (issue #450).
+                            const pilot = store
+                                && await restoreSetAsideCopy(id, store);
+                            if (!pilot) {
                                 return 'That copy is no longer there.';
+                            }
+                            // The in-flight change baseline moves with the
+                            // save, as a rewind's does.
+                            if (getActivePilot()?.id === id) {
+                                runtime.saves.loadCheckpointBaseline();
                             }
                             return `${pilot.name} now has the copy that was `
                                 + 'set aside; the game it had is kept the same way.';

@@ -11,14 +11,22 @@
  *  1. The killing hit: "Ship destroyed." on the status line (display/
  *     status_message_plugin.ts ShowShipDestroyedMessage, shown with
  *     respawn on too) and the explosion. From this moment NOTHING is
- *     saved (PlayerPersistence.endGame): the pilot stays as its last save
- *     left it, so with "Open pilots at their last departure" on (the
- *     default) reopening it lands at its last departure, as the
- *     original's untouched pilot file does.
+ *     saved (PlayerPersistence.holdSavesForDeath, then endGame once the
+ *     death is certain): the pilot stays as its last save left it, so
+ *     with "Open pilots at their last departure" on (the default)
+ *     reopening it lands at its last departure, as the original's
+ *     untouched pilot file does. The hit can be a PREDICTION a rollback
+ *     takes back (issue #428): the display then hears no retraction, so
+ *     the hold is read off the display's state at each save (see
+ *     `holding` in watchPlayerDeath) and lifts once the ship is plainly
+ *     alive.
  *  2. The explosion ends (DeathEvent): the ship leaves the world on every
  *     peer (ship/death_plugin.ts PlayerDeathSystem reads the synced
  *     NoRespawn marker, nova_plugin/player/respawn.ts). The view holds
  *     where it was for {@link PLAYER_KILLED_TITLE_DELAY_MS}.
+ *     A DeathEvent can be a prediction too: if the ship is back in the
+ *     world when the hold ends, the death was taken back and the game
+ *     goes on (finishKill).
  *  3. Then {@link playerKilled} fires and the title flow (title/
  *     title_flow.ts) tears the session down WITHOUT saving (leaving the
  *     room, which takes the dead player's escorts with it for every
@@ -40,8 +48,10 @@
 import type { World } from 'nova_ecs/world';
 import { Subject } from 'rxjs';
 import { endsGameOnDeath } from '../nova_plugin/player/index.js';
+import { SimulationTimeResource } from '../display/simulation_time.js';
 import {
-    ArmorComponent, armorFullyRestored, DeathEvent, ZeroArmorEvent,
+    ArmorComponent, armorFullyRestored, DeathEvent, ShipDataComponent,
+    ZeroArmorEvent,
 } from '../nova_plugin/ship/index.js';
 import { localPlayerShipUuid } from './fleet_ledger.js';
 import type { PlayerPersistence } from './player_save.js';
@@ -67,9 +77,16 @@ export function killedLine(pilotName: string): string {
 /** Fires when the hold after a game-ending death is over. */
 export const playerKilled = new Subject<void>();
 
-/** A game-ending death on its way to the title: the hold's timer, then the
- * epilogue. A new object each time, so a cancelled one cannot finish. */
-let pending: { timer: ReturnType<typeof setTimeout> } | undefined;
+/**
+ * A game-ending death on its way to the title: the hold's timer, then the
+ * epilogue. A new object each time, so a cancelled one cannot finish.
+ * `world` and `uuid` are where the ship died, and `saves` what to end once
+ * the death is certain (see {@link finishKill}).
+ */
+let pending: {
+    timer: ReturnType<typeof setTimeout>,
+    world: World, uuid: string, saves: PlayerPersistence,
+} | undefined;
 
 /** What the death under way leaves to read; see the module comment. */
 let epilogue: (() => Promise<void>) | undefined;
@@ -106,14 +123,33 @@ export function cancelPlayerKill(): void {
     epilogue = undefined;
 }
 
-/** The hold is over: the epilogue, if any, then the title. */
+/**
+ * The hold is over. A DeathEvent the display heard may have been a
+ * prediction that a rollback took back (issue #428): the display hears no
+ * event saying so, only the corrected state, in which the ship is back in
+ * the world (a real death with "Respawn after death" off removes it on
+ * every peer). Such a ship goes on flying: no title, and saves resume.
+ * Otherwise the death is certain: saves end for good, then the epilogue,
+ * if any, then the title.
+ */
 function finishKill(): void {
+    const mine = pending;
+    if (mine === undefined) {
+        return;
+    }
+    if (mine.world.entities.has(mine.uuid)) {
+        console.warn('The player\'s death was taken back by a correction; '
+            + 'the game goes on.');
+        pending = undefined;
+        epilogue = undefined;
+        return;
+    }
+    mine.saves.endGame();
     if (!epilogue) {
         pending = undefined;
         playerKilled.next();
         return;
     }
-    const mine = pending;
     void showEpilogue().then(() => {
         if (pending === mine) {
             pending = undefined;
@@ -121,6 +157,15 @@ function finishKill(): void {
         }
     });
 }
+
+/**
+ * How long past the end of its death sequence (the hit's sim time plus the
+ * hull's DeathDelay) a ship still in the world is taken to have survived
+ * the hit. A real death with "Respawn after death" off removes the ship at
+ * that end, in the same frame of state; the margin only absorbs rounding
+ * to ticks. Generous, because holding saves a little longer loses nothing.
+ */
+export const DEATH_SEQUENCE_MARGIN_MS = 1000;
 
 /**
  * Watches one display world for the local player's game-ending death
@@ -143,23 +188,77 @@ export function watchPlayerDeath(world: World, saves: PlayerPersistence,
         const ship = localIn(entities);
         return ship && endsGameOnDeath(ship) ? ship : undefined;
     };
+    /**
+     * The killing hit the local ship last took: its uuid, its armor just
+     * after the hit as the display's state showed it, and the sim time its
+     * death sequence ends.
+     */
+    let hit: { uuid: string, armor: number, ends: number } | undefined;
+    /**
+     * WHETHER SAVES STAY HELD, read off the display's STATE at each save
+     * (issue #428). The ZeroArmorEvent that starts the hold can be a
+     * prediction a rollback takes back, and no event says so; the corrected
+     * state does. The ship is still taken to be dying while:
+     *
+     *   - a DeathEvent's hold is under way in this world (finishKill
+     *     settles it), or
+     *   - it is out of the world (the death's removal; with no ship there
+     *     is nothing a save could write anyway), or
+     *   - it is in the world with its armor no higher than just after the
+     *     hit and not full (a dying ship gets nothing back, and only a
+     *     respawn refills it: armorFullyRestored), before the end of its
+     *     death sequence plus DEATH_SEQUENCE_MARGIN_MS of sim time.
+     *
+     * So a ship whose armor came back, or that is still flying after its
+     * death sequence would have ended, saves again.
+     */
+    const holding = (): boolean => {
+        if (pending?.world === world) {
+            return true;
+        }
+        if (hit === undefined) {
+            return false;
+        }
+        const ship = world.entities.get(hit.uuid);
+        if (!ship) {
+            return true;
+        }
+        const armor = ship.components.get(ArmorComponent);
+        if (armorFullyRestored(armor)
+            || (armor !== undefined && armor.current > hit.armor)) {
+            return false;
+        }
+        const now = world.resources.get(SimulationTimeResource)?.time;
+        return now === undefined || now <= hit.ends + DEATH_SEQUENCE_MARGIN_MS;
+    };
     const zeroArmor = world.events.get(ZeroArmorEvent).subscribe(
-        ({ entities }) => {
+        ({ data, entities }) => {
             const ship = finalDeathOf(entities);
-            if (ship && !armorFullyRestored(
-                ship.components.get(ArmorComponent))) {
-                saves.endGame();
+            const uuid = localPlayerShipUuid(world);
+            const armor = ship?.components.get(ArmorComponent);
+            if (ship && uuid !== undefined && !armorFullyRestored(armor)) {
+                const deathDelayS = ship.components.get(ShipDataComponent)
+                    ?.deathDelay ?? 0;
+                hit = {
+                    uuid, armor: armor?.current ?? 0,
+                    ends: data.time + deathDelayS * 1000,
+                };
+                saves.holdSavesForDeath(world, holding);
             }
         });
     const death = world.events.get(DeathEvent).subscribe(({ entities }) => {
-        if (!finalDeathOf(entities)) {
+        const ship = finalDeathOf(entities);
+        const uuid = localPlayerShipUuid(world);
+        if (!ship || uuid === undefined) {
             if (localIn(entities)) {
                 void showEpilogue();
             }
             return;
         }
-        saves.endGame();
-        pending ??= { timer: setTimeout(finishKill, holdMs) };
+        pending ??= {
+            timer: setTimeout(finishKill, holdMs), world, uuid, saves,
+        };
+        saves.holdSavesForDeath(world, holding);
     });
     return () => {
         zeroArmor.unsubscribe();
