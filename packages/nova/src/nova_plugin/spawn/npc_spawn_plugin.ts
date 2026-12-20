@@ -52,7 +52,7 @@ import {
 } from './spawn_bits.js';
 import { ShipComponent, ShipDataComponent, ShipPhysicsComponent } from '../ship/index.js';
 import { Stat } from '../core/index.js';
-import { SystemHoldComponent } from '../npc/index.js';
+import { SystemHoldComponent, flockPlayer } from '../npc/index.js';
 import { TargetComponent } from '../ship/index.js';
 
 /**
@@ -1803,29 +1803,50 @@ export async function spawnNpcs(world: World, systemId: string,
     world.entities.set('npc spawner', spawner);
 }
 
-/** Every NPC, with its hold: the traffic count leaves out the
- * reinforcement fleet (trafficCount). */
+/** Every NPC, with its hold and id: the traffic count leaves out the
+ * reinforcement fleet and the players' companions (trafficCount). */
 const LiveNpcsQuery = new Query(
-    [NpcComponent, Optional(SystemHoldComponent)] as const);
+    [NpcComponent, Optional(SystemHoldComponent), UUID] as const);
 
 /**
  * How many of `npcs` count as the system's TRAFFIC against its population
- * target: every NPC but a reinforcement fleet's ships (held with reason
- * 'reinforcement', reinforcements.ts) and a stellar's defence ships
- * ('defense', defense_fleet_system.ts: GUESS, the same footing as a
- * reinforcement fleet). Reference "R19 reinforcement
- * fleets, wave 19": with AvgShips 2 a new trader arrived while the
- * three-ship fleet was still there, so the fleet does not fill the
- * system's slots.
+ * target: every NPC but
+ *  - a reinforcement fleet's ships (held with reason 'reinforcement',
+ *    reinforcements.ts). Reference "R19 reinforcement fleets, wave 19":
+ *    with AvgShips 2 a new trader arrived while the three-ship fleet was
+ *    still there, so the fleet does not fill the system's slots;
+ *  - a stellar's defence ships ('defense', defense_fleet_system.ts: GUESS,
+ *    the same footing as a reinforcement fleet);
+ *  - every ship that flies WITH a player: its flock chain tops out at a
+ *    player-controlled ship (flockPlayer, npc/allegiance.ts — the same walk
+ *    the HUD's friendly corners use). That is hired and captured escorts,
+ *    bay fighters (the player's and the escorts'), and mission ships in the
+ *    player's formation (ShipBehav 1, escort goal). Reference "Escorts,
+ *    mission ships and a system's AvgShips" (#431, wave 56): in an
+ *    AvgShips-5 system five hired escorts, or five ShipBehav 1 mission
+ *    ships, left the arrivals as they were (38 and 37 in 240 s against 33
+ *    with none). ANY player's: the walk stops at whichever player it
+ *    reaches, so one peer's fleet no more empties a shared system than the
+ *    local player's does.
+ * Other mission ships still take a place each: five parked ones (ShipGoal
+ * 0) stopped the arrivals altogether, three let in about half as many.
+ *
+ * Pure over synced components (the flock links, ControlledByComponent), and
+ * a count is order-independent, so every peer gets the same number.
  */
 export function trafficCount(
-    npcs: ReadonlyArray<readonly [unknown, { reason: string } | undefined]>)
-    : number {
+    npcs: ReadonlyArray<readonly [unknown, { reason: string } | undefined,
+        string]>,
+    getEntity: (uuid: string) => Entity | undefined): number {
     let count = 0;
-    for (const [, hold] of npcs) {
-        if (hold?.reason !== 'reinforcement' && hold?.reason !== 'defense') {
-            count++;
+    for (const [, hold, uuid] of npcs) {
+        if (hold?.reason === 'reinforcement' || hold?.reason === 'defense') {
+            continue;
         }
+        if (flockPlayer(uuid, getEntity) !== undefined) {
+            continue;
+        }
+        count++;
     }
     return count;
 }
@@ -1994,7 +2015,8 @@ export const NpcRespawnSystem = new System({
             return;
         }
         respawnTraffic(world, gameData, ids, random, spawner,
-            trafficCount(liveNpcs), entrants, time.time);
+            trafficCount(liveNpcs, uuid => world.entities.get(uuid)),
+            entrants, time.time);
         emergeGateArrivals(world, gameData, ids, random, spawner, time.time);
     },
     // After TimeSystem for the same late-join determinism reason as
