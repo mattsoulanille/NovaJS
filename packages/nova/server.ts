@@ -14,6 +14,7 @@ import { v4 } from "uuid";
 import { Worker } from "worker_threads";
 import { CommunicatorServer } from "./src/communication/communicator_server.js";
 import { MultiRoom } from './src/communication/multi_room_communicator.js';
+import { RelayInputAllowance } from "./src/communication/relay_input_limits.js";
 import { SocketChannelServer } from "./src/communication/socket_channel_server.js";
 import { ClientConfig, clientConfigFor } from "./src/common/client_config.js";
 import { SimulationGameDataResource } from './src/nova_plugin/core/index.js';
@@ -21,8 +22,8 @@ import { makeShip } from "./src/nova_plugin/ship/index.js";
 import { SIMULATION_STEP_MS } from "./src/nova_plugin/make_system.js";
 import { MultiRoomResource, NovaPlugin } from './src/nova_plugin/nova_plugin.js';
 import {
-    DesyncRecorderResource, parseRoomSeedSetting, RelayRegistry,
-    RelayRegistryResource, RoomRulesResource, RoomSeedResource,
+    DesyncRecorderResource, InputAllowanceResource, parseRoomSeedSetting,
+    RelayRegistry, RelayRegistryResource, RoomRulesResource, RoomSeedResource,
     ServerDataResource, ServerPlugin,
 } from "./src/nova_plugin/server_plugin.js";
 import { DesyncRecorder } from "./src/server/desync_recorder.js";
@@ -209,6 +210,10 @@ const simulationWorkerBundleMapPath = path.join(__dirname, "src/communication/si
 const clientSettingsDir = path.join(__dirname, "../settings");
 
 
+// One per-socket `inputs` budget (#473), shared between SocketChannelServer
+// (pre-decode size and rate gates) and ServerPlugin's room relays.
+const inputAllowance = new RelayInputAllowance();
+
 // Passing the build stamp arms the version gate: a client that announces a
 // different build (or none) is closed before it is admitted, so it can
 // never reach a room and desync against updated peers.
@@ -216,6 +221,7 @@ const channel = new SocketChannelServer({
     server: httpServer,
     buildVersion: BUILD_VERSION,
     sendPolicy: clientConfig.wireSendPolicy,
+    inputAllowance,
 });
 const novaParseWorkerPath = path.join(__dirname, "src/server/parsing/nova_parse_worker_bundle.cjs");
 
@@ -300,6 +306,7 @@ async function startGame() {
         world.resources.set(ServerDataResource, await dataFingerprint!);
     }
     world.resources.set(RelayRegistryResource, relayRegistry);
+    world.resources.set(InputAllowanceResource, inputAllowance);
     // The black-box recorder: every desync conviction becomes a
     // timestamped directory under desyncs/ for offline analysis.
     // Each incident records the content fingerprint of its room's data

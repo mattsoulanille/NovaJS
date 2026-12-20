@@ -4,12 +4,23 @@ import * as t from "io-ts";
 import "jasmine";
 import { SocketChannelServer, TEXT_FRAME_CLOSE_CODE } from "./socket_channel_server.js";
 import { SocketMessage } from "./socket_message.js";
+import { MessageType } from "./communicator_message.js";
+import { CommunicatorServer } from "./communicator_server.js";
+import { MultiRoom } from "./multi_room_communicator.js";
+import {
+    RELAY_INPUTS_BURST, RELAY_INPUTS_MAX_BYTES, RELAY_INPUTS_MAX_INPUTS,
+    RELAY_INPUTS_REFILL_PER_S, RelayInputAllowance, RollbackRelay,
+} from "./rollback_relay.js";
+import { wrapRollbackMessage } from "./rollback_protocol.js";
 import { firstValueFrom, Subject } from "rxjs";
 import { take } from "rxjs/operators";
 import { WebSocket, WebSocketServer } from "ws";
 import { Callbacks, On, trackOn } from "./test_utils.js";
-import { decodeWireOrThrow } from "./wire_codec.js";
-import { socketCodecFor } from "./wire_schemas.js";
+import { decodeWireOrThrow, WireCodec } from "./wire_codec.js";
+import {
+    liveWireCodec, liveWireFingerprint, peekWireRollbackKind, socketCodecFor,
+    WireMessage,
+} from "./wire_schemas.js";
 import { UncarriableMessageError } from "./wire_send_policy.js";
 
 /**
@@ -447,6 +458,222 @@ describe("SocketChannelServer", function () {
             expect(client.lastMessage!.message).toEqual({ ok: true });
         });
     });
+
+    describe("relay inputs pre-decode limits (#473)", () => {
+        const live = liveWireCodec();
+
+        function encodeLiveFrame(frame: WireMessage): Uint8Array {
+            return live.encode(SocketMessage.encode(frame));
+        }
+
+        function encodeInputsFrame(room: string, tick: number,
+            inputs: { kind: 'control', events: { action: 'accelerate', state: 'start' }[] }[]
+                | { kind: 'setJumpRoute', route: string[] }[]
+                | { kind: 'jettisonCargo' }[] = [
+                    { kind: 'control', events: [{ action: 'accelerate', state: 'start' }] },
+                ]): Uint8Array {
+            return encodeLiveFrame({
+                message: {
+                    type: MessageType.message,
+                    message: {
+                        room,
+                        message: { rollback: { kind: 'inputs', record: { tick, inputs } } },
+                    },
+                },
+            });
+        }
+
+        function connectLive(server: SocketChannelServer) {
+            const client = new ClientHarness(server, live);
+            wssCallbacks["connection"][0](client.websocket as unknown as WebSocket);
+            client.open();
+            return { client, uuid: [...server.clients][0]! };
+        }
+
+        it("peekWireRollbackKind identifies rollback kinds from raw Avro bytes", () => {
+            expect(peekWireRollbackKind(encodeInputsFrame('nova:128', 1))).toBe('inputs');
+            expect(peekWireRollbackKind(encodeLiveFrame({
+                message: {
+                    type: MessageType.message,
+                    message: {
+                        room: 'nova:128',
+                        message: {
+                            rollback: {
+                                kind: 'desyncDump',
+                                dump: { tick: 1, engine: 'test', checkpoints: [], rollbackLog: [] },
+                            },
+                        },
+                    },
+                },
+            }))).toBe('desyncDump');
+            expect(peekWireRollbackKind(encodeLiveFrame({
+                message: {
+                    type: MessageType.message,
+                    message: {
+                        room: 'nova:128',
+                        message: { rollback: { kind: 'joinRequest' } },
+                    },
+                },
+            }))).toBe('joinRequest');
+            expect(peekWireRollbackKind(encodeLiveFrame({ ping: true }))).toBeUndefined();
+            expect(peekWireRollbackKind(encodeLiveFrame({
+                message: {
+                    type: MessageType.message,
+                    message: { room: 'nova:128', inRoom: true },
+                },
+            }))).toBeUndefined();
+            expect(peekWireRollbackKind(new Uint8Array([]))).toBeUndefined();
+            expect(peekWireRollbackKind(new Uint8Array([0xff, 0xff]))).toBeUndefined();
+        });
+
+        it("drops oversized and rate-limited inputs frames before Avro decoding without disconnecting", () => {
+            let now = 1000;
+            const decodeSpy = jasmine.createSpy("decode").and.callFake(
+                (bytes: Uint8Array) => live.decode(bytes));
+            const spiedLive = {
+                encoding: live.encoding,
+                fingerprint: liveWireFingerprint(),
+                encode: live.encode.bind(live),
+                decode: decodeSpy,
+            };
+            const allowance = new RelayInputAllowance();
+            const server = new SocketChannelServer({
+                wss, timeout: 10000, codec: spiedLive, inputAllowance: allowance,
+                now: () => now,
+            });
+            const { client, uuid } = connectLive(server);
+            const received: unknown[] = [];
+            server.message.subscribe(m => received.push(m));
+
+            // 1. Oversized inputs frame (> RELAY_INPUTS_MAX_BYTES): dropped
+            // BEFORE codec.decode is ever called, and client stays connected.
+            const hugeInputs = encodeInputsFrame('nova:128', 1, [
+                { kind: 'setJumpRoute', route: ['x'.repeat(RELAY_INPUTS_MAX_BYTES + 1)] },
+            ]);
+            expect(hugeInputs.length).toBeGreaterThan(RELAY_INPUTS_MAX_BYTES);
+            client.sendBinary(hugeInputs);
+            expect(decodeSpy).not.toHaveBeenCalled();
+            expect(received.length).toBe(0);
+            expect(client.websocket.close).not.toHaveBeenCalled();
+            expect(server.hasClient(uuid)).toBeTrue();
+
+            // 2. Large non-inputs frame (desyncDump > RELAY_INPUTS_MAX_BYTES)
+            // still decodes and passes through untouched (and spends no inputs token).
+            const bigDump = encodeLiveFrame({
+                message: {
+                    type: MessageType.message,
+                    message: {
+                        room: 'nova:128',
+                        message: {
+                            rollback: {
+                                kind: 'desyncDump',
+                                dump: {
+                                    tick: 60,
+                                    engine: 'x'.repeat(RELAY_INPUTS_MAX_BYTES + 1024),
+                                    checkpoints: [],
+                                    rollbackLog: [],
+                                },
+                            },
+                        },
+                    },
+                },
+            });
+            expect(bigDump.length).toBeGreaterThan(RELAY_INPUTS_MAX_BYTES);
+            client.sendBinary(bigDump);
+            expect(decodeSpy).toHaveBeenCalledTimes(1);
+            expect(received.length).toBe(1);
+
+            // 3. The oversized inputs frame spent 1 token, so only
+            // RELAY_INPUTS_BURST - 1 small inputs frames decode before the
+            // rate limit drops the rest BEFORE decoding.
+            decodeSpy.calls.reset();
+            received.length = 0;
+            const smallInputs = encodeInputsFrame('nova:128', 2);
+            for (let i = 0; i < RELAY_INPUTS_BURST + 50; i++) {
+                client.sendBinary(smallInputs);
+            }
+            expect(decodeSpy).toHaveBeenCalledTimes(RELAY_INPUTS_BURST - 1);
+            expect(received.length).toBe(RELAY_INPUTS_BURST - 1);
+            expect(client.websocket.close).not.toHaveBeenCalled();
+
+            // 4. After 1 second, RELAY_INPUTS_REFILL_PER_S more decode.
+            decodeSpy.calls.reset();
+            received.length = 0;
+            now += 1000;
+            for (let i = 0; i < RELAY_INPUTS_REFILL_PER_S + 20; i++) {
+                client.sendBinary(smallInputs);
+            }
+            expect(decodeSpy).toHaveBeenCalledTimes(RELAY_INPUTS_REFILL_PER_S);
+            expect(received.length).toBe(RELAY_INPUTS_REFILL_PER_S);
+        });
+
+        it("charges each inputs record once across SocketChannelServer and RollbackRelay when sharing one allowance", () => {
+            let now = 1000;
+            const allowance = new RelayInputAllowance();
+            const channel = new SocketChannelServer({
+                wss, timeout: 10000, codec: live, inputAllowance: allowance,
+                now: () => now,
+            });
+            const comm = new CommunicatorServer(channel);
+            const multiRoom = new MultiRoom(comm);
+            const serverRoom = multiRoom.join('nova:128');
+            const relay = new RollbackRelay(serverRoom, {
+                autoClock: false, inputAllowance: allowance, now: () => now,
+            });
+            try {
+                const { client } = connectLive(channel);
+                // Join room nova:128.
+                client.sendBinary(encodeLiveFrame({
+                    message: {
+                        type: MessageType.message,
+                        message: { room: 'nova:128', inRoom: true },
+                    },
+                }));
+
+                // 10 oversized frames (dropped at socket) + 10 over-count frames
+                // (dropped at relay) all charge the same shared bucket.
+                const hugeInputs = encodeInputsFrame('nova:128', 1, [
+                    { kind: 'setJumpRoute', route: ['x'.repeat(RELAY_INPUTS_MAX_BYTES + 1)] },
+                ]);
+                const overCountInputs = encodeInputsFrame('nova:128', 1,
+                    Array.from({ length: RELAY_INPUTS_MAX_INPUTS + 1 },
+                        () => ({ kind: 'jettisonCargo' as const })));
+                for (let i = 0; i < 10; i++) {
+                    client.sendBinary(hugeInputs);
+                    client.sendBinary(overCountInputs);
+                }
+                expect(relay.inputLog.length).toBe(0);
+
+                // Exactly RELAY_INPUTS_BURST - 20 valid inputs records pass
+                // (proving valid frames are NOT double-charged).
+                const validFrame = encodeInputsFrame('nova:128', 5);
+                for (let i = 0; i < RELAY_INPUTS_BURST; i++) {
+                    client.sendBinary(validFrame);
+                }
+                expect(relay.inputLog.length).toBe(RELAY_INPUTS_BURST - 20);
+
+                // Catch-up still works while input budget is empty.
+                client.frames.length = 0;
+                client.sendBinary(encodeLiveFrame({
+                    message: {
+                        type: MessageType.message,
+                        message: {
+                            room: 'nova:128',
+                            message: wrapRollbackMessage({
+                                kind: 'joinRequest', schema: liveWireFingerprint(),
+                            }) as never,
+                        },
+                    },
+                }));
+                expect(client.frames.length).toBeGreaterThan(0);
+
+                // Disconnecting forgets the peer's allowance.
+                client.close();
+            } finally {
+                relay.close();
+            }
+        });
+    });
 });
 
 class ClientHarness {
@@ -457,7 +684,7 @@ class ClientHarness {
     /** Every frame the server sent, raw. */
     readonly frames: unknown[] = [];
 
-    constructor(private server: SocketChannelServer) {
+    constructor(private server: SocketChannelServer, private harnessCodec: WireCodec = codec) {
         this.websocket = jasmine.createSpyObj<WebSocket>("WebSocket Spy",
             ["on", "send", "close", "removeAllListeners", "terminate"]);
         const [callbacks, on] = trackOn();
@@ -469,7 +696,7 @@ class ClientHarness {
             if (!(data instanceof Uint8Array)) {
                 throw new Error(`The server sent a non-binary frame: ${String(data)}`);
             }
-            const socketMessage = decodeWireOrThrow(codec, SocketMessage, data);
+            const socketMessage = decodeWireOrThrow(this.harnessCodec, SocketMessage, data);
             this.messagesFromServer.next(socketMessage);
             this.lastMessage = socketMessage;
         });
@@ -484,7 +711,7 @@ class ClientHarness {
         (this.websocket as any).readyState = WebSocket.CLOSED;
     }
     sendMessage(message: SocketMessage) {
-        this.sendBinary(codec.encode(SocketMessage.encode(message)));
+        this.sendBinary(this.harnessCodec.encode(SocketMessage.encode(message)));
     }
     /** A binary frame as ws hands it to the server's message listener. */
     sendBinary(bytes: Uint8Array) {

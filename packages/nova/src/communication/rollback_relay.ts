@@ -8,8 +8,17 @@ import {
     DATA_FINGERPRINT_VERSION, describeDataManifestDiff, diffDataManifests,
 } from "novaparse/data_manifest";
 import { liveWireFingerprint } from "./wire_schemas.js";
+import {
+    exceedsInputByteLimit, RELAY_INPUTS_BURST, RELAY_INPUTS_MAX_BYTES,
+    RELAY_INPUTS_MAX_INPUTS, RELAY_INPUTS_REFILL_PER_S, RelayInputAllowance,
+} from "./relay_input_limits.js";
 import type { InputRefusal, SimulationInput } from "./simulation_input.js";
 import type { RoomRules } from "../nova_plugin/core/index.js";
+
+export {
+    RELAY_INPUTS_BURST, RELAY_INPUTS_MAX_BYTES, RELAY_INPUTS_MAX_INPUTS,
+    RELAY_INPUTS_REFILL_PER_S, RelayInputAllowance,
+};
 
 /** Everything the relay knows about a convicted desync, for the
  * incident recorder. */
@@ -382,6 +391,8 @@ export class RollbackRelay {
     private speedVotes = new Map<string, { wantFast: boolean, inSpace: boolean }>();
     /** Each peer's allowance of connection setup messages (passDirectSignal). */
     private readonly directSignalAllowance: DirectSignalAllowance;
+    /** Each peer's allowance of `inputs` records (#473). */
+    private readonly inputAllowance: RelayInputAllowance;
     /** Newcomers that sent `inRoom: true` but have not yet sent `joinRequest` or `speedVote`. */
     private pendingJoinPeers = new Set<string>();
     /** Per-peer speedVote token bucket + trailing-edge coalescer (#371). */
@@ -412,6 +423,7 @@ export class RollbackRelay {
             desyncThreshold = DEFAULT_DESYNC_THRESHOLD,
             speedVoteRefillMs = DEFAULT_SPEED_VOTE_REFILL_MS,
             directSignalAllowance = new DirectSignalAllowance(),
+            inputAllowance = new RelayInputAllowance(),
             settleWindowMs = SETTLE_WINDOW_MS,
             now = () => performance.now(),
             every = (ms, fire) => {
@@ -465,6 +477,10 @@ export class RollbackRelay {
                  * (#420). The server passes one for all its rooms; without
                  * one the room keeps its own, for as long as it is open. */
                 directSignalAllowance?: DirectSignalAllowance,
+                /** The players' allowances of `inputs` records (#473). The
+                 * server shares one across the socket layer and all rooms;
+                 * without one the room keeps its own. */
+                inputAllowance?: RelayInputAllowance,
                 /** How long ticks stay open to late records. */
                 settleWindowMs?: number,
                 /** Injectable wall clock (ms) for deterministic rate-limit specs. */
@@ -488,6 +504,7 @@ export class RollbackRelay {
         this.pinnedData = data;
         this.speedVoteRefillMs = speedVoteRefillMs;
         this.directSignalAllowance = directSignalAllowance;
+        this.inputAllowance = inputAllowance;
         this.now = now;
         this.getBaseline = baseline;
         this.getFreshBaseline = freshBaseline;
@@ -1215,8 +1232,68 @@ export class RollbackRelay {
         }), refusal.peerId);
     }
 
+    /**
+     * Pre-decode gate for a member's `inputs` envelope (#473): enforces the
+     * per-socket rate budget, byte-size cap, and inputs-per-record cap BEFORE
+     * `unwrapRollbackMessage` runs io-ts validation. When `SocketChannelServer`
+     * already charged and byte-checked the raw Avro frame before decoding,
+     * `consumeSocketChecked` skips double-charging and only the inputs-per-
+     * record cap remains.
+     */
+    private allowInputsEnvelope(source: string, raw: unknown,
+        rawRollback: object): boolean {
+        const socketChecked = this.inputAllowance.consumeSocketChecked(raw);
+        if (!socketChecked) {
+            if (!this.inputAllowance.take(source, this.now())) {
+                warnThrottled(`relay-inputs-flood:${source}`, () =>
+                    `Dropping inputs from ${source}: rate limit exceeded`);
+                return false;
+            }
+            if (exceedsInputByteLimit(raw, RELAY_INPUTS_MAX_BYTES)) {
+                warnThrottled(`relay-inputs-size:${source}`, () =>
+                    `Dropping inputs from ${source}: exceeds `
+                    + `${RELAY_INPUTS_MAX_BYTES} bytes`);
+                return false;
+            }
+        }
+        const record = (rawRollback as { record?: unknown }).record;
+        if (typeof record === 'object' && record !== null) {
+            const inputs = (record as { inputs?: unknown }).inputs;
+            if (Array.isArray(inputs)
+                && inputs.length > RELAY_INPUTS_MAX_INPUTS) {
+                warnThrottled(`relay-inputs-count:${source}`, () =>
+                    `Dropping inputs from ${source}: ${inputs.length} inputs `
+                    + `exceeds limit of ${RELAY_INPUTS_MAX_INPUTS}`);
+                return false;
+            }
+        }
+        return true;
+    }
+
     private handleMessage(source: string, raw: unknown) {
         this.syncWallClock();
+        if (typeof raw !== 'object' || raw === null || !('rollback' in raw)) {
+            return;
+        }
+        // Trust model item 3 (rollback_protocol.ts): only room MEMBERS
+        // speak here. Checked before decoding so non-members cannot make the
+        // relay decode or log anything.
+        const peers = this.roomPeers();
+        if (!peers.has(source)) {
+            const kind = (raw as { rollback?: { kind?: unknown } }).rollback?.kind;
+            warnThrottled(`relay-nonmember:${source}`, () =>
+                `Dropping ${String(kind ?? 'rollback')} from ${source}: `
+                + (this.dataRefused.has(source)
+                    ? 'refused for its game data' : 'not in this room'));
+            return;
+        }
+        const rawRollback = (raw as { rollback: unknown }).rollback;
+        if (typeof rawRollback === 'object' && rawRollback !== null
+            && (rawRollback as { kind?: unknown }).kind === 'inputs') {
+            if (!this.allowInputsEnvelope(source, raw, rawRollback)) {
+                return;
+            }
+        }
         // Validated: a malformed envelope is dropped here, never
         // dereferenced (one used to throw inside this subscriber and
         // take the server process down — rxjs rethrows on a macrotask).
@@ -1224,21 +1301,15 @@ export class RollbackRelay {
         if (!message) {
             return;
         }
-        // Trust model item 3 (rollback_protocol.ts): only room MEMBERS
-        // speak here. The room filter upstream keys
-        // on the room name alone, so a socket that never sent `inRoom`
-        // for this room could otherwise log inputs into it (which are
-        // then relayed, archived, and replayed to every joiner).
-        const peers = this.roomPeers();
-        if (!peers.has(source)) {
-            warnThrottled(`relay-nonmember:${source}`, () =>
-                `Dropping ${message.kind} from ${source}: `
-                + (this.dataRefused.has(source)
-                    ? 'refused for its game data' : 'not in this room'));
-            return;
-        }
         switch (message.kind) {
             case 'inputs': {
+                if (message.record.inputs.length > RELAY_INPUTS_MAX_INPUTS) {
+                    warnThrottled(`relay-inputs-count:${source}`, () =>
+                        `Dropping inputs from ${source}: `
+                        + `${message.record.inputs.length} inputs exceeds `
+                        + `limit of ${RELAY_INPUTS_MAX_INPUTS}`);
+                    break;
+                }
                 // Stamp identity and clamp time: peers cannot speak for
                 // others, and a settled tick takes no more inputs. One that
                 // comes that late goes on the first tick that does: the

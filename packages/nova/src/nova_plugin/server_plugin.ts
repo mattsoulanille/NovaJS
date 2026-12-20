@@ -12,7 +12,9 @@ import { SingletonComponent } from 'nova_ecs/world';
 import { Subscription } from 'rxjs';
 import { hashSimulationState } from "./simulation_digest.js";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
-import { DirectSignalAllowance, mintRoomSeed, RollbackRelay } from "../communication/rollback_relay.js";
+import {
+    DirectSignalAllowance, mintRoomSeed, RelayInputAllowance, RollbackRelay,
+} from "../communication/rollback_relay.js";
 import { RoomArchive } from "../communication/room_archive.js";
 import type { DesyncRecorder } from "../server/desync_recorder.js";
 import { DEFAULT_ROOM_RULES, RoomRules, SimulationGameDataResource } from "./core/index.js";
@@ -119,6 +121,14 @@ const ServerSystemPlugin: Plugin = {
 export const ServerDataResource = new Resource<DataDeclaration>('ServerData');
 
 /**
+ * The per-socket `inputs` rate/size allowance (#473), shared with
+ * `SocketChannelServer` when `server.ts` creates one so pre-decode socket
+ * drops and relay-side drops draw from the same per-socket bucket.
+ */
+export const InputAllowanceResource =
+    new Resource<RelayInputAllowance>('InputAllowance');
+
+/**
  * The black-box desync recorder (server/desync_recorder.ts, node only):
  * server.ts makes one. The browser's offline relay (client/byo/
  * local_relay.ts) runs this plugin without one.
@@ -208,11 +218,15 @@ export const ServerPlugin: Plugin = {
         const roomRules = world.resources.get(RoomRulesResource)
             ?? DEFAULT_ROOM_RULES;
         const relays = new Map<string, RollbackRelay>();
-        // One allowance of connection setup messages (#420) per socket,
-        // whatever rooms it is in or returns to.
+        // One allowance of connection setup messages (#420) and `inputs`
+        // records (#473) per socket, whatever rooms it is in or returns to.
         const directSignalAllowance = new DirectSignalAllowance();
-        multiRoom.peerDisconnected.subscribe(peer =>
-            directSignalAllowance.forget(peer));
+        const inputAllowance = world.resources.get(InputAllowanceResource)
+            ?? new RelayInputAllowance();
+        multiRoom.peerDisconnected.subscribe(peer => {
+            directSignalAllowance.forget(peer);
+            inputAllowance.forget(peer);
+        });
         const archives = new Map<string, RoomArchive>();
         // The black-box recorder: every desync conviction becomes a
         // timestamped directory under desyncs/ for offline analysis.
@@ -252,6 +266,7 @@ export const ServerPlugin: Plugin = {
                         // rules, logged beside the seed.
                         roomRules,
                         directSignalAllowance,
+                        inputAllowance,
                         // An archived room simulates the server's own
                         // files, so only peers with those files may
                         // join it (docs/byo_data.md).
