@@ -19,7 +19,9 @@ import {
     applySimulationInputs, SimulationInput,
 } from '../../communication/simulation_input.js';
 import { grantedOutfitsMessage } from '../../display/status_bar_content.js';
-import { deriveEntityComponents, GovtComponent, IdFactory } from '../core/index.js';
+import {
+    deriveEntityComponents, GovtComponent, IdFactory, staleDerivedComponents,
+} from '../core/index.js';
 import { makeSystem } from '../make_system.js';
 import { NpcComponent } from '../npc/index.js';
 import {
@@ -29,7 +31,7 @@ import {
 import { LegalRecordsComponent } from '../reputation/index.js';
 import {
     ArmorComponent, BoardedComponent, BoardingComponent, Booty, BootyComponent,
-    CargoComponent, creditBooty, DisabledComponent, FuelComponent, makeShip,
+    CargoComponent, CloakComponent, creditBooty, DisabledComponent, FuelComponent, makeShip,
     OutfitsStateComponent, ShieldComponent, ShipComponent, ShipDataComponent,
     ShipPhysicsComponent, TargetComponent,
 } from '../ship/index.js';
@@ -308,6 +310,23 @@ describe('booty on a boarded ship (#305)', () => {
                 // The grant is spent for the ship's life, the money is not.
                 expect(target.components.get(BootyComponent))
                     .toEqual({ credits: 6000 });
+            });
+
+        it('grants the capability with the outfit, on every world alike',
+            async () => {
+                for (const outfit of [SYNTHETIC.outfits.cloak, TANK]) {
+                    const { world, boarder, gameData } = await bootyWorld({
+                        credits: 0, grant: { outfits: [outfit], count: 1, chance: 100 },
+                    });
+                    await gameData.data.Outfit.get(outfit);
+                    press(world, BOARDER, 'board');
+                    expect(boarder.components.get(OutfitsStateComponent)!
+                        .has(outfit)).toBeTrue();
+                    // (What a rollback onto this very tick would derive.)
+                    expect(staleDerivedComponents(world)).toEqual([]);
+                    expect(boarder.components.get(CloakComponent)!.canCloak)
+                        .toBe(outfit === SYNTHETIC.outfits.cloak);
+                }
             });
 
         it('grants once: a board handed back and reopened gives nothing '

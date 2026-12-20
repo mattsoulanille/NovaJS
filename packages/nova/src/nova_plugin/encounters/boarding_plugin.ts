@@ -903,9 +903,7 @@ const BoardingGateSystem = new System({
         }
         // A person's grant: rolled once in the ship's life, as its first
         // plunder session opens (GUESS, booty.ts), and given like a set
-        // string's Gxxx (missions/mission_accept.ts): weapons and physics
-        // are computed FROM the outfit set, so they are dropped for their
-        // providers to rebuild. The outfits were staged when the person's
+        // string's Gxxx (missions/mission_accept.ts). The outfits were staged when the person's
         // spawn table was built (spawn/npc_spawn_plugin.ts).
         if (booty?.grant) {
             const granted = boarderOutfits ? bootyGrant(booty,
@@ -918,8 +916,8 @@ const BoardingGateSystem = new System({
                     count: (boarderOutfits.get(granted.outfit)?.count ?? 0)
                         + granted.count,
                 });
-                entity.components.delete(WeaponsStateComponent);
-                entity.components.delete(ShipPhysicsComponent);
+                outfitsEdited(entity, gameData,
+                    [[granted.outfit, granted.count]]);
                 emit(BoardGrantEvent, granted, [uuid]);
             }
         }
