@@ -11,6 +11,11 @@
 //
 //   PORT=<server port> node scripts/turn_lag_browser.mjs
 //     [RTT=0,40,80,120,200] [JITTER=0,15] [HZ=60] [SPEED=1] (lists)
+//     [SPIKES=<stalls of the link: 150:3,400:10 is to 150 ms about every 3 s
+//       and to 400 ms about every 10 s; delay_proxy.mjs>]
+//     [COMPANY=<round trips, ms: a player (a node client) with each, tapping
+//       its own turn keys in the same system>] [COMPANY_SPIKES=<theirs>]
+//     [NPCS=0 (extra ships across the system, spawned by the first of them)]
 //     [KINDS=fresh] (or fresh,takeoff,jump: also measured from the first
 //       moment in space after a take-off and after a hyperspace jump)
 //     [SHIP=nova:165] [SYSTEM=nova:130] [PLANET='planet nova:128'] [HOP=<id>]
@@ -31,6 +36,7 @@
 //  - sim lag: while a key is held, how many ms the simulation's own turn
 //    (the snapshots) trails the key;
 //  - settle: ms after the release until the drawn heading is still;
+//  - frame p95/max: ms between drawn frames;
 //  - lead: the sender's lead on the relay's clock, in ms (if the build
 //    reports it), at the first key and at the last;
 //  - rate: the least and greatest simulation rate while measuring.
@@ -39,7 +45,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { delayProxy } from './lib/delay_proxy.mjs';
+import { delayProxy, parseSpikes } from './lib/delay_proxy.mjs';
+import { flyPeer } from './lib/node_peer.mjs';
 
 const list = (value, fallback) => (value ?? fallback).split(',').map(Number);
 const PORT = Number(process.env.PORT ?? '8473');
@@ -48,6 +55,10 @@ const JITTERS = list(process.env.JITTER, '0,15');
 const HZS = list(process.env.HZ, '60');
 const SPEEDS = list(process.env.SPEED, '1');
 const KINDS = (process.env.KINDS ?? 'fresh').split(',');
+const SPIKES = parseSpikes(process.env.SPIKES);
+const COMPANY = process.env.COMPANY ? list(process.env.COMPANY) : [];
+const NPCS = Number(process.env.NPCS ?? '0');
+const { VERBOSE } = process.env;
 const SHIP = process.env.SHIP ?? 'nova:165';
 const SYSTEM = process.env.SYSTEM ?? 'nova:130';
 const PLANET = process.env.PLANET ?? 'planet nova:128';
@@ -218,6 +229,7 @@ function stats(values) {
     const v = values.filter(Number.isFinite).sort((a, b) => a - b);
     const round = x => Number(x.toFixed(3));
     return v.length ? { n: v.length, median: round(v[v.length >> 1]),
+        p95: round(v[Math.floor(0.95 * (v.length - 1))]),
         least: round(v[0]), max: round(v.at(-1)) } : null;
 }
 
@@ -298,9 +310,33 @@ async function holdCapsLock(page) {
     await page.waitForFunction(() => window.novaSim?.pacing?.speed === 2, { timeout: 10000 });
 }
 
+/** The other players: in the system first, and flying until `stop`. */
+async function makeCompany() {
+    const peers = [];
+    for (const [i, rttMs] of COMPANY.entries()) {
+        peers.push(await flyPeer({ name: `company${i}`, port: PORT, rttMs,
+            spikes: parseSpikes(process.env.COMPANY_SPIKES), seed: i + 2,
+            system: SYSTEM, ship: SHIP, npcs: i === 0 ? NPCS : 0, offsetMs: 310 * i,
+            dist: process.env.DIST && path.resolve(process.env.DIST) }));
+    }
+    return {
+        vote: fast => peers.forEach(peer => peer.vote(fast)),
+        async stop() {
+            for (const peer of peers) {
+                const report = await peer.report();
+                if (VERBOSE) console.error(JSON.stringify(report));
+                if (report.desyncs) errors.push(`${report.peer}: ${report.desyncs} desyncs`);
+                peer.stop();
+            }
+        },
+    };
+}
+
 const errors = [];
 async function run({ rtt, jitter, hz, speed }) {
-    const proxy = await delayProxy({ target: PORT, rttMs: rtt, jitterMs: jitter });
+    const company = await makeCompany();
+    const proxy = await delayProxy({ target: PORT, rttMs: rtt, jitterMs: jitter,
+        spikes: SPIKES });
     const browser = await puppeteer.launch({
         executablePath: CHROME, headless: true, protocolTimeout: 180000,
         args: ['--use-angle=metal', '--mute-audio', '--disable-background-timer-throttling',
@@ -314,15 +350,16 @@ async function run({ rtt, jitter, hz, speed }) {
         const page = await browser.newPage();
         page.on('console', m => {
             if (m.type() === 'error') errors.push(`${label}: ${m.text().slice(0, 300)}`);
-            if (process.env.VERBOSE) console.error('[page]', m.type(), m.text().slice(0, 300));
+            if (VERBOSE) console.error('[page]', m.type(), m.text().slice(0, 300));
         });
         page.on('pageerror', e => errors.push(`${label}: ${String(e).slice(0, 300)}`));
         await page.evaluateOnNewDocument(installRecorder, hz);
         // Straight to the server without a delay to wait out, with one.
-        await page.goto(`http://localhost:${rtt || jitter ? proxy.port : PORT}`
+        await page.goto(`http://localhost:${rtt || jitter || SPIKES.length ? proxy.port : PORT}`
             + `/?reset=1&mute=1&ship=${SHIP}&system=${SYSTEM}`,
             { waitUntil: 'domcontentloaded', timeout: 120000 });
         await waitInSpace(page);
+        company.vote(speed === 2);
         if (speed === 2) await holdCapsLock(page);
         for (const kind of KINDS) {
             // A new system is a new simulation, its event counts from 0; a
@@ -340,7 +377,7 @@ async function run({ rtt, jitter, hz, speed }) {
             const name = `${label}_${kind}`;
             const r = await measure(page, name, eventsBefore);
             await page.screenshot({ path: path.join(OUT, `${name}.png`) });
-            print({ kind, rtt, jitter, hz, speed, ...r });
+            print({ kind, rtt, jitter, hz, speed, stalls: proxy.stalls(), ...r });
         }
     } catch (e) {
         errors.push(`${label}: run failed: ${e}`);
@@ -352,12 +389,13 @@ async function run({ rtt, jitter, hz, speed }) {
     } finally {
         await browser.close();
         proxy.close();
+        await company.stop();
     }
 }
 
 const COLUMNS = [['entry', 8], ['rtt', 5], ['jitter', 7], ['hz', 4], ['speed', 6],
     ['retimed', 9], ['extra turn med/max/least', 25], ['sim lag med/max', 16],
-    ['settle med', 11], ['lead first/last', 16], ['rate', 14], ['events', 0]];
+    ['settle med', 11], ['frame p95/max', 14], ['lead first/last', 16], ['rate', 14], ['events', 0]];
 console.log(COLUMNS.map(([name, width]) => name.padEnd(width)).join(' '));
 function print(r) {
     const n = (value, digits = 0) => value === undefined || value === null
@@ -367,9 +405,10 @@ function print(r) {
         `${retimed}/${r.keys}`,
         `${n(r.extra?.median)} / ${n(r.extra?.max)} / ${n(r.extra?.least)}`,
         `${n(r.simLag?.median)} / ${n(r.simLag?.max)}`, n(r.settle?.median),
+        `${n(r.frameMs?.p95)} / ${n(r.frameMs?.max)}`,
         `${n(r.leadFirst)} / ${n(r.leadLast)}`,
         `${n(r.rate?.least, 3)}-${n(r.rate?.max, 3)}`,
-        JSON.stringify(events) + (r.desyncs ? ` DESYNCS ${r.desyncs}` : '')];
+        (SPIKES.length ? `stalls ${r.stalls} ` : '') + JSON.stringify(events) + (r.desyncs ? ` DESYNCS ${r.desyncs}` : '')];
     console.log(cells.map((cell, i) => cell.padEnd(COLUMNS[i][1])).join(' '));
 }
 
