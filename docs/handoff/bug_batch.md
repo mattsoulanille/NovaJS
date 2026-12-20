@@ -53,8 +53,10 @@ Matthew ruled yes on 2026-12-20: [#412](http://terrapin:3000/claude-hub/NovaJS/i
 - Check that no arriving ship fights, turns away or jumps out during the brake in a way it didn't before.
 - It is a simulation change: rule 4 and all three determinism checks apply. Say how the random draws changed.
 
-**Not yet ruled:** the ships already there when you enter (the original has them within about 800 px of the centre and moving; `INITIAL_SPAWN_HALF_SIZE` is 2,000 and they start at rest). Check the issue for Matthew's answer.
-If it is yes, do it as a separate commit, and note that `mission_ship_spawn.ts:202` uses the same constant for mission ships, which were not part of that measurement.
+**The ships already there when you enter** (Matthew also ruled yes, 2026-12-20). The original has them moving at their cruise, spread evenly with x and y each within about 800 px of the system centre (27 ships in 8 entries: at most 775 px on
+an axis, 120-1,003 px from the centre). NovaJS scatters them over `INITIAL_SPAWN_HALF_SIZE` (2,000 px) at rest (`npc_spawn_plugin.ts:988` and `:1398`). Make this a separate commit. Their heading wasn't recorded, so a random one is a
+GUESS: mark it as such. `mission_ship_spawn.ts:202` uses the same constant for mission ships, which were not part of that measurement: leave those as they are, with their own constant. Check that hostile ships starting this much closer don't
+open fire on a player before the arrival has finished.
 
 ## E. Missions and boarding: #302, #305
 
