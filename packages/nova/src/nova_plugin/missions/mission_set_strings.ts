@@ -1,5 +1,6 @@
 import { resolveNumberedResource, systemDiscoveryOperators } from './mission_ids.js';
 import { MissionMachineryContext } from './mission_machinery.js';
+import { missionCopyKeys } from '../player/index.js';
 import {
     makeControlBitHooks, NCBParseError, NCBSetHooks, runNCBSet,
 } from '../ncb/index.js';
@@ -105,16 +106,27 @@ export function makeMissionSetHooks(machinery: MissionMachineryContext,
         operators.startMission(machinery, resolveMissionId(id), outfits,
             depth + 1);
     };
+    // `Axxx` / `Fxxx` end EVERY active copy of the mission (an `Sxxx` on
+    // an active mission adds a copy, #437), in key order. UNMEASURED: the
+    // reference run that was to tell whether `A891` removes one copy or
+    // all of them never got its offer (wave 56, run `abort`). All is the
+    // less surprising reading: a string that names a mission means that
+    // mission, and stock 889's OnSuccess `A891 A892` is there to stop the
+    // ping-pong, which one copy at a time would not.
     hooks.abortMission = id => {
-        const globalId = resolveMissionId(id);
-        if (state.missions.has(globalId)) {
-            operators.abortMission(machinery, globalId, outfits, depth + 1);
+        for (const key of missionCopyKeys(state.missions,
+            resolveMissionId(id))) {
+            if (state.missions.has(key)) {
+                operators.abortMission(machinery, key, outfits, depth + 1);
+            }
         }
     };
     hooks.failMission = id => {
-        const globalId = resolveMissionId(id);
-        if (state.missions.has(globalId)) {
-            operators.failMission(machinery, globalId, outfits, depth + 1);
+        for (const key of missionCopyKeys(state.missions,
+            resolveMissionId(id))) {
+            if (state.missions.has(key)) {
+                operators.failMission(machinery, key, outfits, depth + 1);
+            }
         }
     };
     return hooks;

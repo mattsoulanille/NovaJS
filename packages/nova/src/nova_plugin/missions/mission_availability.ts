@@ -1,3 +1,4 @@
+import { missionCopyKeys } from '../player/index.js';
 import { MissionData } from 'novadatainterface/mission_data';
 import { AUTO_ABORT_FUEL_COST } from './mission_auto_abort.js';
 import { MissionContext } from './mission_context.js';
@@ -103,7 +104,8 @@ export function missionMatchesLocation(mission: MissionData,
     if (mission.availLoc !== location) {
         return false;
     }
-    if (ctx.activeMissions.has(mission.id)) {
+    // Any copy (an `Sxxx` on an active mission adds one, #437).
+    if (missionCopyKeys(ctx.activeMissions, mission.id).length > 0) {
         return false;
     }
     // AvailStel is "Which stellar objects (i.e. planets) the mission is

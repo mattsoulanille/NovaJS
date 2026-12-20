@@ -8,7 +8,7 @@ import { MissionMachineryContext } from './mission_machinery.js';
 import { checkAcceptable, makeMissionOffer, MissionOffer } from './mission_offer.js';
 import { applyPayVal } from './mission_payval.js';
 import { runMissionSetString } from './mission_set_strings.js';
-import { ActiveMission, MAX_ACTIVE_MISSIONS } from '../player/index.js';
+import { ActiveMission, MAX_ACTIVE_MISSIONS, missionSlotKey } from '../player/index.js';
 import { decodePayVal } from '../reputation/index.js';
 
 /**
@@ -102,7 +102,10 @@ export type AcceptResult =
  */
 export function acceptOffer(machinery: MissionMachineryContext,
     offer: MissionOffer, outfits?: Map<string, number>, depth = 0,
-    skipAcceptabilityCheck = false): AcceptResult {
+    skipAcceptabilityCheck = false,
+    /** The mission slot to take (missionSlotKey): an `Sxxx` copy's
+     * `<id>/<n>`; the mission's own id otherwise. */
+    slotKey: string = offer.data.id): AcceptResult {
     const { state } = machinery;
     const mission = offer.data;
     const prefix = setStringPrefix(mission);
@@ -231,7 +234,7 @@ export function acceptOffer(machinery: MissionMachineryContext,
     }
 
     const active: ActiveMission = {
-        id: mission.id,
+        id: slotKey,
         acceptedDay: ctx.currentDay,
         acceptedAt: ctx.stellar.id,
         travelPlanet: offer.travelPlanet,
@@ -286,7 +289,7 @@ export function acceptOffer(machinery: MissionMachineryContext,
                 ? AUTO_ABORT_FUEL_COST : undefined,
         } : {}),
     };
-    state.missions.set(mission.id, active);
+    state.missions.set(slotKey, active);
     // A 0-ton cargo (a passenger) comes aboard here too: it takes no
     // space, but the mission now carries it (loadMissionCargo).
     if (offer.cargoType >= 0
@@ -302,7 +305,7 @@ export function acceptOffer(machinery: MissionMachineryContext,
     }
     runMissionSetString(machinery, mission.onAccept, prefix, outfits, depth);
     state.events.push({
-        missionId: mission.id,
+        missionId: slotKey,
         missionName: mission.name,
         type: 'accepted',
         text: mission.briefText,
@@ -327,8 +330,12 @@ export function startMissionById(machinery: MissionMachineryContext,
         console.warn(`Sxxx: mission ${missionId} is not loaded; ignoring.`);
         return;
     }
-    if (state.missions.has(missionId)
-        || state.missions.size >= MAX_ACTIVE_MISSIONS) {
+    // An `Sxxx` doesn't look whether the mission is already active: it
+    // takes another slot, a copy with ships of its own, and only the
+    // 16-slot cap stops it (reference "`Sxxx` on a mission that is already
+    // active", Forgejo #437, wave 56: stock 891 / 892 sent fleet after
+    // fleet until all 16 slots were in use).
+    if (state.missions.size >= MAX_ACTIVE_MISSIONS) {
         return;
     }
     const offer = makeMissionOffer(mission, machinery.offerContext());
@@ -339,5 +346,6 @@ export function startMissionById(machinery: MissionMachineryContext,
     // Scripted starts ignore availability (cargo fit): the cap is gated
     // above. Skip the accept-time re-check so a full hold can't silently
     // block a story mission the way it blocks a board accept.
-    acceptOffer(machinery, offer, outfits, depth, true);
+    acceptOffer(machinery, offer, outfits, depth, true,
+        missionSlotKey(state.missions, mission.id));
 }
