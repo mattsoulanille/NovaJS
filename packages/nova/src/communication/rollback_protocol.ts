@@ -1921,7 +1921,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    also gains an OPTIONAL `unclocked`, which only a relay driven by hand
 //    (specs) sets: any other catchUp confirms its `settled` like a tickSync.
 //    The derived wire schema fingerprint changes (ff28554b7b3c5f04 ->
-//    083637312fe9190e), and the join gate keeps older and newer builds
+//    04642f19b9ca234c), and the join gate keeps older and newer builds
 //    apart.
 
 export const PROTOCOL_VERSION = 9;
