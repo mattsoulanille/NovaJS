@@ -7,7 +7,7 @@
 // requestAnimationFrame is replaced by a timer at HZ, so the game's ticker
 // (and with it the display world and the frame pump) runs at that rate.
 // Every display frame records the ship's drawn rotation (after the draw);
-// every frame on which a simulation snapshot replaced its MovementState
+// every frame on which a simulation snapshot replaced its rotation
 // records the simulation's rotation. Key events are dispatched on document
 // from inside the page (CDP key dispatch stalls the renderer around each
 // event, which a real key does not).
@@ -85,15 +85,16 @@ function installRecorder(hz) {
         }
         return undefined;
     };
-    let lastState;
+    let lastRotation;
     const install = () => {
         const app = window.app;
         if (!app?.ticker) { setTimeout(install, 50); return; }
-        // Ahead of the frame pump's tick: a new MovementState object is a
-        // snapshot that landed since the last frame.
+        // Ahead of the frame pump's tick: a rotation other than the one the
+        // last frame drew is a snapshot that landed since. (The rotation
+        // object: a frame updates the MovementState itself in place.)
         app.ticker.add(() => {
             const p = player();
-            if (p && p.movement !== lastState) {
+            if (p && p.movement.rotation !== lastRotation) {
                 rec.snaps.push({ t: performance.now(), rot: p.movement.rotation.angle });
             }
         }, null, 50);
@@ -101,7 +102,7 @@ function installRecorder(hz) {
         app.ticker.add(() => {
             const p = player();
             if (!p) return;
-            lastState = p.movement;
+            lastRotation = p.movement.rotation;
             rec.frames.push({
                 t: performance.now(), rot: p.movement.rotation.angle,
                 rate: p.physics?.turnRate,
