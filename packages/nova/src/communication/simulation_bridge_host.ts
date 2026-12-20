@@ -109,6 +109,13 @@ const RESYNC_RETRY_MS = 3_000;
 const OFFLINE_JOIN_TIMEOUT_MS = 5_000;
 const RESYNC_MAX_ATTEMPTS = 8;
 /**
+ * A system entry gives up sooner than a resync, after about a minute: its
+ * player looks at a black screen the whole time and has no game yet to keep
+ * (a dead socket is replaced within seconds, and this peer's requests then
+ * go over the new one).
+ */
+const JOIN_MAX_ATTEMPTS = 3;
+/**
  * Staging an insertion record loads game data over the network on
  * browser peers; a single failed fetch must not silently drop the
  * record — a peer missing one entity diverges permanently (the other
@@ -1109,7 +1116,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * with none left, gives up for good and returns false. */
     private async mayRetry(attempt: number, what: 'join' | 'resync') {
         this.logRollbackEvent(`${what}Retry`, { attempt });
-        if (attempt >= this.resyncMaxAttempts) {
+        if (attempt >= (what === 'resync' ? this.resyncMaxAttempts
+            : Math.min(this.resyncMaxAttempts, JOIN_MAX_ATTEMPTS))) {
             console.error(`The ${what} failed after ${attempt} attempts`);
             // Terminal (#333): stepping on from here would play
             // the bare genesis world — no player ship, the clock
