@@ -29,8 +29,22 @@ const SYNC_WINDOW_MS = 4000;
 // TICK_SYNC_INTERVAL_MS), and the window should still span its 4 s.
 const SYNC_SAMPLES = 16;
 /**
+ * After a silence of this long (four syncs), what the estimate stood at
+ * counts as one more sync of this moment. A worker that was busy for seconds,
+ * or a link that stalled, then gets all the syncs that queued up at once,
+ * each as late as it waited; with those from before too old to count, the
+ * estimate fell by up to a sync interval just as the player's first keys
+ * were stamped by it.
+ */
+const SYNC_SILENCE_MS = 1000;
+/** Syncs closer together than this were queued somewhere. */
+const SYNC_QUEUED_MS = 100;
+/**
  * A sync this many ticks (scaled by speed) BELOW the estimate is not a
- * late message but a different clock: it replaces the history at once.
+ * late message but a different clock (a server that stood still for longer
+ * than it catches up): it replaces the history at once. Unless it was
+ * queued, or is the first after a silence, which may just be late by it. One
+ * below the sync before it is always a different clock.
  */
 const SYNC_RESET_TICKS = 60;
 
@@ -55,6 +69,8 @@ export class RoomClock {
 
     /** Recent syncs, oldest first (see SYNC_WINDOW_MS). */
     private samples: ClockSample[] = [];
+    /** The newest sync, as it came. */
+    private lastSync?: ClockSample;
     /** Lightly smoothed pacing drift; tickSync arrival jitter shifts
      * the raw estimate by a tick or two frame to frame. */
     private smoothedDrift?: number;
@@ -70,12 +86,23 @@ export class RoomClock {
     /** Records the server's canonical tick as of `now`. */
     sync(tick: number, now = performance.now()) {
         const estimate = this.estimatedServerTick(now);
-        if (estimate !== undefined
-            && tick < estimate - SYNC_RESET_TICKS * this.nextSpeed) {
-            this.samples = [];
+        if (estimate !== undefined && this.lastSync) {
+            const sinceLast = now - this.lastSync.at;
+            const silence = sinceLast > SYNC_SILENCE_MS;
+            if (tick < this.lastSync.tick
+                || (!silence && sinceLast >= SYNC_QUEUED_MS
+                    && tick < estimate - SYNC_RESET_TICKS * this.nextSpeed)) {
+                this.samples = [];
+            } else if (silence) {
+                this.samples = [{ tick: estimate, at: now }];
+            }
         }
+        this.lastSync = { tick, at: now };
+        // (One that says no more than the new one is of no more use, and a
+        // queue of them must not push out one that is.)
         this.samples = this.samples
-            .filter(sample => now - sample.at <= SYNC_WINDOW_MS)
+            .filter(sample => now - sample.at <= SYNC_WINDOW_MS
+                && this.extrapolate(sample, now - sample.at) > tick)
             .slice(-(SYNC_SAMPLES - 1));
         this.samples.push({ tick, at: now });
     }
@@ -86,6 +113,7 @@ export class RoomClock {
      */
     reset() {
         this.samples = [];
+        this.lastSync = undefined;
         this.smoothedDrift = undefined;
     }
 
@@ -99,7 +127,8 @@ export class RoomClock {
      */
     setSpeed(state: RoomSpeedState, syncTick?: number, now = performance.now()) {
         if (syncTick !== undefined) {
-            this.samples = [{ tick: syncTick, at: now }];
+            this.lastSync = { tick: syncTick, at: now };
+            this.samples = [this.lastSync];
         } else {
             this.samples = this.samples.slice(-1);
         }

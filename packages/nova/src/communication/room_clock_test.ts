@@ -182,14 +182,43 @@ describe('RoomClock', () => {
         it('forgets late anchors after the window, so a server that runs '
             + 'slow is followed', () => {
             const clock = new RoomClock();
-            clock.sync(0, 0);
+            clock.sync(15, at(15));
             // From here the server's clock runs 10 ticks behind the
             // extrapolation; within the window the early anchor wins ...
-            clock.sync(50, at(60));
-            expect(clock.estimatedServerTick(at(60))).toBeCloseTo(60, 6);
+            for (let tick = 60; tick <= 240; tick += 15) {
+                clock.sync(tick - 10, at(tick));
+                expect(clock.estimatedServerTick(at(tick))).toBeCloseTo(tick, 6);
+            }
             // ... and once it ages out the slower clock is the estimate.
-            clock.sync(290, at(300));
-            expect(clock.estimatedServerTick(at(300))).toBeCloseTo(290, 6);
+            clock.sync(250, at(260));
+            expect(clock.estimatedServerTick(at(260))).toBeCloseTo(250, 6);
+        });
+
+        it('keeps its estimate through a silence, whatever queued up '
+            + 'meanwhile', () => {
+            const clock = new RoomClock();
+            clock.sync(90, at(90));
+            clock.sync(100, at(105));
+            // Busy for ten seconds, then all forty syncs at once, the last
+            // of them sent 10 ticks before.
+            for (let tick = 110; tick <= 695; tick += 15) {
+                clock.sync(tick, at(705));
+            }
+            expect(clock.estimatedServerTick(at(705))).toBeCloseTo(705, 6);
+            // As long as any other sync counts.
+            for (let tick = 720; tick <= 960; tick += 15) {
+                clock.sync(tick - 8, at(tick));
+            }
+            expect(clock.estimatedServerTick(at(960))).toBeCloseTo(952, 6);
+        });
+
+        it('follows a server that lost time, from its second sync on', () => {
+            const clock = new RoomClock();
+            clock.sync(100, at(100));
+            // It stood still for 900 ticks and caught up 600 of them.
+            clock.sync(700, at(1000));
+            clock.sync(715, at(1015));
+            expect(clock.estimatedServerTick(at(1015))).toBeCloseTo(715, 6);
         });
 
         it('takes a far-lower clock at once (a new timeline, not a late '

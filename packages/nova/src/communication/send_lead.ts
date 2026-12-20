@@ -63,6 +63,9 @@ export const LEAD_SLEW_MS_PER_S = 10;
 export class SendLead {
     private samples: { roundTripMs: number, at: number }[] = [];
     private target?: number;
+    /** The round trip it goes by: the median (above). Undefined until one is
+     * measured. */
+    roundTripMs?: number;
     private current?: number;
     private currentAt = 0;
 
@@ -75,6 +78,7 @@ export class SendLead {
     private reset() {
         this.samples = [];
         this.target = undefined;
+        this.roundTripMs = undefined;
         this.current = this.remembered === undefined
             || !Number.isFinite(this.remembered) ? undefined
             : clampLead(this.remembered);
@@ -86,8 +90,8 @@ export class SendLead {
         this.samples.push({ roundTripMs, at: now });
         const sorted = this.samples.map(sample => sample.roundTripMs)
             .sort((a, b) => a - b);
-        this.target = clampLead(
-            MIN_LEAD_MS + sorted[(sorted.length - 1) >> 1]! / 2);
+        this.roundTripMs = sorted[(sorted.length - 1) >> 1]!;
+        this.target = clampLead(MIN_LEAD_MS + this.roundTripMs / 2);
     }
 
     /**

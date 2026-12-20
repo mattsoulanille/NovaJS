@@ -138,6 +138,11 @@ const CATCH_UP_PASSES = 4;
  * four a second, so every other one.
  */
 const PROBE_INTERVAL_MS = 400;
+/**
+ * What a record's way to the relay may take longer than the measured round
+ * trip (earliestStamp): the jitter of an ordinary connection, and a frame.
+ */
+const TRIP_MARGIN_MS = 100;
 /** A probe unanswered this long was lost with its connection. */
 const PROBE_TIMEOUT_MS = 10_000;
 /**
@@ -894,8 +899,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * got there: a control lag of all it was behind.) The exceptions:
      *
      *  - further behind than the window, the first tick that will still be
-     *    open when the record arrives, for which the longest lead allows; a
-     *    record before it would come back moved;
+     *    open when the record arrives; a record before it would come back
+     *    moved. (The clock's estimate is as old as the way here, so by then
+     *    the clock is a whole round trip past it.);
      *  - in the batch of a catch-up, its last tick: the player pressed the
      *    key now, not at the start of the time the batch makes up for, all
      *    of which it would act through before the next frame is drawn;
@@ -910,8 +916,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         if (this.entryTarget > -Infinity) {
             return Math.max(this.entryTarget, clockNext);
         }
-        const arrival = this.roomClock.estimatedServerTick(
-            undefined, MAX_LEAD_MS)!;
+        const { roundTripMs } = this.roomClock.lead;
+        const arrival = this.roomClock.estimatedServerTick(undefined,
+            roundTripMs === undefined ? MAX_LEAD_MS
+                : roundTripMs + TRIP_MARGIN_MS)!;
         const firstOpen = Math.ceil(arrival) + 1 - this.openTicks;
         const catchingUp = count * SIMULATION_STEP_MS
             / this.roomClock.speedAt(batchEnd) > ORDINARY_BATCH_MS;

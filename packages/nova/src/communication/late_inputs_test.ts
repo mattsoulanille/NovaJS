@@ -539,6 +539,36 @@ describe('the settle window', () => {
         expect(room.desyncs).toEqual([]);
     }, 240_000);
 
+    /** How many of a peer's records the relay logged elsewhere than where it
+     * had applied them. */
+    function moved(peer: Peer) {
+        const stamped = new Map(peer.sent.map(record => [record.seq, record.tick]));
+        return room.logged.filter(record => record.peerId === peer.uuid
+            && record.tick !== stamped.get(record.seq)).length;
+    }
+
+    it('leaves a player far from the server its inputs when its machine was '
+        + 'busy for seconds, and when it cannot keep up', async () => {
+        room = new Room(47);
+        const far = await room.enter('far', { delayMs: 250 });
+        const tap = tapper(room, 0.5);
+        await room.run(3000, tap);
+        // A hidden tab: the first keys back come before the clock has
+        // caught up.
+        for (let i = 0; i < 3; i++) {
+            far.busyUntil = room.now + 5000;
+            await room.run(6500, tap);
+        }
+        expect(`hidden ${moved(far)}`).toBe('hidden 0');
+        far.ticksPerSecond = 50;
+        await room.run(9000, tap);
+        expect(room.relay.tick - frame(far.world)).toBeGreaterThan(
+            room.relay.tick - room.relay.settledTick);
+        expect(`slow ${moved(far)}`).toBe('slow 0');
+        expectAllAlike(await room.settle());
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
+
     it('fits the rollback ring at 2x, with a second of stalled traffic to '
         + 'spare', () => {
         const at2x = (ms: number) => Math.ceil(ms / SIMULATION_STEP_MS * 2);
@@ -553,7 +583,7 @@ describe('the settle window', () => {
 describe('the tick a key goes on, for a peer behind the room\'s clock', () => {
     /** A host at tick 100, told the clock stands at `tick`. */
     function behind(tick: number) {
-        spyOn(performance, 'now').and.returnValue(1000);
+        const clock = spyOn(performance, 'now').and.returnValue(1000);
         const comm = new MockCommunicator('me');
         comm.peers.current.next(new Set(['server', 'me']));
         const stamps: number[] = [];
@@ -571,12 +601,18 @@ describe('the tick a key goes on, for a peer behind the room\'s clock', () => {
         host.step(100);
         comm.messages.next({ source: 'server', message: wrapRollbackMessage(
             { kind: 'tickSync', tick, settled: tick - 60 }) });
+        /** Answers the host's round-trip probe, this long after it. */
+        const answerProbe = (roundTripMs: number) => {
+            clock.and.returnValue(1000 + roundTripMs);
+            comm.messages.next({ source: 'server', message: wrapRollbackMessage(
+                { kind: 'inputLog', records: [] }) });
+        };
         const press = (count: number) => {
             host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
             host.step(count);
             return stamps.at(-1);
         };
-        return { press };
+        return { press, answerProbe };
     }
 
     it('is its own next one, so that the ship answers at once', () => {
@@ -586,8 +622,14 @@ describe('the tick a key goes on, for a peer behind the room\'s clock', () => {
     });
 
     it('is one the relay will still have open when the record arrives', () => {
-        // Settled: 140. It has the longest lead, 18 ticks, to get there.
-        expect(behind(200).press(1)).toBe(200 - 60 + 18 + 1);
+        // Settled: 140. With nothing measured it has the longest lead, 18
+        // ticks, to get there.
+        const { press, answerProbe } = behind(200);
+        expect(press(1)).toBe(200 - 60 + 18 + 1);
+        // The clock has gone 29.4 ticks on since. The record takes 490 ms,
+        // and has 100 to spare: 35.4 ticks more.
+        answerProbe(490);
+        expect(press(1)).toBe(265 - 60 + 1);
     });
 
     it('is the last of a catch-up\'s batch, not the first', () => {
