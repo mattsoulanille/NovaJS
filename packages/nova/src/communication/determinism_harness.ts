@@ -16,7 +16,7 @@ import { makeShip } from "../nova_plugin/ship/index.js";
 import { PlayerShipSelector, ControlledByComponent } from '../nova_plugin/player/index.js';
 import { makeSystem } from "../nova_plugin/make_system.js";
 import { SIMULATION_DIGEST_RESOURCES } from "../nova_plugin/snapshot_policies.js";
-import { Platform } from "../nova_plugin/core/index.js";
+import { Platform, staleDerivedComponents } from "../nova_plugin/core/index.js";
 import { GameDataAggregator } from "../server/parsing/game_data_aggregator.js";
 
 /**
@@ -116,6 +116,11 @@ export async function compareWorlds(worldA: World, worldB: World, steps: number,
         worldB.step();
         if (i % 10 === 0) {
             await new Promise(resolve => setImmediate(resolve));
+            // (What a restore would change is a fork the digest cannot see.)
+            const stale = staleDerivedComponents(worldA);
+            if (stale.length > 0) {
+                return { divergedAtStep: i, differences: stale, stepsRun: i };
+            }
         }
         const hashA = digest(worldA);
         const hashB = digest(worldB);

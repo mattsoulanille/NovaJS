@@ -5,7 +5,7 @@ import { EncodedEntity, SerializerResource, formatIoTsErrors } from 'nova_ecs/pl
 import { Entity } from 'nova_ecs/entity';
 import { World } from 'nova_ecs/world';
 import { CargoComponent } from '../ship/index.js';
-import { deriveEntityComponents } from '../core/index.js';
+import { deriveEntityComponents, SimulationGameDataResource } from '../core/index.js';
 import { addDays, PlayerNamesComponent, sanitizeShipName } from '../player/index.js';
 import { ActiveMission, ActiveMissionType, CreditsComponent, GameDateComponent, MissionsComponent, MAX_ACTIVE_MISSIONS } from '../player/index.js';
 import {
@@ -14,12 +14,11 @@ import {
 } from '../ncb/index.js';
 import { MissionShipComponent } from '../player/index.js';
 import { NpcComponent } from '../npc/index.js';
-import { OutfitsStateComponent } from '../ship/index.js';
+import { outfitsEdited, OutfitsStateComponent } from '../ship/index.js';
 import { addRecordIn, LegalGeographyResource } from '../reputation/index.js';
 import { LegalRecordsComponent } from '../reputation/index.js';
-import { ShipPhysicsComponent } from '../ship/index.js';
 import { SystemHoldComponent } from '../npc/index.js';
-import { TargetComponent, WeaponsStateComponent } from '../ship/index.js';
+import { TargetComponent } from '../ship/index.js';
 import { findControlledEntity } from '../player/index.js';
 import { releaseAbortedMissionShips } from './mission_ship_release.js';
 import {
@@ -765,11 +764,10 @@ export function applySetStringEffects(world: World, uuid: string,
                 outfits.delete(id);
             }
         }
-        // The same re-derivation MissionSession.commit does when outfits
-        // change: weapons and physics are computed FROM the outfit set,
-        // so they are dropped and rebuilt by their provider systems.
-        player.components.delete(WeaponsStateComponent);
-        player.components.delete(ShipPhysicsComponent);
+        const gameData = world.resources.get(SimulationGameDataResource);
+        if (gameData) {
+            outfitsEdited(player, gameData, effects.outfitsDelta ?? []);
+        }
     }
 
     // Cxxx / Exxx / Hxxx: the hull is replaced at the same uuid, carrying

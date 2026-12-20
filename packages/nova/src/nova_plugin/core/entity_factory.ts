@@ -1,6 +1,7 @@
 import { Component, UnknownComponent } from "nova_ecs/component";
 import { Entity } from "nova_ecs/entity";
 import { Resource } from "nova_ecs/resource";
+import { SnapshotPoliciesResource } from "nova_ecs/plugins/snapshot_plugin";
 import { World } from "nova_ecs/world";
 import { SimulationGameDataInterface } from "../../client/gamedata/simulation_game_data.js";
 import { SimulationGameDataResource } from "./game_data_resource.js";
@@ -154,4 +155,38 @@ export function deriveEntityComponents(world: World, entity: Entity) {
         entity._derivedWorld = world;
         entity._derivedCount = totalCount;
     }
+}
+
+/**
+ * What a restore of this world would change (a check for specs): the derived
+ * components that snapshots leave out ('skip') and that are not what their
+ * deriver makes of the entity as it now stands, one line each. Between two
+ * ticks there must be none. A restore derives them anew, so a world that
+ * rolled back or joined and one that never did would differ from here on,
+ * and the digest, which does not cover them, would not say so.
+ */
+export function staleDerivedComponents(world: World): string[] {
+    const policies = world.resources.get(SnapshotPoliciesResource);
+    const gameData = world.resources.get(SimulationGameDataResource);
+    if (!policies || !gameData) {
+        return [];
+    }
+    const skipped = (world.resources.get(EntityDeriversResource) ?? [])
+        .filter(({ provided }) =>
+            policies.components.get(provided)?.policy === 'skip');
+    const stale: string[] = [];
+    for (const [uuid, entity] of world.entities) {
+        for (const { provided, requires, derive } of skipped) {
+            if (!requires.every(component => entity.components.has(component))) {
+                continue;
+            }
+            const live = JSON.stringify(entity.components.get(provided));
+            const derived = JSON.stringify(derive(entity, gameData));
+            if (live !== derived) {
+                stale.push(`${uuid} ${provided.name}: ${live}, and a restore `
+                    + `makes it ${derived}`);
+            }
+        }
+    }
+    return stale;
 }

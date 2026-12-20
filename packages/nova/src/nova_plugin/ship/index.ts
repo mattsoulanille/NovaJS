@@ -19,6 +19,7 @@ export * from './disabled_component.js';
 export * from './health_plugin.js';
 export * from './target_component.js';
 export * from './ship_plugin.js';
+export * from './outfit_edits.js';
 export * from './cargo_plugin.js';
 export * from './fleet_pool.js';
 export * from './fleet_holds.js';

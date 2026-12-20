@@ -27,7 +27,7 @@ import { WeaponEntries, WeaponLocalState, WeaponsComponent } from './fire_weapon
 import { SimulationGameDataResource } from '../core/index.js';
 import { ArmorComponent, FuelComponent } from '../ship/index.js';
 import { OutfitsState, OutfitsStateComponent, OutfitWeaponProvider } from '../ship/index.js';
-import { refreshShipPhysics } from '../ship/index.js';
+import { outfitsEdited } from '../ship/index.js';
 import { BayFighterComponent } from '../ship/index.js';
 import { JumpComponent, SelectStellarSystem } from '../travel/index.js';
 import { PlatformResource } from '../core/index.js';
@@ -228,8 +228,7 @@ function hasAmmo(ammoType: AmmoType, outfits: OutfitsState | undefined,
 
 /**
  * Spends one round of `ammoType`. Returns the outfit whose count went down
- * (an in-place edit: the caller re-derives the ship's physics with
- * refreshShipPhysics), or undefined when no outfit count changed.
+ * (an in-place edit: the caller follows it up with outfitsEdited), or undefined when no outfit count changed.
  */
 function consumeAmmo(ammoType: AmmoType, outfits: OutfitsState | undefined,
     fuel: Stat | undefined, gameData: SimulationGameDataInterface)
@@ -262,7 +261,7 @@ function consumeAmmo(ammoType: AmmoType, outfits: OutfitsState | undefined,
  * A spent round of ammo that carries physics (the plug-in Singularity
  * Torpedo: Accel -0.36 a round) changes the ship's derived physics, and
  * consumeAmmo's in-place edit fires nothing that would re-derive them:
- * see refreshShipPhysics.
+ * see outfitsEdited.
  */
 function refreshAfterSpend(entities: ReadonlyMap<string, Entity>, uuid: string,
     gameData: SimulationGameDataInterface, spentOutfitId: string | undefined) {
@@ -271,7 +270,7 @@ function refreshAfterSpend(entities: ReadonlyMap<string, Entity>, uuid: string,
     }
     const ship = entities.get(uuid);
     if (ship) {
-        refreshShipPhysics(ship, gameData, [spentOutfitId]);
+        outfitsEdited(ship, gameData, [[spentOutfitId, -1]], { rounds: true });
     }
 }
 

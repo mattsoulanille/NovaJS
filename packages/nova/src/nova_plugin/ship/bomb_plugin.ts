@@ -19,8 +19,8 @@ import { ZeroArmorEvent } from './death_plugin.js';
 import { ExplodingComponent } from './exploding_component.js';
 import { ArmorComponent, ShieldComponent } from './health_plugin.js';
 import { JunkUpkeepSystem } from './junk_upkeep.js';
-import { OutfitsState, OutfitsStateComponent } from './outfit_plugin.js';
-import { refreshShipPhysics } from './ship_plugin.js';
+import { outfitsEdited } from './outfit_edits.js';
+import { OutfitsStateComponent } from './outfit_plugin.js';
 
 /**
  * ============================================================================
@@ -109,29 +109,13 @@ export function clearBombFuses(ship: Entity): void {
     ship.components.delete(BombFusesComponent);
 }
 
-/** Whether a ship component other than its physics is derived from this
- * outfit (the ProvideFromCache systems that watch OutfitsState). */
-function feedsDerivedState(outfit: OutfitData): boolean {
-    return Object.keys(outfit.weapons).length > 0 || outfit.ammoFor !== null
-        || outfit.jamming.some(strength => strength !== 0)
-        || outfit.cloak.isCloak || outfit.cloakScanner.isCloakScanner
-        || outfit.repairSystem || outfit.iff;
-}
-
-/**
- * Takes every copy of `outfit` off a ship in flight. The counts are edited
- * in place, as a spent round is (refreshShipPhysics says why: replacing
- * them would reset every weapon's reload), unless the outfit also feeds one
- * of the ship's derived components, which then have to be derived anew.
- */
-function useUpOutfit(ship: Entity, outfits: OutfitsState, outfit: OutfitData,
+/** Takes every copy of `outfit` off a ship in flight. */
+function useUpOutfit(ship: Entity, outfit: OutfitData,
     gameData: SimulationGameDataInterface) {
-    outfits.delete(outfit.id);
-    if (feedsDerivedState(outfit)) {
-        ship.components.set(OutfitsStateComponent, new Map(outfits));
-    } else {
-        refreshShipPhysics(ship, gameData, [outfit.id]);
-    }
+    const outfits = ship.components.get(OutfitsStateComponent);
+    const count = outfits?.get(outfit.id)?.count ?? 0;
+    outfits?.delete(outfit.id);
+    outfitsEdited(ship, gameData, [[outfit.id, -count]]);
 }
 
 /** Burns the fuses of the bombs aboard each player's ship. */
@@ -183,7 +167,7 @@ export const BombSystem = new System({
             fuses.delete(bomb.id);
             const count = outfits.get(bomb.id)?.count ?? 1;
             const lethal = bomb.bomb !== null;
-            useUpOutfit(entity, outfits, bomb, gameData);
+            useUpOutfit(entity, bomb, gameData);
             if (lethal) {
                 // As a self-destruct (SelfDestructSystem). The event comes
                 // after ZeroArmorEvent, so the bomb's line is the one that

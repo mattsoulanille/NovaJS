@@ -106,10 +106,11 @@ export function deriveShipPhysics(shipData: ShipData,
 
 /**
  * Brings a ship's ShipPhysicsComponent back in line with its outfits after
- * an IN-PLACE edit of their counts: an ammo round spent (weapon_plugin
- * consumeAmmo), a fighter refunded to its bay (bay_plugin), rounds
- * plundered (boarding_plugin). Call it with each outfit whose count moved;
- * it does nothing unless one of them carries physics (outfitChangesPhysics)
+ * an IN-PLACE edit of their counts. Only for outfitsEdited (outfit_edits.ts),
+ * which whatever makes such an edit calls: an ammo round spent
+ * (weapon_plugin consumeAmmo), a fighter refunded to its bay (bay_plugin),
+ * rounds plundered (boarding_plugin). `editedOutfitIds` is each outfit whose
+ * count moved; it does nothing unless one of them carries physics (outfitChangesPhysics)
  * and the derived physics actually differ, so ordinary ammo costs nothing.
  *
  * WHY: those edits are in place on purpose (reassigning OutfitsState would
