@@ -159,8 +159,9 @@ export class World {
     private systemsDirty = false;
     private stepSerialCount = 0;
     /**
-     * How many times `step()` has been called on THIS world object: a
-     * token that changes with every step, for caches of derived data
+     * How many times `step()` has been called on THIS world object (and how
+     * many times a stepped one was restored): a token that changes with
+     * every step, for caches of derived data
      * that are only valid within one step (e.g. a spatial index a system
      * builds over a query's positions). It is NOT simulation state: it
      * is never snapshotted, hashed or restored, so a rollback that
@@ -287,6 +288,13 @@ export class World {
     /** @internal Suppress Add/Delete/Change event queuing during snapshot restore. */
     _setRestoring(flag: boolean): void {
         this.restoring = flag;
+        if (!flag && this.stepSerialCount > 0) {
+            // What was cached for the last step is not true of this state.
+            this.stepSerialCount++;
+        }
+        if (!flag) {
+            this.queries.dropResults();
+        }
     }
 
     /** @internal True when any system or external subscriber listens to `event`. */

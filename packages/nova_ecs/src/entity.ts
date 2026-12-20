@@ -116,6 +116,8 @@ export class Entity {
     _structVersion = 0;
     /** @internal Per-entity snapshot classification cache managed by snapshot_plugin.ts. */
     _snapCache?: unknown;
+    /** @internal What the derived components were derived from, managed by snapshot_plugin.ts. */
+    _derivedFrom?: unknown;
     /** @internal Per-entity hash metadata cache managed by world_hash.ts. */
     _hashCache?: unknown;
     /** @internal Last `_structVersion` at which `deriveEntityComponents` reached fixpoint. */
@@ -134,9 +136,10 @@ export class Entity {
      * Map appends). Query results are iterated in this order, so
      * per-entity system order is a function of world state alone —
      * not of the order in which entities gained a query's components
-     * (#41). Snapshot restore re-inserts entities in world order, so
-     * a rolled-back or late-joined world reproduces the same relative
-     * sequence.
+     * (#41). An in-memory restore gives every entity the number it had
+     * at the snapshot, and a wire restore inserts the entities in world
+     * order, so a rolled-back or late-joined world reproduces the same
+     * relative sequence.
      */
     readonly insertionOrder: number = -1;
 
