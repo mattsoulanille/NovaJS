@@ -18,6 +18,8 @@
  *           (the control: does a done fleet come back by itself?)
  *   top     the pair with ShipStart -1 ("on top of nav default 1", the port) in
  *           place of the stock 1 ("jump in"): wave 40's R15 had -1
+ *   abort   the pair, and 892's OnShipDone also sets bit 9361, which offers mïsn
+ *           997 at the next landing, OnAccept `A891`: does it end one copy or all?
  *   accept  #303: përs 225 in sÿst 1488 (wave 48's in-flight offer rig) hails
  *           with LinkMission 1066, which has one GREEN ship of its own
  *           (ShipSyst -1, ShipStart -1) and OnAccept `S1027 S997`: one YELLOW
@@ -28,7 +30,7 @@ import { colourBolt, dude, kit, none4, over, pad, shotArt, zero4 } from "./w55_l
 import w48 from "./w48_pers225.mjs";
 
 const MODE = process.env.W56_B ?? "pair";
-if (!["pair", "chain", "top", "accept"].includes(MODE)) throw new Error(`unknown W56_B ${MODE}`);
+if (!["pair", "chain", "top", "abort", "accept"].includes(MODE)) throw new Error(`unknown W56_B ${MODE}`);
 const weak = { shield: 0, armor: 25, shieldRecharge: 0, armorRecharge: 0, fuel: 3000, flags: 0, flags2: 0, flags3: 0, strength: 10, deathDelay: 10 };
 const still = { ...weak, speed: 0, accel: 0, turn: 0, ai: 1, weapons: none4, weaponCounts: zero4, weaponAmmo: zero4 };
 const fleet = { ...weak, speed: 900, accel: 900, turn: 60, ai: 3, weapons: pad([350], 4), weaponCounts: pad([1], 4, 0), weaponAmmo: zero4 };
@@ -45,11 +47,17 @@ const accept = [
     over("mïsn", 1027, { shipDude: 561 }),
     { type: "mïsn", id: 997, name: "W56 red jump-in", clone: "mïsn:128", set: { ...kit("mïsn", 1027).set, shipDude: 562, shipStart: 1 } },
 ];
+const enders = MODE !== "abort" ? [] : [
+    { type: "mïsn", id: 997, name: "W56 ender", clone: "mïsn:128", set: { ...kit("mïsn", 1026).set, availBits: "b9361", onAccept: "!b9361 A891",
+        shipCount: -1, shipDude: -1, shipGoal: -1, onShipDone: "" } },
+    { type: "dësc", id: 4000 + 997 - 128, text: "W56 ender: A891." },
+];
 const pair = [
+    ...enders,
     over("wëap", 360, { beamLength: 380, reload: 15 }), // the player's beam reaches only what is on screen, so every kill is seen
     ...shotArt(), colourBolt(350, "white", { duration: 30 }),
     over("shïp", 721, fleet), over("shïp", 724, fleet), dude(560, "W56 Red", 721, 362, 3), dude(561, "W56 Yellow", 724, 362, 3),
     stock(891, { shipDude: 560, shipCount: 2, ...top }),
-    stock(892, { shipDude: 561, shipCount: 3, ...top, ...(MODE === "chain" ? { onShipDone: "" } : {}) }),
+    stock(892, { shipDude: 561, shipCount: 3, ...top, ...(MODE === "chain" ? { onShipDone: "" } : MODE === "abort" ? { onShipDone: "S891 b9361" } : {}) }),
 ];
 export default { name: `w56-pingpong-${MODE}`, resources: MODE === "accept" ? accept : [...common, ...pair] };
