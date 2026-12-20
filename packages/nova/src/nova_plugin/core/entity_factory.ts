@@ -23,6 +23,11 @@ export interface EntityDeriver<Data = unknown> {
     /** Components the entity must already have for this to apply. */
     requires: readonly UnknownComponent[];
     /**
+     * A restore keeps a derived component when its snapshot policy's
+     * `derivedFrom` inputs are unchanged (snapshot_policies.ts). A deriver
+     * that comes to read anything besides those inputs and game data must
+     * add it there, or a restore keeps a stale component and worlds fork.
+     *
      * Derives the component from pre-warmed game data caches. Returns
      * undefined if the data is not available (completeEntity treats
      * this as an error, since it loads the entity's data first).
