@@ -74,17 +74,34 @@ export function pointDefenseFlockFacts(uuid: string, entity: Entity,
     rule: PointDefenseRule,
     getEntity: (uuid: string) => Entity | undefined):
     { inFlock: boolean, targetCovered: boolean } {
+    return {
+        inFlock: pointDefenseInFlock(uuid, entity, isShip, viewerUuid,
+            sourceUuid, getEntity),
+        targetCovered: pointDefenseTargetCovered(entity, isShip, sourceUuid,
+            rule, getEntity),
+    };
+}
+
+/** pointDefenseFlockFacts's `inFlock` alone. */
+export function pointDefenseInFlock(uuid: string, entity: Entity,
+    isShip: boolean, viewerUuid: string, sourceUuid: string,
+    getEntity: (uuid: string) => Entity | undefined): boolean {
     const launcher = isShip ? undefined
         : entity.components.get(OwnerComponent)?.owner;
-    const inFlock = isInFlock(uuid, viewerUuid, getEntity)
+    return isInFlock(uuid, viewerUuid, getEntity)
         || (viewerUuid !== sourceUuid
             && isInFlock(uuid, sourceUuid, getEntity))
         || (launcher !== undefined && launcher !== uuid
             && sameFlock(launcher, sourceUuid, getEntity));
-    const targetCovered = !isShip && pointDefenseCovers(
+}
+
+/** pointDefenseFlockFacts's `targetCovered` alone. */
+export function pointDefenseTargetCovered(entity: Entity, isShip: boolean,
+    sourceUuid: string, rule: PointDefenseRule,
+    getEntity: (uuid: string) => Entity | undefined): boolean {
+    return !isShip && pointDefenseCovers(
         entity.components.get(TargetComponent)?.target, sourceUuid, rule,
         getEntity);
-    return { inFlock, targetCovered };
 }
 
 /**
