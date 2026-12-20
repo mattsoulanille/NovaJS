@@ -203,7 +203,8 @@ export function watchPlayerDeath(world: World, saves: PlayerPersistence,
      *   - a DeathEvent's hold is under way in this world (finishKill
      *     settles it), or
      *   - it is out of the world (the death's removal; with no ship there
-     *     is nothing a save could write anyway), or
+     *     is nothing a save could write anyway), before the end of its
+     *     death sequence plus DEATH_SEQUENCE_MARGIN_MS of sim time, or
      *   - it is in the world with its armor no higher than just after the
      *     hit and not full (a dying ship gets nothing back, and only a
      *     respawn refills it: armorFullyRestored), before the end of its
@@ -219,17 +220,24 @@ export function watchPlayerDeath(world: World, saves: PlayerPersistence,
         if (hit === undefined) {
             return false;
         }
+        const now = world.resources.get(SimulationTimeResource)?.time;
+        const inSequence = now === undefined
+            || now <= hit.ends + DEATH_SEQUENCE_MARGIN_MS;
         const ship = world.entities.get(hit.uuid);
         if (!ship) {
-            return true;
+            // Out of the world: hold for the death sequence, not for good.
+            // A real death keeps saves held through the DeathEvent's
+            // `pending`, and with no player ship a save writes nothing;
+            // a hit taken back whose ship came back under another uuid
+            // must not stop saves until the next jump.
+            return inSequence;
         }
         const armor = ship.components.get(ArmorComponent);
         if (armorFullyRestored(armor)
             || (armor !== undefined && armor.current > hit.armor)) {
             return false;
         }
-        const now = world.resources.get(SimulationTimeResource)?.time;
-        return now === undefined || now <= hit.ends + DEATH_SEQUENCE_MARGIN_MS;
+        return inSequence;
     };
     const zeroArmor = world.events.get(ZeroArmorEvent).subscribe(
         ({ data, entities }) => {
