@@ -339,7 +339,11 @@ async function run({ rtt, jitter, hz, speed }) {
         spikes: SPIKES });
     const browser = await puppeteer.launch({
         executablePath: CHROME, headless: true, protocolTimeout: 180000,
-        args: ['--use-angle=metal', '--mute-audio', '--disable-background-timer-throttling',
+        // Metal on a Mac; elsewhere (Linux, no GPU) software GL, without
+        // which PIXI finds no renderer and the page never enters space.
+        args: [...(process.platform === 'darwin' ? ['--use-angle=metal']
+            : ['--use-gl=angle', '--use-angle=swiftshader',
+                '--enable-unsafe-swiftshader', '--no-sandbox']), '--mute-audio', '--disable-background-timer-throttling',
             '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
             '--window-size=1400,900'],
         defaultViewport: { width: 1400, height: 900 },
