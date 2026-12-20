@@ -86,6 +86,22 @@ export interface DesyncInfo {
  */
 export const SETTLE_WINDOW_MS = 1000;
 /**
+ * A STALL OF THE SERVER'S OWN must not use the window up. When the event loop
+ * has stood still (a collection, another room's archive), the clock catches
+ * up at once, but what came in meanwhile is still waiting to be read, and is
+ * judged by the settled tick of the moment it is. So the settled tick goes by
+ * the clock of this many firings of the clock's timer ago, plus
+ * SETTLE_BURST_MS: after a stall it stays where it was until the loop has
+ * gone round that often, 50 ms of reading. (Several, not one: a compressed
+ * message is inflated on another thread, and the next one of its socket only
+ * after it.) While the loop keeps up, the sum is past the clock, and the
+ * settled tick is exactly a window behind it.
+ */
+const SETTLE_READ_FIRINGS = 3;
+/** What the settled tick may advance by before the loop has gone round: the
+ * most a stall costs a record of its window. */
+const SETTLE_BURST_MS = 100;
+/**
  * How long (in 1x ticks; scaled by `activeSpeed` so wall time stays ~10s at
  * 2x, R1 #371) an incomplete set of state-hash reports waits for stragglers
  * before being compared as-is and dropped.
@@ -228,11 +244,21 @@ export class RollbackRelay {
      */
     settledTick = 0;
     /** The ticks after settledTick up to the clock, oldest first, in runs of
-     * equal length, and the real time they took; in half 1x ticks, so that
-     * both speeds are whole numbers. */
+     * equal length. Their time is in half 1x ticks, so that both speeds are
+     * whole numbers. */
     private unsettled: { halfTicks: 1 | 2, count: number }[] = [];
-    private unsettledHalfTicks = 0;
+    /** The real time all ticks took up to the clock, and up to the settled
+     * tick. */
+    private clockHalfTicks = 0;
+    private settledHalfTicks = 0;
     private readonly settleHalfTicks: number;
+    private readonly burstHalfTicks: number;
+    /** clockHalfTicks at the clock timer's last firings, oldest first (see
+     * SETTLE_READ_FIRINGS). Empty for a clock that is stepped by hand, which
+     * settles at once. */
+    private firings: number[] = [];
+    /** The settled tick is held back by a stall, and a tickSync said so. */
+    private syncedWhileHeld = false;
     private log: InputRecord[] = [];
     /**
      * This relay's TIMELINE: one id per relay instance, i.e. per input log
@@ -299,8 +325,7 @@ export class RollbackRelay {
      */
     private dumpsExpected = new Set<string>();
     private readonly subscription: Subscription;
-    private clockInterval?: ReturnType<typeof setInterval>;
-    private syncInterval?: ReturnType<typeof setInterval>;
+    private stopTimers: (() => void)[] = [];
     private lastClockTime?: number;
     private clockDebt = 0;
     private readonly stepMs: number;
@@ -344,7 +369,11 @@ export class RollbackRelay {
             desyncThreshold = DEFAULT_DESYNC_THRESHOLD,
             speedVoteRefillMs = DEFAULT_SPEED_VOTE_REFILL_MS,
             settleWindowMs = SETTLE_WINDOW_MS,
-            now = () => performance.now() }: {
+            now = () => performance.now(),
+            every = (ms, fire) => {
+                const timer = setInterval(fire, ms);
+                return () => clearInterval(timer);
+            } }: {
                 autoClock?: boolean, stepMs?: number,
                 /**
                  * This room instance's seed (#140; the server passes
@@ -392,6 +421,9 @@ export class RollbackRelay {
                 settleWindowMs?: number,
                 /** Injectable wall clock (ms) for deterministic rate-limit specs. */
                 now?: () => number,
+                /** Runs `fire` every `ms` until the returned function is
+                 * called; injectable like `now`, for specs. */
+                every?: (ms: number, fire: () => void) => () => void,
                 /** Called when unanimous peers outvote the archive:
                  * the hook for dumping archive-side diagnostics. */
                 onArchiveOutvoted?: (tick: number) => void,
@@ -404,6 +436,7 @@ export class RollbackRelay {
             } = {}) {
         this.stepMs = stepMs;
         this.settleHalfTicks = Math.round(settleWindowMs / stepMs * 2);
+        this.burstHalfTicks = Math.round(SETTLE_BURST_MS / stepMs * 2);
         this.pinnedData = data;
         this.speedVoteRefillMs = speedVoteRefillMs;
         this.now = now;
@@ -484,18 +517,36 @@ export class RollbackRelay {
 
         if (autoClock) {
             this.lastClockTime = this.now();
-            this.clockInterval = setInterval(() => {
-                this.syncWallClock();
-            }, stepMs);
+            this.firings = [this.clockHalfTicks];
             // (Stale and held hash reports are swept by stepClock /
             // advanceTicks, which the clock drives.)
-            this.syncInterval = setInterval(() => {
-                this.syncWallClock();
-                this.room.sendMessage(wrapRollbackMessage({
-                    kind: 'tickSync', tick: this.tick, settled: this.settledTick,
-                }));
-            }, TICK_SYNC_INTERVAL_MS);
+            this.stopTimers = [
+                every(stepMs, () => this.clockFired()),
+                every(TICK_SYNC_INTERVAL_MS, () => {
+                    this.syncWallClock();
+                    this.sendTickSync();
+                }),
+            ];
         }
+    }
+
+    private clockFired() {
+        this.syncWallClock();
+        this.firings.push(this.clockHalfTicks);
+        this.firings = this.firings.slice(-(SETTLE_READ_FIRINGS + 1));
+        this.settle();
+        if (this.syncedWhileHeld && !this.settlingHeld()) {
+            // What the stall held back is final now. A peer that waits for
+            // it (MAX_UNCONFIRMED_TICKS) need not wait for the next sync.
+            this.sendTickSync();
+        }
+    }
+
+    private sendTickSync() {
+        this.syncedWhileHeld = this.settlingHeld();
+        this.room.sendMessage(wrapRollbackMessage({
+            kind: 'tickSync', tick: this.tick, settled: this.settledTick,
+        }));
     }
 
     /**
@@ -510,10 +561,12 @@ export class RollbackRelay {
      * resync whose catch-up came back at 8377 while the peer's wall-clock
      * estimate of the room stood at 8671).
      *
-     * The settled tick moves with it, and like it only ever forward, so a
-     * tickSync confirms every record through the settled tick it carries
-     * (simulation_bridge_host.ts confirmedThrough): every record is logged
-     * after the settled tick of its moment.
+     * The settled tick moves with it, but after a stall only once the input
+     * that queued meanwhile is read (SETTLE_READ_FIRINGS). Like the clock it
+     * only ever moves forward, so a tickSync confirms every record through
+     * the settled tick it carries (simulation_bridge_host.ts
+     * confirmedThrough): every record is logged after the settled tick of
+     * its moment.
      */
     private syncWallClock() {
         if (this.lastClockTime === undefined) {
@@ -594,16 +647,29 @@ export class RollbackRelay {
         } else {
             this.unsettled.push({ halfTicks, count: 1 });
         }
-        this.unsettledHalfTicks += halfTicks;
+        this.clockHalfTicks += halfTicks;
+    }
+
+    /** How far the clock counts for settling: all of it, unless the event
+     * loop has just stood still (SETTLE_READ_FIRINGS). */
+    private settleFrom(): number {
+        const [read] = this.firings;
+        return read === undefined ? this.clockHalfTicks
+            : Math.min(this.clockHalfTicks, read + this.burstHalfTicks);
+    }
+
+    private settlingHeld(): boolean {
+        return this.settleFrom() < this.clockHalfTicks;
     }
 
     /** Brings the settled tick up to where the clock stood a settle window
      * ago. */
     private settle() {
+        const from = this.settleFrom();
         for (let run = this.unsettled[0]; run !== undefined
-            && this.unsettledHalfTicks - run.halfTicks >= this.settleHalfTicks;
+            && from - this.settledHalfTicks - run.halfTicks >= this.settleHalfTicks;
             run = this.unsettled[0]) {
-            this.unsettledHalfTicks -= run.halfTicks;
+            this.settledHalfTicks += run.halfTicks;
             this.settledTick++;
             if (--run.count === 0) {
                 this.unsettled.shift();
@@ -1284,11 +1350,8 @@ export class RollbackRelay {
         this.subscription.unsubscribe();
         this.joinSubscription.unsubscribe();
         this.leaveSubscription.unsubscribe();
-        if (this.clockInterval !== undefined) {
-            clearInterval(this.clockInterval);
-        }
-        if (this.syncInterval !== undefined) {
-            clearInterval(this.syncInterval);
+        for (const stop of this.stopTimers) {
+            stop();
         }
         for (const entry of this.speedVoteLimits.values()) {
             if (entry.timer !== undefined) {

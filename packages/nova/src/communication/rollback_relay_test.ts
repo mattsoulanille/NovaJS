@@ -1,5 +1,9 @@
+import * as http from 'http';
+import * as t from 'io-ts';
 import 'jasmine';
+import type { AddressInfo } from 'net';
 import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
+import { WebSocket } from 'ws';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
 import { MAX_LEAD_MS } from './send_lead.js';
@@ -10,7 +14,9 @@ import {
 } from './rollback_relay.js';
 import { canonicalDesyncHash, PROTOCOL_VERSION, RollbackProtocolMessage, unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { SimulationInput } from './simulation_input.js';
-import { liveWireFingerprint } from './wire_schemas.js';
+import { SocketChannelServer } from './socket_channel_server.js';
+import { SocketMessage } from './socket_message.js';
+import { liveWireFingerprint, socketCodecFor } from './wire_schemas.js';
 
 const CONTROL: SimulationInput[] = [
     { kind: 'control', events: [{ action: 'accelerate', state: 'start' }] },
@@ -240,6 +246,97 @@ describe('RollbackRelay', () => {
             run(3000);
             expect(relay.speed).toBe(1);
             expect(relay.tick - relay.settledTick).toBe(WINDOW_TICKS);
+        });
+
+        it('judges what queued behind a stall of the server by when it came, '
+            + 'and never goes back on a settled tick it told', () => {
+            relay.close();
+            jasmine.clock().install();
+            let now = 0;
+            relay = new RollbackRelay(server, { now: () => now });
+            const turn = (ms = 17) => {
+                now += ms;
+                jasmine.clock().tick(17);
+            };
+            try {
+                while (now < 5000) {
+                    turn();
+                    expect(relay.settledTick)
+                        .toBe(Math.max(0, relay.tick - WINDOW_TICKS));
+                }
+                // Keys pressed all through a stall longer than the window.
+                const { tick } = relay;
+                turn(1300);
+                expect(relay.tick).toBeGreaterThanOrEqual(tick + 78);
+                for (let i = 0; i < 3; i++) {
+                    send(tick + i, i);
+                    turn();
+                }
+                expect(ticksOf('a')).toEqual([tick, tick + 1, tick + 2]);
+                // Read by now: the window is as long as ever...
+                expect(relay.settledTick).toBe(relay.tick - WINDOW_TICKS);
+                // ...and the peers know, whenever the last sync was due.
+                for (let i = 0; i < 20; i++) {
+                    turn();
+                }
+                // Every record came after the last settled tick told.
+                let told = -1;
+                let syncs = 0;
+                for (const message of received(peerB)) {
+                    if (message.kind === 'tickSync') {
+                        expect(message.settled).toBeGreaterThanOrEqual(told);
+                        told = message.settled;
+                        syncs++;
+                    } else if (message.kind === 'inputs') {
+                        expect(message.record.tick).toBeGreaterThan(told);
+                    }
+                }
+                expect(syncs).toBeGreaterThan(15);
+            } finally {
+                relay.close();
+                jasmine.clock().uninstall();
+            }
+        });
+
+        it('reads everything a real socket held through a stall before it '
+            + 'settles', async () => {
+            relay.close();
+            const codec = socketCodecFor(t.unknown);
+            const httpServer = http.createServer();
+            const channel = new SocketChannelServer({ server: httpServer, codec });
+            await new Promise<void>(resolve =>
+                httpServer.listen(0, '127.0.0.1', resolve));
+            const { port } = httpServer.address() as AddressInfo;
+            // Compressed, as a browser sends: each is inflated on another
+            // thread before the next one of its socket is read.
+            const socket = new WebSocket(`ws://127.0.0.1:${port}`,
+                { perMessageDeflate: { threshold: 0 } });
+            channel.message.subscribe(({ message }) =>
+                server.messages.next({ source: 'a', message }));
+            relay = new RollbackRelay(server, { settleWindowMs: 200 });
+            try {
+                await new Promise(resolve => socket.on('open', resolve));
+                await new Promise(resolve => setTimeout(resolve, 300));
+                const { tick } = relay;
+                for (let seq = 0; seq < 10; seq++) {
+                    socket.send(codec.encode(SocketMessage.encode({
+                        message: wrapRollbackMessage({ kind: 'inputs',
+                            record: { tick: tick + seq, seq, inputs: CONTROL } }),
+                    })));
+                }
+                // (The socket has them once the loop has gone round.)
+                await new Promise(resolve => setImmediate(resolve));
+                for (const end = performance.now() + 600; performance.now() < end;) { }
+                while (ticksOf('a').length < 10) {
+                    await new Promise(resolve => setTimeout(resolve, 5));
+                }
+                expect(ticksOf('a')).toEqual(
+                    Array.from({ length: 10 }, (_, seq) => tick + seq));
+            } finally {
+                socket.terminate();
+                channel.wss.close();
+                httpServer.close();
+            }
         });
 
         it('keeps a peer that comes back after its own removal', () => {

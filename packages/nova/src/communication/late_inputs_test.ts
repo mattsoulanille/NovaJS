@@ -50,6 +50,15 @@ class Peer {
     /** Every own record published, as the host stamped it. */
     readonly sent: InputRecord[] = [];
     stalledUntil = 0;
+    /** A stall of one direction only. */
+    readonly stalledWay = { up: 0, down: 0 };
+    /** Its worker does nothing until then: no step, and what the room sent
+     * waits in the queue. */
+    busyUntil = 0;
+    /** A worker that cannot keep up: at most this many ticks a second. */
+    ticksPerSecond = Infinity;
+    allowance = 0;
+    lastPump?: number;
     nextStalls: number[];
     readonly lastDue = new Map<string, number>();
     constructor(readonly uuid: string, readonly comm: MockCommunicator,
@@ -66,9 +75,16 @@ class Room {
     readonly archive: RoomArchive;
     /** The whole log (the relay's own is trimmed). */
     readonly logged: InputRecord[];
-    private readonly queue: { due: number, deliver: () => void }[] = [];
+    private queue: { peer: Peer, way: 'up' | 'down', due: number,
+        deliver: () => void }[] = [];
+    /** The relay's own timers, and the server's event loop, which runs none
+     * of them and reads nothing until serverStalledUntil. */
+    private readonly timers: { due: number, ms: number, fire: () => void }[] = [];
+    serverStalledUntil = 0;
+    /** Archive updates run beside the room, as the server's do. */
+    interleaveArchive = false;
+    private archiving?: Promise<void>;
     private seed: number;
-    private nextSync = 1000;
     private nextArchive = 1700;
     private nextFrame = 1000;
     readonly desyncs: unknown[] = [];
@@ -79,7 +95,11 @@ class Room {
         spyOn(performance, 'now').and.callFake(() => this.now);
         this.members();
         this.relay = new RollbackRelay(this.server, {
-            autoClock: false, roomSeed: 7,
+            roomSeed: 7,
+            every: (ms, fire) => {
+                this.timers.push({ due: this.now + ms, ms, fire });
+                return () => { };
+            },
             referenceHash: tick => this.archive.hashAt(tick),
             baseline: () => this.archive.latest,
             freshBaseline: () => this.archive.captureState(),
@@ -133,20 +153,16 @@ class Room {
         });
         // (In order, as the socket keeps them.)
         const due = Math.max(peer.lastDue.get(way) ?? 0,
-            Math.max(this.now, peer.stalledUntil) + peer.link.delayMs);
+            Math.max(this.now, peer.stalledUntil, peer.stalledWay[way])
+            + peer.link.delayMs);
         peer.lastDue.set(way, due);
-        this.queue.push({ due, deliver });
+        this.queue.push({ peer, way, due, deliver });
     }
 
     /** A player enters, while the room goes on (`onFrame` as in run). */
     async enter(uuid: string, link: Link, onFrame?: (peer: Peer) => void):
         Promise<Peer> {
-        let peer: Peer | undefined;
-        const entering = this.join(uuid, link).then(joined => { peer = joined; });
-        while (!peer) {
-            await Promise.race([entering, this.run(50, onFrame)]);
-        }
-        return peer;
+        return this.during(this.join(uuid, link), onFrame);
     }
 
     private async join(uuid: string, link: Link): Promise<Peer> {
@@ -189,7 +205,9 @@ class Room {
         peer.ready = false;
         // As a socket closes: after everything it sent has come through.
         this.send(peer, 'up', () => {
-            this.peers.delete(uuid);
+            if (this.peers.get(uuid) === peer) {
+                this.peers.delete(uuid);
+            }
             this.members();
         });
     }
@@ -198,26 +216,35 @@ class Room {
     async run(ms: number, onFrame?: (peer: Peer) => void) {
         const until = this.now + ms;
         while (this.now < until) {
-            this.queue.sort((a, b) => a.due - b.due);
-            const next = Math.max(this.now, Math.min(this.queue[0]?.due ?? Infinity,
-                this.nextFrame, this.nextSync, this.nextArchive));
-            this.relay.stepClock(next - this.now);
-            this.now = next;
-            if (this.queue[0] && this.queue[0].due <= this.now) {
+            // When the far end gets to a message.
+            const readAt = ({ peer, way, due }: typeof this.queue[0]) =>
+                Math.max(due, way === 'up' ? this.serverStalledUntil
+                    : peer.busyUntil);
+            this.queue.sort((a, b) => readAt(a) - readAt(b));
+            this.timers.sort((a, b) => a.due - b.due);
+            const message = this.queue[0];
+            const messageAt = message ? readAt(message) : Infinity;
+            const timer = this.timers[0]!;
+            const timerAt = Math.max(timer.due, this.serverStalledUntil);
+            const archiveAt = Math.max(this.nextArchive, this.serverStalledUntil);
+            this.now = Math.max(this.now,
+                Math.min(messageAt, timerAt, archiveAt, this.nextFrame));
+            // (After a stall node runs the timers first, then the sockets.)
+            if (timerAt <= this.now) {
+                timer.due = this.now + timer.ms;
+                timer.fire();
+            } else if (messageAt <= this.now) {
                 this.queue.shift()!.deliver();
-            } else if (this.nextSync <= this.now) {
-                this.nextSync += 250;
-                this.server.sendMessage(wrapRollbackMessage({
-                    kind: 'tickSync', tick: this.relay.tick,
-                    settled: this.relay.settledTick,
-                }));
-            } else if (this.nextArchive <= this.now) {
-                this.nextArchive += 1000;
-                await this.archive.update();
+            } else if (archiveAt <= this.now) {
+                this.nextArchive = this.now + 1000;
+                this.archiving = this.archive.update();
+                if (!this.interleaveArchive) {
+                    await this.archiving;
+                }
             } else {
                 this.nextFrame += SIMULATION_STEP_MS;
                 for (const peer of this.peers.values()) {
-                    if (peer.ready) {
+                    if (peer.ready && this.now >= peer.busyUntil) {
                         onFrame?.(peer);
                         this.pump(peer);
                     }
@@ -228,14 +255,30 @@ class Room {
         }
     }
 
+    /** Runs until `done`, which goes on meanwhile. */
+    async during<T>(done: Promise<T>, onFrame?: (peer: Peer) => void): Promise<T> {
+        let finished = false;
+        void done.finally(() => { finished = true; }).catch(() => { });
+        while (!finished) {
+            await this.run(50, onFrame);
+        }
+        return done;
+    }
+
     private pump(peer: Peer) {
+        const elapsedMs = this.now - (peer.lastPump ?? this.now - SIMULATION_STEP_MS);
+        peer.lastPump = this.now;
         const step = advanceSimulationDebt({
-            timeDebt: peer.debt, elapsedMs: SIMULATION_STEP_MS, paused: false,
+            timeDebt: peer.debt, elapsedMs, paused: false,
             pendingSteps: 0, pacing: peer.pacing,
         });
         peer.debt = step.timeDebt;
-        if (step.steps > 0) {
-            const { frame } = peer.host.stepAndSnapshot(step.steps);
+        peer.allowance = Math.min(Math.max(6, step.steps),
+            peer.allowance + peer.ticksPerSecond * elapsedMs / 1000);
+        const steps = Math.min(step.steps, Math.floor(peer.allowance));
+        peer.allowance -= steps;
+        if (steps > 0) {
+            const { frame } = peer.host.stepAndSnapshot(steps);
             peer.pacing = frame.pacing ?? peer.pacing;
             this.speeds.add(peer.pacing?.speed ?? 1);
         }
@@ -246,6 +289,8 @@ class Room {
      * among them. */
     async settle() {
         await this.run(4000);
+        this.interleaveArchive = false;
+        await this.archiving;
         const tick = () => Math.max(...[...this.peers.values()]
             .map(peer => frame(peer.world)));
         const parkAt = tick() + 1;
@@ -311,13 +356,13 @@ describe('the settle window', () => {
     const KEYS = ['turnLeft', 'turnRight', 'accelerate', 'firePrimary'] as const;
     /** Taps keys at random. */
     function tapper(room: Room, chance = 0.08) {
-        const down = new Map<string, Set<string>>();
+        const down = new Map<Peer, Set<string>>();
         return (peer: Peer) => {
             if (room.random() > chance) {
                 return;
             }
-            const held = down.get(peer.uuid) ?? new Set();
-            down.set(peer.uuid, held);
+            const held = down.get(peer) ?? new Set();
+            down.set(peer, held);
             const action = KEYS[Math.floor(room.random() * KEYS.length)]!;
             if (held.delete(action)) {
                 peer.host.controlEvents([{ action, state: false }]);
@@ -398,12 +443,7 @@ describe('the settle window', () => {
         await room.run(6000, tap);
         c.host.setSpeedVote(true, true);
         await room.run(6000, tap);
-        let resynced: boolean | undefined;
-        void b.host.resync(true).then(ok => { resynced = ok; });
-        while (resynced === undefined) {
-            await room.run(50, tap);
-        }
-        expect(resynced).toBeTrue();
+        expect(await room.during(b.host.resync(true), tap)).toBeTrue();
         await room.run(4000, tap);
         room.leave('a');
         await room.run(4000, tap);
@@ -446,6 +486,33 @@ describe('the settle window', () => {
             expectAllAlike(await room.settle());
             expectOnce(a);
         }, 240_000);
+
+    it('takes what queued up behind a stall of the server\'s own, longer than '
+        + 'itself, as it came', async () => {
+        room = new Room(1501);
+        const a = await room.enter('a', { delayMs: 30 });
+        const b = await room.enter('b', { delayMs: 60 });
+        const tap = tapper(room, 0.2);
+        a.host.setSpeedVote(true, true);
+        b.host.setSpeedVote(true, true);
+        await room.run(3000, tap);
+        for (const stallMs of [700, 1500]) {
+            room.serverStalledUntil = room.now + stallMs;
+            await room.run(stallMs + 2500, tap);
+        }
+        // One with a join waiting behind it.
+        room.serverStalledUntil = room.now + 1500;
+        await room.enter('c', { delayMs: 20 }, tap);
+        await room.run(2000, tap);
+        for (const peer of [a, b]) {
+            expect(`${peer.uuid} ${count(peer, 'retimed')}`).toBe(`${peer.uuid} 0`);
+            expect(count(peer, 'lateRecord') + count(peer, 'resync')).toBe(0);
+        }
+        expectAllAlike(await room.settle());
+        expectOnce(a);
+        expectOnce(b);
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
 
     it('fits the rollback ring at 2x, with a second of stalled traffic to '
         + 'spare', () => {
