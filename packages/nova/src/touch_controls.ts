@@ -74,7 +74,17 @@ export interface TouchControlsView {
      * button, so nothing keeps firing with no button on screen.
      */
     setHidden(hidden: boolean): void;
+    /**
+     * The window lost focus (client/focus_loss.ts, #461): every finger's
+     * lift will go elsewhere, so let go now of what fingers hold — the
+     * stick, and each pressed button, with a release through the sinks.
+     * A latched button stays latched (#465's business); returns the
+     * actions latched buttons keep on.
+     */
+    releaseHeld(): ReadonlySet<ControlAction>;
 }
+
+const NOTHING_LATCHED: ReadonlySet<ControlAction> = new Set();
 
 /**
  * Whether the touch controls are on screen, per the mode. The controls
@@ -132,6 +142,17 @@ export class TouchControlsPresence {
         }
         this.hidden = true;
         this.view.setHidden(true);
+    }
+
+    /**
+     * The window lost focus (client/focus_loss.ts): no pointer still down
+     * will be heard lifting, so none counts as down any more, and the
+     * controls let go of what they hold. Returns the actions a latched
+     * button keeps on.
+     */
+    focusLost(): ReadonlySet<ControlAction> {
+        this.pointersDown.clear();
+        return this.view?.releaseHeld() ?? NOTHING_LATCHED;
     }
 
     /**
@@ -272,7 +293,13 @@ const STYLE = `
 }
 `;
 
-function makeJoystick(options: TouchControlsOptions): HTMLElement {
+interface JoystickHandle {
+    element: HTMLElement;
+    /** Lets go of the stick as if its finger lifted (a focus loss). */
+    releaseHeld(): void;
+}
+
+function makeJoystick(options: TouchControlsOptions): JoystickHandle {
     const base = document.createElement('div');
     base.classList.add('nova-joystick');
     const knob = document.createElement('div');
@@ -340,19 +367,30 @@ function makeJoystick(options: TouchControlsOptions): HTMLElement {
         }
         update(event);
     });
-    const release = (event: PointerEvent) => {
-        if (event.pointerId !== activePointer) {
-            return;
-        }
+    function letGo() {
         activePointer = undefined;
         knob.style.transform = '';
         // Hand both axes back to the digital controls.
         send(null, null);
+    }
+    const release = (event: PointerEvent) => {
+        if (event.pointerId !== activePointer) {
+            return;
+        }
+        letGo();
     };
     base.addEventListener('pointerup', release);
     base.addEventListener('pointercancel', release);
     base.addEventListener('contextmenu', event => event.preventDefault());
-    return base;
+    return {
+        element: base,
+        releaseHeld() {
+            // (A lift that comes later anyway finds no active pointer.)
+            if (activePointer !== undefined) {
+                letGo();
+            }
+        },
+    };
 }
 
 interface TouchButton {
@@ -367,6 +405,9 @@ interface TouchButtonHandle {
     element: HTMLElement;
     /** Turns a latched fire off (when the controls hide). */
     unlatch(): void;
+    /** Lets go of the fingers on the button (a focus loss); a latched
+     * button stays on. Returns whether it is latched. */
+    releaseHeld(): boolean;
 }
 
 function makeButton(button: TouchButton,
@@ -456,6 +497,19 @@ function makeButton(button: TouchButton,
                 sinks.controlEvents([{ action: button.action, state: false }]);
             }
         },
+        releaseHeld() {
+            if (pointers.size > 0) {
+                // A lift that comes later anyway finds no pointer and
+                // sends nothing. Not a tap: no double-tap latch from it.
+                pointers.clear();
+                element.classList.remove('nova-touch-pressed');
+                lastTapTime = -Infinity;
+                if (!latched) {
+                    sinks.controlEvents([{ action: button.action, state: false }]);
+                }
+            }
+            return latched;
+        },
     };
 }
 
@@ -465,7 +519,8 @@ export function installTouchControls(
     style.textContent = STYLE;
     document.head.appendChild(style);
 
-    const joystick = makeJoystick(options);
+    const stick = makeJoystick(options);
+    const joystick = stick.element;
     document.body.appendChild(joystick);
 
     const cluster = document.createElement('div');
@@ -490,6 +545,16 @@ export function installTouchControls(
             }
             joystick.classList.toggle('nova-touch-hidden', hidden);
             cluster.classList.toggle('nova-touch-hidden', hidden);
+        },
+        releaseHeld() {
+            stick.releaseHeld();
+            const latched = new Set<ControlAction>();
+            buttons.forEach((button, i) => {
+                if (handles[i].releaseHeld()) {
+                    latched.add(button.action);
+                }
+            });
+            return latched;
         },
     };
 }

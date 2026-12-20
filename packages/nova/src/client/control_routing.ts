@@ -201,7 +201,9 @@ export class ControlRouter {
     }
 
     /** The window lost focus: the key-ups of keys held now will not
-     * come, so the jump key no longer counts as down. */
+     * come, so the jump key no longer counts as down. (The session sends
+     * the bridge a release for every held action first, through
+     * {@link route}: client/focus_loss.ts.) */
     releaseKeys() {
         this.jumpDown = false;
     }

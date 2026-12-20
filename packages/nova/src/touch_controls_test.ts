@@ -35,6 +35,7 @@ describe('touch controls presence', () => {
     let hiddenCalls: boolean[];
     const view: TouchControlsView = {
         setHidden: hidden => hiddenCalls.push(hidden),
+        releaseHeld: () => new Set(),
     };
     const mount = () => {
         mounts++;

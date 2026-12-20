@@ -27,4 +27,20 @@ export class KeyActions {
             [...held, ...actions.filter(a => !held.includes(a))]);
         return actions;
     }
+
+    /**
+     * The window lost focus: the key-ups of the keys held now will go to
+     * another window, so they will never come here (#461). Returns every
+     * action a held key pressed, once each, and forgets them all.
+     */
+    releaseAll(): ControlAction[] {
+        const released = new Set<ControlAction>();
+        for (const actions of this.pressed.values()) {
+            for (const action of actions) {
+                released.add(action);
+            }
+        }
+        this.pressed.clear();
+        return [...released];
+    }
 }
