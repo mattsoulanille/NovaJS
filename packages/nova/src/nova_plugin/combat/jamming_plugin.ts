@@ -715,6 +715,9 @@ const GuidedMissilesQuery = new Query([
 // Reusable per-step broadphase scratch for MissileJammingSystem (cleared every step).
 const decoyGrid = new ToroidalGrid(100);
 const decoyNearScratch: number[] = [];
+/** Up to this many rocks, asking each is cheaper than the grid's cells. */
+const FEW_DECOYS = 32;
+const fewDecoys: number[] = [];
 let decoyCap = 256;
 let decoyX = new Float64Array(decoyCap);
 let decoyY = new Float64Array(decoyCap);
@@ -760,14 +763,21 @@ export const MissileJammingSystem = new System({
                 gridBuilt = true;
                 decoyGrid.clear();
                 ensureDecoyCapacity(decoyCount);
+                fewDecoys.length = 0;
                 for (let i = 0; i < decoyCount; i++) {
                     const pos = decoys[i][2].position;
                     decoyX[i] = pos.x;
                     decoyY[i] = pos.y;
-                    decoyGrid.insert(pos.x, pos.y);
+                    if (decoyCount <= FEW_DECOYS) {
+                        fewDecoys.push(i);
+                    } else {
+                        decoyGrid.insert(pos.x, pos.y);
+                    }
                 }
             }
-            const near = decoyGrid.near(from.x, from.y, range, decoyNearScratch);
+            // (The loop below measures every one of them either way.)
+            const near = decoyCount <= FEW_DECOYS ? fewDecoys
+                : decoyGrid.near(from.x, from.y, range, decoyNearScratch);
             const nearCount = near.length;
             if (nearCount === 0) {
                 return undefined;
