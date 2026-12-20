@@ -24,13 +24,16 @@ import { ControlBitsComponent } from '../ncb/index.js';
 import { NpcComponent } from '../npc/index.js';
 import {
     ActiveMission, ControlledByComponent, GOAL_DESTROY,
-    MISSION_ARRIVAL_BRAKE_MS, MISSION_ARRIVAL_SPEED,
-    MissionArrivalBrakeComponent, MissionsComponent,
+    MissionsComponent,
     MissionShipComponent, PendingMissionJumpComponent, ShipObjective,
     swornFoeOf,
 } from '../player/index.js';
 import { LegalRecordsComponent } from '../reputation/index.js';
 import { completeEntity } from '../spawn/index.js';
+import {
+    ArrivalBrakeComponent, HYPERSPACE_ARRIVAL_BRAKE_MS,
+    HYPERSPACE_ARRIVAL_SPEED,
+} from '../travel/index.js';
 import {
     getShipMovementPhysics, makeShip, ShipDataComponent, ShipPhysicsComponent,
     TargetComponent,
@@ -380,7 +383,7 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
         });
 
     /** Whole ticks the arrival brake lasts. */
-    const BRAKE_TICKS = Math.ceil(MISSION_ARRIVAL_BRAKE_MS / SIMULATION_STEP_MS);
+    const BRAKE_TICKS = Math.ceil(HYPERSPACE_ARRIVAL_BRAKE_MS / SIMULATION_STEP_MS);
     const special = (world: World) => world.entities.get(SPECIAL)!.components;
     const speed = (world: World) =>
         special(world).get(MovementStateComponent)!.velocity.length;
@@ -418,7 +421,7 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
         'a slow inertialess hull':
             { speed: 22.5, acceleration: 9, inertialess: true },
     })) {
-        it(`comes in at MISSION_ARRIVAL_SPEED and brakes to its cruise in `
+        it(`comes in at HYPERSPACE_ARRIVAL_SPEED and brakes to its cruise in `
             + `about 0.8 s: ${name}`, async () => {
                 const world = await scenario(
                     { behavior: -1, specialAt: 'jump', hull });
@@ -429,15 +432,15 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
                 expect(physics.movementType === MovementType.INERTIALESS)
                     .toBe('inertialess' in hull);
                 expect(speed(world)).toBeGreaterThan(
-                    MISSION_ARRIVAL_SPEED * 0.97);
+                    HYPERSPACE_ARRIVAL_SPEED * 0.97);
                 // Straight down: half the excess gone half way through.
                 run(world, BRAKE_TICKS / 2);
-                const middle = (MISSION_ARRIVAL_SPEED + hull.speed) / 2;
+                const middle = (HYPERSPACE_ARRIVAL_SPEED + hull.speed) / 2;
                 expect(Math.abs(speed(world) - middle)).toBeLessThan(60);
-                expect(special(world).has(MissionArrivalBrakeComponent))
+                expect(special(world).has(ArrivalBrakeComponent))
                     .toBeTrue();
                 run(world, BRAKE_TICKS / 2 + 1);
-                expect(special(world).has(MissionArrivalBrakeComponent))
+                expect(special(world).has(ArrivalBrakeComponent))
                     .toBeFalse();
                 // At its cruise, with no overspeed left to bleed.
                 expect(speed(world)).toBeLessThan(hull.speed + 1e-6);
@@ -457,11 +460,11 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
             const middle = hashWorld(world).hash;
             run(world, BRAKE_TICKS);
             const end = hashWorld(world).hash;
-            expect(special(world).has(MissionArrivalBrakeComponent))
+            expect(special(world).has(ArrivalBrakeComponent))
                 .toBeFalse();
 
             restoreWorld(world, braking, deriveEntityComponents);
-            expect(special(world).has(MissionArrivalBrakeComponent))
+            expect(special(world).has(ArrivalBrakeComponent))
                 .toBeTrue();
             run(world, BRAKE_TICKS);
             expect(hashWorld(world).hash).toBe(end);
@@ -483,9 +486,9 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
             wireSnapshotWorld(world))) as WireWorldSnapshot;
         const joiner = await scenario({ behavior: 0, specialAt: 'jump' });
         restoreWireWorldSnapshot(joiner, onTheWire, deriveEntityComponents);
-        const left = special(world).get(MissionArrivalBrakeComponent);
+        const left = special(world).get(ArrivalBrakeComponent);
         expect(left).toBeDefined();
-        expect(special(joiner).get(MissionArrivalBrakeComponent))
+        expect(special(joiner).get(ArrivalBrakeComponent))
             .toEqual(left);
         expect(arrived(joiner)).toBeTrue();
         for (let i = 0; i < BRAKE_TICKS; i++) {
@@ -494,7 +497,7 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
             expect(speed(joiner)).withContext(`tick ${i}`)
                 .toBe(speed(world));
         }
-        expect(special(joiner).has(MissionArrivalBrakeComponent)).toBeFalse();
+        expect(special(joiner).has(ArrivalBrakeComponent)).toBeFalse();
         expect(hashWorld(joiner).hash).toBe(hashWorld(world).hash);
     });
 });

@@ -19,8 +19,8 @@ import { missionCargoKey } from './mission_cargo.js';
 import {
     ShipOfferSpentComponent, ShipOfferSpentType,
 } from './mission_accept.js';
+import { ArrivalBrakeComponent } from '../travel/index.js';
 import {
-    MissionArrivalBrakeComponent, MissionArrivalBrakeType,
     MissionShip, MissionShipComponent, MissionShipType,
     PendingMissionJumpComponent, PendingMissionJumpType,
 } from '../player/index.js';
@@ -319,7 +319,7 @@ const MissionShipTrackSystem = new System({
                 // a MovementSystem step on the hull's own cap would clip
                 // the arrival speed before the brake ever ran.
                 const brake = shipEntity.components
-                    .get(MissionArrivalBrakeComponent);
+                    .get(ArrivalBrakeComponent);
                 const physics = shipEntity.components
                     .get(MovementPhysicsComponent);
                 if (brake && physics) {
@@ -588,8 +588,6 @@ export const MissionShipPlugin: Plugin = {
         const serializer = world.resources.get(SerializerResource);
         serializer?.addComponent(MissionShipComponent, MissionShipType);
         serializer?.addComponent(PendingMissionJumpComponent, PendingMissionJumpType);
-        serializer?.addComponent(MissionArrivalBrakeComponent,
-            MissionArrivalBrakeType);
         // Registered here rather than in a plugin of its own: it is
         // written by applyAcceptMission and READ BY THE DISPLAY (the
         // hail / boarding offer plugins refuse to re-offer from a hull

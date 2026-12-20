@@ -45,12 +45,12 @@ import {
 import {
     AnalogControlComponent, ControlledByComponent, CreditsComponent,
     EscortCommandComponent, EscortIdentityComponent, EscortOrdersComponent,
-    EscortPayrollComponent, MissionArrivalBrakeComponent, MissionShipComponent,
+    EscortPayrollComponent, MissionShipComponent,
     PendingMissionJumpComponent, PlayerEscortComponent,
     PlayerShipSelector, ShipControlStateComponent,
 } from "./player/index.js";
 import {
-    HyperspaceArrivalComponent, JumpComponent, PlanetComponent,
+    ArrivalBrakeComponent, HyperspaceArrivalComponent, JumpComponent, PlanetComponent,
     PlanetDataComponent, PlanetTargetComponent,
 } from "./travel/index.js";
 import {
@@ -467,7 +467,7 @@ export function configureSnapshotPolicies(world: World) {
     // The nested movement is immutable until copied onto the arriving ship.
     policies.set(PendingMissionJumpComponent, shallowClone);
     // Two numbers, counted down in place.
-    policies.set(MissionArrivalBrakeComponent, shallowClone);
+    policies.set(ArrivalBrakeComponent, shallowClone);
     policies.set(PlayerEscortComponent, shallowClone);
     policies.set(EscortIdentityComponent, shallowClone);
     policies.set(EscortOrdersComponent, shallowClone);
