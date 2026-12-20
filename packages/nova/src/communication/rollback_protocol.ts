@@ -1879,6 +1879,23 @@ export const STATE_HASH_INTERVAL = 60;
 //    the old meaning published hashes of timelines that could still change,
 //    and an incident's log now holds final inputs only through its
 //    `settledTick`.
+//
+//    Also under 9, no further bump (maintainer's standing ruling for
+//    schema-only changes): what a boarded ship yields comes from its data
+//    (#305). A new component, Booty (ship/booty.ts: a düde ship's booty
+//    Flags, a person's Credits and GrantClass items), serializer- and
+//    delta-registered; the NpcSpawner's DudeSpawn entries and its gate
+//    arrivals' `dude` gain an optional `booty`, its PersSpawnEntry an
+//    optional `credits` and `grant`; a new bridge event, BoardGrantEvent.
+//    Sim-rule change alongside (encounters/boarding_plugin.ts
+//    BoardingGateSystem): a plunder session's money is the düde's 0x0040
+//    or the person's Credits, a düde's cargo bit puts freight in the
+//    hulk's hold as it is boarded, and a person's grant is added to the
+//    boarder's outfits; all from hashes of the board's one seeded draw,
+//    so the PRNG sequence is unchanged. No input or message kind changes.
+//    The derived wire schema fingerprint changes (21f24e280547ea3b ->
+//    caed03c3d082a0ee), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 9;
 

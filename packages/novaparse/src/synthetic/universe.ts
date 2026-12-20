@@ -64,7 +64,10 @@ export const MISN = {
     charterManifest: 146,
 } as const;
 export const RANK = { warrant: 128, confidant: 129, cover: 130 } as const;
-export const PERS = { lask: 128, pell: 129, vey: 130, stranded: 131, wreck: 132, muster: 133 } as const;
+export const PERS = {
+    lask: 128, pell: 129, vey: 130, stranded: 131, wreck: 132, muster: 133,
+    donor: 134,
+} as const;
 export const JUNK = { resin: 128, alloy: 129 } as const;
 export const NEBU = { haze: 128, veil: 129 } as const;
 export const CHAR = { courier: 128 } as const;
@@ -823,7 +826,12 @@ export interface OutfDef {
     availability?: string;
     /** OnPurchase NCB set string; "" for none. */
     onPurchase?: string;
+    /** ItemClass, matched by a përs's GrantClass; 0 unless a grant item. */
+    itemClass?: number;
 }
+
+/** The ItemClass of the two outfits the Cinder donor hands out. */
+export const SALVAGE_ITEM_CLASS = 7;
 
 /** oütf Flags bits this scenario uses. */
 export const OUTF_FLAGS = {
@@ -909,6 +917,7 @@ export const OUTFS: OutfDef[] = [
         cost: 2000, availableRandom: 100,
         lcName: "cargo pod", lcPlural: "cargo pods",
         desc: "Ten tons of hold bolted to the hull.",
+        itemClass: SALVAGE_ITEM_CLASS,
     },
     {
         id: OUTF.fuelTank, name: "Fuel Tank", displayWeight: 10, mass: 6,
@@ -916,6 +925,7 @@ export const OUTFS: OutfDef[] = [
         cost: 3000, availableRandom: 100,
         lcName: "fuel tank", lcPlural: "fuel tanks",
         desc: "One more jump's worth of fuel.",
+        itemClass: SALVAGE_ITEM_CLASS,
     },
     {
         id: OUTF.skiffBay, name: "Skiff Bay", displayWeight: 45, mass: 40,
@@ -2009,6 +2019,19 @@ export const PERSONS: PersDef[] = [
         commQuote: -1, hailQuote: -1, linkMission: MISN.musterCall,
         flags: 0, activeOn: "", grantClass: -1, grantCount: 0, grantChance: 0,
         subtitle: "Concord recruiter", color: 0,
+    },
+    {
+        // A wreck that GRANTS: bound to Cinder Ring (no traffic, so only a
+        // spec that asks for it meets it), adrift like every ship of its
+        // govt, carrying credits and up to four items of the salvage class
+        // (the Cargo Pod and the Fuel Tank), always.
+        id: PERS.donor, name: "Ansel Rook", linkSystem: SYST.cinder,
+        govt: GOVT.wrecks, aiType: 1, aggression: 1, cowardice: 0,
+        ship: SHIP.skiff, weapons: [], credits: 6000, shieldMod: 100,
+        commQuote: -1, hailQuote: -1, linkMission: -1,
+        flags: 0, activeOn: "",
+        grantClass: SALVAGE_ITEM_CLASS, grantCount: 4, grantChance: 100,
+        subtitle: "Gone quiet", color: 0,
     },
 ];
 

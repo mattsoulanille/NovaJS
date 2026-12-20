@@ -20,10 +20,8 @@ export interface DudeShipChoice {
  * `govt` to the spawned ship.
  *
  * Field semantics follow the EVN Bible's düde section (pp. 24-25).
- * The hail-info field (InfoTypes) is carried as `hailInfo`; the booty
- * flags (Flags 0x0001-0x0040, what a plundered ship carries) are parsed
- * by the resource parser but not plumbed here yet: a boarded NPC yields
- * the CargoComponent it has, and spawned traffic carries nothing.
+ * The hail-info field (InfoTypes) is carried as `hailInfo`, the booty
+ * flags (Flags 0x0001-0x0040, what a plundered ship carries) as `booty`.
  */
 export interface DudeData extends BaseData {
     /**
@@ -49,7 +47,36 @@ export interface DudeData extends BaseData {
      * Spaceball interference ships do.
      */
     immuneToPlayer: boolean;
+
+    /**
+     * The düde's booty Flags, 0x0001-0x0040 (the DUDE_BOOTY bits), masked
+     * out of the Flags word: "Flags that define what you'll get when you
+     * board a ship of this dude class" (EVN Bible, düde). 0 for a düde
+     * that sets none. Read by nova's boarding (ship/booty.ts).
+     */
+    booty: number;
 }
+
+/**
+ * düde booty Flags (EVN Bible, düde Flags): what a ship of the düde
+ * carries "when plundered". The six cargo bits are the six standard
+ * commodities in STR# 4000 order (food is commodity 0).
+ */
+export const DUDE_BOOTY = {
+    food: 0x0001,
+    industrial: 0x0002,
+    medical: 0x0004,
+    luxury: 0x0008,
+    metal: 0x0010,
+    equipment: 0x0020,
+    /** "Carries money (amount depends on the ship's purchase price)". */
+    money: 0x0040,
+} as const;
+
+/** Every booty bit; düde Flags 0x0100 (immuneToPlayer) is not booty. */
+export const DUDE_BOOTY_MASK = 0x007f;
+/** The six cargo bits: bit i is standard commodity i. */
+export const DUDE_BOOTY_CARGO_MASK = 0x003f;
 
 /**
  * düde InfoTypes (EVN Bible ~:832-839): "What kind of info to display when
@@ -92,5 +119,6 @@ export function getDefaultDudeData(): DudeData {
         ships: [],
         hailInfo: getDefaultDudeHailInfo(),
         immuneToPlayer: false,
+        booty: 0,
     };
 }

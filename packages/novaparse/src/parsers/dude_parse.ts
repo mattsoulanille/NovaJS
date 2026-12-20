@@ -1,4 +1,4 @@
-import { DudeData, DudeShipChoice } from "novadatainterface/dude_data";
+import { DUDE_BOOTY_MASK, DudeData, DudeShipChoice } from "novadatainterface/dude_data";
 import { BaseData } from "novadatainterface/base_data";
 import { DudeResource } from "../resource_parsers/dude_resource.js";
 import { BaseParse } from "./base_parse.js";
@@ -69,5 +69,6 @@ export async function DudeParse(dude: DudeResource,
             specificAdvice,
         },
         immuneToPlayer: dude.immuneToPlayer,
+        booty: dude.flags & DUDE_BOOTY_MASK,
     };
 }
