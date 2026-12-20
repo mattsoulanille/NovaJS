@@ -45,6 +45,24 @@ describe('Position', () => {
             - BOUNDARY);
         expect(Object.is(new Position(-0, 0).x, 0)).toBeTrue();
     });
+
+    it('is what a copy of it is, on every side of the seam (#362)', () => {
+        // A restored world builds its positions anew from x and y. The
+        // first is a bay fighter's of a recorded desync: it crossed the
+        // left edge, and the copy came out 4e-12 px off.
+        const crossings = [-10001.0475373745];
+        for (let i = 0; i < 2000; i++) {
+            const off = (i * 0.61803398875) % 1 * 40;
+            crossings.push(-BOUNDARY - off, BOUNDARY + off, off * 250,
+                -off * 250);
+        }
+        for (const x of crossings) {
+            const position = new Position(x, -x);
+            const copy = new Position(position.x, position.y);
+            expect(copy.x).toBe(position.x);
+            expect(copy.y).toBe(position.y);
+        }
+    });
 });
 
 describe('wrapNearestDelta', () => {

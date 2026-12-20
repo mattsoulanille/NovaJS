@@ -13,8 +13,18 @@ export const WORLD_SIZE = BOUNDARY * 2;
 // unchanged moves the low bits of nearly every Position the simulation
 // builds, and the simulation no longer steps bit-identically to builds that
 // round.
+//
+// A coordinate past the lower edge is wrapped twice, because a Position must
+// be what a copy of it is: every restore (a rollback, a join) builds a new
+// one from its x and y. The sum of a number just below zero and WORLD_SIZE
+// keeps one more bit than the same sum for a coordinate in range, so one
+// wrap left a value that a second one rounds: a ship that had just crossed
+// the left or top edge was 4e-12 px elsewhere on a peer that rolled back
+// onto that tick, and the two worlds never agreed again (#362).
 function wrap(n: number): number {
-    return mod((n + BOUNDARY), WORLD_SIZE) - BOUNDARY;
+    const wrapped = mod((n + BOUNDARY), WORLD_SIZE) - BOUNDARY;
+    return n < -BOUNDARY
+        ? mod((wrapped + BOUNDARY), WORLD_SIZE) - BOUNDARY : wrapped;
 }
 
 /**
