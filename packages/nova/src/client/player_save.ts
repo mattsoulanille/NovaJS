@@ -19,6 +19,7 @@
  * ship). Client-local: the simulation is never involved.
  */
 import type { Entity } from 'nova_ecs/entity';
+import type { World } from 'nova_ecs/world';
 import type { ControlBitPair, ControlBitResolver } from '../nova_plugin/ncb/index.js';
 import { displayName } from '../nova_plugin/core/index.js';
 import {
@@ -71,11 +72,22 @@ export class PlayerPersistence {
     /**
      * The pilot's game has ended in flight (a death with "Respawn after
      * death" off, client/player_death.ts): nothing is saved or
-     * checkpointed from the hit on, so the pilot stays exactly as its last
+     * checkpointed from then on, so the pilot stays exactly as its last
      * save left it, as the original's file does (reference "The player's
-     * death (death)"). Cleared when the next session starts.
+     * death (death)"); from the hit until the death is certain, the
+     * {@link deathHold} keeps saves off. Cleared when the next session
+     * starts.
      */
     private gameOver = false;
+    /**
+     * Saves held while the local ship MAY be in its death sequence with
+     * "Respawn after death" off (client/player_death.ts): from the killing
+     * hit until `holding` says the state shows otherwise. A HOLD, not a
+     * latch (issue #428): the hit can be a prediction that a rollback takes
+     * back, and the display then hears no event saying so, only state.
+     * Dropped when `world` is no longer the live system's.
+     */
+    private deathHold: { world: World, holding: () => boolean } | undefined;
     private saveTriggersInstalled = false;
 
     constructor(private readonly state: ClientStateSlot,
@@ -192,7 +204,7 @@ export class PlayerPersistence {
      * periodic and pagehide saves cannot replace it either.
      */
     saveNow(): boolean {
-        if (this.gameOver) {
+        if (this.savesHeld()) {
             return false;
         }
         const data = this.buildSaveData();
@@ -221,9 +233,41 @@ export class PlayerPersistence {
         return this.gameOver;
     }
 
+    /**
+     * Holds every save and checkpoint while `holding()` is true: the local
+     * ship in `world` took what may be a killing hit (see
+     * {@link deathHold}). Replaces any earlier hold.
+     */
+    holdSavesForDeath(world: World, holding: () => boolean): void {
+        this.deathHold = { world, holding };
+    }
+
+    /**
+     * Whether saves are stopped right now: the game ended, or a death hold
+     * whose world is still live says to hold. A hold that no longer holds
+     * is dropped here, the next save's check being the moment the state
+     * is read.
+     */
+    private savesHeld(): boolean {
+        if (this.gameOver) {
+            return true;
+        }
+        const hold = this.deathHold;
+        if (hold === undefined) {
+            return false;
+        }
+        if (liveSystem(this.state.state)?.world === hold.world
+            && hold.holding()) {
+            return true;
+        }
+        this.deathHold = undefined;
+        return false;
+    }
+
     /** A new session: saves run again (see {@link gameOver}). */
     resumeSaving(): void {
         this.gameOver = false;
+        this.deathHold = undefined;
     }
 
     /** Seeds the in-flight change baseline from the stored history. */
@@ -253,7 +297,7 @@ export class PlayerPersistence {
      * when there is nothing to snapshot (mid-jump, no player yet).
      */
     recordCheckpointNow(request: CheckpointRequest): void {
-        if (this.gameOver) {
+        if (this.savesHeld()) {
             return;
         }
         // Mid-jump the player is in no world and its escorts are on the
