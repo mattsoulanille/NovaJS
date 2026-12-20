@@ -21,6 +21,7 @@ import { AsteroidComponent } from "./asteroid_components.js";
 import { CollisionEvent, CollisionHitter, CollisionHitterComponent, CollisionVulnerability, CollisionVulnerabilityComponent } from "./collision_interaction.js";
 import { registerConditionalDeriver } from "./entity_factory.js";
 import { SimulationGameDataResource } from "./game_data_resource.js";
+import { BOX_GAP, boxDecides, polygonsTouch, recalcEdges, Shape, shapeBoxes, turnShapes } from "./hull_narrowphase.js";
 import { ProjectileComponent } from "./projectile_data.js";
 
 // @types/sat (0.0.35) predates SAT 0.9's getAABBAsBox, which every shape
@@ -37,7 +38,6 @@ declare module "sat" {
     }
 }
 
-type Shape = SAT.Polygon | SAT.Circle;
 export abstract class Hull {
     abstract shapes: Shape[];
     abstract pos: SAT.Vector;
@@ -76,29 +76,33 @@ export abstract class Hull {
 
     abstract ensurePosed(): void;
 
+    /** The posed hull whose shapes are up now: a MultiFrameHull's frame. */
+    abstract active(): CompositeHull;
+
     collides(other: Hull) {
-        if (this._poseDirty) {
-            this.ensurePosed();
-        }
-        if (other._poseDirty) {
-            other.ensurePosed();
-        }
-        for (const shape of this.shapes) {
-            for (const otherShape of other.shapes) {
+        const a = this.active();
+        const b = other.active();
+        const shapesA = a.turnedShapes;
+        const shapesB = b.turnedShapes;
+        for (let i = 0; i < shapesA.length; i++) {
+            const shape = shapesA[i];
+            for (let j = 0; j < shapesB.length; j++) {
+                const otherShape = shapesB[j];
                 if (shape instanceof SAT.Polygon) {
-                    if (otherShape instanceof SAT.Polygon &&
-                        SAT.testPolygonPolygon(shape, otherShape)) {
-                        return true;
-                    } else if (otherShape instanceof SAT.Circle &&
-                        SAT.testPolygonCircle(shape, otherShape)) {
+                    if (otherShape instanceof SAT.Polygon) {
+                        if (!boxesApart(a, i, b, j, 0, 0)
+                            && polygonsTouch(a.polygon(i), b.polygon(j))) {
+                            return true;
+                        }
+                    } else if (SAT.testPolygonCircle(a.polygon(i), otherShape)) {
                         return true;
                     }
                 } else {
-                    if (otherShape instanceof SAT.Polygon &&
-                        SAT.testCirclePolygon(shape, otherShape)) {
-                        return true;
-                    } else if (otherShape instanceof SAT.Circle &&
-                        SAT.testCircleCircle(shape, otherShape)) {
+                    if (otherShape instanceof SAT.Polygon) {
+                        if (SAT.testCirclePolygon(shape, b.polygon(j))) {
+                            return true;
+                        }
+                    } else if (SAT.testCircleCircle(shape, otherShape)) {
                         return true;
                     }
                 }
@@ -108,6 +112,23 @@ export abstract class Hull {
     }
 }
 
+/**
+ * Whether shape `i` of `a`, which came to its place by moving `(dx, dy)`
+ * relative to `b`, kept BOX_GAP clear of shape `j` of `b` all the way by their
+ * boxes alone, so that the exact tests need not be asked (boxDecides).
+ */
+function boxesApart(a: CompositeHull, i: number, b: CompositeHull, j: number,
+    dx: number, dy: number): boolean {
+    const boxA = a.boxes();
+    const boxB = b.boxes();
+    const x = a.pos.x - b.pos.x;
+    const y = a.pos.y - b.pos.y;
+    return boxA[4 * i] + x - (dx > 0 ? dx : 0) > boxB[4 * j + 2] + BOX_GAP
+        || boxA[4 * i + 2] + x - (dx < 0 ? dx : 0) < boxB[4 * j] - BOX_GAP
+        || boxA[4 * i + 1] + y - (dy > 0 ? dy : 0) > boxB[4 * j + 3] + BOX_GAP
+        || boxA[4 * i + 3] + y - (dy < 0 ? dy : 0) < boxB[4 * j + 1] - BOX_GAP;
+}
+
 export class CompositeHull extends Hull {
     private bboxShape: BBox;
     private wrappedAngle = 0;
@@ -115,9 +136,19 @@ export class CompositeHull extends Hull {
     private readonly _shapes: Shape[];
     readonly isCenteredCircle: boolean;
     override readonly useRadiusBroadphase: boolean;
-    constructor(shapes: Shape[], precomputedBbox?: BBox) {
+    /** The polygons' edges and normals are still those of an older angle. */
+    private edgesStale = false;
+    /** Each shape's box at the current angle; see boxes(). */
+    private shapeBoxes: Float64Array | undefined;
+    private shapeBoxesStale = true;
+    private decides: readonly boolean[] | undefined;
+
+    /** `decides`: boxDecides of each shape, when the caller has it already. */
+    constructor(shapes: Shape[], precomputedBbox?: BBox,
+        decides?: readonly boolean[]) {
         super();
         this._shapes = shapes;
+        this.decides = decides;
         this.pos = new SAT.Vector(0, 0); // Set position on shapes
         this.bboxShape = precomputedBbox ?? getBoundingBox(shapes);
         if (shapes.length === 1 && shapes[0] instanceof SAT.Circle
@@ -163,7 +194,55 @@ export class CompositeHull extends Hull {
         if (this._poseDirty) {
             this.ensurePosed();
         }
+        this.freshenEdges();
         return this._shapes;
+    }
+
+    private freshenEdges() {
+        if (this.edgesStale) {
+            this.edgesStale = false;
+            recalcEdges(this._shapes);
+        }
+    }
+
+    active(): CompositeHull {
+        if (this._poseDirty) {
+            this.ensurePosed();
+        }
+        return this;
+    }
+
+    /**
+     * The shapes at the hull's angle, for a reader of their vertices only: a
+     * polygon's edges and normals may be out of date (`shapes` and polygon()
+     * bring them up to date).
+     */
+    get turnedShapes(): readonly Shape[] {
+        if (this._poseDirty) {
+            this.ensurePosed();
+        }
+        return this._shapes;
+    }
+
+    /** Polygon `i`, edges and normals included. */
+    polygon(i: number): SAT.Polygon {
+        this.freshenEdges();
+        return this._shapes[i] as SAT.Polygon;
+    }
+
+    /** Each shape's box about the hull's position (hull_narrowphase.ts's
+     * shapeBoxes), at the current angle. */
+    boxes(): Float64Array {
+        if (this._poseDirty) {
+            this.ensurePosed();
+        }
+        if (this.shapeBoxesStale || !this.shapeBoxes) {
+            this.shapeBoxes ??= new Float64Array(4 * this._shapes.length);
+            this.decides ??= this._shapes.map(boxDecides);
+            shapeBoxes(this._shapes, this.decides, this.shapeBoxes);
+            this.shapeBoxesStale = false;
+        }
+        return this.shapeBoxes;
     }
 
     set pos(position: SAT.Vector) {
@@ -193,11 +272,9 @@ export class CompositeHull extends Hull {
         if (angle === this.wrappedAngle) {
             return;
         }
-        for (const shape of this._shapes) {
-            if ('setAngle' in shape) {
-                shape.setAngle(angle);
-            }
-        }
+        turnShapes(this._shapes, angle);
+        this.edgesStale = true;
+        this.shapeBoxesStale = true;
         this.wrappedAngle = angle;
         this._poseRotAngle = NaN;
     }
@@ -239,6 +316,8 @@ export class CompositeHull extends Hull {
 interface SpriteSheetHullTemplate {
     readonly framePolygons: readonly (readonly (readonly (readonly [number, number])[])[])[];
     readonly frameBboxes: readonly BBox[];
+    /** boxDecides of each frame's polygons, filled in as frames are built. */
+    readonly frameDecides: (readonly boolean[] | undefined)[];
     readonly radius: number;
 }
 
@@ -286,6 +365,7 @@ function getSpriteSheetHullTemplate(
     template = {
         framePolygons,
         frameBboxes,
+        frameDecides: new Array(framePolygons.length),
         radius: Math.sqrt(radiusSquared),
     };
     spriteSheetHullTemplates.set(spriteSheet, template);
@@ -304,7 +384,8 @@ function buildFrameHullFromTemplate(
         }
         satPolys[p] = new SAT.Polygon(new SAT.Vector(), vecs);
     }
-    return new CompositeHull(satPolys, template.frameBboxes[frame]);
+    const decides = template.frameDecides[frame] ??= satPolys.map(boxDecides);
+    return new CompositeHull(satPolys, template.frameBboxes[frame], decides);
 }
 
 export class MultiFrameHull extends Hull {
@@ -488,6 +569,13 @@ export class MultiFrameHull extends Hull {
             }
         }
         this.angle = angle;
+    }
+
+    active(): CompositeHull {
+        if (this._poseDirty) {
+            this.ensurePosed();
+        }
+        return this.activeHull.active();
     }
 
     getRotatedBbox(): BBox {
@@ -864,14 +952,25 @@ function sweptVerticesTime(
  */
 export function sweptHullTime(a: Hull, b: Hull, dx: number, dy: number):
     number | undefined {
-    const shapesA = a.shapes;
-    const shapesB = b.shapes;
+    const hullA = a.active();
+    const hullB = b.active();
+    const shapesA = hullA.turnedShapes;
+    const shapesB = hullB.turnedShapes;
     let earliest: number | undefined;
     for (let i = 0; i < shapesA.length; i++) {
-        const countA = worldVertices(shapesA[i], sweptA);
+        let countA = 0;
         for (let j = 0; j < shapesB.length; j++) {
+            if (boxesApart(hullA, i, hullB, j, dx, dy)) {
+                continue;
+            }
+            if (countA === 0) {
+                countA = worldVertices(shapesA[i], sweptA);
+            }
             const countB = worldVertices(shapesB[j], sweptB);
             const time = sweptVerticesTime(countA, countB, dx, dy);
+            if (time === 0) {
+                return 0; // Touching as the tick began: nothing is earlier.
+            }
             if (time !== undefined
                 && (earliest === undefined || time < earliest)) {
                 earliest = time;
@@ -1129,7 +1228,7 @@ class CollisionSpatialGrid {
         // range so a 1000px diagonal beam visits ~5 cells instead of ~25.
         if (!isSwept && spanX * spanY > 12 && spanX > 1 && spanY > 1
             && hull instanceof CompositeHull && !hull.isCenteredCircle) {
-            const shapes = hull.shapes;
+            const shapes = hull.turnedShapes;
             if (shapes.length === 1 && shapes[0] instanceof SAT.Polygon
                 && shapes[0].calcPoints.length === 4) {
                 const poly = shapes[0];
