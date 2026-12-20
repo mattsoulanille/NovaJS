@@ -1,6 +1,6 @@
 # Handoff: setup and rules (2026-12-20)
 
-Read this first, then your task: [full_code_review.md](full_code_review.md) or [bug_batch.md](bug_batch.md). They are for Claude sessions
+Read this first, then your task: [full_code_review.md](full_code_review.md), [bug_batch.md](bug_batch.md) or [webrtc_inputs.md](webrtc_inputs.md). They are for Claude sessions
 on a machine other than the Mac where the main "hub" session runs. Nothing here needs that Mac.
 
 ## The project in five lines
