@@ -5,8 +5,8 @@ import { Vector } from 'nova_ecs/datatypes/vector';
 import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
-import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
-import { TimeResource } from 'nova_ecs/plugins/time_plugin';
+import { SerializerPlugin, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
+import { TimePlugin, TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { advanceSimulationDebt } from '../client/frame_pump.js';
 import { makeSystem, SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
@@ -428,5 +428,51 @@ describe('the settle window', () => {
         // (A record lands at the confirmed tick + 1 at the earliest, so the
         // tick to restore is the confirmed one itself.)
         expect(MAX_UNCONFIRMED_TICKS).toBeLessThan(ROLLBACK_HISTORY_CAPACITY);
+    });
+});
+
+describe('the tick a key goes on, for a peer behind the room\'s clock', () => {
+    /** A host at tick 100, told the clock stands at `tick`. */
+    function behind(tick: number) {
+        spyOn(performance, 'now').and.returnValue(1000);
+        const comm = new MockCommunicator('me');
+        comm.peers.current.next(new Set(['server', 'me']));
+        const stamps: number[] = [];
+        comm.sendMessage = message => {
+            const rollback = unwrapRollbackMessage(message);
+            if (rollback?.kind === 'inputs') {
+                stamps.push(rollback.record.tick);
+            }
+        };
+        const world = new World('stamp test world');
+        world.addPlugin(SerializerPlugin);
+        world.addPlugin(TimePlugin);
+        world.resources.set(CommunicatorResource, comm);
+        const host = new SimulationBridgeHost(world, {} as never);
+        host.step(100);
+        comm.messages.next({ source: 'server', message: wrapRollbackMessage(
+            { kind: 'tickSync', tick, settled: tick - 60 }) });
+        const press = (count: number) => {
+            host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
+            host.step(count);
+            return stamps.at(-1);
+        };
+        return { press };
+    }
+
+    it('is its own next one, so that the ship answers at once', () => {
+        const { press } = behind(130);
+        expect(press(2)).toBe(101);
+        expect(press(1)).toBe(103);
+    });
+
+    it('is one the relay will still have open when the record arrives', () => {
+        // Settled: 140. It has the longest lead, 18 ticks, to get there.
+        expect(behind(200).press(1)).toBe(200 - 60 + 18 + 1);
+    });
+
+    it('is the last of a catch-up\'s batch, not the first', () => {
+        // Not turning, in one frame, for all the time the batch makes up.
+        expect(behind(130).press(20)).toBe(120);
     });
 });

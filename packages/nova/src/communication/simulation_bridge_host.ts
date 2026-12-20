@@ -48,7 +48,7 @@ import {
 } from "./simulation_bridge_api.js";
 import { DeltaFrameEncoder, SimulationFrame } from "./simulation_frame.js";
 import { RoomClock } from "./room_clock.js";
-import { SendLead } from "./send_lead.js";
+import { MAX_LEAD_MS, SendLead } from "./send_lead.js";
 import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
 import { inputThroughWire } from "./wire_schemas.js";
 import { takeTickInputs } from "./tick_inputs.js";
@@ -397,6 +397,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * the host then behaves as it always did.
      */
     private relayConfirmedTick?: number;
+    /** How far behind its clock the relay still logs records, in ticks, as
+     * of its last reading. */
+    private openTicks = 0;
     /** Relayed records still staging (integrateStaged): delivered, but not
      * yet integrated — they hold the confirmed tick below their own. By
      * the remoteInputsGeneration they were delivered in: a record from
@@ -604,6 +607,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     this.integrateStaged(record);
                 },
                 tickSync: (tick, settled) => {
+                    this.openTicks = tick - settled;
                     this.roomClock.sync(tick);
                     this.noteSettled(settled, { starts: true });
                     this.probeRoundTrip();
@@ -805,6 +809,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // queue waits for the rebuilt timeline, as during any resync.
             return;
         }
+        const batchEnd = this.rollback.tick + count;
         for (let i = 0; i < count; i++) {
             // Never step into ticks a record still on its way could not
             // be rolled back to (see MAX_UNCONFIRMED_TICKS): hold, and
@@ -834,16 +839,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.pendingInputs = later;
             this.holdingBack = later.length > 0;
             if (inputs.length > 0) {
-                // Never stamp inputs behind the room's clock: the
-                // relay would retime them for everyone but us — a
-                // guaranteed divergence. While catching up (join,
-                // resync, a stall), inputs land at the clock's next
-                // tick and apply when the catch-up reaches it; in
-                // steady state the local tick leads the clock and
-                // this is a no-op.
-                const estimated = this.roomClock.estimatedServerTick();
-                const base = Math.max(this.rollback.tick + 1, this.entryTarget,
-                    estimated === undefined ? 0 : Math.ceil(estimated) + 1);
+                const base = Math.max(this.rollback.tick + 1,
+                    this.earliestStamp(count, batchEnd));
                 // Never before this peer's previous record, and a held-
                 // back remainder strictly after the record it was held
                 // back from (a tap's release after its press). The lead
@@ -898,6 +895,44 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             }
         }
         this.publishStateHashes();
+    }
+
+    /**
+     * The earliest tick this peer's next record may be stamped for, its own
+     * next tick aside (which, while the local tick leads the room's clock as
+     * it should, is later).
+     *
+     * A peer behind the clock (a worker that cannot keep up, a stall it is
+     * slewing back from) stamps its own next tick all the same, as long as
+     * the relay will still log the record there: its player's keys act at
+     * once, and the others roll back. (Stamping the clock's next tick, as
+     * before the settle window, a key only acted when the lagging local tick
+     * got there: a control lag of all it was behind.) The exceptions:
+     *
+     *  - further behind than the window, the first tick that will still be
+     *    open when the record arrives, for which the longest lead allows; a
+     *    record before it would come back moved;
+     *  - in the batch of a catch-up, its last tick: the player pressed the
+     *    key now, not at the start of the time the batch makes up for, all
+     *    of which it would act through before the next frame is drawn;
+     *  - entering a system, the tick the entry steps to (entryTarget).
+     */
+    private earliestStamp(count: number, batchEnd: number): number {
+        const estimated = this.roomClock.estimatedServerTick();
+        if (estimated === undefined) {
+            return -Infinity;
+        }
+        const clockNext = Math.ceil(estimated) + 1;
+        if (this.entryTarget > -Infinity) {
+            return Math.max(this.entryTarget, clockNext);
+        }
+        const arrival = this.roomClock.estimatedServerTick(
+            undefined, MAX_LEAD_MS)!;
+        const firstOpen = Math.ceil(arrival) + 1 - this.openTicks;
+        const catchingUp = count * SIMULATION_STEP_MS
+            / this.roomClock.speedAt(batchEnd) > MAX_LEAD_BATCH_MS;
+        return Math.min(clockNext,
+            Math.max(firstOpen, catchingUp ? batchEnd : -Infinity));
     }
 
     /**
@@ -1055,6 +1090,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // (Replacing, not raising: a restarted relay's clock
                 // starts over.)
                 this.noteSettled(reply.settled, { starts: false });
+                this.openTicks = reply.tick - reply.settled;
                 // The room clock stamps from here, after whatever of this
                 // peer's own the log already has (a resync's pressed key,
                 // whose release must not go before it).
