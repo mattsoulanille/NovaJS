@@ -1899,6 +1899,17 @@ export const STATE_HASH_INTERVAL = 60;
 //    The derived wire schema fingerprint changes (21f24e280547ea3b ->
 //    caed03c3d082a0ee), and the join gate keeps older and newer builds
 //    apart.
+//
+//    Also under 9, no further bump (maintainer's standing ruling for
+//    schema-only changes): a catch-up names the request it answers (#441).
+//    joinRequest and catchUp gain an OPTIONAL `request`, which a peer sets
+//    anew for each reconstruction (a join, or a resync with all its tries)
+//    and the relay repeats; a reply with another one is ignored. catchUp
+//    also gains an OPTIONAL `unclocked`, which only a relay driven by hand
+//    (specs) sets: any other catchUp confirms its `settled` like a tickSync.
+//    The derived wire schema fingerprint changes (caed03c3d082a0ee ->
+//    083637312fe9190e), and the join gate keeps older and newer builds
+//    apart.
 
 export const PROTOCOL_VERSION = 9;
 
