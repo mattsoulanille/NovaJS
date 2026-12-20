@@ -8,7 +8,8 @@
  * it freezes for good and says so ONCE, on the next frame
  * (SimulationFrame.resyncFailed). A reconnect whose identity recovery the
  * room keeps refusing (#354, giveUpIdentityRecovery) ends the same way,
- * through the same flag. The maintainer's ruling for what the
+ * through the same flag, and so does a system entry whose room join the
+ * server never answers (#440, client/system_entry.ts). The maintainer's ruling for what the
  * client does then: "Save and then show a desync error message (a dialog
  * box in-game), freeze the universe, and have a 'Reload' button that
  * reloads the page." In that order:

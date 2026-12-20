@@ -1052,6 +1052,98 @@ describe('SimulationBridge', () => {
         });
     });
 
+    describe('a first join (#440)', () => {
+        /** A relay's room, whose messages to the joiner wait for release(). */
+        function slowRoom(options: { answers?: boolean } = {}) {
+            const server = new MockCommunicator('server');
+            const joiner = new MockCommunicator('late');
+            const peers = new Map([['server', server], ['late', joiner]]);
+            for (const peer of peers.values()) {
+                peer.mockPeers = peers;
+                peer.peers.current.next(new Set(peers.keys()));
+            }
+            const held: (() => void)[] = [];
+            let holding = true;
+            const deliver = joiner.messages.next.bind(joiner.messages);
+            spyOn(joiner.messages, 'next').and.callFake(message => {
+                if (options.answers === false) {
+                    return;
+                }
+                if (holding) {
+                    held.push(() => deliver(message));
+                } else {
+                    deliver(message);
+                }
+            });
+            const relay = new RollbackRelay(server, { autoClock: false });
+            relay.advanceTicks(100);
+            world.resources.set(CommunicatorResource, joiner);
+            const host = new SimulationBridgeHost(world, makeFakeSimulationData(), {
+                resyncJoinTimeoutMs: 20, resyncRetryMs: 5, resyncMaxAttempts: 4,
+            });
+            return {
+                relay, host,
+                release: () => {
+                    holding = false;
+                    held.splice(0).forEach(send => send());
+                },
+                sent: () => server.allMessages.flatMap(message => {
+                    const kind = unwrapRollbackMessage(
+                        (message as { message: unknown }).message)?.kind;
+                    return kind === undefined ? [] : [kind];
+                }),
+            };
+        }
+
+        it('is tried again while the server is slow, and until then neither '
+            + 'steps nor publishes', async () => {
+            const { relay, host, release, sent } = slowRoom();
+            const joined = host.joinRoom();
+            // Past its first window.
+            await new Promise(resolve => setTimeout(resolve, 35));
+            host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
+            host.step(5);
+            expect(host.status().tick).toBe(0);
+            expect(new Set(sent())).toEqual(new Set(['joinRequest']));
+            release();
+            expect(await joined).toBeTrue();
+            expect(host.status().tick).toBeGreaterThanOrEqual(100);
+            // The key waited for the room's world.
+            host.step(1);
+            expect(relay.inputLog.map(record => record.tick))
+                .toEqual([jasmine.any(Number)]);
+            expect(relay.inputLog[0]!.tick).toBeGreaterThan(100);
+            relay.close();
+        });
+
+        it('that the server never answers ends as a resync that gives up does, '
+            + 'not in a world of its own', async () => {
+            spyOn(console, 'error');
+            const { relay, host, sent } = slowRoom({ answers: false });
+            expect(await host.joinRoom()).toBeFalse();
+            host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
+            host.step(70);
+            expect(host.status()).toEqual(jasmine.objectContaining(
+                { tick: 0, joined: false, resyncFailed: true }));
+            expect(host.snapshot().resyncFailed).toBeTrue();
+            expect(relay.inputLog).toEqual([]);
+            expect(sent()).not.toContain('stateHash');
+            relay.close();
+        });
+
+        it('with no server plays on alone, from tick 0', async () => {
+            const alone = new MockCommunicator('me');
+            alone.servers.next(new Set());
+            world.resources.set(CommunicatorResource, alone);
+            const host = new SimulationBridgeHost(world, makeFakeSimulationData());
+            expect(await host.joinRoom(10)).toBeFalse();
+            host.step(5);
+            expect(host.status()).toEqual(jasmine.objectContaining(
+                { tick: 5, joined: false }));
+            expect(host.status().resyncFailed).toBeUndefined();
+        });
+    });
+
     describe('2x real-time window scaling (#371 R1)', () => {
         function makeTimedHost() {
             const communicator = new MockCommunicator('client');

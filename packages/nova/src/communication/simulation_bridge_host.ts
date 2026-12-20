@@ -97,13 +97,16 @@ const ECHO_TIMEOUT_TICKS = 600;
 const RESYNC_COOLDOWN_MS = 10_000;
 /**
  * Reconstruction traffic is heavy (a baseline snapshot is megabytes)
- * and mobile links are slow: give a resync's join a generous window,
- * and keep retrying the whole resync — a peer that gives up plays on
+ * and mobile links are slow: give a join (a system entry's, a resync's) a
+ * generous window, and keep retrying the whole reconstruction — a peer that gives up plays on
  * a forked timeline, reporting mismatched hashes forever (the Android
  * incident: three timed-out resyncs, seventeen convictions).
  */
 const RESYNC_JOIN_TIMEOUT_MS = 20_000;
 const RESYNC_RETRY_MS = 3_000;
+/** How long a join waits for a server to show up at all, before the peer
+ * plays on alone. */
+const OFFLINE_JOIN_TIMEOUT_MS = 5_000;
 const RESYNC_MAX_ATTEMPTS = 8;
 /**
  * Staging an insertion record loads game data over the network on
@@ -785,6 +788,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // Frozen for good (#333): no stepping, and no re-entry either.
             return;
         }
+        if (this.joinInFlight) {
+            // This is not the room's world yet (joinRoom).
+            return;
+        }
         // A reconnect changed this peer's uuid (#354): re-enter under it.
         this.noteIdentity();
         this.checkUnknownIdentity();
@@ -1016,15 +1023,22 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * Joins the room's shared timeline: requests a catch-up from the
      * relay and replays its input log — over the archived baseline
      * when the server has one, else over the deterministic genesis
-     * world. If no relay responds (offline play), continues from
-     * tick 0.
+     * world. False when there is no room to join: no server (offline play,
+     * from tick 0), or one whose relay refuses this peer (joinRefusal).
+     *
+     * A server that does not answer is neither (#440). The world is not the
+     * room's then, and a host that played on in it would publish its player's
+     * ship and its hashes into a room it had never seen. So the join is
+     * retried as a resync is, nothing steps or is published meanwhile, and
+     * when its attempts run out it gives up as a resync does
+     * (failTerminally): the entry shows the player the lost-sync dialog.
      */
     // `fresh` defaults on: joins (system entry, hyperjump arrivals)
     // and resyncs all replay the log tail over the baseline, and a
     // baseline captured now shrinks that tail from up-to-30s to the
     // transit window. Relays without a fresh provider fall back to
     // the periodic baseline.
-    async joinRoom(timeoutMs = 5000,
+    async joinRoom(timeoutMs = this.resyncJoinTimeoutMs,
         { fresh = true }: { fresh?: boolean } = {}): Promise<boolean> {
         // One reconstruction at a time (#333): a join started while a
         // resync (or another join) is rebuilding the world would
@@ -1034,14 +1048,77 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 + 'or after a failed resync; ignored');
             return false;
         }
-        this.reconstruction = v4();
-        const join = this.reconstructFromRoom(timeoutMs, { fresh });
+        const join = this.joinWithRetries(timeoutMs, fresh);
         this.joinInFlight = join;
         try {
             return await join;
         } finally {
             this.joinInFlight = undefined;
         }
+    }
+
+    private async joinWithRetries(timeoutMs: number, fresh: boolean):
+        Promise<boolean> {
+        const serverKnown = () => relayServer(
+            this.world.resources.get(CommunicatorResource)) !== undefined;
+        this.reconstruction = v4();
+        for (let attempt = 1; ; attempt++) {
+            if (attempt > 1) {
+                this.restoreGenesis();
+            }
+            try {
+                if (await this.reconstructFromRoom(serverKnown() ? timeoutMs
+                    : Math.min(timeoutMs, OFFLINE_JOIN_TIMEOUT_MS), { fresh })) {
+                    return true;
+                }
+            } catch (error) {
+                console.error('Join reconstruction failed:', error);
+            }
+            if (this.resyncFailed) {
+                return false;
+            }
+            if (!serverKnown() || this.joinRefusal !== undefined) {
+                console.warn('No room to join; starting at tick 0');
+                return false;
+            }
+            if (!await this.mayRetry(attempt, 'join')) {
+                return false;
+            }
+        }
+    }
+
+    /** Puts the world back to its genesis, for a reconstruction to start
+     * from. */
+    private restoreGenesis() {
+        restoreWorld(this.world, this.genesis, deriveEntityComponents);
+        this.rollback = this.makeRollback();
+        // The clock just jumped back to genesis; a horizon from
+        // the abandoned timeline would silently swallow every
+        // event if the rejoin fails and play continues offline.
+        // (A successful joinRoom re-advances it.)
+        this.eventsForwardedThrough = this.rollback.tick;
+        this.steppingTick = undefined;
+        this.remoteInputs = [];
+        this.remoteInputsGeneration++;
+        this.checkpointHashes.clear();
+        // The pinned states describe the abandoned timeline.
+        this.checkpointSnapshots.clear();
+    }
+
+    /** After a reconstruction's failed `attempt`: waits for the next, or,
+     * with none left, gives up for good and returns false. */
+    private async mayRetry(attempt: number, what: 'join' | 'resync') {
+        this.logRollbackEvent(`${what}Retry`, { attempt });
+        if (attempt >= this.resyncMaxAttempts) {
+            console.error(`The ${what} failed after ${attempt} attempts`);
+            // Terminal (#333): stepping on from here would play
+            // the bare genesis world — no player ship, the clock
+            // at zero — as if it were the session.
+            this.failTerminally({ attempts: attempt, cause: what });
+            return false;
+        }
+        await new Promise(resolve => setTimeout(resolve, this.resyncRetryMs));
+        return true;
     }
 
     /**
@@ -1087,6 +1164,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // in-flight echoes must not move anything.
                 this.sentRecords.clear();
                 this.unconfirmedRecords.clear();
+                if (this.joinInFlight && !this.resyncing
+                    && communicator.uuid !== undefined) {
+                    // Nothing in the room is this peer's yet, so an identity
+                    // that changed while it joined needs no re-entry.
+                    this.actingPeerId = communicator.uuid;
+                    this.ownPeerIds.add(communicator.uuid);
+                }
                 this.caughtUpOwn = {
                     through: reply.baseline?.tick ?? -Infinity,
                     records: new Set(reply.records
@@ -1123,7 +1207,6 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 }
             });
         if (!catchUp) {
-            console.warn('No rollback relay responded; starting at tick 0');
             this.lastJoinSucceeded = false;
             return false;
         }
@@ -1739,20 +1822,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // failed join is convicted every third checkpoint forever.
             this.reconstruction = v4();
             for (let attempt = 1; ; attempt++) {
-                restoreWorld(this.world, this.genesis,
-                    deriveEntityComponents);
-                this.rollback = this.makeRollback();
-                // The clock just jumped back to genesis; a horizon from
-                // the abandoned timeline would silently swallow every
-                // event if the rejoin fails and play continues offline.
-                // (A successful joinRoom re-advances it.)
-                this.eventsForwardedThrough = this.rollback.tick;
-                this.steppingTick = undefined;
-                this.remoteInputs = [];
-                this.remoteInputsGeneration++;
-                this.checkpointHashes.clear();
-                // The pinned states describe the abandoned timeline.
-                this.checkpointSnapshots.clear();
+                this.restoreGenesis();
                 try {
                     const rejoined = await this.reconstructFromRoom(
                         this.resyncJoinTimeoutMs, { fresh: true });
@@ -1770,17 +1840,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     // link; the retry refetches.
                     console.error('Resync reconstruction failed:', error);
                 }
-                this.logRollbackEvent('resyncRetry', { attempt });
-                if (attempt >= this.resyncMaxAttempts) {
-                    console.error(`Resync failed after ${attempt} attempts`);
-                    // Terminal (#333): stepping on from here would play
-                    // the bare genesis world — no player ship, the clock
-                    // at zero — as if it were the session.
-                    this.failTerminally({ attempts: attempt });
+                if (!await this.mayRetry(attempt, 'resync')) {
                     return false;
                 }
-                await new Promise(resolve =>
-                    setTimeout(resolve, this.resyncRetryMs));
             }
         } finally {
             this.resyncing = false;

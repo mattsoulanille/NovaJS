@@ -97,6 +97,7 @@ import { insertPlayerAndFleet } from './fleet_insertion.js';
 import { prepareMissionShips, refundLostFighters } from './fleet_ledger.js';
 import { applyDisplaySpeed } from './frame_pump.js';
 import { FrameBudget, FrameSliceResource } from './frame_slice.js';
+import { onResyncFailed } from './resync_failure.js';
 import { ClientRuntime, SERVER_PEER_TIMEOUT_MS } from './runtime.js';
 import { isSessionEnded, TransitionScope } from './session_transitions.js';
 
@@ -732,6 +733,37 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // seeds them with.
     runtime.applyDisplayScale(displayWorld);
     wire(displayWorld, bridge, to);
+    const showWorld = async () => {
+        // The last thing that can fail is behind us: the session is checked
+        // one final time so a world is never published over a title screen.
+        scope.check();
+        if (heldOrigin) {
+            const toDiscard = heldOrigin;
+            heldOrigin = undefined;
+            window.displayWorld = displayWorld;
+            await swapDisplayWorlds(app, toDiscard.world, displayWorld);
+            scope.check();
+        } else {
+            root.visible = true;
+        }
+    };
+    const makeLive = (entryFrames: SimulationFrame[]): LiveSystem => ({
+        systemId: to, world: displayWorld, bridge, serializer, worker,
+        roomSubscriptions, entryFrames,
+    });
+    if (initialFrame.resyncFailed) {
+        // The server never answered the room join, whatever the tries
+        // (SimulationBridgeHost.joinRoom): the worker's world is not the
+        // room's and is frozen. Said as any lost sync is (#333): the dialog
+        // over the empty system, and a reload from the last save, which this
+        // entry has not touched. (Not a failed transition: the way back is
+        // another join of the same server.)
+        const live = makeLive([]);
+        await showWorld();
+        state.apply(s => arrive(s, live));
+        onResyncFailed(runtime, live);
+        return;
+    }
     // Warm the destination display world's lazy topological sort, ResizeEvent
     // handlers (StatusBarResize, StarfieldResize, CentreUiSystem), and query
     // cache entries on an empty entity map while the hyperspace starfield is
@@ -905,18 +937,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     }
     const entryFrames = await scope.race(
         catchUpToRoomClock(bridge, gameData));
-    // The last thing that can fail is behind us: the session is checked
-    // one final time so a world is never published over a title screen.
-    scope.check();
-    if (heldOrigin) {
-        const toDiscard = heldOrigin;
-        heldOrigin = undefined;
-        window.displayWorld = displayWorld;
-        await swapDisplayWorlds(app, toDiscard.world, displayWorld);
-        scope.check();
-    } else {
-        root.visible = true;
-    }
+    await showWorld();
     if (plan.arrivalSpob !== undefined) {
         // Announce the incoming gate arrival right before the world goes live:
         // queued and processed on the first live step (its planets are
@@ -925,11 +946,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         displayWorld.emit(GateArrivalAnticipationEvent,
             { spob: plan.arrivalSpob });
     }
-    const live: LiveSystem = {
-        systemId: to, world: displayWorld, bridge, serializer, worker,
-        roomSubscriptions, entryFrames,
-    };
-    state.apply(s => arrive(s, live));
+    state.apply(s => arrive(s, makeLive(entryFrames)));
 }
 
 /**
