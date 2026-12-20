@@ -9,6 +9,7 @@ import { SerializerPlugin, SerializerResource } from 'nova_ecs/plugins/serialize
 import { TimePlugin, TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { advanceSimulationDebt } from '../client/frame_pump.js';
+import { staleDerivedComponents } from '../nova_plugin/core/index.js';
 import { makeSystem, SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
 import { ControlledByComponent } from '../nova_plugin/player/index.js';
 import { makeShip } from '../nova_plugin/ship/index.js';
@@ -324,6 +325,10 @@ class Room {
             }
         }
         digests.set('the log', describe_(replay));
+        for (const world of [replay, this.archive.archiveWorld!,
+            ...[...this.peers.values()].map(peer => peer.world)]) {
+            expect(staleDerivedComponents(world)).toEqual([]);
+        }
         return digests;
     }
 
@@ -565,6 +570,55 @@ describe('the settle window', () => {
         expect(room.relay.tick - frame(far.world)).toBeGreaterThan(
             room.relay.tick - room.relay.settledTick);
         expect(`slow ${moved(far)}`).toBe('slow 0');
+        expectAllAlike(await room.settle());
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
+
+    it('holds through a random mix of it all: returns on the same socket, '
+        + 'stalls of the server, rebuilds and speed changes', async () => {
+        room = new Room(107);
+        room.interleaveArchive = true;
+        const tap = tapper(room, 0.2);
+        const pick = (below: number) => Math.floor(room.random() * below);
+        const link = () => ({
+            delayMs: 10 + pick(140),
+            stalls: [{ forMs: 200 + pick(700), everyMs: 2000 + pick(4000) }],
+        });
+        const names = ['a', 'b', 'c'];
+        await room.enter('a', link(), tap);
+        await room.enter('b', link(), tap);
+        let fast = false;
+        for (const event of ['speed', 'stall', 'return', 'rebuild', 'return',
+            'stall', 'speed', 'rebuild', 'stall', 'return']) {
+            const name = names[pick(names.length)]!;
+            const peer = room.peers.get(name);
+            if (event === 'speed') {
+                fast = !fast;
+                for (const { host } of room.peers.values()) {
+                    host.setSpeedVote(fast, true);
+                }
+            } else if (event === 'stall') {
+                room.serverStalledUntil = room.now + 200 + pick(2500);
+            } else if (event === 'return') {
+                if (peer && room.peers.size > 1) {
+                    // A key goes down on the way out, as a wormhole's does.
+                    peer.host.controlEvents([{ action: 'accelerate', state: 'start' }]);
+                    peer.host.step(1);
+                    room.leave(name);
+                    while (room.peers.get(name) === peer) {
+                        await room.run(10, tap);
+                    }
+                }
+                (await room.enter(name, link(), tap)).host.setSpeedVote(fast, true);
+            } else {
+                const { host } = peer ?? room.peers.get('a') ?? room.peers.get('b')!;
+                expect(await room.during(host.resync(true), tap)).toBeTrue();
+            }
+            await room.run(300 + pick(2500), tap);
+        }
+        for (const peer of room.peers.values()) {
+            expect(`${peer.uuid} ${count(peer, 'lateRecord')}`).toBe(`${peer.uuid} 0`);
+        }
         expectAllAlike(await room.settle());
         expect(room.desyncs).toEqual([]);
     }, 240_000);
