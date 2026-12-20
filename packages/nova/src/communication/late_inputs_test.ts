@@ -634,6 +634,36 @@ describe('the settle window', () => {
     });
 });
 
+describe('an own record\'s echo', () => {
+    it('is applied when neither this world nor its catch-up had the record',
+        () => {
+            const comm = new MockCommunicator('me');
+            comm.peers.current.next(new Set(['server', 'me']));
+            comm.sendMessage = () => { };
+            const world = new World('echo test world');
+            world.addPlugin(SerializerPlugin);
+            world.addPlugin(TimePlugin);
+            world.resources.set(CommunicatorResource, comm);
+            const host = new SimulationBridgeHost(world, {} as never);
+            host.step(100);
+            const echo = (seq: number) => {
+                comm.messages.next({ source: 'server', message: wrapRollbackMessage({
+                    kind: 'inputs', record: { peerId: 'me', tick: 95, seq, inputs: [
+                        { kind: 'control', events: [{ action: 'turnLeft', state: 'start' }] },
+                    ] } }) });
+                host.step(1);
+            };
+            echo(5);
+            expect(host.status().rollbackEvents).toEqual(
+                { echoUnknown: 1, rollback: 1 });
+            // Its own, at the tick it applied it: nothing to do.
+            host.controlEvents([{ action: 'turnLeft', state: false }]);
+            host.step(1);
+            echo(0);
+            expect(host.status().rollbackEvents!['echoUnknown']).toBe(1);
+        });
+});
+
 describe('the tick a key goes on, for a peer behind the room\'s clock', () => {
     /** A host at tick 100, told the clock stands at `tick`. */
     function behind(tick: number) {

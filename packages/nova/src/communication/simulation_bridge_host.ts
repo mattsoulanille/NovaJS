@@ -414,6 +414,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * an uplink stall delays it, and the relay may yet retime it.
      */
     private unconfirmedRecords = new Map<number, number>();
+    /** What the last catch-up held of this peer's own records: those of its
+     * log, by seq and tick, and all through its baseline's tick. */
+    private caughtUpOwn = { through: -Infinity, records: new Set<string>() };
+    /** The reconstruction under way (joinRoom, or a resync with all its
+     * attempts), as its joinRequests name it. This peer publishes nothing
+     * while it runs, so the reply to any of its requests will do, however
+     * late; one to an earlier reconstruction will not. */
+    private reconstruction?: string;
     /** Tick of the last uploaded dump, for deduping the relay's
      * request fallback against our own unprompted push. */
     private lastDumpTick = -Infinity;
@@ -1026,6 +1034,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 + 'or after a failed resync; ignored');
             return false;
         }
+        this.reconstruction = v4();
         const join = this.reconstructFromRoom(timeoutMs, { fresh });
         this.joinInFlight = join;
         try {
@@ -1053,7 +1062,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         const sentSpeedVote = this.localSpeedVote
             ? { ...this.localSpeedVote } : undefined;
         const catchUp = await requestCatchUp(communicator, {
-            timeoutMs, fresh,
+            timeoutMs, fresh, request: this.reconstruction,
             // #155: lets the relay notice a peer whose world runs its
             // systems in a different order from the room's.
             systems: systemOrderHash(this.world.systemNames),
@@ -1078,6 +1087,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // in-flight echoes must not move anything.
                 this.sentRecords.clear();
                 this.unconfirmedRecords.clear();
+                this.caughtUpOwn = {
+                    through: reply.baseline?.tick ?? -Infinity,
+                    records: new Set(reply.records
+                        .filter(record => record.peerId === communicator.uuid)
+                        .map(record => `${record.seq}@${record.tick}`)),
+                };
                 // The reply confirms like a tickSync: the catch-up log
                 // holds every record through its settled tick.
                 // (Replacing, not raising: a restarted relay's clock
@@ -1300,56 +1315,61 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // Its final tick is known now, whichever branch below.
                 this.unconfirmedRecords.delete(record.seq);
                 const oldTick = this.sentRecords.get(record.seq);
+                if (oldTick === record.tick
+                    || (oldTick === undefined && this.caughtUp(record))) {
+                    continue;
+                }
                 if (oldTick === undefined) {
-                    // An echo from before a resync: the catch-up log
-                    // already delivered this record at its true tick.
-                    continue;
-                }
-                if (oldTick === record.tick) {
-                    continue;
-                }
-                if (oldTick <= this.rollback.earliestTick) {
-                    // The stale application is beyond the rollback
-                    // horizon: this timeline has already forked from
-                    // the room's. Resync now (cooldown-gated) instead
-                    // of playing on a fork until checkpoint conviction
-                    // says so seconds later — quieter, and no desync
-                    // line for a divergence we already know about.
-                    this.logRollbackEvent('retimeTooOld', {
+                    // Logged, but neither applied here nor in the catch-up
+                    // this world was rebuilt from. The room has it, so this
+                    // world must: as anyone's record.
+                    this.logRollbackEvent('echoUnknown', {
+                        seq: record.seq, tick: record.tick,
+                    });
+                } else {
+                    if (oldTick <= this.rollback.earliestTick) {
+                        // The stale application is beyond the rollback
+                        // horizon: this timeline has already forked from
+                        // the room's. Resync now (cooldown-gated) instead
+                        // of playing on a fork until checkpoint conviction
+                        // says so seconds later — quieter, and no desync
+                        // line for a divergence we already know about.
+                        this.logRollbackEvent('retimeTooOld', {
+                            seq: record.seq, from: oldTick, to: record.tick,
+                        });
+                        void this.resync();
+                        if (this.resyncing) {
+                            // The resync replaced `this.rollback` with a
+                            // genesis one; the rest of this batch is in the
+                            // log its catch-up replays.
+                            return;
+                        }
+                        continue;
+                    }
+                    this.logRollbackEvent('retimed', {
                         seq: record.seq, from: oldTick, to: record.tick,
                     });
-                    void this.resync();
-                    if (this.resyncing) {
-                        // The resync replaced `this.rollback` with a
-                        // genesis one; the rest of this batch is in the
-                        // log its catch-up replays.
-                        return;
+                    // A seq is only unique PER PEER (every peer numbers its
+                    // records from 0), so the stale application is the
+                    // record at oldTick with OUR peerId and this seq — not
+                    // every record there with this seq. Filtering on seq
+                    // alone dropped another peer's record that happened to
+                    // share the tick and the number: two peers' first
+                    // records (their ship insertions, seq 0 each) stamped
+                    // for the same tick, one of them retimed, and the
+                    // sender silently never inserted the other's ship (the
+                    // binary_wire_e2e checkpoint-420 desync).
+                    this.rollback.setInputs(oldTick,
+                        (this.rollback.getInputs(oldTick) ?? []).filter(
+                            r => r.peerId !== record.peerId || r.seq !== record.seq));
+                    this.addRecord(record.tick, record);
+                    this.sentRecords.set(record.seq, record.tick);
+                    if (oldTick <= this.rollback.tick) {
+                        earliestCorrection =
+                            Math.min(earliestCorrection ?? Infinity, oldTick);
                     }
                     continue;
                 }
-                this.logRollbackEvent('retimed', {
-                    seq: record.seq, from: oldTick, to: record.tick,
-                });
-                // A seq is only unique PER PEER (every peer numbers its
-                // records from 0), so the stale application is the
-                // record at oldTick with OUR peerId and this seq — not
-                // every record there with this seq. Filtering on seq
-                // alone dropped another peer's record that happened to
-                // share the tick and the number: two peers' first
-                // records (their ship insertions, seq 0 each) stamped
-                // for the same tick, one of them retimed, and the
-                // sender silently never inserted the other's ship (the
-                // binary_wire_e2e checkpoint-420 desync).
-                this.rollback.setInputs(oldTick,
-                    (this.rollback.getInputs(oldTick) ?? []).filter(
-                        r => r.peerId !== record.peerId || r.seq !== record.seq));
-                this.addRecord(record.tick, record);
-                this.sentRecords.set(record.seq, record.tick);
-                if (oldTick <= this.rollback.tick) {
-                    earliestCorrection =
-                        Math.min(earliestCorrection ?? Infinity, oldTick);
-                }
-                continue;
             }
             // Too old to roll back to: apply as soon as possible so
             // the entity at least exists, and resync (cooldown-gated)
@@ -1420,6 +1440,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 void this.resync();
             }
         }
+    }
+
+    /** Whether the last catch-up already held this own record. */
+    private caughtUp({ seq, tick }: InputRecord): boolean {
+        return tick <= this.caughtUpOwn.through
+            || this.caughtUpOwn.records.has(`${seq}@${tick}`);
     }
 
     /**
@@ -1708,6 +1734,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // publishes no checkpoint hashes) instead of playing on —
             // and reporting — a fork. A peer that "gives up" after a
             // failed join is convicted every third checkpoint forever.
+            this.reconstruction = v4();
             for (let attempt = 1; ; attempt++) {
                 restoreWorld(this.world, this.genesis,
                     deriveEntityComponents);

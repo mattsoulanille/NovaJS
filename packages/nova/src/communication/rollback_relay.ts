@@ -1281,6 +1281,8 @@ export class RollbackRelay {
                     tick: this.tick,
                     settled: this.settledTick,
                     timeline: this.timeline,
+                    ...(message.request !== undefined
+                        ? { request: message.request } : {}),
                     roomSpeed: this.speedState,
                     records: baseline
                         ? this.log.filter(record => record.tick > baseline.tick)

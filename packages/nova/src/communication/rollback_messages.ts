@@ -106,12 +106,18 @@ export type CatchUpMessage = Extract<RollbackProtocolMessage, { kind: 'catchUp' 
  * declared a different system order, #155) is logged and the join
  * goes on. `systems` is this peer's system-order hash
  * (system_order.ts), declared on every request.
+ *
+ * `request` names the reconstruction (rollback_protocol.ts joinRequest): a
+ * reply to another one is ignored. Such a reply was built before this peer's
+ * latest records were logged, and their echoes have come and gone by the time
+ * it arrives, so a world rebuilt from it would never have them.
  */
 export function requestCatchUp(
     communicator: Communicator,
-    { timeoutMs, fresh, systems, speedVote, data, onRefused }:
+    { timeoutMs, fresh, request: id, systems, speedVote, data, onRefused }:
         {
-            timeoutMs: number, fresh: boolean, systems?: string, speedVote?: SpeedVote,
+            timeoutMs: number, fresh: boolean, request?: string,
+            systems?: string, speedVote?: SpeedVote,
             /** This peer's game data (bring-your-own data), declared on every request. */
             data?: DataDeclaration,
             /** Told the relay's reason when it refuses the join. */
@@ -128,6 +134,11 @@ export function requestCatchUp(
             }
             const rollbackMessage = unwrapRollbackMessage(message);
             if (rollbackMessage?.kind === 'catchUp') {
+                // (A relay double may not repeat it.)
+                if (rollbackMessage.request !== undefined
+                    && rollbackMessage.request !== id) {
+                    return;
+                }
                 clearInterval(retry);
                 clearTimeout(timeout);
                 subscription.unsubscribe();
@@ -156,6 +167,7 @@ export function requestCatchUp(
                     kind: 'joinRequest',
                     protocol: PROTOCOL_VERSION,
                     ...(fresh ? { fresh } : {}),
+                    ...(id !== undefined ? { request: id } : {}),
                     ...(schema !== undefined ? { schema } : {}),
                     ...(systems !== undefined ? { systems } : {}),
                     ...(speedVote !== undefined ? { speedVote } : {}),

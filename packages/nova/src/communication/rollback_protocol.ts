@@ -2173,10 +2173,15 @@ export type RollbackProtocolMessage =
      * `data`: the joiner's game data (DataDeclaration). GATED: the room
      * is pinned to one data set (the server's for an archived room, else
      * the first joiner's) and a different one is refused. Omitted means
-     * "the server's files". */
+     * "the server's files".
+     * `request`: names the reconstruction that asks; the catchUp repeats
+     * it. Retries and slow links leave replies in flight that nobody waits
+     * for any more, and one of those must not be taken for the answer to a
+     * later request: the log has moved on since it was built. */
     | {
         kind: 'joinRequest', fresh?: boolean, protocol?: number, schema?: string,
         systems?: string, speedVote?: SpeedVote, data?: DataDeclaration,
+        request?: string,
     }
     /** The relay will not serve this joiner: its wire schema differs
      * (server -> peer). The peer gives up the join; nothing it sent
@@ -2209,11 +2214,12 @@ export type RollbackProtocolMessage =
      * through `settled`, and what the relay had of the ticks after it.
      * `timeline`: the relay's log identity (rollback_relay.ts
      * `timeline`), new whenever the room's log starts over; a re-entry
-     * compares it with the one it last joined (#354). Optional in the
-     * codec only so a test relay double may omit it. */
+     * compares it with the one it last joined (#354). `request`: the
+     * joinRequest's, which this answers. Both optional in the codec only so
+     * a test relay double may omit them. */
     | {
         kind: 'catchUp', tick: number, settled: number, records: InputRecord[],
-        baseline?: ArchiveBaseline, timeline?: string,
+        baseline?: ArchiveBaseline, timeline?: string, request?: string,
         roomSpeed?: RoomSpeedState,
     }
     /** A peer's world hash for a settled tick (peer -> server). */
@@ -2310,7 +2316,7 @@ export const RollbackProtocolMessageType: t.Type<RollbackProtocolMessage, unknow
             t.partial({
                 fresh: t.boolean, protocol: t.number, schema: t.string,
                 systems: t.string, speedVote: SpeedVoteType,
-                data: DataDeclarationType,
+                data: DataDeclarationType, request: t.string,
             }),
         ])),
         t.strict({ kind: t.literal('joinRefused'), reason: t.string }),
@@ -2336,6 +2342,7 @@ export const RollbackProtocolMessageType: t.Type<RollbackProtocolMessage, unknow
             t.partial({
                 baseline: ArchiveBaselineType,
                 timeline: t.string,
+                request: t.string,
                 roomSpeed: RoomSpeedStateType,
             }),
         ])),

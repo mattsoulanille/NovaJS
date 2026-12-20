@@ -565,6 +565,26 @@ describe('RollbackRelay', () => {
                 + 'and will desync');
         });
 
+        it('a joining client takes no reply but the one to its own request '
+            + '(#441)', async () => {
+            const replies: unknown[] = [];
+            const deliver = peerB.messages.next.bind(peerB.messages);
+            spyOn(peerB.messages, 'next').and.callFake(message => {
+                replies.push(message);
+            });
+            const ask = (request: string) => requestCatchUp(peerB,
+                { timeoutMs: 1000, fresh: false, request }, () => { });
+            // The first is answered, but the answer is still on its way when
+            // the second asks; the room has moved on in between.
+            void ask('first');
+            relay.advanceTicks(50);
+            const second = ask('second');
+            for (const reply of replies) {
+                deliver(reply as never);
+            }
+            expect((await second)?.tick).toBe(50);
+        });
+
         it('stamps the room\'s and each reporter\'s hash into the incident', () => {
             relay.close();
             const incidents: DesyncInfo[] = [];
