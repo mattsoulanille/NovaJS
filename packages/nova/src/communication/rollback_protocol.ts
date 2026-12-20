@@ -1964,7 +1964,7 @@ export const STATE_HASH_INTERVAL = 60;
 //    baked by the owner like an accept's `ships` and inserted after the
 //    missions (mission_accept.ts insertStartedMissionShips). No input or
 //    message kind changes. The derived wire schema fingerprint changes
-//    (67a3412ad28ffeef -> NEWFP), and the join gate keeps older
+//    (67a3412ad28ffeef -> 99aa540a1bbdc0bd), and the join gate keeps older
 //    and newer builds apart.
 
 export const PROTOCOL_VERSION = 9;
