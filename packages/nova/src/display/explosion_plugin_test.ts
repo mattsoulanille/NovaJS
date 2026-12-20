@@ -61,7 +61,14 @@ function stubScale(): { x: number, y: number, set(s: number): void } {
  * be asserted.
  */
 function makeAssets(soundRequests: string[] = [],
-    coldExplosions = new Set<string>()): DisplayAssetDataInterface {
+    coldExplosions = new Set<string>(),
+    /**
+     * When set, a `get` does not warm the cache by itself, as it does
+     * not in the real Gettable until the load has finished: the ids
+     * asked for collect here until the spec moves them out of
+     * `coldExplosions`.
+     */
+    heldLoads?: Set<string>): DisplayAssetDataInterface {
     const explosions: { [id: string]: ExplosionData } = {
         [EXPLOSION_ID]: {
             ...getDefaultExplosionData(), id: EXPLOSION_ID,
@@ -82,7 +89,11 @@ function makeAssets(soundRequests: string[] = [],
                 getCached: (id: string) =>
                     coldExplosions.has(id) ? undefined : explosions[id],
                 get: (id: string) => {
-                    coldExplosions.delete(id);
+                    if (heldLoads && coldExplosions.has(id)) {
+                        heldLoads.add(id);
+                    } else {
+                        coldExplosions.delete(id);
+                    }
                     return Promise.resolve(explosions[id]);
                 },
             },
@@ -118,12 +129,24 @@ async function displayWorld(armorCurrent: number,
         graphics?: boolean,
         /** bööm ids whose data is not in the cache yet. */
         coldExplosions?: string[],
+        /** Cold bööm loads finish only at `finishExplosionLoads()`. */
+        holdExplosionLoads?: boolean,
     } = {}) {
     const world = new World('explosion display test');
     /** Every snd id the display has asked the asset layer to load. */
     const soundRequests: string[] = [];
+    const coldExplosions = new Set(options.coldExplosions ?? []);
+    const heldLoads = options.holdExplosionLoads
+        ? new Set<string>() : undefined;
     world.resources.set(DisplayAssetDataResource, makeAssets(soundRequests,
-        new Set(options.coldExplosions ?? [])));
+        coldExplosions, heldLoads));
+    /** Lands every bööm load asked for so far (see holdExplosionLoads). */
+    const finishExplosionLoads = () => {
+        for (const id of heldLoads ?? []) {
+            coldExplosions.delete(id);
+        }
+        heldLoads?.clear();
+    };
     // The display world's clock; advanced by hand below.
     const time = { time: 0, delta_ms: 100, delta_s: 0.1 };
     world.resources.set(TimeResource, time as never);
@@ -256,6 +279,7 @@ async function displayWorld(armorCurrent: number,
         world, ship, stepTime, explosionCount, newExplosions,
         newExplosionIds, scalesOf, time, simTime,
         sounds, deathLoop, soundRequests, zeroArmor, die, dieAndVanish,
+        finishExplosionLoads,
     };
 }
 
@@ -512,6 +536,115 @@ describe('death sequence explosion cadence', () => {
         stepTime(60_000);
         expect(explosionCount()).toEqual(MAX_SECONDARY_EXPLOSIONS_PER_STEP);
     });
+});
+
+// #416: the first ship of a session to die found its bööm not loaded,
+// and nothing but another hit on the hulk ever asked again.
+describe('death sequence whose bööm loads after it starts', () => {
+    const deathDelay = 5;
+    const total = secondaryExplosionTotal(deathDelay * 1000);
+    const cold = {
+        deathDelay, coldExplosions: [EXPLOSION_ID], holdExplosionLoads: true,
+    };
+    /** Steps to the end of the breakup, counting what appears. */
+    function runOut(world: Awaited<ReturnType<typeof displayWorld>>) {
+        let count = 0;
+        while (world.simTime.time < deathDelay * 1000 + 200) {
+            world.stepTime(50);
+            count += world.newExplosions();
+        }
+        return count;
+    }
+
+    it('shows the breakup once the data arrives a frame or two late',
+        async () => {
+            const world = await displayWorld(0, cold);
+            world.zeroArmor();
+            world.stepTime(50);
+            world.stepTime(50);
+            expect(world.newExplosions()).toEqual(0);
+
+            world.finishExplosionLoads();
+            world.stepTime(50);
+            // The first explosion goes off as soon as it can...
+            expect(world.newExplosions()).toEqual(1);
+            // ...and the rest of the schedule follows, none missing.
+            expect(1 + runOut(world)).toEqual(total);
+        });
+
+    it('joins the breakup where it has got to, without a catch-up burst',
+        async () => {
+            const world = await displayWorld(0, cold);
+            world.zeroArmor();
+            // Three fifths of the way through.
+            for (let t = 0; t < 3000; t += 50) {
+                world.stepTime(50);
+            }
+            expect(world.newExplosions()).toEqual(0);
+
+            world.finishExplosionLoads();
+            world.stepTime(50);
+            expect(world.newExplosions()).toEqual(1);
+            const schedule = world.ship.components
+                .get(SecondaryExplosionComponent)!.schedule!;
+            // Anchored on the zero-armor time, not on the load.
+            expect(schedule.startTime).toEqual(0);
+            expect(schedule.endTime).toEqual(deathDelay * 1000);
+            const rest = runOut(world);
+            // What was due before the load is dropped (0.6^2 of them),
+            // all but the one shown on arrival; the rest all appear.
+            expect(1 + rest).toEqual(
+                total - Math.ceil(total * 0.6 ** 2) + 1);
+            expect(rest).toBeGreaterThan(total / 2);
+        });
+
+    it('is not restarted by further hits while it waits', async () => {
+        const world = await displayWorld(0, cold);
+        world.zeroArmor();
+        world.stepTime(1000);
+        // The hulk is hit again; the data is still loading.
+        world.zeroArmor();
+        world.stepTime(1000);
+        world.finishExplosionLoads();
+        world.zeroArmor();
+        world.stepTime(50);
+        const schedule = world.ship.components
+            .get(SecondaryExplosionComponent)!.schedule!;
+        expect(schedule.startTime).toEqual(0);
+        expect(schedule.endTime).toEqual(deathDelay * 1000);
+    });
+
+    it('starts nothing if the ship has died before the data arrives',
+        async () => {
+            const world = await displayWorld(0, cold);
+            world.zeroArmor();
+            world.stepTime(1000);
+            world.die();
+            world.stepTime(50);
+            world.finishExplosionLoads();
+            world.stepTime(50);
+            world.stepTime(50);
+            expect(world.ship.components.has(SecondaryExplosionComponent))
+                .toBeFalse();
+            expect(world.explosionCount()).toEqual(0);
+        });
+
+    it('starts nothing if the armor came back before the data arrived',
+        async () => {
+            const world = await displayWorld(0, cold);
+            world.zeroArmor();
+            world.stepTime(50);
+            // Respawned: the mirrored armor is full again.
+            world.ship.components.set(ArmorComponent,
+                new Stat({ current: 100, recharge: 0, max: 100 }));
+            world.stepTime(50);
+            world.finishExplosionLoads();
+            world.stepTime(50);
+            world.stepTime(50);
+            expect(world.ship.components.has(SecondaryExplosionComponent))
+                .toBeFalse();
+            expect(world.explosionCount()).toEqual(0);
+        });
 });
 
 // Reference "Where a dying ship's secondary explosions appear (wave 55)".

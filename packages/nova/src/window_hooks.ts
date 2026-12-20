@@ -17,6 +17,7 @@ import type { AutopilotClient } from './autopilot.js';
 import type { ClientState } from './client/client_state.js';
 import type { FleetLedger } from './client/fleet_ledger.js';
 import type { LandedUiPrefetch } from './client/landed_ui_prefetch.js';
+import type { LostTransferWatch } from './client/lost_transfer.js';
 import type { PerfTelemetry } from './client/perf_telemetry.js';
 import type { NextHopPrefetch } from './client/next_hop_prefetch.js';
 import type { SimulationControl } from './client/frame_pump.js';
@@ -128,6 +129,9 @@ declare global {
         /** Hire escorts onto the player through the bar's spawn path. */
         novaSpawnEscorts?: (shipIds: string[]) => Promise<void>;
         novaEscortRosters?: () => ReturnType<FleetLedger['summary']>;
+        /** The watch for the player's ship leaving the world with no
+         * event (client/lost_transfer.ts): `novaLostTransfers.missingShip`. */
+        novaLostTransfers?: LostTransferWatch;
         /** The escort command panel, `e` (escort_panel_plugin). */
         novaEscortPanel?: {
             readonly open: boolean;

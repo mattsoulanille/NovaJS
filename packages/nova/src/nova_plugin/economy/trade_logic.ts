@@ -9,11 +9,11 @@ import { numericId, STANDARD_CARGO_NAMES } from '../missions/index.js';
  *
  * Standard commodities trade at every stellar whose spöb flags give
  * them a price tier: low = 80%, medium = 100%, high = 125% of the base
- * price. Base prices are the strings of STR# 4004 in the stock data
- * ([75, 350, 750, 900, 200, 550]); they are hardcoded here (documented
- * gap: plugins overriding STR# 4004 aren't picked up). The commodity
- * NAMES (STR# 4000) are no longer hardcoded — standardTradeGoods takes
- * the scenario's parsed PlayerStartData.cargoNames.
+ * price. Base prices are the strings of STR# 4004 (stock:
+ * [75, 350, 750, 900, 200, 550]) and the commodity NAMES those of STR#
+ * 4000. Neither is hardcoded: standardTradeGoods takes the scenario's
+ * parsed PlayerStartData.commodityBasePrices and cargoNames, so a
+ * plug-in's tables are the ones traded at (#311).
  *
  * Jünk commodities are bought by the player at their SoldAt stellars
  * (low tier) and sold at their BoughtAt stellars (high tier) -- the tiers
@@ -52,9 +52,9 @@ export function stellarNeedsJunksForTrade(planet: PlanetData): boolean {
         && !planet.tradeTiers.some(tier => tier !== null);
 }
 
-// Base prices of the six standard commodities (STR# 4004): defined in the
-// ship domain beside the cargo hold (ship/cargo_plugin.ts), where the npc
-// domain's pirates can read them too, and re-exported here.
+// The STOCK base prices of the six standard commodities, the fallback
+// for a caller with no parsed STR# 4004: defined in the ship domain
+// beside the cargo hold (ship/cargo_plugin.ts) and re-exported here.
 export { STANDARD_COMMODITY_BASE_PRICES };
 
 /**
@@ -104,16 +104,19 @@ export interface TradeGood {
 /**
  * The standard-commodity rows of a stellar's exchange, in STR# order.
  * `cargoNames` is the scenario's parsed STR# 4000 names; it falls back
- * to the built-in commodity names.
+ * to the built-in commodity names. `basePrices` is its parsed STR# 4004
+ * (PlayerStartData.commodityBasePrices); it falls back to stock's.
  */
 export function standardTradeGoods(planet: PlanetData,
-    cargoNames: readonly string[] = STANDARD_CARGO_NAMES): TradeGood[] {
+    cargoNames: readonly string[] = STANDARD_CARGO_NAMES,
+    basePrices: readonly number[] = STANDARD_COMMODITY_BASE_PRICES,
+): TradeGood[] {
     const goods: TradeGood[] = [];
     planet.tradeTiers.forEach((tier, index) => {
         if (!tier) {
             return;
         }
-        const base = STANDARD_COMMODITY_BASE_PRICES[index];
+        const base = basePrices[index];
         if (base === undefined) {
             return;
         }

@@ -557,34 +557,104 @@ const ShipSecondaryExplosionSystem = new System({
         // breakup from its slow phase — replaying the early explosions,
         // never reaching the accelerating tail, and drifting the display's
         // end past the sim's death.
-        if (components.get(SecondaryExplosionComponent)?.schedule) {
-            return;
-        }
-
-        const explosion =
-            gameData.data.Explosion.getCached(ship.initialExplosion);
-        if (!explosion) {
+        // A breakup still waiting for its bööm (see
+        // BreakupAwaitingExplosionComponent) is anchored the same way.
+        if (components.get(SecondaryExplosionComponent)?.schedule
+            || components.has(BreakupAwaitingExplosionComponent)) {
             return;
         }
 
         // ShipData.deathDelay is in seconds; sim time is ms (tracker
         // issue: normalize novadatainterface durations to ms).
         const durationMs = ship.deathDelay * 1000;
+        const schedule = {
+            startTime: zeroArmorTime.time,
+            endTime: zeroArmorTime.time + durationMs,
+            total: secondaryExplosionTotal(durationMs),
+            spawned: 0,
+        };
+
+        const explosion =
+            gameData.data.Explosion.getCached(ship.initialExplosion);
+        if (!explosion) {
+            // Not loaded yet: the first death of a session, usually.
+            // Keep the schedule and start when the data arrives (#416).
+            components.set(BreakupAwaitingExplosionComponent, {
+                explosionId: ship.initialExplosion,
+                schedule,
+            });
+            return;
+        }
+
         components.set(SecondaryExplosionComponent, {
             explosion,
             // Unused in schedule mode; kept so the component's shape is
             // unchanged for anything still reading it.
             period: 90,
-            schedule: {
-                startTime: zeroArmorTime.time,
-                endTime: zeroArmorTime.time + durationMs,
-                total: secondaryExplosionTotal(durationMs),
-                spawned: 0,
-            },
+            schedule,
         });
     },
     // #156 pin (shared: entity, DisplayAssetData).
     after: [ShipDeathSequenceStartSystem],
+});
+
+/**
+ * A breakup whose bööm was not loaded when the armor reached zero
+ * (#416). getCached misses the first time an id is asked for, and
+ * ZeroArmorEvent is the only edge that starts a breakup, so the first
+ * ship of a session to die with that bööm used to show no breakup
+ * explosions at all unless something hit the hulk again.
+ *
+ * This holds the schedule, anchored on the same first zero, until the
+ * data is there. It is its own component rather than a
+ * SecondaryExplosionComponent without an explosion, so nothing that
+ * reads that one has to handle a missing bööm.
+ */
+const BreakupAwaitingExplosionComponent = new Component<{
+    explosionId: string,
+    schedule: {
+        startTime: number,
+        endTime: number,
+        total: number,
+        spawned: number,
+    },
+}>('BreakupAwaitingExplosion');
+
+/**
+ * Starts a waiting breakup once its bööm has loaded, AT THE POINT THE
+ * BREAKUP HAS REACHED: the explosions whose time passed during the load
+ * are dropped, all but the latest, which goes off at once. Replaying
+ * them would open with a burst the schedule never has, and dropping
+ * the latest too would leave the usual case, a load that takes a frame
+ * or two, without the first explosion and waiting out the longest gap
+ * of the sequence.
+ *
+ * Asking getCached every step is what Gettable expects: a load in
+ * flight is shared, and an id that does not exist is remembered and not
+ * fetched again. The wait ends with the breakup, by the DeathEvent, the
+ * deletion of the hull, or the armor coming back.
+ */
+const BreakupAwaitingExplosionSystem = new System({
+    name: 'BreakupAwaitingExplosionSystem',
+    args: [BreakupAwaitingExplosionComponent, DisplayAssetDataResource,
+        SimulationTimeResource, GetEntity] as const,
+    step({ explosionId, schedule }, gameData, simTime, { components }) {
+        const explosion = gameData.data.Explosion.getCached(explosionId);
+        if (!explosion) {
+            return;
+        }
+        components.delete(BreakupAwaitingExplosionComponent);
+        const duration = schedule.endTime - schedule.startTime;
+        const due = secondaryExplosionsDue(duration > 0
+            ? (simTime.time - schedule.startTime) / duration : 1,
+            schedule.total);
+        components.set(SecondaryExplosionComponent, {
+            explosion,
+            period: 90,
+            schedule: { ...schedule, spawned: Math.max(0, due - 1) },
+        });
+    },
+    before: [SecondaryExplosionSystem],
 });
 
 const ShipSecondaryExplosionDoneSystem = new System({
@@ -593,6 +663,7 @@ const ShipSecondaryExplosionDoneSystem = new System({
     events: [DeathEvent],
     step(entity) {
         entity.components.delete(SecondaryExplosionComponent);
+        entity.components.delete(BreakupAwaitingExplosionComponent);
         entity.components.delete(ShipDyingComponent);
     },
     // #156 pin (shared: *).
@@ -630,12 +701,14 @@ const ShipSecondaryExplosionStaleSystem = new System({
     step(armor, { components }) {
         if (armorFullyRestored(armor)) {
             components.delete(SecondaryExplosionComponent);
+            components.delete(BreakupAwaitingExplosionComponent);
             components.delete(ShipDyingComponent);
         }
     },
     before: [SecondaryExplosionSystem],
-    // #156 pin (shared: *).
-    after: [ExplosionSystem],
+    // #156 pin (shared: *). After the waiting breakup's start, so a
+    // ship back at full armor never keeps what that system just set.
+    after: [ExplosionSystem, BreakupAwaitingExplosionSystem],
 });
 
 /** LoopDemandResource owner key of the local player's death loop. */
@@ -734,6 +807,7 @@ export const ExplosionPlugin: Plugin = {
         world.addSystem(ShipDeletedFinalExplosionSystem);
         world.addSystem(ShipDeathSequenceStartSystem);
         world.addSystem(ShipSecondaryExplosionSystem);
+        world.addSystem(BreakupAwaitingExplosionSystem);
         world.addSystem(ShipSecondaryExplosionDoneSystem);
         world.addSystem(ShipSecondaryExplosionStaleSystem);
         loopDemand(world);
