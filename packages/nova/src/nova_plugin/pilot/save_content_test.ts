@@ -70,3 +70,33 @@ describe('missingSaveContent with implicit built-in outfits', () => {
                 }]);
         });
 });
+
+describe('missingSaveContent with pending hires (issue #341)', () => {
+    const ids: SaveContentIds = {
+        Ship: ['nova:128', 'nova:131'], Outfit: [], Weapon: [],
+    };
+    function save(pendingHires: SaveData['pendingHires']): SaveData {
+        return {
+            ...saveDefaults(), ship: 'nova:128', system: 'nova:130',
+            outfits: [], pendingHires,
+        } as SaveData;
+    }
+
+    it('accepts a hire whose ship is defined', () => {
+        expect(missingSaveContent(
+            save([{ ship: 'nova:131', cargo: [] }]), ids)).toEqual([]);
+    });
+
+    it('reports a hire whose ship went with a removed plug-in, once per '
+        + 'ship, like the pilot\'s own ship or outfits', () => {
+            const missing = missingSaveContent(save([
+                { ship: 'gone-plugin:128', cargo: [['cargo:0', 5]] },
+                { ship: 'nova:131', cargo: [] },
+                { ship: 'gone-plugin:128', cargo: [] },
+            ]), ids);
+            expect(missing).toEqual([{ kind: 'hire', id: 'gone-plugin:128' }]);
+            expect(describeMissingSaveContent(missing)).toBe(
+                'needs content that is not installed: the plug-in '
+                + '"gone-plugin" (hired escort gone-plugin:128)');
+        });
+});

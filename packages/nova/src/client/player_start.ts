@@ -49,7 +49,7 @@ import { clearPilotProfile, loadPilotProfile } from '../title/client_prefs.js';
 import { chooseChar } from '../title/char_choice.js';
 import { getActivePilot, touchPilotBySaveKey } from '../title/pilot_registry.js';
 import {
-    recordLoadAnyway, withoutMissingOutfits,
+    recordLoadAnyway, withoutMissingContent,
 } from '../title/pilot_quarantine.js';
 import { dateAffixesOf, setCurrentDateAffixes } from './date_affixes.js';
 import type { ClientRuntime } from './runtime.js';
@@ -125,7 +125,7 @@ export async function preparePlayerStart(runtime: ClientRuntime,
             console.warn('Loading anyway without missing content:',
                 missing.map(m => m.id).join(', '));
             recordLoadAnyway(getActiveSaveKey(), save, missing);
-            save = withoutMissingOutfits(save, missing);
+            save = withoutMissingContent(save, missing);
             loadedAnyway = true;
         }
         // A built-in weapon's stock ammo written as an implicit magazine

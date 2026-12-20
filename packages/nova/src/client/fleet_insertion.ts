@@ -65,8 +65,9 @@ import type { PendingHire } from '../spaceport/pending_escorts.js';
  *    complete carried escort from that moment, so it goes back on a
  *    roster under its minted uuid exactly like a carried escort, and the
  *    standing flush (or the next system entry) re-inserts it. A hire
- *    whose ship DATA cannot be loaded has nothing to build and is logged
- *    and dropped — there is no entity to keep.
+ *    whose ship DATA cannot be loaded rejects the whole insertion BEFORE
+ *    the player goes in (issue #341): nothing is in the world, and the
+ *    caller puts every hire back as pending and retries.
  *  - A mission ship that cannot be spawned is logged and dropped: the
  *    mission machinery rebuilds the shortfall on the next lift-off or
  *    system entry (mission_ship_spawn.ts's buildMissionShipSpawns), which
@@ -349,6 +350,17 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
     } else {
         player.components.set(NoRespawnComponent, {});
     }
+    // THE HIRES' HULLS ARE LOADED BEFORE ANYTHING GOES IN (issue #341). A
+    // hire is only a ship id until its hull is built, and the hull's data
+    // is a fetch that can fail. Loaded after the player was in, a failure
+    // had nowhere to go: the launch stood, and the hire the player paid
+    // for was logged and dropped. Loaded here, it rejects the whole
+    // insertion with nothing in the world, so the caller puts the hires
+    // back as pending with everything else and tries again.
+    const hireData = new Map<PendingHire, ShipData>();
+    for (const hire of hires) {
+        hireData.set(hire, await getShip(hire.shipId));
+    }
     // The player first. A rejection here means NOTHING went in: rethrow
     // with the caller's rosters untouched.
     await bridge.addEntity(playerUuid, player);
@@ -365,17 +377,11 @@ export async function insertPlayerAndFleet(args: FleetInsertion):
     let slot = hireSlot;
     for (const hire of hires) {
         const { shipId, cargo } = hire;
-        let escort: Entity | undefined;
-        try {
-            const shipData = await getShip(shipId);
-            escort = buildHiredEscort(shipData, playerUuid, player, slot,
-                ownerUuid, cargo);
-            if (escort) {
-                hireWidths.set(escort, shipData.spriteFrameWidth);
-            }
-        } catch (e) {
-            console.warn(`Failed to build hired escort ${shipId}:`, e);
-            continue;
+        const shipData = hireData.get(hire)!;
+        const escort = buildHiredEscort(shipData, playerUuid, player, slot,
+            ownerUuid, cargo);
+        if (escort) {
+            hireWidths.set(escort, shipData.spriteFrameWidth);
         }
         if (!escort) {
             console.warn('Hired escorts skipped: leader has no movement '

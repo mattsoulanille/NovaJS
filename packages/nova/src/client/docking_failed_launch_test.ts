@@ -103,4 +103,23 @@ describe('a spaceport lift-off that fails loses nothing (issue #341)', () => {
         expect(during.escorts.length).withContext('DURING: escorts').toBe(1);
         expect(during.pendingHires?.length).withContext('DURING: hires').toBe(1);
     });
+
+    it('a hire whose hull data fails to load at lift-off is not lost: the launch fails, and the hire is still pending', async () => {
+        const { knobs, player, fleet, state, frame, inserted } = bench();
+        knobs.ship = async id => { if (id === HIRE_SHIP) { throw new Error('fetch failed'); } };
+        for (let i = 0; i < 1000 && state.state.kind !== 'inSpace'; i++) { await frame(); }
+        // The launch was given up with nothing in the world...
+        expect(state.state.kind).toBe('landed');
+        expect(inserted).toEqual([]);
+        // ...and the hire and the escort are where they were.
+        expect(pendingHires(player).map(hire => hire.shipId)).toEqual([HIRE_SHIP]);
+        expect(fleet.landed.length).toBe(1);
+        // Once the data loads, the same Leave puts all three in.
+        knobs.ship = async () => undefined;
+        state.apply(s => requestLaunch(s, player));
+        for (let i = 0; i < 1000 && state.state.kind !== 'inSpace'; i++) { await frame(); }
+        expect(state.state.kind).toBe('inSpace');
+        expect(inserted.length).withContext('player + escort + hire').toBe(3);
+        expect(pendingHires(player)).toEqual([]);
+    });
 });
