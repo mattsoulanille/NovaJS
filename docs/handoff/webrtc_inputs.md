@@ -72,18 +72,17 @@ settle window, every world must match a clean replay of the log, and each input 
 
 ## 4. The browser
 
-- **A setting, off by default**, outside the "NovaJS enhancements" list, which is for departures from the original. A direct connection opens only between two players who both have it on. Its text must say plainly that the other players can then see your IP address.
+- **A NovaJS Enhancements toggle, off by default** (Matthew, 2026-12-20). Add it to `packages/nova/src/enhancements.ts` with `defaultOn: false`, as `enhLiveTargetViewOptIn` is, and to `docs/novajs_enhancements.md`. A direct
+  connection opens only between two players who both have it on. Its text must say plainly that other players, and the STUN service, can then see your IP address. It follows the toggle live: switching it off closes every direct connection at once.
 - Show somewhere unobtrusive, such as the debug display, whether each player is direct or through the server, and the delay.
 - With the setting off, nothing WebRTC may be created, so that no address leaks.
 - Check with two real headless Chromes: connect, play, kill the direct link in mid-flight, reconnect the socket, jump to another system and back. No console errors, no desync lines in the server log.
 
-## Decisions that are Matthew's
+## Decided by Matthew (2026-12-20)
 
-Look for answers on #420 first. If they aren't there, ask before step 3:
-
-1. **Off by default, and only between players who both turned it on?** The hub recommends yes.
-2. **Which STUN server?** Players on different networks need one to find their public address, and it sees the address of everyone who asks. Choices: a public one (simplest, but a third party), one of his own, or none, which limits direct connections to players on the same
-   network. Don't contact any STUN server before he has answered.
+1. It is an enhancement toggle, off by default, so a connection needs both players to have turned it on.
+2. Use a **public STUN server**. Pick a well-known one that needs no account or key (Cloudflare's and Google's are the usual ones), keep its address in one constant, and say on #420 which you chose. Contact it only when this player has the toggle on
+   **and** someone else in the room does too. If it can't be reached, players on the same network should still connect, and everyone else stays on the server.
 
 ## Not in scope
 
