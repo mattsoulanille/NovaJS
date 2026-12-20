@@ -52,6 +52,10 @@ import { MAX_LEAD_MS, SendLead } from "./send_lead.js";
 import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
 import { inputThroughWire } from "./wire_schemas.js";
 import { takeTickInputs } from "./tick_inputs.js";
+import {
+    decodeDirectInputs, DIRECT_INPUTS_MAX_BYTES, DirectInputLink, encodeDirectInputs,
+    mayGoDirect, sameInputs,
+} from "./direct_inputs.js";
 
 
 /**
@@ -93,6 +97,14 @@ export const MAX_UNCONFIRMED_TICKS = 320;
  * input the room does not have, so it resyncs.
  */
 const ECHO_TIMEOUT_TICKS = 600;
+/** A direct copy stamped further ahead of this world's tick than this is
+ * dropped: no honest sender leads by that much, and it would sit in the
+ * timeline until the tick came. */
+const DIRECT_MAX_AHEAD_TICKS = 120;
+/** One player's direct copies waiting to be looked at, and its provisional
+ * records, at once (each player has its own count, so one that floods takes
+ * nothing from the others); more than this and the relay's copies will do. */
+const DIRECT_MAX_BUFFERED_PER_PEER = 128;
 /** Minimum time between automatic desync recoveries. */
 const RESYNC_COOLDOWN_MS = 10_000;
 /**
@@ -269,6 +281,12 @@ function estimateJsonBytes(value: unknown, limit: number): number {
 
 /** A monotonic wall clock for the perf counters (worker, main thread and
  * node alike). Telemetry only: never read by the simulation. */
+/** A record's name among all players' records, when it has one. */
+function directKey({ peerId, seq }: InputRecord): string | undefined {
+    return peerId !== undefined && seq !== undefined
+        ? `${peerId} ${seq}` : undefined;
+}
+
 function perfNow(): number {
     return globalThis.performance?.now() ?? Date.now();
 }
@@ -424,6 +442,28 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * an uplink stall delays it, and the relay may yet retime it.
      */
     private unconfirmedRecords = new Map<number, number>();
+    /** The other players' direct connections (direct_inputs.ts), if any. */
+    private readonly directLink?: DirectInputLink;
+    /** Direct copies received and not yet looked at (integrateDirect). */
+    private directInputs: InputRecord[] = [];
+    /** How many of directInputs, and of provisional, each player has. */
+    private directWaiting = new Map<string, number>();
+    private provisionalCount = new Map<string, number>();
+    /**
+     * PROVISIONAL records: other players' records that came directly and are
+     * applied here, and whose copy from the relay has not come yet
+     * (integrateRemoteInputs has the rule). By peer and seq; `at` is when the
+     * direct copy came.
+     */
+    private provisional = new Map<string, { record: InputRecord, at: number }>();
+    /** The other players' records the relay has delivered, by peer and seq,
+     * as far back as this world can roll: a direct copy of one of them is
+     * dropped. */
+    private relayed = new Map<string, number>();
+    private relayedPrunedAt = -Infinity;
+    /** How much sooner the direct copies came than the relay's, of those
+     * that were confirmed since the last status(). */
+    private directGain = { count: 0, sumMs: 0 };
     /** What the last catch-up held of this peer's own records: those of its
      * log, by seq and tick, and all through its baseline's tick. */
     private caughtUpOwn = { through: -Infinity, records: new Set<string>() };
@@ -570,6 +610,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             initialSpeedVote,
             packProjectiles = true,
             initialLeadMs,
+            directLink,
             dataDeclaration }: {
                 resyncCooldownMs?: number,
                 resyncJoinTimeoutMs?: number,
@@ -583,6 +624,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 /** The send-ahead lead this peer last ran at, in an
                  * earlier system (leadMs): where this one starts. */
                 initialLeadMs?: number,
+                /** Direct connections to the other players, when the player
+                 * has turned them on (#420). */
+                directLink?: DirectInputLink,
                 /**
                  * This peer's game data (bring-your-own data,
                  * docs/byo_data.md), declared on every joinRequest so
@@ -594,6 +638,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     ) {
         this.frameEncoder = new DeltaFrameEncoder({ packProjectiles });
         this.dataDeclaration = dataDeclaration;
+        this.directLink = directLink;
         this.roomClock = new RoomClock(new SendLead(initialLeadMs));
         this.identityGraceMs = identityGraceMs;
         this.resyncCooldownMs = resyncCooldownMs;
@@ -647,6 +692,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     }, notice.tick);
                 },
             });
+            // Direct copies have a path of their own: only what the server
+            // sent is a room message (rollback_messages.ts).
+            directLink?.received.subscribe(({ source, bytes }) =>
+                this.receiveDirect(source, bytes));
             // The identity this host starts under: no re-entry for it.
             this.noteIdentity();
             communicator.connected.subscribe(
@@ -886,6 +935,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // its echo.)
                 if (this.publishInputs(record) && peerId !== undefined) {
                     this.unconfirmedRecords.set(record.seq!, tick);
+                    this.publishDirect(record);
                 }
             }
             this.rollback.step();
@@ -905,6 +955,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 this.sentRecords.delete(seq);
             }
         }
+        this.pruneRelayed();
         this.publishStateHashes();
     }
 
@@ -1107,6 +1158,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         this.steppingTick = undefined;
         this.remoteInputs = [];
         this.remoteInputsGeneration++;
+        // (With the rollback driver went every provisional record.)
+        this.forgetDirect(false);
         this.checkpointHashes.clear();
         // The pinned states describe the abandoned timeline.
         this.checkpointSnapshots.clear();
@@ -1167,6 +1220,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // the catch-up log: drop them or they apply twice.
                 this.remoteInputs = [];
                 this.remoteInputsGeneration++;
+                // Nor is anything provisional: the log is the room's.
+                this.forgetDirect(true);
                 // Our published records are all in the catch-up
                 // log (retimed where the relay retimed them);
                 // in-flight echoes must not move anything.
@@ -1234,6 +1289,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         for (const record of catchUp.records) {
             this.addRecord(record.tick, record);
+            this.noteRelayed(record);
         }
         // catchUp.tick is stale by however long staging took (seconds
         // of asset loading on a cold cache); fast-forward to the
@@ -1292,6 +1348,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 return true;
             }
             this.addRecord(record.tick, record);
+            this.noteRelayed(record);
             return false;
         });
     }
@@ -1389,15 +1446,51 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * for past ticks trigger a rollback: restore before the earliest
      * correction and resimulate with the true inputs — the core of
      * rollback netcode.
+     *
+     * DIRECT COPIES (#420, direct_inputs.ts). A record another player sent
+     * straight here is PROVISIONAL: a guess at what the relay will log. The
+     * relay's copy is the truth. For each (peer, seq) of another player's:
+     *
+     *  1. the direct copy comes first: it goes on its stamped tick, rolling
+     *     back if that has passed, and is remembered as provisional;
+     *  2. the relay's copy comes, same tick and same inputs: confirmed, and
+     *     nothing rolls back;
+     *  3. the relay's copy comes, another tick or other inputs: the
+     *     provisional one comes out and the relay's goes in (moveRecord, as
+     *     for this peer's own record the relay retimed);
+     *  4. the relay's copy came first: the direct one is dropped;
+     *  5. the relay's SETTLED tick reaches a provisional record's tick and
+     *     its copy has not come: the relay never logged it there, so it
+     *     comes out. (If it turns up at a later tick, it goes in then.)
+     *  6. too old to roll back to, at or before the settled tick, or far
+     *     ahead: the direct copy is dropped;
+     *  7. a join or resync starts: every provisional record is forgotten
+     *     (forgetDirect).
+     *
+     * Row 5 is what keeps worlds from disagreeing, and it is sound by the
+     * relay's one invariant: every record is logged after the settled tick of
+     * that moment and sent on the same ordered socket as the settled tick, so
+     * this peer has heard every record through the settled tick it has
+     * heard. All the relay sent is looked at here before the direct copies
+     * and before row 5, and this runs before any hash is published
+     * (stepUntimed), so no hash for a tick at or before the settled one ever
+     * describes a provisional record. A sender whose socket died after its
+     * direct copy went out is the ordinary way to row 5.
      */
     private integrateRemoteInputs() {
-        if (this.remoteInputs.length === 0) {
+        if (this.remoteInputs.length === 0 && this.directInputs.length === 0
+            && this.provisional.size === 0) {
             return;
         }
         const records = this.remoteInputs;
         this.remoteInputs = [];
         const communicator = this.world.resources.get(CommunicatorResource);
         let earliestCorrection: number | undefined;
+        const correct = (tick: number) => {
+            if (tick <= this.rollback.tick) {
+                earliestCorrection = Math.min(earliestCorrection ?? Infinity, tick);
+            }
+        };
         for (const record of records) {
             // The relay echoes every record back to its sender, at the
             // tick it logged it: when it retimed one, the room applies it
@@ -1453,16 +1546,34 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     // for the same tick, one of them retimed, and the
                     // sender silently never inserted the other's ship (the
                     // binary_wire_e2e checkpoint-420 desync).
-                    this.rollback.setInputs(oldTick,
-                        (this.rollback.getInputs(oldTick) ?? []).filter(
-                            r => r.peerId !== record.peerId || r.seq !== record.seq));
-                    this.addRecord(record.tick, record);
+                    this.moveRecord(oldTick, record);
                     this.sentRecords.set(record.seq, record.tick);
-                    if (oldTick <= this.rollback.tick) {
-                        earliestCorrection =
-                            Math.min(earliestCorrection ?? Infinity, oldTick);
-                    }
+                    correct(oldTick);
                     continue;
+                }
+            }
+            // Another player's, which may have come directly already.
+            const key = directKey(record);
+            if (key !== undefined && record.peerId !== communicator?.uuid) {
+                this.noteRelayed(record);
+                const direct = this.provisional.get(key);
+                if (direct) {
+                    this.forgetProvisional(key, direct.record);
+                    if (direct.record.tick === record.tick
+                        && sameInputs(direct.record, record)) {
+                        // Row 2: it is in the timeline already.
+                        this.countEvent('directConfirmed');
+                        this.directGain.count++;
+                        this.directGain.sumMs += perfNow() - direct.at;
+                        continue;
+                    }
+                    // Row 3.
+                    this.logRollbackEvent('directReplaced', {
+                        peer: record.peerId!, seq: record.seq!,
+                        from: direct.record.tick, to: record.tick,
+                    });
+                    this.removeProvisional(direct.record);
+                    correct(direct.record.tick);
                 }
             }
             // Too old to roll back to: apply as soon as possible so
@@ -1487,10 +1598,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 }
             }
             this.addRecord(tick, { ...record, tick });
-            if (tick <= this.rollback.tick) {
-                earliestCorrection = Math.min(earliestCorrection ?? Infinity, tick);
-            }
+            correct(tick);
         }
+        this.integrateDirect(correct);
         if (earliestCorrection !== undefined) {
             const toTick = earliestCorrection - 1;
             const depth = this.rollback.tick - toTick;
@@ -1533,6 +1643,191 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 this.logRollbackEvent('rollbackTooOld', { toTick, depth });
                 void this.resync();
             }
+        }
+    }
+
+    /** Takes a record off the tick it was applied on and puts the relay's
+     * copy of it where the relay logged it. */
+    private moveRecord(oldTick: number, record: InputRecord) {
+        this.removeRecord(oldTick, record);
+        this.addRecord(record.tick, record);
+    }
+
+    // A seq is only unique PER PEER (every peer numbers its records from
+    // 0), so a record is the one at the tick with ITS peerId and seq — not
+    // every record there with this seq. Filtering on seq alone dropped
+    // another peer's record that happened to share the tick and the
+    // number: two peers' first records (their ship insertions, seq 0
+    // each) stamped for the same tick, one of them retimed, and the
+    // sender silently never inserted the other's ship (the
+    // binary_wire_e2e checkpoint-420 desync).
+    private removeRecord(tick: number, { peerId, seq }: InputRecord) {
+        this.rollback.setInputs(tick,
+            (this.rollback.getInputs(tick) ?? []).filter(
+                r => r.peerId !== peerId || r.seq !== seq));
+    }
+
+    /**
+     * Takes a provisional record out of the timeline: THAT record, not every
+     * record on its tick with its peer and seq. A player that left and came
+     * back under the same name numbers its records from 0 again, and the
+     * relay's record with a provisional one's peer and seq may be another
+     * record altogether, which stays.
+     */
+    private removeProvisional(record: InputRecord) {
+        this.rollback.setInputs(record.tick,
+            (this.rollback.getInputs(record.tick) ?? []).filter(r => r !== record));
+    }
+
+    private forgetProvisional(key: string, record: InputRecord) {
+        this.provisional.delete(key);
+        const count = (this.provisionalCount.get(record.peerId!) ?? 1) - 1;
+        if (count > 0) {
+            this.provisionalCount.set(record.peerId!, count);
+        } else {
+            this.provisionalCount.delete(record.peerId!);
+        }
+    }
+
+    /** A direct copy arrived (direct_inputs.ts). `source` is the player at
+     * the other end of the connection it came on: the record is that
+     * player's, whatever it says. */
+    private receiveDirect(source: string, bytes: Uint8Array) {
+        const communicator = this.world.resources.get(CommunicatorResource);
+        if (this.resyncFailed || this.resyncing || this.joinInFlight
+            || !this.lastJoinSucceeded || this.roomTimeline === undefined
+            || source === communicator?.uuid
+            || communicator?.servers.value.has(source)) {
+            return;
+        }
+        const waiting = this.directWaiting.get(source) ?? 0;
+        if (waiting >= DIRECT_MAX_BUFFERED_PER_PEER) {
+            this.countEvent('directDropped');
+            return;
+        }
+        const message = decodeDirectInputs(bytes);
+        // (Another timeline: a room that started over, or another room.)
+        if (!message || message.timeline !== this.roomTimeline
+            || !mayGoDirect(message.record)) {
+            this.countEvent('directDropped');
+            return;
+        }
+        const { tick, seq, inputs } = message.record;
+        this.directInputs.push({ peerId: source, tick, seq, inputs });
+        this.directWaiting.set(source, waiting + 1);
+    }
+
+    /** Rows 1, 4, 5 and 6 of integrateRemoteInputs' rule, after everything
+     * the relay sent has been looked at. */
+    private integrateDirect(correct: (tick: number) => void) {
+        const records = this.directInputs;
+        this.directInputs = [];
+        this.directWaiting.clear();
+        const settled = this.relayConfirmedTick;
+        if (settled === undefined) {
+            // No relay whose settled tick would ever take one back.
+            return;
+        }
+        for (const record of records) {
+            const key = directKey(record)!;
+            const held = this.provisionalCount.get(record.peerId!) ?? 0;
+            if (this.relayed.has(key) || this.provisional.has(key)
+                || held >= DIRECT_MAX_BUFFERED_PER_PEER
+                || record.tick <= settled
+                || record.tick <= this.rollback.earliestTick
+                || record.tick > this.rollback.tick + DIRECT_MAX_AHEAD_TICKS
+                // A record of this peer and seq is on the tick already (the
+                // relay's, whose key this world has since forgotten): two
+                // there would be told apart by nothing.
+                || this.rollback.getInputs(record.tick)?.some(r =>
+                    r.peerId === record.peerId && r.seq === record.seq)) {
+                this.countEvent('directDropped');
+                continue;
+            }
+            this.addRecord(record.tick, record);
+            this.provisional.set(key, { record, at: perfNow() });
+            this.provisionalCount.set(record.peerId!, held + 1);
+            this.countEvent('directApplied');
+            correct(record.tick);
+        }
+        this.withdrawSettled(settled, correct);
+    }
+
+    /** Row 5: what is still provisional on a tick the relay has settled was
+     * never logged there. */
+    private withdrawSettled(settled: number, correct: (tick: number) => void) {
+        for (const [key, { record }] of this.provisional) {
+            if (record.tick <= settled) {
+                this.forgetProvisional(key, record);
+                this.logRollbackEvent('directWithdrawn', {
+                    peer: record.peerId!, seq: record.seq!, tick: record.tick,
+                });
+                this.removeProvisional(record);
+                correct(record.tick);
+            }
+        }
+    }
+
+    /** Forgets every direct copy. `inTimeline`: the provisional ones are
+     * still in the rollback driver's inputs, and come out. */
+    private forgetDirect(inTimeline: boolean) {
+        if (inTimeline) {
+            for (const { record } of this.provisional.values()) {
+                this.removeProvisional(record);
+            }
+        }
+        this.provisional.clear();
+        this.provisionalCount.clear();
+        this.directInputs = [];
+        this.directWaiting.clear();
+        this.relayed.clear();
+    }
+
+    private noteRelayed(record: InputRecord) {
+        const key = directKey(record);
+        if (key !== undefined) {
+            // The latest tick of the key (a seq used again after a leave and
+            // a return): it is forgotten when that one is out of reach.
+            this.relayed.set(key, Math.max(record.tick,
+                this.relayed.get(key) ?? -Infinity));
+        }
+    }
+
+    /** Forgets the relay's records this world can no longer roll back to: a
+     * direct copy of one is stamped no later, and is dropped for its age. */
+    private pruneRelayed() {
+        if (this.rollback.tick - this.relayedPrunedAt < 60
+            && this.rollback.tick >= this.relayedPrunedAt) {
+            return;
+        }
+        this.relayedPrunedAt = this.rollback.tick;
+        const earliest = this.rollback.earliestTick;
+        for (const [key, tick] of this.relayed) {
+            if (tick <= earliest) {
+                this.relayed.delete(key);
+            }
+        }
+    }
+
+    /** A copy of this peer's record for the players it is connected to
+     * directly. */
+    private publishDirect(record: InputRecord) {
+        if (!this.directLink || this.directLink.open?.() === false
+            || this.roomTimeline === undefined
+            || !this.lastJoinSucceeded || !mayGoDirect(record)) {
+            return;
+        }
+        try {
+            const bytes = encodeDirectInputs(this.roomTimeline, record);
+            if (bytes.length > DIRECT_INPUTS_MAX_BYTES) {
+                // (The other end would drop it unread.)
+                return;
+            }
+            this.directLink.send(bytes);
+            this.countEvent('directSent');
+        } catch (error) {
+            warnThrottled('direct-inputs-send', () =>
+                `Could not send a record directly: ${String(error)}`);
         }
     }
 
@@ -1714,11 +2009,16 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     /** Appends to the rollback black-box ring. */
-    private logRollbackEvent(event: string,
-        detail?: Record<string, number | string>) {
+    /** Counts an event too frequent for the rollback log. */
+    private countEvent(event: string) {
         this.rollbackEventCounts.set(event,
             (this.rollbackEventCounts.get(event) ?? 0) + 1);
         this.perf.events[event] = (this.perf.events[event] ?? 0) + 1;
+    }
+
+    private logRollbackEvent(event: string,
+        detail?: Record<string, number | string>) {
+        this.countEvent(event);
         this.rollbackLog.push({
             event,
             atTick: this.rollback.tick,
@@ -2254,6 +2554,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             joined: this.lastJoinSucceeded,
             rollbackEvents: Object.fromEntries(this.rollbackEventCounts),
             leadMs: this.leadMs(),
+            rollbackDepth: {
+                count: this.rollbackCount, sum: this.rollbackDepthSum,
+                max: this.rollbackMaxDepth,
+            },
+            ...(this.directGain.count > 0 ? {
+                directGainMs: this.directGain.sumMs / this.directGain.count,
+            } : {}),
             ...(this.resyncFailed ? { resyncFailed: true } : {}),
             ...(this.identityRecoveryFailed
                 ? { identityRecoveryFailed: true } : {}),

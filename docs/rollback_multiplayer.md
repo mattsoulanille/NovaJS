@@ -174,6 +174,34 @@ Measure the ticks after a restore too, not only the restore. Leaving things alon
 
 **Older than the window.** Still moved, to the first open tick: the relay cannot wait for ever, and a stall longer than the window rolls its own player's ship back by what is over.
 
+## Direct copies: inputs straight between players (#420)
+
+A shortcut beside the server, for players who turned it on (the `enhDirectInputs` enhancement, off by default because a direct connection shows each player's IP address to the other). A player's input record goes to the relay as ever, and a copy goes over a WebRTC data channel to each player it is connected to. The relay's copy takes half of each player's round trip to the server; the direct one takes half the round trip between the two. Measured with two Chromes 80 ms from the server each and next to each other: the other player's inputs came 84 ms sooner, and the rollback for each was 1.2 ticks deep where it had been 6.2 (`scripts/direct_inputs_browser.mjs`). It does nothing for a player's own ship, or for a player alone.
+
+**The server stays the authority.** A direct copy is *provisional*, a guess at what the relay will log; the relay's copy is the truth. For each (peer, seq) of another player's (`simulation_bridge_host.ts` `integrateRemoteInputs`):
+
+| what happens | what the peer does |
+|---|---|
+| the direct copy comes first | applies it at its stamped tick (rolling back if that has passed) and remembers it as provisional |
+| the relay's copy comes, same tick and inputs | confirmed; no rollback |
+| the relay's copy comes, another tick or other inputs | takes the provisional one out, puts the relay's in, rolls back to the earlier tick |
+| the relay's copy came first | drops the direct one |
+| the relay's settled tick reaches a provisional record's tick, and no copy from the relay | the relay never logged it there: takes it out and rolls back. If it turns up at a later tick, it goes in then |
+| too old to roll back to, at or before the settled tick, or far ahead | drops the direct copy |
+| a join or resync starts | forgets every provisional record |
+
+The fifth row keeps worlds from disagreeing, and rests on the settle window's one invariant: whoever has heard `settled: S` holds every record through S. Everything the relay sent is looked at before the direct copies and before that row, and all of it before a hash is published, so no checkpoint hash at or before the settled tick ever describes a provisional record. A sender whose socket died after its direct copy went out is the ordinary way there. The confirmed tick, the hashes, the hold (`MAX_UNCONFIRMED_TICKS`) and the echo timeout go by the relay alone, as before.
+
+**What goes directly.** The record in the socket's own envelope and codec (`direct_inputs.ts`), tagged with the room's timeline, so that what arrives is what the relay's copy holds; a copy for another timeline is dropped. The player it belongs to is the one at the other end of the connection it arrived on, never what it says. Records that need game data loaded first (ship insertions, missions, captures) go by the server alone, so a player's keys can arrive before its ship: they do nothing then, and apply when the insertion rolls the world back. Direct copies have a path of their own into the host; a room message is still only what the server sent (`rollback_messages.ts`).
+
+**The connection** (`client/direct_connections.ts`) lives on the page's main thread and hands records to the simulation worker beside the room's forwarding. One unordered, unreliable data channel per pair of players in a system room. With the setting off nothing WebRTC is created, no message is sent and none is answered. With it on, a player says `hello` to the room's others, which says only that it is on; a connection is made, and the STUN service (Cloudflare's, `DIRECT_STUN_SERVER`) contacted, only for a pair that has heard this from each other. Switching it off closes every connection at once. The setup messages are the one thing a player can have the server pass to another player (`rollback_relay.ts` `passDirectSignal`): a fixed set of shapes, to a member of the same room, stamped with the sender, limited in size and rate. There is no TURN server: a pair that cannot connect, or whose connection dies, uses the server as before, and a failed connection is tried again only when the room's members or the network change. A reconnect gives a player a new uuid, and everything is set up again under it.
+
+**Limits.** Each is per player, so one that sends too much loses only its own shortcut and the server's copies still come. A direct message is at most 4096 bytes and a record in one at most 32 inputs (`direct_inputs.ts`; a longer record is not sent directly); a data channel takes 240 messages at once and 120 a second after; a world holds at most 128 of one player's copies waiting and 128 provisional. A provisional record is taken out of the timeline as that record, never by its peer and number, and a copy is dropped where a record of its peer and number already is: a player that left and came back numbers from 0 again. A connection uses the first data channel called `inputs`, takes 64 addresses, and a new one to the same player is made no sooner than five seconds after the last. The relay's allowance of setup messages (200, 20 a second, sizes in bytes) belongs to the player's socket across rooms and returns, and a message dropped for its size is charged too.
+
+**Seeing it.** `novaSim.direct()` in the console: each other player in the system, `direct` (with the round trip), `connecting` or `server`; how much sooner their inputs came directly; and the simulation's counts of direct copies applied, confirmed, replaced, withdrawn and dropped.
+
+**Looking for trouble.** The room harness (`late_inputs_test.ts`) and the fuzzer (`scripts/late_inputs_fuzz.mjs`, three seeds in four) have direct links that delay, lose, repeat and reorder, links that die half way, and sockets that die with records unsent. The fuzzer's `--mutate=keepUnsettled` breaks the fifth row, and fails. `scripts/late_inputs_soak.mjs DIRECT=...` does the same over real sockets.
+
 ## Decisions
 
 1. **Browser support:** all clients assumed to run latest Google Chrome. ~~No deterministic math layer needed initially; periodic ship state broadcasts (position/velocity/rotation) are the drift backstop.~~ **Superseded by code** (see finding "RESOLVED — the archive-vs-browsers class was cross-engine trig" under Phase 3 item 4): node and Chrome disagree at the ulp level on `Math.sin/cos/atan2/...`, so `makeSystem` installs `nova_ecs/deterministic_math.ts` onto the global `Math` in every simulating context. There are no periodic ship-state broadcasts in the input-driven model; drift is caught by the 60-tick checkpoint hashes and healed by resync (item 4), not papered over by state pushes.

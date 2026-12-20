@@ -17,9 +17,10 @@ import net from 'node:net';
  * @param {{ target: number, rttMs?: number, jitterMs?: number,
  *   spikes?: { toMs: number, everyS: number }[], seed?: number }} options
  *   `target` is the server's port on 127.0.0.1.
- * @returns {Promise<{ port: number, stalls: () => number,
+ * @returns {Promise<{ port: number, stalls: () => number, drop: () => void,
  *   close: () => void }>} Listening on a free port. `stalls`: how many
- *   there have been.
+ *   there have been. `drop` cuts every connection and goes on listening, as
+ *   a network that went away and came back.
  */
 export async function delayProxy({ target, rttMs = 0, jitterMs = 0,
     spikes = [], seed = 1 }) {
@@ -93,6 +94,11 @@ export async function delayProxy({ target, rttMs = 0, jitterMs = 0,
     return {
         port: server.address().port,
         stalls: () => stalls,
+        drop: () => {
+            for (const socket of sockets) {
+                socket.destroy();
+            }
+        },
         close: () => {
             for (const timer of timers) {
                 clearTimeout(timer);

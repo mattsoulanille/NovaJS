@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { filter, firstValueFrom } from 'rxjs';
+import { filter, firstValueFrom, Subject } from 'rxjs';
 import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { delayProxy } from './delay_proxy.mjs';
@@ -31,6 +31,51 @@ export async function loadBuild(dist = path.join(here, '../../dist')) {
     };
 }
 
+/**
+ * Direct connections between the players of one process (#420,
+ * communication/direct_inputs.ts): what a player's host sends goes to the
+ * other players in its system after `delayMs` and up to `jitterMs` more (so
+ * copies overtake each other), is lost with probability `loss`, and comes
+ * twice with probability `duplicate`. `down` cuts them all.
+ */
+export class DirectHub {
+    down = false;
+    delivered = 0;
+    links = new Set();
+    constructor({ delayMs = 1, jitterMs = 0, loss = 0, duplicate = 0 } = {}) {
+        Object.assign(this, { delayMs, jitterMs, loss, duplicate });
+    }
+
+    /** The link of `peer`'s host in the system it is entering. */
+    link(peer, system) {
+        const link = { peer, system, received: new Subject() };
+        this.links.add(link);
+        return {
+            received: link.received,
+            close: () => this.links.delete(link),
+            send: bytes => {
+                // (The player at this end of the connection, as it is now.)
+                const source = peer.room?.uuid;
+                for (const other of this.links) {
+                    if (this.down || other === link || other.system !== system
+                        || source === undefined || Math.random() < this.loss) {
+                        continue;
+                    }
+                    const copies = Math.random() < this.duplicate ? 2 : 1;
+                    for (let i = 0; i < copies; i++) {
+                        setTimeout(() => {
+                            if (this.links.has(other) && !this.down) {
+                                this.delivered++;
+                                other.received.next({ source, bytes: bytes.slice() });
+                            }
+                        }, this.delayMs + Math.random() * this.jitterMs);
+                    }
+                }
+            },
+        };
+    }
+}
+
 /** One player: a socket, and the system it is in. */
 export class NodePeer {
     timeDebt = 0;
@@ -42,9 +87,10 @@ export class NodePeer {
     stepTimes = [];
 
     static async connect(build, { name, port, rttMs = 0, jitterMs = 0,
-        spikes = [], seed = 1 }) {
+        spikes = [], seed = 1, direct }) {
         const peer = new NodePeer();
-        Object.assign(peer, { build, name, port, rttMs });
+        // (`direct`: a DirectHub shared with the other players.)
+        Object.assign(peer, { build, name, port, rttMs, direct });
         peer.proxy = await delayProxy(
             { target: port, rttMs, jitterMs, spikes, seed });
         peer.channel = new build.SocketChannelClient({
@@ -68,8 +114,12 @@ export class NodePeer {
             peers => [...room.servers.value].some(server => peers.has(server)))));
         const world = await build.makeSystem(system, this.gameData, 'node');
         world.resources.set(CommunicatorResource, room);
-        const host = new build.SimulationBridgeHost(world, this.gameData,
-            this.host ? { initialLeadMs: this.host.leadMs?.() } : {});
+        this.directLink?.close();
+        this.directLink = this.direct?.link(this, system);
+        const host = new build.SimulationBridgeHost(world, this.gameData, {
+            ...(this.host ? { initialLeadMs: this.host.leadMs?.() } : {}),
+            ...(this.directLink ? { directLink: this.directLink } : {}),
+        });
         if (!await host.joinRoom(20_000)) {
             throw new Error(`${this.name} could not join ${system}`);
         }
@@ -96,6 +146,8 @@ export class NodePeer {
 
     leave() {
         this.rooms.leave(this.system);
+        this.directLink?.close();
+        this.directLink = undefined;
         this.host = undefined;
     }
 

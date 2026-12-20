@@ -35,6 +35,7 @@ import { SimulationFrame } from "./simulation_frame.js";
 import { BrowserSimulationBridgeWorkerApi, BrowserWorkerRoomState } from "./simulation_bridge_browser_worker.js";
 import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
 import { WorkerRoomCommunicator } from "./worker_room_communicator.js";
+import { Subject } from "rxjs";
 import type { DataDeclaration } from "./rollback_protocol.js";
 
 class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
@@ -46,6 +47,9 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     // not dropped). Replayed once the communicator and bridge exist.
     private pendingRoomState: BrowserWorkerRoomState[] = [];
     private pendingRoomMessages: [string, unknown][] = [];
+    /** What the other players sent directly (client/direct_connections.ts). */
+    private readonly direct = new Subject<{ source: string, bytes: Uint8Array }>();
+    private directOpen = false;
 
     async init(args: {
         systemId: string;
@@ -60,6 +64,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         dataDeclaration?: DataDeclaration;
     },
         sendMessage: (message: unknown, destination?: string | Set<string>) => void | Promise<void>,
+        sendDirect?: (bytes: Uint8Array) => void | Promise<void>,
     ) {
         // A fresh cache per system entry; the main thread may hand it the
         // destination's genesis data so makeSystem below finds it warm
@@ -83,6 +88,13 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
             packProjectiles: args.packProjectiles ?? true,
             initialLeadMs: args.initialLeadMs,
             dataDeclaration: args.dataDeclaration,
+            ...(sendDirect ? {
+                directLink: {
+                    open: () => this.directOpen,
+                    send: bytes => { void sendDirect(bytes); },
+                    received: this.direct,
+                },
+            } : {}),
         });
         // Replay buffered traffic now that the bridge is subscribed —
         // the catch-up reply joinRoom waits for may already be here.
@@ -123,6 +135,14 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
             return;
         }
         this.communicator.receiveMessage(source, message);
+    }
+
+    async receiveDirect(source: string, bytes: Uint8Array) {
+        this.direct.next({ source, bytes });
+    }
+
+    async setDirectOpen(open: boolean) {
+        this.directOpen = open;
     }
 
     async controlEvents(events: ControlEvent[]) {

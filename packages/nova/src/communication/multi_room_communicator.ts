@@ -70,6 +70,9 @@ export class MultiRoom {
      * have, docs/byo_data.md.
      */
     readonly roomEntered = new Subject<string>();
+    /** SERVER side: a peer's socket closed, after it has been taken out of
+     * every room it was in. (Leaving a room does not fire this.) */
+    readonly peerDisconnected = new Subject<string>();
     private roomPeers = new DefaultMap<string, Peers>(() =>
         new Peers(new BehaviorSubject(new Set())));
 
@@ -129,6 +132,7 @@ export class MultiRoom {
                     peers.current.next(newPeers);
                 }
             }
+            this.peerDisconnected.next(peer);
         });
 
         this.roomMap = new DefaultMap(key => {

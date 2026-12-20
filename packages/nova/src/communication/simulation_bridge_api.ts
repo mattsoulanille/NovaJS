@@ -153,6 +153,13 @@ export interface SimulationStatus {
     /** How far ahead of the relay's clock this peer runs, in ms of real
      * time (send_lead.ts). */
     leadMs?: number;
+    /** Every rollback since this world was made: how many, the ticks they
+     * went back in all, and the most. */
+    rollbackDepth?: { count: number, sum: number, max: number };
+    /** How much sooner the other players' records came directly than from
+     * the relay, in ms, on average over all that the relay confirmed
+     * (direct_inputs.ts). Absent when none has. */
+    directGainMs?: number;
 }
 
 export interface AsyncSimulationBridgeHostApi {

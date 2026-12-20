@@ -2,10 +2,11 @@
  * NovaJS Enhancements: the small, deliberate UI departures from the
  * original game, each behind a per-player toggle (Preferences >
  * "NovaJS Enhancements..."). ON is the NovaJS behaviour Matthew chose and
- * the default; OFF restores what the original does. The one exception is
+ * the default; OFF restores what the original does. The exceptions are
  * `enhLiveTargetViewOptIn`, OFF by default on Matthew's call (2026-11-29):
  * the target display shows the original's picture unless a player opts
- * in (EnhancementSpec.defaultOn).
+ * in (EnhancementSpec.defaultOn); and `enhDirectInputs` (2026-12-20), OFF by
+ * default because it shows the player's IP address to other players.
  *
  * EVERY TOGGLE HERE IS CLIENT-SIDE ONLY, with one ruled exception. A
  * toggle may change what this player sees, or which inputs their UI lets
@@ -54,7 +55,8 @@ export type EnhancementKey =
     | 'enhRespawn'
     | 'enhNovaStyleDialogs'
     | 'enhSmoothFades'
-    | 'enhSmoothShipRotation';
+    | 'enhSmoothShipRotation'
+    | 'enhDirectInputs';
 
 /** One row of the NovaJS Enhancements dialog. */
 export interface EnhancementSpec {
@@ -338,6 +340,25 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'full shields and armor, keeping everything else.',
         original: 'Destruction ends the game: back to the main menu with '
             + 'no pilot loaded; Open Pilot picks up from the last save.',
+    },
+    {
+        // Matthew 2026-12-20 (#420): off by default, because a direct
+        // connection shows each player's IP address to the other. Nothing
+        // WebRTC is created while it is off, and a connection is made only
+        // between two players who both have it on
+        // (client/direct_connections.ts). Not a sim rule: the server's log
+        // still decides every input (communication/direct_inputs.ts).
+        key: 'enhDirectInputs',
+        // (The sheet shows the label and the `original` line; `novajs` is
+        // the tooltip. So the warning is in both.)
+        label: 'Direct connections (shows your IP address)',
+        novajs: 'Your controls also go straight to other players who have '
+            + 'this on, so you see each other sooner. Those players, and a '
+            + 'public STUN service (Cloudflare), can then see your IP address.',
+        original: 'Everything goes through the game server alone. With this '
+            + 'on, other players who have it on, and a public STUN service '
+            + '(Cloudflare), can see your IP address.',
+        defaultOn: false,
     },
 ];
 

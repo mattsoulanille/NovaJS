@@ -31,6 +31,10 @@ import type { Entity } from 'nova_ecs/entity';
 import { World } from 'nova_ecs/world';
 import type * as PIXI from 'pixi.js';
 import { combineLatest, filter, firstValueFrom, Subscription, timeout } from 'rxjs';
+import { enhancementEnabled, onEnhancementsChanged } from '../enhancements.js';
+import {
+    DirectConnections, liveDirectConnections, setLiveDirectConnections,
+} from './direct_connections.js';
 import { v4 } from 'uuid';
 import {
     applySimulationFrame, applySimulationFrameSliced, movementSyncedSinceStep,
@@ -670,6 +674,30 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // uuid mid-game, and the worker must follow it (#354).
     roomSubscriptions = forwardRoomToWorker(room, host);
 
+    // Direct connections to the room's other players (#420), for those who
+    // turned them on: nothing WebRTC exists otherwise. Torn down with the
+    // room's forwarding, and at once when the setting goes off.
+    const direct = new DirectConnections(room, {
+        enabled: () => enhancementEnabled('enhDirectInputs')
+            && typeof RTCPeerConnection !== 'undefined',
+    });
+    setLiveDirectConnections(direct);
+    roomSubscriptions.push(
+        direct.received.subscribe(({ source, bytes }) => {
+            void host.receiveDirect(source, bytes);
+        }),
+        direct.openCount.subscribe(open => {
+            void host.setDirectOpen(open > 0);
+        }),
+        new Subscription(onEnhancementsChanged(() => direct.sync())),
+        new Subscription(() => {
+            direct.close();
+            if (liveDirectConnections() === direct) {
+                setLiveDirectConnections(undefined);
+            }
+        }),
+    );
+
     // The worker's cache is fresh: hand it the destination's genesis data
     // from the main thread's caches, when the one-jump-ahead warm-up has
     // the destination's list (#370). Prefer the pre-encoded UTF-8 JSON bytes
@@ -707,6 +735,9 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         },
         Comlink.proxy(async (message, destination) => {
             room.sendMessage(message, destination);
+        }),
+        Comlink.proxy(async (bytes: Uint8Array) => {
+            direct.send(bytes);
         }),
     );
     const workerReadyPromise = (async () => {

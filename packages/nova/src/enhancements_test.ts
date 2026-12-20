@@ -41,11 +41,12 @@ describe('NovaJS Enhancements', () => {
         });
 
     it('defaults every toggle ON (the NovaJS behaviour) but the live '
-        + 'target view, which is OFF (Matthew 2026-11-29)', () => {
+        + 'target view (Matthew 2026-11-29) and direct connections, which '
+        + 'show a player\'s IP address (2026-12-20)', () => {
         const defaults = defaultEnhancements();
         for (const { key } of ENHANCEMENTS) {
-            expect(defaults[key])
-                .withContext(key).toBe(key !== 'enhLiveTargetViewOptIn');
+            expect(defaults[key]).withContext(key).toBe(
+                key !== 'enhLiveTargetViewOptIn' && key !== 'enhDirectInputs');
         }
         expect(resolveEnhancements(undefined)).toEqual(defaultEnhancements());
         expect(resolveEnhancements({})).toEqual(defaultEnhancements());
