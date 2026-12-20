@@ -130,9 +130,13 @@ export const SYNTHETIC_DATA_ROOT = path.join(packageRoot, "test_fixtures", "synt
  * integration parser this one is NOT silenced: the synthetic set
  * references nothing it does not carry, so a not-found report here is a
  * real defect in the scenario or the parser, and should be seen.
+ *
+ * `root` is for a spec that needs the scenario WITH A PLUG-IN: a copy of
+ * the set in a temporary directory, with its own files under Plug-ins.
  */
-export function makeSyntheticGameData(): GameDataAggregator {
-    const novaParse = new NovaParse(SYNTHETIC_DATA_ROOT, false,
+export function makeSyntheticGameData(
+    root = SYNTHETIC_DATA_ROOT): GameDataAggregator {
+    const novaParse = new NovaParse(root, false,
         { novaFiles: "Nova Files", novaPlugins: "Plug-ins" });
     const aggregator = new GameDataAggregator([
         new FilesystemData(path.join(packageRoot, "objects")),

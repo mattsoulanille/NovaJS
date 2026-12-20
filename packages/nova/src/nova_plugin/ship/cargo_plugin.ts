@@ -1,4 +1,5 @@
 import * as t from 'io-ts';
+import { DEFAULT_COMMODITY_BASE_PRICES } from 'novadatainterface/player_start_data';
 import { Component } from 'nova_ecs/component';
 import { map } from 'nova_ecs/datatypes/map';
 import { Plugin } from 'nova_ecs/plugin';
@@ -37,14 +38,19 @@ export type Cargo = t.TypeOf<typeof CargoType>;
 export const CargoComponent = new Component<Cargo>('Cargo');
 
 /**
- * Base prices of the six standard commodities ("cargo:0" .. "cargo:5",
- * STR# 4004): Food, Industrial, Medical, Luxury, Metal, Equipment. The
- * trade center prices off them (economy/trade_logic.ts, which re-exports
- * this), and a pirate plundering a disabled player takes the costliest
- * first (npc/npc_plunder.ts).
+ * The STOCK base prices of the six standard commodities ("cargo:0" ..
+ * "cargo:5"): Food, Industrial, Medical, Luxury, Metal, Equipment. Only
+ * the fallback now: the scenario's own come from STR# 4004 as
+ * PlayerStartData.commodityBasePrices, and the trade center prices off
+ * those (economy/trade_logic.ts, #311).
+ *
+ * The SIMULATION reads only this table's LENGTH, the number of standard
+ * commodities (npc/npc_plunder.ts), never a price. Keep it that way, or
+ * thread the parsed prices into the world first: a price read from here
+ * would ignore a plug-in's table.
  */
 export const STANDARD_COMMODITY_BASE_PRICES: readonly number[] =
-    [75, 350, 750, 900, 200, 550];
+    DEFAULT_COMMODITY_BASE_PRICES;
 
 /** Total tons used in a cargo hold. */
 export function cargoUsed(cargo: Cargo): number {

@@ -89,6 +89,15 @@ export interface PlayerStartData extends BaseData {
      * where STR# 4002 says "IndGds" / "MedGds" / "LuxGds".
      */
     cargoAbbrevs: string[];
+    /**
+     * Base prices of the six standard commodities in credits per ton,
+     * from STR# 4004 (stock: 75, 350, 750, 900, 200, 550), in STR# 4000
+     * order. Always six: parseCommodityBasePrices fills what the data
+     * does not give with the stock price. A plug-in that replaces STR#
+     * 4004 reprices the commodity exchange and its öops price events
+     * (#311). Carried here for the same reason as cargoNames.
+     */
+    commodityBasePrices: number[];
 }
 
 /** The stock scenario's standard cargo names (STR# 4000), the fallback
@@ -105,6 +114,33 @@ export const DEFAULT_CARGO_NAMES_LOWER = ['food', 'industrial goods',
  * fallback when the data provides none. */
 export const DEFAULT_CARGO_ABBREVS = ['Food', 'IndGds', 'MedGds', 'LuxGds',
     'Metal', 'Equpt'];
+
+/** The stock scenario's standard commodity base prices (STR# 4004), the
+ * fallback for whatever the data does not provide. */
+export const DEFAULT_COMMODITY_BASE_PRICES: readonly number[] =
+    [75, 350, 750, 900, 200, 550];
+
+/**
+ * The six base prices from STR# 4004's strings. Each string is read as a
+ * whole number of credits; one that is missing, not a number or below 1
+ * falls back to the stock price of that commodity, so a short or partly
+ * blank table still prices every commodity. Strings past the sixth are
+ * ignored: only the six standard commodities trade at a price tier.
+ *
+ * GUESS: what the original does with a string that is not a positive
+ * whole number is unmeasured (no stock or bundled table has one). Zero
+ * and negative prices fall back too, since a free commodity has no
+ * "all you can afford" and the öops floor is 1 credit.
+ */
+export function parseCommodityBasePrices(
+    strings: readonly string[] | undefined): number[] {
+    return DEFAULT_COMMODITY_BASE_PRICES.map((fallback, index) => {
+        const text = strings?.[index]?.trim() ?? '';
+        // Digits only, so "1,000" or "75cr" is not half-read as 1 or 75.
+        const price = /^\d+$/.test(text) ? Number(text) : NaN;
+        return Number.isSafeInteger(price) && price >= 1 ? price : fallback;
+    });
+}
 
 export function getDefaultGameDate(): GameDate {
     // EV Nova's stock scenario starts in October 1177 NC; a neutral
@@ -132,5 +168,6 @@ export function getDefaultPlayerStartData(): PlayerStartData {
         cargoNames: [...DEFAULT_CARGO_NAMES],
         cargoNamesLower: [...DEFAULT_CARGO_NAMES_LOWER],
         cargoAbbrevs: [...DEFAULT_CARGO_ABBREVS],
+        commodityBasePrices: [...DEFAULT_COMMODITY_BASE_PRICES],
     };
 }

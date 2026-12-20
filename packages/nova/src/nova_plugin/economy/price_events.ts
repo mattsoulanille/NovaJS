@@ -157,9 +157,15 @@ function commodityIndex(key: string): number | null {
  * base price plus the delta. The price is clamped to a minimum of 1
  * credit so an over-large negative delta can't make a good free. Jünk
  * rows (non-cargo keys) are never affected.
+ *
+ * `basePrices` must be the table the goods were priced from (the
+ * scenario's STR# 4004, PlayerStartData.commodityBasePrices); it falls
+ * back to stock's.
  */
 export function applyPriceEvents(goods: readonly TradeGood[],
-    events: readonly ActivePriceEvent[]): TradeGood[] {
+    events: readonly ActivePriceEvent[],
+    basePrices: readonly number[] = STANDARD_COMMODITY_BASE_PRICES,
+): TradeGood[] {
     const byCommodity = new Map(events.map(e => [e.commodity, e]));
     return goods.map(good => {
         const index = commodityIndex(good.key);
@@ -167,7 +173,7 @@ export function applyPriceEvents(goods: readonly TradeGood[],
             return { ...good };
         }
         const event = byCommodity.get(index);
-        const base = STANDARD_COMMODITY_BASE_PRICES[index];
+        const base = basePrices[index];
         if (!event || base === undefined) {
             return { ...good };
         }

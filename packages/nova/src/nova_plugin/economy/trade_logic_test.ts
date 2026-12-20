@@ -22,6 +22,7 @@ import {
     TradeGood,
     TradeWorkingState,
 } from './trade_logic.js';
+import { applyPriceEvents } from './price_events.js';
 
 function makePlanet(tradeTiers: (TradeTier | null)[],
     rest: Partial<PlanetData> = {}): PlanetData {
@@ -541,9 +542,48 @@ describe('the "Other cargo:" line (reference "Other cargo: jünk the port '
 });
 
 describe('STANDARD_COMMODITY_BASE_PRICES', () => {
-    it('matches the stock STR# 4004 base prices', () => {
-        expect(STANDARD_COMMODITY_BASE_PRICES)
-            .toEqual([75, 350, 750, 900, 200, 550]);
+    // Only the fallback: that it IS the stock STR# 4004 is checked against
+    // the parsed table in spaceport/trade_center_plugin_prices_
+    // integration_test.ts, not against a second copy of the literal.
+    it('prices a stellar when no parsed table is passed', () => {
+        const planet = {
+            ...getDefaultPlanetData(),
+            tradeTiers: ['med', 'low', 'high', null, null, null],
+        } as PlanetData;
+        expect(standardTradeGoods(planet).map(good => good.price))
+            .toEqual([75, 280, 937]);
+        expect(STANDARD_COMMODITY_BASE_PRICES.length).toBe(6);
+    });
+});
+
+describe('standardTradeGoods with a scenario\'s own STR# 4004 (#311)', () => {
+    const planet = {
+        ...getDefaultPlanetData(),
+        tradeTiers: ['med', 'low', 'high', null, 'med', null],
+    } as PlanetData;
+    const prices = [60, 400, 701, 1000, 250, 500];
+
+    it('prices every tier off the table it is given', () => {
+        const goods = standardTradeGoods(planet, undefined, prices);
+        expect(goods.map(good => [good.key, good.price])).toEqual([
+            ['cargo:0', 60],
+            ['cargo:1', 320],
+            // Truncated, like the stock tiers: 701 x 1.25 = 876.25.
+            ['cargo:2', 876],
+            ['cargo:4', 250],
+        ]);
+    });
+
+    it('takes an öops delta from the same table', () => {
+        const goods = standardTradeGoods(planet, undefined, prices);
+        const adjusted = applyPriceEvents(goods, [
+            { commodity: 1, priceDelta: -50, name: 'glut' },
+        ], prices);
+        // Base + delta (400 - 50), not the stock 350 - 50.
+        expect(adjusted.find(good => good.key === 'cargo:1')!.price)
+            .toBe(350);
+        expect(adjusted.find(good => good.key === 'cargo:0')!.price)
+            .toBe(60);
     });
 });
 
