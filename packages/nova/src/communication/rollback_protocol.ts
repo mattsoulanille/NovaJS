@@ -1879,6 +1879,9 @@ export const STATE_HASH_INTERVAL = 60;
 //    the old meaning published hashes of timelines that could still change,
 //    and an incident's log now holds final inputs only through its
 //    `settledTick`.
+//    Also under 9, no further bump: the relay settles what a stall of its
+//    own held up only once it has read it (SETTLE_READ_FIRINGS), and sends
+//    one more tickSync then. Nothing on the wire changes.
 
 export const PROTOCOL_VERSION = 9;
 
