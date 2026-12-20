@@ -8,6 +8,7 @@ import { Vector } from '../datatypes/vector.js';
 import { Entity } from '../entity.js';
 import { AsyncProviderResource } from '../provide_async.js';
 import { Resource } from '../resource.js';
+import { DefaultMap } from '../utils.js';
 import { World } from '../world.js';
 import { MovementState, MovementStateComponent } from './movement_plugin.js';
 import { Serializer, SerializerResource } from './serializer_plugin.js';
@@ -59,7 +60,20 @@ export type ComponentSnapshotPolicy<Data = unknown> =
         shareIf: (entity: Entity) => boolean,
         fallback: ComponentSnapshotPolicy<Data>,
     }
-    | { policy: 'skip' };
+    | {
+        policy: 'skip',
+        /**
+         * For a component that `complete` derives from the entity's other
+         * components alone: everything the derivation reads, as a flat list
+         * of values (a Map's in its order, since sums of floats depend on
+         * it), which also tells an empty one from none. An in-place restore that finds the list as it was when the
+         * component was derived keeps the component, instead of dropping it
+         * for `complete` to derive the same again. Leave anything out of
+         * the list and worlds fork. Components derived from the same inputs
+         * should share one function: it then runs once for all of them.
+         */
+        derivedFrom?: (entity: Entity) => readonly unknown[],
+    };
 
 export interface ResourceSnapshotPolicy {
     name: string;
@@ -317,6 +331,18 @@ interface MutableSpec {
     readonly restoreInPlace?: (existing: unknown, saved: unknown) => void;
 }
 
+type DerivedFrom = (entity: Entity) => readonly unknown[];
+type SkippedComponent = readonly [UnknownComponent, DerivedFrom | undefined];
+
+/** What a restore knows of an entity's derived components (Entity._derivedFrom). */
+interface DerivedRecord {
+    readonly world: World;
+    readonly derivedFrom: DerivedFrom;
+    readonly inputs: readonly unknown[];
+    /** What was derived from exactly those inputs. */
+    readonly values: ReadonlyMap<UnknownComponent, unknown>;
+}
+
 interface EntitySnapCache {
     readonly structVersion: number;
     readonly policies: SnapshotPolicies;
@@ -329,8 +355,10 @@ interface EntitySnapCache {
     readonly mutableSpecs: readonly MutableSpec[];
     /** True if MovementStateComponent is packed into WorldSnapshot.movData. */
     readonly hasPackedMovement: boolean;
-    /** True if any component on the entity was skipped (explicit `'skip'` or unregistered). */
-    readonly hasSkipped: boolean;
+    /** The components skipped (explicit `'skip'` or unregistered), with what they are derived from. */
+    readonly skipped: readonly SkippedComponent[];
+    /** Every captured component; see `capturedComponents`. */
+    captured?: ReadonlySet<UnknownComponent>;
     /**
      * Original `entity.components` iteration order for `wireSnapshotOfSnapshot`:
      * `-1` = packed MovementState, `0..staticEntries.length-1` = staticEntries[k],
@@ -344,6 +372,8 @@ export interface WorldSnapshot {
     /** Alias of `uuids` (length === `count`) for callers checking `snapshot.entities.length`. */
     readonly entities: readonly string[];
     readonly uuids: string[];
+    /** Each entity's `insertionOrder` (ascending). */
+    readonly orders: number[];
     readonly names: (string | undefined)[];
     readonly caches: EntitySnapCache[];
     readonly movData: Float64Array | undefined;
@@ -507,7 +537,7 @@ function getOrBuildEntitySnapCache(
     // -1 = packed MovementState, >= 0 = static index, <= -2 = -(mutableIndex + 2)
     const rawOrder: number[] = [];
     let hasPackedMovement = false;
-    let hasSkipped = false;
+    const skipped: SkippedComponent[] = [];
     const policyMap = policies.components;
     const compTypes = serializer?.componentTypes;
 
@@ -560,7 +590,7 @@ function getOrBuildEntitySnapCache(
                 });
                 break;
             case 'skip':
-                hasSkipped = true;
+                skipped.push([component, policy.derivedFrom]);
                 if (!policyMap.has(component)) {
                     policies.unhandled.add(component.name);
                 }
@@ -585,7 +615,7 @@ function getOrBuildEntitySnapCache(
         staticEntries,
         mutableSpecs,
         hasPackedMovement,
-        hasSkipped,
+        skipped,
         wireOrder: rawOrder,
     };
     entity._snapCache = cache;
@@ -688,6 +718,90 @@ function restoreComponents(serializer: Serializer | undefined, entity: Entity,
     }
 }
 
+/**
+ * Whether a restore that replaced `live` with a copy of `saved` would change
+ * nothing: the same values, bit for bit, with the same keys in the same
+ * order. False for anything but plain data (objects, arrays, Maps, Sets and
+ * primitives) that is not the very same object.
+ */
+export function sameData(live: unknown, saved: unknown): boolean {
+    if (Object.is(live, saved)) {
+        return true;
+    }
+    if (typeof live !== 'object' || typeof saved !== 'object'
+        || live === null || saved === null) {
+        return false;
+    }
+    const proto = Object.getPrototypeOf(live);
+    if (proto !== Object.getPrototypeOf(saved)) {
+        return false;
+    }
+    if (proto === objectProto || proto === null) {
+        return sameOwnProperties(live, saved);
+    }
+    if (proto === Array.prototype) {
+        const a = live as unknown[];
+        const b = saved as unknown[];
+        if (a.length !== b.length) {
+            return false;
+        }
+        for (let i = 0; i < a.length; i++) {
+            if (!sameData(a[i], b[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (proto === Map.prototype || proto === DefaultMap.prototype) {
+        const a = live as Map<unknown, unknown>;
+        const b = saved as Map<unknown, unknown>;
+        if (a.size !== b.size) {
+            return false;
+        }
+        const others = b.entries();
+        for (const [key, value] of a) {
+            const other = others.next().value!;
+            if (!Object.is(key, other[0]) || !sameData(value, other[1])) {
+                return false;
+            }
+        }
+        // (A DefaultMap's factory.)
+        return proto === Map.prototype || sameOwnProperties(live, saved);
+    }
+    if (proto === Set.prototype) {
+        const a = live as Set<unknown>;
+        const b = saved as Set<unknown>;
+        if (a.size !== b.size) {
+            return false;
+        }
+        const others = b.values();
+        for (const value of a) {
+            if (!Object.is(value, others.next().value)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+function sameOwnProperties(live: object, saved: object): boolean {
+    const keys = Object.keys(live);
+    const others = Object.keys(saved);
+    if (keys.length !== others.length) {
+        return false;
+    }
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!;
+        if (key !== others[i] || !sameData(
+            (live as Record<string, unknown>)[key],
+            (saved as Record<string, unknown>)[key])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 function restoreOneMutable(
     serializer: Serializer | undefined,
     comps: Entity['components'],
@@ -696,11 +810,16 @@ function restoreOneMutable(
     isExisting: boolean,
 ) {
     if (spec.kind !== SPEC_CODEC) {
-        if (isExisting && spec.restoreInPlace !== undefined) {
+        if (isExisting) {
             const existing = comps.get(spec.component);
             if (existing !== undefined) {
-                spec.restoreInPlace(existing, saved);
-                return;
+                if (spec.restoreInPlace !== undefined) {
+                    spec.restoreInPlace(existing, saved);
+                    return;
+                }
+                if (spec.kind === SPEC_CLONE && sameData(existing, saved)) {
+                    return;
+                }
             }
         }
         comps.set(spec.component, spec.restore!(saved));
@@ -732,9 +851,9 @@ function restoreEntityFromSnapAt(
     const mLen = mutableSpecs.length;
 
     // Fast path: surviving in-place entity whose component structure and
-    // shared references are untouched and that had no skipped components.
+    // shared references are untouched. (Its skipped components are for
+    // dropUncaptured.)
     if (isExisting
-        && !cache.hasSkipped
         && entity._snapCache === cache
         && entity._structVersion === cache.structVersion) {
         if (cache.hasPackedMovement) {
@@ -770,30 +889,6 @@ function restoreEntityFromSnapAt(
 
     const staticEntries = cache.staticEntries;
     if (isExisting) {
-        restoreComponentScratch.clear();
-        if (cache.hasPackedMovement) {
-            restoreComponentScratch.add(MovementStateComponent as UnknownComponent);
-        }
-        for (let i = 0; i < staticEntries.length; i++) {
-            restoreComponentScratch.add(staticEntries[i]![0]);
-        }
-        for (let i = 0; i < mLen; i++) {
-            restoreComponentScratch.add(mutableSpecs[i]!.component);
-        }
-        let toRemove: UnknownComponent[] | undefined;
-        for (const component of comps.keys()) {
-            if (!restoreComponentScratch.has(component)) {
-                if (toRemove === undefined) {
-                    toRemove = [];
-                }
-                toRemove.push(component);
-            }
-        }
-        if (toRemove !== undefined) {
-            for (let i = 0; i < toRemove.length; i++) {
-                comps.delete(toRemove[i]!);
-            }
-        }
         for (let i = 0; i < staticEntries.length; i++) {
             const entry = staticEntries[i]!;
             const comp = entry[0];
@@ -846,13 +941,130 @@ function restoreEntityFromSnapAt(
     }
 }
 
+/** Every component an entity's snapshot holds, worked out once per cache. */
+function capturedComponents(cache: EntitySnapCache): ReadonlySet<UnknownComponent> {
+    let captured = cache.captured as Set<UnknownComponent> | undefined;
+    if (captured === undefined) {
+        captured = new Set<UnknownComponent>();
+        if (cache.hasPackedMovement) {
+            captured.add(MovementStateComponent as UnknownComponent);
+        }
+        for (const [component] of cache.staticEntries) {
+            captured.add(component);
+        }
+        for (const { component } of cache.mutableSpecs) {
+            captured.add(component);
+        }
+        cache.captured = captured;
+    }
+    return captured;
+}
+
 /**
- * Reusable scratch set for pruning components not present in a snapshot
- * entity during in-place restore.
+ * Removes the components a restored entity has and its snapshot does not:
+ * those it gained since, and the skipped ones, which `complete` then derives
+ * anew. A derived one stays if deriving it would only make the same again
+ * (its policy's `derivedFrom`), and then the entity keeps its place in every
+ * query. Runs once the captured components are back, since those are what it
+ * is derived from. True if one with a `derivedFrom` went, so that what the
+ * entity's record says is out of date once `complete` has run.
  */
-const restoreComponentScratch = new Set<UnknownComponent>();
+function dropUncaptured(world: World, policies: SnapshotPolicies,
+    entity: Entity, cache: EntitySnapCache): boolean {
+    const comps = entity.components;
+    const record = entity._derivedFrom as DerivedRecord | undefined;
+    let inputsChecked = false;
+    let sameInputs = false;
+    let droppedDerived = false;
+    const stillDerived = (component: UnknownComponent,
+        derivedFrom: DerivedFrom | undefined): boolean => {
+        if (derivedFrom === undefined || record === undefined
+            || record.derivedFrom !== derivedFrom || record.world !== world
+            // (Something else may have derived it since, from other inputs.)
+            || !record.values.has(component)
+            || record.values.get(component) !== comps.get(component)) {
+            return false;
+        }
+        if (!inputsChecked) {
+            inputsChecked = true;
+            sameInputs = sameList(record.inputs, derivedFrom(entity));
+        }
+        return sameInputs;
+    };
+
+    // The skipped components; every other one it gained goes first, or a
+    // derived one would be held against inputs the snapshot does not have.
+    let skipped = cache.skipped;
+    if (entity._snapCache !== cache
+        || entity._structVersion !== cache.structVersion) {
+        const captured = capturedComponents(cache);
+        const derived: SkippedComponent[] = [];
+        const others: UnknownComponent[] = [];
+        for (const component of comps.keys()) {
+            if (captured.has(component)) {
+                continue;
+            }
+            const policy = policies.components.get(component);
+            if (policy?.policy === 'skip' && policy.derivedFrom !== undefined) {
+                derived.push([component, policy.derivedFrom]);
+            } else {
+                others.push(component);
+            }
+        }
+        for (let i = 0; i < others.length; i++) {
+            comps.delete(others[i]!);
+        }
+        skipped = derived;
+    }
+    for (let i = 0; i < skipped.length; i++) {
+        const [component, derivedFrom] = skipped[i]!;
+        if (!stillDerived(component, derivedFrom)) {
+            comps.delete(component);
+            droppedDerived ||= derivedFrom !== undefined;
+        }
+    }
+    return droppedDerived;
+}
+
+function sameList(a: readonly unknown[], b: readonly unknown[]): boolean {
+    if (a.length !== b.length) {
+        return false;
+    }
+    for (let i = 0; i < a.length; i++) {
+        if (!Object.is(a[i], b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Notes what a just restored and completed entity's derived components were
+ * derived from: `complete` derived every one it has just now, or
+ * dropUncaptured found the inputs of those it kept unchanged.
+ */
+function recordDerived(world: World, derivedFroms: ReadonlyMap<
+    UnknownComponent, DerivedFrom>, entity: Entity) {
+    const comps = entity.components;
+    let derivedFrom: DerivedFrom | undefined;
+    const values = new Map<UnknownComponent, unknown>();
+    for (const [component, from] of derivedFroms) {
+        if (!comps.has(component)) {
+            continue;
+        }
+        // (One record an entity. Another function's are derived every time.)
+        derivedFrom ??= from;
+        if (from === derivedFrom) {
+            values.set(component, comps.get(component));
+        }
+    }
+    entity._derivedFrom = derivedFrom === undefined ? undefined : {
+        world, derivedFrom, inputs: derivedFrom(entity), values,
+    } satisfies DerivedRecord;
+}
+
 const restoreUuidScratch = new Set<string>();
-const restorePrefixEntities: Entity[] = [];
+const restoreAddedScratch = new Map<string, Entity>();
 
 /**
  * Whether snapshotComponents would capture `component` — the policy
@@ -902,6 +1114,17 @@ function pruneSingleton(singleton: Entity,
             singleton.components.delete(component);
         }
     }
+}
+
+/** The skipped components a restore may keep, and what each is derived from. */
+function derivedComponents(policies: SnapshotPolicies): Map<UnknownComponent, DerivedFrom> {
+    const derived = new Map<UnknownComponent, DerivedFrom>();
+    for (const [component, policy] of policies.components) {
+        if (policy.policy === 'skip' && policy.derivedFrom !== undefined) {
+            derived.set(component, policy.derivedFrom);
+        }
+    }
+    return derived;
 }
 
 /** Worlds already warned about a snapshot taken with queued events. */
@@ -954,6 +1177,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
     const expectedCount = world.entities.has('singleton')
         ? world.entities.size - 1 : world.entities.size;
     const uuids = new Array<string>(expectedCount);
+    const orders = new Array<number>(expectedCount);
     const names = new Array<string | undefined>(expectedCount);
     const caches = new Array<EntitySnapCache>(expectedCount);
     const m0 = new Array<unknown>(expectedCount);
@@ -973,6 +1197,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
             serializer, entity, policies, serializerSize);
         const idx = eIdx++;
         uuids[idx] = uuid;
+        orders[idx] = entity.insertionOrder;
         names[idx] = entity.name;
         caches[idx] = cache;
         const comps = entity.components;
@@ -1010,6 +1235,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
         count: eIdx,
         entities: uuids,
         uuids,
+        orders,
         names,
         caches,
         movData,
@@ -1070,10 +1296,12 @@ function resetAsyncState(world: World) {
  * restored entity, so derived components can be reattached synchronously
  * (no first-step gap during resimulation).
  *
- * Updates surviving entities in place when their Map insertion order
- * matches the snapshot's prefix, preserving exact Map order and
- * `Entity.insertionOrder` while avoiding deleting/recreating unchanged
- * entities and suppressing transient Add/Delete/Change events during restore.
+ * An entity the world still has is updated in place, wherever the snapshot
+ * has it: nothing it holds is written that is already as it was, and it
+ * stays in every query cache. Those that are gone since are built anew and
+ * take their old place (`_restoreOrder`), which gives the Map and every query
+ * the order a rebuild of the whole world would. No Add, Delete or Change
+ * events.
  */
 export function restoreWorld(world: World, snapshot: WorldSnapshot,
     complete?: (world: World, entity: Entity) => void) {
@@ -1087,74 +1315,44 @@ export function restoreWorld(world: World, snapshot: WorldSnapshot,
     const snapCount = snapshot.count;
     const snapUuidsArr = snapshot.uuids;
     const snapNamesArr = snapshot.names;
-    restoreUuidScratch.clear();
+    const derivedFroms = derivedComponents(policies);
     for (let i = 0; i < snapCount; i++) {
         restoreUuidScratch.add(snapUuidsArr[i]!);
     }
 
     world._setRestoring(true);
-    restorePrefixEntities.length = 0;
     try {
-        let prefixLen = 0;
-        let prefixBroken = false;
-        const toDeleteNotInSnap: string[] = [];
-        const toDetachOutOfOrder: string[] = [];
-
-        for (const [uuid, entity] of world.entities) {
-            if (uuid === 'singleton') {
-                continue;
-            }
-            if (!restoreUuidScratch.has(uuid)) {
-                toDeleteNotInSnap.push(uuid);
-                continue;
-            }
-            if (!prefixBroken && prefixLen < snapCount
-                && snapUuidsArr[prefixLen] === uuid) {
-                restorePrefixEntities.push(entity);
-                prefixLen++;
-            } else {
-                prefixBroken = true;
-                toDetachOutOfOrder.push(uuid);
+        const toDelete: string[] = [];
+        for (const uuid of world.entities.keys()) {
+            if (uuid !== 'singleton' && !restoreUuidScratch.has(uuid)) {
+                toDelete.push(uuid);
             }
         }
-
-        for (let i = 0; i < toDeleteNotInSnap.length; i++) {
-            world.entities.delete(toDeleteNotInSnap[i]!);
+        for (let i = 0; i < toDelete.length; i++) {
+            world.entities.delete(toDelete[i]!);
         }
 
-        const detachedEntities = toDetachOutOfOrder.length > 0
-            ? new Map<string, Entity>() : undefined;
-        for (let i = 0; i < toDetachOutOfOrder.length; i++) {
-            const uuid = toDetachOutOfOrder[i]!;
-            detachedEntities!.set(uuid, world.entities.get(uuid)!);
-            world.entities.delete(uuid);
-        }
-
-        // Update surviving in-order prefix entities in place.
-        for (let i = 0; i < prefixLen; i++) {
-            const entity = restorePrefixEntities[i]!;
-            entity.name = snapNamesArr[i];
-            restoreEntityFromSnapAt(serializer, entity, snapshot, i, true);
-            complete?.(world, entity);
-        }
-
-        // Insert missing or out-of-order suffix entities in exact snapshot order.
-        for (let i = prefixLen; i < snapCount; i++) {
+        for (let i = 0; i < snapCount; i++) {
             const uuid = snapUuidsArr[i]!;
-            const name = snapNamesArr[i];
-            const reused = detachedEntities?.get(uuid);
-            if (reused !== undefined) {
-                reused.name = name;
-                restoreEntityFromSnapAt(serializer, reused, snapshot, i, true);
-                complete?.(world, reused);
-                world.entities.set(uuid, reused);
+            const survivor = world.entities.get(uuid);
+            const entity = survivor ?? new Entity();
+            entity.name = snapNamesArr[i];
+            restoreEntityFromSnapAt(serializer, entity, snapshot, i,
+                survivor !== undefined);
+            let derivesAnew = derivedFroms.size > 0;
+            if (survivor !== undefined) {
+                derivesAnew = dropUncaptured(world, policies, entity,
+                    snapshot.caches[i]!);
             } else {
-                const entity = new Entity(name);
-                restoreEntityFromSnapAt(serializer, entity, snapshot, i, false);
-                complete?.(world, entity);
-                world.entities.set(uuid, entity);
+                restoreAddedScratch.set(uuid, entity);
+            }
+            complete?.(world, entity);
+            if (derivesAnew) {
+                recordDerived(world, derivedFroms, entity);
             }
         }
+        world.entities._restoreOrder(snapUuidsArr, snapshot.orders,
+            restoreAddedScratch);
 
         const singleton = world.entities.get('singleton');
         if (singleton) {
@@ -1168,7 +1366,7 @@ export function restoreWorld(world: World, snapshot: WorldSnapshot,
             resource.restore(snapshot.resources[i]);
         });
     } finally {
-        restorePrefixEntities.length = 0;
+        restoreAddedScratch.clear();
         restoreUuidScratch.clear();
         world._setRestoring(false);
     }

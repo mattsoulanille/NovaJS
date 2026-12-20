@@ -57,6 +57,33 @@ function readsStep(arg: ArgTypes): boolean {
     return value === StepEvent || value === GetArg;
 }
 
+/**
+ * Sorts entities by `insertionOrder` (which no two share). Out of order are
+ * usually a few at the end, those a rollback brought back, so they alone are
+ * sorted and then merged in.
+ */
+function inInsertionOrder(entities: Entity[]): Entity[] {
+    let ordered = 1;
+    while (ordered < entities.length && entities[ordered - 1]!.insertionOrder
+        < entities[ordered]!.insertionOrder) {
+        ordered++;
+    }
+    const rest = entities.slice(ordered).sort(
+        (a, b) => a.insertionOrder - b.insertionOrder);
+    if (rest.length === 0) {
+        return entities;
+    }
+    // From the end, so that nothing is overwritten before it has moved.
+    let from = ordered - 1;
+    let next = rest.length - 1;
+    for (let to = entities.length - 1; next >= 0; to--) {
+        entities[to] = from >= 0
+            && entities[from]!.insertionOrder > rest[next]!.insertionOrder
+            ? entities[from--]! : rest[next--]!;
+    }
+    return entities;
+}
+
 class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes[]> {
     /**
      * Members, kept in `Entity.insertionOrder` (= world map) order so
@@ -239,11 +266,31 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
     /** The members in insertionOrder, re-sorting first if a join was out of order. */
     private members(): IterableIterator<Entity> {
         if (this.orderDirty) {
-            this.entities = new Map([...this.entities].sort(
-                ([, a], [, b]) => a.insertionOrder - b.insertionOrder));
+            const sorted = inInsertionOrder([...this.entities.values()]);
+            // (A new Map: someone may be iterating over the old one.)
+            this.entities = new Map();
+            for (let i = 0; i < sorted.length; i++) {
+                this.entities.set(sorted[i]!.uuid, sorted[i]!);
+            }
+            this.maxOrder = sorted.length > 0
+                ? sorted[sorted.length - 1]!.insertionOrder : -1;
             this.orderDirty = false;
         }
         return this.entities.values();
+    }
+
+    /** The members' insertionOrders are no longer those they joined with. */
+    onEntitiesRenumbered() {
+        this.orderDirty = true;
+        this.resultValid = false;
+        // (Until the re-sort, which finds the highest.)
+        this.maxOrder = Infinity;
+    }
+
+    /** Resolves every member's arguments anew at the next use. */
+    dropResults() {
+        this.entityResults.clear();
+        this.resultValid = false;
     }
 
     onEntitySet(uuid: string, entity: Entity) {
@@ -697,6 +744,11 @@ export class QueryCache extends DefaultMap<Query, QueryCacheEntry> {
                     }
                 }
             },
+            onEntitiesRenumbered: () => {
+                for (const entry of this.values()) {
+                    (entry as CachedQueryCacheEntry).onEntitiesRenumbered();
+                }
+            },
             onComponentAdded: (uuid, entity, component) => {
                 this.incComponentCount(component);
                 const entries = this.componentEntries.get(component);
@@ -854,6 +906,19 @@ export class QueryCache extends DefaultMap<Query, QueryCacheEntry> {
             for (const component of referenced) {
                 this.componentEntries.get(component)?.delete(entry);
             }
+        }
+    }
+
+    /**
+     * Drops every query's cached results (not its members). Nothing needs
+     * this to be right: it is for speed. The results of a world that has
+     * run for a while lie scattered in memory, and stepping it costs some 6%
+     * more than when they were allocated together, in the order they are
+     * read (470 entities, #469).
+     */
+    dropResults(): void {
+        for (const entry of this.values()) {
+            (entry as CachedQueryCacheEntry).dropResults();
         }
     }
 

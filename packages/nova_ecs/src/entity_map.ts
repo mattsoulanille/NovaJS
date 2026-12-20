@@ -10,6 +10,8 @@ export interface EntityMapFastListener {
     onEntitySet?(uuid: string, entity: Entity, previous: Entity | undefined, silent: boolean): void;
     onEntityDeleted?(uuid: string, entity: Entity): void;
     onEntitiesCleared?(deleted: [string, Entity][]): void;
+    /** Entities got other `insertionOrder`s than they had when they were set. */
+    onEntitiesRenumbered?(): void;
     onComponentAdded?(uuid: string, entity: Entity, component: UnknownComponent): void;
     onComponentChanged?(uuid: string, entity: Entity, component: UnknownComponent, silent: boolean): void;
     onComponentDeleted?(uuid: string, entity: Entity, component: UnknownComponent): void;
@@ -118,16 +120,20 @@ export class EntityMapWithEvents extends EventMap<string, Entity>
     }
 
     override set(uuid: string, entity: Entity, silent = false) {
+        // A replacement inherits the position the Map keeps for its key;
+        // a fresh uuid (or a deleted one re-inserted) is appended.
+        // (Only _restoreOrder assigns an insertionOrder besides.)
+        const current = this.get(uuid);
+        return this.put(uuid, entity, current, current !== undefined
+            ? current.insertionOrder : this.nextInsertionOrder++, silent);
+    }
+
+    private put(uuid: string, entity: Entity, current: Entity | undefined,
+        order: number, silent: boolean) {
         // This is the only place where the entity's uuid should be set.
         // 'uuid' is marked as readonly to avoid accidentally setting it elsewhere.
         (entity as { uuid: string }).uuid = uuid;
-        // Likewise the only place insertionOrder is assigned. A
-        // replacement inherits the position the Map keeps for its key;
-        // a fresh uuid (or a deleted one re-inserted) is appended.
-        const current = this.get(uuid);
-        (entity as { insertionOrder: number }).insertionOrder =
-            current !== undefined ? current.insertionOrder
-                : this.nextInsertionOrder++;
+        (entity as { insertionOrder: number }).insertionOrder = order;
 
         if (current !== undefined && current !== entity && current._owner === this) {
             current._owner = undefined;
@@ -158,6 +164,60 @@ export class EntityMapWithEvents extends EventMap<string, Entity>
         }
 
         return this;
+    }
+
+    /**
+     * @internal For restoreWorld: puts the entities into the order of
+     * `uuids`, with the `insertionOrder`s they had there (`orders`,
+     * ascending). `added` are the ones to insert; every other uuid is in
+     * the map already, and nothing but the singleton (which stays first) is
+     * in it besides. An entity that stays is neither deleted nor set, so
+     * whoever caches by entity keeps what it has.
+     */
+    _restoreOrder(uuids: readonly string[], orders: readonly number[],
+        added: ReadonlyMap<string, Entity>): void {
+        let renumbered = false;
+        for (let i = 0; i < uuids.length; i++) {
+            const uuid = uuids[i]!;
+            const order = orders[i]!;
+            if (order >= this.nextInsertionOrder) {
+                // A snapshot of another world.
+                this.nextInsertionOrder = order + 1;
+            }
+            const entity = added.size > 0 ? added.get(uuid) : undefined;
+            if (entity !== undefined) {
+                this.put(uuid, entity, undefined, order, false);
+                continue;
+            }
+            const current = this.get(uuid)!;
+            if (current.insertionOrder !== order) {
+                (current as { insertionOrder: number }).insertionOrder = order;
+                renumbered = true;
+            }
+        }
+        if (renumbered) {
+            for (const listener of this.fastListeners) {
+                listener.onEntitiesRenumbered?.();
+            }
+        }
+        // The Map's own order: everything from the first entity out of
+        // place on goes to the end, one by one.
+        let inPlace = 0;
+        for (const uuid of this.keys()) {
+            if (uuid === 'singleton') {
+                continue;
+            }
+            if (uuid !== uuids[inPlace]) {
+                break;
+            }
+            inPlace++;
+        }
+        for (let i = inPlace; i < uuids.length; i++) {
+            const uuid = uuids[i]!;
+            const entity = this.get(uuid)!;
+            Map.prototype.delete.call(this, uuid);
+            Map.prototype.set.call(this, uuid, entity);
+        }
     }
 
     override delete(key: string) {

@@ -1,4 +1,5 @@
 import { ProjectileWeaponData } from "novadatainterface/weapon_data";
+import { Entity } from "nova_ecs/entity";
 import { MovementPhysics, MovementPhysicsComponent, MovementState, MovementStateComponent } from "nova_ecs/plugins/movement_plugin";
 import { MultiplayerData } from "nova_ecs/plugins/multiplayer_plugin";
 import { RandomResource, RandomState } from "nova_ecs/plugins/random_plugin";
@@ -83,6 +84,24 @@ function passthroughWire<Data = unknown>() {
 }
 
 /**
+ * Everything the derivers of the skipped components read of a ship: its ship
+ * data and every outfit's count, in the Map's order (deriveShipPhysics adds
+ * floats up in it).
+ */
+export function outfitDerivationInputs(entity: Entity): unknown[] {
+    const outfits = entity.components.get(OutfitsStateComponent);
+    const inputs: unknown[] = [
+        entity.components.get(ShipDataComponent), outfits !== undefined,
+    ];
+    if (outfits !== undefined) {
+        for (const [id, { count }] of outfits) {
+            inputs.push(id, count);
+        }
+    }
+    return inputs;
+}
+
+/**
  * Registers how each kind of simulation state is captured in rollback
  * snapshots. Serializer-registered components default to a codec
  * roundtrip and are not listed here; this configures the exceptions:
@@ -125,24 +144,30 @@ export function configureSnapshotPolicies(world: World) {
     policies.set(HurtboxHullComponent, { policy: 'share' });
     policies.set(ProjectileBlastHull, { policy: 'share' });
 
-    // Re-derived from ship data and outfits at restore.
-    policies.set(ShipPhysicsComponent, { policy: 'skip' });
+    // Re-derived from ship data and outfits at restore, unless those are as
+    // they were when a restore last derived them (the derivers also read
+    // game data, which a world's caches never change).
+    const derivedFromOutfits = {
+        policy: 'skip' as const,
+        derivedFrom: outfitDerivationInputs,
+    };
+    policies.set(ShipPhysicsComponent, derivedFromOutfits);
     // The cloak CAPABILITY is derived from owned outfits and re-derived
     // at restore by CloakDeriver (like ship physics / weapons), so it is
     // skipped from snapshots. The cloak ACTIVE toggle
     // (CloakActiveComponent) is real sim state and is serializer/delta-
     // registered, so it is handled by the default codec path.
-    policies.set(CloakComponent, { policy: 'skip' });
+    policies.set(CloakComponent, derivedFromOutfits);
     // The cloak-scanner capability is likewise derived from outfits.
-    policies.set(CloakScannerComponent, { policy: 'skip' });
+    policies.set(CloakScannerComponent, derivedFromOutfits);
     // The IFF capability is derived from owned outfits and re-derived at
     // restore by IffDeriver, exactly like the cloak capability.
-    policies.set(IffComponent, { policy: 'skip' });
+    policies.set(IffComponent, derivedFromOutfits);
     // The ModType 49 repair-system capability is likewise derived from
     // outfits (RepairDeriver). The disabled STATE (DisabledComponent) is
     // real sim state and serializer-registered, so it takes the default
     // codec path.
-    policies.set(RepairComponent, { policy: 'skip' });
+    policies.set(RepairComponent, derivedFromOutfits);
 
     // Enum-valued / tag markers; effectively immutable.
     policies.set(GuidanceComponent, { policy: 'share' });
