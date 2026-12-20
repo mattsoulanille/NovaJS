@@ -18,6 +18,7 @@
  * for the frame in flight (a lift-off mid-await holds a roster it has
  * taken, and the rosters must not be reset underneath it).
  */
+import { liveDirectConnections } from './direct_connections.js';
 import { GetEntity, RunQuery, UUID } from 'nova_ecs/arg_types';
 import type { Entity } from 'nova_ecs/entity';
 import {
@@ -256,6 +257,24 @@ export const simulationControl = {
      * archive dump on desync). */
     async hashes() {
         return await activePump?.bridge?.entityHashes() ?? null;
+    },
+    /**
+     * How each other player in this system is reached (#420,
+     * direct_connections.ts): directly too, or through the server only, and
+     * the direct round trip. `gainMs`: how much sooner their inputs came
+     * directly than from the server, on average; `events`: the simulation's
+     * counts of direct copies (applied, confirmed by the server's copy,
+     * replaced by it, withdrawn, dropped).
+     */
+    async direct() {
+        const status = await activePump?.bridge?.status();
+        return {
+            players: liveDirectConnections()?.status() ?? [],
+            ...(status?.directGainMs !== undefined
+                ? { gainMs: status.directGainMs } : {}),
+            events: Object.fromEntries(Object.entries(status?.rollbackEvents ?? {})
+                .filter(([event]) => event.startsWith('direct'))),
+        };
     },
     /** Debug: is the frame pump wedged on an await? */
     get inFlight() { return activePump?.tickInFlight ?? false; },

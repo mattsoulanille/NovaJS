@@ -9,6 +9,10 @@
 //     [MINUTES=4] [RTTS=20,50,120] [SPIKES=150:3,400:10,1000:30]
 //     [SYSTEMS=nova:130,nova:129] [SHIP=nova:165] [NPCS=6] [SPEED=1]
 //     [SEED=1] [SERVER_LOG=<the server's log, searched for desyncs>]
+//     [DIRECT=<delay:jitter:loss:duplicate, e.g. 2:60:0.2:0.2: the players
+//       also send their inputs straight to each other (#420) over such a
+//       link, which dies half way through and comes back for the last
+//       quarter>]
 //     [DIST=<a built dist, to measure another build; its own server>]
 //   (from packages/nova, with `PORT=<port> node dist/server.js` running)
 //
@@ -18,7 +22,7 @@
 // code 1 on a desync, a digest that differs, or a server log with one.
 import fs from 'node:fs';
 import { parseSpikes } from './lib/delay_proxy.mjs';
-import { loadBuild, NodePeer, runFrames } from './lib/node_peer.mjs';
+import { DirectHub, loadBuild, NodePeer, runFrames } from './lib/node_peer.mjs';
 
 const { env } = process;
 const PORT = Number(env.PORT ?? '8473');
@@ -33,6 +37,10 @@ const log = (...args) => console.error(`[${(performance.now() / 1000).toFixed(1)
 let seed = Number(env.SEED ?? '1') * 48271 % 2147483647;
 const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 const build = await loadBuild(env.DIST);
+const [delayMs, jitterMs, loss, duplicate] = (env.DIRECT ?? '').split(':').map(Number);
+const direct = env.DIRECT
+    ? new DirectHub({ delayMs, jitterMs: jitterMs || 0, loss: loss || 0,
+        duplicate: duplicate || 0 }) : undefined;
 
 const peers = [];
 const totals = new Map();
@@ -63,7 +71,7 @@ async function enter(peer, system) {
 
 async function connect(name, rttMs, i) {
     const peer = await NodePeer.connect(build,
-        { name, port: PORT, rttMs, spikes: SPIKES, seed: i + 1 });
+        { name, port: PORT, rttMs, spikes: SPIKES, seed: i + 1, direct });
     peers.push(peer);
     await enter(peer, SYSTEMS[0]);
     peer.nextEventAt = performance.now() + 6000 + 4000 * i;
@@ -140,7 +148,17 @@ if (NPCS > 0) {
 }
 await runFrames(MINUTES * 60 / 3, frame);
 await during(connect(`p${RTTS.length - 1}`, RTTS.at(-1), RTTS.length - 1));
-await runFrames(MINUTES * 60 * 2 / 3, frame);
+await runFrames(MINUTES * 60 / 6, frame);
+if (direct) {
+    log(`the direct links die (${direct.delivered} copies delivered)`);
+    direct.down = true;
+}
+await runFrames(MINUTES * 60 / 4, frame);
+if (direct) {
+    log('the direct links are back');
+    direct.down = false;
+}
+await runFrames(MINUTES * 60 / 4, frame);
 
 log('everyone to the first system');
 ending = true;
@@ -190,6 +208,9 @@ if (env.SERVER_LOG) {
         .filter(line => /desync|diverged|quarantined|Refused/i.test(line));
     ok &&= bad.length === 0;
     console.log(JSON.stringify({ serverLogLines: bad.length, first: bad.slice(0, 5) }));
+}
+if (direct) {
+    console.log(JSON.stringify({ directCopiesDelivered: direct.delivered }));
 }
 console.log(ok ? 'AGREED' : 'DISAGREED');
 process.exit(ok ? 0 : 1);
