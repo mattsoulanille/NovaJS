@@ -7,7 +7,7 @@
 #    worktrees have been observed spawning on a stale base.
 # 2. Links the two children of packages/nova/Nova_Data (a TRACKED
 #    placeholder directory) to the canonical, READ-ONLY game data with
-#    `ln -sh`. Never copies (macOS resource forks live in xattrs) and never
+#    `ln -sn`. Never copies (macOS resource forks live in xattrs) and never
 #    relinks over an existing link.
 # 3. `npm ci` — a worktree has no node_modules, and without one tsc/jasmine/
 #    scratch scripts silently resolve novaparse/novadatainterface/nova_ecs to
@@ -15,7 +15,11 @@
 # 4. `npx turbo run build` so dist/ exists for every package.
 set -euo pipefail
 
+# The data: $NOVA_DATA_CANONICAL, else the laptop's copy, else the main checkout's.
 CANONICAL="${NOVA_DATA_CANONICAL:-/Users/matthew/Projects/novajs-parsing/packages/nova/Nova_Data}"
+if [[ ! -d "$CANONICAL" && -z "${NOVA_DATA_CANONICAL:-}" ]]; then
+    CANONICAL="$(git worktree list --porcelain | sed -n "1s/^worktree //p")/packages/nova/Nova_Data"
+fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -48,7 +52,7 @@ for child in "Nova Files" "Plug-ins"; do
         echo "!! $target exists and is not a symlink; refusing to touch it" >&2
         exit 1
     else
-        ln -sh "$source" "$target"
+        ln -sn "$source" "$target"
         echo "== $child: linked"
     fi
 done
