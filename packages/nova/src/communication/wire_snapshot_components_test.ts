@@ -42,7 +42,7 @@ describe('the typed wire-snapshot component list', () => {
                 type: MessageType.message, source: 'server', message: {
                     room: 'nova:129', message: {
                         rollback: {
-                            kind: 'catchUp', tick: 120, records: [],
+                            kind: 'catchUp', tick: 120, settled: 60, records: [],
                             baseline: { tick: 120, snapshot },
                         },
                     },

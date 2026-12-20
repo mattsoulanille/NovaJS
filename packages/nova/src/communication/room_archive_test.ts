@@ -174,7 +174,9 @@ describe('RoomArchive chunked update', () => {
             comm.peers.current.next(new Set(comms.keys()));
         }
         relay = new RollbackRelay(comms.get('server')!,
-            { autoClock: false, roomSeed: 0x5eed });
+            // (No window: every tick settles at once. Late records have their
+            // own spec below.)
+            { autoClock: false, roomSeed: 0x5eed, settleWindowMs: 0 });
     });
 
     afterEach(() => {
@@ -317,6 +319,43 @@ describe('RoomArchive chunked update', () => {
         expect(archive.archiveWorld!.entities.has('ship a')).toBeTrue();
     }, 240_000);
 
+    it('steps only to the settled tick, so a late record is in its world '
+        + 'like any other (#362)', async () => {
+        relay.close();
+        relay = new RollbackRelay(comms.get('server')!,
+            { autoClock: false, roomSeed: 0x5eed });
+        const host = await makeFlyingPeer();
+        const archive = new RoomArchive(relay, makeArchiveWorld,
+            { autoUpdate: false });
+        archives.push(archive);
+        play(host, 200, new Map());
+        await archive.update();
+        expect(archive.tick).toBe(relay.settledTick);
+        expect(relay.tick - archive.tick).toBe(60);
+        // A key 55 ticks late: logged where it was pressed, which the
+        // archive has yet to reach.
+        relay.advanceTicks(55);
+        await archive.update();
+        host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
+        host.step();
+        expect(relay.inputLog.at(-1)!.tick).toBe(frame(
+            (host as unknown as { world: World }).world));
+        expect(relay.inputLog.at(-1)!.tick).toBeLessThan(relay.tick - 50);
+        expect(archive.tick).toBeLessThan(relay.inputLog.at(-1)!.tick);
+        host.step(55);
+        relay.advanceTicks(120);
+        host.step(120);
+        await archive.update();
+        const shipOf = (world: World) => world.entities.get('ship a')!
+            .components.get(MovementStateComponent)!.rotation.angle;
+        while (archive.tick < frame((host as unknown as { world: World }).world)) {
+            relay.advanceTicks(1);
+            await archive.update();
+        }
+        expect(shipOf(archive.archiveWorld!)).toBe(shipOf(
+            (host as unknown as { world: World }).world));
+    }, 240_000);
+
     it('stops at the next yield when closed mid-update, and stays stopped',
         async () => {
             const archive = new RoomArchive(relay, makeArchiveWorld,
@@ -406,7 +445,7 @@ describe('RoomArchive quarantine after a partial tick (#396)', () => {
         }
         // Wired the way server_plugin.ts wires a real room.
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false, roomSeed: 0x5eed,
+            autoClock: false, roomSeed: 0x5eed, settleWindowMs: 0,
             baseline: () => archive?.latest,
             freshBaseline: () => archive?.captureState(),
             referenceHash: tick => archive?.hashAt(tick),

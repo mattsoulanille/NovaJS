@@ -222,7 +222,7 @@ describe('Wire snapshots', () => {
                 type: MessageType.message, source: 'server', message: {
                     room: 'nova:129', message: {
                         rollback: {
-                            kind: 'catchUp', tick: 300, records: [],
+                            kind: 'catchUp', tick: 300, settled: 240, records: [],
                             baseline: { tick: 300, snapshot },
                         },
                     },
@@ -240,7 +240,7 @@ describe('Wire snapshots', () => {
         if (rollback?.kind !== 'catchUp' || !rollback.baseline) {
             throw new Error('the catch-up did not survive the wire');
         }
-        expect(PROTOCOL_VERSION).toBe(8);
+        expect(PROTOCOL_VERSION).toBe(9);
         await requireLockstep(source, rollback.baseline.snapshot);
     }, 120_000);
 });

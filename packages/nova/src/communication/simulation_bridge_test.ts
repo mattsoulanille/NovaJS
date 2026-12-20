@@ -638,7 +638,7 @@ describe('SimulationBridge', () => {
             const sync = (tick: number, source = 'server') =>
                 communicator.messages.next({
                     source,
-                    message: wrapRollbackMessage({ kind: 'tickSync', tick }),
+                    message: wrapRollbackMessage({ kind: 'tickSync', tick, settled: Math.max(0, tick - 60) }),
                 });
             return { host, communicator, sync };
         }

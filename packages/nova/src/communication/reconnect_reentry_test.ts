@@ -307,7 +307,7 @@ describe('a socket reconnect mid-game (#354)', () => {
             }
         });
         relay = new RollbackRelay(serverRoom, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
             freshBaseline: () => archive?.captureState(),
             referenceHash: tick => archive?.hashAt(tick),

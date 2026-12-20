@@ -82,7 +82,7 @@ describe('the held-j route jump', () => {
         }
         let archive: RoomArchive | undefined;
         const relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
         });
         archive = new RoomArchive(relay, () => makeSystem(systemId, gameData,

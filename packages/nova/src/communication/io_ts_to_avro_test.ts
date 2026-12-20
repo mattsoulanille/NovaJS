@@ -504,7 +504,7 @@ describe('io-ts to Avro derivation', () => {
                     },
                 },
                 { rollback: { kind: 'inputs', record: { tick: 0, inputs: [] } } },
-                { rollback: { kind: 'tickSync', tick: 100 } },
+                { rollback: { kind: 'tickSync', tick: 100, settled: 40 } },
                 { rollback: { kind: 'speedVote', wantFast: true, inSpace: true } },
                 { rollback: { kind: 'speedVote', wantFast: false, inSpace: false } },
                 {
@@ -525,16 +525,16 @@ describe('io-ts to Avro derivation', () => {
                         speedVote: { wantFast: true, inSpace: true },
                     },
                 },
-                { rollback: { kind: 'catchUp', tick: 30, records: [] } },
+                { rollback: { kind: 'catchUp', tick: 30, settled: 10, records: [] } },
                 {
                     rollback: {
-                        kind: 'catchUp', tick: 30, records: [],
+                        kind: 'catchUp', tick: 30, settled: 10, records: [],
                         roomSpeed: { speed: 2, atTick: 10, fastVotes: 1, totalVoters: 1 },
                     },
                 },
                 {
                     rollback: {
-                        kind: 'catchUp', tick: 30, records: [], baseline: {
+                        kind: 'catchUp', tick: 30, settled: 10, records: [], baseline: {
                             tick: 30, snapshot: {
                                 entities: [{ uuid: 'e', name: 'n', components: [['C', { v: 1 }, 'serializer'], ['W', [1, 2], 'wire']] }],
                                 singleton: [['S', null, 'serializer']],
@@ -570,11 +570,11 @@ describe('io-ts to Avro derivation', () => {
         it('still validates: junk that decodes as bytes fails the io-ts gate', () => {
             const { schema } = rollbackProtocolDerivation();
             const avro = avroWireCodec(schema);
-            const forged = avro.encode({ rollback: { kind: 'tickSync', tick: 5 } });
+            const forged = avro.encode({ rollback: { kind: 'tickSync', tick: 5, settled: 0 } });
             forged[forged.length - 1] = 0xff; // a truncated varint
             expect(() => decodeWireOrThrow(avro, RollbackEnvelopeType, forged)).toThrow();
             expect(() => decodeWireOrThrow(jsonWireCodec, RollbackEnvelopeType,
-                jsonWireCodec.encode({ rollback: { kind: 'tickSync', tick: -1 } }))).toThrow();
+                jsonWireCodec.encode({ rollback: { kind: 'tickSync', tick: -1, settled: 0 } }))).toThrow();
         });
     });
 

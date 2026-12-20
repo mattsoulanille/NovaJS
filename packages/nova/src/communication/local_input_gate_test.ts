@@ -88,7 +88,7 @@ describe('the local input gate', () => {
         const start = received.length;
         send();
         const tick = ++marker;
-        room.sendMessage(wrapRollbackMessage({ kind: 'tickSync', tick }), 'server');
+        room.sendMessage(wrapRollbackMessage({ kind: 'tickSync', tick, settled: 0 }), 'server');
         const isMarker = (message: unknown) => {
             const unwrapped = unwrapRollbackMessage(message);
             return unwrapped?.kind === 'tickSync' && unwrapped.tick === tick;

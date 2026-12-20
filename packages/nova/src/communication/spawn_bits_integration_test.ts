@@ -231,7 +231,7 @@ describe('Room spawn bits (#140)', () => {
             }
             desyncs = 0;
             relay = new RollbackRelay(comms.get('server')!, {
-                autoClock: false,
+                autoClock: false, settleWindowMs: 0,
                 baseline: () => archive.latest,
                 referenceHash: tick => archive.hashAt(tick),
                 // Any disagreement with the archive is a conviction.
@@ -334,7 +334,7 @@ describe('Room spawn bits (#140)', () => {
                         message: {
                             room: ROOM, message: {
                                 rollback: {
-                                    kind: 'catchUp', tick: baseline.tick,
+                                    kind: 'catchUp', tick: baseline.tick, settled: baseline.tick,
                                     records: [], baseline,
                                 },
                             },

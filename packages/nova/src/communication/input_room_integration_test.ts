@@ -16,7 +16,7 @@ import { DesyncInfo, RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { DesyncDump, InputRecord, unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
-import { SimulationBridgeHost } from './simulation_bridge_host.js';
+import { MAX_UNCONFIRMED_TICKS, SimulationBridgeHost } from './simulation_bridge_host.js';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 
@@ -29,6 +29,10 @@ describe('Input-driven rooms', () => {
     let comms: Map<string, MockCommunicator>;
     let relay: RollbackRelay;
 
+    // The relays here have no settle window: every tick is final at once, so
+    // the archive stands at the relay's clock, and a record behind it is
+    // retimed, which is what most of these are about. (The window has its own
+    // specs: late_inputs_test.ts, and the late traffic below.)
     beforeEach(() => {
         comms = new Map([
             ['server', new MockCommunicator('server')],
@@ -39,7 +43,8 @@ describe('Input-driven rooms', () => {
             comm.mockPeers = comms;
             comm.peers.current.next(new Set(comms.keys()));
         }
-        relay = new RollbackRelay(comms.get('server')!, { autoClock: false });
+        relay = new RollbackRelay(comms.get('server')!, 
+            { autoClock: false, settleWindowMs: 0 });
     });
 
     afterEach(() => {
@@ -318,7 +323,7 @@ describe('Input-driven rooms', () => {
         relay.close();
         let archive: RoomArchive | undefined;
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
         });
         const makeArchiveWorld = async () => {
@@ -390,7 +395,7 @@ describe('Input-driven rooms', () => {
         relay.close();
         let archive: RoomArchive | undefined;
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
             referenceHash: tick => archive?.hashAt(tick),
         });
@@ -445,7 +450,7 @@ describe('Input-driven rooms', () => {
         relay.close();
         let archive: RoomArchive | undefined;
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
             referenceHash: tick => archive?.hashAt(tick),
         });
@@ -522,7 +527,7 @@ describe('Input-driven rooms', () => {
         relay.close();
         let archive: RoomArchive | undefined;
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
             referenceHash: tick => archive?.hashAt(tick),
         });
@@ -828,7 +833,7 @@ describe('Input-driven rooms', () => {
         relay.close();
         let archive: RoomArchive | undefined;
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
             referenceHash: tick => archive?.hashAt(tick),
         });
@@ -960,7 +965,8 @@ describe('Input-driven rooms', () => {
         relay.close();
         const resync = peerA.host.resync();
         await new Promise(resolve => setTimeout(resolve, 200));
-        relay = new RollbackRelay(comms.get('server')!, { autoClock: false });
+        relay = new RollbackRelay(comms.get('server')!, 
+            { autoClock: false, settleWindowMs: 0 });
         relay.advanceTicks(10);
         expect(await resync).toBeTrue();
         expect(peerA.host.status().joined).toBeTrue();
@@ -1007,7 +1013,8 @@ describe('Input-driven rooms', () => {
         const tick = peerA.host.status().tick;
         peerA.host.step(30);
         expect(peerA.host.status().tick).toBe(tick);
-        relay = new RollbackRelay(comms.get('server')!, { autoClock: false });
+        relay = new RollbackRelay(comms.get('server')!, 
+            { autoClock: false, settleWindowMs: 0 });
         relay.advanceTicks(10);
         expect(await peerA.host.resync()).toBeFalse();
         expect(peerA.host.status().tick).toBe(tick);
@@ -1220,7 +1227,7 @@ describe('Input-driven rooms', () => {
         relay.close();
         let archive: RoomArchive | undefined;
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
             referenceHash: tick => archive?.hashAt(tick),
         });
@@ -1329,7 +1336,7 @@ describe('Input-driven rooms', () => {
         relay.close();
         let archive: RoomArchive | undefined;
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
             referenceHash: tick => archive?.hashAt(tick),
         });
@@ -1461,7 +1468,7 @@ describe('Input-driven rooms', () => {
         relay.close();
         let archive: RoomArchive | undefined;
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             baseline: () => archive?.latest,
             referenceHash: tick => archive?.hashAt(tick),
         });
@@ -1533,7 +1540,7 @@ describe('Input-driven rooms', () => {
         const desyncInfos: DesyncInfo[] = [];
         const dumps: [string, DesyncDump][] = [];
         relay = new RollbackRelay(comms.get('server')!, {
-            autoClock: false,
+            autoClock: false, settleWindowMs: 0,
             onDesync: info => desyncInfos.push(info),
             onDesyncDump: (peerId, dump) => dumps.push([peerId, dump]),
         });
@@ -1666,10 +1673,11 @@ describe('Input-driven rooms', () => {
         // hashes it had published with them at their old ticks convicted
         // it. Here one direction of peer A's traffic is held while a peer
         // plays an input, then released in order. The relay clock is
-        // driven by hand; A gets the tickSyncs a running relay broadcasts
-        // (B gets none, so B paces as before).
+        // driven by hand, with the tickSyncs a running relay broadcasts.
         async function run(holdTicks: number,
             direction: 'inbound' | 'uplink' = 'inbound') {
+            relay.close();
+            relay = new RollbackRelay(comms.get('server')!, { autoClock: false });
             const peerA = await makePeer('a');
             const peerB = await makePeer('b');
             const server = comms.get('server')!;
@@ -1714,8 +1722,9 @@ describe('Input-driven rooms', () => {
                     peerReports.set(rollbackMessage.tick, rollbackMessage.hash);
                 }
             });
-            const tickSync = () => server.sendMessage(wrapRollbackMessage(
-                { kind: 'tickSync', tick: relay.tick }), 'a');
+            const tickSync = () => server.sendMessage(wrapRollbackMessage({
+                kind: 'tickSync', tick: relay.tick, settled: relay.settledTick,
+            }));
 
             await peerA.client.addEntity('ship a', await makePeerShip('a', peerA.world));
             await peerB.client.addEntity('ship b', await makePeerShip('b', peerB.world));
@@ -1788,14 +1797,14 @@ describe('Input-driven rooms', () => {
         }, 240_000);
 
         it('holds its stepping rather than run past its rollback window', async () => {
-            // 320 ticks: past the 240-tick ring. A used to step on and
-            // apply B's record late (lateRecord, a fork until a resync).
-            const { peerA, peerB, reports, log, maxLead } = await run(320);
+            // 420 ticks: past the ring. A used to step on and apply B's
+            // record late (lateRecord, a fork until a resync).
+            const { peerA, peerB, reports, log, maxLead } = await run(420);
             expect(log).not.toContain('lateRecord');
             expect(log).not.toContain('resync');
             expect(log).toContain('holdForRelay');
             // It held within the window of the last confirmed tick.
-            expect(maxLead).toBeLessThanOrEqual(15 + 200);
+            expect(maxLead).toBeLessThanOrEqual(15 + MAX_UNCONFIRMED_TICKS);
             expectAgreement(reports);
             expect(hashWorld(peerA.world, PEER_LOCAL_COMPONENTS).hash)
                 .toEqual(hashWorld(peerB.world, PEER_LOCAL_COMPONENTS).hash);
@@ -1816,14 +1825,14 @@ describe('Input-driven rooms', () => {
 
         it('keeps its own record inside the rollback window until the relay '
             + 'has placed it, however long its uplink stalls', async () => {
-            // 320 ticks of stalled uplink: past the 240-tick ring. Before
+            // 420 ticks of stalled uplink: past the ring. Before
             // the relay confirmed records, A stepped on, its record's local
             // tick left the ring and its `sentRecords` entry with it, and
             // the retimed echo was taken for a pre-resync one and ignored:
             // A kept its input at the old tick, a silent fork (Gemini
-            // Neon's review of the 2026-11-27 incident). Now A holds 200
-            // ticks past its unechoed record, so the echo still moves it.
-            const { peerA, peerB, reports, log } = await run(320, 'uplink');
+            // Neon's review of the 2026-11-27 incident). Now A holds
+            // MAX_UNCONFIRMED_TICKS past its unechoed record, so the echo still moves it.
+            const { peerA, peerB, reports, log } = await run(420, 'uplink');
             expect(log).toContain('holdForRelay');
             expect(log).toContain('retimed');
             expect(log).not.toContain('retimeTooOld');

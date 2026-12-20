@@ -202,8 +202,8 @@ describe('the send-ahead lead over a delayed link', () => {
                     queue.shift()!.deliver();
                 } else if (nextSync === now) {
                     nextSync += 250;
-                    server.sendMessage(wrapRollbackMessage(
-                        { kind: 'tickSync', tick: relay!.tick }));
+                    server.sendMessage(wrapRollbackMessage({ kind: 'tickSync',
+                        tick: relay!.tick, settled: relay!.settledTick }));
                 } else {
                     nextFrame += frameMs;
                     onFrame?.(frame++);

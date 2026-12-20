@@ -10,7 +10,7 @@ import { applyInputRecords, InputRecord, InputRefusal, InputRefusalResource, loa
 
 /** How often the archive captures a baseline: 30 seconds at 60Hz. */
 const ARCHIVE_INTERVAL_TICKS = 1800;
-/** How often the archive sim catches up to the relay clock. */
+/** How often the archive sim catches up to the relay's settled tick. */
 const UPDATE_INTERVAL_MS = 1000;
 /**
  * Maximum ticks stepped synchronously per turn in `update()` before
@@ -43,11 +43,11 @@ function yieldToEventLoop(): Promise<void> {
  * also lets the relay trim the log behind the newest baseline,
  * bounding both costs for long-lived rooms.
  *
- * The archive never rolls back: it steps only to the relay's current
- * tick, and the relay clamps every arriving record to a future tick,
- * so the inputs at or before the relay clock are final. Trailing the
- * clock (rather than pacing ahead like a player) costs nothing — the
- * archive has no inputs of its own.
+ * The archive never rolls back: it steps only to the relay's SETTLED
+ * tick (rollback_relay.ts SETTLE_WINDOW_MS), after which every record is
+ * logged, so the inputs it applies are final. Trailing the clock (rather
+ * than pacing ahead like a player) costs nothing — the archive has no
+ * inputs of its own — but a joiner's replay of the log since.
  *
  * A tick that throws (a system, or applying its records) leaves the
  * live world part-way through that tick, and a world stepped on from
@@ -233,16 +233,16 @@ export class RoomArchive {
     }
 
     /**
-     * Steps the archive sim up to the relay's current tick, applying
+     * Steps the archive sim up to the relay's settled tick, applying
      * the logged inputs, and captures a baseline when the interval has
      * elapsed. Reentrancy-guarded: updates skip while one is running.
      *
      * Stepped in chunks of ARCHIVE_CHUNK_TICKS with a yield to the event
      * loop between them, which changes nothing about the world it
      * computes: the target and the records to apply are fixed before
-     * the first step, and a record the relay logs during a yield is
-     * stamped after the relay's clock, which never runs backwards and
-     * already stood at `target` — it belongs to the next update. A
+     * the first step, and a record the relay logs during a yield, however
+     * late, goes after the relay's settled tick, which never runs backwards
+     * and already stood at `target` — it belongs to a later update. A
      * captureState() or hashAt() served mid-update sees the world
      * between two whole ticks, as at the end of any update.
      *
@@ -267,7 +267,7 @@ export class RoomArchive {
                 }
             }
             const world = this.world!;
-            const target = this.relay.tick;
+            const target = this.relay.settledTick;
             if (this.committedTick < target) {
                 const pending = this.relay.inputLog.filter(record =>
                     record.tick > this.committedTick && record.tick <= target);
@@ -342,7 +342,7 @@ export class RoomArchive {
             }
             if (this.quarantine) {
                 // The rebuilt world has stepped whole ticks up to the
-                // relay's clock, past the failed tick: it is the log's
+                // relay's settled tick, past the failed one: it is the log's
                 // simulation again.
                 console.log(`Archive ${this.name ?? 'room'} recovered: `
                     + `the rebuilt world passed failed tick `

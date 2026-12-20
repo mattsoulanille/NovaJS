@@ -21,6 +21,10 @@ export interface DesyncInfo {
     convicted: string[];
     /** True when the timely majority outvoted the archive's hash. */
     archiveOutvoted: boolean;
+    /** The relay's settled tick at the conviction: the incident's log holds
+     * every input through it. Later ticks may yet have gained records, so a
+     * replay of the log says nothing certain about them. */
+    settledTick: number;
     /** Each reporter's protocol version from its join request; 0 for
      * peers that never sent one (a build predating versioning — the
      * stale-cached-bundle signature). */
@@ -42,11 +46,45 @@ export interface DesyncInfo {
  *
  * - Relay: forwards each peer's tick-stamped input records to the
  *   other peers, stamping the sender's identity and clamping the tick
- *   so nobody can inject inputs into the past.
+ *   so nobody can inject inputs into the settled past.
  * - Clock: advances the canonical tick at the fixed simulation rate
  *   and broadcasts it periodically so peers can pace themselves.
  * - Archive: retains the input log and serves it to late joiners.
+ *
+ * TWO TICKS. `tick` is the CLOCK: the room's now, which the peers pace
+ * themselves by. `settledTick` trails it by SETTLE_WINDOW_MS and says what
+ * is FINAL: no record is ever logged at or before it, so whoever has heard
+ * everything the relay sent before saying so holds every input through it.
+ * Anything that must not change again (what the archive simulates, a
+ * baseline, a published checkpoint hash, a trimmed log) goes by the settled
+ * tick; anything that is about the present goes by the clock.
  */
+
+/**
+ * THE SETTLE WINDOW (#362): how long after a tick the relay still logs
+ * records for it. A record is logged at the tick its sender applied it on,
+ * unless that tick has settled, so a connection whose messages come up to
+ * this late never moves its own player's inputs: the OTHER peers roll back
+ * to the late record instead (the maintainer's ruling, 2026-12-19: a
+ * player's own ship must feel the same whatever the network does, at the
+ * cost of what everyone else sees of a player with a bad connection).
+ *
+ * A whole second, because what makes records late is not the steady delay
+ * (the send-ahead lead, send_lead.ts, covers most of that) but a link that
+ * stalls: a busy wireless network or a lost packet's retransmission holds
+ * everything for 200 to 800 ms. What it costs:
+ *
+ *  - the other peers step again what a stalled player's late records
+ *    change, up to this much of it, once per stall;
+ *  - everything that waits for final inputs waits this much longer: the
+ *    archive and its baselines (a joiner replays a second more of the log)
+ *    and the checkpoint hashes;
+ *  - a peer must be able to roll back that much further: see
+ *    MAX_UNCONFIRMED_TICKS (simulation_bridge_host.ts) for the arithmetic.
+ *
+ * In ms of real time: 60 ticks at 1x, 120 at 2x.
+ */
+export const SETTLE_WINDOW_MS = 1000;
 /**
  * How long (in 1x ticks; scaled by `activeSpeed` so wall time stays ~10s at
  * 2x, R1 #371) an incomplete set of state-hash reports waits for stragglers
@@ -63,13 +101,13 @@ const MAX_CLOCK_CATCHUP_TICKS = 600;
 
 /**
  * How often the relay broadcasts its clock (`tickSync`). Besides pacing,
- * each one CONFIRMS every record up to its tick to the peers that receive
- * it (records are logged after the relay's current tick and forwarded on
+ * each one CONFIRMS every record up to its settled tick to the peers that
+ * receive it (records are logged after the settled tick and forwarded on
  * the same ordered channel): a peer publishes a checkpoint hash only once
  * it is confirmed, and holds its stepping a rollback window past the
  * confirmation (simulation_bridge_host.ts confirmedThrough). Four a
  * second keeps the confirmation within ~15 ticks (1x) / ~30 (2x) of the
- * relay's clock, well inside that window; a tickSync is a few bytes.
+ * relay's settled tick; a tickSync is a few bytes.
  */
 const TICK_SYNC_INTERVAL_MS = 250;
 
@@ -93,7 +131,7 @@ const DEFAULT_DESYNC_THRESHOLD = 3;
 /**
  * A checkpoint report arriving more than this many 1x ticks (scaled by
  * `activeSpeed` so wall time stays ~4s at 2x, R1 #371) after its
- * checkpoint comes from a client running well behind the room's
+ * checkpoint settled (the first moment anyone may report it) comes from a client running well behind the room's
  * clock (a throttled tab, an overloaded machine). Such reports are
  * still compared — a stale client can be convicted — but they get no
  * vote in what the canonical state is.
@@ -145,8 +183,7 @@ export function mintRoomSeed(): number {
 /**
  * How far past the relay's clock a departed peer's removal may be put off
  * to come after its last records. A peer stamps its records ahead of the
- * relay's clock, by its connection's round trip and more (send_lead.ts: at
- * most MAX_LEAD_MS, 36 ticks at 2x), so a client that leaves on the heels of its own last input (a wormhole: the
+ * relay's clock (send_lead.ts: by at most MAX_LEAD_MS, 36 ticks at 2x), so a client that leaves on the heels of its own last input (a wormhole: the
  * entry is the `land` press, and the client follows its own transit to
  * the next system at once) used to be removed at the relay's next tick,
  * BEFORE that press: every other world removed the ship as a disconnect,
@@ -162,6 +199,12 @@ export const DEPARTURE_MAX_DEFER_TICKS = 60;
  * tick, or just after the peer's last logged record when that is later
  * (at most DEPARTURE_MAX_DEFER_TICKS past the clock), so every input it
  * sent before leaving is applied while its ship still exists.
+ *
+ * By the CLOCK, not the settled tick, though either would do for the log:
+ * the ship leaves now, and a removal in the past would only make every
+ * peer roll back to take away a ship they have already seen fly on. (No
+ * record of the peer's can come later: its messages are in order on one
+ * socket, and the relay hears only members.)
  */
 export function departureTick(relayTick: number,
     lastRecordTick: number | undefined): number {
@@ -174,7 +217,21 @@ export function departureTick(relayTick: number,
 }
 
 export class RollbackRelay {
+    /** THE CLOCK: the room's present tick. */
     tick = 0;
+    /**
+     * THE SETTLED TICK: the last one whose inputs are final (see
+     * SETTLE_WINDOW_MS). It is where the clock stood that long ago, ticks of
+     * a faster or slower stretch included, so it only moves forward, across
+     * a speed change too.
+     */
+    settledTick = 0;
+    /** The ticks after settledTick up to the clock, oldest first, in runs of
+     * equal length, and the real time they took; in half 1x ticks, so that
+     * both speeds are whole numbers. */
+    private unsettled: { halfTicks: 1 | 2, count: number }[] = [];
+    private unsettledHalfTicks = 0;
+    private readonly settleHalfTicks: number;
     private log: InputRecord[] = [];
     /**
      * This relay's TIMELINE: one id per relay instance, i.e. per input log
@@ -215,9 +272,15 @@ export class RollbackRelay {
     private readonly pinnedData?: DataDeclaration;
     private roomData?: DataDeclaration;
     private dataRefused = new Set<string>();
-    /** The latest tick each peer's input records were logged at, so its
-     * removePeer comes after them (DEPARTURE_MAX_DEFER_TICKS). */
+    /** The latest tick each peer's input records were logged at: its
+     * removePeer comes after them (DEPARTURE_MAX_DEFER_TICKS), and so does
+     * every later record of its own (a peer that has just resynced may
+     * stamp a key's release before the press it sent ahead). */
     private lastRecordTicks = new Map<string, number>();
+    /** Departed peers' removal ticks, until they settle: the same socket
+     * may enter again (a player who jumps out and back), and a record from
+     * after its return must not land before the removal. */
+    private removalTicks = new Map<string, number>();
     /**
      * The room's reference system order: the FIRST hash any member
      * declared since the room last emptied. The relay has no world of
@@ -279,6 +342,7 @@ export class RollbackRelay {
             onDesyncDump, roomSeed, roomRules, data,
             desyncThreshold = DEFAULT_DESYNC_THRESHOLD,
             speedVoteRefillMs = DEFAULT_SPEED_VOTE_REFILL_MS,
+            settleWindowMs = SETTLE_WINDOW_MS,
             now = () => performance.now() }: {
                 autoClock?: boolean, stepMs?: number,
                 /**
@@ -323,6 +387,8 @@ export class RollbackRelay {
                 /** Token refill interval (ms) for per-peer speedVote rate
                  * limiting (0 disables rate limiting). */
                 speedVoteRefillMs?: number,
+                /** How long ticks stay open to late records. */
+                settleWindowMs?: number,
                 /** Injectable wall clock (ms) for deterministic rate-limit specs. */
                 now?: () => number,
                 /** Called when unanimous peers outvote the archive:
@@ -336,6 +402,7 @@ export class RollbackRelay {
                 onDesyncDump?: (peerId: string, dump: DesyncDump) => void,
             } = {}) {
         this.stepMs = stepMs;
+        this.settleHalfTicks = Math.round(settleWindowMs / stepMs * 2);
         this.pinnedData = data;
         this.speedVoteRefillMs = speedVoteRefillMs;
         this.now = now;
@@ -391,6 +458,7 @@ export class RollbackRelay {
                 inputs: [{ kind: 'removePeer', peerId }],
             };
             this.lastRecordTicks.delete(peerId);
+            this.removalTicks.set(peerId, record.tick);
             this.log.push(record);
             this.room.sendMessage(
                 wrapRollbackMessage({ kind: 'inputs', record }));
@@ -422,8 +490,9 @@ export class RollbackRelay {
             // advanceTicks, which the clock drives.)
             this.syncInterval = setInterval(() => {
                 this.syncWallClock();
-                this.room.sendMessage(
-                    wrapRollbackMessage({ kind: 'tickSync', tick: this.tick }));
+                this.room.sendMessage(wrapRollbackMessage({
+                    kind: 'tickSync', tick: this.tick, settled: this.settledTick,
+                }));
             }, TICK_SYNC_INTERVAL_MS);
         }
     }
@@ -440,10 +509,10 @@ export class RollbackRelay {
      * resync whose catch-up came back at 8377 while the peer's wall-clock
      * estimate of the room stood at 8671).
      *
-     * The clock only ever moves forward, so a tickSync still confirms
-     * every record through its tick (simulation_bridge_host.ts
-     * confirmedThrough): every record is stamped after the tick it was
-     * logged at, and that tick is never above a later reading.
+     * The settled tick moves with it, and like it only ever forward, so a
+     * tickSync confirms every record through the settled tick it carries
+     * (simulation_bridge_host.ts confirmedThrough): every record is logged
+     * after the settled tick of its moment.
      */
     private syncWallClock() {
         if (this.lastClockTime === undefined) {
@@ -493,22 +562,57 @@ export class RollbackRelay {
             }
             this.clockDebt = Math.max(0, this.clockDebt - tickCost);
             advanced++;
-            this.tick++;
+            this.tickForward();
             this.activatePendingSpeed();
         }
         if (advanced >= MAX_CLOCK_CATCHUP_TICKS) {
             this.clockDebt = 0;
         }
         if (advanced > 0) {
+            this.settle();
             this.sweepStateHashes();
         }
         return advanced;
     }
 
     advanceTicks(ticks: number) {
-        this.tick += ticks;
+        for (let i = 0; i < ticks; i++) {
+            this.tickForward();
+        }
         this.activatePendingSpeed();
+        this.settle();
         this.sweepStateHashes();
+    }
+
+    private tickForward() {
+        this.tick++;
+        const halfTicks = this.activeSpeed === 2 ? 1 : 2;
+        const last = this.unsettled[this.unsettled.length - 1];
+        if (last?.halfTicks === halfTicks) {
+            last.count++;
+        } else {
+            this.unsettled.push({ halfTicks, count: 1 });
+        }
+        this.unsettledHalfTicks += halfTicks;
+    }
+
+    /** Brings the settled tick up to where the clock stood a settle window
+     * ago. */
+    private settle() {
+        for (let run = this.unsettled[0]; run !== undefined
+            && this.unsettledHalfTicks - run.halfTicks >= this.settleHalfTicks;
+            run = this.unsettled[0]) {
+            this.unsettledHalfTicks -= run.halfTicks;
+            this.settledTick++;
+            if (--run.count === 0) {
+                this.unsettled.shift();
+            }
+        }
+        for (const [peerId, tick] of this.removalTicks) {
+            if (tick <= this.settledTick) {
+                this.removalTicks.delete(peerId);
+            }
+        }
     }
 
     private activatePendingSpeed() {
@@ -522,11 +626,12 @@ export class RollbackRelay {
         // Retry comparisons held for a trailing archive hash, and
         // force ones whose stragglers never reported. Scale the sweep
         // horizon by activeSpeed so the ~10s wall-clock window is preserved
-        // at 2x (R1 #371).
+        // at 2x (R1 #371). From the settled tick: no peer reports a
+        // checkpoint, and the archive has no hash for it, before it settles.
         const sweepTicks = STATE_HASH_SWEEP_TICKS * this.activeSpeed;
         for (const tick of [...this.stateHashes.keys()]) {
             this.compareStateHashes(tick,
-                tick < this.tick - sweepTicks);
+                tick < this.settledTick - sweepTicks);
         }
     }
 
@@ -695,7 +800,8 @@ export class RollbackRelay {
 
     /**
      * Drops records at or before `uptoTick` — safe once an archived
-     * baseline at that tick exists, since reconstruction starts there.
+     * baseline at that tick exists, since reconstruction starts there (and
+     * a baseline is of a settled tick, so nothing more is logged before it).
      * Bounds the log's memory for long-lived rooms.
      */
     trimLog(uptoTick: number) {
@@ -869,6 +975,7 @@ export class RollbackRelay {
         }
         this.onDesync?.({
             tick, hashes: allHashes, canonical, convicted, archiveOutvoted,
+            settledTick: this.settledTick,
             peerProtocols: Object.fromEntries(allHashes.map(([peerId]) =>
                 [peerId, this.peerProtocols.get(peerId)
                     ?? (peerId === this.room.uuid ? PROTOCOL_VERSION : 0)])),
@@ -981,17 +1088,20 @@ export class RollbackRelay {
         switch (message.kind) {
             case 'inputs': {
                 // Stamp identity and clamp time: peers cannot speak for
-                // others or inject inputs into the past.
+                // others, and a settled tick takes no more inputs. One that
+                // comes that late goes on the first tick that does: the
+                // least its sender's own ship can be moved by.
                 const record: InputRecord = {
                     peerId: source,
-                    tick: Math.max(message.record.tick, this.tick + 1),
+                    tick: Math.max(message.record.tick, this.settledTick + 1,
+                        this.lastRecordTicks.get(source) ?? 0,
+                        (this.removalTicks.get(source) ?? -1) + 1),
                     ...(message.record.seq !== undefined
                         ? { seq: message.record.seq } : {}),
                     inputs: message.record.inputs,
                 };
                 this.log.push(record);
-                this.lastRecordTicks.set(source, Math.max(record.tick,
-                    this.lastRecordTicks.get(source) ?? record.tick));
+                this.lastRecordTicks.set(source, record.tick);
                 // Single broadcast to every room peer — both peers other than
                 // `source` and the echo back to `source` itself receive the
                 // exact same record, so encoding once covers the entire room.
@@ -1089,13 +1199,18 @@ export class RollbackRelay {
                 // With an archived baseline, reconstruction starts
                 // there: only the log tail after it is needed. A
                 // fresh request (resync) gets a baseline captured
-                // now, shrinking the tail to the transit window.
+                // now, shrinking the tail to the settle window and
+                // the archive's own lag. Every record logged so far is
+                // in the one or the other: the baseline is of a settled
+                // tick. A later one, however far back its tick, reaches
+                // the joiner (a member already) as it does everyone.
                 const baseline = (message.fresh
                     ? this.getFreshBaseline?.() : undefined)
                     ?? this.getBaseline?.();
                 this.room.sendMessage(wrapRollbackMessage({
                     kind: 'catchUp',
                     tick: this.tick,
+                    settled: this.settledTick,
                     timeline: this.timeline,
                     roomSpeed: this.speedState,
                     records: baseline
@@ -1118,13 +1233,10 @@ export class RollbackRelay {
                 // sweep passes it, so a tick nobody else will ever
                 // report — off the checkpoint grid, or far enough in
                 // the future that the sweep is ages away — was a
-                // permanent Map entry per distinct value. Peers hash
-                // only checkpoint ticks they have already SETTLED (30
-                // ticks at 1x / 60 at 2x behind their own clock, which
-                // leads the relay's by at most 18 / 36, send_lead.ts
-                // MAX_LEAD_MS), so a legitimate report
-                // is always at or behind the relay clock; the margin only
-                // spares a joiner's replayed checkpoints and clock jitter.
+                // permanent Map entry per distinct value. Peers report
+                // only checkpoints the relay has told them are settled,
+                // so a legitimate report is always well behind the clock;
+                // the margin is generous only because it costs nothing.
                 const sweepTicks = STATE_HASH_SWEEP_TICKS * this.activeSpeed;
                 if (message.tick % STATE_HASH_INTERVAL !== 0
                     || message.tick > this.tick + sweepTicks) {
@@ -1141,7 +1253,7 @@ export class RollbackRelay {
                 }
                 reports.set(source, {
                     hash: message.hash,
-                    arrivedAt: this.tick,
+                    arrivedAt: this.settledTick,
                     timelyTicks: TIMELY_REPORT_TICKS * this.activeSpeed,
                 });
                 this.compareStateHashes(message.tick);

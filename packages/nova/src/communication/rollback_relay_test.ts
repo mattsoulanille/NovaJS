@@ -1,11 +1,12 @@
 import 'jasmine';
-import { MAX_LEAD_MS } from './send_lead.js';
 import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
+import { MAX_LEAD_MS } from './send_lead.js';
 import { requestCatchUp } from './rollback_messages.js';
 import {
     DEPARTURE_MAX_DEFER_TICKS, departureTick, DesyncInfo, RollbackRelay,
+    SETTLE_WINDOW_MS,
 } from './rollback_relay.js';
 import { canonicalDesyncHash, PROTOCOL_VERSION, RollbackProtocolMessage, unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { SimulationInput } from './simulation_input.js';
@@ -107,8 +108,8 @@ describe('RollbackRelay', () => {
         expect(departureTick(10, last)).toBe(last + 1);
     });
 
-    it('stamps the sender and clamps inputs out of the past', () => {
-        relay.advanceTicks(100);
+    it('stamps the sender and clamps inputs out of the settled past', () => {
+        relay.advanceTicks(160);
         peerA.sendMessage(wrapRollbackMessage({
             kind: 'inputs',
             // Claims to be someone else, in the past.
@@ -136,8 +137,9 @@ describe('RollbackRelay', () => {
         // is monotonic: records that arrive in seq order with
         // non-decreasing stamps leave with non-decreasing ticks,
         // whatever the clock does in between. Here: stamps one apart,
-        // the clock jumping ahead, standing still, and falling behind
-        // the stamps again.
+        // the settled tick jumping ahead, standing still, and falling
+        // behind the stamps again.
+        relay.advanceTicks(Math.round(SETTLE_WINDOW_MS / SIMULATION_STEP_MS));
         const clockSteps = [0, 5, 0, 0, 1, 0, 3, 0, 0, 0, 0, 0, 2, 0, 0];
         for (const [seq, step] of clockSteps.entries()) {
             relay.advanceTicks(step);
@@ -160,6 +162,125 @@ describe('RollbackRelay', () => {
         const atB = received(peerB).flatMap(message =>
             message.kind === 'inputs' ? [[message.record.seq, message.record.tick]] : []);
         expect(atB).toEqual(relayed);
+    });
+
+    describe('late inputs (#362)', () => {
+        const WINDOW_TICKS = Math.round(SETTLE_WINDOW_MS / SIMULATION_STEP_MS);
+        const send = (tick: number, seq: number, peer = peerA) =>
+            peer.sendMessage(wrapRollbackMessage({
+                kind: 'inputs', record: { tick, seq, inputs: CONTROL },
+            }) as never, 'server');
+        const ticksOf = (peerId: string) => relay.inputLog
+            .filter(record => record.peerId === peerId).map(record => record.tick);
+
+        it('logs a late record where its sender applied it, until that tick '
+            + 'settles', () => {
+            relay.advanceTicks(WINDOW_TICKS + 40);
+            expect(relay.settledTick).toBe(40);
+            send(41, 0);
+            expect(ticksOf('a')).toEqual([41]);
+            // Both peers are told that tick.
+            for (const peer of [peerA, peerB]) {
+                expect(received(peer).map(m => m.kind === 'inputs'
+                    && m.record.tick)).toEqual([41]);
+            }
+            // At the settled tick, or before: the first tick after it.
+            send(40, 0, peerB);
+            send(3, 1, peerB);
+            expect(ticksOf('b')).toEqual([41, 41]);
+        });
+
+        it('never logs a peer\'s record before its last one', () => {
+            relay.advanceTicks(100);
+            // Sent ahead, then (a resync) stamped from an earlier tick.
+            send(118, 0);
+            send(102, 1);
+            send(130, 2);
+            send(101, 0, peerB);
+            expect(ticksOf('a')).toEqual([118, 118, 130]);
+            expect(ticksOf('b')).toEqual([101]);
+        });
+
+        it('settles what is a window old, at either speed, and never goes '
+            + 'back', () => {
+            relay.close();
+            relay = new RollbackRelay(server,
+                { autoClock: false, speedVoteRefillMs: 0 });
+            // What the settled tick must be: where the clock stood a window
+            // ago, by the wall clock.
+            const readings: { at: number, tick: number }[] = [{ at: 0, tick: 0 }];
+            let at = 0;
+            let settled = 0;
+            const run = (ms: number) => {
+                for (let end = at + ms; at < end;) {
+                    at += SIMULATION_STEP_MS;
+                    relay.stepClock(SIMULATION_STEP_MS);
+                    readings.push({ at, tick: relay.tick });
+                    const then = readings.filter(reading =>
+                        reading.at <= at - SETTLE_WINDOW_MS + 1e-6).at(-1)?.tick ?? 0;
+                    expect(relay.settledTick).toBeGreaterThanOrEqual(settled);
+                    settled = relay.settledTick;
+                    expect(Math.abs(settled - then)).toBeLessThanOrEqual(2);
+                }
+            };
+            const vote = (wantFast: boolean) => [peerA, peerB].forEach(peer =>
+                peer.sendMessage(wrapRollbackMessage({
+                    kind: 'speedVote', wantFast, inSpace: true,
+                }) as never, 'server'));
+            run(2000);
+            vote(true);
+            run(400);
+            expect(relay.speed).toBe(2);
+            vote(false);
+            run(300);
+            vote(true);
+            run(3000);
+            expect(relay.tick - relay.settledTick).toBe(2 * WINDOW_TICKS);
+            vote(false);
+            run(3000);
+            expect(relay.speed).toBe(1);
+            expect(relay.tick - relay.settledTick).toBe(WINDOW_TICKS);
+        });
+
+        it('keeps a peer that comes back after its own removal', () => {
+            relay.advanceTicks(200);
+            send(210, 0);
+            server.peers.current.next(new Set(['server', 'b']));
+            server.peers.current.next(new Set(['server', 'a', 'b']));
+            // The returning player's ship, stamped before that removal (its
+            // removal waits for its last record).
+            send(205, 0);
+            const own = relay.inputLog.filter(record => record.tick >= 210);
+            expect(own.map(record => [record.tick, record.inputs[0]!.kind]))
+                .toEqual([[210, 'control'], [211, 'removePeer'], [212, 'control']]);
+        });
+
+        it('gives a joiner each late record once, whether it came before the '
+            + 'catch-up or after', () => {
+            const empty = { entities: [], singleton: [], resources: [] };
+            relay.close();
+            relay = new RollbackRelay(server, { autoClock: false,
+                freshBaseline: () => ({ tick: relay.settledTick, snapshot: empty }) });
+            relay.advanceTicks(300);
+            send(250, 0);
+            peerB.allMessages.length = 0;
+            peerB.sendMessage(wrapRollbackMessage({
+                kind: 'joinRequest', fresh: true, schema: liveWireFingerprint(),
+            }) as never, 'server');
+            // (Before any tick after the reply, so as late as can be.)
+            send(250, 1);
+            const atB = received(peerB);
+            const reply = atB.findIndex(m => m.kind === 'catchUp');
+            const catchUp = atB[reply]!;
+            expect(catchUp.kind === 'catchUp' && {
+                tick: catchUp.tick, settled: catchUp.settled,
+                baseline: catchUp.baseline?.tick,
+                records: catchUp.records.map(record => [record.tick, record.seq]),
+            }).toEqual({ tick: 300, settled: 240, baseline: 240,
+                records: [[250, 0]] });
+            expect(atB.slice(reply + 1).flatMap(m => m.kind === 'inputs'
+                ? [[m.record.tick, m.record.seq]] : [])).toEqual([[250, 1]]);
+        });
     });
 
     it('holds hash comparisons until the archive hash exists', () => {
@@ -745,12 +866,19 @@ describe('RollbackRelay', () => {
         });
     });
 
-    it('broadcasts its clock', () => {
-        relay.advanceTicks(42);
-        // Simulate the periodic sync manually (autoClock is off).
-        server.sendMessage(wrapRollbackMessage({ kind: 'tickSync', tick: relay.tick }) as never);
-        const atA = received(peerA);
-        expect(atA).toEqual([{ kind: 'tickSync', tick: 42 }]);
+    it('broadcasts its clock and its settled tick', () => {
+        jasmine.clock().install();
+        let now = 0;
+        const clocked = new RollbackRelay(server, { now: () => now });
+        try {
+            now = 1500;
+            jasmine.clock().tick(250);
+            expect(received(peerA).at(-1)).toEqual(
+                { kind: 'tickSync', tick: 90, settled: 30 });
+        } finally {
+            clocked.close();
+            jasmine.clock().uninstall();
+        }
     });
 
     it('broadcasts an inputs record to all room peers including sender in one sendMessage call', () => {
@@ -1039,14 +1167,14 @@ describe('RollbackRelay', () => {
 
             // At 2x, 300 ticks is 2.5s wall time (< 4s timely window = 480
             // ticks at 2x), so peer B's report arriving 300 ticks after tick
-            // 60 is STILL timely and votes (unlike at 1x where > 240 is stale).
+            // 60 settled is STILL timely and votes (unlike at 1x where > 240 is stale).
             // With both A and B timely, tie-break picks lower peerId ('a')
             // when A disagrees with B; test the reverse by having B report
             // early and A report 300 ticks late: if A is timely, A wins tie-break!
             peerB.sendMessage(wrapRollbackMessage({
                 kind: 'stateHash', tick: 60, hash: 'bbbbbbbb',
             }) as never, 'server');
-            relay.advanceTicks(360); // relay.tick = 361 (301 ticks past 60)
+            relay.advanceTicks(480); // settled: 361 (301 ticks past 60)
             peerA.sendMessage(wrapRollbackMessage({
                 kind: 'stateHash', tick: 60, hash: 'aaaaaaaa',
             }) as never, 'server');
@@ -1064,11 +1192,11 @@ describe('RollbackRelay', () => {
                 kind: 'stateHash', tick: 420, hash: 'cccccccc',
             }) as never, 'server');
             expect(relay.pendingStateHashTicks).toBe(1);
-            // 700 ticks past 420 (tick 1120): swept at 1x, still held at 2x.
-            relay.advanceTicks(1120 - relay.tick);
+            // Settled 700 ticks past 420 (1120): swept at 1x, still held at 2x.
+            relay.advanceTicks(1120 - relay.settledTick);
             expect(relay.pendingStateHashTicks).toBe(1);
-            // 1201 ticks past 420 (tick 1621): swept at 2x.
-            relay.advanceTicks(1621 - relay.tick);
+            // 1201 ticks past 420 (1621): swept at 2x.
+            relay.advanceTicks(1621 - relay.settledTick);
             expect(relay.pendingStateHashTicks).toBe(0);
         });
 

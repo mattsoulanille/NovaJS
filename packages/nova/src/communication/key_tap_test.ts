@@ -348,7 +348,7 @@ describe('quick key taps', () => {
             spyOn(performance, 'now').and.returnValue(1000);
             communicator.messages.next({
                 source: 'server',
-                message: wrapRollbackMessage({ kind: 'tickSync', tick: 50 }),
+                message: wrapRollbackMessage({ kind: 'tickSync', tick: 50, settled: 50 }),
             });
             h.send(press('nearestTarget'), release('nearestTarget'));
             h.host.step(5);
@@ -373,7 +373,7 @@ describe('quick key taps', () => {
             spyOn(performance, 'now').and.callFake(() => now);
             communicator.messages.next({
                 source: 'server',
-                message: wrapRollbackMessage({ kind: 'tickSync', tick }),
+                message: wrapRollbackMessage({ kind: 'tickSync', tick, settled: tick }),
             });
             // The host's own estimate, by the host's own arithmetic.
             const clock = new RoomClock();

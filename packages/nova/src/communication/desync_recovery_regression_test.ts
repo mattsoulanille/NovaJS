@@ -8,7 +8,7 @@ import { World } from 'nova_ecs/world';
 import { RollbackRelay } from './rollback_relay.js';
 import { PROTOCOL_VERSION, unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { RoomArchive } from './room_archive.js';
-import { SimulationBridgeHost } from './simulation_bridge_host.js';
+import { ROLLBACK_HISTORY_CAPACITY, SimulationBridgeHost } from './simulation_bridge_host.js';
 import { liveWireFingerprint } from './wire_schemas.js';
 
 function makeFakeSimulationData() {
@@ -73,13 +73,13 @@ describe('Desync incident 2026-11-27 regressions', () => {
             resyncRetryMs: 0,
         });
 
-        // Send a control input at tick 1 (seq 0), then step past the 240-tick
+        // Send a control input at tick 1 (seq 0), then step past the
         // rollback horizon so tick 1 is older than rollback.earliestTick.
         // No relay clock confirms anything here (no tickSync), so step()
         // does not hold for the echo; with one, it holds before the record
-        // leaves the ring (input_room_integration_test, 320-tick uplink).
+        // leaves the ring (input_room_integration_test, stalled uplink).
         host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
-        host.step(260);
+        host.step(ROLLBACK_HISTORY_CAPACITY + 20);
         expect(host.resyncStarted).toBe(0);
 
         // Now the relay's retimed echo for seq 0 arrives late (after the local
@@ -92,7 +92,7 @@ describe('Desync incident 2026-11-27 regressions', () => {
                 kind: 'inputs',
                 record: {
                     peerId: 'peer-a',
-                    tick: 270,
+                    tick: ROLLBACK_HISTORY_CAPACITY + 30,
                     seq: 0,
                     inputs: [{ kind: 'control', events: [{ action: 'turnLeft', state: 'start' }] }],
                 },
@@ -156,7 +156,7 @@ describe('Desync incident 2026-11-27 regressions', () => {
             resyncRetryMs: 0,
         });
 
-        host.step(260);
+        host.step(ROLLBACK_HISTORY_CAPACITY + 20);
         // Queue a local input AND deliver a late remote record behind the
         // rollback horizon. Calling step(5) will trigger resync() inside
         // integrateRemoteInputs().
@@ -259,7 +259,8 @@ describe('Desync incident 2026-11-27 regressions', () => {
 
     it('yields between tick chunks in RoomArchive.update() so the event loop is not blocked', async () => {
         const server = new MockCommunicator('server');
-        const relay = new RollbackRelay(server, { autoClock: false });
+        const relay = new RollbackRelay(server,
+            { autoClock: false, settleWindowMs: 0 });
         const archive = new RoomArchive(relay, async () => {
             const world = new World('chunked archive test');
             world.addPlugin(SerializerPlugin);

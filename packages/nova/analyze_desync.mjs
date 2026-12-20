@@ -454,10 +454,13 @@ for (const clientFile of clientFiles) {
     // later, cooldown-suppressed conviction can reach past it — pair
     // it with the NEXT incident's log instead.)
     const allCheckpoints = [...dump.checkpoints].sort((a, b) => a.tick - b.tick);
-    const checkpoints = allCheckpoints.filter(c => c.tick <= desync.tick);
+    // (Every input through the relay's settled tick was in it; an incident
+    // from before protocol 9 names none.)
+    const covered = desync.settledTick ?? desync.tick;
+    const checkpoints = allCheckpoints.filter(c => c.tick <= covered);
     if (checkpoints.length < allCheckpoints.length) {
         console.log(`(${allCheckpoints.length - checkpoints.length} `
-            + `checkpoints past tick ${desync.tick} skipped: beyond this `
+            + `checkpoints past tick ${covered} skipped: beyond this `
             + `incident's log coverage)`);
     }
     if (checkpoints.length === 0) {

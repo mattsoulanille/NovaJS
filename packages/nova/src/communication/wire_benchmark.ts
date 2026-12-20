@@ -150,7 +150,7 @@ async function main() {
     const deltaFrames = frames.slice(ticks - 100);
     const catchUp = {
         rollback: {
-            kind: 'catchUp', tick: ticks, records,
+            kind: 'catchUp', tick: ticks, settled: ticks, records,
             baseline: { tick: ticks, snapshot: wireSnapshotWorld(world) },
         },
     };
@@ -173,7 +173,7 @@ async function main() {
 
     const families: Family[] = [
         { name: 'inputs (per-tick control records)', messages: records.map(record => ({ rollback: { kind: 'inputs', record } })), type: envelope, avro: rollbackAvro, avsc: rollbackAvsc },
-        { name: 'tickSync', messages: [{ rollback: { kind: 'tickSync', tick: ticks } }], type: envelope, avro: rollbackAvro, avsc: rollbackAvsc },
+        { name: 'tickSync', messages: [{ rollback: { kind: 'tickSync', tick: ticks, settled: ticks } }], type: envelope, avro: rollbackAvro, avsc: rollbackAvsc },
         { name: 'joinRequest', messages: [{ rollback: { kind: 'joinRequest', fresh: true, protocol: 5 } }], type: envelope, avro: rollbackAvro, avsc: rollbackAvsc },
         { name: 'stateHash', messages: [{ rollback: { kind: 'stateHash', tick: ticks, hash: 'deadbeef' } }], type: envelope, avro: rollbackAvro, avsc: rollbackAvsc },
         { name: `inputLog (${records.length} records)`, messages: [{ rollback: { kind: 'inputLog', records } }], type: envelope, avro: rollbackAvro, avsc: rollbackAvsc },

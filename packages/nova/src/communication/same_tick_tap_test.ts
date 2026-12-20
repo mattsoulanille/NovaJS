@@ -198,7 +198,7 @@ describe('a tap whose press and release land on one tick (#377)', () => {
                 comm.peers.current.next(new Set(comms.keys()));
             }
             relay = new RollbackRelay(comms.get('server')!, {
-                autoClock: false,
+                autoClock: false, settleWindowMs: 0,
                 baseline: () => archive?.latest,
             });
             archive = new RoomArchive(relay, async () => makeSystem(

@@ -41,7 +41,7 @@ class MockClientChannel implements ChannelClient {
 function tickSyncFrom(source: string, tick: number): CommunicatorMessage {
     return {
         type: MessageType.message, source,
-        message: wrapRollbackMessage({ kind: 'tickSync', tick }),
+        message: wrapRollbackMessage({ kind: 'tickSync', tick, settled: 0 }),
     };
 }
 
@@ -214,7 +214,7 @@ describe('CommunicatorServer announcement', () => {
         }));
         mallory.send(CommunicatorMessage.encode({
             type: MessageType.message, destination: 'victim',
-            message: wrapRollbackMessage({ kind: 'tickSync', tick: 9 }),
+            message: wrapRollbackMessage({ kind: 'tickSync', tick: 9, settled: 0 }),
         }));
 
         expect(victim.servers.value).toEqual(new Set(['server']));

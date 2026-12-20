@@ -279,7 +279,10 @@ describe('Room speed vote integration (#371)', () => {
             // Park A, B, and the archive on the same tick past all inputs.
             const parkTick = Math.max(
                 relay.tick, peerA.host.status().tick, peerB.host.status().tick) + 20;
-            relay.advanceTicks(parkTick - relay.tick);
+            // (The archive steps to what has settled.)
+            while (relay.settledTick < parkTick) {
+                relay.advanceTicks(1);
+            }
             peerA.host.step(parkTick - peerA.host.status().tick);
             peerB.host.step(parkTick - peerB.host.status().tick);
             await new Promise(resolve => setImmediate(resolve));

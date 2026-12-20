@@ -1,0 +1,432 @@
+import 'jasmine';
+import { Angle } from 'nova_ecs/datatypes/angle';
+import { Position } from 'nova_ecs/datatypes/position';
+import { Vector } from 'nova_ecs/datatypes/vector';
+import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
+import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
+import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
+import { World } from 'nova_ecs/world';
+import { advanceSimulationDebt } from '../client/frame_pump.js';
+import { makeSystem, SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
+import { ControlledByComponent } from '../nova_plugin/player/index.js';
+import { makeShip } from '../nova_plugin/ship/index.js';
+import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
+import { completeEntity } from '../nova_plugin/spawn/index.js';
+import {
+    InputRecord, unwrapRollbackMessage, wrapRollbackMessage,
+} from './rollback_protocol.js';
+import { RollbackRelay, SETTLE_WINDOW_MS } from './rollback_relay.js';
+import { RoomArchive } from './room_archive.js';
+import { MAX_LEAD_MS } from './send_lead.js';
+import {
+    MAX_UNCONFIRMED_TICKS, ROLLBACK_HISTORY_CAPACITY, SimulationBridgeHost,
+} from './simulation_bridge_host.js';
+import { applyInputRecords, loadInputRecordsGameData } from './simulation_input.js';
+import { getSyntheticGameData } from './simulation_test_fixture.js';
+
+/**
+ * Late inputs (#362, rollback_relay.ts SETTLE_WINDOW_MS): the relay, its
+ * archive and real bridge hosts over links that delay and stall, on a
+ * virtual clock. Whatever the links do, every world must come to the same
+ * state, each input must apply exactly once, and a player whose messages are
+ * less than the window late must never have its own ship moved.
+ */
+
+interface Link {
+    /** One way, ms. */
+    delayMs: number;
+    /** Stalls of this long, about every `everyMs`. */
+    stalls?: { forMs: number, everyMs: number }[];
+}
+
+class Peer {
+    host!: SimulationBridgeHost;
+    world!: World;
+    ready = false;
+    debt = 0;
+    pacing: ReturnType<SimulationBridgeHost['snapshot']>['pacing'];
+    /** Every own record published, as the host stamped it. */
+    readonly sent: InputRecord[] = [];
+    stalledUntil = 0;
+    nextStalls: number[];
+    readonly lastDue = new Map<string, number>();
+    constructor(readonly uuid: string, readonly comm: MockCommunicator,
+        readonly link: Link) {
+        this.nextStalls = (link.stalls ?? []).map(() => 0);
+    }
+}
+
+class Room {
+    now = 1000;
+    readonly server = new MockCommunicator('server');
+    readonly peers = new Map<string, Peer>();
+    readonly relay: RollbackRelay;
+    readonly archive: RoomArchive;
+    /** The whole log (the relay's own is trimmed). */
+    readonly logged: InputRecord[];
+    private readonly queue: { due: number, deliver: () => void }[] = [];
+    private seed: number;
+    private nextSync = 1000;
+    private nextArchive = 1700;
+    private nextFrame = 1000;
+    readonly desyncs: unknown[] = [];
+    speeds = new Set<number>();
+
+    constructor(seed: number) {
+        this.seed = seed;
+        spyOn(performance, 'now').and.callFake(() => this.now);
+        this.members();
+        this.relay = new RollbackRelay(this.server, {
+            autoClock: false, roomSeed: 7,
+            referenceHash: tick => this.archive.hashAt(tick),
+            baseline: () => this.archive.latest,
+            freshBaseline: () => this.archive.captureState(),
+            onDesync: info => this.desyncs.push(info),
+            speedVoteRefillMs: 0,
+        });
+        this.logged = [...this.relay.inputLog];
+        this.archive = new RoomArchive(this.relay, async () =>
+            makeSystem('nova:128', await getSyntheticGameData(), 'node'),
+            { autoUpdate: false, intervalTicks: 600, name: 'late inputs spec' });
+        // The server's end: what it sends goes through each peer's link.
+        this.server.sendMessage = (message, destination) => {
+            const to = destination === undefined ? [...this.peers.keys()]
+                : typeof destination === 'string' ? [destination]
+                    : [...destination as Iterable<string>];
+            const rollback = unwrapRollbackMessage(message);
+            if (rollback?.kind === 'inputs') {
+                this.logged.push(rollback.record);
+            }
+            for (const uuid of to) {
+                const peer = this.peers.get(uuid);
+                if (peer) {
+                    this.send(peer, 'down', () => peer.comm.messages.next(
+                        { source: 'server', message: structuredClone(message) }));
+                }
+            }
+        };
+    }
+
+    random() {
+        this.seed = this.seed * 16807 % 2147483647;
+        return this.seed / 2147483647;
+    }
+
+    private members() {
+        const all = new Set(['server', ...this.peers.keys()]);
+        this.server.peers.current.next(all);
+        for (const { comm } of this.peers.values()) {
+            comm.peers.current.next(all);
+        }
+    }
+
+    private send(peer: Peer, way: 'up' | 'down', deliver: () => void) {
+        peer.link.stalls?.forEach(({ forMs, everyMs }, i) => {
+            if (this.now >= peer.nextStalls[i]!) {
+                if (peer.nextStalls[i]! > 0) {
+                    peer.stalledUntil = Math.max(peer.stalledUntil, this.now + forMs);
+                }
+                peer.nextStalls[i] = this.now + everyMs * (0.5 + this.random());
+            }
+        });
+        // (In order, as the socket keeps them.)
+        const due = Math.max(peer.lastDue.get(way) ?? 0,
+            Math.max(this.now, peer.stalledUntil) + peer.link.delayMs);
+        peer.lastDue.set(way, due);
+        this.queue.push({ due, deliver });
+    }
+
+    /** A player enters, while the room goes on (`onFrame` as in run). */
+    async enter(uuid: string, link: Link, onFrame?: (peer: Peer) => void):
+        Promise<Peer> {
+        let peer: Peer | undefined;
+        const entering = this.join(uuid, link).then(joined => { peer = joined; });
+        while (!peer) {
+            await Promise.race([entering, this.run(50, onFrame)]);
+        }
+        return peer;
+    }
+
+    private async join(uuid: string, link: Link): Promise<Peer> {
+        const gameData = await getSyntheticGameData();
+        const world = await makeSystem('nova:128', gameData, 'worker');
+        const peer = new Peer(uuid, new MockCommunicator(uuid), link);
+        this.peers.set(uuid, peer);
+        peer.comm.sendMessage = message => {
+            const rollback = unwrapRollbackMessage(message);
+            if (rollback?.kind === 'inputs') {
+                peer.sent.push(structuredClone(rollback.record));
+            }
+            const copy = structuredClone(message);
+            this.send(peer, 'up', () =>
+                this.server.messages.next({ source: uuid, message: copy }));
+        };
+        this.members();
+        peer.world = world;
+        peer.world.resources.set(CommunicatorResource, peer.comm);
+        peer.host = new SimulationBridgeHost(peer.world, gameData);
+        expect(await peer.host.joinRoom(60_000)).toBeTrue();
+        const ids = await gameData.ids;
+        const ship = makeShip(await gameData.data.Ship.get([...ids.Ship].sort()[0]!));
+        ship.components.set(ControlledByComponent, { peerId: uuid });
+        ship.components.set(MultiplayerData, { owner: uuid });
+        const movement = ship.components.get(MovementStateComponent)!;
+        movement.position = new Position(80 * this.peers.size, 50);
+        movement.rotation = new Angle(this.peers.size);
+        movement.velocity = new Vector(0, 0);
+        await completeEntity(peer.world, ship);
+        await peer.host.addEntity(`ship ${uuid}`,
+            peer.world.resources.get(SerializerResource)!.encode(ship));
+        await peer.host.catchUpToRoomClock();
+        peer.ready = true;
+        return peer;
+    }
+
+    leave(uuid: string) {
+        const peer = this.peers.get(uuid)!;
+        peer.ready = false;
+        // As a socket closes: after everything it sent has come through.
+        this.send(peer, 'up', () => {
+            this.peers.delete(uuid);
+            this.members();
+        });
+    }
+
+    /** Runs `ms` of real time at 60 frames a second. */
+    async run(ms: number, onFrame?: (peer: Peer) => void) {
+        const until = this.now + ms;
+        while (this.now < until) {
+            this.queue.sort((a, b) => a.due - b.due);
+            const next = Math.max(this.now, Math.min(this.queue[0]?.due ?? Infinity,
+                this.nextFrame, this.nextSync, this.nextArchive));
+            this.relay.stepClock(next - this.now);
+            this.now = next;
+            if (this.queue[0] && this.queue[0].due <= this.now) {
+                this.queue.shift()!.deliver();
+            } else if (this.nextSync <= this.now) {
+                this.nextSync += 250;
+                this.server.sendMessage(wrapRollbackMessage({
+                    kind: 'tickSync', tick: this.relay.tick,
+                    settled: this.relay.settledTick,
+                }));
+            } else if (this.nextArchive <= this.now) {
+                this.nextArchive += 1000;
+                await this.archive.update();
+            } else {
+                this.nextFrame += SIMULATION_STEP_MS;
+                for (const peer of this.peers.values()) {
+                    if (peer.ready) {
+                        onFrame?.(peer);
+                        this.pump(peer);
+                    }
+                }
+                // Staging, joins and resyncs go on between frames.
+                await new Promise(resolve => setImmediate(resolve));
+            }
+        }
+    }
+
+    private pump(peer: Peer) {
+        const step = advanceSimulationDebt({
+            timeDebt: peer.debt, elapsedMs: SIMULATION_STEP_MS, paused: false,
+            pendingSteps: 0, pacing: peer.pacing,
+        });
+        peer.debt = step.timeDebt;
+        if (step.steps > 0) {
+            const { frame } = peer.host.stepAndSnapshot(step.steps);
+            peer.pacing = frame.pacing ?? peer.pacing;
+            this.speeds.add(peer.pacing?.speed ?? 1);
+        }
+    }
+
+    /** Stops every input, lets everything settle, parks all worlds on one
+     * settled tick and returns each one's digest there, the log's own replay
+     * among them. */
+    async settle() {
+        await this.run(4000);
+        const tick = () => Math.max(...[...this.peers.values()]
+            .map(peer => frame(peer.world)));
+        const parkAt = tick() + 1;
+        for (const peer of this.peers.values()) {
+            peer.ready = false;
+            expect(peer.host.status().desyncCount).toBe(0);
+            while (frame(peer.world) < parkAt) {
+                peer.host.step();
+            }
+        }
+        await this.run(3000);
+        for (const peer of this.peers.values()) {
+            peer.host.step(0);
+        }
+        const digests = new Map([...this.peers.values()].map(peer =>
+            [peer.uuid, describe_(peer.world)] as const));
+        // The log itself, replayed from genesis, up to the same tick.
+        const replay = await makeSystem('nova:128', await getSyntheticGameData(), 'node');
+        const log = this.logged;
+        await loadInputRecordsGameData(replay, log);
+        while (frame(replay) < parkAt) {
+            const at = frame(replay) + 1;
+            const records = log.filter(record => record.tick === at);
+            if (records.length > 0) {
+                applyInputRecords(replay, records);
+            }
+            replay.step();
+            if (at % 60 === 0 && this.archive.hashAt(at) !== undefined) {
+                expect(`${at} ${this.archive.hashAt(at)}`)
+                    .toBe(`${at} ${hashSimulationState(replay).hash}`);
+            }
+        }
+        digests.set('the log', describe_(replay));
+        return digests;
+    }
+
+    close() {
+        this.archive.close();
+        this.relay.close();
+    }
+}
+
+const frame = (world: World) => world.resources.get(TimeResource)!.frame;
+
+function describe_(world: World): string {
+    const hashed = hashSimulationState(world);
+    return JSON.stringify([frame(world), hashed.hash,
+    [...hashed.entities].sort(([a], [b]) => a < b ? -1 : 1)]);
+}
+
+function expectAllAlike(digests: Map<string, string>) {
+    const [[, first]] = digests as unknown as [[string, string]];
+    for (const [who, digest] of digests) {
+        expect(`${who} ${digest.slice(0, 200)}`).toBe(`${who} ${first.slice(0, 200)}`);
+        expect(digest).toBe(first);
+    }
+}
+
+describe('the settle window', () => {
+    let room: Room;
+    afterEach(() => room?.close());
+
+    const KEYS = ['turnLeft', 'turnRight', 'accelerate', 'firePrimary'] as const;
+    /** Taps keys at random. */
+    function tapper(room: Room, chance = 0.08) {
+        const down = new Map<string, Set<string>>();
+        return (peer: Peer) => {
+            if (room.random() > chance) {
+                return;
+            }
+            const held = down.get(peer.uuid) ?? new Set();
+            down.set(peer.uuid, held);
+            const action = KEYS[Math.floor(room.random() * KEYS.length)]!;
+            if (held.delete(action)) {
+                peer.host.controlEvents([{ action, state: false }]);
+            } else {
+                held.add(action);
+                peer.host.controlEvents([{ action, state: 'start' }]);
+            }
+        };
+    }
+    const count = (peer: Peer, event: string) =>
+        peer.host.status().rollbackEvents?.[event] ?? 0;
+
+    /** Every record a peer sent is in the log once, with the inputs it was
+     * sent with. */
+    function expectOnce(peer: Peer) {
+        const own = room.logged.filter(record => record.peerId === peer.uuid);
+        expect(own.map(record => record.seq)).toEqual(peer.sent.map(r => r.seq));
+        expect(own.map(record => record.inputs)).toEqual(peer.sent.map(r => r.inputs));
+        for (let i = 1; i < own.length; i++) {
+            expect(own[i]!.tick).toBeGreaterThanOrEqual(own[i - 1]!.tick);
+        }
+    }
+
+    it('leaves a player\'s own inputs where they were through stalls shorter '
+        + 'than itself, and everyone agrees', async () => {
+        room = new Room(11);
+        const far = await room.enter('far', { delayMs: 25, stalls: [
+            { forMs: 100, everyMs: 1500 }, { forMs: 350, everyMs: 4000 },
+            { forMs: 800, everyMs: 9000 }] });
+        const near = await room.enter('near', { delayMs: 5 });
+        await room.run(30_000, tapper(room));
+        // It did send late ones...
+        const late = near.host.perfCounters();
+        expect(late.rollbackMaxDepth).toBeGreaterThan(25);
+        // ...and none was moved, nor was either ship frozen or rebuilt.
+        for (const peer of [far, near]) {
+            expect(peer.sent.length).toBeGreaterThan(50);
+            for (const event of ['retimed', 'holdForRelay', 'lateRecord', 'resync']) {
+                expect(`${peer.uuid} ${event} ${count(peer, event)}`)
+                    .toBe(`${peer.uuid} ${event} 0`);
+            }
+        }
+        expectAllAlike(await room.settle());
+        expectOnce(far);
+        expectOnce(near);
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
+
+    it('moves what comes later than itself, and everyone still agrees', async () => {
+        room = new Room(5);
+        const far = await room.enter('far', { delayMs: 40, stalls: [
+            { forMs: 1800, everyMs: 6000 }] });
+        const near = await room.enter('near', { delayMs: 5 });
+        await room.run(30_000, tapper(room));
+        expect(count(far, 'retimed')).toBeGreaterThan(0);
+        expect(count(far, 'lateRecord') + count(far, 'retimeTooOld')).toBe(0);
+        expectAllAlike(await room.settle());
+        expectOnce(far);
+        expectOnce(near);
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
+
+    it('holds across speed changes, a late joiner, a leaver and a forced '
+        + 'resync, all while records come late', async () => {
+        room = new Room(23);
+        const stalls = [{ forMs: 350, everyMs: 2500 }, { forMs: 700, everyMs: 7000 }];
+        const a = await room.enter('a', { delayMs: 30, stalls });
+        const b = await room.enter('b', { delayMs: 60, stalls });
+        const tap = tapper(room, 0.12);
+        await room.run(5000, tap);
+        for (const { host } of [a, b]) {
+            host.setSpeedVote(true, true);
+        }
+        await room.run(8000, tap);
+        expect([...room.speeds].sort()).toEqual([1, 2]);
+        // Mid-flight, with a's and b's late records around the catch-up.
+        const c = await room.enter('c', { delayMs: 20, stalls }, tap);
+        await room.run(6000, tap);
+        c.host.setSpeedVote(true, true);
+        await room.run(6000, tap);
+        let resynced: boolean | undefined;
+        void b.host.resync(true).then(ok => { resynced = ok; });
+        while (resynced === undefined) {
+            await room.run(50, tap);
+        }
+        expect(resynced).toBeTrue();
+        await room.run(4000, tap);
+        room.leave('a');
+        await room.run(4000, tap);
+        const d = await room.enter('d', { delayMs: 90, stalls }, tap);
+        await room.run(6000, tap);
+        for (const peer of [b, c, d]) {
+            expect(count(peer, 'lateRecord') + count(peer, 'retimeTooOld')
+                + count(peer, 'rollbackTooOld')).toBe(0);
+        }
+        expectAllAlike(await room.settle());
+        for (const peer of [a, b, c, d]) {
+            expectOnce(peer);
+        }
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
+
+    it('fits the rollback ring at 2x, with a second of stalled traffic to '
+        + 'spare', () => {
+        const at2x = (ms: number) => Math.ceil(ms / SIMULATION_STEP_MS * 2);
+        const steady = at2x(MAX_LEAD_MS) + at2x(SETTLE_WINDOW_MS) + at2x(250);
+        expect(steady + at2x(1000)).toBeLessThan(MAX_UNCONFIRMED_TICKS);
+        // (A record lands at the confirmed tick + 1 at the earliest, so the
+        // tick to restore is the confirmed one itself.)
+        expect(MAX_UNCONFIRMED_TICKS).toBeLessThan(ROLLBACK_HISTORY_CAPACITY);
+    });
+});

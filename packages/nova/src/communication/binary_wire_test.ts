@@ -163,7 +163,7 @@ describe('the binary wire', () => {
             const { client, room, atServer } = await joined();
             expect(() => room.sendMessage(legacy, 'server'))
                 .toThrowError(UncarriableMessageError, /avro wire cannot carry/);
-            room.sendMessage(wrapRollbackMessage({ kind: 'tickSync', tick: 3 }), 'server');
+            room.sendMessage(wrapRollbackMessage({ kind: 'tickSync', tick: 3, settled: 0 }), 'server');
             await new Promise(resolve => setTimeout(resolve, 100));
             expect(atServer.length).toBe(1);
             expect(warnings.filter(w => /cannot carry/.test(w))).toEqual([]);
@@ -174,7 +174,7 @@ describe('the binary wire', () => {
             const { client, room, serverRoom, atClient } = await joined();
             expect(() => serverRoom.sendMessage(legacy, room.uuid!))
                 .toThrowError(UncarriableMessageError, /avro wire cannot carry/);
-            serverRoom.sendMessage(wrapRollbackMessage({ kind: 'tickSync', tick: 3 }), room.uuid!);
+            serverRoom.sendMessage(wrapRollbackMessage({ kind: 'tickSync', tick: 3, settled: 0 }), room.uuid!);
             await new Promise(resolve => setTimeout(resolve, 100));
             expect(atClient.length).toBe(1);
             expect(warnings.filter(w => /cannot carry/.test(w))).toEqual([]);
@@ -185,7 +185,7 @@ describe('the binary wire', () => {
         it('is dropped with a warning in production, and the socket stays', async () => {
             const { client, room, atServer } = await joined('recover');
             expect(() => room.sendMessage(legacy, 'server')).not.toThrow();
-            room.sendMessage(wrapRollbackMessage({ kind: 'tickSync', tick: 3 }), 'server');
+            room.sendMessage(wrapRollbackMessage({ kind: 'tickSync', tick: 3, settled: 0 }), 'server');
             await new Promise(resolve => setTimeout(resolve, 100));
             expect(atServer.length).toBe(1);
             expect(warnings.some(w => /client: Not sending a message the avro wire cannot carry/.test(w)))

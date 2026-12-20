@@ -67,6 +67,7 @@ describe('DesyncRecorder', () => {
         canonical: 'h1',
         convicted: ['b'],
         archiveOutvoted: false,
+        settledTick: 240,
         peerProtocols: { a: 1, b: 0 },
         roomSystemOrder: '00000000000000aa',
         peerSystemOrders: { a: '00000000000000aa', b: '00000000000000bb' },

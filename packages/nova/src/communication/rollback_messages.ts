@@ -20,7 +20,7 @@ export function relayServer(communicator: Communicator | undefined): string | un
 /** What the host does with each relayed rollback message. */
 export interface RollbackMessageHandlers {
     inputs(record: InputRecord): void;
-    tickSync(tick: number): void;
+    tickSync(tick: number, settled: number): void;
     inputLog(records: InputRecord[]): void;
     desync(tick: number, hashes: [string, string][], canonical?: string): void;
     desyncDumpRequest(): void;
@@ -69,7 +69,7 @@ export function subscribeRollbackMessages(
                 handlers.inputs(rollbackMessage.record);
                 break;
             case 'tickSync':
-                handlers.tickSync(rollbackMessage.tick);
+                handlers.tickSync(rollbackMessage.tick, rollbackMessage.settled);
                 break;
             case 'inputLog':
                 handlers.inputLog(rollbackMessage.records);

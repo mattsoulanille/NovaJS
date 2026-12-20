@@ -1860,8 +1860,25 @@ export const STATE_HASH_INTERVAL = 60;
 //    that never comes, twice a second, to time its empty answer. The relay
 //    answers it as it always has. The derived wire schema fingerprint is
 //    unchanged (cb20575d5545e744).
+// 9: THE SETTLE WINDOW (#362, rollback_relay.ts SETTLE_WINDOW_MS): the relay
+//    logs an input record at the tick its sender applied it on as long as
+//    that tick is at most a second of real time behind the relay's clock,
+//    where it used to move every record to a tick after its clock. So a
+//    clock reading no longer says which records have arrived. tickSync and
+//    catchUp carry a new REQUIRED `settled` beside their `tick`: `tick` is
+//    the clock (pacing), and `settled` the last tick whose inputs are final,
+//    every record through which was sent before the message. A peer confirms
+//    by `settled` alone (checkpoint hashes, and how far it steps past what it
+//    knows), keeps 360 ticks of history where it kept 240, and rolls back up
+//    to the window plus its lead for a late record of another peer's. The
+//    derived wire schema fingerprint changes (cb20575d5545e744 ->
+//    21f24e280547ea3b), which is what refuses a mixed room. The number goes
+//    up as well because this is no schema-only change: the same `tick` with
+//    the old meaning published hashes of timelines that could still change,
+//    and an incident's log now holds final inputs only through its
+//    `settledTick`.
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /**
  * ===================================================================== * Trust model
@@ -1875,8 +1892,10 @@ export const PROTOCOL_VERSION = 8;
  *  1. IDENTITY is stamped by the relay. Whatever `peerId` a record
  *     carries on the wire is discarded: the relay (rollback_relay.ts)
  *     overwrites it with the socket uuid the record arrived on and
- *     clamps its tick into the future. No client can speak for another
- *     peer, or into the past.
+ *     clamps its tick to after the settled tick. No client can speak for
+ *     another peer, or change a tick that has settled. (Within the settle
+ *     window it can, and a hostile one could act on what it has already
+ *     seen; the maintainer's ruling trusts it, 2026-12-19.)
  *
  *  2. SHAPE is validated at every receiving boundary, before anything
  *     is dereferenced: RollbackProtocolMessageType (this file) and
@@ -2081,8 +2100,11 @@ export const RoomSpeedStateType: t.Type<RoomSpeedState, unknown> = t.strict({
  */
 export type RollbackProtocolMessage =
     | { kind: 'inputs', record: InputRecord }
-    /** The server's clock, broadcast periodically. */
-    | { kind: 'tickSync', tick: number }
+    /** The server's clock, broadcast periodically. `settled`: the last
+     * tick whose inputs are final, a settle window behind it
+     * (rollback_relay.ts). Every record for a tick at or before it was sent
+     * before this message. */
+    | { kind: 'tickSync', tick: number, settled: number }
     /** A peer's Caps Lock 2x speed vote and whether it is in space
      * (peer -> server, non-simulation control message, #371). Landed
      * peers (`inSpace: false`) do not vote. */
@@ -2161,12 +2183,14 @@ export type RollbackProtocolMessage =
         kind: 'inputRefused', peer: string, tick: number, seq?: number,
         uuid: string, input: string, reason: string,
     }
-    /** `timeline`: the relay's log identity (rollback_relay.ts
+    /** `tick` and `settled` as a tickSync's: the log holds every record
+     * through `settled`, and what the relay had of the ticks after it.
+     * `timeline`: the relay's log identity (rollback_relay.ts
      * `timeline`), new whenever the room's log starts over; a re-entry
      * compares it with the one it last joined (#354). Optional in the
      * codec only so a test relay double may omit it. */
     | {
-        kind: 'catchUp', tick: number, records: InputRecord[],
+        kind: 'catchUp', tick: number, settled: number, records: InputRecord[],
         baseline?: ArchiveBaseline, timeline?: string,
         roomSpeed?: RoomSpeedState,
     }
@@ -2243,7 +2267,7 @@ export const DesyncDumpType: t.Type<DesyncDump, unknown> = t.intersection([
 export const RollbackProtocolMessageType: t.Type<RollbackProtocolMessage, unknown> =
     t.union([
         t.strict({ kind: t.literal('inputs'), record: InputRecordType }),
-        t.strict({ kind: t.literal('tickSync'), tick: WireTick }),
+        t.strict({ kind: t.literal('tickSync'), tick: WireTick, settled: WireTick }),
         t.strict({
             kind: t.literal('speedVote'),
             wantFast: t.boolean,
@@ -2284,6 +2308,7 @@ export const RollbackProtocolMessageType: t.Type<RollbackProtocolMessage, unknow
             t.type({
                 kind: t.literal('catchUp'),
                 tick: WireTick,
+                settled: WireTick,
                 records: t.array(InputRecordType),
             }),
             t.partial({
