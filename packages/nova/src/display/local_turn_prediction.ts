@@ -219,6 +219,13 @@ export function keyedRotation(options: {
     return new Angle(options.rotation + options.turnRate * turnMs / 1000).angle;
 }
 
+/** Steps the pump asked the simulation for: `simMs` of them, the keys'
+ * turning having been `told` before. */
+export interface StepRequest {
+    readonly simMs: number;
+    readonly told: number | undefined;
+}
+
 /**
  * The display's predictor for the local player's ship, installed on the
  * display world's MovementTimeLimitResource (`predictor`) by the frame
@@ -238,7 +245,7 @@ export class LocalTurnPredictor implements MovementPredictor {
     private unsteppedMs = 0;
     /** Steps asked for whose snapshot has not been applied yet, oldest
      * first, with the turning the simulation was told before each. */
-    private readonly inFlight: { simMs: number, told: number | undefined }[] = [];
+    private readonly inFlight: StepRequest[] = [];
     /**
      * Whether the simulation, as of its last snapshot, was steering the
      * ship by the keys it had been told: its turning was theirs, with no
@@ -285,14 +292,21 @@ export class LocalTurnPredictor implements MovementPredictor {
     }
 
     /** The pump is asking for `simMs` of steps, the keys' turning
-     * having been `told` (every control event already sent goes first). */
-    noteRequest(simMs: number, told: number | undefined) {
-        this.inFlight.push({ simMs, told });
+     * having been `told` (every control event already sent goes first).
+     * Returns the request, for noteSnapshot when its frame is applied. */
+    noteRequest(simMs: number, told: number | undefined): StepRequest {
+        const request = { simMs, told };
+        this.inFlight.push(request);
+        return request;
     }
 
     /**
-     * A simulation frame was applied (one per request, in order; a system
-     * entry's own frames have none). `uuid` is the local player's ship
+     * A simulation frame was applied: the one `request` asked for (a system
+     * entry's own frames have none). Frames come in order, so any request
+     * before it will never have one: the bridge call was rejected, applying
+     * the frame threw, or the pump that asked was still at the last system.
+     * (Those used to stay in the queue, and every later frame was compared
+     * with the request before its own.) `uuid` is the local player's ship
      * after it; `synced` its MovementState as that frame left it, if the
      * frame carried one (a ship whose turn state and position did not
      * change carries none, and its last one still stands);
@@ -300,9 +314,11 @@ export class LocalTurnPredictor implements MovementPredictor {
      * controls away ({@link simulationOverridesKeys}): then the keys drive
      * nothing, whatever they happen to agree with.
      */
-    noteSnapshot(uuid: string | undefined, synced: MovementState | undefined,
-        keysOverridden = false) {
-        const request = this.inFlight.shift();
+    noteSnapshot(request: StepRequest | undefined, uuid: string | undefined,
+        synced: MovementState | undefined, keysOverridden = false) {
+        if (request) {
+            this.inFlight.splice(0, this.inFlight.indexOf(request) + 1);
+        }
         this.switchTo(uuid);
         if (synced) {
             this.sim = {

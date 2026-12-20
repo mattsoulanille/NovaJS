@@ -44,7 +44,7 @@ import {
     shouldExtrapolate, snapshotMaxLeadMs,
 } from '../display/movement_extrapolation_plugin.js';
 import {
-    heldTurning, LocalTurnPredictor, simulationOverridesKeys,
+    heldTurning, LocalTurnPredictor, simulationOverridesKeys, StepRequest,
 } from '../display/local_turn_prediction.js';
 import { RoomSpeedResource } from '../display/speed_indicator_plugin.js';
 import type { ControlAction } from '../nova_plugin/core/index.js';
@@ -413,6 +413,8 @@ export class FramePump {
         ReadonlySet<ControlAction>) | undefined;
     /** The display's predictor for the local player's own ship. */
     readonly turnPredictor = new LocalTurnPredictor(SIMULATION_STEP_MS);
+    /** The step request each frame in the backlog answers, for it. */
+    private readonly stepRequests = new WeakMap<SimulationFrame, StepRequest>();
 
     constructor(private readonly runtime: ClientRuntime,
         private readonly world: World,
@@ -717,8 +719,8 @@ export class FramePump {
             if (steps > 0) {
                 // Every control event sent so far reaches the worker
                 // ahead of this step (one ordered channel).
-                this.turnPredictor.noteRequest(steps * SIMULATION_STEP_MS,
-                    this.liveTurning(live));
+                const request = this.turnPredictor.noteRequest(
+                    steps * SIMULATION_STEP_MS, this.liveTurning(live));
                 const stepStart = performance.now();
                 let hostMs: number | undefined;
                 let frame: SimulationFrame;
@@ -745,6 +747,7 @@ export class FramePump {
                     onResyncFailed(runtime, live);
                     return;
                 }
+                this.stepRequests.set(frame, request);
                 this.backlog.push(frame);
             }
             if (this.backlog.length > 0) {
@@ -908,7 +911,7 @@ export class FramePump {
         // controls away: disabled, jumping)?
         const playerEntry = displayPlayerShipEntry(displayWorld);
         const playerUuid = playerEntry?.[1];
-        this.turnPredictor.noteSnapshot(playerUuid,
+        this.turnPredictor.noteSnapshot(this.stepRequests.get(frame), playerUuid,
             playerUuid !== undefined && movementSyncedSinceStep.has(playerUuid)
                 ? playerEntry?.[2].components.get(MovementStateComponent)
                 : undefined,

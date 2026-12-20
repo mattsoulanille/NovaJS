@@ -15,7 +15,7 @@ import { DisabledComponent } from '../nova_plugin/ship/index.js';
 import { JumpComponent } from '../nova_plugin/travel/index.js';
 import {
     blendRotation, CORRECTION_TAU_MS, heldTurning, keyedRotation,
-    LocalTurnPredictor, simulationOverridesKeys, SNAP_RADIANS, syncedStep,
+    LocalTurnPredictor, simulationOverridesKeys, SNAP_RADIANS, StepRequest, syncedStep,
 } from './local_turn_prediction.js';
 import {
     advanceDisplayClock, MovementExtrapolationPlugin, snapshotMaxLeadMs,
@@ -99,11 +99,17 @@ function movement(turning: number, extra: Partial<MovementState> = {}):
     };
 }
 
+const physics = () => ({
+    acceleration: 100, maxVelocity: 100, turnRate: TURN_RATE,
+    movementType: MovementType.INERTIAL,
+});
+const frame = { delta_ms: STEP_MS, delta_s: STEP_MS / 1000, time: 0, frame: 0 };
+
 /** One request, then its snapshot, as the pump does them. */
 function landed(predictor: LocalTurnPredictor, state: MovementState | undefined,
     told: number | undefined, keysOverridden?: boolean) {
-    predictor.noteRequest(STEP_MS, told);
-    predictor.noteSnapshot('ship', state, keysOverridden);
+    const request = predictor.noteRequest(STEP_MS, told);
+    predictor.noteSnapshot(request, 'ship', state, keysOverridden);
 }
 
 describe('keyedRotation', () => {
@@ -187,6 +193,38 @@ describe('LocalTurnPredictor', () => {
         landed(predictor, movement(-1), -1, false);
         expect(predictor.predictingFromKeys).toBeTrue();
     });
+    it('a request whose frame never comes does not shift the ones after it', () => {
+        // The call was rejected, or applying its frame threw, or it was
+        // asked for at the last system after this one was taken up.
+        const predictor = new LocalTurnPredictor(STEP_MS);
+        predictor.noteRequest(STEP_MS, 1);
+        predictor.noteRequest(STEP_MS, 1);
+        landed(predictor, movement(0), 0);
+        // The frame was told 0 and turns by 0: it obeys. Compared with the
+        // oldest request in the queue, told 1, it did not.
+        predictor.track('ship', 0);
+        expect(predictor.predictingFromKeys).toBeTrue();
+        // And the orphans are gone, not counted as steps in flight.
+        landed(predictor, movement(-1), -1);
+        expect(predictor.predictingFromKeys).toBeTrue();
+        predictor.track('ship', 0, STEP_MS / 2);
+        const state = movement(-1);
+        for (let i = 0; i < 2; i++) {
+            predictor.before(state, true);
+            predictor.after(state, physics(), frame, true);
+        }
+        expect(state.rotation.angle).toBeCloseTo(0, 9);
+    });
+    it('a frame with no request of its own leaves the queue alone', () => {
+        // A system entry's frames.
+        const predictor = new LocalTurnPredictor(STEP_MS);
+        const request = predictor.noteRequest(STEP_MS, 1);
+        predictor.noteSnapshot(undefined, 'ship', movement(0));
+        expect(predictor.predictingFromKeys).toBeFalse();
+        predictor.track('ship', 1);
+        predictor.noteSnapshot(request, 'ship', movement(1));
+        expect(predictor.predictingFromKeys).toBeTrue();
+    });
     it('knows nothing before a snapshot, or for another ship', () => {
         const predictor = new LocalTurnPredictor(STEP_MS);
         predictor.track('ship', 1);
@@ -250,7 +288,8 @@ describe('the local player\'s ship held facing a slowly drifting target (\'a\')'
             .addComponent(MovementPhysicsComponent, physics);
         world.entities.set('ship', ship);
         const predictor = new LocalTurnPredictor(STEP_MS);
-        predictor.noteSnapshot('ship', ship.components.get(MovementStateComponent));
+        predictor.noteSnapshot(undefined, 'ship',
+            ship.components.get(MovementStateComponent));
         const shown: number[] = [];
         const sim: number[] = [];
         for (let k = 1; k < 240; k++) {
@@ -259,11 +298,11 @@ describe('the local player\'s ship held facing a slowly drifting target (\'a\')'
             // bearing a tick ago; the display draws it a fraction of a ms
             // on, less than the way to the bearing, so the lead's
             // turnToAngle leaves turning at 1.
-            predictor.noteRequest(STEP_MS, undefined);
+            const request = predictor.noteRequest(STEP_MS, undefined);
             const state = steering(ms - STEP_MS);
             ship.components.set(MovementStateComponent, state);
             sim.push(state.rotation.angle);
-            predictor.noteSnapshot('ship', state);
+            predictor.noteSnapshot(request, 'ship', state);
             target.components.set(MovementStateComponent,
                 movement(0, { position: targetAt(ms) }));
             limit.skipUuids = new Set(['ship']);
@@ -342,13 +381,13 @@ async function runTurn(options: {
     world.entities.set('ship', ship);
     const predictor = new LocalTurnPredictor(STEP_MS);
     // The system entry's own frame: the ship's full state, no request.
-    predictor.noteSnapshot('ship',
+    predictor.noteSnapshot(undefined, 'ship',
         ship.components.get(MovementStateComponent), options.signalOverride);
 
     let debt = 0;
     let inFlight: { landsAt: number, rotation: number, turning: number,
         tickMs: number, pumpFrameMs: number, debtMs: number,
-        changed: boolean } | undefined;
+        changed: boolean, request: StepRequest } | undefined;
     let lastPumpMs: number | undefined;
     let displaySim: number | undefined;
     let previousFrameMs: number | undefined;
@@ -369,7 +408,8 @@ async function runTurn(options: {
                 ship.components.set(MovementStateComponent, state);
                 synced = true;
             }
-            predictor.noteSnapshot('ship', state, options.signalOverride);
+            predictor.noteSnapshot(landed.request, 'ship', state,
+                options.signalOverride);
             const clock = advanceDisplayClock({
                 previousSimTimeMs: displaySim,
                 frameDeltaMs: previousFrameMs === undefined ? 0
@@ -415,7 +455,8 @@ async function runTurn(options: {
             lastPumpMs = now;
             debt = next.timeDebt;
             if (next.steps > 0) {
-                predictor.noteRequest(next.steps * STEP_MS, held);
+                const request = predictor.noteRequest(
+                    next.steps * STEP_MS, held);
                 const before = { rotation: simRotation, turning: simTurning };
                 for (let s = 0; s < next.steps; s++) {
                     simTurning = options.ignoreKeys ? 0 : held;
@@ -427,7 +468,7 @@ async function runTurn(options: {
                 inFlight = {
                     landsAt: k + (options.roundTrip ?? 1),
                     rotation: simRotation, turning: simTurning, tickMs: simMs,
-                    pumpFrameMs: now, debtMs: debt, changed,
+                    pumpFrameMs: now, debtMs: debt, changed, request,
                 };
             }
         }
