@@ -309,11 +309,11 @@ describe('reinforcement rules', () => {
     it('the fleet is not traffic: held \'reinforcement\' ships are left '
         + 'out of the population count', () => {
             expect(trafficCount([
-                [{}, undefined],
-                [{}, { reason: 'reinforcement' }],
-                [{}, { reason: 'missionGoal' }],
-                [{}, { reason: 'reinforcement' }],
-            ])).toBe(2);
+                [{}, undefined, 'a'],
+                [{}, { reason: 'reinforcement' }, 'b'],
+                [{}, { reason: 'missionGoal' }, 'c'],
+                [{}, { reason: 'reinforcement' }, 'd'],
+            ], () => undefined)).toBe(2);
         });
 });
 
