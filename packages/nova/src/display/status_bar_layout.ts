@@ -1,4 +1,6 @@
-import { StatusBarData } from "novadatainterface/status_bar_data";
+import {
+    StatusBarData, StatusBarDataArea, StatusBarDataAreas,
+} from "novadatainterface/status_bar_data";
 import * as PIXI from "pixi.js";
 
 /** The three text styles every pane draws with, from the ïntf resource. */
@@ -128,3 +130,59 @@ export const CARGO_SPECIAL_LABEL_Y = 479 - 458 - TEXT_INK_TOP;
 export const CARGO_SPECIAL_VALUE_Y = 495 - 458 - TEXT_INK_TOP;
 export const CARGO_CREDITS_LABEL_Y = 515 - 458 - TEXT_INK_TOP;
 export const CARGO_CREDITS_VALUE_Y = 531 - 458 - TEXT_INK_TOP;
+
+/** The status-bar panes a touch can tap or hold (touch gestures). */
+export type TouchPane = 'radar' | 'weapons' | 'targeting';
+
+/**
+ * The shortest a pane's touch target is, in status-bar units: a finger
+ * covers about 44 CSS px, and the secondary-weapon line is only 15 high.
+ */
+export const MIN_TOUCH_PANE_HEIGHT = 44;
+
+/**
+ * The pane under a status-bar-local point, for touch gestures. Each pane
+ * answers over its own ïntf data area; one shorter than
+ * {@link MIN_TOUCH_PANE_HEIGHT} (the weapon line) is grown about its
+ * middle to that height, but never into the data area above or below it
+ * (navigation, targeting), so neighbouring panes never overlap. The full
+ * width of the bar counts, not just the area's: the readouts are centred
+ * in a bar barely wider than them.
+ */
+export function touchPaneAt(areas: StatusBarDataAreas, barWidth: number,
+    x: number, y: number): TouchPane | undefined {
+    if (x < 0 || x >= Math.max(barWidth, 1)) {
+        return undefined;
+    }
+    const all = Object.values(areas) as StatusBarDataArea[];
+    for (const pane of ['radar', 'weapons', 'targeting'] as const) {
+        const area = areas[pane];
+        let top = area.position[1];
+        let bottom = top + area.size[1];
+        const grow = MIN_TOUCH_PANE_HEIGHT - area.size[1];
+        if (grow > 0) {
+            // The nearest other area's edge above and below.
+            let ceiling = -Infinity;
+            let floor = Infinity;
+            for (const other of all) {
+                if (other === area) {
+                    continue;
+                }
+                const otherTop = other.position[1];
+                const otherBottom = otherTop + other.size[1];
+                if (otherBottom <= top) {
+                    ceiling = Math.max(ceiling, otherBottom);
+                }
+                if (otherTop >= bottom) {
+                    floor = Math.min(floor, otherTop);
+                }
+            }
+            top = Math.max(ceiling, top - grow / 2);
+            bottom = Math.min(floor, bottom + grow / 2);
+        }
+        if (y >= top && y < bottom) {
+            return pane;
+        }
+    }
+    return undefined;
+}
