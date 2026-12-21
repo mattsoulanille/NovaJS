@@ -40320,6 +40320,8 @@ below 0.03) skipped. Kept: the sound, its pitch, its end on the departure
 and the join with 130. Matching the original fully would make a 2x room's
 jump clock (and warp-up) about 1.39x longer in simulation time
 (JUMP_CLOCK_MS x 0.69 x 2), a room rule the simulation would have to read.
+(Done on Matthew's ruling of 2026-12-21: see "Applied: the 2x jump clock"
+under jumplen2x below.)
 
 **Headless check** (`packages/nova/scripts/jump_sound_browser.mjs`, now
 also hooking 129 and checking that the jump fade plugin warmed it; own
@@ -40449,6 +40451,65 @@ attempt: its two 1x jumps are 4.730 / 4.732 s, then Down from 6 s after
 with `prefs-restored` or `prefs-unchanged`; the final `novaref recover`
 ended clean (Caps Lock off, Matt matches its backup, no leftovers), and
 the prefs read Volume 4, HyperspaceEffects 1 afterwards, as found.
+
+**Applied: the 2x jump clock** (Matthew's ruling 2026-12-21: match the
+original's jump length at 2x). `nova_plugin/travel/jump_plugin.ts` THE
+2X CLOCK: a jump clock that starts while the room runs at 2x is
+`JUMP_CLOCK_X2_SCALE` = 2 x 4.209 / 6.078 = 1.385 longer in simulation
+time, so 0.6925 of the 1x clock in real time. The factor is 129's length
+over 128's, chosen because it lies within the measurement (0.690 ± 0.002
+on a normal hull from the 11 + 12 jumps above, 0.69 on a fast one; the
+20-40 ms before the warp-up starts does not scale, which pulls the
+measured ratio a little under) and because on that clock 129 plays whole
+at the hull's 1x rate and ends on the departure, as on the original.
+Every part of the timed clock scales (the clock, the burn's slot, the
+hold, the latest burn, the warp-up), on every hull class on top of its
+jump rate (GUESS for the parts: only the whole sequence and the sound
+were timed at 2x). Not scaled: the brake before the clock (jumpsnd2x's
+from-cruise Starbridge jumps fit a brake that takes half its 1x real time
+once the 0.8 s tap is taken off) and the arrival (nothing measured at
+2x). NovaJS's 1x clock stays 4.8 s from the stop (the original's 4.75 s
+from `j`), so its 2x one is 3.32 s of real time on a normal hull (the
+original 3.27 s) and 2.08 s on a fast one (the original 2.07 s); before
+this change they were 2.40 s and 1.50 s.
+
+The speed reaches the simulation as a server-authored `roomSpeed` input
+that the relay logs the tick after its clock switches
+(`core/room_speed.ts`, synced). The jump reads it when its clock starts
+(the stop, or the first tick for a ship that need not slow) and latches
+it (`JumpState.doubleSpeed`): a flip during the brake counts; a flip once
+the clock has started changes nothing for that jump (a jump latched at
+2x and finished at 1x takes 1.38x its 1x real time; one latched at 1x
+and finished at 2x, half). The simulation names 129 for a 2x clock's
+warp-up, and the display (`display/sound_plugin.ts` fittedPlayback) now
+plays a fitted sound whole from its start over the fit's real time
+(fitMs / room speed), so 129 at 1.3024x on a normal hull, ending on the
+departure; nothing is skipped. Specs: `jump_plugin_test.ts` ("at 2x":
+the factor and the timings, the jump length at 1x and 2x for a normal
+and a fast hull, a flip mid-jump both ways, a flip during the brake, a
+roomSpeed input from a non-server peer), `sound_plugin_test.ts` (the
+fitted sound at 1x and 2x, the take's stop and fallback, a 1x clock
+heard at 2x), `rollback_relay_test.ts` ("logs a roomSpeed input the tick
+after each clock switch").
+
+**Headless check** (`packages/nova/scripts/jump_sound_browser.mjs`, now
+expecting the 2x clock and 129 whole at the 1x rate; own server,
+`--mute-audio`, Sol -> nova:162 from cruise; the captured output checked
+with `scripts/novaref/analysis/snd_timewarp.mjs` on the .f32, its times
+less the capture's 177 ms output latency):
+
+| hull, room speed | warp-up play | options | hull clock (sim ms) | its real time | warp-up play to 130 play | captured audio |
+|---|---|---|---|---|---|---|
+| Shuttle (rate 1), 1x | 128, 2,272 ms after `j` | speed 1.3024, start 0 | 4,800 | 4.80 s | 4,670 ms | 128 at 1.3024x, 0-6.0 s of it, its end 5 ms past 130's start |
+| Shuttle, 2x | **129**, 1,172 ms after `j` | speed 1.3054, start 0 | **6,648** | **3.32 s** (was 2.40 s) | 3,221 ms | **129 at 1.3054x, whole (0-4.2 s)**, its end 3 ms past 130's start; no 128 play |
+| Mod Starbridge (shïp 165, rate 1.6), 1x | 128, 2,345 ms after `j` | speed 2.0838, start 0 | 3,000 | 3.00 s | 2,887 ms | (not analysed) |
+| Mod Starbridge, 2x | **129**, 1,211 ms after `j` | speed 2.0843, start 0 | **4,155** | **2.08 s** (was 1.50 s) | 2,003 ms | **129 at 2.0843x, whole (0-4.2 s)**, its end 13 ms past 130's start |
+
+(The 2x speeds come out 0.1-0.2% above the 1x rate: the warp-up starts
+on the first tick past its start, so its fit is up to a tick short.)
+Every check passed in each run; no console errors. Screenshots
+`jump_{1x,2x,nova165_1x,nova165_2x}_{warpup,departed,arrived}.png` in the
+agent's scratch folder (not kept).
 
 ### Murk and fades (murk), NOVAREF_OWNER=murk: the screen is RGB555; a murky object is drawn at ONE of 32 levels, n = 32 - floor(murk * d^2 / 82944), each 5-bit channel scaled with a floor (floor(src * n / 32)), no dither, no stipple, no haze, with a small background term OR-ed in; the falloff starts at the ship and is gone at 1629 / sqrt(murk) px (163 px at murk 100); cloaks are a different blend, with what is behind the ship (2026-12-03)
 

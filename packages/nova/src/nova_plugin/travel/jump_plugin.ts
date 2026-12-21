@@ -28,6 +28,7 @@ import { jumpBlocker, jumpRadiusFor } from "./jump_readiness.js";
 import { PlayerShipSelector } from "../player/index.js";
 import { SimulationGameDataInterface } from "../../client/gamedata/simulation_game_data.js";
 import { SimulationGameDataResource } from "../core/index.js";
+import { roomSpeedOf } from "../core/index.js";
 import { PlayerSoundEvent } from "../core/index.js";
 import { SystemIdResource } from "../core/index.js";
 import { JumpComponent, JumpState, JumpStateType } from "./jump_state.js";
@@ -78,7 +79,8 @@ import { JumpComponent, JumpState, JumpStateType } from "./jump_state.js";
 // turn, 1 s still and a 2 s burn (NPC_DEPARTURE_*). All of these are a
 // NORMAL hull's: a slow, semi-fast or fast-jumping hull (shïp Flags
 // 0x0001 / 0x0002 / 0x0004) runs them at its own jump rate (THE JUMP
-// RATE, jumpTimings).
+// RATE, jumpTimings), and a clock started in a 2x room runs them
+// JUMP_CLOCK_X2_SCALE longer (THE 2X CLOCK).
 /** Radius of the no-jump zone around the system center, in pixels. */
 export const JUMP_DISTANCE = 1000;
 /** From the ship down to JUMP_STOPPED_SPEED (at once for one that is
@@ -197,23 +199,66 @@ export interface JumpTimings {
     /** The warp-up's length (it ends on the departure). */
     warpUpMs: number,
 }
+/**
+ * THE 2X CLOCK: how much longer, in simulation time, a jump clock started
+ * while the room runs at 2x lasts (the room speed is synced state,
+ * core/room_speed.ts). MEASURED (reference "The jump sound at 2x
+ * (jumpsnd2x)" and "jumplen2x", 2026-12-21): the original's 2x game speed
+ * is exactly 2.000x, and its jump sequence, `j` to the white flash, lasts
+ * 3.27 s of real time at 2x against 4.75 s at 1x on a normal hull (11 and
+ * 12 jumps: 0.690 ± 0.002), 2.07 against 3.00 s on a fast one (0.69),
+ * with the game's sound on or off. In game time that is 2 x 0.69 of the
+ * 1x clock. The factor here is 2 x 129's length over 128's (4.209 /
+ * 6.078 = 0.6925), within the measurement (the 20-40 ms before the
+ * warp-up starts does not scale, which pulls the measured ratio a little
+ * under): at 2x the original plays 129 whole at the hull's 1x rate,
+ * ending on the flash, so this is the clock on which it fits exactly.
+ * Every part of the timed clock scales with it (the clock, the burn's
+ * slot, the hold, the latest burn, the warp-up) on every hull, on top of
+ * the hull's jump rate (GUESS for the parts: only the whole sequence and
+ * the sound were timed at 2x). NOT the brake before the clock, which
+ * runs on physics: the 2x jumps timed from cruise (jumpsnd2x's Mod
+ * Starbridge, `j` tapped every 0.8 s from the arrival) started 129
+ * 1.14-1.45 s after the arrival against 1.82-2.10 s at 1x, about half of
+ * the brake's 1x real time once the tap is taken off. NOT the arrival
+ * (nothing timed at 2x) or an NPC's departure (not clocked).
+ *
+ * WHICH SPEED: the room's on the tick the clock starts (the ship down to
+ * the stop speed, or the sequence's first tick for one that need not
+ * stop), latched on the jump (JumpState `doubleSpeed`) for the rest of
+ * it. A flip during the brake counts (the clock has not started); a flip
+ * after the clock has started changes nothing in the simulation: the
+ * jump keeps the length it started with, which the new speed then plays
+ * out in a different real time (a jump latched at 2x and finished at 1x
+ * takes 1.38x its 1x real time; one latched at 1x and finished at 2x,
+ * half). Simple, and the same on every peer: the latch is synced state
+ * and the speed it reads is a logged record.
+ */
+export const JUMP_CLOCK_X2_SCALE = 2 * 4.209 / 6.078;
+/** The clock scale a jump runs at: JUMP_CLOCK_X2_SCALE if its clock
+ * started in a 2x room (JumpState `doubleSpeed`), else 1. */
+export function jumpClockScale(jump: Pick<JumpState, 'doubleSpeed'>): number {
+    return jump.doubleSpeed ? JUMP_CLOCK_X2_SCALE : 1;
+}
 /** This hull's jump rate: its jumpSpeedMult, 1 if it has none. */
 export function jumpRate(shipPhysics?: { jumpSpeedMult?: number }): number {
     const rate = shipPhysics?.jumpSpeedMult;
     return rate !== undefined && rate > 0 ? rate : 1;
 }
 /** The player's (and a follower's) jump timings for a hull jumping at
- * `rate` (THE JUMP RATE above). */
-export function jumpTimings(rate: number): JumpTimings {
+ * `rate` (THE JUMP RATE above), on a clock `scale` times as long (THE 2X
+ * CLOCK; 1 at 1x). */
+export function jumpTimings(rate: number, scale = 1): JumpTimings {
     const r = rate > 0 ? rate : 1;
-    const clockMs = Math.round(JUMP_CLOCK_MS / r);
+    const s = scale > 0 ? scale : 1;
+    const clockMs = Math.round(JUMP_CLOCK_MS * s / r);
     return {
         clockMs,
-        departMs: clockMs
-            - Math.round((JUMP_CLOCK_MS - JUMP_DEPART_DELAY_MS) / (r * r)),
-        spinupMs: Math.round(JUMP_SPINUP_DELAY_MS / r),
-        minBurnMs: Math.round(JUMP_MIN_BURN_MS / r),
-        warpUpMs: Math.round(WARP_UP_MS / r),
+        departMs: clockMs - Math.round(
+            (JUMP_CLOCK_MS - JUMP_DEPART_DELAY_MS) * s / (r * r)),
+        spinupMs: Math.round(JUMP_SPINUP_DELAY_MS * s / r),
+        minBurnMs: Math.round(JUMP_MIN_BURN_MS * s / r),
+        warpUpMs: Math.round(WARP_UP_MS * s / r),
     };
 }
 /** A vanishing NPC departure's hold and burn at `rate`, by the player's
@@ -233,12 +278,13 @@ export function npcDepartureTimings(rate: number):
  * the player's minimum hold and nominal burn (the fixed clock,
  * jumpDepartsAt, decides the real ones), or the pre-wave-38 ones for a
  * vanishing NPC departure. */
-export function jumpStageDelays(jump: Pick<JumpState, 'vanish'>,
+export function jumpStageDelays(
+    jump: Pick<JumpState, 'vanish' | 'doubleSpeed'>,
     rate: number): { spinupMs: number, departMs: number } {
     if (jump.vanish) {
         return npcDepartureTimings(rate);
     }
-    const { spinupMs, departMs } = jumpTimings(rate);
+    const { spinupMs, departMs } = jumpTimings(rate, jumpClockScale(jump));
     return { spinupMs, departMs };
 }
 /**
@@ -248,7 +294,8 @@ export function jumpStageDelays(jump: Pick<JumpState, 'vanish'>,
  * the hull's `rate`). Undefined before either is known.
  */
 export function jumpDepartsAt(jump: Pick<JumpState,
-    'vanish' | 'departAt' | 'stage' | 'stageStart'>, rate: number):
+    'vanish' | 'departAt' | 'stage' | 'stageStart' | 'doubleSpeed'>,
+    rate: number):
     number | undefined {
     if (jump.vanish) {
         return jump.stage === 'accelerating' && jump.stageStart !== undefined
@@ -264,7 +311,8 @@ export function jumpDepartsAt(jump: Pick<JumpState,
  * millisecond, so the burn acceleration (jumpSpeed / burn) stays finite.
  */
 export function jumpBurnMs(jump: Pick<JumpState,
-    'vanish' | 'departAt' | 'stage' | 'stageStart'>, rate: number): number {
+    'vanish' | 'departAt' | 'stage' | 'stageStart' | 'doubleSpeed'>,
+    rate: number): number {
     const departs = jumpDepartsAt(jump, rate);
     if (departs === undefined || jump.stageStart === undefined) {
         return jumpStageDelays(jump, rate).departMs;
@@ -362,12 +410,15 @@ const ALIGNED_TOLERANCE = 1e-9;
 // departure. AT THE ORIGINAL'S 2X GAME SPEED (Caps Lock; reference "The
 // jump sound at 2x (jumpsnd2x)", 2026-12-21) the warp-up is 129 instead,
 // whole, at the same hull rate (1.302x normal, 2.08x fast), from the
-// press to the flash, and 130 follows at its own rate as at 1x. The
-// simulation still names 128; the display plays the 2x take
-// (display/sound_plugin.ts fittedTake).
+// press to the flash, and 130 follows at its own rate as at 1x. Here a
+// clock started at 2x is JUMP_CLOCK_X2_SCALE longer, so its warp-up
+// (WARP_UP_MS x that scale / rate) is exactly 129's length at the hull's
+// rate in real time, and the simulation names 129 for it
+// (JumpSequenceSystem); the display plays the named sound whole over the
+// fit (display/sound_plugin.ts fittedPlayback).
 export const WARP_UP_SOUND = 'nova:128';
-/** The warp-up's double-speed take, played in WARP_UP_SOUND's place when
- * the room runs above 1x (display-side only). */
+/** The warp-up's double-speed take: the warp-up of a jump whose clock
+ * started at 2x (THE 2X CLOCK). */
 export const WARP_UP_X2_SOUND = 'nova:129';
 export const WARP_OUT_SOUND = 'nova:130';
 /** How long the warp-up lasts (simulation ms): it ENDS at the departure,
@@ -1064,7 +1115,18 @@ export const JumpSequenceSystem = new System({
         // departure, at the hull's jump rate (jumpTimings).
         const clocked = !jump.vanish;
         const rate = jumpRate(shipPhysics);
-        const timings = jumpTimings(rate);
+        let timings = jumpTimings(rate, jumpClockScale(jump));
+        // Starts the fixed clock: latches the room's speed for the rest of
+        // the jump (THE 2X CLOCK) and sets the departure from it.
+        const startClock = () => {
+            if (roomSpeedOf(entities) === 2) {
+                jump.doubleSpeed = true;
+            } else {
+                delete jump.doubleSpeed;
+            }
+            timings = jumpTimings(rate, jumpClockScale(jump));
+            jump.departAt = time.time + timings.clockMs;
+        };
 
         // THE JUMP BRAKE (the module comment): an inertial hull sheds speed
         // at its fixed jumpBrakeDeceleration from the first tick until it
@@ -1107,7 +1169,7 @@ export const JumpSequenceSystem = new System({
                 if (movement.velocity.length <= JUMP_STOPPED_SPEED) {
                     jump.stage = 'aligning';
                     if (clocked) {
-                        jump.departAt = time.time + timings.clockMs;
+                        startClock();
                     }
                 }
                 break;
@@ -1117,7 +1179,7 @@ export const JumpSequenceSystem = new System({
                 if (clocked && jump.departAt === undefined) {
                     // A ship that jumps without slowing: the clock starts
                     // with the sequence.
-                    jump.departAt = time.time + timings.clockMs;
+                    startClock();
                 }
                 const misalignment =
                     movement.rotation.distanceTo(target).angle;
@@ -1300,6 +1362,8 @@ export const JumpSequenceSystem = new System({
         // exactly at the departure, started on the fixed clock, so from
         // rest it comes with the press
         // and from cruise once the brake is done, whatever turn is left.
+        // On a clock started at 2x (THE 2X CLOCK) it is 129, the take the
+        // original plays at 2x (jumpsnd2x), on that longer clock.
         // Display-side: the event touches no simulation state. Self-only:
         // targeted at the ship, and the display plays it for the local
         // player's own ship alone (a follower's is never heard). An NPC's
@@ -1310,7 +1374,8 @@ export const JumpSequenceSystem = new System({
                 jump.departAt - timings.clockMs,
                 time.time, time.delta_ms, timings.warpUpMs)) {
             emit(PlayerSoundEvent, {
-                id: WARP_UP_SOUND, fitMs: jump.departAt - time.time,
+                id: jump.doubleSpeed ? WARP_UP_X2_SOUND : WARP_UP_SOUND,
+                fitMs: jump.departAt - time.time,
             }, [uuid]);
         }
     },

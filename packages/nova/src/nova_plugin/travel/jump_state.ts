@@ -117,6 +117,15 @@ export const JumpStateType = t.intersection([t.type({
      */
     brake: t.number,
     /**
+     * Set (always to `true`) when the fixed clock started while the room
+     * ran at 2x (core/room_speed.ts): the clock, and every timed part of
+     * it, is then jump_plugin.ts JUMP_CLOCK_X2_SCALE longer, and the
+     * warp-up is snd 129, for the rest of this jump whatever the room's
+     * speed does meanwhile. Absent at 1x and before the clock starts.
+     * ADDITIVE (the 2x jump clock, 2026-12-21).
+     */
+    doubleSpeed: t.literal(true),
+    /**
      * A "multi-jump" (oütf ModType 32, "number of extra jumps to perform
      * when the user initiates a hyperspace jump"): the systems this ONE jump
      * passes through on its way to `to`, in route order. The ship never

@@ -22,6 +22,9 @@ import { Angle } from "nova_ecs/datatypes/angle";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { HyperspaceArrivalComponent, jumpBrakeDeceleration, jumpBurnMs, jumpRate, jumpStageDelays, jumpTimings, JUMP_BASE_SPEED, npcDepartureTimings, JUMP_BRAKE_MIN_DECEL, JUMP_BRAKE_TIME_S, JUMP_BURN_ANGLE, JUMP_STOPPED_SPEED, JUMP_CLOCK_MS, JUMP_MIN_BURN_MS, NPC_DEPARTURE_DEPART_DELAY_MS, NPC_DEPARTURE_SPINUP_DELAY_MS } from "./jump_plugin.js";
 import { ShipPhysics } from "novadatainterface/ship_data";
+import { JUMP_CLOCK_X2_SCALE, jumpClockScale, WARP_UP_X2_SOUND } from "./jump_plugin.js";
+import { applySimulationInputs } from "../../communication/simulation_input.js";
+import { roomSpeedOf } from "../core/index.js";
 import { PlanetTargetComponent } from "./planet_plugin.js";
 import { ControlledByComponent } from "../player/index.js";
 import { ShipDisabled, ShipDisabledEvent } from "../encounters/index.js";
@@ -448,6 +451,167 @@ describe('jump sequence', () => {
         // A clock shorter than the warp-up starts it at once.
         expect(warpUpStartsNow(departAt, departAt - 1000, departAt - 1000,
             step)).toBeTrue();
+    });
+
+    // THE 2X CLOCK (jump_plugin.ts; reference "The jump sound at 2x
+    // (jumpsnd2x)" and "jumplen2x"): the original's 2x jump lasts 0.69 of
+    // its 1x one in real time (3.27 s against 4.75 s on a normal hull,
+    // 2.07 against 3.00 s on a fast one), so a clock started in a 2x room
+    // is 2 x 0.6925 (129's length over 128's) longer in simulation time.
+    describe('at 2x', () => {
+        /** The room's speed, as the relay's server-authored record sets
+         * it (local play: no peerId). */
+        function setRoomSpeed(world: World, speed: 1 | 2) {
+            applySimulationInputs(world, [{ kind: 'roomSpeed', speed }]);
+            expect(roomSpeedOf(world.entities)).toBe(speed);
+        }
+
+        /** Presses `j` at rest outside the zone and runs to the departure:
+         * the clock's length (press to departure, simulation ms) and the
+         * warp-up's sound events. `flip` runs once, `flipAfterMs` after
+         * the press. */
+        async function jumpFromRest(physics: Partial<ShipPhysics>,
+            speed: 1 | 2, flip?: { afterMs: number, to: 1 | 2 }) {
+            const { world, ship } = await makeJumpHarness(physics);
+            ship.components.get(MovementStateComponent)!.position =
+                new Position(0, -(JUMP_DISTANCE * 2));
+            setRoomSpeed(world, speed);
+            world.step();
+            const { sounds, departure } = recordJumpSounds(world);
+            pressHyperjump(world);
+            const pressedAt = world.resources.get(TimeResource)!.time;
+            const jump = ship.components.get(JumpComponent)!;
+            const latched = jump.doubleSpeed;
+            if (flip) {
+                stepUntil(world, () => world.resources.get(TimeResource)!
+                    .time - pressedAt >= flip.afterMs);
+                setRoomSpeed(world, flip.to);
+            }
+            stepUntil(world, () => departure.at !== undefined);
+            return { lengthMs: departure.at! - pressedAt, sounds, latched,
+                pressedAt };
+        }
+
+        it('scales the clock by 2 x 129\'s length over 128\'s', () => {
+            expect(JUMP_CLOCK_X2_SCALE).toBeCloseTo(2 * 4.209 / 6.078, 12);
+            // Within the original's measured 2x / 1x real-time ratio
+            // (0.690 +- 0.002 on a normal hull, 0.69 on a fast one).
+            expect(JUMP_CLOCK_X2_SCALE / 2).toBeGreaterThan(0.686);
+            expect(JUMP_CLOCK_X2_SCALE / 2).toBeLessThan(0.694);
+            expect(jumpClockScale({})).toBe(1);
+            expect(jumpClockScale({ doubleSpeed: true }))
+                .toBe(JUMP_CLOCK_X2_SCALE);
+            // Every timed part, on every hull class, on top of its rate.
+            expect(jumpTimings(1, JUMP_CLOCK_X2_SCALE)).toEqual({
+                clockMs: 6648, departMs: 4709, spinupMs: 554,
+                minBurnMs: 692, warpUpMs: 6464,
+            });
+            for (const rate of [0.7, 1, 1.3, 1.6]) {
+                const x1 = jumpTimings(rate);
+                const x2 = jumpTimings(rate, JUMP_CLOCK_X2_SCALE);
+                for (const key of Object.keys(x1) as (keyof typeof x1)[]) {
+                    expect(Math.abs(x2[key] - x1[key] * JUMP_CLOCK_X2_SCALE))
+                        .toBeLessThanOrEqual(1.5);
+                }
+                // The 2x warp-up plays 129 whole at the hull's 1x rate:
+                // 129 over half its 2x span is 128 over the 1x span.
+                expect(4209 / (x2.warpUpMs / 2))
+                    .toBeCloseTo(6078 / x1.warpUpMs, 2);
+            }
+        });
+
+        for (const [name, physics, rate, realMs] of [
+            ['a normal hull', {}, 1, 3324],
+            ['a fast-jumping hull', { jumpSpeedMult: 1.6 }, 1.6, 2078],
+        ] as const) {
+            it(`runs the jump clock 1.38x longer at 2x on ${name}`,
+                async () => {
+                const x1 = await jumpFromRest(physics, 1);
+                const x2 = await jumpFromRest(physics, 2);
+                expect(x1.latched).toBeUndefined();
+                expect(x2.latched).toBeTrue();
+                // Press to departure, to the tick.
+                const clock1 = jumpTimings(rate).clockMs;
+                const clock2 = jumpTimings(rate, JUMP_CLOCK_X2_SCALE).clockMs;
+                expect(clock1).toBe(Math.round(JUMP_CLOCK_MS / rate));
+                for (const [run, clock] of [[x1, clock1], [x2, clock2]] as const) {
+                    expect(run.lengthMs).toBeGreaterThanOrEqual(clock);
+                    expect(run.lengthMs).toBeLessThan(clock + SIMULATION_STEP_MS);
+                }
+                // In real time at 2x: about 0.69 of 1x (the original's
+                // 3.27 s / 2.07 s, against its 4.75 / 3.00 at 1x).
+                expect(Math.abs(clock2 / 2 - realMs)).toBeLessThanOrEqual(1);
+                expect(clock2 / 2 / clock1).toBeCloseTo(0.6925, 3);
+                // The warp-up: 128 at 1x, 129 at 2x, each ending on the
+                // departure.
+                expect(x1.sounds.map(s => s.id)).toEqual([WARP_UP_SOUND]);
+                expect(x2.sounds.map(s => s.id)).toEqual([WARP_UP_X2_SOUND]);
+                const warpUp = x2.sounds[0]!;
+                expect(warpUp.at + warpUp.fitMs!).toBe(x2.pressedAt + clock2);
+                expect(warpUp.fitMs!).toBeLessThanOrEqual(
+                    jumpTimings(rate, JUMP_CLOCK_X2_SCALE).warpUpMs);
+            }, 60_000);
+        }
+
+        // A flip after the clock has started changes nothing in the
+        // simulation: the jump keeps the clock (and the warp-up) it started
+        // with, in either direction.
+        it('keeps the clock it started with when the speed flips mid-jump',
+            async () => {
+            const down = await jumpFromRest({}, 2, { afterMs: 2000, to: 1 });
+            expect(down.latched).toBeTrue();
+            expect(down.lengthMs).toBeGreaterThanOrEqual(6648);
+            expect(down.lengthMs).toBeLessThan(6648 + SIMULATION_STEP_MS);
+            expect(down.sounds.map(s => s.id)).toEqual([WARP_UP_X2_SOUND]);
+            const up = await jumpFromRest({}, 1, { afterMs: 2000, to: 2 });
+            expect(up.latched).toBeUndefined();
+            expect(up.lengthMs).toBeGreaterThanOrEqual(JUMP_CLOCK_MS);
+            expect(up.lengthMs).toBeLessThan(JUMP_CLOCK_MS + SIMULATION_STEP_MS);
+            expect(up.sounds.map(s => s.id)).toEqual([WARP_UP_SOUND]);
+        }, 60_000);
+
+        // Before the clock starts (the brake from cruise) a flip counts:
+        // the speed is read when the ship is down to the stop speed, and
+        // the brake itself is the same at either speed.
+        it('takes the speed in effect when the clock starts, after the brake',
+            async () => {
+            const brakeTicks: number[] = [];
+            for (const flip of [false, true]) {
+                const { world, ship } = await makeJumpHarness();
+                const movement = ship.components.get(MovementStateComponent)!;
+                movement.position = new Position(0, -(JUMP_DISTANCE * 2));
+                movement.velocity = new Vector(150, 0);
+                world.step();
+                const { sounds, departure } = recordJumpSounds(world);
+                pressHyperjump(world);
+                const jump = ship.components.get(JumpComponent)!;
+                world.step();
+                expect(jump.stage).toBe('stopping');
+                if (flip) {
+                    setRoomSpeed(world, 2);
+                }
+                brakeTicks.push(stepUntil(world, () => jump.stage !== 'stopping'));
+                expect(jump.doubleSpeed).toBe(flip ? true : undefined);
+                const clockMs = jumpTimings(1, flip ? JUMP_CLOCK_X2_SCALE : 1)
+                    .clockMs;
+                const clockStart = jump.departAt! - clockMs;
+                stepUntil(world, () => departure.at !== undefined);
+                expect(departure.at! - clockStart).toBeLessThan(
+                    clockMs + SIMULATION_STEP_MS);
+                expect(sounds.map(s => s.id)).toEqual(
+                    [flip ? WARP_UP_X2_SOUND : WARP_UP_SOUND]);
+            }
+            expect(brakeTicks[1]).toBe(brakeTicks[0]!);
+        }, 60_000);
+
+        it('drops a roomSpeed input from a peer that is not the server',
+            async () => {
+            const { world } = await makeJumpHarness();
+            spyOn(console, 'warn');
+            applySimulationInputs(world, [{ kind: 'roomSpeed', speed: 2 }],
+                'some peer');
+            expect(roomSpeedOf(world.entities)).toBe(1);
+        }, 30_000);
     });
 
     it('respects the jump distance modifier from outfits', async () => {

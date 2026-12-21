@@ -238,7 +238,8 @@ export const STATE_HASH_INTERVAL = 60;
 //    never momentarily drops a 2x room to 1x) and an OPTIONAL `roomSpeed`
 //    field on `catchUp` (so joiners learn the room's pace atomically with
 //    its tick). Speed lives strictly in the room clock (`rollback_relay.ts`
-//    / `room_clock.ts`), never in simulation state; no input kind,
+//    / `room_clock.ts`), never in simulation state (until the 2x jump
+//    clock, under 9 below, logged a copy for the simulation); no input kind,
 //    component codec, desync hash input or persisted pilot form changes
 //    (the client-local `toggleFpsMeter` control action added for R4 also
 //    extends the `ControlAction` enum derived into `ControlEventType`,
@@ -1965,6 +1966,27 @@ export const STATE_HASH_INTERVAL = 60;
 //    missions (mission_accept.ts insertStartedMissionShips). No input or
 //    message kind changes. The derived wire schema fingerprint changes
 //    (67a3412ad28ffeef -> 99aa540a1bbdc0bd), and the join gate keeps older
+//    and newer builds apart.
+//
+//    Also under 9, no further bump (maintainer's standing ruling for
+//    schema-only changes): the 2x jump clock (Matthew's ruling 2026-12-21,
+//    reference "The jump sound at 2x (jumpsnd2x)" and "jumplen2x"). The
+//    room speed reaches the simulation: a new server-authored input kind,
+//    `roomSpeed` {speed: 1 | 2}, which the relay logs and broadcasts the
+//    tick after its clock switches speed (rollback_relay.ts
+//    activatePendingSpeed; a vote reverted before its boundary logs
+//    nothing), and a new synced component, RoomSpeed {speed}, on the
+//    entity 'room speed' that the record creates (nova_plugin/core/
+//    room_speed.ts); a world that never saw one runs at 1x. JumpState
+//    gains the optional `doubleSpeed` (true), latched when the jump clock
+//    starts in a 2x room. Sim rule alongside (travel/jump_plugin.ts THE 2X
+//    CLOCK): such a clock and every timed part of it (burn slot, hold,
+//    latest burn, warp-up) is 2 x 4.209 / 6.078 = 1.385x longer in
+//    simulation time, on every hull, and its warp-up sound event names
+//    snd 129 instead of 128; a speed flip after the clock started changes
+//    nothing for that jump. The roomSpeed message, the vote and the room
+//    clock are unchanged. The derived wire schema fingerprint changes
+//    (99aa540a1bbdc0bd -> a3c5e9f8e17a3c6c), and the join gate keeps older
 //    and newer builds apart.
 
 export const PROTOCOL_VERSION = 9;

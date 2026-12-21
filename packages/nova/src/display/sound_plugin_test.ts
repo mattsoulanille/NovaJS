@@ -10,6 +10,7 @@ import {
 } from '../nova_plugin/core/index.js';
 import { BeamDataComponent } from "../nova_plugin/combat/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
+import { JUMP_CLOCK_X2_SCALE } from "../nova_plugin/travel/index.js";
 import { WeaponsState, WeaponsStateComponent } from "../nova_plugin/ship/index.js";
 import { CloakSoundPlugin } from './cloak_sound_plugin.js';
 import { loopDemand } from "./looping_sounds.js";
@@ -406,8 +407,8 @@ describe('display sound plugin', () => {
 
     // Reference "The hyperspace jump sound (jumpsnd)": the warp-up (snd
     // 128, 6.078 s) resampled to fill the 4.667 s up to the departure; at
-    // 2x (jumpsnd2x) its double-speed take, snd 129 (4.209 s), at the
-    // same rate.
+    // 2x (jumpsnd2x) its double-speed take, snd 129 (4.209 s), whole, at
+    // the same rate, on the longer 2x clock.
     describe('a fitted sound (the warp-up)', () => {
         const WARP_UP = 'nova:128';
         const WARP_UP_X2 = 'nova:129';
@@ -445,47 +446,65 @@ describe('display sound plugin', () => {
             expect(start).toBe(0);
         });
 
-        // The original at 2x: 129, at the hull's 1x rate (1.302x), ending
-        // on the departure. NovaJS's 2x sequence (2.33 s) is shorter than
-        // the original's (3.25 s), so the take's first 1.17 s is skipped.
-        it('plays the 2x take at 2x, at the 1x rate, ending on the departure',
-            async () => {
+        // The original at 2x: 129, whole, at the hull's 1x rate (1.302x),
+        // ending on the departure. A jump clock started at 2x is
+        // JUMP_CLOCK_X2_SCALE longer and names 129 for its warp-up
+        // (jump_plugin.ts THE 2X CLOCK): 4,667 ms x 2 x 4.209 / 6.078 =
+        // 6,464 ms of simulation time, 3.232 s of real time at 2x.
+        const X2_FIT_MS = Math.round(4667 * JUMP_CLOCK_X2_SCALE);
+        it('plays the 2x take whole at 2x, at the 1x rate, ending on the '
+            + 'departure', async () => {
+            expect(X2_FIT_MS).toBe(6464);
             const { world, plays } = await fittedWorld(2);
-            world.emit(PlayerSoundEvent, { id: WARP_UP, fitMs: 4667 },
+            world.emit(PlayerSoundEvent, { id: WARP_UP_X2, fitMs: X2_FIT_MS },
                 [PLAYER_UUID]);
             world.step();
             expect(plays.map(p => p.id)).toEqual([WARP_UP_X2]);
             const { speed, start } = plays[0]!.arg as
                 { speed: number, start: number };
+            expect(start).toBe(0);
             expect(speed).toBeCloseTo(1.3024, 3);
-            expect(start).toBeCloseTo(X2_LENGTH_S - 1.3024 * 4.667 / 2, 3);
-            // What is left lasts half the simulation span: it ends at the
-            // departure.
-            expect((X2_LENGTH_S - start) / speed).toBeCloseTo(4.667 / 2, 3);
+            // It lasts the clock's warp-up in real time: half its
+            // simulation span.
+            expect(X2_LENGTH_S / speed).toBeCloseTo(X2_FIT_MS / 2000, 6);
         });
 
         it('stops the 2x take with the warp-up', async () => {
             const { world, stopped } = await fittedWorld(2);
-            world.emit(PlayerSoundEvent, { id: WARP_UP, fitMs: 4667 },
+            world.emit(PlayerSoundEvent, { id: WARP_UP_X2, fitMs: X2_FIT_MS },
                 [PLAYER_UUID]);
             world.step();
             playLocalShipSound(world, { id: WARP_UP, stop: true });
             expect(stopped).toContain(WARP_UP_X2);
         });
 
-        it('keeps the 1x sound, its first half skipped, without the take',
-            async () => {
+        it('plays the 1x sound whole over the fit when the take did not '
+            + 'load', async () => {
             const { world, plays } = await fittedWorld(2,
                 { x2Loaded: false });
+            world.emit(PlayerSoundEvent, { id: WARP_UP_X2, fitMs: X2_FIT_MS },
+                [PLAYER_UUID]);
+            world.step();
+            expect(plays.map(p => p.id)).toEqual([WARP_UP]);
+            const { speed, start } = plays[0]!.arg as
+                { speed: number, start: number };
+            expect(start).toBe(0);
+            expect(LENGTH_S / speed).toBeCloseTo(X2_FIT_MS / 2000, 6);
+        });
+
+        // A room that went to 2x in the few ticks between a 1x clock's
+        // start and its warp-up: 128 (the simulation's choice) whole over
+        // the real time left, twice as fast, still ending on the departure.
+        it('plays a 1x clock\'s warp-up whole when heard at 2x', async () => {
+            const { world, plays } = await fittedWorld(2);
             world.emit(PlayerSoundEvent, { id: WARP_UP, fitMs: 4667 },
                 [PLAYER_UUID]);
             world.step();
             expect(plays.map(p => p.id)).toEqual([WARP_UP]);
             const { speed, start } = plays[0]!.arg as
                 { speed: number, start: number };
-            expect(speed).toBeCloseTo(1.3024, 3);
-            expect(start).toBeCloseTo(LENGTH_S / 2, 6);
-            expect((LENGTH_S - start) / speed).toBeCloseTo(4.667 / 2, 3);
+            expect(start).toBe(0);
+            expect(speed).toBeCloseTo(2 * 1.3024, 3);
         });
 
         it('plays an unfitted sound as it always did', async () => {
@@ -499,12 +518,12 @@ describe('display sound plugin', () => {
         it('falls back to a plain play without a length', () => {
             expect(fittedPlayback(0, 4667, 1)).toEqual({ speed: 1, start: 0 });
             expect(fittedPlayback(6, 0, 1)).toEqual({ speed: 1, start: 0 });
-            // Below 1x (never offered) nothing is skipped.
-            expect(fittedPlayback(6, 3000, 0.5)).toEqual({ speed: 2, start: 0 });
-            // A take keeps the rate of the sound it stands in for.
-            const take = fittedPlayback(3, 3000, 1, 6);
-            expect(take.speed).toBeCloseTo(2, 9);
-            expect(take.start).toBe(0);
+            // Whole over the real time: the room speed's share of fitMs.
+            expect(fittedPlayback(6, 3000, 1)).toEqual({ speed: 2, start: 0 });
+            expect(fittedPlayback(6, 3000, 2)).toEqual({ speed: 4, start: 0 });
+            expect(fittedPlayback(6, 3000, 0.5)).toEqual({ speed: 1, start: 0 });
+            // No speed reads as 1x.
+            expect(fittedPlayback(6, 3000, 0)).toEqual({ speed: 2, start: 0 });
         });
     });
 

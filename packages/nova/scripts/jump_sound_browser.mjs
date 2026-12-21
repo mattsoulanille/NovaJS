@@ -5,8 +5,10 @@
 // brake from cruise) and ending exactly where snd 130 "Warp out" starts, at
 // the departure's white flash; 130 plays at its own rate). AT 2X
 // (reference "The jump sound at 2x (jumpsnd2x)", 2026-12-21) the original
-// plays snd 129 "Warp up.x2" instead, at the same rate, ending on the
-// flash; NovaJS's shorter 2x sequence skips the take's start.
+// plays snd 129 "Warp up.x2" instead, whole, at the same rate, ending on
+// the flash, on a jump sequence 0.69 of the 1x one in real time; NovaJS's
+// 2x jump clock is JUMP_CLOCK_X2_SCALE longer in simulation time (2 x
+// 129's length over 128's), and the simulation names 129 for its warp-up.
 //
 // Drives headless Chrome (audio output muted with --mute-audio; the Web
 // Audio graph still runs) against YOUR OWN server: a fresh pilot in SYSTEM
@@ -20,20 +22,22 @@
 //    compressor captures what would be heard, written as OUT/<run>.f32
 //    (mono, 22050 Hz, starting at the capture's first block: the log's
 //    audioT times are on the same clock).
-// It checks: one warp-up play, fitted (speed = 128's length / 4.667 s),
-// of 128 from its start at 1x, of 129 at 2x (start: 129's length less
-// what that rate plays in the 2x span, and 129 already loaded by the
-// jump fade plugin's warm-up; never 128), when the simulation clock is 4.667 s before
-// the departure (departAt), so after the brake, not at the press; and one
-// 130 play, with no options, at the departure (the simulation clock at
-// departAt), the 2x take over or stopped there too. Screenshots (the warp-up, just after the departure, the
-// arrival) go to OUT. Exit code 1 on a failed check or a console error.
+// It checks: one warp-up play, fitted, from its start: 128 at 1x (speed =
+// 128's length / 4.667 s), 129 at 2x (speed = 129's length over half the
+// 2x warp-up, 6.464 s / 2, which is the same 1x rate; 129 already loaded
+// by the jump fade plugin's warm-up; never 128), when the simulation clock
+// is the hull's warp-up before the departure (departAt), so after the
+// brake, not at the press; the hull's clock (x JUMP_CLOCK_X2_SCALE at 2x);
+// and one 130 play, with no options, at the departure (the simulation
+// clock at departAt), the 2x take over or stopped there too. Screenshots
+// (the warp-up, just after the departure, the arrival) go to OUT. Exit
+// code 1 on a failed check or a console error.
 //
 // PER HULL (reference "Per-hull jump sequence length (jumpspeed)"): SHIPS
 // lists `<shïp id>@<jump rate>` pairs (default: the starting ship, rate
 // 1); each is flown at every room speed (`?ship=`), and the checks use
 // that hull's warp-up, WARP_UP_MS / rate, and its clock, JUMP_CLOCK_MS /
-// rate, timed from the stop (the first tick past 'stopping') to departAt;
+// rate (each x JUMP_CLOCK_X2_SCALE at 2x), timed from the stop (the first tick past 'stopping') to departAt;
 // the burn must top out at the common jump speed (JUMP_BASE_SPEED).
 //
 //   PORT=<server port> node scripts/jump_sound_browser.mjs
@@ -63,6 +67,8 @@ const CHROME = process.env.CHROME_PATH
 const WARP_UP_MS = 4667;
 const JUMP_CLOCK_MS = 4800;
 const JUMP_BASE_SPEED = 1500;
+/** JUMP_CLOCK_X2_SCALE (jump_plugin.ts THE 2X CLOCK). */
+const JUMP_CLOCK_X2_SCALE = 2 * 4.209 / 6.078;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = (...a) => { if (process.env.DEBUG) console.error(...a); };
 fs.mkdirSync(OUT, { recursive: true });
@@ -173,8 +179,10 @@ function writePcm(chunks, file) {
 
 async function run(browser, speed, errors, { ship, rate }) {
     const name = `jump_${ship ? ship.replace(':', '') + '_' : ''}${speed}x`;
-    const warpUpMs = Math.round(WARP_UP_MS / rate);
-    const clockMs = Math.round(JUMP_CLOCK_MS / rate);
+    const scale = speed > 1 ? JUMP_CLOCK_X2_SCALE : 1;
+    const warpUpMs = Math.round(WARP_UP_MS * scale / rate);
+    const clockMs = Math.round(JUMP_CLOCK_MS * scale / rate);
+    const oneXWarpUpMs = Math.round(WARP_UP_MS / rate);
     const page = await browser.newPage();
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     page.on('pageerror', e => errors.push(String(e)));
@@ -273,9 +281,12 @@ async function run(browser, speed, errors, { ship, rate }) {
     const outs = rec.calls.filter(c => c.id === 'nova:130' && c.method === 'play');
     const white = rec.frames.find(f => f.t > pressed.t && f.alpha > 0);
     const up = ups[0], out = outs[0];
-    const expectSpeed = durations.up * 1000 / warpUpMs;
-    const expectStart = speed > 1
-        ? Math.max(0, durations.take - expectSpeed * warpUpMs / 1000 / speed) : 0;
+    // Whole over the warp-up's real time (fittedPlayback), which at 2x
+    // comes out at the 1x warp-up's rate.
+    const expectSpeed = (speed > 1 ? durations.take : durations.up) * 1000
+        * speed / warpUpMs;
+    const oneXRate = durations.up * 1000 / oneXWarpUpMs;
+    const expectStart = 0;
     // The clock: from the first frame past the brake to departAt (the
     // display's mirrored clock: a frame late at most), and the burn's top
     // speed.
@@ -289,6 +300,9 @@ async function run(browser, speed, errors, { ship, rate }) {
         oneWarpUp: ups.length === 1 && otherUps.length === 0,
         takeWarm: speed === 1 || takeWarm,
         fitted: !!up && Math.abs(up.args?.speed - expectSpeed) < 0.01,
+        // The hull's 1x rate, at either speed (jumpsnd2x: 129 at 1.302x on
+        // a normal hull, 2.08x on a fast one).
+        oneXRate: !!up && Math.abs(up.args?.speed - oneXRate) < 0.01,
         start: !!up && Math.abs((up.args?.start ?? 0) - expectStart) < 1e-3,
         // The 2x take ends at the departure: stopped there, or already
         // over (its fitted end a frame or so before the warp-out).
@@ -317,7 +331,7 @@ async function run(browser, speed, errors, { ship, rate }) {
     const ok = Object.values(checks).every(Boolean);
     return {
         name, ok, checks, roomSpeed: speed, ship, rate, warpUpMs, clockMs,
-        clockSeen, burnTop: Math.round(burnTop), durations, hop,
+        clockSeen, clockRealMs: clockMs / speed, oneXRate, burnTop: Math.round(burnTop), durations, hop,
         audioContext: rec.state,
         press: { cruise: Math.round(pressed.speed) },
         warpUp: up && {

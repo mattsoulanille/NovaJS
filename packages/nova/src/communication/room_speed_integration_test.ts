@@ -160,8 +160,13 @@ describe('Room speed vote integration (#371)', () => {
         expect(peerA.host.snapshot().pacing!.rate).toBeLessThan(1.2);
         expect(peerB.host.snapshot().pacing!.rate).toBeLessThan(1.2);
 
-        // Speed votes are non-simulation control messages: never logged as inputs.
-        expect(relay.inputLog.length).toBe(0);
+        // Speed votes are non-simulation control messages, never logged as
+        // inputs; only each switch of the clock is, as the simulation's
+        // copy of the speed (core/room_speed.ts), the tick after it.
+        expect(relay.inputLog.map(r => [r.tick, r.inputs])).toEqual([
+            [switchUpTick + 1, [{ kind: 'roomSpeed', speed: 2 }]],
+            [switchDownTick + 1, [{ kind: 'roomSpeed', speed: 1 }]],
+        ]);
     });
 
     it('preserves bit-identical simulation determinism across a real pacing-driven 1x -> 2x -> 1x run', async () => {
