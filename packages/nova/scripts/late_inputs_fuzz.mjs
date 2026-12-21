@@ -568,18 +568,49 @@ async function runScenario(scenario, { mutate } = {}) {
             });
         }
     }
-    function deliverDown(uuid, sentTo, message) {
+    function deliverDown(uuid, sentTo, message, sentAt) {
         const session = scenario.staleToNew ? sessions.get(uuid) : sentTo;
         if (!session || (session.left && !scenario.staleToNew)) {
             return;
         }
         if (clock.now < session.busyUntil) {
             // Its worker is in a long step: the message waits its turn.
-            whenFree(session, () => deliverDown(uuid, sentTo, message));
+            whenFree(session, () => deliverDown(uuid, sentTo, message, sentAt));
             return;
         }
         trace('down', uuid, message);
+        noteAnchor(session, message, sentAt);
         session.comm.messages.next({ source: 'server', message });
+    }
+    /**
+     * The excuse a late first catch-up reply earns (anchorDownMs, the
+     * healthy check) lasts until the first timely tickSync after it: from
+     * then on the peer's clock goes by that, the least delayed of its syncs
+     * (#477). What it stamped before then comes back retimed (or held, or
+     * rebuilt) within a round trip, which a session that counts as healthy
+     * at all makes in under two windows: the events counted by then are the
+     * excused ones (excusedCounts).
+     */
+    function noteAnchor(session, message, sentAt) {
+        if (session.anchorDownMs === undefined
+            || session.excuseEndedAt !== undefined) {
+            return;
+        }
+        if (message === session.anchorReply) {
+            session.anchorDelivered = true;
+            return;
+        }
+        const spec = links.get(session.uuid).peer;
+        if (session.anchorDelivered
+            && unwrapRollbackMessage(message)?.kind === 'tickSync'
+            && clock.now - sentAt
+                <= spec.downMs + spec.jitterMs + session.maxHitch) {
+            session.excuseEndedAt = clock.now;
+            clock.at(clock.now + 2 * WINDOW_MS, () => {
+                session.excusedCounts = {
+                    ...session.host?.status().rollbackEvents };
+            });
+        }
     }
     server.sendMessage = (message, destination) => {
         const to = destination === undefined ? [...members]
@@ -618,12 +649,16 @@ async function runScenario(scenario, { mutate } = {}) {
             }
             const sentTo = sessions.get(uuid);
             const copy = structuredClone(message);
-            const took = send(uuid, 'down', sentTo, () => deliverDown(uuid, sentTo, copy));
+            const sentAt = clock.now;
+            const took = send(uuid, 'down', sentTo,
+                () => deliverDown(uuid, sentTo, copy, sentAt));
             if (rollback?.kind === 'catchUp' && sentTo
                 && sentTo.anchorDownMs === undefined) {
                 // A session's first catch-up is all its clock has to go by
-                // (a resync's goes on from the syncs before it).
+                // until a timely tickSync comes (noteAnchor; a resync's goes
+                // on from the syncs before it).
                 sentTo.anchorDownMs = took;
+                sentTo.anchorReply = copy;
             }
         }
     };
@@ -650,13 +685,15 @@ async function runScenario(scenario, { mutate } = {}) {
         };
         if (scenario.staleToNew && existing
             && clock.now < existing.busyUntil) {
-            // One inbox: what came for the old session and still waits out
-            // its worker's long step goes to this one, and before anything
-            // that comes after it. Without this the new session read its
-            // catch-up first and the old room traffic after it, records the
-            // catch-up's baseline already holds (#476: lateRecord and a
-            // resync, seeds 7715 --mode=join and 7726 --mode=speed), which
-            // no ordered socket can do.
+            // One inbox: the old session and this one share a worker, whose
+            // inbox still holds what came for the old session while that
+            // worker sits out its long step, and the new session reads all
+            // of it before anything that comes after it. Without this the
+            // new session read its catch-up first and the old room traffic
+            // after it, records the catch-up's baseline already holds (#476:
+            // lateRecord and a resync, seeds 7715 --mode=join and 7726
+            // --mode=speed). The order is the shared inbox's, not the
+            // socket's: the catch-up may come on another connection.
             session.busyUntil = existing.busyUntil;
             session.maxHitch = existing.busyUntil - clock.now;
         }
@@ -1055,20 +1092,31 @@ async function runScenario(scenario, { mutate } = {}) {
         for (const session of allSessions) {
             if (!session.host) { continue; }
             const spec = links.get(session.uuid).peer;
-            const counts = session.host.status().rollbackEvents ?? {};
+            const allCounts = session.host.status().rollbackEvents ?? {};
             // The steady way down, as the peer's clock goes by the least
             // delayed of its syncs; but a session's first catch-up reply is
             // the only sync it has when it stamps its entry, and a stall it
             // waited in puts every early stamp that far behind the room
             // (#472, seed 7313 --mode=resync: a 684 ms stall down, then 316
-            // ms up, 1.09 s in all).
-            const worst = session.maxLatency.up
+            // ms up, 1.09 s in all). That is excused only until the first
+            // timely tickSync after it (noteAnchor, #477): what is counted
+            // after the excuse runs out must be as clean as anyone's.
+            const steady = session.maxLatency.up + spec.downMs + spec.jitterMs
+                + session.maxHitch;
+            const anchored = session.maxLatency.up
                 + Math.max(spec.downMs, session.anchorDownMs ?? 0)
                 + spec.jitterMs + session.maxHitch;
-            const healthy = worst <= WINDOW_MS - 150
+            const healthy = steady <= WINDOW_MS - 150
                 && session.maxLatency.down <= WINDOW_MS - 150;
+            const excused = healthy && anchored > WINDOW_MS - 150;
+            const before = excused ? session.excusedCounts ?? allCounts : {};
+            const counts = Object.fromEntries(Object.entries(allCounts)
+                .map(([event, n]) => [event, n - (before[event] ?? 0)]));
             const entry = {
-                uuid: session.uuid, healthy, up: Math.round(session.maxLatency.up),
+                uuid: session.uuid, healthy,
+                ...(excused ? { excusedUntil: session.excuseEndedAt === undefined
+                    ? 'end' : Math.round(session.excuseEndedAt + 2 * WINDOW_MS) } : {}),
+                up: Math.round(session.maxLatency.up),
                 down: Math.round(session.maxLatency.down), hitch: session.maxHitch,
                 entered: session.enteredAt, readyAt: session.readyAt,
                 firstSent: session.sent[0]?.tick, lastSent: session.sent.at(-1)?.tick,
@@ -1096,8 +1144,8 @@ async function runScenario(scenario, { mutate } = {}) {
                 }
             }
             for (const event of ['retimeTooOld', 'rollbackTooOld', 'echoMissing']) {
-                if ((counts[event] ?? 0) > 0) {
-                    stats[event] = (stats[event] ?? 0) + counts[event];
+                if ((allCounts[event] ?? 0) > 0) {
+                    stats[event] = (stats[event] ?? 0) + allCounts[event];
                 }
             }
         }
