@@ -3,26 +3,27 @@
  * Relay limits for peer `inputs` records (#473)
  * ============================================================================
  *
- * Matches the direct-connection path (direct_inputs.ts / direct_connections.ts)
- * with limits sized for the relay's fuller traffic:
+ * BACKSTOPS, not tuning (Matthew, 2026-12-20: malicious players are not a
+ * worry yet). Every cap sits far above anything an honest client sends, so
+ * the client never has to split or pace its records to fit them; they only
+ * stop a runaway or broken peer from making the relay and every other peer
+ * do unbounded work.
  *
- *  - Size cap checked BEFORE decoding (`RELAY_INPUTS_MAX_BYTES`): unlike
- *    direct copies (4 KiB, which skip staging inputs), the relay carries
- *    `addEntity` records for a veteran pilot's ship (outfits, missions,
- *    explored systems, legal records, stored ships) and `acceptMission`
- *    special-ship batches, plus fleet re-insertions on reconnect. 256 KiB
- *    leaves generous headroom for honest players while cutting `inputs`
- *    frames 64x below the socket's 16 MiB `MAX_PAYLOAD_BYTES` (which stays
- *    at 16 MiB for `desyncDump`).
- *  - Cap on inputs per record (`RELAY_INPUTS_MAX_INPUTS`): 128 covers an
- *    entire carrier fleet's reconnect re-insertion batch in a single tick
- *    while stopping a peer from packing thousands of tiny inputs into one
- *    record to amplify simulation work across every peer and the archive.
- *  - Per-player message budget (`RELAY_INPUTS_BURST` / `RELAY_INPUTS_REFILL_PER_S`):
- *    240 at once and 120 a second after — identical to `direct_connections.ts`.
- *    An honest player sends a record only when inputs change (at most 60/s at
- *    1x, 120/s at 2x), and a 240-record burst absorbs a 2-second uplink stall
- *    even at 2x continuous steering.
+ *  - Size cap checked BEFORE decoding (`RELAY_INPUTS_MAX_BYTES`, 4 MiB): a
+ *    veteran pilot's `addEntity` with 100 stored ships is about 74 KB, and a
+ *    whole fleet's reconnect re-insertion rides one record. Still 4x below
+ *    the socket's 16 MiB `MAX_PAYLOAD_BYTES` (kept for `desyncDump`).
+ *  - Inputs per record (`RELAY_INPUTS_MAX_INPUTS`, 2048): a reconnect
+ *    re-inserts the player's ship, escorts and launched bay fighters as one
+ *    record, which is never split.
+ *  - Per-player record budget (`RELAY_INPUTS_BURST` / `RELAY_INPUTS_REFILL_PER_S`,
+ *    2400 at once and 1200 a second after): records go out only when a
+ *    player's inputs change, so an honest player stays far below this even
+ *    at 2x after a stall.
+ *
+ * If these ever need to be real limits, the client must first guarantee it
+ * never sends a record above them (see branch fix/473 on forgejo, 66cddd2e,
+ * for a fuller version that splits records and notifies dropped peers).
  *
  * When a peer exceeds a limit, the record is dropped and charged against its
  * budget without disconnecting the peer. The budget belongs to the player's
@@ -31,17 +32,17 @@
  */
 
 /** Maximum byte length of a single peer `inputs` frame/record on the relay. */
-export const RELAY_INPUTS_MAX_BYTES = 256 * 1024;
+export const RELAY_INPUTS_MAX_BYTES = 4 * 1024 * 1024;
 
 /** Maximum number of `SimulationInput` entries in one peer `InputRecord`. */
-export const RELAY_INPUTS_MAX_INPUTS = 128;
+export const RELAY_INPUTS_MAX_INPUTS = 2048;
 
 /** Burst capacity of a player's relay `inputs` token bucket. */
-export const RELAY_INPUTS_BURST = 240;
+export const RELAY_INPUTS_BURST = 2400;
 
 /** Steady-state refill rate (records per second) of a player's relay `inputs`
  * token bucket. */
-export const RELAY_INPUTS_REFILL_PER_S = 120;
+export const RELAY_INPUTS_REFILL_PER_S = 1200;
 
 const MAX_MEASURE_DEPTH = 64;
 
