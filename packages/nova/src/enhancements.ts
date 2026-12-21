@@ -56,7 +56,8 @@ export type EnhancementKey =
     | 'enhNovaStyleDialogs'
     | 'enhSmoothFades'
     | 'enhSmoothShipRotation'
-    | 'enhDirectInputs';
+    | 'enhDirectInputs'
+    | 'enhTouchGestures';
 
 /** One row of the NovaJS Enhancements dialog. */
 export interface EnhancementSpec {
@@ -340,6 +341,22 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'full shields and armor, keeping everything else.',
         original: 'Destruction ends the game: back to the main menu with '
             + 'no pilot loaded; Open Pilot picks up from the last save.',
+    },
+    {
+        // tap_targeting.ts (the recognizer) and client/game_session.ts
+        // (the actions). Matthew 2026-12-20: "realistically, this game
+        // only works on ipad-size screens and maybe also foldable phones.
+        // Let's add controls for what's missing." Touch only: a mouse
+        // click does what it always did. Every gesture sends the keys'
+        // own inputs (m, w, Tab, y, b) or a tap's own targeting input.
+        key: 'enhTouchGestures',
+        label: 'Touch gestures',
+        novajs: 'With a finger: tap the radar for the map, the secondary '
+            + 'weapon to cycle it, the target display to cycle targets '
+            + '(hold it to hail); hold a planet to hail it; tap a disabled '
+            + 'ship to board it.',
+        original: 'The original has no touch controls. Off, a tap only '
+            + 'targets a ship or flies to a planet to land.',
     },
     {
         // Matthew 2026-12-20 (#420): off by default, because a direct

@@ -26,7 +26,9 @@ import { DrawStatusBarStats, GaugesPane } from "./status_bar_gauges.js";
 import {
     DEFAULT_STATUS_BAR_ID, SelectStatusBarInterface, StatusBarResize,
 } from "./status_bar_interface.js";
-import { DEBUG_BUTTON_X, statusBarFonts } from "./status_bar_layout.js";
+import {
+    DEBUG_BUTTON_X, statusBarFonts, TouchPane, touchPaneAt,
+} from "./status_bar_layout.js";
 import {
     DiscoveryLevelResource, DrawStatusBarNavigation, NavigationPane,
 } from "./status_bar_navigation.js";
@@ -173,6 +175,26 @@ export class StatusBar {
         for (const button of this.debugButtons) {
             this.container.addChild(button.container);
         }
+    }
+
+    /**
+     * The pane a touch at `point` (the renderer root's coordinates: CSS
+     * px over the global scale) would tap or hold, for the touch gestures
+     * (status_bar_layout.ts touchPaneAt). Undefined off the bar, while it
+     * is hidden or rebuilding, and over the debug buttons.
+     */
+    touchPaneAt(point: PIXI.IPointData): TouchPane | undefined {
+        if (this.reloading || !this.container.worldVisible
+            || this.container.destroyed || this.width <= 0) {
+            return undefined;
+        }
+        const local = this.container.toLocal(point);
+        if (this.debugButtonsVisible && this.debugButtons.some(button =>
+            button.container.getBounds().contains(point.x, point.y))) {
+            return undefined;
+        }
+        return touchPaneAt(this.statusBarData.dataAreas, this.width,
+            local.x, local.y);
     }
 
     /** Set while an interface swap is in flight (SelectStatusBarInterface). */

@@ -74,6 +74,8 @@ import { MissionUniverse } from '../spaceport/mission_universe.js';
 import { warmChangeShipTargets } from '../spaceport/change_ship_targets.js';
 import { clearShipDoneTextShown } from '../spaceport/ship_done_shown.js';
 import { installCtrlClickGuard, installTapTargeting } from '../tap_targeting.js';
+import { StatusBarResource } from '../display/status_bar_resource.js';
+import { tapShip, TouchGestureDeps, touchGestureHandlers } from './touch_gestures.js';
 import {
     installTouchControls, primaryPointerIsCoarse, TouchControlsPresence,
     touchControlsMode,
@@ -913,11 +915,40 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         tapTargetingInstalled = true;
         // A ctrl-click fires the secondary and still clicks (M3).
         installCtrlClickGuard(app.view as unknown as HTMLElement);
+        // The touch gestures (client/touch_gestures.ts, enhancement
+        // "Touch gestures"): every one goes out as the keys' own control
+        // events through the CURRENT session's path (touchSinks, as the
+        // on-screen buttons do), or as a tap's own targeting input.
+        const gestureDeps: TouchGestureDeps = {
+            active: () => enhancementEnabled('enhTouchGestures')
+                && isInGame(state.state) && !isDockedForExit(state.state)
+                && liveSystem(state.state) !== undefined,
+            modalOpen: () => MenuControls.focused !== undefined,
+            paneAt: (x, y) => {
+                const scale = host.globalScale();
+                return liveSystem(state.state)?.world.resources
+                    .get(StatusBarResource)
+                    ?.touchPaneAt({ x: x / scale, y: y / scale });
+            },
+            playerShip: () => {
+                const world = liveSystem(state.state)?.world;
+                const uuid = world ? localPlayerShipUuid(world) : undefined;
+                return uuid ? world!.entities.get(uuid) : undefined;
+            },
+            entity: uuid => liveSystem(state.state)?.world.entities.get(uuid),
+            emit: events => touchSinks?.controlEvents(events),
+            setTarget: uuid => sendToBridge(
+                liveSystem(state.state)?.bridge.setTarget(uuid), 'Target ship'),
+            setPlanetTarget: uuid => sendToBridge(
+                liveSystem(state.state)?.bridge.setPlanetTarget(uuid),
+                'Select stellar'),
+        };
         installTapTargeting(app.view as unknown as HTMLElement, {
             getWorld: () => liveSystem(state.state)?.world,
             getMyPeerId: () => communicator.uuid ?? undefined,
-            targetShip: uuid => sendToBridge(
-                liveSystem(state.state)?.bridge.setTarget(uuid), 'Target ship'),
+            targetShip: (uuid, pointerType) =>
+                tapShip(gestureDeps, uuid, pointerType),
+            gestures: touchGestureHandlers(gestureDeps),
             navigateToPlanet: uuid => {
                 // One input: the simulation selects the stellar (so the
                 // land handshake acts on THIS planet even if another was
