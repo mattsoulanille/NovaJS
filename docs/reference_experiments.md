@@ -40350,6 +40350,106 @@ argosy: `runs/20261220-235126-js2_normal`, `-20261221-000203-js2_fast`
 recover` ended clean (Caps Lock off, Matt matches its backup, no
 leftovers); seal's output is Built-in Output.
 
+#### Follow-up: is 2x exactly 2x, and does the 2x jump wait for its sound? (jumplen2x), NOVAREF_OWNER=jumplen2x: Caps Lock is 2.000x (±0.002); the jump's length does not depend on the sound: with the game's sound off it is still 4.75 s at 1x and 3.27 s at 2x, so the original's 2x jump clock really is about 0.69 of 1x in real time (about 1.38x the 1x clock in game time) (2026-12-21)
+
+**Question** (Matthew via the hub, 2026-12-21): is the jump at 2x really
+not half of 1x? (1) Is Caps Lock exactly 2x? (2) Does the 2x jump end
+when 129 ends, or does it have its own clock? (3) Is 1x the same with
+sound off?
+
+**Rig** (`~/.local/share/novaref/evidence/20261221-jumplen2x/`).
+- **Ruler** (`scen/ruler.json`, pilot `pilots/ruler`): wave 43's Kit
+  Ruler (sÿst 1450 -> 1451, moon decorations every 500 px at y = 80),
+  Kit Probe A (Speed 300, inertial) given Turn 60 by a run-only override
+  (`plugins/zz_jl2x_probe.mjs`, no new ids; at Turn 10 the first run
+  arrived 15 degrees off the line and lost the moons). `\ j`, Up held from
+  the arrival, then Caps Lock on 7 s, off 8 s, on 6 s, off: four
+  segments, 1x / 2x / 1x / 2x, on one pass along the ruler. Each
+  frame's moons give the ship's position (`tools/moons.mjs`), and each
+  segment's speed is the least-squares slope of x and y over the mp4's
+  own frame times, 0.6 s trimmed at each switch (`tools/ruler_fit.py`).
+  Two runs.
+- **Jumps** (`scen/jl_off.json`, `jl_on.json`, `jl_hfx0.json`):
+  jumpsnd2x's Kit Lancer on the Kit Chain, four `\ j` from rest at 1x
+  (Down from 4.0 s after `j`), Caps Lock on, four at 2x (js2_normal's
+  cycle, Down from 2.5 s). `j` (frame-stamped) to the white frame
+  (`flashes.mjs`, `tools/jtimes.py`). Sound off is the scenario's `prefs`
+  `{"Volume": 0}`, which the prefs dialog shows as Sound Volume "No
+  Bloody Noise" (the install's own setting is 4, "Normal"); the recorded
+  audio of that run is digital silence (-91 dB peak). `jl_hfx0`: sound on
+  with `{"HyperspaceEffects": 0}` (that box is greyed out in this
+  install's prefs dialog, with either value).
+
+**The game speed** (moons, px/s of real time):
+
+| run | 1x | 2x | 1x | 2x | 2x / 1x |
+|---|---|---|---|---|---|
+| `094214-ruler` | 131.01 | 262.23 | 131.39 | 262.91 | 2.0013 |
+| `095418-ruler` | 131.05 | 261.91 | 131.29 | 262.52 | 1.9991 |
+
+All eight segments together: 1x 131.18 px/s, 2x 262.39 px/s, **2x / 1x =
+2.000 ± 0.002** (one standard error, from the segments' spread). A single
+segment's fit is good to 0.02-0.07 px/s, but whole segments differ by up
+to 0.3% at the same speed (the speed over any one second wanders about
+±1%: the game's own clock against real time). The switch takes effect
+at once, within the 0.5 s resolution of the speed trace. The 1x speed
+matches wave 43's 131.4 px/s for Speed 300.
+
+**The jump** (`j` to the white flash, s of real time):
+
+| run | 1x (4 jumps) | 2x (4 jumps) |
+|---|---|---|
+| sound OFF (`094803-jl_off`) | 4.760, 4.746, 4.741, 4.756 | 3.265, 3.278, (lost), 3.265 |
+| sound on (`095126-jl_on`) | 4.750, 4.761, 4.728, 4.777 | 3.276, 3.282, 3.282, 3.265 |
+| sound on, HyperspaceEffects 0 (`095543-jl_hfx0`) | 4.755, 4.736, 4.763, 4.739 | 3.325, 3.269, 3.276, 3.270 |
+
+(The third 2x jump with sound off did happen, it arrived in Kit Chain
+Bravo, but its one-frame flash fell between captured frames.) With sound
+on, snd_timewarp found 128 at 1.301-1.305x for every 1x jump and 129 at
+1.302x for every 2x jump, as jumpsnd2x found, with Hyperspace Effects 0
+too.
+
+**Findings.**
+1. **Caps Lock is exactly 2x**: 2.000 ± 0.002, over two runs and four
+   switches each. The earlier 2.28x came from one bolt.
+2. **The jump's length does not wait for the sound.** With sound off
+   (Volume 0, silent recording) the 2x sequence is 3.265-3.278 s, the same
+   as with sound on (3.265-3.282 s) and as jumpsnd2x's 3.25-3.31 s. A
+   halved clock would be about 2.37 s. So the original's 2x jump clock
+   is about 0.69 of the 1x one in real time (3.27 / 4.75 = 0.688), and
+   about 1.38x the 1x one in game time (6.54 s against 4.75 s). The match
+   with 129's length over 128's (0.69) is how the sounds were made to
+   fit that clock, not the clock waiting for a sound.
+3. **1x is the same with sound off**: 4.741-4.760 s, against
+   4.728-4.777 s with sound on (and jumpsnd2x's 4.73-4.76 s).
+4. Hyperspace Effects 0 changed nothing (the same lengths and sounds);
+   its box is greyed out in this install anyway.
+
+So jumpsnd2x's departure stands as written: NovaJS's 2x jump (half of 1x
+in real time, 2.4 s on a normal hull) is shorter than the original's
+(3.27 s). Matching it is the room rule that entry described (the jump
+clock about 1.38x longer in simulation time at 2x); this follow-up
+changes no code.
+
+Confidence: high (finding 1: 16 segments over two runs; finding 2: 7
+sound-off and 8 sound-on jumps at 2x, all within 3.265-3.325 s, against
+2.37 s for the other explanation; finding 3: 12 jumps at 1x).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261221-jumplen2x/` on
+argosy: `runs/20261221-094214-ruler`, `-095418-ruler` (each
+`recording.mp4`, `recording.events.json`, `moons.txt`, `ruler_fit.txt`;
+`-094011-ruler`: the first run, off the line), `-094803-jl_off`,
+`-095126-jl_on`, `-095543-jl_hfx0` (each `recording.mp4` with sound,
+`recording.audio.mka`, `recording.events.json`, `flashes.json`,
+`jtimes.json`, `01-prefs.png` (off and hfx0); `tw128.json` /
+`tw129.json` (on and hfx0)), `-094441-jl_off_stuck` (the first sound-off
+attempt: its two 1x jumps are 4.730 / 4.732 s, then Down from 6 s after
+`j` stopped the ship inside Kit Chain Bravo's no-jump zone);
+`tools/`, `scen/`, `pilots/`, `plugins/`, `recover.json`. Every run ended
+with `prefs-restored` or `prefs-unchanged`; the final `novaref recover`
+ended clean (Caps Lock off, Matt matches its backup, no leftovers), and
+the prefs read Volume 4, HyperspaceEffects 1 afterwards, as found.
+
 ### Murk and fades (murk), NOVAREF_OWNER=murk: the screen is RGB555; a murky object is drawn at ONE of 32 levels, n = 32 - floor(murk * d^2 / 82944), each 5-bit channel scaled with a floor (floor(src * n / 32)), no dither, no stipple, no haze, with a small background term OR-ed in; the falloff starts at the ship and is gone at 1629 / sqrt(murk) px (163 px at murk 100); cloaks are a different blend, with what is behind the ship (2026-12-03)
 
 **Question** (Matthew, 2026-12-03, with a capture of a ship in murk): "Murk
