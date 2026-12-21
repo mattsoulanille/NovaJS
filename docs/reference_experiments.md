@@ -28624,6 +28624,53 @@ medium for 2 (3/3, accepted case only).
 (`runs/ai1`, `runs/ai3`, `runs/ai4`; `plugins/`, `scen/`, `pilots/`,
 `tools/`).
 
+### Drifting Derelicts in a system with no stellar: NovaJS dropped the Derelict Decoy's offer there (2026-12-21, no old-Mac run)
+
+**Question** (Matthew's playtest: "I think derelict ships are supposed to
+pretty much always offer one of their two missions unless I already have
+one active"). He boarded a "Drifting Derelict / Version A" (Disabled /
+Derelict) in an empty system and got the plunder dialog (Energy 400,
+everything else None, Capture Odds 0%). "Version A" is the hull's
+subtitle: shïp 128 Shuttle, so the hulk is përs 182 (LinkSyst: gövt 129
+Auroran systems, LinkMission mïsn 133 "Derelict Decoy").
+
+**The data** (stock; his dev plug-ins change none of it: përs 155-158,
+167, 179-184 and mïsn 133 / 134 are byte-for-byte the stock ones in the
+parsed dev data). The two missions are mïsn 133 "Derelict Decoy" (përs
+156/157/182/183) and mïsn 134 "Passengers for <DST>" (the other seven).
+Both: AvailLoc 2, AvailRandom 100, AvailStel -1, AvailShipType 127 (no
+range, ignored), Require 0, AvailBits `!b424`, no OnAccept / OnSuccess.
+b424 is set by mïsn 130 "Return to Earth for Training; Vellos3" and 413
+"Invade Polaris Space; Vellos27": a Vell-os-string pilot past that point
+is never offered either. Nothing else makes them one-time: the Decoy
+auto-aborts on accept (Flags 0x0001), the Passengers mission blocks a
+second copy while it is active, and mïsn 134 also needs the hold for its
+passengers (Flags2 0x0001). So a derelict offers on every board unless
+b424 is set, a copy is active, or (134) the hold is full. AvailRandom 100
+leaves no per-board roll to measure, so no old-Mac run was needed.
+
+**NovaJS before (main ba9f5b4e): mismatch.** The in-flight offer borrows
+a stellar from the player's system (`inFlightStellar`) and mïsn ShipSyst
+-1 ("the system the mission was offered in") was resolved through that
+stellar's system. A system with no stellar has none to borrow; the
+placeholder (`<in-flight>`) has no system, so the Decoy's four pirates had
+nowhere to spawn and `buildShipMissionOffer` returned no offer: the board
+fell through to the plunder dialog. Stock data, every system each decoy
+përs can appear in: përs 182 and 183 were offered in 62 of their 90
+Auroran systems (28 refused: 26 with no stellar, plus SPC-050 and Unin),
+përs 157 in 72 of 76. The seven mïsn 134 derelicts were offered
+everywhere (no ShipSyst).
+
+**Applied:** `MissionContext.offerSystem`: the in-flight offer names the
+system outright, and ShipSyst -1 / -5 resolve through it before the
+stellar. After: every decoy përs offers in every system it can appear in.
+Spec: `N/spaceport/ship_mission_accept_test.ts` ("springs the Derelict
+Decoy in a system with NO stellar": përs 182 / 183 in sÿst 284 Smada,
+offer, accept and the four pirates; fails before the fix). Headless
+browser (run-only plug-in listing përs 182 at 100% in Smada's Person
+slot): the board shows the trap, Okay brings the four pirates, no plunder
+dialog, stock and dev data alike.
+
 ### The plunder dialog's keys: no keyboard selection at all (no highlight; Down / Up / Tab / Right / Space / m / c / e do nothing), and Return closes it taking nothing, as Abort does (2026-11-28)
 
 **Question** (Matthew: "Energy has a red box around it"). NovaJS's plunder

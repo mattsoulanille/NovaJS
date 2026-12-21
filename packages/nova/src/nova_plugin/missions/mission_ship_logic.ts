@@ -82,7 +82,10 @@ export function resolveShipSystem(mission: MissionData, ctx: MissionContext,
         case -6:
             return null;
         case -1:
-            return systemIdOfStellar(ctx.stellar.id);
+            // "The system the mission was offered in": an in-flight offer
+            // names it outright (MissionContext.offerSystem), since a ship
+            // may offer where there is no stellar to look it up through.
+            return ctx.offerSystem ?? systemIdOfStellar(ctx.stellar.id);
         case -2:
             return pick(systems, ctx.random)?.id;
         // -3 "TravelStel's system", -4 "ReturnStel's system". RULING for
@@ -103,7 +106,8 @@ export function resolveShipSystem(mission: MissionData, ctx: MissionContext,
             return stellar ? systemIdOfStellar(stellar) : undefined;
         }
         case -5: {
-            const initial = systemIdOfStellar(ctx.stellar.id);
+            const initial = ctx.offerSystem
+                ?? systemIdOfStellar(ctx.stellar.id);
             const links = systems.find(s => s.id === initial)?.links ?? [];
             return pick(links, ctx.random);
         }

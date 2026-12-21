@@ -66,6 +66,19 @@ export interface MissionContext {
     /** Maps a planet id to its containing system id. */
     systemIdOfStellar?(planetId: string): string | undefined;
     /**
+     * The system the mission is being offered in, when that is known
+     * outright rather than through `stellar`: an in-flight offer (a përs's
+     * LinkMission, ship_mission_accept.ts buildShipMissionOffer). mïsn
+     * ShipSyst -1 ("the system the mission was offered in") and -5 resolve
+     * through it in preference to `stellar`'s system, because a ship can
+     * offer in a system with no stellar at all, where `stellar` is a
+     * neutral placeholder with no system. Without this, the Derelict Decoy
+     * (mïsn 133, ShipSyst -1) was never offered in the many stellar-less
+     * systems its derelicts drift in (Matthew's 2026-12-21 report).
+     * Absent (every docked offer): `stellar`'s system, as before.
+     */
+    offerSystem?: string;
+    /**
      * `Exxx` in AvailBits: the player's per-system discovery record
      * (discovery.ts). Optional — absent leaves every `Exxx` false, which is
      * how the term behaved before this was threaded through.

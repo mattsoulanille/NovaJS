@@ -69,6 +69,9 @@ const VIPER = 'nova:167';
 /** The system to stand the in-flight offer context in: sÿst nova:128
  * (Sol), whose Port Kane is the stellar stellarInSystem picks for it. */
 const HERE = 'nova:128';
+/** sÿst nova:284 Smada: Auroran (gövt 129, so përs 181/182/183 can drift
+ * there) and without a single stellar. */
+const EMPTY_SYSTEM = 'nova:284';
 
 async function universeFor() {
     const gameData = await getIntegrationGameData();
@@ -200,6 +203,49 @@ describe('buildShipMissionOffer (what a përs is offering right now)', () => {
                         .toEqual('nova:133');
                 }
             }
+        });
+
+    it('springs the Derelict Decoy in a system with NO stellar '
+        + '(the 2026-12-21 playtest report)', async () => {
+            // Matthew boarded a "Drifting Derelict" (a Shuttle, përs 182)
+            // in an empty system and got the plunder dialog. The in-flight
+            // offer borrows a stellar from the system to stand on, and a
+            // stellar-less system has none, so ShipSyst -1 ("the system
+            // the mission was offered in") had no system to resolve to
+            // and the offer was dropped: in 28 of the 90 Auroran systems
+            // përs 182/183 can appear in, and 4 of përs 157's 76. The
+            // offering system is now named outright.
+            const { gameData, universe } = await universeFor();
+            const system = await gameData.data.System.get(EMPTY_SYSTEM);
+            expect(system.planets).withContext('no stellar').toEqual([]);
+            for (const id of ['nova:182', 'nova:183']) {
+                const decoy = await gameData.data.Pers.get(id);
+                const player = await makePlayer({ shipId: RAVEN });
+                const offer = await buildShipMissionOffer(player, decoy,
+                    'board', gameData, universe, { systemId: EMPTY_SYSTEM });
+                expect(offer?.data.id).withContext(id).toEqual('nova:133');
+                // The pirates jump into THIS system.
+                expect(offer!.shipObjective?.systemId).withContext(id)
+                    .toEqual(EMPTY_SYSTEM);
+                const accept = await buildShipMissionAccept(player, offer!,
+                    gameData, universe,
+                    { offeredBy: 'npc:derelict', systemId: EMPTY_SYSTEM });
+                expect(accept?.record.autoAborted).withContext(id).toBeTrue();
+                const ships = await buildAcceptedMissionShips('nova:133',
+                    accept!.shipSource, 'player', EMPTY_SYSTEM, gameData,
+                    universe);
+                expect(ships.length).withContext(id).toEqual(4);
+            }
+        });
+
+    it('offers the derelict\'s passengers in a system with no stellar too '
+        + '(përs 181 -> mïsn 134)', async () => {
+            const { gameData, universe } = await universeFor();
+            const pers = await gameData.data.Pers.get('nova:181');
+            const offer = await buildShipMissionOffer(await makePlayer(),
+                pers, 'board', gameData, universe,
+                { systemId: EMPTY_SYSTEM });
+            expect(offer?.data.id).toEqual('nova:134');
         });
 
     it('is not offered below 100 units of fuel (mïsn Flags 0x0008)',
