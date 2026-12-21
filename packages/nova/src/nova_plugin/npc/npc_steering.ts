@@ -40,7 +40,7 @@ import {
 import {
     RETREAT_STANDOFF_HOLD_SPEED, RETREAT_STANDOFF_MAX, RETREAT_STANDOFF_MIN,
 } from './npc_retreat.js';
-import { TargetComponent, WeaponsStateComponent } from '../ship/index.js';
+import { OutfitsStateComponent, TargetComponent, weaponStateHasRounds, WeaponsStateComponent } from '../ship/index.js';
 import { BurstReloadingResource, updateNpcCloak } from './npc_cloak.js';
 import { GATE_ENTER_RADIUS, GATE_ENTER_SPEED } from './npc_hypergate.js';
 
@@ -209,6 +209,7 @@ export const STANDOFF_MIN_TURRET_REACH = 160;
 /** One weapon's synced fields standoffBand reads. */
 type StandoffWeapon = {
     count: number, reach?: number, subReach?: number, turreted?: boolean,
+    ammoOutfits?: readonly string[],
 };
 
 /** Where a standoff hull keeps its target: no nearer than `near` (it backs
@@ -234,15 +235,30 @@ export interface StandoffBand {
  * made passes, reference "The Vell-os Javelin's standoff"). A
  * hull with no bounded reach (unarmed, bays only) has no `far`: it backs
  * off to `near` and otherwise holds where it is (GUESS).
+ *
+ * A weapon OUT OF AMMO is not counted (weaponStateHasRounds, against the
+ * ship's synced `outfits`): its reach is nothing it can hit with. Matthew's
+ * playtest, 2026-12-21: a stock Fed Patrol Boat (Flags2 0x0002; five
+ * 355 px Medium Blasters, four 1,633 px Raven Rocket pods), a mission's
+ * destroy target held in the system (so its 0x0080 out-of-ammo departure
+ * never came), spent its Ravens and then held about 560 px out, the Ravens'
+ * band, firing blasters that could not reach. With the Ravens left out it
+ * stands off by its blasters instead. GUESS: the original's standoff was
+ * only measured with every weapon loaded (reference "Standoff attacks",
+ * both rounds); a hull that empties its long weapon there normally leaves
+ * (reference bayammo), so what a held one does is unmeasured.
  */
 export function standoffBand(
     weapons: Iterable<readonly [string, StandoffWeapon]> | undefined,
-    topSpeed: number, swarms = false): StandoffBand | undefined {
+    topSpeed: number, swarms = false,
+    outfits?: ReadonlyMap<string, { count: number }>):
+    StandoffBand | undefined {
     let longest: StandoffWeapon | undefined;
     let reach = 0;
     for (const [, state] of weapons ?? []) {
         const r = swarms ? state.reach : state.subReach ?? state.reach;
         if (state.count > 0 && r !== undefined && Number.isFinite(r)
+            && weaponStateHasRounds(state, outfits)
             && (longest === undefined || r > reach
                 || (r === reach && !state.turreted))) {
             longest = state;
@@ -1059,7 +1075,8 @@ export const NpcSteeringSystem = new System({
                     ?.aiFlags;
                 const swarms = hullFlags?.swarms ?? false;
                 const band = hullFlags?.prefersStandoff
-                    ? standoffBand(weapons, physics.speed, swarms)
+                    ? standoffBand(weapons, physics.speed, swarms,
+                        entity.components.get(OutfitsStateComponent))
                     : undefined;
                 if (band !== undefined) {
                     // A standoff hull (Flags2 0x0002): back off to `near`

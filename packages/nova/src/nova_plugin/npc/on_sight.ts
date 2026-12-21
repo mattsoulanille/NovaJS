@@ -1,7 +1,7 @@
 import { Entity } from 'nova_ecs/entity';
 import { GovtData } from 'novadatainterface/govt_data';
 import { govtDispositionTo, LegalRecords, LocalLaw } from '../reputation/index.js';
-import { OutfitsState, OutfitsStateComponent, WeaponsState, WeaponsStateComponent } from '../ship/index.js';
+import { OutfitsState, OutfitsStateComponent, weaponStateHasRounds, WeaponsState, WeaponsStateComponent } from '../ship/index.js';
 import { flockRoot } from './allegiance.js';
 import { NpcComponent } from './npc_component.js';
 
@@ -87,11 +87,8 @@ export function isArmed(weapons: WeaponsState | undefined,
         if (state.count <= 0 || state.reach === undefined) {
             continue;
         }
-        if (state.ammoOutfits !== undefined) {
-            if (!outfits || !state.ammoOutfits.some(
-                id => (outfits.get(id)?.count ?? 0) > 0)) {
-                continue;
-            }
+        if (!weaponStateHasRounds(state, outfits)) {
+            continue;
         }
         return true;
     }
