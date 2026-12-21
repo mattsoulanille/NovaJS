@@ -752,9 +752,32 @@ export class RollbackRelay {
 
     private activatePendingSpeed() {
         if (this.pendingSpeed && this.tick >= this.pendingSpeed.atTick) {
+            const changed = this.pendingSpeed.speed !== this.activeSpeed;
             this.activeSpeed = this.pendingSpeed.speed;
             this.pendingSpeed = undefined;
+            if (changed) {
+                this.logRoomSpeed();
+            }
         }
+    }
+
+    /**
+     * The simulation's copy of the room speed (nova_plugin/core/
+     * room_speed.ts): a server-authored `roomSpeed` record at the tick
+     * after the clock switched, logged and broadcast like a removePeer.
+     * Only an actual switch writes one, so a vote reverted before its
+     * boundary never reaches the simulation. Every world applies it at the
+     * same tick (a peer that is past it rolls back), so the speed-dependent
+     * rules (the 2x jump clock) never depend on when a peer heard it.
+     */
+    private logRoomSpeed() {
+        const record: InputRecord = {
+            ...(this.room.uuid !== undefined ? { peerId: this.room.uuid } : {}),
+            tick: this.tick + 1,
+            inputs: [{ kind: 'roomSpeed', speed: this.activeSpeed }],
+        };
+        this.log.push(record);
+        this.room.sendMessage(wrapRollbackMessage({ kind: 'inputs', record }));
     }
 
     private sweepStateHashes() {

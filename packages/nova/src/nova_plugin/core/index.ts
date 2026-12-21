@@ -35,6 +35,7 @@ export * from './landable.js';
 export * from './load_retry.js';
 export * from './return_to_queue_plugin.js';
 export * from './room_rules.js';
+export * from './room_speed.js';
 export * from './engine_limits.js';
 export * from './sound_plugin.js';
 export * from './stat.js';
@@ -54,10 +55,11 @@ import { ControlsPlugin } from './controls_plugin.js';
 import { CollisionsPlugin } from './collisions_plugin.js';
 import { SoundEventPlugin } from './sound_plugin.js';
 import { RoomRulesPlugin } from './room_rules.js';
+import { RoomSpeedPlugin } from './room_speed.js';
 
 export const CoreDomain: Domain = {
     name: 'core',
     dependsOn: [],
-    plugins: [TimePlugin, CreateTimePlugin, ReturnToQueuePlugin, PlatformPlugin, DeltaPlugin, AnimationPlugin, ControlsPlugin, MovementPlugin, CollisionsPlugin, SoundEventPlugin, RoomRulesPlugin],
+    plugins: [TimePlugin, CreateTimePlugin, ReturnToQueuePlugin, PlatformPlugin, DeltaPlugin, AnimationPlugin, ControlsPlugin, MovementPlugin, CollisionsPlugin, SoundEventPlugin, RoomRulesPlugin, RoomSpeedPlugin],
 };
 export const CoreDomainPlugin = domainPlugin(CoreDomain);

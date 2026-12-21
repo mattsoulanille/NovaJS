@@ -1435,6 +1435,40 @@ describe('RollbackRelay', () => {
             expect(relay.tick).toBe(47);
         });
 
+        // The simulation's copy of the speed (nova_plugin/core/room_speed.ts,
+        // the 2x jump clock): a server-authored roomSpeed record, logged and
+        // broadcast the tick after each switch of the clock, and none for a
+        // vote reverted before its boundary.
+        it('logs a roomSpeed input the tick after each clock switch', () => {
+            const speedRecords = () => relay.inputLog.filter(r =>
+                r.inputs.some(i => i.kind === 'roomSpeed'));
+            relay.stepClock(SIMULATION_STEP_MS * 10);
+            vote(peerA, true, true);
+            vote(peerB, true, true);
+            // Reverted before tick 11: nothing for the simulation.
+            vote(peerB, false, true);
+            relay.stepClock(SIMULATION_STEP_MS);
+            expect(relay.speed).toBe(1);
+            expect(speedRecords()).toEqual([]);
+
+            vote(peerB, true, true);
+            peerA.allMessages.length = 0;
+            relay.stepClock(SIMULATION_STEP_MS); // 11 -> 12 activates 2x
+            expect(relay.speed).toBe(2);
+            const up = { peerId: 'server', tick: 13,
+                inputs: [{ kind: 'roomSpeed' as const, speed: 2 as const }] };
+            expect(speedRecords()).toEqual([up]);
+            expect(received(peerA).filter(m => m.kind === 'inputs'))
+                .toEqual([{ kind: 'inputs', record: up }]);
+
+            relay.stepClock(SIMULATION_STEP_MS * 5); // 10 ticks, to 22
+            vote(peerA, false, true);
+            relay.stepClock(SIMULATION_STEP_MS);
+            expect(relay.speed).toBe(1);
+            expect(speedRecords()).toEqual([up, { peerId: 'server',
+                tick: 24, inputs: [{ kind: 'roomSpeed', speed: 1 }] }]);
+        });
+
         it('gives a solo player in space 2x immediately on Caps Lock', () => {
             // Peer B leaves, leaving peer A alone in space.
             server.peers.current.next(new Set(['server', 'a']));

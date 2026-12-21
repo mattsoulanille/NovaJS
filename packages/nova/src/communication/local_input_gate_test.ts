@@ -171,7 +171,10 @@ describe('the local input gate', () => {
         { name: 'roomSeed', valid: true, input: { kind: 'roomSeed', seed: 4294967295 } },
         { name: 'roomSeed, negative seed', valid: false, input: { kind: 'roomSeed', seed: -1 } },
         { name: 'roomRules', valid: true, input: { kind: 'roomRules', rules: { limits: 'original', wormholes: 'original', pointDefense: 'original', massTrick: 'prevent' } } },
-        { name: 'roomRules, unknown limits', valid: false, input: { kind: 'roomRules', rules: { limits: 'huge', wormholes: 'novajs', pointDefense: 'novajs', massTrick: 'original' } } },        { name: 'an unknown kind', valid: false, input: { kind: 'teleport' } },
+        { name: 'roomRules, unknown limits', valid: false, input: { kind: 'roomRules', rules: { limits: 'huge', wormholes: 'novajs', pointDefense: 'novajs', massTrick: 'original' } } },
+        { name: 'roomSpeed', valid: true, input: { kind: 'roomSpeed', speed: 2 } },
+        { name: 'roomSpeed, 3x', valid: false, input: { kind: 'roomSpeed', speed: 3 } },
+        { name: 'an unknown kind', valid: false, input: { kind: 'teleport' } },
         // Admitted in a normalised form: the wire sends an absent
         // required nullable as null, and the room applies null.
         { name: 'analogControl, throttle absent', valid: true, input: { kind: 'analogControl', heading: 1 } },
@@ -182,7 +185,7 @@ describe('the local input gate', () => {
         const members = (SimulationInputType as unknown as {
             types: { type: { props: { kind: { value: string } } } }[],
         }).types.map(member => member.type.props.kind.value).sort();
-        expect(members.length).toBe(23);
+        expect(members.length).toBe(24);
         const kindsOf = (valid: boolean) => [...new Set(cases
             .filter(c => c.valid === valid)
             .map(c => (c.input as { kind: string }).kind))]

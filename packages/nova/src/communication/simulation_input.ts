@@ -9,8 +9,9 @@ import { World } from "nova_ecs/world";
 import { warnThrottled } from "../common/log_throttle.js";
 import { applyPeerDeparture } from "./peer_departure.js";
 import {
-    applyRoomRules, ControlEvent, ControlEventType, ControlsSubject,
-    deriveEntityComponents, RoomRules, RoomRulesType,
+    applyRoomRules, applyRoomSpeed, ControlEvent, ControlEventType, ControlsSubject,
+    deriveEntityComponents, RoomRules, RoomRulesType, SimRoomSpeed,
+    SimRoomSpeedType,
     SimulationGameDataResource, stageEncodedComponentsGameData,
 } from '../nova_plugin/core/index.js';
 import {
@@ -175,7 +176,15 @@ export type SimulationInput =
      * room: the room's rules (nova_plugin/core/room_rules.ts), the
      * simulation departures every peer of the room shares.
      */
-    | { kind: 'roomRules', rules: RoomRules };
+    | { kind: 'roomRules', rules: RoomRules }
+    /**
+     * Server-authored when a room's clock changes speed (#371): the speed
+     * the simulation runs its speed-dependent rules at from this record's
+     * tick on (nova_plugin/core/room_speed.ts; the 2x jump clock,
+     * travel/jump_plugin.ts). The relay logs it the tick after its clock
+     * switches.
+     */
+    | { kind: 'roomSpeed', speed: SimRoomSpeed };
 
 /**
  * A peer's inputs for one simulation tick. The steady-state wire
@@ -258,6 +267,7 @@ export const SimulationInputType: t.Type<SimulationInput, unknown> = t.union([
     // A 32-bit seed: a non-negative safe integer, an Avro long.
     t.strict({ kind: t.literal('roomSeed'), seed: WireTick }),
     t.strict({ kind: t.literal('roomRules'), rules: RoomRulesType }),
+    t.strict({ kind: t.literal('roomSpeed'), speed: SimRoomSpeedType }),
 ]);
 
 export const InputRecordType: t.Type<InputRecord, unknown> = t.exact(t.intersection([
@@ -463,8 +473,8 @@ export async function loadInputRecordsGameData(
  *  - `removePeer` is server-authored (the relay writes it on
  *    disconnect); only a record stamped with a server's uuid may carry it.
  *    So are `roomSeed` and `roomRules` (the relay writes them when it
- *    opens the room), which a record with no peerId — local play — may
- *    also carry.
+ *    opens the room) and `roomSpeed` (when its clock changes speed),
+ *    which a record with no peerId — local play — may also carry.
  *  - The servers themselves are exempt: the relay's own records are the
  *    room's ground truth.
  *  - A record with NO peerId is local play before any connection exists
@@ -867,6 +877,17 @@ function applySimulationInput(world: World, input: SimulationInput,
                 break;
             }
             applyRoomRules(world, input.rules);
+            break;
+        }
+        case 'roomSpeed': {
+            // Like the rules: the room's clock is the relay's.
+            if (peerId !== undefined && !isServerPeer(world, peerId)) {
+                warnDrop(peerId, input.kind, () =>
+                    `Dropping roomSpeed input from ${peerId}: only the `
+                    + 'server sets a room\'s speed');
+                break;
+            }
+            applyRoomSpeed(world, input.speed);
             break;
         }
         case 'setJumpRoute': {

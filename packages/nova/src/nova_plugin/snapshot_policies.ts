@@ -15,6 +15,7 @@ import {
     GovtComponent, HitboxHullComponent,
     HurtboxHullComponent, IdFactoryResource, ProjectileBlastHull,
     ProjectileComponent, ProjectileDataComponent, RoomRulesComponent,
+    RoomSpeedComponent,
     ShotFamilyBudget, Stat, TumbleAnimationComponent,
 } from "./core/index.js";
 import {
@@ -176,6 +177,8 @@ export function configureSnapshotPolicies(world: World) {
     policies.set(SingletonComponent, { policy: 'share' });
     policies.set(AppliedOutfitsComponent, { policy: 'share' });
     policies.set(RoomRulesComponent, { policy: 'share' });
+    // Replaced, never mutated (applyRoomSpeed).
+    policies.set(RoomSpeedComponent, { policy: 'share' });
     policies.set(PlayerShipSelector, { policy: 'share' });
     policies.set(ReturnComponent, { policy: 'share' });
     policies.set(CollectableEscortComponent, { policy: 'share' });
