@@ -1313,11 +1313,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // but the sender, and the sender's own ship
                 // diverges until a resync rebuilds it from the
                 // log.
-                this.roomClock.reset();
-                if (reply.roomSpeed) {
-                    this.roomClock.setSpeed(reply.roomSpeed, reply.tick);
-                } else {
-                    this.roomClock.sync(reply.tick);
+                // On the same room log (a resync), the syncs before the
+                // reply still count (RoomClock.continueWith); a new log (a
+                // new room, a restarted server) starts the clock over.
+                const sameLog = reply.timeline !== undefined
+                    && reply.timeline === this.roomTimeline;
+                if (!sameLog || !this.roomClock.continueWith(reply.tick,
+                    reply.roomSpeed)) {
+                    this.roomClock.reset();
+                    if (reply.roomSpeed) {
+                        this.roomClock.setSpeed(reply.roomSpeed, reply.tick);
+                    } else {
+                        this.roomClock.sync(reply.tick);
+                    }
                 }
             });
         if (!catchUp) {

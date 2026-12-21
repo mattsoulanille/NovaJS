@@ -230,5 +230,43 @@ describe('RoomClock', () => {
             clock.reset();
             expect(clock.estimatedServerTick(at(10))).toBeUndefined();
         });
+
+        describe('a resync\'s catch-up reply (continueWith, #472)', () => {
+            const state = { speed: 1 as const, atTick: 0, fastVotes: 0,
+                totalVoters: 1 };
+
+            it('keeps the syncs from before it: a late reply does not pull '
+                + 'the clock back', () => {
+                const clock = new RoomClock();
+                clock.setSpeed(state, 100, at(100));
+                clock.sync(160, at(160));
+                // The reply was built at 200 and arrived 16 ticks later.
+                expect(clock.continueWith(200, state, at(216))).toBeTrue();
+                expect(clock.estimatedServerTick(at(216))).toBeCloseTo(216, 6);
+                // A reset (a new room log) anchors on the reply alone.
+                clock.reset();
+                clock.setSpeed(state, 200, at(216));
+                expect(clock.estimatedServerTick(at(216))).toBeCloseTo(200, 6);
+            });
+
+            it('takes the reply when it is the newest word', () => {
+                const clock = new RoomClock();
+                clock.setSpeed(state, 100, at(100));
+                expect(clock.continueWith(150, state, at(150))).toBeTrue();
+                expect(clock.estimatedServerTick(at(150))).toBeCloseTo(150, 6);
+            });
+
+            it('changes nothing when the speed schedule is another one, or '
+                + 'there is no clock yet', () => {
+                const clock = new RoomClock();
+                expect(clock.continueWith(200, state, at(216))).toBeFalse();
+                expect(clock.estimatedServerTick(at(216))).toBeUndefined();
+                clock.setSpeed(state, 100, at(100));
+                expect(clock.continueWith(200,
+                    { ...state, speed: 2, atTick: 190 }, at(216))).toBeFalse();
+                expect(clock.estimatedServerTick(at(216))).toBeCloseTo(216, 6);
+                expect(clock.speedAt(200)).toBe(1);
+            });
+        });
     });
 });

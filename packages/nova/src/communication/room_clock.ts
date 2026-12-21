@@ -118,6 +118,34 @@ export class RoomClock {
     }
 
     /**
+     * A catch-up reply from the room log this peer was already on (a
+     * resync, whose relay clock went on all along): the syncs from before
+     * it still count, and the reply is one more. A catch-up reply is a big
+     * message, often the most delayed of them, and anchoring the estimate on
+     * it alone (reset) put the clock that far behind just as the rebuilt
+     * world stamped its first records: moved by the relay for a healthy
+     * player (#472, fuzz seed 6053). Only while the speed schedule is the
+     * one this clock knows (the extrapolation knows one boundary); returns
+     * false, changing nothing, otherwise.
+     */
+    continueWith(tick: number, state?: RoomSpeedState,
+        now = performance.now()): boolean {
+        const known = this.lastSpeedState;
+        const same = state === undefined ? known === undefined
+            : known !== undefined && known.speed === state.speed
+            && known.atTick === state.atTick;
+        if (!same || this.lastSync === undefined) {
+            return false;
+        }
+        if (state) {
+            this.lastSpeedState = { ...state };
+        }
+        this.sync(tick, now);
+        this.smoothedDrift = undefined;
+        return true;
+    }
+
+    /**
      * Records a server speed announcement (`roomSpeed` or `catchUp`),
      * optionally refreshing the clock anchor at the same instant so
      * piecewise extrapolation across `state.atTick` is exact. The sync
