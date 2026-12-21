@@ -3,7 +3,10 @@
 // original plays snd 128 "Warp up" resampled to fill the jump clock, 1.30x
 // over 4.67 s for a normal hull, starting as the clock starts (after the
 // brake from cruise) and ending exactly where snd 130 "Warp out" starts, at
-// the departure's white flash; 130 plays at its own rate).
+// the departure's white flash; 130 plays at its own rate). AT 2X
+// (reference "The jump sound at 2x (jumpsnd2x)", 2026-12-21) the original
+// plays snd 129 "Warp up.x2" instead, at the same rate, ending on the
+// flash; NovaJS's shorter 2x sequence skips the take's start.
 //
 // Drives headless Chrome (audio output muted with --mute-audio; the Web
 // Audio graph still runs) against YOUR OWN server: a fresh pilot in SYSTEM
@@ -17,11 +20,13 @@
 //    compressor captures what would be heard, written as OUT/<run>.f32
 //    (mono, 22050 Hz, starting at the capture's first block: the log's
 //    audioT times are on the same clock).
-// It checks: one 128 play, fitted (speed = its length / 4.667 s, start 0 at
-// 1x, half its length at 2x), when the simulation clock is 4.667 s before
+// It checks: one warp-up play, fitted (speed = 128's length / 4.667 s),
+// of 128 from its start at 1x, of 129 at 2x (start: 129's length less
+// what that rate plays in the 2x span, and 129 already loaded by the
+// jump fade plugin's warm-up; never 128), when the simulation clock is 4.667 s before
 // the departure (departAt), so after the brake, not at the press; and one
 // 130 play, with no options, at the departure (the simulation clock at
-// departAt). Screenshots (the warp-up, just after the departure, the
+// departAt), the 2x take over or stopped there too. Screenshots (the warp-up, just after the departure, the
 // arrival) go to OUT. Exit code 1 on a failed check or a console error.
 //
 // PER HULL (reference "Per-hull jump sequence length (jumpspeed)"): SHIPS
@@ -193,7 +198,10 @@ async function run(browser, speed, errors, { ship, rate }) {
         await page.waitForFunction(() => window.novaSim?.pacing?.speed === 2, { timeout: 10000 });
     }
     await sleep(2500);
+    const takeWarm = await page.evaluate(() =>
+        !!window.displayAssetData.data.Sound.getCached('nova:129')?.isLoaded);
     const durations = {
+        take: await page.evaluate(() => window.__js.hook('nova:129')),
         up: await page.evaluate(() => window.__js.hook('nova:128')),
         out: await page.evaluate(() => window.__js.hook('nova:130')),
     };
@@ -225,7 +233,7 @@ async function run(browser, speed, errors, { ship, rate }) {
     log(name, "press j"); const pressed = await page.evaluate(() => window.__js.snapshot());
     await tap(page, 'KeyJ', 150);
     // A shot in the middle of the warp-up, the white, the arrival.
-    await page.waitForFunction(() => window.__js.calls.some(c => c.id === 'nova:128' && c.method === 'play'),
+    await page.waitForFunction(() => window.__js.calls.some(c => (c.id === 'nova:128' || c.id === 'nova:129') && c.method === 'play'),
         { timeout: 20000, polling: 20 }).catch(async () => {
         const diag = await page.evaluate(() => ({
             snap: window.__js.snapshot(), calls: window.__js.calls.length,
@@ -258,11 +266,16 @@ async function run(browser, speed, errors, { ship, rate }) {
     await page.close();
 
     const pcm = writePcm(rec.pcm, path.join(OUT, `${name}.f32`));
-    const ups = rec.calls.filter(c => c.id === 'nova:128' && c.method === 'play');
+    const upId = speed > 1 ? 'nova:129' : 'nova:128';
+    const ups = rec.calls.filter(c => c.id === upId && c.method === 'play');
+    const otherUps = rec.calls.filter(c => (c.id === 'nova:128' || c.id === 'nova:129')
+        && c.id !== upId && c.method === 'play');
     const outs = rec.calls.filter(c => c.id === 'nova:130' && c.method === 'play');
     const white = rec.frames.find(f => f.t > pressed.t && f.alpha > 0);
     const up = ups[0], out = outs[0];
     const expectSpeed = durations.up * 1000 / warpUpMs;
+    const expectStart = speed > 1
+        ? Math.max(0, durations.take - expectSpeed * warpUpMs / 1000 / speed) : 0;
     // The clock: from the first frame past the brake to departAt (the
     // display's mirrored clock: a frame late at most), and the burn's top
     // speed.
@@ -273,9 +286,16 @@ async function run(browser, speed, errors, { ship, rate }) {
     const burnTop = Math.max(0, ...afterPress
         .filter(f => f.stage === 'accelerating').map(f => f.speed ?? 0));
     const checks = {
-        oneWarpUp: ups.length === 1,
+        oneWarpUp: ups.length === 1 && otherUps.length === 0,
+        takeWarm: speed === 1 || takeWarm,
         fitted: !!up && Math.abs(up.args?.speed - expectSpeed) < 0.01,
-        start: !!up && Math.abs((up.args?.start ?? 0) - durations.up * (1 - 1 / speed)) < 1e-6,
+        start: !!up && Math.abs((up.args?.start ?? 0) - expectStart) < 1e-3,
+        // The 2x take ends at the departure: stopped there, or already
+        // over (its fitted end a frame or so before the warp-out).
+        takeEndsAtDeparture: speed === 1 || (!!up && !!out && (rec.calls.some(c =>
+            c.id === 'nova:129' && c.method === 'stop' && Math.abs(c.t - out.t) < 50)
+            || Math.abs(up.audioT + (durations.take - (up.args?.start ?? 0)) / up.args?.speed
+                - out.audioT) < 0.05)),
         // The clock's last 4.667 s: the display sees it a frame or two late.
         onTheClock: !!up && up.departAt !== undefined
             && up.departAt - up.simT <= warpUpMs + 1
@@ -301,7 +321,7 @@ async function run(browser, speed, errors, { ship, rate }) {
         audioContext: rec.state,
         press: { cruise: Math.round(pressed.speed) },
         warpUp: up && {
-            msAfterPress: Math.round(up.t - pressed.t), args: up.args,
+            id: upId, msAfterPress: Math.round(up.t - pressed.t), args: up.args, expectStart,
             simMsBeforeDeparture: up.departAt - up.simT, stage: up.stage, shipSpeed: Math.round(up.speed),
             audioT: up.audioT - (pcm.t0 ?? 0),
         },

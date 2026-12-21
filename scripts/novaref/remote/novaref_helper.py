@@ -467,6 +467,68 @@ def cmd_info():
     })
 
 
+def capslock_state(want=None):
+    """Caps Lock through IOKit (IOHIDSystem's modifier lock state): EV Nova's
+    2x game speed is on while Caps Lock is set (Matthew, 2026-12-20).
+    want None reads; True/False sets it, then reads it back. Also reports
+    the HID event source's alpha-shift flag, which is what a game polling
+    the keyboard sees."""
+    import ctypes
+    import ctypes.util
+    iokit = ctypes.cdll.LoadLibrary(ctypes.util.find_library('IOKit'))
+    libc = ctypes.cdll.LoadLibrary(ctypes.util.find_library('c'))
+    cf = ctypes.cdll.LoadLibrary(ctypes.util.find_library('CoreFoundation'))
+    iokit.IOServiceMatching.restype = ctypes.c_void_p
+    iokit.IOServiceMatching.argtypes = [ctypes.c_char_p]
+    iokit.IOServiceGetMatchingService.restype = ctypes.c_uint32
+    iokit.IOServiceGetMatchingService.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    iokit.IOServiceOpen.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                                    ctypes.POINTER(ctypes.c_uint32)]
+    iokit.IOHIDGetModifierLockState.argtypes = [ctypes.c_uint32, ctypes.c_int,
+                                                ctypes.POINTER(ctypes.c_bool)]
+    iokit.IOHIDSetModifierLockState.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_bool]
+    iokit.IOServiceClose.argtypes = [ctypes.c_uint32]
+    iokit.IOObjectRelease.argtypes = [ctypes.c_uint32]
+    libc.mach_task_self.restype = ctypes.c_uint32
+    service = iokit.IOServiceGetMatchingService(0, iokit.IOServiceMatching(b'IOHIDSystem'))
+    if not service:
+        raise RuntimeError('no IOHIDSystem service')
+    conn = ctypes.c_uint32(0)
+    kIOHIDParamConnectType, kIOHIDCapsLockState = 1, 1
+    kr = iokit.IOServiceOpen(service, libc.mach_task_self(), kIOHIDParamConnectType,
+                             ctypes.byref(conn))
+    iokit.IOObjectRelease(service)
+    if kr != 0:
+        raise RuntimeError('IOServiceOpen failed (%d)' % kr)
+    try:
+        before = ctypes.c_bool(False)
+        kr = iokit.IOHIDGetModifierLockState(conn, kIOHIDCapsLockState, ctypes.byref(before))
+        if kr != 0:
+            raise RuntimeError('IOHIDGetModifierLockState failed (%d)' % kr)
+        if want is not None and bool(before.value) != want:
+            kr = iokit.IOHIDSetModifierLockState(conn, kIOHIDCapsLockState, want)
+            if kr != 0:
+                raise RuntimeError('IOHIDSetModifierLockState failed (%d)' % kr)
+            sleep_ms(100)
+        after = ctypes.c_bool(False)
+        iokit.IOHIDGetModifierLockState(conn, kIOHIDCapsLockState, ctypes.byref(after))
+    finally:
+        iokit.IOServiceClose(conn)
+    flags = Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateHIDSystemState)
+    return {'before': bool(before.value), 'capslock': bool(after.value),
+            'hid_alpha_shift': bool(flags & Quartz.kCGEventFlagMaskAlphaShift)}
+
+
+def cmd_capslock(arg):
+    want = {'on': True, 'off': False, 'get': None}[arg]
+    res = capslock_state(want)
+    ok = want is None or res['capslock'] == want
+    res.update({'ok': ok, 'cmd': 'capslock'})
+    if not ok:
+        res['error'] = 'Caps Lock did not change to %s' % arg
+    out(res)
+
+
 def ensure_front(bundle_id):
     """Activates the app with bundle_id and waits until it is frontmost, so
     posted input cannot land in some other app."""
@@ -492,7 +554,8 @@ def main(argv):
     if not argv:
         raise SystemExit(__doc__)
     cmd, args = argv[0], argv[1:]
-    posts_input = cmd not in ('info', 'clock')
+    posts_input = cmd not in ('info', 'clock') and not (
+        cmd == 'capslock' and args[:1] == ['get'])
     if posts_input:
         if not os.environ.get('NOVAREF_LOCK_TOKEN'):
             out({'ok': False, 'cmd': cmd, 'error': 'input needs the drive lock (run it through novaref)'})
@@ -528,6 +591,8 @@ def main(argv):
             out({'ok': True, 'cmd': cmd, 'released': release_held()})
         elif cmd == 'clock':
             out({'ok': True, 'cmd': 'clock'})
+        elif cmd == 'capslock':
+            cmd_capslock(args[0] if args else 'get')
         else:
             out({'ok': False, 'error': 'unknown helper command %s' % cmd})
             return 2

@@ -923,6 +923,14 @@ async function cmdRecover(args) {
         const a = audioRestore();
         actions.push(`audio output restored to ${a.output}`);
     }
+    // 2c. Caps Lock (the game's 2x speed): always left off.
+    let capslock = null;
+    try {
+        const c = helper(["capslock", "off"]);
+        capslock = c.capslock;
+        if (c.before) actions.push("caps lock turned off");
+        if (c.capslock) actions.push("CAPS LOCK STILL ON");
+    } catch (e) { actions.push(`caps lock: ${e.message}`); }
     // 3. Plug-ins.
     const installed = ssh(`cat ${INSTALLED()} 2>/dev/null || true`).stdout.split("\n").filter(Boolean);
     const foreign = [];
@@ -960,8 +968,9 @@ async function cmdRecover(args) {
     const [mattLine, pilotsLine] = v;
     const matt = /matt=(\w*) backup=(\w*)/.exec(mattLine);
     const left = leftovers();
-    const ok = !!matt && matt[1] === matt[2] && matt[1].length === 40 && left.length === 0 && foreign.length === 0;
-    return { ok, cmd: "recover", baseline: "~/" + baseline, backed_up_to: "~/" + dest, actions,
+    const ok = !!matt && matt[1] === matt[2] && matt[1].length === 40 && left.length === 0 && foreign.length === 0
+        && capslock === false;
+    return { ok, cmd: "recover", baseline: "~/" + baseline, backed_up_to: "~/" + dest, actions, capslock,
         foreign_plugins: foreign, matt_sha1: matt?.[1] ?? null, matt_matches_backup: !!matt && matt[1] === matt[2],
         pilots: (pilotsLine ?? "").split("|").filter(Boolean), leftovers: left };
 }
@@ -1259,6 +1268,19 @@ function audioRestore() {
     return { restored: true, output: now.output.name, system_output: now.system_output.name };
 }
 
+/**
+ * `novaref capslock [get|on|off]`: the old Mac's Caps Lock state, set through
+ * IOKit (IOHIDSetModifierLockState). EV Nova's 2x game speed is on while
+ * Caps Lock is set (Matthew, 2026-12-20). `recover` and a run that set it
+ * leave it off.
+ */
+async function cmdCapslock(args) {
+    const sub = args[0] ?? "get";
+    if (!["get", "on", "off"].includes(sub)) throw new NovarefError("usage: novaref capslock [get|on|off]");
+    const r = helper(["capslock", sub]);
+    return { ok: r.ok, cmd: "capslock", before: r.before, capslock: r.capslock, hid_alpha_shift: r.hid_alpha_shift };
+}
+
 /** `novaref audio status | route [NAME] | restore`. */
 async function cmdAudio(args) {
     const sub = args.shift() ?? "status";
@@ -1482,6 +1504,12 @@ async function runStep(step, ctx) {
     // outside the game window, so it never shows up in shots/recordings.
     if (step.move) return cmdMove(step.move === true ? ["40", "40"] : [...step.move.map(String), ...(step.win ? ["--win"] : [])]);
     if (step.open_pilot) return openPilot(step.open_pilot);
+    // {"capslock": true|false}: EV Nova's 2x game speed is on while Caps Lock
+    // is set. The run's cleanup turns it off again.
+    if (step.capslock !== undefined) {
+        ctx.capsTouched = true;
+        return cmdCapslock([step.capslock ? "on" : "off"]);
+    }
     if (step.record === "start") return cmdRecord(["start", ...(step.window ? ["--window"] : []), ...(step.fps ? ["--fps", String(step.fps)] : []),
         ...(step.audio ? ["--audio", ...(typeof step.audio === "string" ? ["--audio-device", step.audio] : [])] : [])]);
     if (step.record === "stop") {
@@ -1790,6 +1818,18 @@ async function runAttempt(file, sc, { name, dir, record }) {
             results.audio_restore_error = e.message;
         }
     }
+    if (ctx.capsTouched) {
+        try {
+            const r = await cmdCapslock(["off"]);
+            record({ phase: "capslock-off", result: r });
+            results.capslock = r.capslock;
+            if (!r.ok) results.ok = false;
+        } catch (e) {
+            record({ phase: "capslock-off", error: e.message });
+            results.ok = false;
+            results.capslock_error = e.message;
+        }
+    }
     const pullName = sc.pull === true ? (sc.pilot?.as ?? sc.pilot?.name) : sc.pull;
     if (pullName) {
         try {
@@ -1840,6 +1880,7 @@ const USAGE = `novaref — drive the original EV Nova on the reference Mac
   recover [--baseline novaref/backups/<ts>-manual]   reconcile after a dead run
   record start [--fps N] [--window] [--audio [--audio-device NAME]] | record stop [out.mp4]
   audio status | route [NAME] | restore           default output -> BlackHole loopback and back
+  capslock [get|on|off]                             Caps Lock (the game's 2x speed); recover leaves it off
   run <scenario.json> [--out dir] [--pilot local-pilot] [--retries N]
   lock [status]                                    who holds the drive lock, and the waiting queue
   lock hold -- <command> [args]                    runs a local command under the drive lock
@@ -2009,6 +2050,7 @@ async function dispatch(argv) {
         case "plugin-make": return (await import("./plugin_make.mjs")).pluginMake(args);
         case "record": return cmdRecord(args);
         case "audio": return cmdAudio(args);
+        case "capslock": return cmdCapslock(args);
         case "run": return cmdRun(args);
         case "info": return info();
         case "lock": return cmdLock(args);

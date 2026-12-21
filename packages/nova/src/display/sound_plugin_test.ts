@@ -405,16 +405,26 @@ describe('display sound plugin', () => {
     });
 
     // Reference "The hyperspace jump sound (jumpsnd)": the warp-up (snd
-    // 128, 6.078 s) resampled to fill the 4.667 s up to the departure.
+    // 128, 6.078 s) resampled to fill the 4.667 s up to the departure; at
+    // 2x (jumpsnd2x) its double-speed take, snd 129 (4.209 s), at the
+    // same rate.
     describe('a fitted sound (the warp-up)', () => {
         const WARP_UP = 'nova:128';
+        const WARP_UP_X2 = 'nova:129';
         const LENGTH_S = 6.078;
-        async function fittedWorld(roomSpeed?: number) {
+        const X2_LENGTH_S = 4.209;
+        async function fittedWorld(roomSpeed?: number,
+            { x2Loaded = true } = {}) {
             const env = await makeSoundWorld();
-            const sound = env.world.resources.get(DisplayAssetDataResource)!
-                .data.Sound.getCached(WARP_UP) as unknown as
+            const cache = env.world.resources.get(DisplayAssetDataResource)!
+                .data.Sound;
+            const sound = cache.getCached(WARP_UP) as unknown as
                 { duration: number };
             sound.duration = LENGTH_S;
+            const x2 = cache.getCached(WARP_UP_X2) as unknown as
+                { duration: number, isLoaded: boolean };
+            x2.duration = X2_LENGTH_S;
+            x2.isLoaded = x2Loaded;
             if (roomSpeed !== undefined) {
                 env.world.resources.set(TimeScaleResource,
                     { scale: roomSpeed });
@@ -428,23 +438,53 @@ describe('display sound plugin', () => {
                 [PLAYER_UUID]);
             world.step();
             expect(plays.length).toBe(1);
+            expect(plays[0]!.id).toBe(WARP_UP);
             const { speed, start } = plays[0]!.arg as
                 { speed: number, start: number };
             expect(speed).toBeCloseTo(1.3024, 3);
             expect(start).toBe(0);
         });
 
-        it('keeps the 1x pitch at 2x and skips the first half', async () => {
+        // The original at 2x: 129, at the hull's 1x rate (1.302x), ending
+        // on the departure. NovaJS's 2x sequence (2.33 s) is shorter than
+        // the original's (3.25 s), so the take's first 1.17 s is skipped.
+        it('plays the 2x take at 2x, at the 1x rate, ending on the departure',
+            async () => {
             const { world, plays } = await fittedWorld(2);
             world.emit(PlayerSoundEvent, { id: WARP_UP, fitMs: 4667 },
                 [PLAYER_UUID]);
             world.step();
+            expect(plays.map(p => p.id)).toEqual([WARP_UP_X2]);
+            const { speed, start } = plays[0]!.arg as
+                { speed: number, start: number };
+            expect(speed).toBeCloseTo(1.3024, 3);
+            expect(start).toBeCloseTo(X2_LENGTH_S - 1.3024 * 4.667 / 2, 3);
+            // What is left lasts half the simulation span: it ends at the
+            // departure.
+            expect((X2_LENGTH_S - start) / speed).toBeCloseTo(4.667 / 2, 3);
+        });
+
+        it('stops the 2x take with the warp-up', async () => {
+            const { world, stopped } = await fittedWorld(2);
+            world.emit(PlayerSoundEvent, { id: WARP_UP, fitMs: 4667 },
+                [PLAYER_UUID]);
+            world.step();
+            playLocalShipSound(world, { id: WARP_UP, stop: true });
+            expect(stopped).toContain(WARP_UP_X2);
+        });
+
+        it('keeps the 1x sound, its first half skipped, without the take',
+            async () => {
+            const { world, plays } = await fittedWorld(2,
+                { x2Loaded: false });
+            world.emit(PlayerSoundEvent, { id: WARP_UP, fitMs: 4667 },
+                [PLAYER_UUID]);
+            world.step();
+            expect(plays.map(p => p.id)).toEqual([WARP_UP]);
             const { speed, start } = plays[0]!.arg as
                 { speed: number, start: number };
             expect(speed).toBeCloseTo(1.3024, 3);
             expect(start).toBeCloseTo(LENGTH_S / 2, 6);
-            // What is left lasts half the simulation span: it still ends
-            // at the departure.
             expect((LENGTH_S - start) / speed).toBeCloseTo(4.667 / 2, 3);
         });
 
@@ -452,6 +492,7 @@ describe('display sound plugin', () => {
             const { world, plays } = await fittedWorld(2);
             world.emit(PlayerSoundEvent, { id: WARP_UP }, [PLAYER_UUID]);
             world.step();
+            expect(plays.map(p => p.id)).toEqual([WARP_UP]);
             expect(plays[0]!.arg).toBeUndefined();
         });
 
@@ -460,6 +501,10 @@ describe('display sound plugin', () => {
             expect(fittedPlayback(6, 0, 1)).toEqual({ speed: 1, start: 0 });
             // Below 1x (never offered) nothing is skipped.
             expect(fittedPlayback(6, 3000, 0.5)).toEqual({ speed: 2, start: 0 });
+            // A take keeps the rate of the sound it stands in for.
+            const take = fittedPlayback(3, 3000, 1, 6);
+            expect(take.speed).toBeCloseTo(2, 9);
+            expect(take.start).toBe(0);
         });
     });
 

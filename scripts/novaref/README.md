@@ -67,6 +67,7 @@ mid-run) and a fresh `status` showing `console_user: "matthew"` fixed it.
 | `pilots backup` | Copies the Pilots folder and the prefs to `~/novaref/backups/<ts>-manual/`. |
 | `record start [--fps N] [--window] [--audio]` / `record stop [out.mp4]` | Screen recording with ffmpeg (details below). `--window` crops to EV Nova's content before encoding. `--audio` adds the game's sound through the BlackHole loopback (see "Audio"). |
 | `audio status` / `audio route [NAME]` / `audio restore` | The default output device: show it, switch it to the BlackHole loopback (saving the old one), or put the saved one back. |
+| `capslock [get\|on\|off]` | The old Mac's Caps Lock state, set through IOKit (`IOHIDSetModifierLockState`; the result's `hid_alpha_shift` is what a polling game sees). **EV Nova's 2x game speed is on while Caps Lock is set** (Matthew, 2026-12-20). A run that set it, and `recover`, leave it off. `get` needs no lock. |
 | `run <scenario.json> [--out dir] [--pilot local-pilot]` | Runs a scenario (details below). |
 | `launch --app stock\|minimal` / `restart --app ...` | Starts the real game (default) or a named copy (see "Minimal app"). Refuses while test plug-ins are installed unless the title screen would load nothing or an experiment pilot. |
 | `pilots park-last` / `pilots unpark-last` | Moves `Last Pilot` into `~/novaref/state/parked/` and back, so the title screen loads no pilot at all. |
@@ -74,7 +75,7 @@ mid-run) and a fresh `status` showing `console_user: "matthew"` fixed it.
 | `plugin-make <spec.json\|spec.mjs> [out] [--data]` | Builds a plug-in from a spec (see "Custom plug-ins"). Runs on the MacBook. |
 | `plugin list` / `plugin install <local> [as <name>]` / `plugin uninstall <name>... \| --all` | Manages the old Mac's Plug-ins folder. Uninstall moves files to `~/novaref/backups/<ts>-plugin-uninstall/`. Never deletes, and never touches a plug-in novaref didn't install. |
 | `app list` / `app setup-minimal <data.ndat>` | Lists app bundles, or builds the minimal copy (see "Minimal app"). |
-| `recover [--baseline novaref/backups/<ts>-manual]` | After a run died (power cut, crash, killed CLI): stops any EV Nova, stops a novaref recording, moves novaref plug-ins out, restores `Last Pilot` and prefs from the baseline, moves experiment pilots out (keeps `keepPilots`, default `novaref-scenario`), then verifies Matt == Pilots-backup/Matt. Everything replaced goes to `~/novaref/backups/<ts>-recover/`. `run` and a bare `launch` refuse to start while any such leftover exists (including an EV Nova macOS reopened at login). |
+| `recover [--baseline novaref/backups/<ts>-manual]` | After a run died (power cut, crash, killed CLI): stops any EV Nova, stops a novaref recording, moves novaref plug-ins out, restores `Last Pilot` and prefs from the baseline, moves experiment pilots out (keeps `keepPilots`, default `novaref-scenario`), turns Caps Lock off (the 2x speed; `capslock` in the result, and `ok` only if it is off), then verifies Matt == Pilots-backup/Matt. Everything replaced goes to `~/novaref/backups/<ts>-recover/`. `run` and a bare `launch` refuse to start while any such leftover exists (including an EV Nova macOS reopened at login). |
 
 To read a pulled pilot with the repo's parser (novaparse `readPilot`), run:
 
@@ -323,6 +324,7 @@ Step types:
 - `{"record": "start" | "stop"}`
 - `{"launch": true}`
 - `{"quit": true}`
+- `{"capslock": true | false}` (jumpsnd2x): Caps Lock on or off, EV Nova's 2x game speed. The run's cleanup turns it off again (`capslock` in the result).
 - `{"move": [x, y], "win": true}`. `{"move": true}` parks the mouse at (40, 40), outside the game window.
 - `{"record": "start", "window": true}` crops the recording; `"fps": 10` (wave 13) lowers the frame rate for long watches. `{"record": "stop", "label": "x"}` writes `recording-x.mp4`.
 - `{"pull": "label"}` pulls the scenario pilot mid-run into `pilot-<label>/`. The game writes the pilot when the player LEAVES the spaceport (the date advances then), not on landing: pull after `Return` (Leave), wave 5.
@@ -523,6 +525,7 @@ way.
   Shipyard, Outfitter and Leave.
 - `Tab` cycles targets. With a single other ship it toggles between that
   ship and "No Target", so press it once and leave it.
+- **Caps Lock is the 2x game speed** (Matthew, 2026-12-20; `novaref capslock on|off`, the `capslock` step). Measured (jumpsnd2x): a bolt crosses the screen about twice as fast; the jump plays snd 129 instead of 128 (docs/reference_experiments.md, "The jump sound at 2x").
 - `m` opens and closes the map. `F12` toggles an fps readout in the corner,
   and the game renders at about 56 fps on this iMac. Physics ticks run at
   about 29.1 Hz (see docs/reference_experiments.md).
@@ -1252,6 +1255,17 @@ the terrapin jump).
   (compare only each snd's first 0.6 s) identifies escort speech best. All
   227 stock snds over 8 s of audio take about 6 s, a 100 s recording a few
   minutes; use `--ids` / `--from` / `--to` for long recordings.
+- `snd_timewarp.mjs <rec.mp4|capture.f32> --id N --at t1,t2,... [--before
+  0.3] [--after 8] [--kmin 0.5 --kmax 5] [--piece 0.15] [--min 0.85]`
+  (jumpsnd2x): for each window around a time (a key press), the snd's
+  playback RATE (pitch and speed together, scanned in [kmin, kmax]) and a
+  time-warp line through its `--piece`-second pieces located at NCC >=
+  min: the start, the fitted rate, the first and last sound times heard
+  and where the whole sound would have ended. Tells "whole / start
+  skipped / cut at X" apart. A window that begins inside another loud
+  sound (the previous jump's warp-out) can find no pieces: start it later
+  (`--before 0`). Also reads packages/nova/scripts/jump_sound_browser.mjs's
+  raw captures.
 
 - `motion.mjs <rec.mp4>`: player turn period (from the sprite crop at
   the centre) and a planet template track.
