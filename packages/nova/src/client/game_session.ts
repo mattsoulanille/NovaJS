@@ -861,6 +861,21 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
                     controlEvents: events => touchSinks?.controlEvents(events),
                     analogControl: control => touchSinks?.analogControl(control),
                 },
+                // With "Touch gestures" on, a tap on the target display or
+                // the secondary-weapon line cycles, so no TGT/SEC buttons.
+                gestures: {
+                    on: () => enhancementEnabled('enhTouchGestures'),
+                    onChange: listener => {
+                        let last = enhancementEnabled('enhTouchGestures');
+                        onEnhancementsChanged(() => {
+                            const on = enhancementEnabled('enhTouchGestures');
+                            if (on !== last) {
+                                last = on;
+                                listener();
+                            }
+                        });
+                    },
+                },
             }));
     }
     touchPresence.start();
