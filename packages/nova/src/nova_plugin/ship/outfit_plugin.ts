@@ -177,10 +177,20 @@ function deriveWeaponsState(outfits: OutfitsState,
                     if (Number.isFinite(subReach) && subReach > reach) {
                         weaponState.subReach = subReach;
                     }
+                    // Point defense (Guidance 9 / 10) aims itself too,
+                    // at prey of its own choosing (missiles, hostile
+                    // PD-vulnerable ships in its reach), never at the
+                    // hull's target on the AI's say-so, so it is no
+                    // "short fixed gun" pulling a standoff hold in
+                    // (npc_steering.ts STANDOFF_SHORT_GUN_FRACTION): the
+                    // stock Abomination's 180 px Storm Chainguns had
+                    // its hold at 193 px (Matthew's playtest, 2026-12-21).
                     if (weapon.guidance === 'turret'
                         || weapon.guidance === 'beamTurret'
                         || weapon.guidance === 'frontQuadrant'
-                        || weapon.guidance === 'rearQuadrant') {
+                        || weapon.guidance === 'rearQuadrant'
+                        || weapon.guidance === 'pointDefense'
+                        || weapon.guidance === 'pointDefenseBeam') {
                         weaponState.turreted = true;
                     }
                     if (weapon.destroyShipWhenFiring) {

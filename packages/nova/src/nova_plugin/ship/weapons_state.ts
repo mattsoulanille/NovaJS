@@ -49,8 +49,9 @@ const WeaponState = t.intersection([t.type({
      */
     subReach: t.number,
     /**
-     * Whether the weapon aims itself (a turret, a beam turret or a
-     * quadrant turret: wëap Guidance 3 / 4 / 7 / 8), copied from its game
+     * Whether the weapon aims itself (a turret, a beam turret, a
+     * quadrant turret or point defense: wëap Guidance 3 / 4 / 7 / 8 /
+     * 9 / 10), copied from its game
      * data when the state is derived, for the same reason as reach: a
      * standoff hull's brain decides by it (npc_steering.ts
      * standoffBand: a turret needs no nose on the target, so a

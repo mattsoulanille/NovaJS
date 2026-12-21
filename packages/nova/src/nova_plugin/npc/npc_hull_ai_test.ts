@@ -946,6 +946,69 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 }
             });
 
+        it('a point-defense turret does not pull the hold in like a short '
+            + 'fixed gun (Matthew\'s playtest, 2026-12-21: the Abomination '
+            + 'Dechanik and its Storm Chainguns)', async () => {
+                // The stock Abomination (shïp 239), 157.5 px/s: three Fixed
+                // Railguns (wëap 156, a front-quadrant turret, 2,200 px),
+                // four Radar Missile pods (wëap 135, guided; here the
+                // harness's 1,200 px MISSILE) and two Storm Chainguns
+                // (wëap 161, Guidance 9 point defense: 360 px/s for 0.5 s,
+                // 180 px). The chaingun picks its own prey (missiles,
+                // PD-vulnerable hostile ships in its reach,
+                // fire_weapon_plugin choosePointDefenseTarget) and is never
+                // aimed at the hull's target, so it is no "short fixed
+                // gun" (STANDOFF_SHORT_GUN_FRACTION): the hold stays 3.7 s
+                // of top speed, not 1.07 x 180 = 193 px.
+                const { world, gameData, addShip } = await hullWorld();
+                const RAILGUN = 'test:railgun';
+                const CHAINGUN = 'test:pd-chaingun';
+                const ABOMINATION = 'test:abomination';
+                const physics = getDefaultProjectileWeaponData().physics;
+                gameData.data.Weapon.map.set(RAILGUN, weapon(RAILGUN, {
+                    guidance: 'frontQuadrant', shotDuration: 3666.67,
+                    proxRadius: 0, physics: { ...physics, speed: 600 },
+                } as Partial<WeaponData>));
+                gameData.data.Weapon.map.set(CHAINGUN, weapon(CHAINGUN, {
+                    guidance: 'pointDefense', shotDuration: 500, proxRadius: 0,
+                    physics: { ...physics, speed: 360 },
+                } as Partial<WeaponData>));
+                gameData.data.Outfit.map.set(RAILGUN + '-outfit',
+                    outfit(RAILGUN + '-outfit', { weapons: { [RAILGUN]: 3 } }));
+                gameData.data.Outfit.map.set(CHAINGUN + '-outfit',
+                    outfit(CHAINGUN + '-outfit', { weapons: { [CHAINGUN]: 2 } }));
+                gameData.data.Ship.map.set(ABOMINATION, hull(ABOMINATION,
+                    { prefersStandoff: true, runsAwayWhenOutOfAmmo: true }, {
+                        [RAILGUN + '-outfit']: 1, [MISSILE_OUTFIT]: 4,
+                        [MISSILES]: 1000, [CHAINGUN + '-outfit']: 1,
+                    }, { physics: {
+                        ...getDefaultShipData().physics, speed: 157.5,
+                        acceleration: 76.5, turnRate: 2.356,
+                    } }));
+                await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+                const ship = await addShip('abom', ABOMINATION, -100, 0, US,
+                    { aiType: 4 });
+                world.step();
+                const states = ship.components.get(WeaponsStateComponent)!;
+                expect(states.get(CHAINGUN)?.reach).toBeCloseTo(180, 6);
+                const band = standoffBand(states, 157.5, false,
+                    ship.components.get(OutfitsStateComponent))!;
+                expect(band.near)
+                    .toBeCloseTo(STANDOFF_RETREAT_SECONDS * 157.5, 6);
+                expect(band.far).toBeCloseTo(STANDOFF_REACH_FRACTION * 2200, 0);
+                // Provoked from beside its target, it backs off to about
+                // 3.7 s of its speed (583 px), not to the chaingun's 193.
+                runFor(world, 30);
+                const ranges: number[] = [];
+                runFor(world, 10, () => ranges.push(range(world, 'abom')));
+                const context = `${Math.round(Math.min(...ranges))}-${
+                    Math.round(Math.max(...ranges))}`;
+                expect(npcOf(world, 'abom')?.mode).withContext(context)
+                    .toBe('attack');
+                expect(Math.min(...ranges)).withContext(context)
+                    .toBeGreaterThan(500);
+            });
+
         it('fires a weapon whenever its target is inside that weapon\'s own '
             + 'reach, past 1,200 px too (reference ammohold: the 3,300 px '
             + 'missile disc fired from 1,800 px)', async () => {
