@@ -121,6 +121,14 @@ const ATTACK_STANDOFF = 250;
  *    236-244 px (0.7 of 340) in three runs, not its 3.7 s of top speed;
  *    driven out to 950 px it flew straight back in at speed (not at a
  *    crawl) and held 199-226 px.
+ *  - The stock Fed Patrol Boat (reference "A dry standoff hull that is
+ *    held ... (ammohold)", 2026-12-21) held still 356-395 px out, just past
+ *    its 350 px blasters, not 3.7 s of its speed (STANDOFF_SHORT_GUN_
+ *    FRACTION); a 450 px/s disc backed off only to about 1,045 px
+ *    (STANDOFF_RETREAT_MAX); with its Ravens spent it made attack passes
+ *    (STANDOFF_MIN_REACH). NOT modelled: arriving from afar as on-sight
+ *    hostile traffic it stopped at 500-600 px; provoked 1,490 px out it
+ *    flew in THROUGH its target before backing off to its hold.
  *  - NOT modelled (one rig each, see the reference): a standoff hull
  *    HOSTILE ON SIGHT (pirate gövt) did not stand off at all: a kit disc
  *    with a 1,200 px gun made attack passes inside about 280 px, and the
@@ -187,14 +195,52 @@ export const STANDOFF_HOLD_THRUST_TOLERANCE = 0.2;
  * this angle (rad) of it: the brake's alignment in steerArrive. */
 const STANDOFF_HOLD_BURN_TOLERANCE = 0.4;
 /**
- * A hull whose LONGEST weapon is a FIXED gun (not a turret) reaching less
- * than this does not stand off at all: it makes ordinary attack passes.
- * MEASURED: kit hulls whose only gun was a fixed 150 px or 250 px gun flew
- * straight through the player and out to about 400 px, again and again,
- * firing once a pass. Every standoff with a 360 px or longer weapon held.
- * Between 250 and 360 px: GUESS, the middle.
+ * A hull whose LONGEST working weapon is a FIXED gun (not a turret)
+ * reaching less than this does not stand off at all: it makes ordinary
+ * attack passes. MEASURED: kit hulls whose only gun was a fixed 150 px or
+ * 250 px gun flew straight through the player and out to about 400 px,
+ * again and again, firing once a pass (reference "Standoff attacks",
+ * round 1); a stock Fed Patrol Boat whose Raven Rockets were spent, left
+ * with its five 350 px Medium Blasters (NovaJS 355), did the same: passes
+ * straight through the player and out to 250-440 px, one every 8-9 s,
+ * for four minutes, five runs (reference "A dry standoff hull that is
+ * held ... (ammohold)", finding 3); a 700 px fixed gun held (round 1's
+ * `so_mid`). Between 355 and 700 px: GUESS, the middle.
  */
-export const STANDOFF_MIN_REACH = 300;
+export const STANDOFF_MIN_REACH = 525;
+/**
+ * A (non-swarming) standoff hull backs off no farther than this times the
+ * reach of its SHORTEST working fixed weapon (gun, rocket or missile: not
+ * a turret), and flies in to it from beyond its band. MEASURED (reference
+ * ammohold, finding 4): the stock Fed Patrol Boat (180 px/s; five 350 px
+ * Medium Blasters, NovaJS 355, beside its 1,633-1,800 px Raven Rockets)
+ * held still 356-395 px out in six runs, whether it backed off from beside
+ * the player (where 3.7 s of its top speed is 666 px) or was provoked
+ * 1,490 px out and flew in; 380 / 355 = 1.07. Fits the other measured
+ * holds, where this is never the nearest: the kit discs' only weapons
+ * (700 / 1,200 px), round 2's 187 px TURRET beside a 1,200 px gun (held
+ * 462-528 px), the Phoenix (Frunch'ek, its short chaingun a quadrant
+ * turret), the Javelin (turret beams).
+ * GUESS that it is the short FIXED gun that pulls the hold in: one stock
+ * hull. Open question: is it the blasters' reach, or something about the
+ * Raven ROCKETS (Guidance 6) or the hull? A long-missile disc (one guided
+ * missile) held 1,430-1,800 px (far_mq / far_h). Unmeasured: a short fixed
+ * gun under STANDOFF_MIN_REACH beside a long one, shot from close by (this
+ * rule has it hold just past the short gun).
+ */
+export const STANDOFF_SHORT_GUN_FRACTION = 1.07;
+/**
+ * The provoked retreat never carries a standoff hull farther than this
+ * (px). MEASURED once (reference ammohold `fast_m`): a disc of 450 px/s
+ * (Speed 1000, Accel 1500) with a 3,300 px guided missile, shot beside the
+ * player, backed off to 1,034-1,056 px, not 3.7 s of its top speed (1,665
+ * px). Every slower hull measured backs off nearer than this. GUESS: one
+ * run, and a cap is only the simplest reading (the retreat may instead be
+ * shorter in time for a fast or quick-accelerating hull: the Patrol Boat's
+ * 380 px is also 2.1 s of its speed, where STANDOFF_SHORT_GUN_FRACTION
+ * reads it).
+ */
+export const STANDOFF_RETREAT_MAX = 1050;
 /**
  * ...and for a TURRET (wëap Guidance 3 / 4 / 7 / 8: it needs no nose on
  * its target), this. MEASURED: the stock Krypt Pod, whose one weapon is
@@ -227,8 +273,10 @@ export interface StandoffBand {
  * speed and whether it swarms: `far` is STANDOFF_REACH_FRACTION of its
  * longest weapon's reach (its submunitions' when they carry farther,
  * unless the hull swarms: then the weapon's own), `near`
- * STANDOFF_RETREAT_SECONDS of top speed, never past `far` for a swarming
- * hull nor past STANDOFF_APPROACH_FRACTION of that reach for any other.
+ * STANDOFF_RETREAT_SECONDS of top speed (never past STANDOFF_RETREAT_MAX),
+ * never past `far` for a swarming hull, nor, for any other, past
+ * STANDOFF_APPROACH_FRACTION of that reach or STANDOFF_SHORT_GUN_FRACTION
+ * of its shortest fixed weapon's.
  * Undefined when that longest weapon reaches under STANDOFF_MIN_REACH (a
  * fixed gun) or STANDOFF_MIN_TURRET_REACH (a turret): it attacks like any
  * other hull (a disc whose only weapon was the Javelin's 260 px FIXED beam
@@ -237,16 +285,13 @@ export interface StandoffBand {
  * off to `near` and otherwise holds where it is (GUESS).
  *
  * A weapon OUT OF AMMO is not counted (weaponStateHasRounds, against the
- * ship's synced `outfits`): its reach is nothing it can hit with. Matthew's
- * playtest, 2026-12-21: a stock Fed Patrol Boat (Flags2 0x0002; five
- * 355 px Medium Blasters, four 1,633 px Raven Rocket pods), a mission's
- * destroy target held in the system (so its 0x0080 out-of-ammo departure
- * never came), spent its Ravens and then held about 560 px out, the Ravens'
- * band, firing blasters that could not reach. With the Ravens left out it
- * stands off by its blasters instead. GUESS: the original's standoff was
- * only measured with every weapon loaded (reference "Standoff attacks",
- * both rounds); a hull that empties its long weapon there normally leaves
- * (reference bayammo), so what a held one does is unmeasured.
+ * ship's synced `outfits`): its reach is nothing it can hit with. MEASURED
+ * (reference ammohold, finding 3): a stock Fed Patrol Boat (Flags2 0x0002;
+ * five 355 px Medium Blasters, four 1,633 px Raven Rocket pods) kept in
+ * the system by mïsn ShipBehav 0 did not hold at the Ravens' reach once
+ * they were spent (Matthew's playtest, 2026-12-21, saw NovaJS do that),
+ * nor at the blasters': with the blasters under STANDOFF_MIN_REACH it made
+ * attack passes.
  */
 export function standoffBand(
     weapons: Iterable<readonly [string, StandoffWeapon]> | undefined,
@@ -255,17 +300,27 @@ export function standoffBand(
     StandoffBand | undefined {
     let longest: StandoffWeapon | undefined;
     let reach = 0;
+    // The shortest working FIXED weapon's own reach
+    // (STANDOFF_SHORT_GUN_FRACTION).
+    let shortestFixed = Infinity;
     for (const [, state] of weapons ?? []) {
+        if (state.count <= 0 || !weaponStateHasRounds(state, outfits)) {
+            continue;
+        }
+        if (!state.turreted && state.reach !== undefined
+            && state.reach < shortestFixed) {
+            shortestFixed = state.reach;
+        }
         const r = swarms ? state.reach : state.subReach ?? state.reach;
-        if (state.count > 0 && r !== undefined && Number.isFinite(r)
-            && weaponStateHasRounds(state, outfits)
+        if (r !== undefined && Number.isFinite(r)
             && (longest === undefined || r > reach
                 || (r === reach && !state.turreted))) {
             longest = state;
             reach = r;
         }
     }
-    const retreat = STANDOFF_RETREAT_SECONDS * Math.max(0, topSpeed);
+    const retreat = Math.min(STANDOFF_RETREAT_MAX,
+        STANDOFF_RETREAT_SECONDS * Math.max(0, topSpeed));
     if (longest === undefined) {
         return { near: retreat, far: Infinity };
     }
@@ -278,9 +333,12 @@ export function standoffBand(
     // any other backs off no farther than, and closes in to,
     // STANDOFF_APPROACH_FRACTION of it (the Vell-os Javelin), which only a
     // short-reach hull ever meets: a long gun's retreat is nearer.
+    // A short fixed gun aboard pulls a hull that does not swarm in to just
+    // past its reach (the Fed Patrol Boat's blasters, reference ammohold).
     return {
-        near: Math.min(retreat,
-            swarms ? far : STANDOFF_APPROACH_FRACTION * reach),
+        near: swarms ? Math.min(retreat, far)
+            : Math.min(retreat, STANDOFF_APPROACH_FRACTION * reach,
+                STANDOFF_SHORT_GUN_FRACTION * shortestFixed),
         far,
     };
 }
@@ -1111,12 +1169,19 @@ export const NpcSteeringSystem = new System({
                     }
                     // An inertial hull stops a turn-and-brake past where
                     // it lets go of the throttle, so its retreat ends that
-                    // much short of `near` to come to rest about there.
+                    // much short of `near` to come to rest about there:
+                    // the stop from the speed it is backing off at NOW
+                    // (not its top speed), so a hull sitting close in still
+                    // backs off. With the top speed, a hull whose stop is
+                    // nearly as long as `near` (the Patrol Boat: 346 of
+                    // 380 px; reference ammohold) never moved from beside
+                    // its target.
+                    const outward = Math.max(0, -closingSpeed);
                     const stopping = steering.inertialess
                         || !(steering.turnRate > 0)
                         || !(steering.acceleration > 0) ? 0
-                        : steering.speed * Math.PI / steering.turnRate
-                            + steering.speed * steering.speed
+                        : outward * Math.PI / steering.turnRate
+                            + outward * outward
                                 / (2 * steering.acceleration);
                     const inner = band.near - stopping - STANDOFF_HULL_BAND;
                     // (Only a swarming hull is still out here.)
