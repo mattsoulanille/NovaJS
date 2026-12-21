@@ -12,7 +12,8 @@
   },
   "include": [
     "src/**/*",
-    "server.ts"
+    "server.ts",
+    "server_main.ts"
   ],
   "exclude": [
     "node_modules",
