@@ -13,6 +13,7 @@ import {
 import { BeamDataComponent } from '../nova_plugin/combat/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { WeaponsStateComponent } from '../nova_plugin/ship/index.js';
+import { WARP_UP_SOUND, WARP_UP_X2_SOUND } from '../nova_plugin/travel/index.js';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { PREWARM_UI_SOUNDS, prewarmSounds, UiSoundEvent } from './ui_sound.js';
 import { SoundStartLimiter } from './sound_limiter.js';
@@ -195,8 +196,9 @@ function startPixiLoop(sound: Sound, volume: number): LoopVoice | undefined {
 
 /**
  * How a sound fitted to a span of simulation time (SoundEventData.fitMs)
- * plays: at `speed`, its length over fitMs (so it would span exactly
- * fitMs at 1x), starting `start` seconds into it.
+ * plays: at `speed`, `rateLengthS` (by default its own length) over fitMs,
+ * starting `start` seconds into it, so that it ENDS fitMs of simulation
+ * time after it starts, whatever the room speed.
  *
  * AT 1X the whole sound plays from its beginning and ends fitMs later:
  * the original's warp-up, which it resamples to fill the jump sequence
@@ -204,32 +206,60 @@ function startPixiLoop(sound: Sound, volume: number): LoopVoice | undefined {
  * snd 128, 6.08 s, played 1.30x for a normal hull and 2.08x for a
  * fast-jumping one, ending each time on the warp-out).
  *
- * ABOVE 1X (the room speed, a NovaJS feature the original lacks) the same
- * span of simulation time passes in 1/roomSpeed of the real time. The
- * rate stays the 1x one, because every other sound keeps its pitch at 2x
- * too; pitching this one to fit would put the hyperdrive an octave up.
- * Its END stays where the original puts it, on the departure, where the
- * warp-out takes over, so the BEGINNING is skipped: at 2x the second half
- * plays, the top of the rising sweep into the flash. Neither cut at the
- * departure (the sweep would stop halfway, the old 2x sound) nor rung on
- * over the warp-out: the quiet first half of the build-up is the part
- * least missed. Exported for tests.
+ * ABOVE 1X (the room speed; the original's 2x game speed, Caps Lock) the
+ * same span of simulation time passes in 1/roomSpeed of the real time.
+ * The original plays a DIFFERENT take at 2x, snd 129 "Warp up.x2"
+ * (4.21 s), at the 1x warp-up's rate, the hull's (1.302x normal, 2.08x
+ * fast), whole, from the press to the flash (reference "The jump sound at
+ * 2x (jumpsnd2x)"); that is DOUBLE_SPEED_TAKES' business, which passes
+ * the 1x sound's length as `rateLengthS` so the take keeps that rate.
+ * Every other sound keeps its pitch at 2x on the original too (the Light
+ * Blaster's snd 208 played 1.00x). The original's 2x sequence is 3.25 s
+ * of real time on a normal hull (129 at 1.302x); NovaJS's is half its 1x
+ * one, 2.33 s, so the take cannot play whole at that rate: its END stays
+ * on the departure, where the warp-out takes over, and its BEGINNING is
+ * skipped: half of 128's length plays (3.04 s of sound), so the first
+ * 1.17 s of 129, the quiet start of its ramp, on every hull. With no
+ * take (a sound that has none, or one not loaded), the sound itself plays
+ * the same way, its first half skipped at 2x. Exported for tests.
  */
 export function fittedPlayback(durationS: number, fitMs: number,
-    roomSpeed: number): { speed: number, start: number } {
+    roomSpeed: number, rateLengthS = durationS):
+    { speed: number, start: number } {
     if (!(durationS > 0) || !(fitMs > 0)) {
         return { speed: 1, start: 0 };
     }
     const scale = roomSpeed > 1 ? roomSpeed : 1;
+    const speed = (rateLengthS > 0 ? rateLengthS : durationS) * 1000 / fitMs;
     return {
-        speed: durationS * 1000 / fitMs,
-        start: durationS * (1 - 1 / scale),
+        speed,
+        start: Math.max(0, durationS - speed * fitMs / 1000 / scale),
     };
 }
 
 /**
+ * A fitted sound's double-speed take: what the original plays in its place
+ * at its 2x game speed. MEASURED (reference "The jump sound at 2x
+ * (jumpsnd2x)", 2026-12-21): the warp-up is snd 129 "Warp up.x2" at 2x,
+ * never 128, on a normal and a fast-jumping hull; 128 at 1x, never 129.
+ */
+const DOUBLE_SPEED_TAKES: ReadonlyMap<string, string> = new Map([
+    [WARP_UP_SOUND, WARP_UP_X2_SOUND],
+]);
+
+/** The take of `id` to play at `roomSpeed` (DOUBLE_SPEED_TAKES), if it
+ * has one and it is loaded; otherwise `id` itself. */
+function fittedTake(id: string, roomSpeed: number,
+    displayAssets: DisplayAssetDataInterface): string {
+    const take = roomSpeed > 1 ? DOUBLE_SPEED_TAKES.get(id) : undefined;
+    return take !== undefined
+        && displayAssets.data.Sound.getCached(take)?.isLoaded ? take : id;
+}
+
+/**
  * Plays `id` once, fitted to `fit.fitMs` of simulation time when given
- * (fittedPlayback). Not while the context is auto-paused (window blurred):
+ * (fittedPlayback; above 1x its double-speed take, fittedTake). Not while
+ * the context is auto-paused (window blurred):
  * nothing would be heard, every such play would hold an instance on the
  * suspended context — draining the pool that keeps loops off fresh
  * instances (startPixiLoop) — and the whole backlog would burst out at
@@ -238,13 +268,16 @@ export function fittedPlayback(durationS: number, fitMs: number,
 function playOneShot(id: string, displayAssets: DisplayAssetDataInterface,
     volume: number, limiter: SoundStartLimiter, frame: number,
     fit?: { fitMs: number, roomSpeed: number }) {
-    const maybeSound = displayAssets.data.Sound.getCached(id);
+    const playId = fit ? fittedTake(id, fit.roomSpeed, displayAssets) : id;
+    const maybeSound = displayAssets.data.Sound.getCached(playId);
     if (maybeSound && !audioPaused(maybeSound)
-        && limiter.allow(id, frame)) {
+        && limiter.allow(playId, frame)) {
         maybeSound.volume = volume;
         if (fit) {
+            // The take keeps the rate the 1x sound would have had.
+            const oneX = displayAssets.data.Sound.getCached(id);
             maybeSound.play(fittedPlayback(maybeSound.duration, fit.fitMs,
-                fit.roomSpeed));
+                fit.roomSpeed, oneX?.duration ?? maybeSound.duration));
         } else {
             maybeSound.play();
         }
@@ -269,13 +302,20 @@ function soundPlaying(id: string, displayAssets: DisplayAssetDataInterface) {
 
 /**
  * Cut a sound off (e.g. the warp-up must not ring out over the system the
- * ship just jumped into). Never limited: silencing must always be allowed
- * to happen. @pixi/sound stops every instance of the sound, so a loop of
- * the same id stops too — LoopPlayback notices and restarts it next frame
- * if it is still wanted.
+ * ship just jumped into), and its double-speed take with it. Never
+ * limited: silencing must always be allowed to happen. @pixi/sound stops
+ * every instance of the sound, so a loop of the same id stops too —
+ * LoopPlayback notices and restarts it next frame if it is still wanted.
  */
 function stopSound(id: string, displayAssets: DisplayAssetDataInterface) {
     displayAssets.data.Sound.getCached(id)?.stop();
+    // Its double-speed take, if that is what is playing (fittedTake).
+    const take = DOUBLE_SPEED_TAKES.get(id);
+    const takeSound = take === undefined ? undefined
+        : displayAssets.data.Sound.getCached(take);
+    if (takeSound && takeSound.instances.length > 0) {
+        takeSound.stop();
+    }
 }
 
 /** The bridged channels: one-shots play, stops stop, loops are noted. */

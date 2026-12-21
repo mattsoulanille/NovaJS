@@ -355,12 +355,20 @@ const ALIGNED_TOLERANCE = 1e-9;
 // on a fast-jumping one (shïp Flags 0x0004) and 0.91x (6.69 s) on a slow
 // one (0x0001), whose whole sequences are that much shorter or longer,
 // and ends exactly where 130 starts, at the departure (the white flash).
-// 129 never played, whatever the hull's jump speed. Both sounds are as
-// loud as each other. NovaJS's clock and warp-up scale by the hull's jump
-// rate the same way (jumpTimings: WARP_UP_MS / rate, 0.912 / 1.693 /
+// 129 never played at 1x, whatever the hull's jump speed. Both sounds are
+// as loud as each other. NovaJS's clock and warp-up scale by the hull's
+// jump rate the same way (jumpTimings: WARP_UP_MS / rate, 0.912 / 1.693 /
 // 2.084x for slow / semi-fast / fast), so the warp-up still ends on the
-// departure.
+// departure. AT THE ORIGINAL'S 2X GAME SPEED (Caps Lock; reference "The
+// jump sound at 2x (jumpsnd2x)", 2026-12-21) the warp-up is 129 instead,
+// whole, at the same hull rate (1.302x normal, 2.08x fast), from the
+// press to the flash, and 130 follows at its own rate as at 1x. The
+// simulation still names 128; the display plays the 2x take
+// (display/sound_plugin.ts fittedTake).
 export const WARP_UP_SOUND = 'nova:128';
+/** The warp-up's double-speed take, played in WARP_UP_SOUND's place when
+ * the room runs above 1x (display-side only). */
+export const WARP_UP_X2_SOUND = 'nova:129';
 export const WARP_OUT_SOUND = 'nova:130';
 /** How long the warp-up lasts (simulation ms): it ENDS at the departure,
  * so it starts this long before it. MEASURED (jumpsnd): 128 ran 4.666 s

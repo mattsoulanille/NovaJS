@@ -40134,7 +40134,9 @@ Two departures from the original, with reasons:
   between ('flash' mode). The warp-out is tied to the departure, so the
   two sounds still join with no gap as they do on the original; the bang
   then comes ahead of the white by the load's length.
-- **2x (a NovaJS feature: the original has none).** The 2x sequence
+- **2x (a NovaJS feature: the original has none; WRONG, corrected by
+  "The jump sound at 2x (jumpsnd2x)" below: the original's 2x is Caps
+  Lock, and there it plays snd 129).** The 2x sequence
   passes in 2.33 s of real time, half the warp-up's 4.67 s at its 1x
   pitch. Chosen: keep the 1x pitch and anchor the END on the departure,
   skipping the first half (the room speed comes from the display clock's
@@ -40191,6 +40193,162 @@ with sound, `recording.audio.mka`, `recording.events.json`,
 output was Built-in Output (default and system) after the runs
 (`audio_after.json`); `novaref recover` ended clean (Matt matches its
 backup, no leftovers).
+
+### The jump sound at 2x (jumpsnd2x), NOVAREF_OWNER=jumpsnd2x: the original's 2x game speed is Caps Lock; at 2x the warp-up is snd 129 "Warp up.x2", never 128, played WHOLE at the hull's 1x rate (1.302x normal, 2.081x fast), from the press (after the brake from cruise) to the white flash, so the 2x sequence lasts 3.25 s of real time on a normal hull (2.08 s fast), not half of 1x's 4.75 s; 130 follows at its own rate, as at 1x; other sounds keep their pitch at 2x (the Light Blaster 1.00x); the stock Mod Starbridge at 1x plays 128 at 2.08x from within 2-3 frames of `j`, before its turn ends, and from cruise once the brake is down to about 60-70 px/s (2026-12-21)
+
+**Question** (Matthew via the hub, 2026-12-20): playing the stock Mod
+Starbridge (shïp 165, a fast-jump hull, Turn 2.09 rad/s: 1.5 s for a half
+turn) at 2x, "the warp-up doesn't sound correct". His guess: the original
+plays it from the start and just cuts it when the jump ends. Also: the
+jumpsnd entry's claim that the original has no 2x speed is wrong.
+
+**The 2x setting** (Matthew, 2026-12-20): the original's double game
+speed is on while **Caps Lock** is set; there is no preference for it.
+novaref sets it with `novaref capslock on|off` and a `{"capslock": true}`
+scenario step (IOKit `IOHIDSetModifierLockState`: the HID system's lock
+state, which the game reads; its alpha-shift flag followed every time).
+The run's cleanup and `novaref recover` turn it off. Checked that it
+works: a Light Blaster bolt crossed the screen at about 416 px/s at 1x
+and about 950 px/s after `capslock on`, in the same run (one bolt each;
+the 60 fps capture's frame times are too coarse for a better ratio than
+2-2.3x).
+
+**Rig** (`~/.local/share/novaref/evidence/20261220-jumpsnd2x/`: `scen/`,
+`pilots/`, `plugins/`, `tools/`; no kit ids). jumpsnd's: the Kit Chain
+(sÿst 1469-1472) from its start decoration (spöb 1096), recorded at 60
+fps with sound (BlackHole), keys frame-stamped. Pilots: the inertialess
+Kit Lancer (shïp 703) with one Light Blaster (wëap 128, snd 208), and the
+stock Mod Starbridge (shïp 165).
+- `js2_normal`: Kit Lancer (Flags 0); three shots at 1x, `capslock on`,
+  three shots at 2x, then six cycles of `\ j` with Down held 2.5-7.5 s
+  after the press.
+- `js2_fast`: the zz_jumpsnd_fast Kit Lancer (Flags 0x0004, jumpsnd's
+  plug-in) at 2x, six cycles with Down from 1.0 s (Down from 2.5 s let the
+  first attempt coast into Kit Chain Bravo's no-jump zone after two jumps).
+- `sb1` (x4, 1x) / `sb2` (x2, 2x): the Mod Starbridge; Left held 1.5 s at
+  rest (so the jump needs a turn of 90-180 degrees: its heading after
+  Enter Ship varies), `\ j`, then `\ j` tapped every 0.8 s from the
+  arrival: each run is one jump from rest and two chained from cruise
+  (each arrival coasting at about 200 px/s).
+
+Analysis: `analysis/snd_timewarp.mjs` (new in the repo, jumpsnd's
+ratescan + timewarp rebuilt: a rate scan, then each 0.15 s piece of the
+snd located at that rate and a line through the pieces at NCC >= 0.85);
+`tools/flashes.mjs` (the one white frame), `tools/analyze.sh` and
+`tools/sb.sh` (+ `summary.mjs` / `sbsum.mjs`) per run, `tools/bolt.py`
+(the bolt), `tools/starspeed.mjs` (the star field's speed).
+
+| run | jumps | `j` to the flash | warp-up | its rate | starts after `j` | sound times heard | its end vs 130's start | 130 |
+|---|---|---|---|---|---|---|---|---|
+| js2_normal (2x) | 6 | 3.247-3.309 s | **129** (128: best NCC 0.06 at any rate 0.8-5x) | **1.3018-1.3021** | +18..+38 ms | 0.9-4.2 s (all of it: the first 0.9 s is near silent, RMS <= 0.009) | -21..+12 ms | 1.0006-1.0010, whole, 5-21 ms before the white frame |
+| js2_fast (2x) | 6 (+2 in the first attempt) | 2.075-2.079 s (2.072 / 2.091) | **129** | **2.0801-2.0818** | +24..+38 ms | 0.9-4.2 s | -15..-4 ms | 1.0006-1.0009, whole, 11-23 ms before |
+| sb2 Mod Starbridge (2x), from rest | 2 | 2.065 / 2.078 s | **129** | 2.080 / 2.081 | +28 / +15 ms | 0.9-4.2 s | +7 / -25 ms | 1.0006-1.0009 |
+| sb2, from cruise | 4 | (chained) | **129** | 2.0795-2.0814 | 1.14-1.45 s after the arrival's flash | 1.65-4.2 s (the start is under the last 130) | -26..-3 ms | 1.0007-1.0010 |
+| sb1 Mod Starbridge (1x), from rest | 4 | 2.983-3.035 s | 128 | **2.074-2.084** | **+21..+44 ms**; the turn ran until 0.8-1.2 s after `j` | 0-6.0 s | -41..-12 ms | 1.0008-1.0011, 29-35 ms before |
+| sb1, from cruise | 8 | (chained) | 128 | 2.0802-2.0812 | 1.82-2.10 s after the arrival's flash | 0.6-6.0 s | -34..-2 ms | 1.0006-1.0010 |
+
+Light Blaster (snd 208, 0.418 s): 1.0006-1.0026x at 1x and 1.0027-1.0039x
+at 2x (8 pieces each, whole, 21-59 ms after Space): **not pitched at 2x**.
+
+**Findings.**
+1. **At 2x the warp-up is snd 129 "Warp up.x2", not 128.** All 20 jumps
+   at 2x (normal, fast and the Mod Starbridge, from rest and from cruise)
+   played 129, and no 128 at any rate. At 1x it is 128 (jumpsnd: 129
+   never played; the Starbridge here: 128 in all 12).
+2. **129 plays whole at the hull's 1x rate**, 1.302x on a normal hull and
+   2.081x on a fast one: the same rates as 128 at 1x (jumpsnd's 1.3026 /
+   2.085). It is not fitted to a halved clock (that would be 2.6x / 4.2x)
+   and nothing is skipped or cut: the time-warp lines run from its silent
+   start, about 20-30 ms after `j` from rest, to its end, which lands where
+   130 starts (within 26 ms), on the white flash.
+3. **So the 2x jump sequence is longer in game time.** `j` to the flash
+   took 3.25-3.31 s of real time on a normal hull at 2x (1x: 4.73-4.76 s)
+   and 2.07-2.09 s on a fast one (1x: 2.98-3.04 s): 0.69 of 1x, the
+   length ratio of 129 to 128 (4.209 / 6.078 = 0.69), not 0.5. In 2x game
+   time that is about 6.5 s for a normal hull. Each sequence lasts as long
+   as its warp-up at the hull's rate (6.078 / 1.3026 = 4.67 s at 1x,
+   4.209 / 1.302 = 3.23 s at 2x), plus the 20-40 ms before it starts.
+4. **The warp-out is 130 at its own rate, whole, at the flash, at 2x as at
+   1x** (1.0006-1.0011, the recording clock's offset; 10-60 ms before the
+   white frame).
+5. **Other sounds keep their pitch at 2x** (the Light Blaster: 1.00x).
+6. **The Mod Starbridge at 1x** (step 3 of the brief): from rest, 128 at
+   2.074-2.084x began 21-44 ms after `j`, while the hull was still
+   turning (90-180 degrees, finished 0.8-1.2 s after `j`), and ended on the
+   flash, 2.98-3.04 s after `j`: the fast-jump timing jumpsnd measured on
+   the Kit Lancer, unchanged by a slow turn. From cruise it began 1.8-2.1 s
+   after the arrival's flash; in one jump timed against the star field
+   (`runs/20261221-000047-sb1/stars_c1.txt`) it began at the frame the
+   background's speed came down to about 60-70 px/s from 200 (the stop speed: the jump brake done, by
+   NovaJS's JUMP_STOPPED_SPEED), the ship braking on to about 20 px/s
+   before its burn. NovaJS's 1x rules match all of this (the warp-up on
+   the clock, from the stop speed, not waiting for the turn, at
+   WARP_UP_MS / rate = 2.084x for shïp 165's rate 1.6): nothing to fix.
+
+Confidence: high for 1, 2, 4, 5 (20 jumps at 2x, 10-37 matched pieces
+each at NCC >= 0.85; one shot pitch per speed, 3 shots each); high for
+3's real-time lengths, medium for the game-time reading (the 2x speed
+itself was checked on one bolt only).
+
+**NovaJS before (main c4a11540).** At 2x `display/sound_plugin.ts`
+`fittedPlayback` played 128 at its 1x rate (1.3024x for a normal hull)
+with its first HALF skipped (start 3.04 s), so it ended on the departure,
+2.33 s of real time after its start; the comment said the original had no
+2x. Wrong sound (128, not 129); the sweep began halfway up.
+
+**Applied.** `nova_plugin/travel/jump_plugin.ts`: `WARP_UP_X2_SOUND`
+('nova:129'). `display/sound_plugin.ts`: a fitted sound above 1x plays its
+double-speed take (`DOUBLE_SPEED_TAKES`: 128 -> 129, when 129 is loaded;
+`fittedTake`) at the rate the 1x sound would have had (`fittedPlayback`'s
+new `rateLengthS`: 128's length over fitMs, so the hull's rate), its END
+on the departure; stopping 128 (the departure's handover, a cancelled
+jump) stops a playing 129 too. `display/jump_fade_plugin.ts` warms 129
+with 128 and 130. The simulation still names 128 (no wire or protocol
+change). Specs: `sound_plugin_test.ts` ("plays the 2x take at 2x, at the
+1x rate, ending on the departure", "stops the 2x take with the warp-up",
+"keeps the 1x sound, its first half skipped, without the take", the
+`rateLengthS` fallback).
+
+One departure from the original, with its reason (a ruling for Matthew,
+not changed here): **NovaJS's 2x jump sequence is half its 1x one** (2.4 s
+of real time for a normal hull; JUMP_CLOCK_MS is simulation time, and the
+simulation does not know the room speed), where the original's lasts
+3.25 s (finding 3). So 129 at the hull's rate (3.23 s) does not fit:
+what plays is its last 3.04 s (half of 128's length at that rate, on
+every hull), the first 1.17 s of 129 (the quiet start of its ramp, RMS
+below 0.03) skipped. Kept: the sound, its pitch, its end on the departure
+and the join with 130. Matching the original fully would make a 2x room's
+jump clock (and warp-up) about 1.39x longer in simulation time
+(JUMP_CLOCK_MS x 0.69 x 2), a room rule the simulation would have to read.
+
+**Headless check** (`packages/nova/scripts/jump_sound_browser.mjs`, now
+also hooking 129 and checking that the jump fade plugin warmed it; own
+server, `--mute-audio`, Sol -> nova:162 from cruise at 180 px/s):
+
+| hull, room speed | warp-up play | options | sim ms before the departure | 130 | captured audio (snd_timewarp on the .f32) |
+|---|---|---|---|---|---|
+| Shuttle (rate 1), 1x | 128, 2,271 ms after `j` (after the brake) | speed 1.3024, start 0 | 4,667 | at the departure; 128 stopped there | 128 at 1.3024x, 0-6.0 s of it (40 pieces, NCC >= 0.95), its end 5 ms past 130's start; no 129 |
+| Shuttle, 2x | **129**, 1,147 ms after `j` | speed 1.3024, start 1.170 | 4,650 | at the departure; 128 and 129 stopped there | **129 at 1.3024x from 1.2 s of it to its end** (20 pieces, NCC >= 0.97), its end 8 ms past 130's start; no 128 (best NCC 0.05); 130 whole at 1.0x |
+| Mod Starbridge (shïp 165, rate 1.6), 1x | 128, 2,339 ms after `j` | speed 2.0838, start 0 | 2,917 | at the departure | 128 at 2.0816x, 0-6.0 s (38 pieces), its end 5 ms past 130's start; 130 whole at 1.0x |
+| Mod Starbridge, 2x | **129**, 1,172 ms after `j` | speed 2.0838, start 1.170 | 2,917 | at the departure | **129 at 2.0838x from 1.2 s to its end** (20 pieces, NCC >= 0.91), its end 3 ms before 130's start; no 128; 130 whole at 1.0x |
+
+Every check passed in each run (one warp-up play and no play of the other
+take, 129 warmed before the jump, the fitted rate and start, the take
+over or stopped at the departure, the hull clock, the warp-out at the
+departure); no console errors. The white frame came 294-521 ms after the
+warp-out (the load). Screenshots `jump_{1x,2x,nova165_1x,nova165_2x}_
+{warpup,departed,arrived}.png` in the agent's scratch folder (not kept).
+
+**Evidence:** `~/.local/share/novaref/evidence/20261220-jumpsnd2x/` on
+argosy: `runs/20261220-235126-js2_normal`, `-20261221-000203-js2_fast`
+(`-20261220-235636-js2_fast`: the first attempt, 2 jumps), `-000047-sb1`,
+`-000404-sb1`, `-000633-sb1`, `-000902-sb1`, `-000518-sb2`, `-000748-sb2`
+(each: `recording.mp4` with sound, `recording.audio.mka`,
+`recording.events.json`, `flashes.json`, `tw128.json` / `tw129.json` /
+`tw130.json` (`tw208.json` in js2_normal), `summary.json`, shots);
+`tools/`, `scen/`, `pilots/`, `plugins/`, `recover.json`. `novaref
+recover` ended clean (Caps Lock off, Matt matches its backup, no
+leftovers); seal's output is Built-in Output.
 
 ### Murk and fades (murk), NOVAREF_OWNER=murk: the screen is RGB555; a murky object is drawn at ONE of 32 levels, n = 32 - floor(murk * d^2 / 82944), each 5-bit channel scaled with a floor (floor(src * n / 32)), no dither, no stipple, no haze, with a small background term OR-ed in; the falloff starts at the ship and is gone at 1629 / sqrt(murk) px (163 px at murk 100); cloaks are a different blend, with what is behind the ship (2026-12-03)
 
