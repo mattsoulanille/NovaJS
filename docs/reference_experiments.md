@@ -42485,6 +42485,151 @@ with "none" and -1 as controls).
 
 **Evidence:** `~/.local/share/novaref/evidence/20261220-w56/` `runs/f_*`, `f_sheet.png`.
 
+### A dry standoff hull that is held, and standoff fire beyond 1,200 px (ammohold), NOVAREF_OWNER=ammohold: a stock Fed Patrol Boat (Flags2 0x0002 + 0x0080) leaves about 12 s after its last Raven whether or not it is a mission's destroy target; only mïsn ShipBehav 0 keeps it, and then it fights on with its blasters in close attack passes (0 to ~440 px), never holding still; loaded, it holds still about 380 px out (500-600 px when it arrives from afar); a standoff disc whose guided missile reaches 3,300 px holds still at 1,430 or 1,800 px and fires every round from there (2026-12-21)
+
+**Questions** (the hub, for branch `t3/fix-empty-ammo-standoff`):
+1. NovaJS keeps a mission's destroy target (ShipGoal 0) in its system
+   (`N/nova_plugin/missions/mission_ship_spawn.ts`, "SPECIAL SHIPS WITH AN
+   OUTSTANDING GOAL DO NOT LEAVE THE SYSTEM", a GUESS), which overrides the
+   hull's 0x0080 out-of-ammo departure (bayammo). What does the original's
+   stock Fed Patrol Boat (shïp 142: 5 Medium Blasters, 4 Raven Rocket pods
+   with 60 rockets; Flags2 0x008A) do as a ShipGoal 0 / ShipBehav 0 target
+   once its Ravens are spent, and how far out does it hold before and after?
+   Controls: ShipGoal -1, and the same hull as ordinary traffic.
+2. NPCs fire only within a flat 1,200 px (`NPC_FIRE_RANGE`,
+   `N/nova_plugin/npc/npc_fire_control.ts:28`), but a standoff hull holds
+   anywhere within its longest weapon's reach (standoff round 2). Does a
+   loaded standoff hull whose missiles reach well past 1,200 px fire from
+   its hold, or close in?
+
+**The data.** wëap 129 Medium Blaster: unguided, Speed 1400, Duration 25
+(350 px; NovaJS 355). wëap 138 Raven Rocket: Guidance 6 (rocket), Speed
+1500, Duration 120 (1,800 px at full speed; NovaJS's accelerating rocket
+1,633), AmmoType 10, Reload 15, 8 shield / 12 armor. shïp 142: Speed 400,
+Accel 600, Turn 55, InherentAI 3; its outfits are an Afterburner and a
+Military IR Jammer (no extra ammo).
+
+**Rig** (`scripts/novaref/kits/yb_ammohold.mjs`, run-only overrides, no new
+kit ids: kit düde 632, mïsn 979, shïp 760 / 763, spöb 2101, sÿst 2100,
+stock shïp 142, stock wëap 135). The player is the inertialess Kit Lancer
+Heavy (763) with its shield cut to 1,000 (armor 30,000, no recharge), so
+every Raven (8 shield) and every test missile (15) shows on the status
+bar's 154 px shield line; he sits on Kit Port and never moves. Pilot
+`novaref-ammohold` (bit 9020: mïsn 979 is offered at Kit Port). The Patrol
+Boat is düde 632 of the always-hostile gövt 362. Positions from the HUD
+radar at 2 samples a second (32.4 px a radar px: Kit Market at 900 / 1,500
+/ 1,800 px reads 27.5-27.8 / 45.5-46 / 55.5-56 radar px), on screen from
+the red target brackets once a second (`analysis/brackets.mjs`);
+`evidence/.../tools/track.mjs`, `rad.py`, `visits.py`, `summ.py`.
+
+| run | ship | how it is placed | loaded: where it holds | when the Ravens / missiles are spent |
+|---|---|---|---|---|
+| `g0` | Patrol Boat, 12 Ravens | mïsn ShipGoal 0, ShipBehav 0, ShipStart -1 (on Kit Port, beside the player) | (spent before the recording began) | **stays**: attack passes through the player for 230 s, on-screen distance p10 / 50 / 90 **25 / 157 / 248 px**, never past 437 px (radar); the shield to 0 by 132 s, then the armor falls slowly (blaster hits) |
+| `gm1` | the same | ShipGoal **-1**, ShipBehav 0 | (the same) | **stays**: the same passes, **69 / 172 / 273 px**, max 437 |
+| `g0e` / `gm1e` | the same, recorded from the Leave | ShipGoal 0 / -1, ShipBehav 0 | backs straight off north to **356-389 px** (4-7 s), holds still there firing (shield 148 -> 100 / 102) | at 10-11 s turns in; **stays**, passes to the end (220 s): **45 / 169 / 274** and **24 / 160 / 260 px**, max 437 / 457 |
+| `g0s` | stock 60 Ravens, recorded from the Leave | ShipGoal 0, ShipBehav 0 | the same: **373-389 px**, still, 8-22 s; the shield 148 -> 0 in 13 s | from 22 s passes for 270 s: **43 / 175 / 277 px**, max 437; never leaves |
+| `g0b` | 12 Ravens | ShipGoal **0**, ShipBehav **-1** | **373-389 px**, still, 7-11 s | at 11 s flies straight away north (486 -> 1,231 px by 20 s) and **jumps out** at 22-23 s (1,490 -> 2,430 px in 1 s) |
+| `gbb` | 12 Ravens | ShipGoal -1, ShipBehav -1 | **373-389 px**, still, 7-10 s | the same: straight away north, **jumps out** at 22 s |
+| `traf` | 12 Ravens | ordinary sÿst 2100 traffic (avgShips 1), no mission | five visits: arrives, stops and **holds still at 500-600 px** (medians 562 / 596 / 562 / 502 / 584) firing | every visit: **jumps out** 10-20 s after arriving, straight away from the player; the next one arrives 15-30 s later |
+| `far_pb` | stock 60 Ravens, neutral gövt 363 | ShipGoal / Behav -1, ShipStart -2 on Kit Market moved to 1,500 px; tickled | (it came in before the tickle reached it) stopped at **324 px**, still, 9-24 s; the shield 148 -> 0 | 27 s: straight out east, **jumps** at ~39 s |
+| `far_pbq` | the same, tickled at once (Leave, Tab and the tickle in one keys step) | at **1,490 px** when the tickle lands | does **not** hold out there: flies straight in (Ravens hitting at 875-616 px), through the player, and **holds still at 382-395 px** on the far side, 22-33 s | 34 s: straight out west, **jumps** at 46 s |
+| `far_m` | disc (shïp 760, Speed 300) Flags2 0x0002, ONE weapon: the stock Radar Missile made 3,300 px (Duration 300), 40 rounds; neutral gövt 363 | ShipStart -2, Kit Market at 1,800 px; tickled | (it had come in to ~1,270 px before the tickle) **holds still at 601-666 px**, 8-80 s, missile hits all along | (no 0x0080) flies in to Kit Port under the player, sits there ~12 s, flies off south-west and jumps out about 35 s after its last hit |
+| `far_mq` | the same, tickled at once | at ~1,600 px when the tickle lands | **holds still at 1,426-1,442 px for 74 s (10-84 s), firing: the player's shield falls steadily from 16 s** (148 -> 62, about 37 missiles of 40) | flies in to Kit Port, then away (as `far_m`) |
+| `fast_m` | the far_m disc at Speed 1000 / Accel 1500 | ShipStart -1 (beside the player), tickled at once | backs straight off to **1,034-1,056 px** and holds still, 10-84 s, firing (148 -> 58) | jumps out at once (86 s) |
+| `far_h` | the far_m disc of the always-HOSTILE gövt 362 | ShipStart -2 on Kit Market at 1,800 px, never tickled | **never moves off the Market: 1,798-1,814 px for the whole run, firing from t = 0** (148 -> 58 by 69 s) | stays parked on the Market, still targeted, to the end (185 s); its radar blip turned from red to blue |
+
+**Findings.**
+1. **The destroy goal does not keep a dry 0x0080 hull in the system.** As a
+   ShipGoal 0 target with ShipBehav -1 (`g0b`) the Patrol Boat left exactly
+   like a goal-less mission ship (`gbb`), and like the traffic (`traf`,
+   five visits) and the neutral far rigs: about 1 s after its last Raven it
+   turned straight away from the player and jumped out 12-15 s after its
+   last hit (`g0b` 12, `gbb` 12, `far_pb` 12-15, `far_pbq` 13 s).
+2. **ShipBehav 0 ("always attack the player") is what keeps it**: with
+   ShipBehav 0, goal 0 or -1 (`g0`, `gm1`, `g0e`, `gm1e`, `g0s`: five
+   runs, 230-290 s after the last Raven each), it never left; it fought on
+   with its Medium Blasters.
+3. **Dry, it makes attack passes, not a still hold**: straight in through
+   the player and out to about 250-440 px, turn, back (on-screen distance
+   p50 157-175 px, p90 248-277, never past 437-457 px), a pass every 8-9 s,
+   as round 1's standoff hulls whose only gun was a 150 / 250 px fixed gun.
+   So a standoff hull whose longest WORKING weapon is a 350 px fixed gun
+   does not stand off, and an empty launcher does not count (it did not
+   hold at the Ravens' reach either).
+4. **Loaded, it holds still about 380 px out**: 356-395 px in six runs
+   (started beside the player and backed straight off for about 4-5 s, or,
+   provoked at 1,490 px, flew in through the player and backed off on the
+   far side); 500-600 px in the traffic visits (still-sample medians
+   502-596 px: arriving from afar, it stopped there); 324 px once (`far_pb`, it came in on its own and was
+   then provoked). It fires the Ravens from there (they reach 1,633-1,800
+   px). So the Patrol Boat does NOT hold anywhere within its longest
+   weapon's reach: provoked at 1,490 px, inside the Ravens' reach, it came
+   all the way in (`far_pbq`, one run).
+5. **Beyond 1,200 px a standoff hull fires**: the disc with the 3,300 px
+   guided missile fired its whole magazine from 1,426-1,442 px (`far_mq`,
+   provoked there) and from 1,798-1,814 px (`far_h`, an on-sight hostile
+   that never moved off its start), and from 1,034-1,056 px (`fast_m`),
+   without closing in. With the same disc provoked near 1,270 px it came in
+   to 601-666 px (`far_m`, one run). So the guided-missile disc holds where
+   it is when far out; the Raven Patrol Boat does not (finding 4): the
+   weapon or the hull makes the difference, not measured further.
+6. Side finding (a dry standoff hull WITHOUT 0x0080): the neutral provoked
+   discs stopped attacking once their missiles were spent and left the
+   system 2-35 s later (`far_m` and `far_mq` by way of Kit Port, `fast_m`
+   at once); the always-hostile one (`far_h`) stayed parked where it was,
+   not attacking, its radar blip blue, for 115 s.
+
+**NovaJS (main 07196afb, with `t3/fix-empty-ammo-standoff` merged): mismatches.**
+- **M1, the goal hold** (`N/nova_plugin/missions/mission_ship_spawn.ts`,
+  the "SPECIAL SHIPS WITH AN OUTSTANDING GOAL DO NOT LEAVE THE SYSTEM" block
+  and `npc.departAt = MISSION_SHIP_NO_DEPART_MS` + `SystemHoldComponent
+  {reason: 'missionGoal'}` for every goal but chase-off / none / observe;
+  `N/nova_plugin/npc/npc_decision.ts` skips the 0x0080 departure while
+  `held`): a ShipGoal 0 target whose ammo is spent leaves on the original
+  (`g0b`, finding 1). The GUESS is wrong at least for the 0x0080 departure.
+- **M2, ShipBehav 0** (`npc_decision.ts`, the 0x0080 departure guard
+  `!held && npc.mode !== 'flee' && protectee === undefined`): a ShipBehav 0
+  mission ship with ShipGoal -1 is not held, so NovaJS sends it away when
+  dry; the original keeps it fighting (`gm1`, `gm1e`, finding 2). With
+  ShipGoal 0 NovaJS keeps it only through M1's hold.
+- **M3, the dry hold** (`N/nova_plugin/npc/npc_steering.ts` `standoffBand`
+  after a371846c, and `STANDOFF_MIN_REACH` 300): with the Ravens empty the
+  band comes from the 355 px Medium Blaster, a fixed gun above 300 px, so
+  NovaJS stands off and holds still at 0.7-0.9 x 355 (about 250-320 px);
+  the original makes attack passes out to about 440 px (finding 3). The
+  measured bracket for a FIXED gun's standoff cut-off is now 350-700 px
+  (350 made passes here; round 1's 700 px gun held), not 250-360.
+  a371846c's other half matches: the empty launcher does not set the band.
+- **M4, the loaded hold** (`standoffBand`: `near` = 3.7 s x top speed,
+  `far` = 0.9 x 1,633 = 1,470 for the Patrol Boat; between them it holds
+  where it is): the original Patrol Boat holds 356-395 px after backing off,
+  500-600 px arriving, and comes in from 1,490 px (finding 4). NovaJS's
+  `near` for Speed 400 (180 px/s, `ShipSpeedConversionFactor` 0.45) is
+  666 px (Matthew's playtest saw ~560 px), and a Patrol Boat provoked at
+  1,490 px would sit at about 1,470 px.
+- **M5, the fire range** (`NPC_FIRE_RANGE` 1,200,
+  `N/nova_plugin/npc/npc_fire_control.ts:28` and `:309`): the original disc
+  fired from 1,034-1,814 px (finding 5). NovaJS never fires past 1,200 px,
+  while `standoffBand` lets that disc hold anywhere up to 0.9 x 3,300 =
+  2,970 px: a hold between 1,200 and 2,970 px is a silent one in NovaJS,
+  and the reference's own `far_h` / `far_mq` rigs would never fire.
+- Side finding 6 is not modelled (a dry standoff hull without 0x0080 keeps
+  its band in NovaJS); it rests on four runs with two outcomes.
+- Matches: the traffic and ShipBehav -1 mission Patrol Boats' 0x0080
+  departure (`npc_out_of_ammo.ts`, guns not counted).
+
+Confidence: high for findings 1-3 (two ShipBehav -1 runs that left, five
+ShipBehav 0 runs that stayed, the traffic's five visits; the passes in all
+five); high for 5 (three runs, three distances, steady hits on the shield
+line); medium for 4 (the 380 px hold in six runs is firm; the
+come-in-from-1,490 px is one run, and why the Patrol Boat and the disc
+differ is not known); medium-low for 6.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261221-ammohold/`
+(`runs/<ts>-ah_<rig>/`: `recording.mp4`, `recording.events.json`, shots,
+`track.jsonl`, `brackets.jsonl`; `scen/`, `plugins/`, `pilots/ah.json`;
+`tools/` gen.mjs, queue.sh, track.mjs, rad.py, visits.py, summ.py).
+
 ## Pending
 
 | id | question | status |
