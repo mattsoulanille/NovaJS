@@ -20,6 +20,9 @@ import { SocketChannelServer } from './socket_channel_server.js';
 import { SocketMessage } from './socket_message.js';
 import { liveWireFingerprint, socketCodecFor } from './wire_schemas.js';
 
+/** More records than one burst allows (#473's rate specs). */
+const OVER_BURST = RELAY_INPUTS_BURST * 2;
+
 const CONTROL: SimulationInput[] = [
     { kind: 'control', events: [{ action: 'accelerate', state: 'start' }] },
 ];
@@ -238,12 +241,13 @@ describe('RollbackRelay', () => {
 
             // Oversized drops charged the peer's budget: 3 records sent so far
             // (2 dropped + 1 accepted). Spending the remaining burst on
-            // oversized records exhausts it so the next valid record is dropped.
-            const oversized: SimulationInput[] = [
-                { kind: 'setJumpRoute', route: ['z'.repeat(RELAY_INPUTS_MAX_BYTES + 1)] },
-            ];
+            // dropped records exhausts it so the next valid record is dropped.
+            // (Over-count records rather than more oversized ones: a burst of
+            // multi-MiB strings would only exercise the test's memory.)
+            const overCount: SimulationInput[] = Array.from(
+                { length: RELAY_INPUTS_MAX_INPUTS + 1 }, () => CONTROL[0]);
             for (let i = 0; i < RELAY_INPUTS_BURST - 3; i++) {
-                sendInputs(peerA, 3 + i, oversized);
+                sendInputs(peerA, 3 + i, overCount);
             }
             sendInputs(peerA, 500, CONTROL);
             expect(relay.inputLog.length).toBe(1);
@@ -308,7 +312,7 @@ describe('RollbackRelay', () => {
             relay.close();
             relay = new RollbackRelay(server, { autoClock: false, now: () => now });
 
-            for (let i = 0; i < 500; i++) {
+            for (let i = 0; i < OVER_BURST; i++) {
                 sendInputs(peerA, i + 1, CONTROL, i);
             }
             expect(relay.inputLog.length).toBe(RELAY_INPUTS_BURST);
@@ -327,8 +331,8 @@ describe('RollbackRelay', () => {
 
             // One second later, RELAY_INPUTS_REFILL_PER_S more records are allowed.
             now += 1000;
-            for (let i = 0; i < 500; i++) {
-                sendInputs(peerA, 600 + i, CONTROL, 500 + i);
+            for (let i = 0; i < OVER_BURST; i++) {
+                sendInputs(peerA, OVER_BURST + 100 + i, CONTROL, OVER_BURST + i);
             }
             expect(inputsAt(peerB).length)
                 .toBe(RELAY_INPUTS_BURST + RELAY_INPUTS_REFILL_PER_S + 1);
@@ -341,7 +345,7 @@ describe('RollbackRelay', () => {
             relay = new RollbackRelay(server, {
                 autoClock: false, now: () => now, inputAllowance: allowance,
             });
-            for (let i = 0; i < 500; i++) {
+            for (let i = 0; i < OVER_BURST; i++) {
                 sendInputs(peerA, i + 1, CONTROL, i);
             }
             expect(inputsAt(peerB).length).toBe(RELAY_INPUTS_BURST);
@@ -355,7 +359,7 @@ describe('RollbackRelay', () => {
             server.peers.current.next(everyone);
             server.peers.join.next('a');
             const beforeReturn = inputsAt(peerB).length;
-            sendInputs(peerA, 900, CONTROL, 900);
+            sendInputs(peerA, OVER_BURST + 400, CONTROL, OVER_BURST + 400);
             expect(inputsAt(peerB).length).toBe(beforeReturn);
 
             // Another room on the same server: still empty.
@@ -363,12 +367,12 @@ describe('RollbackRelay', () => {
             relay = new RollbackRelay(server, {
                 autoClock: false, now: () => now, inputAllowance: allowance,
             });
-            sendInputs(peerA, 901, CONTROL, 901);
+            sendInputs(peerA, OVER_BURST + 401, CONTROL, OVER_BURST + 401);
             expect(relay.inputLog.length).toBe(0);
 
             // Socket closed: allowance is forgotten and a new connection starts full.
             allowance.forget('a');
-            sendInputs(peerA, 902, CONTROL, 902);
+            sendInputs(peerA, OVER_BURST + 402, CONTROL, OVER_BURST + 402);
             expect(relay.inputLog.length).toBe(1);
         });
 
