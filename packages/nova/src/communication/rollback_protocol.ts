@@ -1996,13 +1996,16 @@ export const PROTOCOL_VERSION = 9;
  *     invalid-UTF-8 frames and bounds the frame size.
  *
  *  3. The RELAY listens to ROOM MEMBERS only (sockets that sent
- *     `inRoom` for that room); takes stateHash reports only for
- *     checkpoint-aligned ticks at or near its own clock; and takes a
- *     desyncDump only from a peer it convicted or asked (the recorder
- *     then bounds what it writes and where: server/desync_recorder.ts).
- *     Client-to-client delivery does not exist: CommunicatorServer
- *     delivers a client's message to the server alone, whatever
- *     destination the client named. The relay is the single fan-out.
+ *     `inRoom` for that room); limits each peer's `inputs` records in
+ *     size (checked before decoding), inputs per record, and rate
+ *     (per-socket token bucket shared across rooms, #473); takes
+ *     stateHash reports only for checkpoint-aligned ticks at or near its
+ *     own clock; and takes a desyncDump only from a peer it convicted or
+ *     asked (the recorder then bounds what it writes and where:
+ *     server/desync_recorder.ts). Client-to-client delivery does not
+ *     exist: CommunicatorServer delivers a client's message to the
+ *     server alone, whatever destination the client named. The relay is
+ *     the single fan-out.
  *
  *  4. A CLIENT accepts rollback-protocol messages — inputs, inputLog,
  *     tickSync, catchUp, roomSpeed, desync, desyncDumpRequest — and room peer

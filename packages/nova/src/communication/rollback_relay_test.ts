@@ -10,7 +10,9 @@ import { MAX_LEAD_MS } from './send_lead.js';
 import { requestCatchUp } from './rollback_messages.js';
 import {
     DEPARTURE_MAX_DEFER_TICKS, departureTick, DesyncInfo, DirectSignalAllowance,
-    RollbackRelay, SETTLE_WINDOW_MS,
+    RELAY_INPUTS_BURST, RELAY_INPUTS_MAX_BYTES, RELAY_INPUTS_MAX_INPUTS,
+    RELAY_INPUTS_REFILL_PER_S, RelayInputAllowance, RollbackRelay,
+    SETTLE_WINDOW_MS,
 } from './rollback_relay.js';
 import { canonicalDesyncHash, PROTOCOL_VERSION, RollbackProtocolMessage, unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { SimulationInput } from './simulation_input.js';
@@ -185,6 +187,223 @@ describe('RollbackRelay', () => {
             signal(peerA, 'b');
             expect(received(peerB).filter(message =>
                 message.kind === 'directSignaled').length).toBe(201);
+        });
+    });
+
+    describe('input record limits (#473)', () => {
+        const sendInputs = (from: MockCommunicator, tick: number,
+            inputs: SimulationInput[] = CONTROL, seq?: number) =>
+            from.sendMessage(wrapRollbackMessage({
+                kind: 'inputs',
+                record: { tick, ...(seq !== undefined ? { seq } : {}), inputs },
+            }) as never, 'server');
+
+        const inputsAt = (peer: MockCommunicator) =>
+            received(peer).filter(m => m.kind === 'inputs');
+
+        it('drops oversized inputs records before decoding and charges the peer', () => {
+            resetWarnThrottle();
+            const warn = spyOn(console, 'warn');
+            let now = 1000;
+            relay.close();
+            relay = new RollbackRelay(server, { autoClock: false, now: () => now });
+
+            // Oversized AND malformed inside: dropped before unwrapRollbackMessage,
+            // so the malformed-envelope warning never fires.
+            peerA.sendMessage({
+                rollback: {
+                    kind: 'inputs',
+                    record: {
+                        tick: 'not-a-tick',
+                        inputs: [{ kind: 'setJumpRoute', route: ['x'.repeat(RELAY_INPUTS_MAX_BYTES)] }],
+                    },
+                },
+            } as never, 'server');
+            expect(relay.inputLog.length).toBe(0);
+            expect(inputsAt(peerB).length).toBe(0);
+            expect(warn.calls.allArgs().some(([msg]) =>
+                /malformed rollback message/.test(String(msg)))).toBeFalse();
+
+            // Multi-byte UTF-8: fewer than RELAY_INPUTS_MAX_BYTES characters,
+            // but over RELAY_INPUTS_MAX_BYTES UTF-8 bytes -> dropped.
+            const euroCount = Math.floor(RELAY_INPUTS_MAX_BYTES / 3) + 100;
+            sendInputs(peerA, 1, [{ kind: 'setJumpRoute', route: ['\u20ac'.repeat(euroCount)] }]);
+            expect(relay.inputLog.length).toBe(0);
+
+            // A large honest record within the byte cap is accepted.
+            const bigValid = 'x'.repeat(Math.floor(RELAY_INPUTS_MAX_BYTES / 2));
+            sendInputs(peerA, 2, [{ kind: 'setJumpRoute', route: [bigValid] }]);
+            expect(relay.inputLog.length).toBe(1);
+            expect(inputsAt(peerB).length).toBe(1);
+
+            // Oversized drops charged the peer's budget: 3 records sent so far
+            // (2 dropped + 1 accepted). Spending the remaining burst on
+            // oversized records exhausts it so the next valid record is dropped.
+            const oversized: SimulationInput[] = [
+                { kind: 'setJumpRoute', route: ['z'.repeat(RELAY_INPUTS_MAX_BYTES + 1)] },
+            ];
+            for (let i = 0; i < RELAY_INPUTS_BURST - 3; i++) {
+                sendInputs(peerA, 3 + i, oversized);
+            }
+            sendInputs(peerA, 500, CONTROL);
+            expect(relay.inputLog.length).toBe(1);
+
+            // Peer is not disconnected: once tokens refill, valid records flow again.
+            now += 1000;
+            sendInputs(peerA, 501, CONTROL);
+            expect(relay.inputLog.length).toBe(2);
+        });
+
+        it('caps the number of inputs per record and charges dropped records', () => {
+            resetWarnThrottle();
+            const warn = spyOn(console, 'warn');
+            let now = 1000;
+            relay.close();
+            relay = new RollbackRelay(server, { autoClock: false, now: () => now });
+
+            const atCap: SimulationInput[] = Array.from(
+                { length: RELAY_INPUTS_MAX_INPUTS },
+                () => ({ kind: 'jettisonCargo' as const }));
+            const overCap: SimulationInput[] = Array.from(
+                { length: RELAY_INPUTS_MAX_INPUTS + 1 },
+                () => ({ kind: 'jettisonCargo' as const }));
+
+            sendInputs(peerA, 1, atCap);
+            expect(relay.inputLog.length).toBe(1);
+            expect(inputsAt(peerB).length).toBe(1);
+
+            // Over cap AND malformed item: dropped before unwrapRollbackMessage.
+            peerA.sendMessage({
+                rollback: {
+                    kind: 'inputs',
+                    record: {
+                        tick: 'bad',
+                        inputs: Array.from({ length: RELAY_INPUTS_MAX_INPUTS + 1 },
+                            () => ({ kind: 'nope' })),
+                    },
+                },
+            } as never, 'server');
+            expect(relay.inputLog.length).toBe(1);
+            expect(warn.calls.allArgs().some(([msg]) =>
+                /malformed rollback message/.test(String(msg)))).toBeFalse();
+
+            // Exhaust the rest of the burst with over-cap records (2 used so far).
+            for (let i = 0; i < RELAY_INPUTS_BURST - 2; i++) {
+                sendInputs(peerA, 2 + i, overCap);
+            }
+            expect(relay.inputLog.length).toBe(1);
+
+            // Budget is now empty: even a valid 1-input record is dropped.
+            sendInputs(peerA, 500, CONTROL);
+            expect(relay.inputLog.length).toBe(1);
+
+            // Refills without disconnecting the peer.
+            now += 1000;
+            sendInputs(peerA, 501, CONTROL);
+            expect(relay.inputLog.length).toBe(2);
+        });
+
+        it('enforces a per-player rate budget that refills over time without disconnecting', () => {
+            let now = 1000;
+            relay.close();
+            relay = new RollbackRelay(server, { autoClock: false, now: () => now });
+
+            for (let i = 0; i < 500; i++) {
+                sendInputs(peerA, i + 1, CONTROL, i);
+            }
+            expect(relay.inputLog.length).toBe(RELAY_INPUTS_BURST);
+            expect(inputsAt(peerB).length).toBe(RELAY_INPUTS_BURST);
+
+            // Peer B's own budget is untouched.
+            sendInputs(peerB, 1, CONTROL, 0);
+            expect(inputsAt(peerA).length).toBe(RELAY_INPUTS_BURST + 1);
+
+            // Room catch-up / resync still works even while peer A's input budget is empty.
+            peerA.allMessages.length = 0;
+            peerA.sendMessage(wrapRollbackMessage({
+                kind: 'joinRequest', fresh: true, schema: liveWireFingerprint(),
+            }) as never, 'server');
+            expect(received(peerA).some(m => m.kind === 'catchUp')).toBeTrue();
+
+            // One second later, RELAY_INPUTS_REFILL_PER_S more records are allowed.
+            now += 1000;
+            for (let i = 0; i < 500; i++) {
+                sendInputs(peerA, 600 + i, CONTROL, 500 + i);
+            }
+            expect(inputsAt(peerB).length)
+                .toBe(RELAY_INPUTS_BURST + RELAY_INPUTS_REFILL_PER_S + 1);
+        });
+
+        it('belongs to the socket across rooms and is not refilled by leaving and returning', () => {
+            const now = 1000;
+            const allowance = new RelayInputAllowance();
+            relay.close();
+            relay = new RollbackRelay(server, {
+                autoClock: false, now: () => now, inputAllowance: allowance,
+            });
+            for (let i = 0; i < 500; i++) {
+                sendInputs(peerA, i + 1, CONTROL, i);
+            }
+            expect(inputsAt(peerB).length).toBe(RELAY_INPUTS_BURST);
+
+            // Leave and return to the same room: still empty.
+            const everyone = new Set(server.peers.current.value);
+            const without = new Set(everyone);
+            without.delete('a');
+            server.peers.current.next(without);
+            server.peers.leave.next('a');
+            server.peers.current.next(everyone);
+            server.peers.join.next('a');
+            const beforeReturn = inputsAt(peerB).length;
+            sendInputs(peerA, 900, CONTROL, 900);
+            expect(inputsAt(peerB).length).toBe(beforeReturn);
+
+            // Another room on the same server: still empty.
+            relay.close();
+            relay = new RollbackRelay(server, {
+                autoClock: false, now: () => now, inputAllowance: allowance,
+            });
+            sendInputs(peerA, 901, CONTROL, 901);
+            expect(relay.inputLog.length).toBe(0);
+
+            // Socket closed: allowance is forgotten and a new connection starts full.
+            allowance.forget('a');
+            sendInputs(peerA, 902, CONTROL, 902);
+            expect(relay.inputLog.length).toBe(1);
+        });
+
+        it('never drops an honest player at a high input rate (up to 120 records/s plus bursts)', () => {
+            let now = 1000;
+            relay.close();
+            relay = new RollbackRelay(server, { autoClock: false, now: () => now });
+
+            // 5 seconds of continuous per-tick inputs at 2x speed (120 records/s = 600 records).
+            const step2xMs = SIMULATION_STEP_MS / 2;
+            const total2x = 600;
+            for (let i = 0; i < total2x; i++) {
+                sendInputs(peerA, i + 1, [{
+                    kind: 'analogControl', heading: i * 0.01, throttle: 1,
+                }], i);
+                now += step2xMs;
+            }
+            expect(relay.inputLog.length).toBe(total2x);
+            expect(inputsAt(peerB).length).toBe(total2x);
+
+            // After a 2-second uplink stall (240 records queued at 2x), the
+            // entire burst lands at once and is accepted, followed by another
+            // 2 seconds at 120 records/s with zero drops.
+            now += 2000;
+            for (let i = 0; i < RELAY_INPUTS_BURST; i++) {
+                sendInputs(peerA, total2x + i + 1, CONTROL, total2x + i);
+            }
+            for (let i = 0; i < 240; i++) {
+                now += step2xMs;
+                sendInputs(peerA, total2x + RELAY_INPUTS_BURST + i + 1,
+                    CONTROL, total2x + RELAY_INPUTS_BURST + i);
+            }
+            const expectedTotal = total2x + RELAY_INPUTS_BURST + 240;
+            expect(relay.inputLog.length).toBe(expectedTotal);
+            expect(inputsAt(peerB).length).toBe(expectedTotal);
         });
     });
 

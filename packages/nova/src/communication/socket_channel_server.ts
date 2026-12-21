@@ -6,12 +6,14 @@ import { v4 } from "uuid";
 import { WebSocketServer, WebSocket as NodeWebSocket } from "ws";
 import { ChannelServer, MessageWithSourceType } from "./channel.js";
 import { SocketMessage } from "./socket_message.js";
+import { warnThrottled } from "../common/log_throttle.js";
 import {
     shouldAdmitClient, truncateCloseReason, VERSION_MISMATCH_CLOSE_CODE,
     versionFromConnectUrl,
 } from "../common/version_handshake.js";
+import { RELAY_INPUTS_MAX_BYTES, RelayInputAllowance } from "./relay_input_limits.js";
 import { decodeWire, WireCodec } from "./wire_codec.js";
-import { liveWireCodec } from "./wire_schemas.js";
+import { liveWireCodec, liveWireFingerprint, peekWireRollbackKind } from "./wire_schemas.js";
 import {
     defaultWireSendPolicy, reportUncarriable, WireSendPolicy,
 } from "./wire_send_policy.js";
@@ -67,6 +69,13 @@ export class SocketChannelServer implements ChannelServer {
     /** How socket messages become frames; the live wire unless a test
      * supplies its own. */
     private readonly codec: WireCodec;
+    /** Peeks the rollback message kind from raw Avro bytes before decoding
+     * when this server speaks the live wire schema. */
+    private readonly peekRollbackKind?: (bytes: Uint8Array) => string | undefined;
+    /** Per-socket budget for peer `inputs` records (#473), shared with the
+     * rooms' relays when supplied by the server. */
+    private readonly inputAllowance: RelayInputAllowance;
+    private readonly now: () => number;
     /** What `sendRawIfOpen` does with a message the codec rejects. */
     private readonly sendPolicy: WireSendPolicy;
 
@@ -84,7 +93,10 @@ export class SocketChannelServer implements ChannelServer {
      */
     private readonly buildVersion?: string;
 
-    constructor({ server, warn, wss, timeout, buildVersion, codec, sendPolicy }: {
+    constructor({
+        server, warn, wss, timeout, buildVersion, codec, sendPolicy,
+        inputAllowance, now,
+    }: {
         server?: http.Server | https.Server,
         warn?: ((m: string) => void),
         wss?: WebSocketServer, timeout?: number,
@@ -97,6 +109,10 @@ export class SocketChannelServer implements ChannelServer {
          * passes it explicitly and announces the same one to clients.
          */
         sendPolicy?: WireSendPolicy,
+        /** Shared per-socket `inputs` budget (#473). */
+        inputAllowance?: RelayInputAllowance,
+        /** Injectable wall clock (ms) for deterministic rate-limit specs. */
+        now?: () => number,
     }) {
 
         if (warn) {
@@ -104,7 +120,15 @@ export class SocketChannelServer implements ChannelServer {
         }
 
         this.buildVersion = buildVersion;
-        this.codec = codec ?? liveWireCodec();
+        const live = liveWireCodec();
+        this.codec = codec ?? live;
+        this.peekRollbackKind = this.codec === live
+            || (this.codec.encoding === 'avro'
+                && (this.codec as { fingerprint?: unknown }).fingerprint
+                    === liveWireFingerprint())
+            ? peekWireRollbackKind : undefined;
+        this.inputAllowance = inputAllowance ?? new RelayInputAllowance();
+        this.now = now ?? (() => performance.now());
         this.sendPolicy = sendPolicy ?? defaultWireSendPolicy();
 
         if (wss) {
@@ -347,8 +371,28 @@ export class SocketChannelServer implements ChannelServer {
             return;
         }
 
-        const maybeSocketMessage = decodeWire(this.codec, SocketMessage,
-            rawDataBytes(serialized));
+        const bytes = rawDataBytes(serialized);
+        // Pre-decode limits for peer `inputs` frames (#473): check the
+        // per-socket budget and byte size cap BEFORE Avro decoding so an
+        // oversized or flooded `inputs` frame never burns CPU or memory on
+        // decoding. Charged before the size check so oversized frames still
+        // spend from the peer's budget; never disconnects for one burst.
+        const isInputsFrame = this.peekRollbackKind?.(bytes) === 'inputs';
+        if (isInputsFrame) {
+            if (!this.inputAllowance.take(clientUUID, this.now())) {
+                warnThrottled(`socket-inputs-flood:${clientUUID}`, () =>
+                    `Dropping inputs frame from ${clientUUID}: rate limit exceeded`);
+                return;
+            }
+            if (bytes.length > RELAY_INPUTS_MAX_BYTES) {
+                warnThrottled(`socket-inputs-size:${clientUUID}`, () =>
+                    `Dropping inputs frame of ${bytes.length} bytes from `
+                    + `${clientUUID}: exceeds ${RELAY_INPUTS_MAX_BYTES} bytes`);
+                return;
+            }
+        }
+
+        const maybeSocketMessage = decodeWire(this.codec, SocketMessage, bytes);
         if (isLeft(maybeSocketMessage)) {
             this.warn(`Dropping undecodable message from client ${clientUUID}: `
                 + (maybeSocketMessage.left[0]?.message ?? 'not a socket message'));
@@ -370,6 +414,17 @@ export class SocketChannelServer implements ChannelServer {
         if (!socketMessage.message) {
             this.warn(`Message from ${clientUUID} had no data`);
             return;
+        }
+
+        if (isInputsFrame) {
+            // Mark the inner rollback envelope so RollbackRelay knows this
+            // frame was already rate-charged and byte-size-checked here.
+            const roomEnvelope = (socketMessage.message as {
+                message?: { message?: unknown };
+            } | null)?.message?.message;
+            if (typeof roomEnvelope === 'object' && roomEnvelope !== null) {
+                this.inputAllowance.markSocketChecked(roomEnvelope);
+            }
         }
 
         this.message.next({
@@ -401,6 +456,7 @@ export class SocketChannelServer implements ChannelServer {
             client.socket.terminate();
         }
         this.clientMap.delete(clientUUID);
+        this.inputAllowance.forget(clientUUID);
         this.clientDisconnect.next(clientUUID);
     }
 }

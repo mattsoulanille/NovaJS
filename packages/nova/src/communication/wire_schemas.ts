@@ -4,8 +4,9 @@ import { formatIoTsErrors, Serializer } from 'nova_ecs/plugins/serializer_plugin
 import { stat } from '../nova_plugin/core/index.js';
 import { EncodedActiveMissionType } from '../nova_plugin/missions/index.js';
 import { ActiveMissionType } from '../nova_plugin/player/index.js';
+import { ByteReader } from './avro_bytes.js';
 import { CommunicatorMessage, communicatorMessageType, MessageType } from './communicator_message.js';
-import { CodecHook, CodecHooks, Derivation, deriveAvroSchema } from './io_ts_to_avro.js';
+import { AvroSchemaNode, CodecHook, CodecHooks, Derivation, deriveAvroSchema } from './io_ts_to_avro.js';
 import { RoomMessage, roomMessageType } from './multi_room_communicator.js';
 import { RollbackProtocolMessageType, RoomSpeedType } from './rollback_protocol.js';
 import { SimulationFrameType } from './simulation_frame.js';
@@ -112,6 +113,124 @@ export function wireMessageDerivation(): Derivation {
 }
 
 let live: WireCodec | undefined;
+
+interface LiveWireHeaderLayout {
+    messageBranchIndex: number;
+    roomMessagePresentIndex: number;
+    rollbackKindByIndex: (string | undefined)[];
+}
+
+let liveHeaderLayout: LiveWireHeaderLayout | null | undefined;
+
+/**
+ * Derives the Avro header branch indices of `WireMessageType` so
+ * `SocketChannelServer` can identify a client's rollback message kind
+ * (`'inputs'`, `'desyncDump'`, ...) in O(1) before decoding the frame.
+ */
+function getLiveWireHeaderLayout(): LiveWireHeaderLayout | null {
+    if (liveHeaderLayout !== undefined) {
+        return liveHeaderLayout;
+    }
+    const codec = liveWireCodec();
+    if (codec.encoding !== 'avro') {
+        liveHeaderLayout = null;
+        return null;
+    }
+    const root = (codec as AvroWireCodec).schema as AvroSchemaNode;
+    const socketMessageField = root.fields?.[0];
+    if (socketMessageField?.name !== 'message') {
+        liveHeaderLayout = null;
+        return null;
+    }
+    const commUnion = socketMessageField.type as AvroSchemaNode;
+    const commBranches = Array.isArray(commUnion.type) ? commUnion.type : undefined;
+    const messageBranchName = commUnion.branches?.[String(MessageType.message)];
+    const messageBranchIndex = commBranches && messageBranchName
+        ? commBranches.findIndex(b => typeof b === 'object' && !Array.isArray(b) && b.name === messageBranchName)
+        : -1;
+    if (!commBranches || messageBranchIndex < 0) {
+        liveHeaderLayout = null;
+        return null;
+    }
+    const commMessageRecord = commBranches[messageBranchIndex] as AvroSchemaNode;
+    if (commMessageRecord.fields?.[0]?.name !== 'type'
+        || commMessageRecord.fields?.[1]?.name !== 'message') {
+        liveHeaderLayout = null;
+        return null;
+    }
+    const roomRecord = commMessageRecord.fields[1].type as AvroSchemaNode;
+    if (roomRecord.fields?.[0]?.name !== 'room'
+        || roomRecord.fields?.[1]?.name !== 'message') {
+        liveHeaderLayout = null;
+        return null;
+    }
+    const roomMessageUnion = roomRecord.fields[1].type;
+    if (!Array.isArray(roomMessageUnion)) {
+        liveHeaderLayout = null;
+        return null;
+    }
+    const roomMessagePresentIndex = roomMessageUnion.findIndex(b => b !== 'null');
+    if (roomMessagePresentIndex < 0) {
+        liveHeaderLayout = null;
+        return null;
+    }
+    const envelopeRecord = roomMessageUnion[roomMessagePresentIndex] as AvroSchemaNode;
+    const rollbackField = envelopeRecord.fields?.[0];
+    if (rollbackField?.name !== 'rollback') {
+        liveHeaderLayout = null;
+        return null;
+    }
+    const rollbackUnion = rollbackField.type as AvroSchemaNode;
+    const rollbackBranches = Array.isArray(rollbackUnion.type) ? rollbackUnion.type : undefined;
+    if (!rollbackBranches || !rollbackUnion.branches) {
+        liveHeaderLayout = null;
+        return null;
+    }
+    const nameToKind = new Map<string, string>();
+    for (const [kind, branchName] of Object.entries(rollbackUnion.branches)) {
+        nameToKind.set(branchName, kind);
+    }
+    const rollbackKindByIndex = rollbackBranches.map(branch =>
+        typeof branch === 'object' && !Array.isArray(branch) && branch.name
+            ? nameToKind.get(branch.name) : undefined);
+    liveHeaderLayout = {
+        messageBranchIndex,
+        roomMessagePresentIndex,
+        rollbackKindByIndex,
+    };
+    return liveHeaderLayout;
+}
+
+/**
+ * Peeks the rollback message `kind` (e.g. `'inputs'`, `'desyncDump'`) from a
+ * raw Avro `WireMessage` frame without decoding its payload, or undefined for
+ * non-rollback frames (pings, reconnects, membership traffic) or malformed
+ * headers. Uses the exact same `ByteReader` and derived schema branch indices
+ * as `liveWireCodec()`.
+ */
+export function peekWireRollbackKind(bytes: Uint8Array): string | undefined {
+    const layout = getLiveWireHeaderLayout();
+    if (!layout) {
+        return undefined;
+    }
+    const reader = new ByteReader(bytes);
+    try {
+        if (reader.readZigZag() !== layout.messageBranchIndex) {
+            return undefined;
+        }
+        if (reader.readZigZag() !== MessageType.message) {
+            return undefined;
+        }
+        const roomBytes = reader.readCount();
+        reader.position += roomBytes;
+        if (reader.readZigZag() !== layout.roomMessagePresentIndex) {
+            return undefined;
+        }
+        return layout.rollbackKindByIndex[reader.readZigZag()];
+    } catch {
+        return undefined;
+    }
+}
 
 /**
  * The codec the socket layer uses (socket_channel_*.ts), built once:
