@@ -136,9 +136,13 @@ builds.push(esbuild.build({
     ...parserInBrowser,
 }));
 
-// The service worker, with the app shell it precaches.
+// The service worker, with the app shell it precaches. Of settings/, the
+// client settings files (what getSettings fetches: controls.json,
+// settings.json): not a data or pilot file someone put there to serve it,
+// which turbo.json leaves out of the build's inputs.
 const settingsFiles = fs.readdirSync(path.join(__dirname, 'settings'))
-    .filter(name => !name.startsWith('.') && name !== 'server.json')
+    .filter(name => !name.startsWith('.') && name.endsWith('.json')
+        && name !== 'server.json')
     .map(name => '/settings/' + name);
 const shellFiles = [
     '/', '/boot_bundle.js', '/browser_bundle.js',

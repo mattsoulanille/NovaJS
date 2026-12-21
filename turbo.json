@@ -3,6 +3,16 @@
     "tasks": {
         "nova#build": {
             "dependsOn": ["^build"],
+            // Nova data and pilot files are never read by the build, but
+            // an untracked one (say a plug-in under development, copied into
+            // settings/ to serve it) would count as an input: every change
+            // to it rebuilt nova (tsc + every bundle) on the next launch.
+            // esbuild.config.js lists only settings/*.json, so no other
+            // settings file affects the build either.
+            "inputs": [
+                "$TURBO_DEFAULT$",
+                "!**/*.{ndat,rez,plt}"
+            ],
             "outputs": ["dist/**"],
             "env": ["NODE_ENV"]
         },
