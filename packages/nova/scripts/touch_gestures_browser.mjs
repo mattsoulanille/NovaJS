@@ -21,6 +21,13 @@
  * the stick still hails, and with the toggle off a tap on the radar does
  * nothing and a tap on a hulk only targets it.
  *
+ * The on-screen TGT and SEC buttons (touch_controls.ts) show only with
+ * the toggle off: at every layout size only the stick and the two fire
+ * buttons are on screen; with the toggle off TGT and SEC come back, clear
+ * of the bar and of the other controls at 1180x820 and 820x1180, a tap on
+ * TGT targets a ship and one on SEC cycles the secondary, and with the
+ * toggle on again they go.
+ *
  * PARTS (comma list, default all):
  *   gestures  the six gestures in a two-player room: player 1 (a tablet,
  *             touch) does them, player 2 (a desktop browser in the same
@@ -29,7 +36,7 @@
  *   layout    screenshots and pane hit tests at iPad and foldable sizes,
  *             portrait and landscape; the radar and target-pane taps are
  *             repeated at every size.
- *   off       the toggle off.
+ *   off       the toggle off (and the TGT / SEC buttons back).
  *
  * Needs a data folder whose Plug-ins hold the check's plug-in: stock sÿst
  * 128 (Kania, a station at its centre) flies only disabled Enterprises
@@ -299,12 +306,28 @@ const paneRects = page => page.evaluate(() => {
 const centre = r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
 const domRects = page => page.evaluate(() => {
-    const rect = sel => [...document.querySelectorAll(sel)].map(el => {
-        const b = el.getBoundingClientRect();
-        return { x: b.x, y: b.y, w: b.width, h: b.height };
-    });
+    // Only what is on screen: a hidden button (display: none) has no box.
+    const rect = sel => [...document.querySelectorAll(sel)]
+        .filter(el => el.getClientRects().length > 0).map(el => {
+            const b = el.getBoundingClientRect();
+            return { x: b.x, y: b.y, w: b.width, h: b.height,
+                label: el.textContent };
+        });
     return { stick: rect('.nova-joystick')[0], buttons: rect('.nova-touch-button') };
 });
+const labels = dom => dom.buttons.map(b => b.label).join(' ');
+const FIRE_ONLY = '✹ ◆';
+const ALL_BUTTONS = 'TGT SEC ✹ ◆';
+
+/** The stick and buttons all on screen, clear of the bar and each other:
+ * the clashes (empty when the layout is good). */
+function layoutClashes(dom, panes, width, height) {
+    const controls = [dom.stick, ...dom.buttons];
+    const onScreen = r => r.x >= 0 && r.y >= 0 && r.x + r.w <= width + 0.5
+        && r.y + r.h <= height + 0.5;
+    return controls.filter(c => !onScreen(c) || overlap(c, panes.bar)
+        || controls.some(d => d !== c && overlap(c, d)));
+}
 const overlap = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w
     && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -650,17 +673,16 @@ if (PARTS.includes('layout')) {
         await shot(page, `layout_${name}`);
         const panes = await paneRects(page);
         const dom = await domRects(page);
-        const controls = [dom.stick, ...dom.buttons];
         const onScreen = r => r.x >= 0 && r.y >= 0 && r.x + r.w <= width + 0.5
             && r.y + r.h <= height + 0.5;
-        const clash = controls.filter(c => overlap(c, panes.bar)
-            || controls.some(d => d !== c && overlap(c, d)));
+        const clash = layoutClashes(dom, panes, width, height);
         check(`${name}: the radar, weapon and target panes are on screen`,
             [panes.radar, panes.weapons, panes.targeting].every(onScreen),
             { bar: panes.bar });
+        check(`${name}: only the fire buttons, no TGT / SEC (gestures on)`,
+            labels(dom) === FIRE_ONLY, labels(dom));
         check(`${name}: the stick and buttons are on screen, clear of the bar `
-            + 'and of each other', controls.every(onScreen) && clash.length === 0,
-            clash);
+            + 'and of each other', clash.length === 0, clash);
         // Space left for flying, beside the bar.
         console.log(`     ${name}: bar ${panes.bar.w.toFixed(0)}x${panes.bar.h.toFixed(0)}`
             + ` at x ${panes.bar.x.toFixed(0)}, space ${(panes.bar.x).toFixed(0)} px wide;`
@@ -686,7 +708,22 @@ if (PARTS.includes('off')) {
     await page.evaluate(() => {
         window.novaSettings.enhancements = { enhTouchGestures: false };
     });
+    await wait(300);
     const panes = await paneRects(page);
+    // The TGT and SEC buttons are back, laid out clear of everything at
+    // both test sizes, and they work.
+    for (const [width, height] of [[820, 1180], [1180, 820]]) {
+        await page.setViewport(tablet(width, height));
+        await wait(1500);
+        const dom = await domRects(page);
+        const sizePanes = await paneRects(page);
+        check(`off ${width}x${height}: TGT and SEC are back`,
+            labels(dom) === ALL_BUTTONS, labels(dom));
+        const clash = layoutClashes(dom, sizePanes, width, height);
+        check(`off ${width}x${height}: the stick and buttons are on screen, `
+            + 'clear of the bar and of each other', clash.length === 0, clash);
+        await shot(page, `off_buttons_${width}x${height}`);
+    }
     await tap(page, centre(panes.radar).x, centre(panes.radar).y);
     check('off: a tap on the radar does nothing', !(await overlays(page)).starmap);
     await tap(page, centre(panes.targeting).x, centre(panes.targeting).y);
@@ -709,6 +746,34 @@ if (PARTS.includes('off')) {
         console.log('     off: no hulk on screen; the hulk tap was not tried');
     }
     await shot(page, 'off');
+    const button = async label =>
+        (await domRects(page)).buttons.find(b => b.label === label);
+    {
+        const tgt = await button('TGT');
+        const t0 = (await readPlayer(page)).me.target;
+        await tap(page, centre(tgt).x, centre(tgt).y);
+        const t1 = await waitFor(async () => {
+            const t = (await readPlayer(page)).me.target;
+            return t !== t0 ? (t ?? 'none') : undefined;
+        }, 3000);
+        check('off: a tap on TGT cycles the target', !!t1, t1);
+        const sec = await button('SEC');
+        const before = (await readPlayer(page)).me.secondary;
+        await tap(page, centre(sec).x, centre(sec).y);
+        const after = await waitFor(async () => {
+            const id = (await readPlayer(page)).me.secondary;
+            return id !== before ? (id ?? 'none') : undefined;
+        }, 3000);
+        check('off: a tap on SEC cycles the secondary', !!after,
+            { before, after });
+    }
+    await page.evaluate(() => {
+        window.novaSettings.enhancements = { enhTouchGestures: true };
+    });
+    await wait(300);
+    const dom = await domRects(page);
+    check('on again: TGT and SEC go', labels(dom) === FIRE_ONLY, labels(dom));
+    await shot(page, 'on_again');
     await page.browser().close();
 }
 

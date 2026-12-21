@@ -354,7 +354,7 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
         novajs: 'With a finger: tap the radar for the map, the secondary '
             + 'weapon to cycle it, the target display to cycle targets '
             + '(hold it to hail); hold a planet to hail it; tap a disabled '
-            + 'ship to board it.',
+            + 'ship to board it. The TGT and SEC buttons go.',
         original: 'The original has no touch controls. Off, a tap only '
             + 'targets a ship or flies to a planet to land.',
     },

@@ -9,7 +9,11 @@ import { AnalogControlState } from './nova_plugin/player/index.js';
  *   turnTo/accelerating machinery the digital controls use.
  * - Fire buttons (right thumb) with gestures: hold fires normally,
  *   double-tap latches fire on, a single tap turns it off.
- * - Target cycle and secondary-weapon cycle buttons.
+ * - Target cycle and secondary-weapon cycle buttons (TGT, SEC), only
+ *   while the "Touch gestures" enhancement is off: with it on, a tap on
+ *   the target display or the secondary-weapon line does the same, so
+ *   the buttons go (Matthew 2026-12-20) and the secondary fire button
+ *   rises into the space they leave.
  *
  * Buttons emit the same ControlEvents the keyboard produces ('start'
  * on press, false on release), so held and edge-triggered actions work
@@ -26,6 +30,42 @@ export interface ControlSinks {
 
 export interface TouchControlsOptions {
     sinks: ControlSinks;
+    /**
+     * Whether the touch gestures stand in for the TGT and SEC buttons
+     * (enhancement "Touch gestures"), read when the controls install and
+     * again on every `onChange` call. Absent: the buttons always show.
+     */
+    gestures?: {
+        on(): boolean;
+        onChange(listener: () => void): void;
+    };
+}
+
+/** One on-screen button. */
+export interface TouchButton {
+    readonly action: ControlAction;
+    readonly label: string;
+    readonly size: 'large' | 'small';
+    /** Hold to fire, double-tap to latch on, tap to turn off. */
+    readonly latchable?: boolean;
+    /** A touch gesture does the same (a tap on the target display, on the
+     * secondary-weapon line), so the button goes while gestures are on. */
+    readonly gestureDuplicate?: boolean;
+}
+
+/** The right-thumb cluster's buttons, in grid order (two columns: the
+ * small cycle buttons above the two fire buttons). */
+export const TOUCH_BUTTONS: readonly TouchButton[] = [
+    { action: 'nextTarget', label: 'TGT', size: 'small', gestureDuplicate: true },
+    { action: 'nextSecondary', label: 'SEC', size: 'small', gestureDuplicate: true },
+    { action: 'firePrimary', label: '✹', size: 'large', latchable: true },
+    { action: 'fireSecondary', label: '◆', size: 'large', latchable: true },
+];
+
+/** The buttons on screen with the touch gestures on or off. */
+export function shownTouchButtons(gesturesOn: boolean): TouchButton[] {
+    return TOUCH_BUTTONS.filter(button =>
+        !(gesturesOn && button.gestureDuplicate));
 }
 
 /**
@@ -221,6 +261,16 @@ const STYLE = `
 .nova-joystick.nova-touch-hidden {
     display: none;
 }
+/* A button a touch gesture stands in for (TGT, SEC with gestures on). */
+.nova-touch-button.nova-touch-gesture-hidden {
+    display: none;
+}
+/* Without the cycle buttons the secondary fire rises into the space they
+ * leave: the two fire buttons then lie on the right thumb's arc (low on
+ * the left, higher on the right, pivoting from the bottom-right corner). */
+.nova-touch-cluster.nova-touch-gestures .nova-touch-fire-secondary {
+    margin-bottom: 48px;
+}
 .nova-touch-cluster {
     position: fixed;
     bottom: calc(24px + env(safe-area-inset-bottom, 0px));
@@ -393,14 +443,6 @@ function makeJoystick(options: TouchControlsOptions): JoystickHandle {
     };
 }
 
-interface TouchButton {
-    action: ControlAction,
-    label: string,
-    size: 'large' | 'small',
-    /** Hold to fire, double-tap to latch on, tap to turn off. */
-    latchable?: boolean,
-}
-
 interface TouchButtonHandle {
     element: HTMLElement;
     /** Turns a latched fire off (when the controls hide). */
@@ -416,6 +458,9 @@ function makeButton(button: TouchButton,
     element.classList.add('nova-touch-button');
     if (button.size === 'small') {
         element.classList.add('nova-touch-small');
+    }
+    if (button.action === 'fireSecondary') {
+        element.classList.add('nova-touch-fire-secondary');
     }
     element.textContent = button.label;
     const { sinks } = options;
@@ -525,17 +570,30 @@ export function installTouchControls(
 
     const cluster = document.createElement('div');
     cluster.classList.add('nova-touch-cluster', 'nova-touch-right');
-    const buttons: TouchButton[] = [
-        { action: 'nextTarget', label: 'TGT', size: 'small' },
-        { action: 'nextSecondary', label: 'SEC', size: 'small' },
-        { action: 'firePrimary', label: '✹', size: 'large', latchable: true },
-        { action: 'fireSecondary', label: '◆', size: 'large', latchable: true },
-    ];
+    const buttons = TOUCH_BUTTONS;
     const handles = buttons.map(button => makeButton(button, options));
     for (const handle of handles) {
         cluster.appendChild(handle.element);
     }
     document.body.appendChild(cluster);
+
+    // TGT and SEC go while the touch gestures stand in for them, and come
+    // back when a player turns the gestures off. A finger on one as it
+    // goes lets go of it (its lift would land on nothing).
+    function applyGestures() {
+        const on = options.gestures?.on() ?? false;
+        cluster.classList.toggle('nova-touch-gestures', on);
+        const shown = new Set(shownTouchButtons(on));
+        buttons.forEach((button, i) => {
+            const hide = !shown.has(button);
+            if (hide) {
+                handles[i].releaseHeld();
+            }
+            handles[i].element.classList.toggle('nova-touch-gesture-hidden', hide);
+        });
+    }
+    applyGestures();
+    options.gestures?.onChange(applyGestures);
     return {
         setHidden(hidden: boolean) {
             if (hidden) {

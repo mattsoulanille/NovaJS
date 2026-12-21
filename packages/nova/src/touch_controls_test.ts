@@ -1,6 +1,7 @@
 import 'jasmine';
 import {
-    isTouchPointer, touchControlsMode, TouchControlsPresence, TouchControlsView,
+    isTouchPointer, shownTouchButtons, TOUCH_BUTTONS, touchControlsMode,
+    TouchControlsPresence, TouchControlsView,
 } from './touch_controls.js';
 
 // Node specs (no DOM): the decision and presence logic only. The browser
@@ -27,6 +28,30 @@ describe('touch controls mode', () => {
         expect(isTouchPointer({ pointerType: 'touch' })).toBeTrue();
         expect(isTouchPointer({ pointerType: 'mouse' })).toBeFalse();
         expect(isTouchPointer({ pointerType: 'pen' })).toBeFalse();
+    });
+});
+
+describe('touch buttons', () => {
+    const actions = (gesturesOn: boolean) =>
+        shownTouchButtons(gesturesOn).map(button => button.action);
+
+    it('drops TGT and SEC while the touch gestures stand in for them', () => {
+        expect(actions(true)).toEqual(['firePrimary', 'fireSecondary']);
+    });
+
+    it('brings TGT and SEC back with the gestures off', () => {
+        expect(actions(false)).toEqual(
+            ['nextTarget', 'nextSecondary', 'firePrimary', 'fireSecondary']);
+    });
+
+    it('keeps the fire buttons latchable and the cycle buttons not', () => {
+        for (const button of TOUCH_BUTTONS) {
+            const fire = button.action === 'firePrimary'
+                || button.action === 'fireSecondary';
+            expect(!!button.latchable).withContext(button.action).toBe(fire);
+            expect(!!button.gestureDuplicate).withContext(button.action)
+                .toBe(!fire);
+        }
     });
 });
 
