@@ -438,8 +438,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      */
     private relayConfirmedTick?: number;
     /** How far behind its clock the relay still logs records, in ticks, as
-     * of its last reading. */
+     * of its last reading, no wider than a steady one (noteOpenTicks). */
     private openTicks = 0;
+    /** The relay's last clock and settled tick, for noteOpenTicks. */
+    private lastOpenReading?: { tick: number, settled: number };
+    /** The last reading taken while the settled tick kept pace. */
+    private steadyOpenTicks?: number;
     /** Relayed records still staging (integrateStaged): delivered, but not
      * yet integrated — they hold the confirmed tick below their own. By
      * the remoteInputsGeneration they were delivered in: a record from
@@ -680,7 +684,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             subscribeRollbackMessages(communicator, {
                 inputs: record => this.integrateStaged(record),
                 tickSync: (tick, settled) => {
-                    this.openTicks = tick - settled;
+                    this.noteOpenTicks(tick, settled);
                     this.roomClock.sync(tick);
                     this.noteSettled(settled, true);
                     this.probeRoundTrip();
@@ -974,6 +978,39 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     /**
+     * Takes the relay's reading of how far behind its clock it still logs
+     * records (tick - settled, from a tickSync or a catch-up reply). After a
+     * stall of the server's own the relay holds its settled tick where it
+     * was until the input that queued meanwhile is read (rollback_relay.ts
+     * SETTLE_READ_FIRINGS), and a tickSync sent meanwhile says the window is
+     * the whole stall wide: hundreds of ticks. Taken at its word, it let
+     * earliestStamp stamp a peer that was itself held through the stall
+     * (holdForRelay) far behind the clock, and a moment later the settled
+     * tick jumped past those records: retimed, a healthy player's own inputs
+     * moved (#472, fuzz seeds 50027 and 469004 --mode=server).
+     *
+     * So a reading counts as it is only when the settled tick kept pace
+     * with the clock since the last one (at least half of it: a switch to
+     * 2x runs the clock twice as fast as the window's 1x ticks settle);
+     * otherwise no wider than the last that did. A room's first second,
+     * whose settled tick stands at 0 while the window fills, has no such
+     * reading yet and is taken as it is: it is only narrower.
+     */
+    private noteOpenTicks(tick: number, settled: number) {
+        const reading = tick - settled;
+        const last = this.lastOpenReading;
+        this.lastOpenReading = { tick, settled };
+        if (last !== undefined && tick >= last.tick
+            && 2 * (settled - last.settled) >= tick - last.tick) {
+            this.steadyOpenTicks = reading;
+            this.openTicks = reading;
+            return;
+        }
+        this.openTicks = this.steadyOpenTicks === undefined ? reading
+            : Math.min(reading, this.steadyOpenTicks);
+    }
+
+    /**
      * The earliest tick this peer's next record may be stamped for, its own
      * next tick aside (which, while the local tick leads the room's clock as
      * it should, is later).
@@ -1259,7 +1296,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // (Replacing, not raising: a restarted relay's clock
                 // starts over.)
                 this.noteSettled(reply.settled, !reply.unclocked);
-                this.openTicks = reply.tick - reply.settled;
+                this.noteOpenTicks(reply.tick, reply.settled);
                 // The room clock stamps from here, after whatever of this
                 // peer's own the log already has (a resync's pressed key,
                 // whose release must not go before it).
