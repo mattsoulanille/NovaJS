@@ -267,6 +267,78 @@ describe('RoomClock', () => {
                 expect(clock.estimatedServerTick(at(216))).toBeCloseTo(216, 6);
                 expect(clock.speedAt(200)).toBe(1);
             });
+
+            it('goes on through more than a second of silence, but not past '
+                + 'the time its syncs count for (#477)', () => {
+                const clock = new RoomClock();
+                clock.setSpeed(state, 100, at(100));
+                // A second and a half of nothing; the reply was built at 180
+                // and arrived 10 ticks later.
+                expect(clock.continueWith(180, state, at(200))).toBeTrue();
+                expect(clock.estimatedServerTick(at(200))).toBeCloseTo(200, 6);
+                // Fifteen seconds of nothing: the server stood still and
+                // caught up 600 ticks of the 900. The old syncs say nothing
+                // of that clock, and their extrapolation would run 300
+                // ahead of it.
+                const late = new RoomClock();
+                late.setSpeed(state, 100, at(100));
+                expect(late.continueWith(700, state, at(1000))).toBeFalse();
+                late.reset();
+                late.setSpeed(state, 700, at(1000));
+                expect(late.estimatedServerTick(at(1000))).toBeCloseTo(700, 6);
+                // Just inside the window it still goes on.
+                const inside = new RoomClock();
+                inside.setSpeed(state, 100, at(100));
+                expect(inside.continueWith(330, state,
+                    at(100) + 4000)).toBeTrue();
+            });
+        });
+
+        describe('roomSpeed notices (noteSpeed, #477)', () => {
+            const state = { speed: 1 as const, atTick: 0, fastVotes: 0,
+                totalVoters: 2 };
+
+            it('take a tally that changes nothing else as one more sync: the '
+                + 'history stays', () => {
+                const clock = new RoomClock();
+                clock.setSpeed(state, 100, at(100));
+                clock.sync(140, at(152));
+                // One player of two wants 2x; the notice came 10 ticks late.
+                clock.noteSpeed({ ...state, fastVotes: 1 }, 150, at(160));
+                expect(clock.estimatedServerTick(at(160))).toBeCloseTo(160, 6);
+                expect(clock.speedState?.fastVotes).toBe(1);
+                expect(clock.speedAt(1000)).toBe(1);
+            });
+
+            it('keep the syncs that still hold across a switch', () => {
+                const clock = new RoomClock();
+                clock.setSpeed(state, 100, at(100));
+                clock.sync(140, at(152));
+                // 2x from 161, announced at 160 and 10 ticks late: from the
+                // tick-100 sync, 61 ticks at 1x and then 9 steps at 2x (the
+                // notice alone would say 160).
+                clock.noteSpeed({ speed: 2, atTick: 161, fastVotes: 2,
+                    totalVoters: 2 }, 160, at(170));
+                expect(clock.speedAt(160)).toBe(1);
+                expect(clock.speedAt(161)).toBe(2);
+                expect(clock.estimatedServerTick(at(170))).toBeCloseTo(179, 6);
+            });
+
+            it('drop the syncs from before the last boundary on a switch '
+                + 'back: they ran at another speed', () => {
+                const clock = new RoomClock();
+                clock.setSpeed(state, 100, at(100));
+                clock.noteSpeed({ speed: 2, atTick: 151, fastVotes: 2,
+                    totalVoters: 2 }, 150, at(150));
+                clock.sync(208, at(180));
+                // Back to 1x from 211. Taken at 2x up to it, the tick-100
+                // sync would say 245.5 at step 190.
+                clock.noteSpeed({ speed: 1, atTick: 211, fastVotes: 1,
+                    totalVoters: 2 }, 210, at(180));
+                expect(clock.speedAt(210)).toBe(2);
+                expect(clock.speedAt(211)).toBe(1);
+                expect(clock.estimatedServerTick(at(190))).toBeCloseTo(220.5, 6);
+            });
         });
     });
 });

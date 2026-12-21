@@ -702,7 +702,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 desyncDumpRequest: () => this.sendDesyncDump(),
                 inputRefused: notice => this.handleRefusal(notice),
                 roomSpeed: notice => {
-                    this.roomClock.setSpeed({
+                    // (RoomClock.noteSpeed: a tally that changed nothing
+                    // else is a sync; a switch keeps the syncs it can.)
+                    this.roomClock.noteSpeed({
                         speed: notice.speed,
                         atTick: notice.atTick,
                         fastVotes: notice.fastVotes,
@@ -1316,6 +1318,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // On the same room log (a resync), the syncs before the
                 // reply still count (RoomClock.continueWith); a new log (a
                 // new room, a restarted server) starts the clock over.
+                // (continueWith also declines after a silence longer than
+                // its syncs count for: a relay clock that lost time
+                // meanwhile must not be extrapolated past, #477.)
                 const sameLog = reply.timeline !== undefined
                     && reply.timeline === this.roomTimeline;
                 if (!sameLog || !this.roomClock.continueWith(reply.tick,

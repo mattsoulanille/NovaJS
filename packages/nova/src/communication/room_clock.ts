@@ -125,8 +125,13 @@ export class RoomClock {
      * it alone (reset) put the clock that far behind just as the rebuilt
      * world stamped its first records: moved by the relay for a healthy
      * player (#472, fuzz seed 6053). Only while the speed schedule is the
-     * one this clock knows (the extrapolation knows one boundary); returns
-     * false, changing nothing, otherwise.
+     * one this clock knows (the extrapolation knows one boundary), and only
+     * within SYNC_WINDOW_MS of the last sync: after a longer silence (a
+     * disconnect) the old syncs count for nothing, and the silence rule
+     * would turn their extrapolation into a sample of now, up to
+     * SYNC_RESET_TICKS ahead of a relay clock that lost time meanwhile (a
+     * stall past MAX_CLOCK_CATCHUP_TICKS) for as long as it counted (#477).
+     * Returns false, changing nothing, otherwise: the caller resets.
      */
     continueWith(tick: number, state?: RoomSpeedState,
         now = performance.now()): boolean {
@@ -134,7 +139,8 @@ export class RoomClock {
         const same = state === undefined ? known === undefined
             : known !== undefined && known.speed === state.speed
             && known.atTick === state.atTick;
-        if (!same || this.lastSync === undefined) {
+        if (!same || this.lastSync === undefined
+            || now - this.lastSync.at > SYNC_WINDOW_MS) {
             return false;
         }
         if (state) {
@@ -171,6 +177,48 @@ export class RoomClock {
         this.nextSpeed = state.speed;
         this.speedAtTick = state.atTick;
         this.lastSpeedState = { ...state };
+    }
+
+    /**
+     * A `roomSpeed` notice: the relay's speed schedule and vote tally, sent
+     * at its clock's `tick`. One that leaves the schedule as this clock knows
+     * it (a tally that changed, #477) is one more sync, and the history
+     * stays. A switch keeps the syncs that extrapolate the same across the
+     * new boundary as they did before it (those since the last boundary this
+     * clock knew, when the room ran at the new boundary's "before" speed
+     * from them on), so a late notice does not leave the estimate on itself
+     * alone.
+     */
+    noteSpeed(state: RoomSpeedState, tick: number, now = performance.now()) {
+        const known = this.lastSpeedState;
+        if (known !== undefined && known.speed === state.speed
+            && known.atTick === state.atTick && this.lastSync !== undefined) {
+            this.lastSpeedState = { ...state };
+            this.sync(tick, now);
+            return;
+        }
+        if (known === undefined || this.samples.length === 0) {
+            this.setSpeed(state, tick, now);
+            return;
+        }
+        // What the room ran at just before the new boundary, as known.
+        const before = this.speedAt(state.atTick - 1);
+        const kept = this.samples.filter(sample => sample.tick >= state.atTick
+            || this.speedAt(sample.tick) === before);
+        // (A boundary still to come is a switch from the other speed; one
+        // that says otherwise is not the schedule these syncs ran on.)
+        const pending = state.atTick > tick;
+        if (pending && before === state.speed) {
+            this.setSpeed(state, tick, now);
+            return;
+        }
+        this.prevSpeed = before;
+        this.nextSpeed = state.speed;
+        this.speedAtTick = state.atTick;
+        this.lastSpeedState = { ...state };
+        this.samples = kept;
+        this.sync(tick, now);
+        this.smoothedDrift = undefined;
     }
 
     /** The room's clock multiplier (1 or 2) at a given tick. */
