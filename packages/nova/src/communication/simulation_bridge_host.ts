@@ -50,6 +50,7 @@ import { DeltaFrameEncoder, SimulationFrame } from "./simulation_frame.js";
 import { RoomClock } from "./room_clock.js";
 import { MAX_LEAD_MS, SendLead } from "./send_lead.js";
 import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
+import { SETTLE_WINDOW_MS } from "./rollback_relay.js";
 import { inputThroughWire } from "./wire_schemas.js";
 import { takeTickInputs } from "./tick_inputs.js";
 import {
@@ -183,6 +184,13 @@ const PROBE_TIMEOUT_MS = 10_000;
  * owes at most for a slow frame (MAX_CATCHUP_STEPS).
  */
 const ORDINARY_BATCH_MS = 6 * SIMULATION_STEP_MS;
+/**
+ * How far the relay's settled tick may fall short of keeping pace with its
+ * clock between two window readings and the later one still count as steady
+ * (noteOpenTicks): the ticks either reading may round by. Readings closer
+ * together than this say nothing either way.
+ */
+const OPEN_READING_SLACK_TICKS = 2;
 
 /**
  * How many recent checkpoint states the peer pins for desync dumps:
@@ -991,25 +999,67 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * tick jumped past those records: retimed, a healthy player's own inputs
      * moved (#472, fuzz seeds 50027 and 469004 --mode=server).
      *
-     * So a reading counts as it is only when the settled tick kept pace
-     * with the clock since the last one (at least half of it: a switch to
-     * 2x runs the clock twice as fast as the window's 1x ticks settle);
-     * otherwise no wider than the last that did. A room's first second,
-     * whose settled tick stands at 0 while the window fills, has no such
-     * reading yet and is taken as it is: it is only narrower.
+     * So a reading counts as it is (VETTED) only when the settled tick kept
+     * pace with the clock since the last one: within OPEN_READING_SLACK_TICKS
+     * of it, or of half of it while a speed boundary lies between them (a
+     * switch to 2x runs the clock twice as fast as the window's 1x ticks
+     * settle). One that was partly held is not. Otherwise it counts no wider
+     * than the last vetted one, or, with none yet on this room log (the
+     * first reading, a catch-up reply from a new room or a restarted server,
+     * forgetOpenTicks), than the relay's nominal window: joining just after
+     * a stall must not take the stall for the window (#477). Narrower is
+     * always safe (a record stamped a little later than it might have been);
+     * wider moves a player's own records. A room's first second, whose
+     * settled tick stands at 0 while the window fills, reads narrower than
+     * the window and is taken as it is.
      */
     private noteOpenTicks(tick: number, settled: number) {
         const reading = tick - settled;
         const last = this.lastOpenReading;
-        this.lastOpenReading = { tick, settled };
         if (last !== undefined && tick >= last.tick
-            && 2 * (settled - last.settled) >= tick - last.tick) {
-            this.steadyOpenTicks = reading;
-            this.openTicks = reading;
+            && tick - last.tick <= OPEN_READING_SLACK_TICKS) {
+            // Too close to the last to say whether the settled tick moved
+            // with the clock (two readings of one held moment, say): no
+            // wider than what is known, and the next reading is weighed
+            // against the older one.
+            this.openTicks = Math.min(reading, this.unvettedOpenTicks(tick, settled));
             return;
         }
-        this.openTicks = this.steadyOpenTicks === undefined ? reading
-            : Math.min(reading, this.steadyOpenTicks);
+        this.lastOpenReading = { tick, settled };
+        if (last !== undefined && tick >= last.tick) {
+            const clockMoved = tick - last.tick;
+            const settledMoved = settled - last.settled;
+            const boundary = this.roomClock.speedState?.atTick;
+            const acrossSpeeds = boundary !== undefined
+                && boundary > last.settled && boundary <= tick;
+            const needed = (acrossSpeeds ? clockMoved / 2 : clockMoved)
+                - OPEN_READING_SLACK_TICKS;
+            if (settledMoved >= needed) {
+                this.steadyOpenTicks = reading;
+                this.openTicks = reading;
+                return;
+            }
+        }
+        this.openTicks = Math.min(reading, this.unvettedOpenTicks(tick, settled));
+    }
+
+    /** What a reading that is not vetted counts as at most (noteOpenTicks):
+     * the last vetted one, or the relay's nominal window at the slower of
+     * the speeds at either end of it. */
+    private unvettedOpenTicks(tick: number, settled: number): number {
+        if (this.steadyOpenTicks !== undefined) {
+            return this.steadyOpenTicks;
+        }
+        const speed = Math.min(this.roomClock.speedAt(settled),
+            this.roomClock.speedAt(tick));
+        return Math.round(SETTLE_WINDOW_MS / SIMULATION_STEP_MS) * speed;
+    }
+
+    /** Forgets the relay's window readings: a new room log (a new room, a
+     * restarted server) is another relay's clock. */
+    private forgetOpenTicks() {
+        this.lastOpenReading = undefined;
+        this.steadyOpenTicks = undefined;
     }
 
     /**
@@ -1298,7 +1348,6 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // (Replacing, not raising: a restarted relay's clock
                 // starts over.)
                 this.noteSettled(reply.settled, !reply.unclocked);
-                this.noteOpenTicks(reply.tick, reply.settled);
                 // The room clock stamps from here, after whatever of this
                 // peer's own the log already has (a resync's pressed key,
                 // whose release must not go before it).
@@ -1320,11 +1369,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // new room, a restarted server) starts the clock over.
                 // (continueWith also declines after a silence longer than
                 // its syncs count for: a relay clock that lost time
-                // meanwhile must not be extrapolated past, #477.)
+                // meanwhile must not be extrapolated past, #477.) Its
+                // window readings are that relay's too, and a new log's
+                // first reading is weighed afresh (noteOpenTicks, #477).
                 const sameLog = reply.timeline !== undefined
                     && reply.timeline === this.roomTimeline;
-                if (!sameLog || !this.roomClock.continueWith(reply.tick,
-                    reply.roomSpeed)) {
+                const continued = sameLog && this.roomClock.continueWith(
+                    reply.tick, reply.roomSpeed);
+                if (!continued) {
                     this.roomClock.reset();
                     if (reply.roomSpeed) {
                         this.roomClock.setSpeed(reply.roomSpeed, reply.tick);
@@ -1332,6 +1384,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                         this.roomClock.sync(reply.tick);
                     }
                 }
+                if (!sameLog) {
+                    this.forgetOpenTicks();
+                }
+                this.noteOpenTicks(reply.tick, reply.settled);
+                this.countEvent(continued ? 'clockContinued' : 'clockReset');
             });
         if (!catchUp) {
             this.lastJoinSucceeded = false;
