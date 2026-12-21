@@ -1,6 +1,7 @@
-import * as Comlink from 'comlink';
-import nodeEndpointImport from 'comlink/dist/umd/node-adapter.js';
-const nodeEndpoint = nodeEndpointImport as unknown as typeof nodeEndpointImport.default;
+/**
+ * The server. Started by server.ts, which has already started the game
+ * data parse (src/server/early_data_parse.ts) before loading this module.
+ */
 import express from "express";
 import { isLeft } from "fp-ts/lib/Either.js";
 import fs from "fs";
@@ -11,7 +12,6 @@ import { World } from "nova_ecs/world";
 import path from "path";
 import { fileURLToPath } from 'url';
 import { v4 } from "uuid";
-import { Worker } from "worker_threads";
 import { CommunicatorServer } from "./src/communication/communicator_server.js";
 import { MultiRoom } from './src/communication/multi_room_communicator.js';
 import { RelayInputAllowance } from "./src/communication/relay_input_limits.js";
@@ -35,7 +35,7 @@ import { parseRoomRules } from "./src/nova_plugin/core/index.js";
 import { NovaRepl } from "./src/server/nova_repl.js";
 import { FilesystemData } from "./src/server/parsing/filesystem_data.js";
 import { GameDataAggregator } from "./src/server/parsing/game_data_aggregator.js";
-import { NovaParseWorkerApi } from "./src/server/parsing/nova_parse_worker.js";
+import { startDataParse } from "./src/server/early_data_parse.js";
 import { setupRoutes } from "./src/server/setup_routes.js";
 import {
     CompressedFileCache, REVALIDATE_CACHE_CONTROL,
@@ -69,16 +69,18 @@ const settings = maybeSettings.right;
 const port = process.env.PORT
     ? parseInt(process.env.PORT, 10)
     : settings.port ?? 8000;
-const novaDataPath = process.env.NOVA_DATA_PATH
-    ? process.env.NOVA_DATA_PATH
-    : path.join(__dirname, settings.relativeDataPath ?? "../Nova_Data");
+// The data path (NOVA_DATA_PATH, else settings.relativeDataPath from
+// dist/, else ../Nova_Data) and, unless this is a relay-only server, the
+// parse worker reading it: both from server.ts, which started the parse
+// before this module loaded (src/server/early_data_parse.ts).
+const dataParse = startDataParse(__dirname);
+const novaDataPath = dataParse.novaDataPath;
 console.log(novaDataPath);
 // A relay-only server (bring-your-own data, docs/byo_data.md): it reads no
 // game data at all. Every player brings their own Nova files; the server
 // serves the app, relays rooms (opened on demand, unarchived) and pins
 // each room to its first joiner's data.
-const byoOnly = process.env.NOVA_BYO_ONLY === '1'
-    || process.env.NOVA_BYO_ONLY === 'true';
+const byoOnly = dataParse.byoOnly;
 if (byoOnly) {
     console.log('NOVA_BYO_ONLY: relay-only server, no game data is read');
 }
@@ -223,7 +225,6 @@ const channel = new SocketChannelServer({
     sendPolicy: clientConfig.wireSendPolicy,
     inputAllowance,
 });
-const novaParseWorkerPath = path.join(__dirname, "src/server/parsing/nova_parse_worker_bundle.cjs");
 
 let world: World;
 let systemWorld: World;
@@ -231,21 +232,20 @@ const repl = new NovaRepl();
 
 let communicator: CommunicatorServer;
 async function startGame() {
-    // Set up the novaparse webworker. No `stdout`/`stderr: true`: the
-    // worker's console output (plug-in load diagnostics, see
-    // nova_parse_worker.ts) is piped into this process's, i.e. the server
-    // log.
+    // The novaparse worker server.ts started (early_data_parse.ts); its
+    // console output (plug-in load diagnostics, see nova_parse_worker.ts)
+    // is piped into this process's, i.e. the server log.
     let gameData: GameDataAggregator;
     let dataFingerprint: Promise<DataFingerprintJson> | undefined;
     if (byoOnly) {
         gameData = new GameDataAggregator([filesystemData]);
     } else {
-        const parseStart = performance.now();
-        const novaParseWorker = new Worker(novaParseWorkerPath);
-        const novaParseWorkerApi = Comlink.wrap<NovaParseWorkerApi>(
-            nodeEndpoint(novaParseWorker));
+        // Since the process started: the parse began before this module
+        // loaded.
+        const parseStart = 0;
+        const novaParseWorkerApi = dataParse.api!;
 
-        await novaParseWorkerApi.init(novaDataPath);
+        await dataParse.init;
         const novaFileData = await novaParseWorkerApi.novaParse;
         //const novaFileData = new NovaParse(novaDataPath, false);
         if (!novaFileData) {
