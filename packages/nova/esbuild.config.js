@@ -6,12 +6,16 @@ import path from 'path';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// The bundles are independent of each other (and of tsc's output: they
+// read the sources), so they are built concurrently and awaited at the end.
+const builds = [];
+
 const define = {
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'development')
 };
 
 // Browser bundle
-await esbuild.build({
+builds.push(esbuild.build({
     entryPoints: [path.join(__dirname, 'src/browser.ts')],
     outfile: path.join(__dirname, 'dist/src/browser_bundle.js'),
     bundle: true,
@@ -21,10 +25,10 @@ await esbuild.build({
     format: 'iife',
     globalName: 'NovaBrowser',
     define,
-});
+}));
 
 // Browser simulation worker bundle
-await esbuild.build({
+builds.push(esbuild.build({
     entryPoints: [path.join(__dirname, 'src/communication/simulation_bridge_browser_worker_entry.ts')],
     outfile: path.join(__dirname, 'dist/src/communication/simulation_bridge_browser_worker_bundle.js'),
     bundle: true,
@@ -33,11 +37,11 @@ await esbuild.build({
     platform: 'browser',
     format: 'esm',
     define,
-});
+}));
 
 // Smooth ship rotation worker bundle (display/smooth_rotation.ts): the
 // optical-flow in-betweens are computed off the main thread.
-await esbuild.build({
+builds.push(esbuild.build({
     entryPoints: [path.join(__dirname, 'src/display/smooth_rotation_worker.ts')],
     outfile: path.join(__dirname, 'dist/src/display/smooth_rotation_worker_bundle.js'),
     bundle: true,
@@ -45,10 +49,10 @@ await esbuild.build({
     sourcemap: true,
     platform: 'browser',
     format: 'esm',
-});
+}));
 
 // Nova Parse Worker bundle
-await esbuild.build({
+builds.push(esbuild.build({
     entryPoints: [path.join(__dirname, 'src/server/parsing/nova_parse_worker.ts')],
     outfile: path.join(__dirname, 'dist/src/server/parsing/nova_parse_worker_bundle.cjs'),
     bundle: true,
@@ -58,7 +62,7 @@ await esbuild.build({
     banner: {
         js: "var Lame;",
     },
-});
+}));
 
 // ── Bring-your-own data and the installable app (docs/byo_data.md) ────
 
@@ -108,7 +112,7 @@ const novaObjectsPlugin = {
 
 // The boot bundle index.html loads first: the service worker, the folder
 // mount and the data fingerprint, then the game bundle.
-await esbuild.build({
+builds.push(esbuild.build({
     entryPoints: [path.join(__dirname, 'src/client/byo/boot.ts')],
     outfile: path.join(__dirname, 'dist/src/boot_bundle.js'),
     bundle: true,
@@ -117,10 +121,10 @@ await esbuild.build({
     format: 'iife',
     define,
     ...parserInBrowser,
-});
+}));
 
 // The parse worker for the player's own files.
-await esbuild.build({
+builds.push(esbuild.build({
     entryPoints: [path.join(__dirname, 'src/client/byo/data_worker_entry.ts')],
     outfile: path.join(__dirname, 'dist/src/byo_data_worker_bundle.js'),
     bundle: true,
@@ -130,7 +134,7 @@ await esbuild.build({
     define,
     plugins: [novaObjectsPlugin],
     ...parserInBrowser,
-});
+}));
 
 // The service worker, with the app shell it precaches.
 const settingsFiles = fs.readdirSync(path.join(__dirname, 'settings'))
@@ -145,7 +149,7 @@ const shellFiles = [
     '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
     ...settingsFiles,
 ];
-await esbuild.build({
+builds.push(esbuild.build({
     entryPoints: [path.join(__dirname, 'src/pwa/service_worker.ts')],
     outfile: path.join(__dirname, 'dist/src/service_worker.js'),
     bundle: true,
@@ -153,4 +157,6 @@ await esbuild.build({
     platform: 'browser',
     format: 'iife',
     define: { ...define, NOVA_SHELL_FILES: JSON.stringify(shellFiles) },
-});
+}));
+
+await Promise.all(builds);

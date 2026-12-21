@@ -323,9 +323,16 @@ describe('the build scripts that run clean_stale_dist', () => {
                 (step) => step.includes('clean_stale_dist.mjs'));
             expect(clean).withContext(`${pkg}: build runs the cleaner`)
                 .toBeGreaterThanOrEqual(0);
-            expect(steps[clean + 1])
-                .withContext(`${pkg}: tsc runs right after the cleaner`)
-                .toBe('tsc');
+            // nova runs tsc beside its esbuild bundles
+            // (`node scripts/run_parallel.mjs tsc '<esbuild>'`): tsc is
+            // then one of the next step's own commands.
+            const next = steps[clean + 1] ?? '';
+            const parallel = /^node scripts\/run_parallel\.mjs (.*)$/.exec(next);
+            const runsTsc = next === 'tsc'
+                || (parallel !== null && parallel[1].split(' ')[0] === 'tsc');
+            expect(runsTsc)
+                .withContext(`${pkg}: tsc runs right after the cleaner (got '${next}')`)
+                .toBeTrue();
         }
     });
 });
