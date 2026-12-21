@@ -66,6 +66,8 @@ export function startDataParse(distDir: string): DataParse {
         started = { novaDataPath, byoOnly };
         return started;
     }
+    // Before the slow part, so a launch that waits on it says what for.
+    console.log(`reading game data from ${novaDataPath}…`);
     // No `stdout`/`stderr: true`: the worker's console output (plug-in
     // load diagnostics, see nova_parse_worker.ts) is piped into this
     // process's, i.e. the server log.

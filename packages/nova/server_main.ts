@@ -74,8 +74,8 @@ const port = process.env.PORT
 // parse worker reading it: both from server.ts, which started the parse
 // before this module loaded (src/server/early_data_parse.ts).
 const dataParse = startDataParse(__dirname);
+// (Its path is in the log already: early_data_parse.ts announces the read.)
 const novaDataPath = dataParse.novaDataPath;
-console.log(novaDataPath);
 // A relay-only server (bring-your-own data, docs/byo_data.md): it reads no
 // game data at all. Every player brings their own Nova files; the server
 // serves the app, relays rooms (opened on demand, unarchived) and pins
@@ -246,6 +246,8 @@ async function startGame() {
         const novaParseWorkerApi = dataParse.api!;
 
         await dataParse.init;
+        console.log(`game data parsed ${Math.round(performance.now() - parseStart)} ms `
+            + `after the server process started; fingerprinting it…`);
         const novaFileData = await novaParseWorkerApi.novaParse;
         //const novaFileData = new NovaParse(novaDataPath, false);
         if (!novaFileData) {
@@ -293,7 +295,8 @@ async function startGame() {
     );
 
     httpServer.listen(port, function () {
-        console.log("listening at port " + port);
+        console.log(`listening at port ${port} (${Math.round(performance.now())} ms `
+            + `after the server process started)`);
     });
 
     communicator = new CommunicatorServer(channel);
