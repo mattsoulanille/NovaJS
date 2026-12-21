@@ -238,6 +238,29 @@ export function longestReachOfStates(
 }
 
 /**
+ * Whether a mounted weapon can still fire as far as its ammo goes, from
+ * its SYNCED state (WeaponState.ammoOutfits) and the ship's synced outfit
+ * counts: true for a weapon that draws no ammo (no `ammoOutfits`: a gun,
+ * a beam, an energy or fuel weapon, a bay), and for an ammo-using one
+ * while any outfit feeding its supply has a round left. `outfits`
+ * undefined reads every magazine as empty, as `isArmed` always has.
+ *
+ * The one reading of "has it rounds left" for the AI's decisions that
+ * look at a weapon's reach (on_sight.ts isArmed, npc_steering.ts
+ * standoffBand), so a launcher that has fired its last rocket stops
+ * counting everywhere on the same tick consumeAmmo empties it.
+ */
+export function weaponStateHasRounds(
+    state: { ammoOutfits?: readonly string[] },
+    outfits: ReadonlyMap<string, { count: number }> | undefined): boolean {
+    if (state.ammoOutfits === undefined) {
+        return true;
+    }
+    return outfits !== undefined && state.ammoOutfits.some(
+        id => (outfits.get(id)?.count ?? 0) > 0);
+}
+
+/**
  * The synced-state form of suicideWeaponInReach: the fire trigger for a
  * suicide weapon from WeaponState.suicideReach (copied from the data at
  * derivation), so the decision never reads getCached — a cold cache on
