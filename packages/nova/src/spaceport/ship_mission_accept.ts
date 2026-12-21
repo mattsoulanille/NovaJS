@@ -235,7 +235,15 @@ export async function buildShipMissionOffer(player: Entity, pers: PersData,
     }
     const session = await MissionSession.create(player, gameData, universe,
         inFlightStellar(universe, options.systemId));
-    const ctx = session.machinery.offerContext();
+    // The offering system named outright, so ShipSyst -1 ("the system the
+    // mission was offered in") resolves to it even where there is no
+    // stellar to borrow: the Derelict Decoy's derelicts drift in dozens
+    // of stellar-less systems, and the borrowed placeholder has no system
+    // (MissionContext.offerSystem).
+    const ctx = {
+        ...session.machinery.offerContext(),
+        ...(options.systemId ? { offerSystem: options.systemId } : {}),
+    };
     if (!missionMatchesLocation(mission, LOCATION_SHIP, ctx)) {
         return null;
     }
