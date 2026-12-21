@@ -143,6 +143,18 @@ import { TargetComponent } from '../ship/index.js';
  * The hold is released — by MissionShipTrackSystem — as soon as the
  * objective is complete or failed, so a boarded sample-carrier or a
  * chased-down bounty is free to go about its business again.
+ *
+ * NOR DOES THE GOAL KEEP A HULL THAT HAS RUN DRY, MEASURED (reference "A
+ * dry standoff hull that is held ... (ammohold)", finding 1): a stock Fed
+ * Patrol Boat (shïp Flags2 0x0080, "run away if out of ammo") as a
+ * ShipGoal 0 destroy target with ShipBehav -1 turned away about 1 s after
+ * its last Raven and jumped out 12 s after its last hit, like a goal-less
+ * mission ship and the system's own traffic. So the 0x0080 departure
+ * (npc_decision.ts) overrides the 'missionGoal' hold and drops it. What
+ * kept a dry Patrol Boat fighting was ShipBehav 0 ("always attack the
+ * player"), with or without a goal. The rest of the hold (the trader with
+ * nowhere to go, the timer, a flee to the rim) is unchanged: nothing
+ * measured contradicts it.
  */
 
 /** mïsn ShipStart 2: "Appear randomly, cloaked" (Bible). A rescue ship

@@ -24,12 +24,16 @@ import { NPC_FIXED_AIM_TOLERANCE } from './npc_fire_control.js';
  * (nova:128), 700 px apart. Before the fix the Striker sat at its
  * standoff band's edge turning through about 190° a second, both beams
  * firing the whole time (npc_steering.ts steerNoseOnHold;
- * npc_fire_control.ts npcWeaponBears).
+ * npc_fire_control.ts npcWeaponBears). Since reference ammohold each
+ * weapon also waits for its target to be inside its own reach, so at the
+ * Striker's hold the beam is silent and its Wraithii does the firing.
  */
 describe('a stock Striker fighting a Fed Destroyer in Kania', () => {
     const STRIKER = 'nova:163';
     const DESTROYER = 'nova:141';
     const BIORELAY = 'nova:147';
+    /** Its front-quadrant Wraithii (740 px). */
+    const WRAITHII = 'nova:145';
 
     it('holds nose on and fires its fixed beam only at its target',
         async () => {
@@ -59,6 +63,8 @@ describe('a stock Striker fighting a Fed Destroyer in Kania', () => {
             let attackTicks = 0;
             let beamTicks = 0;
             let beamOffTarget = 0;
+            let wraithiiTicks = 0;
+            let wraithiiOffQuadrant = 0;
             let previous: Angle | undefined;
             let before = Infinity;
             for (let tick = 0; tick < 10 * 60; tick++) {
@@ -91,6 +97,13 @@ describe('a stock Striker fighting a Fed Destroyer in Kania', () => {
                         beamOffTarget++;
                     }
                 }
+                if (striker.components.get(WeaponsStateComponent)
+                    ?.get(WRAITHII)?.firing) {
+                    wraithiiTicks++;
+                    if (Math.min(before, off) > Math.PI / 4 + 1e-6) {
+                        wraithiiOffQuadrant++;
+                    }
+                }
                 before = off;
             }
             expect(attackTicks).toBeGreaterThan(5 * 60);
@@ -99,7 +112,14 @@ describe('a stock Striker fighting a Fed Destroyer in Kania', () => {
             // Before: about 190°/s, the beams firing off target on more
             // than half the ticks they fired.
             expect(degreesPerSecond).toBeLessThan(30);
-            expect(beamTicks).toBeGreaterThan(0);
+            // Every weapon fires only with its target inside its own
+            // reach (npc_fire_control.ts npcWeaponReaches; reference
+            // ammohold): the Striker holds about 670-700 px out, beyond
+            // its 320 px BioRelay beam, so the beam holds and the 740 px
+            // Wraithii fires, only with the Destroyer in its quadrant.
             expect(beamOffTarget).toBe(0);
+            expect(beamTicks).toBe(0);
+            expect(wraithiiTicks).toBeGreaterThan(0);
+            expect(wraithiiOffQuadrant).toBe(0);
         });
 });

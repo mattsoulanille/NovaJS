@@ -12,8 +12,10 @@ import { rocketFlightDistance, rocketSpeedAfter } from '../core/index.js';
  * arithmetic: a ship gets exactly ONE shot ever, so firing it out of
  * range does not waste a round, it wastes the ship.
  *
- * The AI's ordinary fire rule is a single flat radius shared by every
- * weapon (NPC_FIRE_RANGE / ESCORT_FIRE_RANGE, both 1200px) — fine when
+ * The escort AI's ordinary fire rule is a single flat radius shared by
+ * every weapon (ESCORT_FIRE_RANGE, 1200px; an NPC's own fire control holds
+ * each weapon to its own reach since reference ammohold, but a bay is
+ * unbounded and launches within the same 1200px) — fine when
  * the cost of a miss is one round of ammo, ruinous for a weapon whose
  * cost is the hull. The Intelligent EMP Torpedo plug-in is the case that
  * makes this visible: its torpedo (a bay fighter) carries wëap 261 "CD

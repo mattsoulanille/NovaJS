@@ -158,7 +158,9 @@ describe('NPC carriers (synthetic data)', () => {
             await addShip('player', SKIFF, 0, 300, ship => {
                 ship.components.set(ControlledByComponent, { peerId: 'p' });
             });
-            await addShip('raider', CORSAIR, 600, 0, ship => {
+            // 300 px: inside its 350 px gun's reach (an NPC fires each
+            // weapon only within its own reach, npc_fire_control.ts).
+            await addShip('raider', CORSAIR, 300, 0, ship => {
                 ship.components.set(GovtComponent, { id: RAIDERS });
             });
             const carrier = await addCarrier('raider', ship => {

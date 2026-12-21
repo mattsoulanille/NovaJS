@@ -24,8 +24,27 @@ import { WeaponsState, WeaponsStateComponent } from '../ship/index.js';
  * target NpcDecisionSystem chose (see the AI overview in npc_ai_plugin.ts).
  */
 
-/** NPCs only fire within this range of their target. */
-const NPC_FIRE_RANGE = 1200;
+/**
+ * An NPC fires each weapon whenever its target is inside THAT weapon's own
+ * reach (synced WeaponState.reach, or its submunitions' subReach when they
+ * carry farther), guided missiles included. MEASURED (reference "A dry
+ * standoff hull that is held ... (ammohold)", finding 5): a standoff disc
+ * whose guided missile reaches 3,300 px fired its whole magazine from
+ * 1,034-1,056, 1,426-1,442 and 1,798-1,814 px, where NovaJS had a flat
+ * 1,200 px for every weapon. A weapon with no bounded reach (a bay)
+ * launches within this, the old flat radius (unmeasured).
+ */
+export const NPC_UNBOUNDED_FIRE_RANGE = 1200;
+
+/** Whether an NPC's weapon (its synced state) reaches a target
+ * `distanceSquared` away (squared px, center to center). */
+export function npcWeaponReaches(
+    state: { reach?: number, subReach?: number },
+    distanceSquared: number): boolean {
+    const reach = Math.max(state.reach ?? NPC_UNBOUNDED_FIRE_RANGE,
+        state.subReach ?? 0);
+    return distanceSquared <= reach * reach;
+}
 
 /**
  * An NPC fires a weapon that points where the HULL points (a fixed gun, a
@@ -266,13 +285,16 @@ export const NpcFireControlSystem = new System({
             : undefined;
         const distanceSquared = other === undefined ? Infinity
             : other.position.subtract(movement.position).lengthSquared;
-        const inRange = distanceSquared <= NPC_FIRE_RANGE * NPC_FIRE_RANGE;
         // Walked only when there is something to shoot at; it reads the
         // synced flock links alone, so every peer agrees.
-        const protector = inRange && missionShip !== undefined
+        const protector = other !== undefined && missionShip !== undefined
             && flockPlayer(uuid, id => entities.get(id)) !== undefined;
         for (const [id, weapon] of weapons) {
-            if (!inRange) {
+            // Point defence is not held by this trigger (weapon_plugin
+            // fires it on its own), so the per-weapon reach does not
+            // touch it.
+            if (other === undefined
+                || !npcWeaponReaches(weapon, distanceSquared)) {
                 weapon.firing = false;
                 continue;
             }
@@ -306,8 +328,8 @@ export const NpcFireControlSystem = new System({
                 weapon.firing = false;
                 continue;
             }
-            // NPC_FIRE_RANGE is a flat 1200px for every weapon, which is
-            // the wrong price for a SUICIDE weapon (wëap AmmoType -999):
+            // A SUICIDE weapon (wëap AmmoType -999) is held to its own
+            // suicideReach (its parent shot's, not its submunitions'):
             // firing one out of range does not waste a round, it wastes
             // the ship. Held until the shot can connect — see
             // weapon_range.ts. (The matching "close all the way in"

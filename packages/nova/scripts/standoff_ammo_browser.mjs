@@ -23,9 +23,21 @@
  * ammo (synced WeaponState), and the player's shield + armor. Screenshots
  * into OUT.
  *
- * Exits 0 when the ship spent its missiles and then (from 10 s on, for at
- * least 5 s, as long as it was still attacking: it drops a player it has
- * disabled) stayed within its guns' reach, and the page logged no errors.
+ * Reference ammohold (2026-12-21) measured the stock Fed Patrol Boat: with
+ * mïsn ShipBehav 0 (BEHAV=0, the default) it holds still about 356-395 px
+ * out while loaded, and once dry never leaves but makes blaster attack
+ * passes (on-screen distance p50 157-175 px, p90 248-277, never past
+ * 437-457 px); with ShipBehav -1 (BEHAV=-1) a destroy target leaves
+ * (jumps out about 12 s after its last hit).
+ *
+ * BEHAV=0: exits 0 when the ship spent its missiles, never departed, and
+ * its dry distances (from 10 s on, while attacking) look like passes: in
+ * under 150 px, never past 600 px, p90 - p10 over 100 px (not a still
+ * hold). Run it on STOCK data (NOVA_DATA_PATH at a folder with only
+ * "Nova Files" and an empty "Plug-ins"): a plug-in in the dev data gives
+ * the Raven Rocket a 100-shot burst with one round per burst, so the
+ * Patrol Boat never runs dry. BEHAV=-1: exits 0 when it departs within 20 s of running dry.
+ * Either way the page must log no errors.
  * The player brakes against the knockback of the hits (brakeKeys), or the
  * ship ends up chasing a drifting target.
  *
@@ -53,6 +65,8 @@ const BOAT = process.env.BOAT ?? 'nova:197';
  * honoured when the düde can produce it (mission_ship_spawn buildShip).
  * nova:218 lists the Starbridge nova:197. */
 const DUDE = process.env.DUDE ?? 'nova:218';
+/** mïsn ShipBehav: 0 always attack the player, -1 none. */
+const BEHAV = Number(process.env.BEHAV ?? '0');
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const errors = [];
@@ -96,7 +110,7 @@ let edited;
         watch(page);
         await boot(page, `http://localhost:${PORT}/?reset=1&mute=1`
             + `&system=${SYSTEM}&enter=1&ship=${PLAYER_SHIP}`);
-        edited = await page.evaluate(async (system, boat, dude) => {
+        edited = await page.evaluate(async (system, boat, dude, behav) => {
             window.novaSaveNow();
             await window.novaPilotStore.flush();
             const db = await new Promise((resolve, reject) => {
@@ -124,14 +138,14 @@ let edited;
                 cargoQty: 0, cargoLoaded: false, travelDone: false,
                 deadlineDay: null,
                 shipObjective: {
-                    goal: 0, systemId: system, shipStart: 0, behavior: 0,
+                    goal: 0, systemId: system, shipStart: 0, behavior: behav,
                     dudeId: dude, total: 1, satisfied: 0,
                     complete: false, failed: false, shipDonePending: false,
                     live: [], shipId: boat,
                 },
             }]];
             return JSON.stringify(save);
-        }, SYSTEM, BOAT, DUDE);
+        }, SYSTEM, BOAT, DUDE, BEHAV);
     } finally {
         await browserA.close();
     }
@@ -141,14 +155,26 @@ let edited;
  * distance, rounds left in its ammo-using weapons, and the longest reach
  * among its weapons that draw no ammo. */
 function sample(boatId) {
-    let player, boat;
+    let player, boat, playerUuid;
+    // Live projectiles by weapon id: the display world's outfit counts
+    // are not a reliable ammo gauge, the shots in flight are.
+    const shots = {};
+    const ships = new Map();
     for (const [uuid, entity] of window.displayWorld.entities) {
         const byName = {};
         for (const [c, v] of entity.components) {
             byName[c.name] = v;
         }
+        if (byName.ProjectileData?.id) {
+            shots[byName.ProjectileData.id] =
+                (shots[byName.ProjectileData.id] ?? 0) + 1;
+        }
+        if (byName.ShipData) {
+            ships.set(uuid, byName);
+        }
         if (byName.ControlledBy?.peerId === window.communicator.uuid) {
             player = byName;
+            playerUuid = uuid;
         } else if (byName.ShipData?.id === boatId
             && byName.MissionShipComponent) {
             boat = { uuid, ...byName };
@@ -171,7 +197,27 @@ function sample(boatId) {
     for (const id of ammoIds) {
         rounds += boat.OutfitsStateComponent?.get?.(id)?.count ?? 0;
     }
+    const targetUuid = boat?.Target?.target ?? boat?.TargetComponent?.target;
+    const target = targetUuid === undefined ? undefined : ships.get(targetUuid);
+    const tpos = target?.MovementState?.position;
+    const all = [];
+    for (const [uuid, ship] of ships) {
+        const q = ship.MovementState?.position;
+        if (uuid !== playerUuid && q && p) {
+            all.push([ship.ShipData?.id, Math.round(Math.hypot(q.x - p.x,
+                q.y - p.y)), ship.Npc?.mode ?? ship.NpcComponent?.mode,
+            Boolean(ship.MissionShipComponent)]);
+        }
+    }
+    const weapons = [...(boat?.WeaponsStateComponent ?? boat?.WeaponsState
+        ?? [])].map(([id, w]) => [id, w.count, Math.round(w.reach ?? -1),
+        w.firing ? 1 : 0]);
     return {
+        shots, all, weapons,
+        targetIsPlayer: targetUuid !== undefined && targetUuid === playerUuid,
+        targetShip: target?.ShipData?.id,
+        targetDistance: tpos && b ? Math.round(Math.hypot(tpos.x - b.x,
+            tpos.y - b.y)) : null,
         player: player ? {
             ship: player.ShipData?.id,
             speed: Math.round(Math.hypot(
@@ -259,7 +305,7 @@ try {
         console.log(JSON.stringify(samples[samples.length - 1]));
         if (s === 20) {
             await page.screenshot({
-                path: path.join(OUT, 'standoff_ammo_loaded.png') });
+                path: path.join(OUT, `standoff_ammo_b${BEHAV}_loaded.png`) });
         }
         if (row.boat && row.boat.rounds === 0 && dryAt === undefined) {
             dryAt = s;
@@ -267,23 +313,42 @@ try {
         if (dryAt !== undefined && !shotDry && s >= dryAt + 12) {
             shotDry = true;
             await page.screenshot({
-                path: path.join(OUT, 'standoff_ammo_dry.png') });
+                path: path.join(OUT, `standoff_ammo_b${BEHAV}_dry.png`) });
         }
-        if (dryAt !== undefined && s >= dryAt + 40) {
+        if (dryAt !== undefined && s >= dryAt + (BEHAV === 0 ? 60 : 25)) {
             break;
         }
     }
-    // After the missiles: 10 s to come in, then while it is still
-    // attacking (until it disables the player and drops him), within its
-    // guns' reach.
+    const pct = (xs, q) => {
+        const sorted = [...xs].sort((a, b) => a - b);
+        return sorted.length ? sorted[Math.min(sorted.length - 1,
+            Math.floor(q * sorted.length))] : null;
+    };
+    // Loaded: until it ran dry, while attacking and (nearly) still.
+    const loaded = samples.filter(x => x.boat?.speed < 20
+        && (dryAt === undefined || x.t < dryAt)
+        && x.boat?.mode === 'attack').map(x => x.boat.distance);
+    // Dry: 10 s on, while it is still attacking (it drops a player it has
+    // disabled).
     const after = samples.filter(x => dryAt !== undefined
-        && x.t >= dryAt + 10 && x.boat?.mode === 'attack');
-    const inReach = after.length >= 5 && after.every(
-        x => x.boat.distance !== null && x.boat.distance < x.boat.gunReach);
-    ok = dryAt !== undefined && inReach && errors.length === 0;
+        && x.t >= dryAt + 10 && x.boat?.mode === 'attack')
+        .map(x => x.boat.distance);
+    const departed = samples.find(x => dryAt !== undefined && x.t >= dryAt
+        && (x.boat?.mode === 'depart' || x.boat === null));
+    const stats = xs => ({ n: xs.length, p10: pct(xs, 0.1),
+        p50: pct(xs, 0.5), p90: pct(xs, 0.9), max: xs.length
+            ? Math.max(...xs) : null });
+    const dry = stats(after);
+    // Passes, not a still hold: right in (under 150 px) and back out, never
+    // far (the reference's p50 157-175, p90 248-277, max 437-457 px).
+    const passes = after.length >= 10 && Math.min(...after) < 150
+        && dry.max < 600 && dry.p90 - dry.p10 > 100;
+    ok = dryAt !== undefined && errors.length === 0 && (BEHAV === 0
+        ? passes && departed === undefined
+        : departed !== undefined && departed.t - dryAt <= 20);
     console.log(JSON.stringify({
-        dryAt, afterDistances: after.map(x => x.boat.distance), inReach,
-        gunReach: after[0]?.boat.gunReach, errors,
+        behav: BEHAV, dryAt, loaded: stats(loaded), dry,
+        departedAt: departed?.t, passes, errors,
     }));
 } finally {
     await browser.close();

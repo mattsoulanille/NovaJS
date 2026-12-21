@@ -41,6 +41,7 @@ import {
     BurstReloadingResource, NPC_CLOAK_SCAN_REVEAL, npcCloaksWhileFlying,
     updateNpcCloak,
 } from './npc_cloak.js';
+import { MissionShipComponent } from '../player/index.js';
 import { NpcComponent, NpcState } from './npc_component.js';
 import { NPC_FIXED_AIM_TOLERANCE } from './npc_fire_control.js';
 import { outOfAmmo } from './npc_out_of_ammo.js';
@@ -48,7 +49,8 @@ import { SystemHoldComponent } from './system_hold.js';
 import {
     STANDOFF_APPROACH_FRACTION, STANDOFF_HULL_BAND, STANDOFF_MIN_REACH,
     STANDOFF_MIN_TURRET_REACH, STANDOFF_REACH_FRACTION,
-    STANDOFF_RETREAT_SECONDS, standoffBand,
+    STANDOFF_RETREAT_MAX, STANDOFF_RETREAT_SECONDS,
+    STANDOFF_SHORT_GUN_FRACTION, standoffBand,
 } from './npc_steering.js';
 
 /**
@@ -118,6 +120,18 @@ const MID_GUN_OUTFIT = 'test:mid-gun-outfit';
 const STANDOFF_GUNBOAT = 'test:standoff-gunboat';
 /** ...with its launcher loaded (1,000 rounds: never spent in a spec). */
 const STANDOFF_GUNBOAT_LOADED = 'test:standoff-gunboat-loaded';
+/** The stock Fed Patrol Boat at its own speed and turn (shïp 142: Speed
+ * 400 = 180 px/s, Accel 600 = 108 px/s², Turn 55 = 165°/s), its 355 px
+ * Medium Blaster (BLASTER) and the long launcher (MISSILE, 1,200 px)
+ * loaded: reference ammohold's loaded hold. */
+const PATROL_BOAT = 'test:patrol-boat';
+const BLASTER = 'test:blaster';
+const BLASTER_OUTFIT = 'test:blaster-outfit';
+/** A 3,300 px guided missile (reference ammohold's far_m disc), and a
+ * standoff hull carrying it beside BLASTER. */
+const LONG_MISSILE = 'test:long-missile';
+const LONG_MISSILE_OUTFIT = 'test:long-missile-outfit';
+const STANDOFF_LONG = 'test:standoff-long';
 const SHORT_GUN_OUTFIT = 'test:short-gun-outfit';
 const POD_TURRET = 'test:pod-turret';
 const POD_TURRET_OUTFIT = 'test:pod-turret-outfit';
@@ -192,6 +206,11 @@ async function hullWorld() {
     gameData.data.Weapon.map.set(MID_GUN, weapon(MID_GUN, { shotDuration: 1000 }));
     gameData.data.Outfit.map.set(MID_GUN_OUTFIT,
         outfit(MID_GUN_OUTFIT, { weapons: { [MID_GUN]: 1 } }));
+    gameData.data.Weapon.map.set(BLASTER, weapon(BLASTER, { shotDuration: 1000,
+        proxRadius: 0,
+        physics: { ...getDefaultProjectileWeaponData().physics, speed: 355 } }));
+    gameData.data.Outfit.map.set(BLASTER_OUTFIT,
+        outfit(BLASTER_OUTFIT, { weapons: { [BLASTER]: 1 } }));
     gameData.data.Outfit.map.set(SHORT_GUN_OUTFIT,
         outfit(SHORT_GUN_OUTFIT, { weapons: { [SHORT_GUN]: 1 } }));
     gameData.data.Weapon.map.set(POD_TURRET, weapon(POD_TURRET,
@@ -246,6 +265,14 @@ async function hullWorld() {
             { [MID_GUN_OUTFIT]: 1, [MISSILE_OUTFIT]: 1, [MISSILES]: 1000 }),
         hull(STANDOFF_SHORT, { prefersStandoff: true },
             { [SHORT_GUN_OUTFIT]: 1 }),
+        hull(PATROL_BOAT,
+            { prefersStandoff: true, runsAwayWhenOutOfAmmo: true },
+            { [BLASTER_OUTFIT]: 1, [MISSILE_OUTFIT]: 1, [MISSILES]: 1000 }, {
+                physics: {
+                    ...getDefaultShipData().physics, speed: 180,
+                    acceleration: 108, turnRate: 165 * Math.PI / 180,
+                },
+            }),
         // The Krypt Pod swarms (Flags2 0x0001), which is what makes it
         // crawl in to its own reach.
         hull(STANDOFF_POD, { prefersStandoff: true, swarms: true },
@@ -705,8 +732,13 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 expect(at(135, turret(150))).toBeUndefined();
                 expect(at(135, gun(150), gun(1200))!.far)
                     .toBeCloseTo(STANDOFF_REACH_FRACTION * 1200, 6);
-                expect(STANDOFF_MIN_REACH).toBeGreaterThan(250);
-                expect(STANDOFF_MIN_REACH).toBeLessThanOrEqual(360);
+                // Reference ammohold: the dry Patrol Boat's 355 px Medium
+                // Blasters (its longest working weapon) made passes; round
+                // 1's 700 px gun held.
+                expect(at(180, gun(355))).toBeUndefined();
+                expect(at(135, gun(700))).toBeDefined();
+                expect(STANDOFF_MIN_REACH).toBeGreaterThan(355);
+                expect(STANDOFF_MIN_REACH).toBeLessThanOrEqual(700);
                 expect(STANDOFF_MIN_TURRET_REACH).toBeGreaterThan(150);
                 expect(STANDOFF_MIN_TURRET_REACH).toBeLessThanOrEqual(187.5);
                 // Not aboard (count 0) or unbounded (a bay): ignored; an
@@ -717,6 +749,55 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 expect(at(135)).toEqual({
                     near: STANDOFF_RETREAT_SECONDS * 135, far: Infinity });
                 expect(standoffBand(undefined, 135)!.far).toBe(Infinity);
+            });
+
+        it('the loaded hold (reference ammohold): the Patrol Boat holds just '
+            + 'past its short blasters, a fast hull backs off no farther than '
+            + 'about 1,050 px', () => {
+                type W = { count: number, reach?: number, turreted?: boolean };
+                const at = (speed: number, ...ws: Array<[string, W]>) =>
+                    standoffBand(new Map(ws), speed);
+                // The stock Fed Patrol Boat, 180 px/s: five 355 px Medium
+                // Blasters, four 1,633 px Raven Rocket pods. Held 356-395 px
+                // in six runs, backing off from beside the player or flying
+                // in from 1,490 px (3.7 s of its speed is 666 px).
+                const boat = at(180, ['blaster', { count: 5, reach: 355 }],
+                    ['ravens', { count: 4, reach: 1633 }])!;
+                expect(boat.near).toBeGreaterThan(356);
+                expect(boat.near).toBeLessThan(395);
+                expect(boat.near)
+                    .toBeCloseTo(STANDOFF_SHORT_GUN_FRACTION * 355, 6);
+                // Provoked 1,490 px out it came in: beyond `far`.
+                expect(boat.far).toBeCloseTo(STANDOFF_REACH_FRACTION * 1633, 6);
+                expect(boat.far).toBeLessThan(1490);
+                // The 450 px/s disc with a 3,300 px guided missile, shot
+                // beside the player: backed off to 1,034-1,056 px, not 1,665.
+                const fast = at(450, ['missile', { count: 1, reach: 3300 }])!;
+                expect(fast.near).toBe(STANDOFF_RETREAT_MAX);
+                expect(fast.near).toBeGreaterThan(1000);
+                expect(fast.near).toBeLessThan(1060);
+                // The same disc at 135 px/s held still 1,426-1,442 px and
+                // 1,798-1,814 px out: inside its band.
+                const slow = at(135, ['missile', { count: 1, reach: 3300 }])!;
+                expect(slow.far).toBeGreaterThan(1814);
+                // Unchanged: the round-1 discs (430-515 px; a 700 px gun
+                // 450-510), a 187 px TURRET beside a 1,200 px gun (462-528,
+                // a turret does not pull the hold in), the Phoenix's 3.7 s.
+                expect(at(135, gun1200())!.near)
+                    .toBeCloseTo(STANDOFF_RETREAT_SECONDS * 135, 6);
+                const mid = at(135, ['gun700', { count: 1, reach: 700 }])!.near;
+                expect(mid).toBeGreaterThan(450);
+                expect(mid).toBeLessThan(510);
+                expect(at(135, ['t187', { count: 1, reach: 187.5,
+                    turreted: true }], gun1200())!.near)
+                    .toBeCloseTo(STANDOFF_RETREAT_SECONDS * 135, 6);
+                expect(at(101.25, ['chaingun', { count: 1, reach: 360,
+                    turreted: true }], ['missiles', { count: 1, reach: 1210 }],
+                ['railgun', { count: 1, reach: 2200, turreted: true }])!.near)
+                    .toBeCloseTo(STANDOFF_RETREAT_SECONDS * 101.25, 6);
+                function gun1200(): [string, W] {
+                    return ['gun1200', { count: 1, reach: 1200 }];
+                }
             });
 
         it('a weapon out of ammo does not set the band (Matthew\'s playtest, '
@@ -736,28 +817,29 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                 expect(band(60)!.far)
                     .toBeCloseTo(STANDOFF_REACH_FRACTION * 1633, 6);
                 // Spent (or no outfit state at all, as isArmed reads it):
-                // the blasters do.
+                // the blasters are its longest working weapon, too short to
+                // stand off by: attack passes (reference ammohold, finding
+                // 3: out to 250-440 px, never holding still).
                 for (const rockets of [0, undefined]) {
-                    expect(band(rockets)!.far)
-                        .toBeCloseTo(STANDOFF_REACH_FRACTION * 355, 6);
-                    expect(band(rockets)!.near)
-                        .toBeCloseTo(STANDOFF_APPROACH_FRACTION * 355, 6);
+                    expect(band(rockets)).toBeUndefined();
                 }
                 // Only the empty launcher aboard: no reach left, it only
                 // backs off (the unarmed hull's band).
-                expect(standoffBand(new Map([ravens]), 400, false,
+                expect(standoffBand(new Map([ravens]), 180, false,
                     new Map([['rockets', { count: 0 }]])))
-                    .toEqual({ near: STANDOFF_RETREAT_SECONDS * 400,
+                    .toEqual({ near: STANDOFF_RETREAT_SECONDS * 180,
                         far: Infinity });
             });
 
-        it('a HELD hull whose long launcher is empty closes in to its gun\'s '
-            + 'band and hits; loaded, it holds out at the launcher\'s; not '
-            + 'held, it leaves (0x0080)', async () => {
-                /** 30 s of `hullId` starting 900 px from a sitting enemy,
-                 * held in the system (a mission's destroy target,
-                 * mission_ship_spawn.ts) or not; then 10 s of its range. */
-                async function fight(hullId: string, held: boolean) {
+        it('dry (reference ammohold): a destroy target leaves like any other '
+            + '0x0080 hull; mïsn ShipBehav 0 keeps it, making attack passes '
+            + 'with its guns; loaded and held, it holds', async () => {
+                /** 30 s of `hullId` starting 900 px from a sitting enemy:
+                 * held in the system as a mission's destroy target
+                 * (mission_ship_spawn.ts) or not, sworn to attack it (mïsn
+                 * ShipBehav 0) or not; then 10 s of its range. */
+                async function fight(hullId: string,
+                    { held = false, sworn = false } = {}) {
                     const { world, addShip } = await hullWorld();
                     const enemy = await addShip('enemy', TARGET_HULL, 0, 0,
                         THEM);
@@ -766,6 +848,12 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                     if (held) {
                         ship.components.set(SystemHoldComponent,
                             { reason: 'missionGoal' });
+                    }
+                    if (sworn) {
+                        ship.components.set(MissionShipComponent, {
+                            mission: 'test:mission', owner: 'enemy',
+                            attacksOwner: true, untethered: true,
+                        });
                     }
                     const shield = () =>
                         enemy.components.get(ShieldComponent)!.current;
@@ -780,30 +868,114 @@ describe('hull AI flags (reference W1 / C1 wave 15)', () => {
                         lowest = Math.min(lowest, shield());
                     });
                     const ranges: number[] = [];
-                    runFor(world, 10, () => {
+                    runFor(world, 20, () => {
                         if (world.entities.has('boat')) {
                             ranges.push(range(world, 'boat'));
                         }
                     });
                     return { modes, ranges, damage: before - lowest,
-                        mode: npcOf(world, 'boat')?.mode };
+                        mode: npcOf(world, 'boat')?.mode,
+                        stillHeld: ship.components.has(SystemHoldComponent) };
                 }
-                // The mid gun reaches 400 px: band near 0.7 x 400, far
-                // 0.9 x 400. Dry and held, it flies in and fires for real.
-                const dry = await fight(STANDOFF_GUNBOAT, true);
-                expect(dry.mode).toBe('attack');
-                expect(dry.modes.has('depart')).toBeFalse();
-                expect(Math.max(...dry.ranges)).toBeLessThan(
-                    STANDOFF_REACH_FRACTION * 400 + 2 * STANDOFF_HULL_BAND);
-                expect(dry.damage).toBeGreaterThan(0);
-                // Loaded, it holds where it was, inside 0.9 x 1,200.
-                const loaded = await fight(STANDOFF_GUNBOAT_LOADED, true);
+                // M1: a destroy target (the 'missionGoal' hold) that is not
+                // sworn leaves once dry (g0b: jumped out 12 s after its last
+                // hit), and the hold goes with it.
+                const target = await fight(STANDOFF_GUNBOAT, { held: true });
+                expect(target.modes.has('depart')).toBeTrue();
+                expect(target.stillHeld).toBeFalse();
+                // M2: ShipBehav 0, with the goal (g0, g0s) or without (gm1):
+                // never leaves, fights on.
+                for (const held of [false, true]) {
+                    const sworn = await fight(STANDOFF_GUNBOAT,
+                        { held, sworn: true });
+                    expect(sworn.modes.has('depart')).withContext(`${held}`)
+                        .toBeFalse();
+                    expect(sworn.mode).withContext(`${held}`).toBe('attack');
+                    expect(sworn.damage).withContext(`${held}`)
+                        .toBeGreaterThan(0);
+                    // M3: attack passes with its 400 px gun, never a still
+                    // hold (on screen p50 157-175, p90 248-277, never past
+                    // 437-457 px): it comes right in and goes back out.
+                    const ranges = [...sworn.ranges].sort((x, y) => x - y);
+                    expect(ranges[0]).withContext(`${held}`)
+                        .toBeLessThan(100);
+                    expect(ranges[ranges.length - 1]).withContext(`${held}`)
+                        .toBeGreaterThan(200);
+                    expect(ranges[ranges.length - 1]).withContext(`${held}`)
+                        .toBeLessThan(600);
+                }
+                // Loaded and held, it holds where it was, inside 0.9 x
+                // 1,200.
+                const loaded = await fight(STANDOFF_GUNBOAT_LOADED,
+                    { held: true });
                 expect(loaded.mode).toBe('attack');
                 expect(Math.min(...loaded.ranges)).toBeGreaterThan(850);
                 expect(loaded.damage).toBeGreaterThan(0);
                 // Not held, dry: the ordinary out-of-ammo departure.
-                const free = await fight(STANDOFF_GUNBOAT, false);
+                const free = await fight(STANDOFF_GUNBOAT);
                 expect(free.modes.has('depart')).toBeTrue();
+            });
+
+        it('the Patrol Boat\'s loaded hold (reference ammohold): backed off '
+            + 'from beside its target, or flown in from beyond its band, it '
+            + 'holds still about 380 px out', async () => {
+                for (const start of [-100, -1300]) {
+                    const { world, addShip } = await hullWorld();
+                    await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+                    await addShip('boat', PATROL_BOAT, start, 0, US,
+                        { aiType: 3 });
+                    runFor(world, 30);
+                    const ranges: number[] = [];
+                    const speeds: number[] = [];
+                    runFor(world, 15, () => {
+                        ranges.push(range(world, 'boat'));
+                        speeds.push(speedOf(world, 'boat'));
+                    });
+                    const context = `from ${start}: ${Math.round(Math.min(
+                        ...ranges))}-${Math.round(Math.max(...ranges))}`;
+                    expect(npcOf(world, 'boat')?.mode).withContext(context)
+                        .toBe('attack');
+                    // Measured 356-395 px (six runs); the hold band is
+                    // +/- STANDOFF_HULL_BAND.
+                    expect(Math.min(...ranges)).withContext(context)
+                        .toBeGreaterThan(330);
+                    expect(Math.max(...ranges)).withContext(context)
+                        .toBeLessThan(430);
+                    expect(Math.max(...speeds)).withContext(context)
+                        .toBeLessThan(40);
+                }
+            });
+
+        it('fires a weapon whenever its target is inside that weapon\'s own '
+            + 'reach, past 1,200 px too (reference ammohold: the 3,300 px '
+            + 'missile disc fired from 1,800 px)', async () => {
+                const { world, gameData, addShip } = await hullWorld();
+                gameData.data.Weapon.map.set(LONG_MISSILE, weapon(LONG_MISSILE,
+                    { guidance: 'guided', shotDuration: 3000,
+                        physics: { ...getDefaultProjectileWeaponData().physics,
+                            speed: 1100 } } as Partial<WeaponData>));
+                gameData.data.Outfit.map.set(LONG_MISSILE_OUTFIT,
+                    outfit(LONG_MISSILE_OUTFIT,
+                        { weapons: { [LONG_MISSILE]: 1 } }));
+                gameData.data.Ship.map.set(STANDOFF_LONG, hull(STANDOFF_LONG,
+                    { prefersStandoff: true },
+                    { [LONG_MISSILE_OUTFIT]: 1, [BLASTER_OUTFIT]: 1 }));
+                await addShip('enemy', TARGET_HULL, 0, 0, THEM);
+                const ship = await addShip('disc', STANDOFF_LONG, -1800, 0, US,
+                    { aiType: 3 });
+                let missile = false;
+                let blaster = false;
+                runFor(world, 20, () => {
+                    const states = ship.components.get(WeaponsStateComponent);
+                    missile ||= states?.get(LONG_MISSILE)?.firing ?? false;
+                    blaster ||= states?.get(BLASTER)?.firing ?? false;
+                });
+                expect(npcOf(world, 'disc')?.mode).toBe('attack');
+                // It held out there (inside 0.9 x 3,300)...
+                expect(range(world, 'disc')).toBeGreaterThan(1700);
+                // ...and fired the missile, never the 355 px blaster.
+                expect(missile).toBeTrue();
+                expect(blaster).toBeFalse();
             });
 
         it('a weapon\'s synced state carries its submunitions\' reach '

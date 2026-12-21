@@ -223,7 +223,12 @@ describe('Bay fighters ordered home (synthetic data)', () => {
                     world.entities.set(uuid, ship);
                     return ship;
                 }
-                await addShip('raider', SYNTHETIC.ships.corsair, 600, ship =>
+                // 300 px: inside the Warden's guns (an NPC fires each weapon
+                // only within its own reach, npc_fire_control.ts). With its
+                // guns silent all fight (the raider out of their reach) the
+                // flying-away wing misses its 12 s, on main's flat 1,200 px
+                // fire range as well (raider 1,500 px out): not pinned here.
+                await addShip('raider', SYNTHETIC.ships.corsair, 300, ship =>
                     ship.components.set(GovtComponent,
                         { id: SYNTHETIC.govts.raiders }));
                 const carrier = await addShip('carrier', WARDEN, 0, ship => {
