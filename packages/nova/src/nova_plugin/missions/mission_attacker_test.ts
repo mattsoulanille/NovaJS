@@ -1,4 +1,5 @@
 import 'jasmine';
+import { DisabledComponent } from '../ship/index.js';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
@@ -298,8 +299,27 @@ describe('a ShipBehav 0 ("always attack the player") special ship', () => {
                 behavior: 0, specialAt: [0, 400], rivalAt: [0, 4000],
             });
             pullOntoRival(world);
-            expect(attacksDuring(world, PLAYER)).toBeTrue();
-            expect(attacking(world)).not.toBe(RIVAL);
+            // Never the far rival while the player is there to fight.
+            // Checked until the player first goes down (disabled), not at
+            // the run's last tick: once each gun fires only inside its own
+            // reach (npc_fire_control.ts) the special closes in and kills
+            // the synthetic skiff within the run, and keeps its last
+            // target until it next thinks after the respawn.
+            let attacked = false;
+            let rivalWhilePlayerUp = 0;
+            for (let i = 0; i < STEPS; i++) {
+                world.step();
+                if (world.entities.get(PLAYER)?.components
+                    .has(DisabledComponent)) {
+                    break;
+                }
+                attacked ||= attacking(world) === PLAYER;
+                if (attacking(world) === RIVAL) {
+                    rivalWhilePlayerUp++;
+                }
+            }
+            expect(attacked).toBeTrue();
+            expect(rivalWhilePlayerUp).toBe(0);
         });
 
     it('reads hostile to its owner while it fights another ship',
