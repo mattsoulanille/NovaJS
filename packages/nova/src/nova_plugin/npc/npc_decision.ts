@@ -801,16 +801,36 @@ export const NpcDecisionSystem = new System({
         // OUT OF AMMO (shïp Flags2 0x0080; npc_out_of_ammo.ts, references
         // W1 wave 15 and bayammo): a hull with the flag whose every
         // AMMO-USING weapon draws from an empty magazine (its guns do not
-        // count) leaves by the ordinary jump-out, whatever its AI type. Not while held, not a ship already fleeing (it is
-        // leaving anyway), and not a ship protecting a player (it stays
-        // with them; unmeasured). Synced state and staged caches only; it
-        // returns before any draw below, the same way for every peer.
-        if (shipData.aiFlags.runsAwayWhenOutOfAmmo && !held
+        // count) leaves by the ordinary jump-out, whatever its AI type.
+        // Not a ship already fleeing (it is leaving anyway), not a ship
+        // protecting a player (it stays with them; unmeasured), and not:
+        //  - a mïsn ShipBehav 0 special ship (swornFoeOf): MEASURED
+        //    (reference ammohold, finding 2), a stock Fed Patrol Boat with
+        //    ShipBehav 0, ShipGoal 0 or -1, never left once its Ravens
+        //    were spent (five runs, 230-290 s each): it fought on with its
+        //    blasters;
+        //  - a ship held for any reason but its mission goal (a shïp
+        //    offer, a rescue, a reinforcement fleet, a defence fleet:
+        //    unmeasured, they stay). The 'missionGoal' hold does NOT keep
+        //    it: MEASURED (ammohold, finding 1), a ShipGoal 0 destroy
+        //    target with ShipBehav -1 turned away about 1 s after its
+        //    last Raven and jumped out 12 s after its last hit, exactly as
+        //    a goal-less mission ship and the system's traffic did. The
+        //    hold goes with it (mission_ship_spawn.ts), as it does once the
+        //    goal is settled, so the jump exit is not barred either.
+        // Synced state and staged caches only; it returns before any
+        // draw below, the same way for every peer.
+        if (shipData.aiFlags.runsAwayWhenOutOfAmmo
+            && (!held || hold?.reason === 'missionGoal')
+            && sworn === undefined
             && npc.mode !== 'flee'
             && protectee === undefined && weapons !== undefined
             && outOfAmmo(weapons, entity.components.get(OutfitsStateComponent),
                 id => gameData.data.Weapon.getCached(id),
                 id => gameData.data.Outfit.getCached(id))) {
+            if (held) {
+                entity.components.delete(SystemHoldComponent);
+            }
             npc.mode = 'depart';
             target.target = undefined;
             delete npc.mineTarget;
