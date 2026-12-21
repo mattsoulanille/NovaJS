@@ -523,6 +523,7 @@ async function runScenario(scenario, { mutate } = {}) {
             session.maxLatency[way] = Math.max(session.maxLatency[way], due - clock.now);
         }
         clock.at(due, way === 'up' ? () => serverDo(deliver) : deliver);
+        return due - clock.now;
     }
     const directRandom = rng(scenario.seed * 131 + 5);
     const directCounts = { sent: 0, delivered: 0 };
@@ -617,7 +618,13 @@ async function runScenario(scenario, { mutate } = {}) {
             }
             const sentTo = sessions.get(uuid);
             const copy = structuredClone(message);
-            send(uuid, 'down', sentTo, () => deliverDown(uuid, sentTo, copy));
+            const took = send(uuid, 'down', sentTo, () => deliverDown(uuid, sentTo, copy));
+            if (rollback?.kind === 'catchUp' && sentTo
+                && sentTo.anchorDownMs === undefined) {
+                // A session's first catch-up is all its clock has to go by
+                // (a resync's goes on from the syncs before it).
+                sentTo.anchorDownMs = took;
+            }
         }
     };
 
@@ -641,6 +648,18 @@ async function runScenario(scenario, { mutate } = {}) {
             quickReturn: existing !== undefined
                 && clock.now - existing.leftAt < 2000,
         };
+        if (scenario.staleToNew && existing
+            && clock.now < existing.busyUntil) {
+            // One inbox: what came for the old session and still waits out
+            // its worker's long step goes to this one, and before anything
+            // that comes after it. Without this the new session read its
+            // catch-up first and the old room traffic after it, records the
+            // catch-up's baseline already holds (#476: lateRecord and a
+            // resync, seeds 7715 --mode=join and 7726 --mode=speed), which
+            // no ordered socket can do.
+            session.busyUntil = existing.busyUntil;
+            session.maxHitch = existing.busyUntil - clock.now;
+        }
         sessions.set(uuid, session);
         allSessions.push(session);
         session.comm.sendMessage = message => {
@@ -1037,8 +1056,15 @@ async function runScenario(scenario, { mutate } = {}) {
             if (!session.host) { continue; }
             const spec = links.get(session.uuid).peer;
             const counts = session.host.status().rollbackEvents ?? {};
-            const worst = session.maxLatency.up + spec.downMs + spec.jitterMs
-                + session.maxHitch;
+            // The steady way down, as the peer's clock goes by the least
+            // delayed of its syncs; but a session's first catch-up reply is
+            // the only sync it has when it stamps its entry, and a stall it
+            // waited in puts every early stamp that far behind the room
+            // (#472, seed 7313 --mode=resync: a 684 ms stall down, then 316
+            // ms up, 1.09 s in all).
+            const worst = session.maxLatency.up
+                + Math.max(spec.downMs, session.anchorDownMs ?? 0)
+                + spec.jitterMs + session.maxHitch;
             const healthy = worst <= WINDOW_MS - 150
                 && session.maxLatency.down <= WINDOW_MS - 150;
             const entry = {

@@ -1,0 +1,44 @@
+{
+ "seed": 7313,
+ "durationMs": 9520,
+ "archiveAsync": false,
+ "staleToNew": false,
+ "zeroTimerMs": 0,
+ "intervalTicks": 1800,
+ "speedVoteRefillMs": 0,
+ "peers": [
+  {
+   "uuid": "p1",
+   "profile": "window",
+   "upMs": 18,
+   "downMs": 108,
+   "jitterMs": 0,
+   "frames": "steady",
+   "slowDataMs": 0,
+   "keysPerSec": 3
+  }
+ ],
+ "ops": [
+  {
+   "at": 1283,
+   "kind": "enter",
+   "peer": "p1",
+   "vote": false
+  },
+  {
+   "at": 1285,
+   "kind": "stall",
+   "peer": "p1",
+   "way": "down",
+   "forMs": 684
+  },
+  {
+   "at": 1840,
+   "kind": "stall",
+   "peer": "p1",
+   "way": "up",
+   "forMs": 538
+  }
+ ],
+ "mode": "resync"
+}

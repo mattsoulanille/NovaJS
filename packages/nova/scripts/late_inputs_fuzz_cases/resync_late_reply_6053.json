@@ -1,0 +1,85 @@
+{
+ "seed": 6053,
+ "durationMs": 35700,
+ "archiveAsync": false,
+ "staleToNew": false,
+ "zeroTimerMs": 0,
+ "intervalTicks": 300,
+ "speedVoteRefillMs": 0,
+ "peers": [
+  {
+   "uuid": "p4",
+   "profile": "window",
+   "upMs": 91,
+   "downMs": 112,
+   "jitterMs": 0,
+   "frames": "slow",
+   "slowDataMs": 0,
+   "keysPerSec": 1
+  }
+ ],
+ "ops": [
+  {
+   "at": 8870,
+   "kind": "enter",
+   "peer": "p4",
+   "vote": false
+  },
+  {
+   "at": 12674,
+   "kind": "hitch",
+   "peer": "p4",
+   "forMs": 150
+  },
+  {
+   "at": 15188,
+   "kind": "hitch",
+   "peer": "p4",
+   "forMs": 150
+  },
+  {
+   "at": 19283,
+   "kind": "leave",
+   "peer": "p4",
+   "cut": true
+  },
+  {
+   "at": 23392,
+   "kind": "enter",
+   "peer": "p4",
+   "vote": true
+  },
+  {
+   "at": 32527,
+   "kind": "stall",
+   "peer": "p4",
+   "way": "down",
+   "forMs": 620
+  },
+  {
+   "at": 32902,
+   "kind": "resync",
+   "peer": "p4"
+  },
+  {
+   "at": 32962,
+   "kind": "key",
+   "peer": "p4",
+   "action": "turnRight"
+  },
+  {
+   "at": 33311,
+   "kind": "stall",
+   "peer": "p4",
+   "way": "up",
+   "forMs": 634
+  }
+ ],
+ "direct": {
+  "delayMs": 80,
+  "jitterMs": 20,
+  "loss": 0.7,
+  "duplicate": 0
+ },
+ "mode": "mixed"
+}

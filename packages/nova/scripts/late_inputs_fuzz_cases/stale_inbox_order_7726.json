@@ -1,0 +1,98 @@
+{
+ "seed": 7726,
+ "durationMs": 13090,
+ "archiveAsync": false,
+ "staleToNew": true,
+ "zeroTimerMs": 0,
+ "intervalTicks": 1800,
+ "speedVoteRefillMs": 0,
+ "peers": [
+  {
+   "uuid": "p0",
+   "profile": "awful",
+   "upMs": 404,
+   "downMs": 210,
+   "jitterMs": 0,
+   "frames": "steady",
+   "slowDataMs": 0,
+   "keysPerSec": 12
+  },
+  {
+   "uuid": "p1",
+   "profile": "window",
+   "upMs": 46,
+   "downMs": 58,
+   "jitterMs": 0,
+   "frames": "steady",
+   "slowDataMs": 0,
+   "keysPerSec": 12
+  }
+ ],
+ "ops": [
+  {
+   "at": 0,
+   "kind": "enter",
+   "peer": "p0",
+   "vote": false
+  },
+  {
+   "at": 1405,
+   "kind": "enter",
+   "peer": "p1",
+   "vote": false
+  },
+  {
+   "at": 5344,
+   "kind": "stall",
+   "peer": "p0",
+   "way": "down",
+   "forMs": 3531
+  },
+  {
+   "at": 5757,
+   "kind": "vote",
+   "peer": "p0",
+   "wantFast": true,
+   "inSpace": true
+  },
+  {
+   "at": 6066,
+   "kind": "vote",
+   "peer": "p1",
+   "wantFast": true,
+   "inSpace": true
+  },
+  {
+   "at": 8059,
+   "kind": "key",
+   "peer": "p0",
+   "action": "turnRight"
+  },
+  {
+   "at": 8191,
+   "kind": "hitch",
+   "peer": "p1",
+   "forMs": 1200
+  },
+  {
+   "at": 8901,
+   "kind": "leave",
+   "peer": "p1",
+   "cut": true
+  },
+  {
+   "at": 9015,
+   "kind": "enter",
+   "peer": "p1",
+   "vote": true
+  }
+ ],
+ "direct": {
+  "delayMs": 80,
+  "jitterMs": 120,
+  "loss": 0.3,
+  "duplicate": 0.05,
+  "diesAtMs": 38373
+ },
+ "mode": "speed"
+}

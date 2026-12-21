@@ -1,0 +1,57 @@
+{
+ "seed": 469004,
+ "durationMs": 27000,
+ "archiveAsync": false,
+ "staleToNew": false,
+ "zeroTimerMs": 0,
+ "intervalTicks": 600,
+ "speedVoteRefillMs": 0,
+ "peers": [
+  {
+   "uuid": "p3",
+   "profile": "edge",
+   "upMs": 57,
+   "downMs": 148,
+   "jitterMs": 0,
+   "frames": "steady",
+   "slowDataMs": 0,
+   "keysPerSec": 1
+  }
+ ],
+ "ops": [
+  {
+   "at": 15881,
+   "kind": "enter",
+   "peer": "p3",
+   "vote": false
+  },
+  {
+   "at": 17968,
+   "kind": "serverStall",
+   "forMs": 2500
+  },
+  {
+   "at": 19705,
+   "kind": "serverStall",
+   "forMs": 2500
+  },
+  {
+   "at": 22222,
+   "kind": "serverStall",
+   "forMs": 2500
+  },
+  {
+   "at": 24751,
+   "kind": "key",
+   "peer": "p3",
+   "action": "turnRight"
+  }
+ ],
+ "direct": {
+  "delayMs": 10,
+  "jitterMs": 400,
+  "loss": 0,
+  "duplicate": 0.3
+ },
+ "mode": "server"
+}
