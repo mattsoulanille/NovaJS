@@ -1887,6 +1887,16 @@ describe('the hypergate `l` range and the request lines', () => {
         const rock = stellars(world).find(p => p.uuid === KESTREL_ROCK)!;
         expect(gate).toBeDefined();
         expect(rock).toBeDefined();
+        // The rock stands in for an ordinary (INHABITED) port: the
+        // synthetic Kestrel Rock is flagged uninhabited, and an uninhabited
+        // planet has no traffic control to request from (reference
+        // "Landing on an uninhabited planet (uninhab)"). A copy: the
+        // component holds the shared cached PlanetData.
+        const rockEntity = world.entities.get(KESTREL_ROCK)!;
+        const rockData = rockEntity.components.get(PlanetDataComponent)!;
+        rockEntity.components.set(PlanetDataComponent, {
+            ...rockData, flags: { ...rockData.flags, uninhabited: false },
+        });
         return { world, ship, gate, rock };
     }
 
@@ -3135,4 +3145,130 @@ describe('AttemptLandingSystem with a cloaked ship', () => {
 
         expect(pressLand(world).lands.map(l => l.uuid)).toEqual([port.uuid]);
     }, 30_000);
+});
+
+// Measured: reference "Landing on an uninhabited planet (uninhab)". An
+// uninhabited planet (spöb Flags 0x0020) has no traffic control: on stock
+// Hourglass and Chronos (Flags 0x21) the first `l` landed at once, with no
+// line before the landing screen; the press that selected Spica or Chronos
+// from far out said only "You're too far away to land on this planet.",
+// never "<name> traffic control reads you. Begin initial approach.", and
+// so did every later press. Inhabited Greenwich's first `l` cleared
+// ("Cleared to land, <ship>. Welcome to Greenwich.") and the second landed.
+describe('an uninhabited planet has no traffic control (uninhab)', () => {
+    const PORT = `planet ${SYNTHETIC.planets.port}`;
+
+    /** Port Amberline with 100 px art (a 175 px window), uninhabited or
+     * not. */
+    async function rock(uninhabited: boolean) {
+        const { world, ship } = await makeHarness();
+        const entity = world.entities.get(PORT)!;
+        const data = entity.components.get(PlanetDataComponent)!;
+        // A copy: the component holds the shared cached PlanetData.
+        entity.components.set(PlanetDataComponent, {
+            ...data, spriteFrameSize: [100, 100],
+            flags: { ...data.flags, uninhabited },
+        });
+        const stellar = stellars(world).find(p => p.uuid === PORT)!;
+        return { world, ship, stellar };
+    }
+
+    function pressRecording(world: World) {
+        const cleared: LandingCleared[] = [];
+        const requests: LandingRequest[] = [];
+        const subs = [
+            world.events.get(LandingClearedEvent)
+                .subscribe(({ data }) => cleared.push(data)),
+            world.events.get(LandingRequestEvent)
+                .subscribe(({ data }) => requests.push(data)),
+        ];
+        const { lands, blocked } = pressLand(world);
+        subs.forEach(s => s.unsubscribe());
+        return {
+            lands: lands.length, blocked: blocked.map(b => b.reason),
+            cleared: cleared.length, requests: requests.length,
+        };
+    }
+
+    function at(ship: Entity, stellar: { position: Position }, dx: number,
+        velocity?: Vector) {
+        place(ship, new Position(stellar.position.x + dx, stellar.position.y),
+            velocity);
+    }
+
+    it('lands on the FIRST `l` inside its window, with no clearance line',
+        async () => {
+            const { world, ship, stellar } = await rock(true);
+            at(ship, stellar, 0);
+            expect(pressRecording(world)).toEqual(
+                { lands: 1, blocked: [], cleared: 0, requests: 0 });
+            expect(ship.components.get(PlanetTargetComponent)!.target)
+                .toBe(PORT);
+        }, 30_000);
+
+    it('says "too far" to the selecting press from outside it, never a '
+        + 'request, and again to every later press', async () => {
+            const { world, ship, stellar } = await rock(true);
+            // Outside the 175 px window and the 249 px clearance square.
+            at(ship, stellar, 400);
+            for (let i = 0; i < 3; i++) {
+                expect(pressRecording(world)).withContext(`press ${i}`)
+                    .toEqual({ lands: 0, blocked: ['tooFar'], cleared: 0,
+                        requests: 0 });
+                expect(ship.components.get(PlanetTargetComponent)!.target)
+                    .toBe(PORT);
+            }
+            // Nothing stands requested, so coming inside clears nothing:
+            // the next press there lands.
+            at(ship, stellar, 100);
+            expect(stepRecordingClearances(world)).toEqual([]);
+            expect(pressRecording(world)).toEqual(
+                { lands: 1, blocked: [], cleared: 0, requests: 0 });
+        }, 30_000);
+
+    it('says "too far" between the window and the clearance square, where '
+        + 'a port clears', async () => {
+            const { world, ship, stellar } = await rock(true);
+            at(ship, stellar, 200);
+            expect(pressRecording(world)).toEqual(
+                { lands: 0, blocked: ['tooFar'], cleared: 0, requests: 0 });
+        }, 30_000);
+
+    it('says "too fast" to a first press inside the window at speed',
+        async () => {
+            const { world, ship, stellar } = await rock(true);
+            at(ship, stellar, 0, new Vector(100, 0));
+            expect(pressRecording(world).blocked).toEqual(['tooFast']);
+        }, 30_000);
+
+    it('keeps traffic control at an inhabited port: the first `l` clears, '
+        + 'the second lands; from far out, the request', async () => {
+            const near = await rock(false);
+            at(near.ship, near.stellar, 0);
+            expect(pressRecording(near.world)).toEqual(
+                { lands: 0, blocked: [], cleared: 1, requests: 0 });
+            expect(pressRecording(near.world)).toEqual(
+                { lands: 1, blocked: [], cleared: 0, requests: 0 });
+
+            const far = await rock(false);
+            at(far.ship, far.stellar, 400);
+            expect(pressRecording(far.world)).toEqual(
+                { lands: 0, blocked: [], cleared: 0, requests: 1 });
+        }, 30_000);
+
+    it('lets the landing autopilot aim at the window alone', () => {
+        const data = (uninhabited: boolean) => ({
+            ...getDefaultPlanetData(), spriteFrameSize: [300, 300],
+            flags: { ...getDefaultPlanetData().flags, canLand: true,
+                uninhabited },
+        }) as PlanetData;
+        // trunc(1.75 x 300) = 525: the inhabited port's approach is capped
+        // by the 249 px clearance square, the uninhabited planet's is not.
+        expect(stellarApproachRange(data(false)))
+            .toBe(STELLAR_CLEARANCE_RANGE);
+        expect(stellarApproachRange(data(true)))
+            .toBe(stellarLandingRange(data(true)));
+        expect(stellarLandingRange(data(true))).toBeGreaterThan(
+            STELLAR_CLEARANCE_RANGE);
+    });
 });

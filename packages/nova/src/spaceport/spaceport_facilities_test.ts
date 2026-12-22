@@ -115,7 +115,8 @@ describe('spaceport venues by facility (#373)', () => {
             TRADE_CENTER_PICT]) {
             expect(drawn).toContain(id);
         }
-        for (const name of ['bar', 'tradeCenter', 'outfitter', 'shipyard']) {
+        for (const name of ['bar', 'tradeCenter', 'outfitter', 'shipyard',
+            'missions']) {
             expect(buttons[name].container.visible).withContext(name).toBeTrue();
         }
     });
@@ -146,7 +147,7 @@ describe('spaceport venues by facility (#373)', () => {
         expect(children).toContain(venues.tradeCenter!.container);
     });
 
-    it('builds no facility venue at an uninhabited moon, only the BBS', async () => {
+    it('builds no facility venue at an uninhabited moon, only the (hidden) board', async () => {
         const { venues, drawn } = await build(SYNTHETIC.planets.moon);
         expect(venues.outfitter).toBeUndefined();
         expect(venues.shipyard).toBeUndefined();
@@ -351,6 +352,97 @@ describe('spaceport venues by facility (#373)', () => {
                 port.controlEvents.next({ action: 'depart', state: 'start' });
                 await port.departed;
             });
+    });
+    /**
+     * Reference "Landing on an uninhabited planet (uninhab)": the original
+     * gives an uninhabited stellar (spöb Flags 0x0020) no Mission BBS and
+     * no Recharge, whatever its other flags. Stock Hourglass / Chronos
+     * (0x21) showed only Leave (Chronos with the tank at 100 of 300; `r`
+     * and a click on the BBS's slot did nothing); Hourglass overridden to
+     * 0x1000006F showed Bar, Trade Center, Shipyard, Outfitter and Leave.
+     */
+    describe('an uninhabited stellar (uninhab)', () => {
+        async function landAt(planetId: string, gameDataIn?: GameDataInterface,
+            fuel = 100) {
+            const built = await build(planetId, gameDataIn);
+            const gameData = await getSyntheticGameData();
+            const { makeShip, FuelComponent } =
+                await import('../nova_plugin/ship/index.js');
+            const { CreditsComponent } =
+                await import('../nova_plugin/player/index.js');
+            const { Stat } = await import('../nova_plugin/core/index.js');
+            const entity: Entity = makeShip(
+                await gameData.data.Ship.get(SYNTHETIC.ships.warden));
+            entity.components.set(CreditsComponent, { credits: 10_000 });
+            entity.components.set(FuelComponent, new Stat(
+                { current: fuel, max: 300, min: 0, recharge: 0 }));
+            const departed = built.spaceport.show(entity);
+            for (let i = 0; i < 2000 && !built.spaceport.onMainScreen; i++) {
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
+            return {
+                ...built, entity, departed,
+                fuel: () => entity.components.get(FuelComponent)!.current,
+                credits: () =>
+                    entity.components.get(CreditsComponent)!.credits,
+            };
+        }
+
+        it('shows only Leave at the moon (Flags 0x21), with the tank low',
+            async () => {
+                const moon = await landAt(SYNTHETIC.planets.moon);
+                expect(moon.spaceport.onMainScreen).toBeTrue();
+                for (const name of ['bar', 'missions', 'tradeCenter',
+                    'shipyard', 'outfitter', 'refuel']) {
+                    expect(moon.buttons[name].container.visible)
+                        .withContext(name).toBeFalse();
+                }
+                expect(moon.buttons.leave.container.visible).toBeTrue();
+                moon.controlEvents.next({ action: 'depart', state: 'start' });
+                await moon.departed;
+            });
+
+        it('ignores the Mission BBS and Recharge keys there', async () => {
+            const moon = await landAt(SYNTHETIC.planets.moon);
+            moon.controlEvents.next({ action: 'missionBBS', state: 'start' });
+            for (let i = 0; i < 20; i++) {
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
+            expect(moon.spaceport.onMainScreen).toBeTrue();
+            moon.controlEvents.next({ action: 'recharge', state: 'start' });
+            expect(moon.fuel()).toBe(100);
+            expect(moon.credits()).toBe(10_000);
+            moon.controlEvents.next({ action: 'depart', state: 'start' });
+            await moon.departed;
+        });
+
+        it('keeps the flagged services but not the BBS or Recharge '
+            + '(Hourglass at 0x1000006F)', async () => {
+            const moonId = SYNTHETIC.planets.moon;
+            const gameData = await editedData(moonId, planet => ({
+                ...planet,
+                flags: { ...planet.flags, canLand: true, uninhabited: true,
+                    hasBar: true, hasOutfitter: true, hasShipyard: true },
+            }));
+            const moon = await landAt(moonId, gameData);
+            for (const name of ['bar', 'shipyard', 'outfitter', 'leave']) {
+                expect(moon.buttons[name].container.visible)
+                    .withContext(name).toBeTrue();
+            }
+            expect(moon.venues.bar).toBeDefined();
+            expect(moon.buttons.missions.container.visible).toBeFalse();
+            expect(moon.buttons.refuel.container.visible).toBeFalse();
+            moon.controlEvents.next({ action: 'depart', state: 'start' });
+            await moon.departed;
+        });
+
+        it('keeps the BBS and Recharge at an inhabited port', async () => {
+            const port = await landAt(SYNTHETIC.planets.port);
+            expect(port.buttons.missions.container.visible).toBeTrue();
+            expect(port.buttons.refuel.container.visible).toBeTrue();
+            port.controlEvents.next({ action: 'depart', state: 'start' });
+            await port.departed;
+        });
     });
 });
 
