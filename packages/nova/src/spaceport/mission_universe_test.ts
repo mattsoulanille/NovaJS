@@ -6,6 +6,10 @@ import { getDefaultSystemData } from 'novadatainterface/system_data';
 import { makeMissionOffer, MissionOffer } from '../nova_plugin/missions/index.js';
 import { offerSubstitutions } from './mission_offers.js';
 import { MissionUniverse } from './mission_universe.js';
+import { getIntegrationGameData }
+    from '../communication/simulation_test_fixture.js';
+import { novaDataInstalled, requireNovaData }
+    from '../test_support/nova_data_gate.js';
 
 describe('MissionUniverse name lookups', () => {
     it('hides the "; comment" authoring suffix on stellar and system names '
@@ -348,4 +352,101 @@ describe('MissionUniverse marks the stellars a story change removes (#302)',
                 expect([...drawn].sort())
                     .toEqual(['nova:200', 'nova:202', 'nova:205']);
             });
+    });
+
+/**
+ * Reference "Random destinations and hypergates, gatedest": a working
+ * hypergate or a wormhole is never a random destination, though the star
+ * map lists a gate among a system's ports.
+ */
+describe('MissionUniverse never draws a gate as a random destination '
+    + '(gatedest)', () => {
+        function contextOf(u: MissionUniverse, here: string, i: number) {
+            return {
+                stellar: u.stellarCandidates.find(s => s.id === here)!,
+                stellarCandidates: u.stellarCandidates,
+                bits: new Set<number>(),
+                shipId: 'nova:128',
+                activeMissions: new Map(),
+                freeCargoSpace: 20,
+                random: () => i / 200,
+                getGovt: (id: string) => u.getGovt(id),
+                currentDay: 1000,
+                systems: u.systemInfos,
+                systemIdOfStellar: (id: string) => u.systemIdOfPlanet(id, new Set()),
+            };
+        }
+
+        it('marks a hypergate and a port wormhole and skips them for -2',
+            async () => {
+                const gameData = new MockGameData();
+                const flags = {
+                    ...getDefaultPlanetData().flags, uninhabited: false,
+                };
+                const planet = (id: string, name: string,
+                    gate: 'hypergate' | 'wormhole' | null = null) =>
+                    gameData.data.Planet.map.set(id, {
+                        ...getDefaultPlanetData(), id, name, flags,
+                        gate: gate && { kind: gate, destinations: [],
+                            emergenceAngle: null },
+                    });
+                planet('nova:128', 'Home');
+                planet('nova:200', 'Port');
+                planet('nova:201', 'Gate', 'hypergate');
+                planet('nova:202', 'Worm', 'wormhole');
+                gameData.data.System.map.set('nova:128', {
+                    ...getDefaultSystemData(), id: 'nova:128', name: 'Home',
+                    planets: ['nova:128'], position: [0, 0],
+                });
+                gameData.data.System.map.set('nova:300', {
+                    ...getDefaultSystemData(), id: 'nova:300', name: 'Far',
+                    planets: ['nova:200', 'nova:201', 'nova:202'],
+                    position: [90, 90],
+                });
+                const u = new MissionUniverse(gameData);
+                await u.load();
+                expect(u.stellarCandidates.filter(s => s.gate)
+                    .map(s => s.id).sort()).toEqual(['nova:201', 'nova:202']);
+                const drawn = new Set<string | null | undefined>();
+                for (let i = 0; i < 200; i++) {
+                    drawn.add(makeMissionOffer(
+                        { ...getDefaultMissionData(), id: 'nova:900',
+                            travelStel: -2 },
+                        contextOf(u, 'nova:128', i))?.travelPlanet);
+                }
+                expect([...drawn]).toEqual(['nova:200']);
+            });
+
+        describe('against real Nova data', () => {
+            let u: MissionUniverse;
+            beforeEach(requireNovaData);
+            beforeAll(async () => {
+                if (!novaDataInstalled()) return; // each spec pends instead
+                u = new MissionUniverse(await getIntegrationGameData());
+                await u.load();
+            }, 60_000);
+
+            it('the 150000 Renegade Bounty (TravelStel 20002) never names '
+                + 'HG-V0b, the only port of Korell', () => {
+                    const hgV0b = u.stellarCandidates
+                        .find(s => s.id === 'nova:1403')!;
+                    expect(hgV0b.gate).toBeTrue();
+                    const mission = { ...getDefaultMissionData(),
+                        id: 'nova:278', travelStel: 20002 };
+                    const gates = new Set(u.stellarCandidates
+                        .filter(s => s.gate).map(s => s.id));
+                    // Offered on Earth (nova:128).
+                    let offers = 0;
+                    for (let i = 0; i < 200; i++) {
+                        const offer = makeMissionOffer(mission,
+                            contextOf(u, 'nova:128', i));
+                        if (offer?.travelPlanet) {
+                            offers++;
+                            expect(gates.has(offer.travelPlanet))
+                                .withContext(offer.travelPlanet).toBeFalse();
+                        }
+                    }
+                    expect(offers).toBe(200);
+                });
+        });
     });
