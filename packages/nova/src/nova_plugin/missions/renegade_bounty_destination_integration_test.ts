@@ -1,15 +1,7 @@
 import 'jasmine';
 import { getIntegrationGameData } from '../../communication/simulation_test_fixture.js';
-import { MissionSession, processEntityLanding } from '../../spaceport/mission_session.js';
 import { MissionUniverse } from '../../spaceport/mission_universe.js';
-import { offerSubstitutions } from '../../spaceport/mission_offers.js';
-import { makeShip } from '../ship/index.js';
-import { ControlBitsComponent } from '../ncb/index.js';
-import {
-    CreditsComponent, GameDateComponent, MissionsComponent,
-} from '../player/index.js';
-import { acceptOffer, makeMissionOffer, MissionOffer, stellarInfoOf } from './index.js';
-import { expandMissionText } from './mission_text.js';
+import { makeMissionOffer, stellarInfoOf } from './index.js';
 
 /**
  * The "150000 Renegade Bounty" report (Matthew's playtest, 2026-12-21):
@@ -18,13 +10,11 @@ import { expandMissionText } from './mission_text.js';
  * land on the planet" Korell — which is uninhabited, so never a 20002
  * draw.
  *
- * What the draw really freezes in Korell is the working hypergate HG-V0b
+ * What the draw really froze in Korell was the working hypergate HG-V0b
  * (nova:1403, listed by both Korell copies, sÿst 414 "!b330" and 611
- * "b330"): a port by isPort, so the ranged branch draws it, like the other
- * 18 working gates (scripts/mission_destination_draws.mjs: about one draw
- * in ten for this mission). The planet Korell is never frozen, and landing
- * on it does not stand in for HG-V0b. Whether the original draws a working
- * hypergate is a separate measurement; these specs hold either way.
+ * "b330"), which a mission can't be completed at. The original never draws
+ * a gate (docs/reference_experiments.md, gatedest), so since that fix
+ * nothing in the Korell system is a destination of this mission.
  */
 describe('nova:278 Renegade Bounty destinations in the Korell system', () => {
     const KORELL_PLANETS = ['nova:407', 'nova:469'];
@@ -77,60 +67,15 @@ describe('nova:278 Renegade Bounty destinations in the Korell system', () => {
                 for (const planet of KORELL_PLANETS) {
                     expect(drawn.has(planet)).toBe(false);
                 }
-                // Every draw is inhabited; the only one in Korell (if the
-                // gate stays eligible) is HG-V0b.
+                // Every draw is inhabited and none is in Korell: HG-V0b,
+                // the system's only port, is a gate.
+                expect(drawn.has(HG_V0B)).toBe(false);
                 for (const id of drawn) {
                     expect(u.getPlanet(id)!.flags.uninhabited)
                         .withContext(id).toBe(false);
-                    const system = u.systemIdOfPlanet(id, bits)!;
-                    if (KORELL_SYSTEMS.has(system)) {
-                        expect(id).toBe(HG_V0B);
-                    }
+                    expect(KORELL_SYSTEMS.has(u.systemIdOfPlanet(id, bits)!))
+                        .withContext(id).toBe(false);
                 }
             }
         });
-
-    it('names HG-V0b in the Korell system in the briefing, and only a '
-        + 'landing there picks up the cargo', async () => {
-        const { gameData, universe: u } = await universe();
-        const mission = u.getMission('nova:278')!;
-        const start = await gameData.data.PlayerStart.get('nova:128');
-        const shipData = await gameData.data.Ship.get(start.ship);
-        async function pilotWithMission() {
-            const entity = makeShip(shipData);
-            entity.components.set(GameDateComponent, { ...start.date });
-            entity.components.set(CreditsComponent, { credits: start.credits });
-            entity.components.set(ControlBitsComponent, new Set([7]));
-            const session = await MissionSession.create(
-                entity, gameData, u, 'nova:128');
-            return { entity, session };
-        }
-
-        // Draw from Earth until the offer freezes HG-V0b.
-        const { session } = await pilotWithMission();
-        const context = { ...session.machinery.offerContext(),
-            random: seeded(1403) };
-        let offer: MissionOffer | null = null;
-        for (let i = 0; i < 20000 && offer?.travelPlanet !== HG_V0B; i++) {
-            offer = makeMissionOffer(mission, context);
-        }
-        expect(offer?.travelPlanet).toBe(HG_V0B);
-        expect(offer!.shipObjective?.systemId).toBe('nova:414');
-        const brief = expandMissionText(mission.briefText,
-            offerSubstitutions(u, 0, offer!, new Set([7])));
-        expect(brief).toContain('has a base on HG-V0b in the Korell system');
-
-        for (const [landAt, pickedUp] of [
-            ['nova:407', false], ['nova:469', false], [HG_V0B, true],
-        ] as const) {
-            const { entity, session: accepting } = await pilotWithMission();
-            acceptOffer(accepting.machinery, offer!, accepting.outfits);
-            accepting.commit();
-            await processEntityLanding(entity, gameData, u, landAt);
-            const active = entity.components.get(MissionsComponent)!
-                .get('nova:278')!;
-            expect(active.travelDone).withContext(landAt).toBe(pickedUp);
-            expect(active.cargoLoaded).withContext(landAt).toBe(pickedUp);
-        }
-    });
 });
