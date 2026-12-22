@@ -724,9 +724,30 @@ export function stellarLandingRange(planetData?: PlanetData): number {
  * its window: reference "Gate approach lines, wave 25"), and neither has
  * a stellar whose data has not loaded (the provider has not run), which
  * keeps the plain window.
+ *
+ * Nor has an UNINHABITED stellar (spöb Flags 0x0020: nobody to answer).
+ * MEASURED (reference "Landing on an uninhabited planet (uninhab)"): on
+ * stock Hourglass and Chronos (Flags 0x21) the first `l` landed at once,
+ * the landing screen up 0.3 s after the press with no line before it;
+ * the press that selected Spica (172) or Chronos from far out said only
+ * "You're too far away to land on this planet." (no "<name> traffic
+ * control reads you. Begin initial approach.", no "Cleared to land"),
+ * as did every later press; where inhabited Greenwich's first `l` said
+ * "Cleared to land, <ship>. Welcome to Greenwich." and the second landed.
+ * (The stock wormholes are uninhabited too: Flags 0x21.) A HYPERGATE
+ * keeps its clearance whatever its flags: the stock working gates are
+ * inhabited stations (Flags 0x11; the dead ones, 0x30, are unlandable),
+ * and an uninhabited working gate (the synthetic data's 0x21) is
+ * unmeasured, so it stays on the measured gate rules (GUESS).
  */
 export function stellarUsesClearance(planetData?: PlanetData): boolean {
-    return planetData !== undefined && planetData.gate?.kind !== 'wormhole';
+    if (planetData === undefined) {
+        return false;
+    }
+    if (planetData.gate) {
+        return planetData.gate.kind !== 'wormhole';
+    }
+    return !planetData.flags.uninhabited;
 }
 
 /**
@@ -1218,17 +1239,19 @@ const AttemptLandingSystem = new System({
             return;
         }
         const [closestUuid, closestPosition, closestId, closestData] = closest;
-        // A WORMHOLE has no clearance step: the first `l` both targets it
-        // and answers at once (too far / too fast / through it), where a
-        // planet's or a hypergate's first `l` only selects (measured:
-        // reference "Gate approach lines, wave 25", the stock wormhole with
-        // Nav System Off).
-        if (closestData?.gate?.kind === 'wormhole') {
-            attempt(...closest);
-            return;
-        }
         if (!closestData) {
             // Unknown data (the provider has not run): select only.
+            return;
+        }
+        // A WORMHOLE or an UNINHABITED stellar has no clearance step
+        // (stellarUsesClearance): the first `l` both targets it and
+        // answers at once (too far / too fast / lands or goes through),
+        // where a port's, a station's or a hypergate's first `l` requests
+        // or clears (measured: reference "Gate approach lines, wave 25",
+        // the stock wormhole with Nav System Off; "Landing on an
+        // uninhabited planet (uninhab)", Hourglass, Chronos and Spica).
+        if (!stellarUsesClearance(closestData)) {
+            attempt(...closest);
             return;
         }
         answerSelection(closestUuid, closestPosition, closestId, closestData);

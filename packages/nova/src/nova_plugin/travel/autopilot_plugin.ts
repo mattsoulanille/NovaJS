@@ -66,7 +66,9 @@ import { ControlShipSystem } from './ship_controller_plugin.js';
  * a SQUARE around its centre measured as max(|dx|, |dy|)
  * (landingDistance) of half-width stellarApproachRange (the smaller of
  * the 249 px clearance zone, where the first press clears, and the art's
- * trunc(1.75 W) window, where the next one lands), and slower than 20 px/s
+ * trunc(1.75 W) window, where the next one lands; for a wormhole or an
+ * uninhabited stellar, which clear nobody, the window alone, where the
+ * first press lands: stellarUsesClearance), and slower than 20 px/s
  * (LAND_SPEED_SQUARED); aim inside both: 90% of the half-width on the
  * same square, half the speed² (about 14 px/s). The approach itself flies
  * at the centre, so it enters the square on any heading.

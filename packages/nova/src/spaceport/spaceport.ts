@@ -104,6 +104,22 @@ const BUTTON_WIDTH = 120;
 // and Starfleet Adventures alike: no port, scenario or hull sets it.
 const REFUEL_COST_PER_JUMP = 100;
 
+/**
+ * Whether a stellar's spaceport has a Mission BBS: every landable stellar
+ * but an UNINHABITED one (spöb Flags 0x0020), whatever its service flags.
+ * MEASURED (reference "Landing on an uninhabited planet (uninhab)"): stock
+ * Hourglass and Chronos (Flags 0x21) showed only Leave, and a click on the
+ * BBS's empty slot did nothing; Hourglass overridden to 0x1000006F (bar,
+ * outfitter, shipyard and commodities added) showed Bar, Trade Center,
+ * Shipyard, Outfitter and Leave, still no Mission BBS. Missions still find
+ * the player there: a landing offer (AvailLoc 3) and a bar offer (AvailLoc
+ * 1) were made, and drop-offs, pickups and completions happened.
+ */
+export function stellarHasMissionBBS(planet: Pick<PlanetData, 'flags'>):
+    boolean {
+    return !planet.flags.uninhabited;
+}
+
 /** Cost in credits to fill the tank from `current` to `max`. */
 export function refuelCost(fuel: { current: number, max: number }): number {
     return Math.ceil(
@@ -403,6 +419,12 @@ export class Spaceport extends Menu<Entity> {
                 currentSystemId: this.transaction?.movedToSystem,
             })));
         const showMissionComputer = async () => {
+            // An UNINHABITED stellar (spöb Flags 0x0020) has no Mission
+            // BBS, whatever its other flags (stellarHasMissionBBS); before
+            // the stellar's data is in, nothing opens, as for every venue.
+            if (!this.data || !stellarHasMissionBBS(this.data)) {
+                return;
+            }
             if (!this.enterVenue()) {
                 return;
             }
@@ -1584,7 +1606,7 @@ export class Spaceport extends Menu<Entity> {
         const button = this.buttons.refuel;
         const fuel = entity.components.get(FuelComponent);
         const credits = entity.components.get(CreditsComponent);
-        const buys = fuel && credits
+        const buys = fuel && credits && this.sellsFuel()
             && autoRefuelPurchase(fuel, credits.credits).units > 0;
         button.container.visible = Boolean(buys);
         if (buys) {
@@ -1601,6 +1623,21 @@ export class Spaceport extends Menu<Entity> {
         this.refreshRefuelButton();
     }
 
+    /**
+     * Whether this stellar sells fuel: not an UNINHABITED one (spöb Flags
+     * 0x0020). MEASURED (reference "Landing on an uninhabited planet
+     * (uninhab)"): Chronos (stock spöb 186, Flags 0x21) with the tank at
+     * 100 of 300 showed no Recharge button, `r` did nothing, and the tank
+     * and the credits were the same after the Leave; so did Hourglass with
+     * the bar, outfitter, shipyard and commodity flags added (0x1000006F).
+     * GUESS: an auto-refueller buys nothing there either (it buys at the
+     * port's price, and there is none). Unknown data (before the build) is
+     * treated as a port, as before.
+     */
+    private sellsFuel(): boolean {
+        return !this.data?.flags.uninhabited;
+    }
+
     /** Fills the tank at the port's price when it is not full, or, when
      * the credits fall short of the fill, buys as much as they pay for
      * (autoRefuelPurchase): the Recharge button's purchase and the
@@ -1609,8 +1646,11 @@ export class Spaceport extends Menu<Entity> {
         const fuel = entity.components.get(FuelComponent);
         const credits = entity.components.get(CreditsComponent);
         // Re-check rather than trusting the button: the key works while
-        // the button is hidden.
-        if (!fuel || fuel.current >= fuel.max || !credits) {
+        // the button is hidden. An uninhabited stellar sells no fuel at
+        // all: neither the key nor an auto-refueller buys any there
+        // (sellsFuel).
+        if (!fuel || fuel.current >= fuel.max || !credits
+            || !this.sellsFuel()) {
             return;
         }
         const purchase = autoRefuelPurchase(fuel, credits.credits);
@@ -1700,6 +1740,11 @@ export class Spaceport extends Menu<Entity> {
         }
         if (!data.flags.hasShipyard) {
             this.buttons.shipyard.container.visible = false;
+        }
+        // An uninhabited stellar has no Mission BBS (stellarHasMissionBBS);
+        // its Recharge is hidden by updateRefuelButton (sellsFuel).
+        if (!stellarHasMissionBBS(data)) {
+            this.buttons.missions.container.visible = false;
         }
 
         const spaceportPict = this.displayAssets.spriteFromPict(data.landingPict)
