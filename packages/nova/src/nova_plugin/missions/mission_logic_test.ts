@@ -2,6 +2,7 @@ import 'jasmine';
 import { getDefaultGovtData, GovtData } from 'novadatainterface/govt_data';
 import { getDefaultRankData } from 'novadatainterface/rank_data';
 import { getDefaultMissionData, MissionData } from 'novadatainterface/mission_data';
+import { getDefaultPlanetData, PlanetData } from 'novadatainterface/planet_data';
 import {
     abortMission,
     acceptOffer,
@@ -23,6 +24,7 @@ import {
     processLanding,
     runMissionSetString,
     StellarInfo,
+    stellarInfoOf,
     stellarRecord,
     stellarVisible,
 } from './index.js';
@@ -828,6 +830,71 @@ describe('makeMissionOffer', () => {
                 systems: undefined, systemIdOfStellar: undefined,
             })].sort()).toEqual(
                 ['nova:140', 'nova:141', 'nova:142', 'nova:143', 'nova:145']);
+        });
+    });
+
+    /**
+     * Reference "Random destinations and hypergates, gatedest": on the
+     * original a working hypergate and an inhabited (port) wormhole were
+     * never a random or govt-ranged destination, and a mission whose govt
+     * owns nothing but a gate was not offered.
+     */
+    describe('gatedest: a gate is never a random destination', () => {
+        const fed = makeGovt('nova:128', { classes: [1] });
+        const PORT = makeStellar({ id: 'nova:150', govt: 'nova:128' });
+        const GATE = makeStellar({ id: 'nova:151', govt: 'nova:128',
+            gate: true });
+        function draws(travelStel: number, candidates: StellarInfo[],
+            field: 'travelStel' | 'returnStel' = 'travelStel') {
+            const seen = new Set<string | null>();
+            for (let i = 0; i < 100; i++) {
+                const offer = makeMissionOffer(
+                    makeMission({ [field]: travelStel }),
+                    makeContext({
+                        getGovt: id => (id === 'nova:128' ? fed : undefined),
+                        stellarCandidates: [makeStellar(), ...candidates],
+                        random: () => i / 100,
+                    }));
+                seen.add(offer === null ? null : field === 'travelStel'
+                    ? offer.travelPlanet : offer.returnPlanet);
+            }
+            return [...seen];
+        }
+
+        it('-2 skips a working hypergate', () => {
+            expect(draws(-2, [PORT, GATE])).toEqual(['nova:150']);
+        });
+
+        it('a govt-ranged code skips its govt\'s gate, travel and return',
+            () => {
+                expect(draws(10000, [PORT, GATE])).toEqual(['nova:150']);
+                expect(draws(10000, [PORT, GATE], 'returnStel'))
+                    .toEqual(['nova:150']);
+                // 20000: anybody but gövt 129, so gövt 128's stellars.
+                expect(draws(20001, [PORT, GATE])).toEqual(['nova:150']);
+            });
+
+        it('-3 skips an uninhabited wormhole', () => {
+            const rock = makeStellar({ id: 'nova:152', uninhabited: true });
+            const worm = makeStellar({ id: 'nova:153', uninhabited: true,
+                gate: true });
+            expect(draws(-3, [rock, worm])).toEqual(['nova:152']);
+            expect(draws(-3, [worm])).toEqual([null]);
+        });
+
+        it('does not offer a mission whose only candidate is a gate', () => {
+            expect(draws(10000, [GATE])).toEqual([null]);
+        });
+
+        it('stellarInfoOf marks hypergates and wormholes', () => {
+            const planet = (gate: PlanetData['gate']) => ({
+                ...getDefaultPlanetData(), id: 'nova:160', gate,
+            });
+            expect(stellarInfoOf(planet(null)).gate).toBeUndefined();
+            expect(stellarInfoOf(planet({ kind: 'hypergate',
+                destinations: [], emergenceAngle: null })).gate).toBeTrue();
+            expect(stellarInfoOf(planet({ kind: 'wormhole',
+                destinations: [], emergenceAngle: null })).gate).toBeTrue();
         });
     });
 

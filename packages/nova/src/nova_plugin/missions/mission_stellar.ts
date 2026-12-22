@@ -38,6 +38,14 @@ export interface StellarInfo {
      * which then excludes nothing.
      */
     transient?: boolean;
+    /**
+     * A transit point, a working hypergate or a wormhole (PlanetData.gate,
+     * the spöb Flags2 0x1000 / 0x2000 bits). Never a RANDOM or govt-ranged
+     * mission destination, even when it is a port (mission_offer.ts
+     * resolveStellarRef; reference "Random destinations and hypergates,
+     * gatedest"). Absent means not a gate.
+     */
+    gate?: boolean;
 }
 
 export function stellarInfoOf(planet: PlanetData): StellarInfo {
@@ -48,6 +56,7 @@ export function stellarInfoOf(planet: PlanetData): StellarInfo {
         // The one shared port predicate (landable.ts), so a mission can
         // never send the player somewhere the land gate refuses.
         canLand: landable(planet),
+        ...(planet.gate ? { gate: true } : {}),
     };
 }
 

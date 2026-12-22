@@ -178,19 +178,31 @@ function resolveStellarRef(ref: number, refId: string | null,
     // filter has no fallback, unlike the distance one below.
     const eligible = (s: StellarInfo) =>
         stellarVisible(s, ctx.bits) && !s.transient;
+    // Nor a hypergate or a wormhole, for every random and ranged code
+    // (reference "Random destinations and hypergates, gatedest"). On the
+    // original a working gate was never drawn: 0 of 36 govt-ranged draws
+    // (travel and return) against one ordinary port, 0 of 48 whole-galaxy
+    // -2 / 20000+ draws with 512 gates in the galaxy, and a mission whose
+    // govt owns nothing but a gate was not offered at all. An inhabited
+    // (port) wormhole: 0 of 24 against one port. A stock-style
+    // uninhabited wormhole for -3: 0 of 32 with 512 in the galaxy. A
+    // plain 0x11 station (a gate's flags, no gate bit) was drawn (13 of
+    // 24), so it is the gate bit. The star map's Ports line still lists a
+    // gate (landable.ts isPort).
+    const destination = (s: StellarInfo) => isPort(s) && !s.gate;
     let candidates: StellarInfo[];
     if (ref === -2) {
         candidates = ctx.stellarCandidates.filter(
-            s => isPort(s) && eligible(s));
+            s => destination(s) && eligible(s));
     } else if (ref === -3) {
         candidates = ctx.stellarCandidates.filter(
-            s => !isInhabited(s) && s.canLand && eligible(s));
+            s => !isInhabited(s) && s.canLand && !s.gate && eligible(s));
     } else {
         // Govt-ranged and the other ranged codes need an INHABITED port:
         // a landable but uninhabited stellar of the govt was never drawn
         // (reference "Random mission destinations (R13), wave 38", finding
         // 4: 0 of 18; GUESS strength).
-        candidates = ctx.stellarCandidates.filter(s => isPort(s)
+        candidates = ctx.stellarCandidates.filter(s => destination(s)
             && eligible(s)
             && matchesStellarRef(ref, null, s, setStringPrefix(mission),
                 ctx.getGovt));

@@ -94,10 +94,13 @@ export function isInhabited(flags: { uninhabited: boolean }): boolean {
  *    colours, wave 23"). But a gate does NOT make its system inhabited:
  *    that same map draws VNP-001, VNP-002 and Vellos grey (#c6c6c6) and
  *    reads "Uninhabited System". So this predicate keeps the gate (the
- *    Ports line, mission destinations, the hail gate) and
- *    systemIsInhabited drops it.
- *  - mïsn TravelStel/ReturnStel -2, "random inhabited stellar"
- *    (mission_logic), which must never pick somewhere unlandable.
+ *    Ports line, the hail gate) and systemIsInhabited drops it.
+ *  - mïsn TravelStel/ReturnStel -2, "random inhabited stellar", and the
+ *    govt-ranged codes (mission_offer.ts resolveStellarRef), which must
+ *    never pick somewhere unlandable. They drop the gates on top of this
+ *    predicate: a working hypergate or a port wormhole is never a random
+ *    destination (reference "Random destinations and hypergates,
+ *    gatedest").
  *
  * `landOnlyIfDestroyed` is optional because mission_logic's StellarInfo
  * flattens `canLand` to the resolved {@link landable} verdict, which has
