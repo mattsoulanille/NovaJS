@@ -42691,6 +42691,102 @@ differ is not known); medium-low for 6.
 `track.jsonl`, `brackets.jsonl`; `scen/`, `plugins/`, `pilots/ah.json`;
 `tools/` gen.mjs, queue.sh, track.mjs, rad.py, visits.py, summ.py).
 
+### An NPC hostile to the player while another ship fights it (npctarget), NOVAREF_OWNER=npctarget: a ship hostile to the player (mïsn ShipBehav 0, or a gövt that always attacks the player) takes the visible player before every NPC enemy, its own attacker included, at any distance and whether or not he fires; it fights its NPC enemies only while the player is cloaked, and drops them the moment he decloaks (2026-12-21)
+
+**Question** (Matthew's playtest): "A fed destroyer that was hostile to me
+due to a bountyhunter mission was then attacked by an auroran cruiser. It
+became hostile to the cruiser, but if I went closer to it than the
+cruiser, it would focus on me instead, even though I wasn't attacking it
+yet. I think this differs from the original game." Does an NPC that is
+hostile to the player and fighting a third ship switch to the player when
+he comes nearer without firing, or when he fires, and does it go back to
+its old target afterwards? Asked for a mission-hostile ship and an
+ordinary hostile one.
+
+**Rig** (`scripts/novaref/kits/yc_npctarget.mjs`, run-only overrides, no
+new kit ids; the wave-12 IFF range sÿst 2047). S, the subject: the cyan
+Kit Prey Anchored (immobile, Shield / Armor 30,000) 1,800 px from the port.
+T: the yellow Kit Hunter Anchored 400 px from S, of S's enemy gövt, Shield
+1,500 (so S's hits show on the target pane). Each carries one 600 px Kit
+Raider Gun turret (5 / 5 a shot, 15 a second), so S reaches T, and a player
+within 600 px, but not a player at the port. The player: the inertialess
+Kit Ring Crawler (Speed 400, Shield 3,000 without recharge, so each of S's
+hits is a step of the status bar's 154 px shield line) with the 1-damage
+Kit Tickler turret. Variants: `mh` S is a mïsn ShipBehav 0 ship of a
+neutral gövt; `oh` S's gövt always attacks the player (Flags 0x0004), an
+ordinary ship; `nn` the control, S neutral to the player. Phases: P1 the
+player waits at the port, 1,800 px off (30 s); P2 flies in to ~250 px of S
+(nearer S than T is), no fire (36 s); P3 targets S and fires the Tickler
+(12 s); P4 stops firing, stays (36 s); P5 flies back out of reach (30 s).
+The cloak runs (`mhc`, `ohc`) cloak at take-off, so S starts on T, then
+decloak at the port and run P1-P5. T's shield is read off the target pane
+(shots every 3 s), the player's off the shield line (`tools/shield.mjs`).
+
+| run | S | T's shield (S firing at T) | the player's shield line |
+|---|---|---|---|
+| `nn1` | neutral (control) | 100 → 77 % in ~45 s, S's bolts at T on screen | never hit |
+| `mh1` | ShipBehav 0 | 100 % for 120+ s (the player coasted past, a botched approach) | hit while passing |
+| `mh2` | ShipBehav 0 | **100 % for the whole 300 s**: P1, P2, P3, P4, P5 | hit steadily (~2 px / 10 s) from ~88 s, once within ~600 px, until he left reach; unchanged while he fired (P3) |
+| `oh1`, `oh2` | always-hostile gövt | **100 % for the whole 290-300 s** | as `mh2` |
+| `mhc` | ShipBehav 0, player cloaked at take-off | 97 → 76 % by ~50 s while cloaked; decloak at 54 s 1,800 px off → **76 % to the end** (290 s) | hit from ~136 s (within reach) until he left |
+| `ohc` | always-hostile gövt, cloaked | 99 → 76 % while cloaked; from the decloak **76 % to the end** (~295 s) | hit from ~135 s to the end of the recording |
+
+S's brackets were red in `mh` and `oh`.
+
+**Findings.**
+1. An NPC hostile to the player gives the VISIBLE player priority over
+   every NPC enemy, the one attacking it included. It did not fire at T
+   once in four uncloaked runs, though T hit it for five minutes: not with
+   the player 1,800 px away and out of its reach (so it is not "the
+   nearest"), not with him nearer than T, not while he fired, and not
+   after he left reach again. It shot only him, whenever he was in reach.
+2. It is not stickiness to a first target: cloaked, the player is no
+   candidate and S fights T; the moment he decloaks, 1,800 px off and out
+   of reach, S drops T for good.
+3. The same for a mission ShipBehav 0 ship and an ordinary always-hostile
+   one. A ship neutral to the player fights its attacker (`nn1`; and
+   wave 12 IFF: a neutral AI 3 busy with its enemy ignored 6 s of the
+   player's 1-damage hits, so a player who is only its aggressor gets no
+   priority).
+
+So the part of the playtest Matthew saw (the destroyer turning on him when
+he came nearer than the cruiser, without firing) MATCHES the original;
+what differed is that NovaJS let the cruiser have it at all while he was
+farther away.
+
+**NovaJS before (main ba9f5b4e): mismatch.** `NpcDecisionSystem`
+(`N/nova_plugin/npc/npc_decision.ts`) case 3 (warship) and case 4
+(interceptor) re-pick `chooseNearest` over hostiles within engage range +
+the aggressor + the ShipBehav 0 sworn foe at every think, so the nearer of
+the player and the attacker won: findings 1 and 2 both broken.
+
+**NovaJS after (branch `t3/npc-hostile-target-retarget`):** `playerFirst`
+(`N/nova_plugin/npc/npc_targeting.ts`) narrows those candidates to the
+player ships the NPC counts as enemies (hostile on sight, or its sworn
+foe) whenever there is one; the nearest rule then picks among them.
+Re-judged every think, so cloaking hands the ship back to its NPC fight.
+Specs: `N/nova_plugin/npc/npc_retarget_test.ts` (sworn and always-hostile:
+on the player at 1,800 px; stays as he comes nearer, fires, leaves; fights
+the attacker while he is cloaked and switches on decloak; the neutral
+control) and the Pirate Raid III specs in
+`N/nova_plugin/missions/mission_attacker_test.ts` (rewritten: the old
+"fights the nearer rival first" was a guess the reference refutes).
+
+**GUESSES** (not measured): interceptors (AI 4) follow the same rule (only
+AI 3 was measured); only player SHIPS get priority, not their escorts or
+fighters; a player the warship's MaxOdds forbid it to hunt (and who has
+not attacked it) does not take it off its NPC fight; a disabled player is
+no candidate (unchanged); NovaJS's 6,000 px warship engage range still
+bounds an unprovoked hunt (the reference measured 1,800 px).
+
+Confidence: high for findings 1-2 (four uncloaked runs, two cloak runs,
+both hostility kinds, the control); the guesses above are untested.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261221-npctarget/`
+(`runs/<ts>-nt_<run>/`: `recording.mp4`, shots, `log.jsonl`; `runs/old/`
+three failed `mh1` takes; `scen/`, `plugins/`, `pilots/nt.json`; `tools/`
+gen.mjs, queue.sh, nav.mjs, approach.mjs, shield.mjs).
+
 ## Pending
 
 | id | question | status |
