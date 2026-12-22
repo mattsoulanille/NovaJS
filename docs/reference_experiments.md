@@ -43141,6 +43141,104 @@ nearest-neighbour, are in `clips/`:
   panel went from "Disabled / Fed." to "Armor: 34% / Assoc" (the check's
   trader hull has no shield). No page errors.
 
+### Random destinations and hypergates (gatedest), NOVAREF_OWNER=gatedest: a working hypergate is NEVER a random or govt-ranged destination (0 of 84 draws, a gate-only govt's mission is not offered at all), nor is a wormhole, port (0 of 24) or not (-3: 0 of 32); a plain 0x11 station with a gate's flags but no gate bit is drawn (2026-12-21)
+
+**Question.** In NovaJS Matthew got the stock mïsn nova:278 "150000
+Renegade Bounty" (TravelStel 20002, "a random stellar of anybody but
+gövt 130") with its destination in Korell, whose only port is the working
+hypergate HG-V0b (spöb nova:1403: Flags 0x0011, landable station,
+inhabited, gövt 183). NovaJS counted a working gate as a port for random
+destinations (`N/nova_plugin/core/landable.ts` isPort), never measured:
+"Map dot colours, wave 23" measured only the map's Ports line, and the
+R13 wave-38 rig had no gate. Can a -2 or a ranged TravelStel / ReturnStel
+be a hypergate, or a wormhole that is a port?
+
+**Rig** (`scripts/novaref/kits/yd_gatedest.mjs`, run-only; ids that are
+the kit's next free ones and stay free for the kit: gövt 281-283, 518
+free spöb ids between 518 and 1324 and sÿst 1513-1608, as the module
+picks them). Over the R13 chain
+(sÿst 1389 Origin - 1390 N1 - ... - 1394 N5, hyperlinks along the chain
+only): the chain ports of N1, N2, N4, N5 leave gövt 288, so every
+candidate is 3 or more jumps from the Origin (R13: the Origin and its
+neighbour are never drawn):
+
+| govt | its stellars | mïsn (TravelStel) |
+|---|---|---|
+| 288 | N3 port (0x43, 3 jumps) and **Kit GD Gate N5** (a clone of the kit's Kit Gate N1: stock HG art, Flags 0x11, Flags2 0x1000, HyperLinks to the next gate, 5 jumps) | 1-3 (10160) |
+| 283 | **Kit GD Gate N4** only (the same kind of gate, 4 jumps) | 4 (10155) |
+| 282 | **Kit GD Worm N4**, a wormhole that is a PORT (Flags 0x01, inhabited, Flags2 0x2000, spöb 465's art), and Kit GD Port N5b (0x43) | 5-6 (10154) |
+| 281 (control) | **Kit GD Station N3** (Flags 0x11, inhabited, no services: a gate's flags without the gate bit) and Kit GD Port N5c (0x43) | 7-8 (10153) |
+
+and the galaxy: 64 kit systems "Kit GD Gates k" (map y 3200-3500), each
+with 8 working gates (gövt -1): 512 gates. Variant `a` drew mïsn 1-4 with
+TravelStel -2 and 5-8 with 20160 ("anybody but gövt 288", the playtest's
+code family); variant `rr` = `r` with the draw in ReturnStel (names
+`R13 k <RST> (<RSY>)`); variant `u` made the 512 galaxy stellars
+stock-style UNINHABITED wormholes (Flags 0x21, Flags2 0x2000) and drew
+all eight with TravelStel -3. Pilot `novaref-gatedest` (base mission411,
+Kit Ring Crawler on the Origin port, the chain explored, bit 9251). Each
+run is one Enter Ship (R13: the draws belong to the system visit): `l l`,
+Mission BBS, one shot; each row names its own draw.
+
+| variant | runs | draws | result |
+|---|---|---|---|
+| `r` gövt 288: N3 port vs gate | 8 | 24 | **N3 port 24, gate 0** |
+| `rr` the same as ReturnStel | 4 | 12 | **N3 port 12, gate 0** |
+| `r` / `rr` gövt 283: the gate alone | 12 | - | **mission 4 NOT OFFERED** (no row, 12 of 12) |
+| `r` gövt 282: port wormhole vs port | 8 | 16 | **N5b port 16, wormhole 0** |
+| `rr` the same as ReturnStel | 4 | 8 | **N5b port 8, wormhole 0** |
+| `r` gövt 281: bare 0x11 station vs port | 8 | 16 | **station 10**, port 6 |
+| `rr` the same as ReturnStel | 4 | 8 | station 3, port 5 |
+| `a` TravelStel -2 | 6 | 24 | 24 ordinary ports (stock and kit), **0 of the 512 gates** |
+| `a` TravelStel 20160 | 6 | 24 | 24 ordinary ports, **0 gates** |
+| `u` TravelStel -3 | 4 | 32 | 32 uninhabited planets (stock and kit rocks), **0 of the 512 wormholes** |
+
+**Findings.**
+1. **A working hypergate is never a random destination**: 0 of 36
+   govt-ranged draws (travel and return) where it was one of two
+   candidates (a uniform draw: about 1 in 7 x 10^10 by chance), and 0 of
+   48 whole-galaxy -2 / 20000+ draws with 512 gates in the galaxy (about
+   40% of the pool if the draw is uniform over stellars; about 10-15% if
+   it picks a system first: still under 1% by chance).
+2. **A mission whose govt owns nothing but a gate is not offered at all**
+   (12 of 12 landings): the gate is not a fallback.
+3. **It is the gate bit, not the flags or the services**: the bare 0x11
+   station (landable + station, inhabited, no services, no gate bit) was
+   drawn 13 times of 24 against an ordinary port.
+4. **A wormhole that is a port is never drawn either** (0 of 24 against
+   one port), and **-3 ("a random uninhabited planet") never names an
+   ordinary uninhabited wormhole** (0 of 32 with 512 in the galaxy; the
+   stock wormholes, Flags 0x21, are uninhabited landables).
+5. ReturnStel follows the same rule as TravelStel. Landing on a drawn gate
+   was not reached (none was drawn).
+
+**NovaJS (main 95a6269d).** `N/nova_plugin/missions/mission_offer.ts`
+`resolveStellarRef`: -2 and every ranged code took `isPort`, which keeps a
+working gate (and a port wormhole): **mismatch** (findings 1, 2, 4; the
+playtest's HG-V0b draw). -3 took `!isInhabited && canLand`, which keeps
+every stock wormhole: **mismatch** (finding 4). The control matches (a
+plain 0x11 station is a port).
+
+Confidence: high for 1-3 (84 gate-eligible draws, 12 gate-only landings,
+every run clean); high for the port wormhole and -3 (24 and 32 draws);
+one kind of gate (a clone of the kit's Kit Gate N1) and one kind of port
+wormhole.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261221-gatedest/`
+(`runs/*-gd_*/02-bbs.png`; sheets `r_sheet.png`, `rr_sheet.png`,
+`a_sheet.png`, `u_sheet.png`; scenarios from `tools/gen.mjs`, the queue
+`tools/queue.sh`).
+
+**Applied (gatedest, 2026-12-21).** `StellarInfo.gate` (set by
+`stellarInfoOf` from `PlanetData.gate`: a hypergate or a wormhole) and
+`resolveStellarRef` drops gates from -2, -3 and every ranged code, travel
+and return alike; a mission whose only candidates are gates gets no
+destination and is not offered (finding 2). The star map's Ports line and
+the hail gate keep `isPort` as is. Specs: `mission_logic_test.ts`
+("gatedest: a gate is never a random destination"),
+`mission_universe_test.ts` (a mock universe, and real stock data: nova:278
+from Earth never names HG-V0b or any gate).
+
 ## Pending
 
 | id | question | status |
