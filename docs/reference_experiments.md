@@ -43243,6 +43243,132 @@ Ferry job nova:200 pointed at gövt 183 (Hypergate: gates only) was never
 offered, the control nova:201 was offered every time, no BBS offer drew a
 gate, no page errors (`~/.local/share/novaref/evidence/20261221-gatedest/browser.log`).
 
+### The ion turn on STOCK hulls under the stock Ion Cannon (ionstock), NOVAREF_OWNER=ionstock: the waves 51-52 law holds unchanged on stock data: a saturated Leviathan (Turn 10), Pegasus (20) and Turn-30 Heavy Shuttle, Manticore or Argosy stop dead, a saturated Turn-39 Heavy Shuttle or Turn-40 Shuttle keeps 1 degree a frame (29 deg/s), and every partial-charge step falls where floor(Turn / 10 x (1 - q)) on the hull's own IonizeMax and Deionize puts it (2026-12-21)
+
+**Question** (Matthew, playtesting): "Too many ships become unable to
+turn when ionized. I think in the original, the leviathan was one of them,
+but most others could turn slowly." NovaJS's rule (waves 51-52: an
+ionized ship turns floor(Turn / 10 x (1 - min(q, 0.7))) whole degrees a
+frame, q = charge / IonizeMax) stops every saturated hull with Turn up to
+33, 70 of the 288 stock shïp. Waves 39-52 measured only kit hulls
+(IonizeMax 100, Deionize 1) under kit ion guns. Does it hold on STOCK
+hulls, with their own IonizeMax / Deionize, under a STOCK ion weapon? Is
+the Leviathan stopped while Turn-20 / 30 hulls keep a slow turn?
+
+**Stock Turn fields** (read from the stock shïp data, not converted):
+nothing sits at Turn 31-33, so the hulls closest under the line are Turn
+30 (31 hulls: Heavy Shuttle nova:189, Manticore 146 / 227 / 229 / 230,
+Argosy 206, IDA Frigate 140 / 282, Fed Destroyer 141, Hyperioid 171, Rebel
+Destroyer 181 / 184 / 356, Wraith 185, Pirate Carrier 147 / 285 / 286, Pegasus
+194 and others). The shipyard Heavy Shuttle nova:129 is Turn 39; the
+Leviathan 131 Turn 10, the Pegasus 193 Turn 20. The hub's count of 70 is
+exact: every stock hull of Turn 30 or less.
+
+**Rig** (run-only plug-in `scripts/novaref/kits/ys_ionstock.mjs`; no new
+ids). The ion source is wave 50's Kit Ion Shot Target (kit shïp 774:
+immobile, AI 3, gövt 362, put ON Kit Knock Grid Port by mïsn 963 / bit
+9329) re-armed with 8 stock Ion Cannons (wëap 142, as a stock Manticore
+carries them: a Duration-1 beam turret, Reload 0, Ionization 2,
+BeamLength 240, Impact 20, disable-only; its fuel raised so the -1005
+AmmoType never runs dry). The player flies the STOCK hull with only its
+shield / armor raised (30,000, shield recharge 30,000, so the
+disable-only beam never disables it); Turn, IonizeMax, Deionize, mass,
+speed and accel stay stock. Pilots `pilots/p<shïp>` (pilot-make from the
+2026-12-16 base) start on the port. Three run shapes:
+- `c<shïp>`: Enter Ship (no mission, no charge), Up, Right held 15-20 s:
+  the uncharged control;
+- `s<shïp>` / `h129`: land, accept, Leave and stay: the beam saturates the
+  ship and Impact 20 knocks the light hulls out of its 240 px reach
+  within seconds; Right held 40-94 s (`h129`: 1 Ion Cannon instead of 8);
+- `k<shïp>` / `d<shïp>`: land, accept, Leave with Up held, Tab + the
+  Kit Beam Turret kill the source 5-6 s (k) or 1.5 s (d) after the Leave,
+  then Right held 100-120 s through the whole drain.
+The heading on every frame comes from `scripts/novaref/analysis/sprite_heading.mjs`.
+It matches the player's sprite at the screen centre against every frame
+of the hull's stock base rlëD (36 frames a turn, 64 for the Leviathan),
+in its `--ncc 1` mode: the luminance correlation over the opaque pixels,
+which the ion tint (a blend) leaves unchanged. Its binary lit-shape mode
+froze on the TINTED Pegasus disc (a near-symmetric sprite) and read a
+false "0 until the tint ends"; every reading below is the correlation
+mode's. The steps come from a 2 s sliding window (`tools/steps.py`, its
+centre, about +-0.5 s). The tint's end (`tools/tint.mjs`, the cyan share
+of the sprite) marks q = 1/3 exactly (wave 50), which anchors the charge.
+The drain is then Deionize / 100 a frame at the 29.15 Hz tick: 8.75 a
+second for Deionize 30, 7.29 for 25, 5.83 for 20, 4.37 for 15.
+
+| hull (shïp) | Turn | IonizeMax / Deionize | uncharged, measured (NovaJS) | saturated, measured | NovaJS saturated | partial charge, measured | NovaJS |
+|---|---|---|---|---|---|---|---|
+| Heavy Shuttle (189) | 30 | 7 / 3 | 87.0 deg/s = 3 a frame (3) | **0** for 94 s (s189: two 45 s holds, tinted throughout) | 0 | not reached (the charge never drained below 0.7 x 7 in 101 s) | |
+| Heavy Shuttle (129) | 39 | 7 / 2 | 87.6 = 3 (3) | **29.3 = 1 a frame** (s129, 50 s; h129 with ONE cannon, 29.2 over 70 s) | 1 | not reached | |
+| Shuttle (128) | 40 | 5 / 1 | 116.0 = 4 (4) | **29.1 = 1** (s128, 40 s; a few 180-degree misreads of the 24 px sprite) | 1 | not reached | |
+| Leviathan (131) | 10 | 250 / 25 | 28.9 = 1 (1) | **0** (k131, 44 s: Right from 11.1 s, tinted to 44.0 s) | 0 | **0 at ANY charge**: untinted after 44.0 s (q 1/3), still 0 until 55.0-55.3 s, then 1 a frame; d131 (low charge, never tinted) 0 for 3.9 s of Right, then 1 | 0 for any q > 0: back to 1 at 44.0 + 83.3 / 7.29 = **55.4 s** |
+| Pegasus (193) | 20 | 175 / 20 | 58.0 = 2 (2) | **0** (k193, 9.7-53.6 s) | 0 | 1 a frame from **53.6 s** (5.0 s before the tint ends at 58.6 s), 2 from **69 s**; d193 (low charge) 1 a frame from the first window, 2 from 17.7 s | 1 from q 1/2: 58.6 - 29.2 / 5.83 = **53.6 s**; 2 at q 0: 58.6 + 58.3 / 5.83 = **68.6 s** |
+| Manticore (146) | 30 | 225 / 30 | 87.0 = 3 (3) | **0** (k146, 9.1-19.6 s; tinted) | 0 | 1 a frame from **19.6-19.9 s**, 2 from **28.6 s** (the tint ends at 28.1 s), 3 from **37.2 s**: 8.7-9.0 s a step; d146 (low charge) 2 a frame for 6 s, then 3 | 1 / 2 / 3 at q 2/3 / 1/3 / 0: 75 points a step = **8.58 s** at 8.75 a second |
+| Argosy (206) | 30 | 200 / 15 | 87.0 = 3 (3) | (k206's 150 t hull was knocked out of reach: the charge at the kill was about 142, q 0.71, just saturated) | 0 | 1 a frame from the first window to **25.7 s** (the tint ends at 25.2 s), 2 to **40.8 s**, then 3: **15.2 s** a step | 66.7 points a step = **15.25 s** at 4.37 a second |
+
+The FEED: while the ship is inside the beam's reach, the 8-cannon target
+adds about 2 points a frame (charge at the kill, from the tint's end and
+the drain, over the time since the Leave: 47 a second on the Manticore,
+53 on the Leviathan, 54 on the Pegasus; the first tint at q 1/3 came
+1.3-1.8 s after the Leave). That is ONE Ion Cannon's 2 a frame, not 8 x 2:
+a non-simultaneous weapon fires one mount a frame. NovaJS's
+`WeaponsSystem` already fires a non-simultaneous weapon once a frame (2 x
+30 = 60 a second nominal).
+
+**Findings.**
+1. **The Leviathan stops, and so does every Turn-10 to Turn-30 stock hull
+   when saturated**: the Turn-30 Heavy Shuttle (0 for 94 s), Manticore,
+   Argosy and the Turn-20 Pegasus all turn 0 while q > 2/3 (Turn 30) or
+   q > 1/2 (Turn 20). The Turn-39 Heavy Shuttle and the Turn-40 Shuttle
+   keep exactly 1 degree a frame (29 deg/s) at saturation. So in the
+   original too, 70 of the 288 stock hulls stop dead when saturated.
+2. **Below saturation the stock hulls turn slowly, exactly on the
+   staircase**: Turn 30 turns 1 a frame from q 2/3 and 2 from q 1/3; Turn 20
+   turns 1 from q 1/2; Turn 10 (the Leviathan) turns 0 at ANY charge and gets
+   its 1 a frame back only when the charge is gone (11.3 s after the tint,
+   the drain of the last third to zero). Every step of four stock hulls
+   (IonizeMax 175-250, Deionize 15-30) falls within half a second of
+   floor(Turn / 10 x (1 - q)) on the hull's own IonizeMax, with the drain at
+   Deionize / 100 a frame. No minimum of 1 degree a frame for any Turn, no
+   sub-degree accumulation (the Leviathan's 0 holds for 11 s at q < 1/3,
+   where a carried fraction would turn it), and no different hold.
+3. **What "most others could turn slowly" fits**: stock hulls drain FAST
+   (the Manticore loses a third of its IonizeMax in 8.6 s, the Pegasus a
+   half in 15 s), so the moment the ion fire stops, a Turn-20 / 30 hull
+   spends 10-30 s at 1-2 degrees a frame before it is free, where a
+   Leviathan stays at 0 to the end. A hull is stopped dead only while the
+   fire keeps it saturated.
+4. **The beam feed is one mount a frame**: 8 Ion Cannons fed about 2
+   points a frame, the same as one.
+
+**NovaJS (main 129a2704):** `ionSlowdown` / `turnFactor`
+(`N/nova_plugin/ship/ionization_plugin.ts:189-197`: floor(d x (1 -
+min(q, ION_CHARGE_HOLD 0.7))) on the raw Turn / 10), `unchargedTurnRate`
+(`:144-150`: max(1, floor(Turn / 10))), the drain (`DEIONIZE_FRAME_RATE`
+= FPS, `P/parsers/constants.ts:47`: Deionize / 100 a frame) and the
+once-a-frame fire of a non-simultaneous weapon
+(`N/nova_plugin/combat/weapon_plugin.ts:105-121`, `:521-556`): **match**
+on every hull and every step above (uncharged 1 / 2 / 3 / 3 / 4 a frame,
+saturated 0 / 0 / 0 / 1 / 1, the partial steps' times). Nothing to change in
+the turn rule. If NovaJS ships still seem stuck more often than in the
+original, the turn rule is not the cause. Look at how much charge the
+ships take (which ion weapons the NPCs fire, and how long they keep
+firing) or at how the AI flies an ionized hull. Unmeasured here: NPC
+hulls, and the original's feed under a burst of several ion weapons at
+once.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261221-ionstock/`:
+`runs/<ts>-{s189,c189,d146,c146,d131,c131-retry1,d193,c193-retry1,c206,s129,h129,c129,s128,c128,k146,k206,k193,k131}/`
+(`recording.mp4`, `recording.events.json`, `hd.jsonl` binary / `hdn.jsonl`
+correlation headings), `scen/`, `pilots/`, `plugins/`, `tools/` (`gen.mjs`,
+`run.sh`, `chain.sh`, `rate.py`, `holds.py`, `steps.py`, `tint.mjs`). Clips (2x
+nearest-neighbour, H.264): `clips/heavy_shuttle_189_turn30_saturated.mp4`
+(Right held, no turn), `clips/leviathan_131_turn10_saturated.mp4` (Right
+held from 11 s: 0 through the tint and 11 s past it, then 1 a frame),
+`clips/manticore_146_turn30_saturated_then_drain.mp4` (0, then 1, 2, 3 a
+frame as the charge drains). `d206` failed on a scenario bug (a negative
+wait) and was not rerun (k206 covers the Argosy).
+
 ## Pending
 
 | id | question | status |
@@ -43426,7 +43552,7 @@ cosmetic or rare.
 | E3 | Weapon readiness right after a spawn or jump (#135) | `fire_weapon_plugin.ts:85,510` | **measured (wave 40, "Weapon readiness after a spawn and a jump (E3), wave 40")**: ready at spawn (matches); a jump does not re-arm (the reload runs on through it) | L |
 | E4 | planetType weapons vs normal ships (#136/#150) | wëap planetType | CPg, VID **Measured (wave 41, "Planet-type weapons against ships (E4), wave 41")**: a damaging planet-type turret does nothing to a plain ship and shields-down a shïp Flags 0x0400 ship; a plain turret does nothing to the latter (NovaJS: not implemented) **Applied 2026-11-26 (806a1b30)**: a `planetType` collision tag: planet-type projectiles (and their blasts) and beams (GUESS) carry it instead of normal / point defense, and a shïp Flags 0x0400 hull is vulnerable to it (and debris) alone (so ship explosions and PD pass it too, GUESS); destroyable stellars still take no weapon fire (not implemented) | L |
 | E5 | Jamming odds and retargeting | `N/nova_plugin/combat/jamming_plugin.ts:96-166` | **answered (J-series wave 3)**: one roll per missile at launch, P = clamp((J-(100-V))/V, 0, 1), no re-acquire, jammer outfits don't add up (wave 7: copies of one outfit don't, DIFFERENT outfits do, and gövt InhJam counts through the hull's own govt; applied in f20ecec2). Applied in c9fc116c | L |
-| E6 | Ionization thresholds and slow factor (NovaJS 0.6) | `N/nova_plugin/ship/ionization_plugin.ts:25-59` | **mostly (waves 6, 7)**: an ionized hull is drawn in the ion colour, turns a fraction of its normal rate and cannot fire Seeker 0x0020 weapons; ionization starts at about half of IonizeMax (40-60 of 100, wave 7). All match; the slow factor is not measured. **Wave 39** ("Ionization (E6), wave 39"): a saturated ionized player does not turn at all (0 deg/s; control 87.8), accelerates about a third as fast and keeps its top speed (NovaJS 0.6 on all three). **Applied 2026-11-26 (33c79b9f)**: at a full charge the turn is 0 and the acceleration a third, top speed kept; linear from the half line (GUESS); the charge stays clamped to IonizeMax **Wave 40** ("Ionization's cap and the afterburner (E6 leftovers), wave 40"): the charge is NOT capped (a Deionize-50 hull still saturated 150 s after the gun); the afterburner works ionized **Applied 2026-11-26 (d7098791, 19ff7a70)**: the ion charge piles up past IonizeMax (floored at 0; IonizeMax-0 hulls still clamped to [0, 0]) and drains at Deionize; the slowdown saturates at IonizeMax; a spec that the afterburner burns on a saturated hull **Wave 41** ("Ionization below a full charge (E6 leftover), wave 41"): Deionize 0 drains (about 1 a frame), not "no drain"; the tint (and no turn at all) from about 40 of 100; a 20-of-100 charge already cuts the turn to about two thirds (GUESS shape) **Applied 2026-11-26 (fe4424cf)**: ionized (tint, Flags 0x0020 silenced, the full cut) above 0.3 x IonizeMax (GUESS: the middle of the measured 20-39 bracket; 0.4 would miss the second hit's about 39 after Deionize 1's drain); below it the turn and acceleration cut ramps linearly from nothing at zero charge to the full cut at the line (GUESS shape, fits the 58 / 68 deg/s dips); shïp Deionize 0 parses as 100 (GUESS from the drain time) **Wave 42** ("Ion charge against the turn, in 5-point steps (E6), wave 42"): three plateaus, not a ramp: turn x 2/3 while untinted, x 1/3 once tinted, 0 above a second line; two identical runs; with the 20-point runs the lines fit about 0.16 (tint) and 0.38 (no turn) of IonizeMax IF Deionize 1 drains 0.01 a 1/56 s frame (NovaJS: 0.3 line, linear ramp, 0.01 a 1/30 s frame): mismatch **Applied 2026-11-26 (a1d0b76a)**: `ionSlowdown` in three steps: severity 1/3 for any charge up to the ionized (tint) line ION_IONIZED_FRACTION 0.16, 2/3 up to ION_NO_TURN_FRACTION 0.38, the full cut above (turn 2/3, 1/3, 0; acceleration 7/9, 5/9, 1/3: the acceleration steps a GUESS, the same share of its measured full cut); shïp Deionize and oütf ModType 39 counted in 1/56 s frames (DEIONIZE_FRAME_RATE 56, Deionize 1 = 0.56 a second); Deionize 0 now falls back to 70 (GUESS, about 39 a second, refitted so the steps reproduce wave 41's 58 / 68 deg/s windows); charge still uncapped. Note: with the 2.0 drain the 20-point hull's second hit sits at 38, exactly the no-turn line, so NovaJS turns it at a third there (the section's two runs meet at 38) **Wave 44** ("Acceleration under ionization (E6 leftover), wave 44"): about 0.4 of the thrust past the no-turn line; the Kit Ion Tick bolts push the ship; lower plateaus not read **Applied 2026-11-27 (d1598bf0)**: `ION_FULL_ACCELERATION_FACTOR` 1/3 -> 0.4 above the no-turn line; the untinted / tinted acceleration steps keep main's 7/9 and 5/9 (GUESS, unmeasured) as their own constants instead of being blended from the full cut; the turn's steps unchanged **Wave 45** ("Thrust on the lower ion plateaus (E6 leftover), wave 45"): untinted 0.93, tinted 0.71 of the thrust (main's 7/9, 5/9: proposed 0.93 / 0.71). **Applied 2026-11-27 (6bb490cd)**: `ION_UNTINTED_ACCELERATION_FACTOR` 0.93, `ION_TINTED_ACCELERATION_FACTOR` 0.71 (GUESS within two pulses each; still steps, whether it slides inside a plateau unread); 0.4 past the no-turn line and the turn's steps unchanged **Wave 47**: the thrust factor SLIDES with the charge (0.84 -> 0.64 over 15-33 s of hits), not two plateaus (NovaJS 0.93 / 0.71). **Applied 2026-11-27 (f5276ef0)**: acceleration 0.96 untinted, then a linear slide in the charge from 0.85 at the tint line to 0.6 at the no-turn line, 0.4 past it (GUESS for the time-to-charge mapping); the turn's steps unchanged. **Wave 48** ("The ion thrust slide's ends"): one straight slide in time from the first hit (0.97 - 0.0103 x t) down to 0.4 at about 56 s, no step at the no-turn line (NovaJS: 0.6 there, then 0.4 at once: mismatch past 41 s). **Applied 2026-11-27 (34e8a378)**: the tinted line keeps its slope past the no-turn line down to 0.4 (`ION_FULL_ACCELERATION_FRACTION`, about 0.556 of IonizeMax, GUESS charge scale), then 0.4; 0.96 untinted and the turn's steps unchanged. **Wave 50** ("The ion charge read directly"): each hit adds its Ionization, Deionize 1 drains 0.29 a second (0.01 a 1/30 s frame), the tint line is 1/3 and the no-turn line 2/3 of IonizeMax (wave 42's hit count had missed the take-off's hits); the thrust slide is one line from about full at no charge to 0.4 at about the no-turn line (NovaJS 0.16 / 0.38 / 56 fps and the 0.96 / 0.85 line: mismatch, proposed 1/3, 2/3, 30 fps, max(0.4, 1 - 0.9 q)). **Wave 51** ("The ion turn cut on every hull" and "The saturated thrust cut on two Accels"): the turn is not thirds: an ionized hull turns floor(Turn / 10 x (1 - q)) whole degrees a frame, q held at about 2/3 once above it (Turn 10 never turns once hit; Turn 60 / 100 / 200 saturated keep 29 / 87.5 / 175 deg/s; Turn 30's 1/3 and 2/3 steps are where 3 (1 - q) crosses 2 and 1); the saturated thrust is a fraction, about 0.3, on Accel 300 and 900 (NovaJS: thirds of the turn for every hull, thrust floor 0.4: mismatch, proposed the staircase and 1 - min(q, 0.7)). | M |
+| E6 | Ionization thresholds and slow factor (NovaJS 0.6) | `N/nova_plugin/ship/ionization_plugin.ts:25-59` | **mostly (waves 6, 7)**: an ionized hull is drawn in the ion colour, turns a fraction of its normal rate and cannot fire Seeker 0x0020 weapons; ionization starts at about half of IonizeMax (40-60 of 100, wave 7). All match; the slow factor is not measured. **Wave 39** ("Ionization (E6), wave 39"): a saturated ionized player does not turn at all (0 deg/s; control 87.8), accelerates about a third as fast and keeps its top speed (NovaJS 0.6 on all three). **Applied 2026-11-26 (33c79b9f)**: at a full charge the turn is 0 and the acceleration a third, top speed kept; linear from the half line (GUESS); the charge stays clamped to IonizeMax **Wave 40** ("Ionization's cap and the afterburner (E6 leftovers), wave 40"): the charge is NOT capped (a Deionize-50 hull still saturated 150 s after the gun); the afterburner works ionized **Applied 2026-11-26 (d7098791, 19ff7a70)**: the ion charge piles up past IonizeMax (floored at 0; IonizeMax-0 hulls still clamped to [0, 0]) and drains at Deionize; the slowdown saturates at IonizeMax; a spec that the afterburner burns on a saturated hull **Wave 41** ("Ionization below a full charge (E6 leftover), wave 41"): Deionize 0 drains (about 1 a frame), not "no drain"; the tint (and no turn at all) from about 40 of 100; a 20-of-100 charge already cuts the turn to about two thirds (GUESS shape) **Applied 2026-11-26 (fe4424cf)**: ionized (tint, Flags 0x0020 silenced, the full cut) above 0.3 x IonizeMax (GUESS: the middle of the measured 20-39 bracket; 0.4 would miss the second hit's about 39 after Deionize 1's drain); below it the turn and acceleration cut ramps linearly from nothing at zero charge to the full cut at the line (GUESS shape, fits the 58 / 68 deg/s dips); shïp Deionize 0 parses as 100 (GUESS from the drain time) **Wave 42** ("Ion charge against the turn, in 5-point steps (E6), wave 42"): three plateaus, not a ramp: turn x 2/3 while untinted, x 1/3 once tinted, 0 above a second line; two identical runs; with the 20-point runs the lines fit about 0.16 (tint) and 0.38 (no turn) of IonizeMax IF Deionize 1 drains 0.01 a 1/56 s frame (NovaJS: 0.3 line, linear ramp, 0.01 a 1/30 s frame): mismatch **Applied 2026-11-26 (a1d0b76a)**: `ionSlowdown` in three steps: severity 1/3 for any charge up to the ionized (tint) line ION_IONIZED_FRACTION 0.16, 2/3 up to ION_NO_TURN_FRACTION 0.38, the full cut above (turn 2/3, 1/3, 0; acceleration 7/9, 5/9, 1/3: the acceleration steps a GUESS, the same share of its measured full cut); shïp Deionize and oütf ModType 39 counted in 1/56 s frames (DEIONIZE_FRAME_RATE 56, Deionize 1 = 0.56 a second); Deionize 0 now falls back to 70 (GUESS, about 39 a second, refitted so the steps reproduce wave 41's 58 / 68 deg/s windows); charge still uncapped. Note: with the 2.0 drain the 20-point hull's second hit sits at 38, exactly the no-turn line, so NovaJS turns it at a third there (the section's two runs meet at 38) **Wave 44** ("Acceleration under ionization (E6 leftover), wave 44"): about 0.4 of the thrust past the no-turn line; the Kit Ion Tick bolts push the ship; lower plateaus not read **Applied 2026-11-27 (d1598bf0)**: `ION_FULL_ACCELERATION_FACTOR` 1/3 -> 0.4 above the no-turn line; the untinted / tinted acceleration steps keep main's 7/9 and 5/9 (GUESS, unmeasured) as their own constants instead of being blended from the full cut; the turn's steps unchanged **Wave 45** ("Thrust on the lower ion plateaus (E6 leftover), wave 45"): untinted 0.93, tinted 0.71 of the thrust (main's 7/9, 5/9: proposed 0.93 / 0.71). **Applied 2026-11-27 (6bb490cd)**: `ION_UNTINTED_ACCELERATION_FACTOR` 0.93, `ION_TINTED_ACCELERATION_FACTOR` 0.71 (GUESS within two pulses each; still steps, whether it slides inside a plateau unread); 0.4 past the no-turn line and the turn's steps unchanged **Wave 47**: the thrust factor SLIDES with the charge (0.84 -> 0.64 over 15-33 s of hits), not two plateaus (NovaJS 0.93 / 0.71). **Applied 2026-11-27 (f5276ef0)**: acceleration 0.96 untinted, then a linear slide in the charge from 0.85 at the tint line to 0.6 at the no-turn line, 0.4 past it (GUESS for the time-to-charge mapping); the turn's steps unchanged. **Wave 48** ("The ion thrust slide's ends"): one straight slide in time from the first hit (0.97 - 0.0103 x t) down to 0.4 at about 56 s, no step at the no-turn line (NovaJS: 0.6 there, then 0.4 at once: mismatch past 41 s). **Applied 2026-11-27 (34e8a378)**: the tinted line keeps its slope past the no-turn line down to 0.4 (`ION_FULL_ACCELERATION_FRACTION`, about 0.556 of IonizeMax, GUESS charge scale), then 0.4; 0.96 untinted and the turn's steps unchanged. **Wave 50** ("The ion charge read directly"): each hit adds its Ionization, Deionize 1 drains 0.29 a second (0.01 a 1/30 s frame), the tint line is 1/3 and the no-turn line 2/3 of IonizeMax (wave 42's hit count had missed the take-off's hits); the thrust slide is one line from about full at no charge to 0.4 at about the no-turn line (NovaJS 0.16 / 0.38 / 56 fps and the 0.96 / 0.85 line: mismatch, proposed 1/3, 2/3, 30 fps, max(0.4, 1 - 0.9 q)). **Wave 51** ("The ion turn cut on every hull" and "The saturated thrust cut on two Accels"): the turn is not thirds: an ionized hull turns floor(Turn / 10 x (1 - q)) whole degrees a frame, q held at about 2/3 once above it (Turn 10 never turns once hit; Turn 60 / 100 / 200 saturated keep 29 / 87.5 / 175 deg/s; Turn 30's 1/3 and 2/3 steps are where 3 (1 - q) crosses 2 and 1); the saturated thrust is a fraction, about 0.3, on Accel 300 and 900 (NovaJS: thirds of the turn for every hull, thrust floor 0.4: mismatch, proposed the staircase and 1 - min(q, 0.7)). **ionstock (2026-12-21)** ("The ion turn on STOCK hulls under the stock Ion Cannon"): seven stock hulls (Turn 10-40, IonizeMax 5-250, Deionize 1-30) under 8 stock Ion Cannons follow the staircase exactly (Leviathan 0 at any charge, Turn 20 / 30 stopped when saturated, Turn 39 / 40 keep 1 a frame, every partial step on time); NovaJS matches, no change. | M |
 | E7 | Auto-refuel rate (ModType 19) | `N/nova_plugin/ship/health_plugin.ts:40-48` | **measured (wave 39, "The Auto-recharger (E7), wave 39")**: no fuel in flight (95 s); a full refuel ON LANDING at the port's price (NovaJS: 2.5 units/s in flight). **Applied 2026-11-26 (d585a42c)**: no in-flight regeneration; a full tank bought at touch-down when affordable (no partial fill: GUESS), so the Refuel button is gone **Wave 40** ("The Auto-recharger short of credits (E7 leftover), wave 40"): a partial fill (100 credits -> 100 units, 0 left). **Applied 2026-11-26 (6f94a97f)**: short of the fill the auto-refueller buys as many whole units as the credits pay for (`autoRefuelPurchase`); the Refuel button is unchanged (GUESS) | L |
 | E8 | Bay fighter launch speed (#200) | `N/nova_plugin/escorts/bay_plugin.ts:245,313` | **measured (wave 40, "Bay fighter launch speed (E8), wave 40")**: the launch kick grows with the bay's wëap Speed (400: about 1.5-2 px a frame, 1000: up to about 10), then the fighter brakes to station (NovaJS: a constant EXIT_KICK 10) **Applied 2026-11-26 (c9f28922)**: the launch kick is the bay's own wëap Speed read as a shot speed (Speed / 100 px a frame: 400 -> 4, 1000 -> 10; the section's GUESS), was a constant 10 px/s; every stock bay is a secondary (Flags 0x0002), as `w` showed **Wave 41** ("Bay launch kick (E8, the hub's question), wave 41"): a Speed-1000 bay's fighter keeps about 10 px a frame straight off screen (3 launches); a Speed-400 bay's slows to 1-1.5 and stops about 35 px out **Applied 2026-11-26 (5266477a)**: WHY NovaJS coasted: only the formation controller slowed the fighter, and it flies turn-and-burn, so the Kit Bay Disc (90 deg/s, 54 px/s²) spent about 1.5 s turning about at 4 px a frame and drifted about 190 px. Now a kick no faster than the fighter's own top speed is shed relative to its carrier at 200 px/s² (`BAY_LAUNCH_BRAKE`, GUESS: stops about 33-36 px out in 0.6 s) by `BayLaunchBrakeSystem`, flagged by an optional BayFighter `launchBrake` (schema, Also under 8); a faster kick coasts as before **Wave 42** ("Bay launch kicks under the fighter's top speed (E8 leftover), wave 42"): a Speed-200 bay's Kit Bay Disc stops about 18 px out (NovaJS's 200 px/s² brake fits it and the 35 px Speed-400 case); a Speed-1000 fighter from the Speed-400 bay coasted the kick about 0.8 s to about 145 px before stopping (NovaJS brakes it at once: mismatch) **Applied 2026-11-26 (fbbe1467)**: a fighter above shïp Accel 300 (BAY_LAUNCH_COAST_MIN_ACCEL) whose kick is under its top speed coasts BAY_LAUNCH_COAST_S 0.8 s, then sheds the kick at BAY_LAUNCH_FAST_BRAKE 500 px/s² (GUESS from about 8 frames; the section's proposal, a step rather than a law in Accel); weaker fighters keep the immediate 200 px/s² brake; new optional BayFighter `launchCoast` (schema, Also under 8: 4ed054bb232c84e8 -> 91d46a29ee183365) **Wave 44** ("A fast fighter with a weak engine (E8 leftover), wave 44"): an Accel-100, Speed-1000 fighter brakes its kick at once (35 px out), so the coast belongs to a strong engine (NovaJS's Accel-300 step matches) | L |
 | E9 | shïp AppearOn residuals (#140): which entities it gates, asteroid re-roll | `N/nova_plugin/spawn/spawn_bits.ts` | CPg, CPl bit on/off **Measured (wave 42, "shïp AppearOn on a mixed düde (E9), wave 42" and "The asteroid field after a landing ..."):** AppearOn gates mission düde draws and system traffic alike (8 of 8 admitted, twice; with wave 11, an all-excluded düde still spawns): NovaJS matches. The asteroid field is not the same after each landing (re-roll or drift); NovaJS rebuilds the same initial field from the system seed: mismatch (minor) **Wave 43** ("The asteroid field after a landing (E9 leftover), wave 43"): not frozen while landed (pre-landing rocks gone at the take-off, 11 s and 55 s landings); re-roll vs drift not separable; at four of four take-offs no rock was on screen for about 2 s **Wave 44**: not run (a röid has no speed field, so no slow-rock field can be built; "Not reached in wave 44") **Wave 47**: re-roll vs drift not settled by rock velocities (0 of 8 and 2 of 14 shared). **Wave 48** ("The asteroid field with ONE rock"): a one-rock system's rock is re-drawn (random edge, new velocity) every time it leaves the view and at a take-off: no field is kept (NovaJS: a fixed seeded field that wraps; design question for multiplayer). | L |
