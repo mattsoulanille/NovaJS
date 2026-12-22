@@ -660,6 +660,34 @@ describe('point defense against fighters', () => {
                 .toBeUndefined();
         }, 120_000);
 
+        it('fires at that ship a little beyond its own reach, not far '
+            + 'beyond (reference pdrange)', async () => {
+                // On the original a PD turret fired at the PD-vulnerable
+                // player 1.11 and 1.33 x its reach out (bolts dying short
+                // of the hull) and never 1.67 or 2.67 x out.
+                const { world, player } = await npcSetUp(PD_FIGHTER);
+                const pd = getWeapon(world, FLAK_POINT_DEFENSE);
+                pin(player, 1000 + 1.3 * PD_RANGE, 1000);
+                expect(pdTargetOf(pd.fireFromEntity('raider', false)))
+                    .withContext('1.3 x its reach')
+                    .toBe('player');
+                pin(player, 1000 + 1.7 * PD_RANGE, 1000);
+                expect(pd.fireFromEntity('raider', false))
+                    .withContext('1.7 x its reach')
+                    .toBeUndefined();
+            }, 120_000);
+
+        it('still holds a missile to the turret\'s own reach', async () => {
+            const { world, player } = await npcSetUp(PD_FIGHTER);
+            pin(player, 1000 + 4 * PD_RANGE, 1000);
+            addMissile(world, 'missile', 1000 - 1.3 * PD_RANGE, 1000,
+                'player', 'raider');
+            const pd = getWeapon(world, FLAK_POINT_DEFENSE);
+            expect(pd.fireFromEntity('raider', false))
+                .withContext('a missile 1.3 x out (unmeasured: GUESS)')
+                .toBeUndefined();
+        }, 120_000);
+
         it('still shoots an incoming missile first', async () => {
             const { world } = await npcSetUp(PD_FIGHTER);
             addMissile(world, 'missile', 1000 - PD_RANGE + 40, 1000,

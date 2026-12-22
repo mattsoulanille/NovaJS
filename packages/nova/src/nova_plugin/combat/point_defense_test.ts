@@ -46,6 +46,17 @@ describe('point defense target selection', () => {
         };
     }
 
+    it('reaches farther for a ship than for a missile (reference pdrange)',
+        () => {
+            const far = { ...FIRER, shipRangeSquared: 150 ** 2 };
+            expect(isPointDefenseCandidate(fighter('f', 140), far)).toBeTrue();
+            expect(isPointDefenseCandidate(fighter('f', 160), far)).toBeFalse();
+            expect(isPointDefenseCandidate(missile('m', 140), far)).toBeFalse();
+            expect(isPointDefenseCandidate(missile('m', 90), far)).toBeTrue();
+            // Without its own ship range, the turret's reach for both.
+            expect(isPointDefenseCandidate(fighter('f', 140), FIRER)).toBeFalse();
+        });
+
     it('chooses the same whether the facts are gathered first or asked for', () => {
         // The rule as it was written before its facts were worked out on
         // demand: every candidate judged, then ranked.

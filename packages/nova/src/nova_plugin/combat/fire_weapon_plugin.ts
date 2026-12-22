@@ -48,7 +48,7 @@ import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { GovtComponent } from '../core/index.js';
 import { firstOrderLead, firstOrderWithFallback } from './guidance.js';
 import { isHostileTarget, isPointDefenseEnemy } from './hostility.js';
-import { PointDefenseCandidate, PointDefenseKind, selectPointDefenseTarget } from './point_defense.js';
+import { POINT_DEFENSE_SHIP_REACH_FACTOR, PointDefenseCandidate, PointDefenseKind, selectPointDefenseTarget } from './point_defense.js';
 import { certainlyBeyond } from '../core/index.js';
 import { ShipComponent, ShipDataComponent, ShipDataProvider } from '../ship/index.js';
 import { TargetComponent } from '../ship/index.js';
@@ -653,7 +653,14 @@ export abstract class WeaponEntry {
         const { entities } = this;
         const viewerUuid = ownerUuid ?? source;
         const rangeSquared = this.pointDefenseRangeSquared;
-        const range = Math.sqrt(rangeSquared);
+        // A projectile turret engages a SHIP a little past its reach
+        // (point_defense.ts POINT_DEFENSE_SHIP_REACH_FACTOR, reference
+        // pdrange); the gathering below covers that farther range.
+        const shipRangeSquared = this.data.type === 'ProjectileWeaponData'
+            ? rangeSquared * POINT_DEFENSE_SHIP_REACH_FACTOR ** 2
+            : rangeSquared;
+        const gatherSquared = Math.max(rangeSquared, shipRangeSquared);
+        const range = Math.sqrt(gatherSquared);
         let rows: readonly PointDefenseRow[];
         let near: readonly number[] | undefined;
         if (spatialBroadphase.enabled) {
@@ -696,7 +703,7 @@ export abstract class WeaponEntry {
                 continue;
             }
             const distanceSquared = position.subtract(exitPoint).lengthSquared;
-            if (distanceSquared > rangeSquared
+            if (distanceSquared > gatherSquared
                 || (near && !entities.has(row[2]))) {
                 continue;
             }
@@ -709,6 +716,7 @@ export abstract class WeaponEntry {
             owner: viewerUuid,
             source,
             rangeSquared,
+            shipRangeSquared,
         });
     }
 
