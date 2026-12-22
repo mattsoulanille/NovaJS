@@ -42972,6 +42972,121 @@ traffic disc, yellow = the victim).
 (`runs/<ts>-np_<cell>/`: `recording.mp4`, `recording.events.json`, shots;
 `plugins/`, `pilots/`, `tools/` gen.mjs, queue.sh).
 
+### NPC boarding of natural hulks (npcboard2, 2026-12-21)
+
+**Status:** answered for natural (non-mission) disabled traders. **It
+overturns npcplunder finding 1** for ordinary hulks: Association and
+Pirate warships board a disabled trader, and often capture it. The
+npcplunder rig always used a mission ship as the victim, and the Bible
+excludes mission ships from 0x1000 plunder. Confidence is high that NPCs
+dock on and capture natural hulks (two clean Association captures, and
+several Pirate captures seen on the target panel). Confidence is medium
+that an NPC-boarded hulk the boarder failed to capture is later shot
+(one run). Cell 3 (the player boards first) was not achieved.
+`NOVAREF_OWNER=npcboard2`.
+
+**Question.** npcplunder finding 1 said "a 0x1000 warship never boards a
+disabled NPC; it destroys it". Matthew's recollection: "Typically,
+they'll try to board a ship first. Then, if it becomes unboardable (e.g.,
+the player boards it first, or another pirate boards it first, or they
+board it and fail to capture it), they'll leave or shoot it." Re-test
+with natural victims: ordinary AI 1/2 trader traffic, not mission ships.
+
+**Method.** The run-only kit `scripts/novaref/kits/xq_npcboard2.mjs`
+adds no new ids. It overrides kit sÿst 2100 (and 2101, for jump-ins)
+with stock düdes. The player flies the Kit Ring Crawler with these
+changes: speed 300, shield and armor 30,000, one Kit Raider Gun turret
+(20 a bolt) and a Wraith cloak (outfit 266, key `u`).
+
+| variant | traffic (düde: share) | notes |
+|---|---|---|
+| `a`, `ab` | 228 Association 40, 129 Trader 30, 134 Tough Trader 30 | |
+| `p` | 133 Pirate 40, 129 30, 134 30 | |
+| `k`, `kb` | 228 Association 50, 630 slow Pegasus 50 | düde 630 becomes AI 1, gövt 157 Civvies; shïp 724 is a clone of the stock Pegasus (shïp 132) at speed 40 so the hulk stays on screen |
+| `kp`, `kpb` | 133 Pirate 40, 630 slow Pegasus 60 | |
+| `kc` | 228, 268 Pirate Carrier | not run |
+
+Pilots `nb` and `nbl` are copies (`nbl` adds legal 5000 in 2100). The
+runs were driven by hand through `loops/interactive.mjs`. The player
+disabled a trader with the turret and backed off about 250 px without
+boarding (cells `a`, `ab`, `kb`), or flew cloaked and never fired (cells
+`p`, `kp`). Each recording (832×604 at 15 fps) was read frame by frame.
+Tab and the target panel identified the ships: the lower-right label of
+the panel is the gövt's short name (Trader, Assoc, Pirate). "Disabled"
+versus "Shield n%" shows whether a ship was disabled.
+
+| run | cell | what happened |
+|---|---|---|
+| `181211-nb_a` | 1 | The player disabled a Pegasus (Tough Trader) beside Kit Port at about 72 s and backed off. A small Association fighter came in at about 1:39. It sat centre on centre on the hulk from about 1:42 to 1:48 (about 6 s). At 1:48.0 the bracket turned yellow and the panel changed from "Disabled / Trader" to "Shield 0% / Assoc". The boarder flew off at 1:48.5. The captured Pegasus then moved under its own power and its shield regenerated. Later it took fire (armor 56% then 47%) but was still "Assoc". **Capture** |
+| `181742-nb_ab` | 1 | Pegasus disabled at about 62 s. A fighter arrived at 1:28.5 and docked from about 1:30.5 to 1:36 (about 5.5 s). A larger Association hull hovered nearby and did not shoot. At 1:36 the panel read "Assoc", and the boarder left at 1:36.5. The shield regenerated from 0 to 3%, and the ship left the target list at about 1:56 (off screen). **Capture** |
+| `182841-nb_p` | 1 (Pirates) | The player was cloaked and never fired. A Pegasus under pirate attack drifted off screen. By about 64 s it read "Shield 5% / Pirate", then it left. A Terrapin read "Disabled / Pirate" from about 147 s to the end, untouched. **Pirate captures** |
+| `191044-nb_kp` | 2 | One pirate-made Pegasus hulk read "Disabled / Pirate" and sat untouched for minutes. Another read "Armor 34% / Pirate" and was active. A fresh "Disabled / Trader" hulk was taken before the player reached it. To the player, the pirate-captured ships showed yellow (neutral) brackets |
+| `192600-nb_kp` | 2, 4 | At about 414 s a pirate-made Pegasus hulk on screen still read "Disabled / Trader" (not captured). The player decloaked and docked on it. Every `b` press (more than 12, from 447 s to 651 s) answered "You can't board this ship.", so the hulk had already been boarded. Pirates made beam passes nearby. From about 10:02 to 10:04 green and blue beams converged on the hulk and it blew up at about 10:04; the target cleared to "No Target". **Boarded, not captured, then destroyed** |
+| `183449-nb_ab`, `183946-nb_kb`, `185204-nb_kb`, `185745-nb_kb`, `190240-nb_kpb` | 1, 2, 3 | These runs are inconclusive. The player's fire (stray bolts, legal below the Association's CrimeTol of 3) turned the Association on the player. Hulks drifted off screen, and one Pegasus was destroyed in a melee (`185204`). The board helper failed to reach the hulk, so cell 3 was never reached |
+
+**Findings.**
+1. **Warships board natural disabled traders.** In both clean
+   Association runs a small Association hull docked centre on centre for
+   **about 5.5–6 s**. It then **captured** the hulk: the panel changed
+   from "Disabled / Trader" to "Shield 0% / Assoc" the moment the boarder
+   left. The captured ship came back to life (it moved, and its shield
+   regenerated) under the Association gövt. The larger escorts did not
+   shoot the hulk while the boarder docked. Pirates (gövt 137, whose flags
+   0xf2b3 include 0x1000) also capture: several Pegasus and a Terrapin
+   turned "Pirate". Some were active and some stayed "Disabled / Pirate"
+   for minutes, which is not explained. Confidence: high. The capture odds
+   are not measured: every Association boarding seen was a capture, but
+   there were only 2.
+2. **npcplunder finding 1 is overturned for natural hulks.** Its seven
+   cells all used a mission ship (mission 977, ShipStart -2) as the
+   victim. The Bible says 0x1000 warships plunder "non-mission" ships,
+   which is why they went straight to attack passes there. Finding 1
+   still holds for mission-ship hulks.
+3. **A hulk boarded but not captured cannot be boarded again, and is
+   later shot.** In `192600-nb_kp` the hulk kept "Disabled / Trader",
+   refused every player boarding ("You can't board this ship."), and was
+   destroyed by beam fire about 3 minutes later. This fits Matthew's "if
+   it becomes unboardable … they'll leave or shoot it". Confidence:
+   medium, from one run; who fired the killing beams is not known.
+4. **Pirate-captured ships show neutral (yellow) brackets to the player.**
+   Confidence: medium (`191044-nb_kp`).
+5. Not measured:
+   - Cell 3 (the player boards first, then backs off). The only
+     evidence is indirect: an NPC-boarded hulk becomes unboardable, so a
+     player-boarded one is probably no longer a boarding target.
+   - What a second warship does while the first one docks. In
+     `181742` a larger hull hovered and held its fire.
+   - The capture-versus-plunder odds.
+
+**Proposed NovaJS change (not made).**
+- In `N/nova_plugin/npc/npc_plunder.ts` `npcPlunderFinishesHulk` and the
+  target choice in `N/nova_plugin/npc/npc_decision.ts`: for a 0x1000
+  warship (and the pirates' 0x1000), a non-mission, non-ally disabled NPC
+  that has never been boarded should be a **boarding** target. The
+  warship approaches, docks centre on centre for about 6 s, then plunders
+  it, with a chance to capture.
+- On capture, the hulk takes the boarder's gövt, is re-enabled (shield
+  starts at 0 and regenerates) and flies on as an AI ship of that gövt.
+- A hulk already boarded (by the player or by an NPC) is marked
+  unboardable. Only such hulks, and mission hulks, get the current attack
+  passes.
+- The capture chance is not measured. Use the player's own capture odds
+  formula (crew ratio) until it is.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261221-npcboard2/`. Each
+run is in `runs/20261221-<ts>-nb_<cell>/` (`recording.mp4` or
+`recording-aborted.mp4`, shots, `log.jsonl`). The directory also holds
+`plugins/`, `pilots/` (`nb`, `nbl`) and `tools/` (gen.mjs, start.sh,
+ask.mjs, boardme.mjs, tabtrader.mjs, times.py). The clips, H.264 at 2×
+nearest-neighbour, are in `clips/`:
+- `a1-assoc-docks-and-captures-natural-pegasus.mp4` (`181211`, 94–116 s;
+  the warship approaches the hulk, docks and captures it)
+- `a2-assoc-captures-second-pegasus.mp4` (`181742`, 84–102 s)
+- `p1-pirate-boarded-hulk-refuses-player-boarding.mp4` (`192600`,
+  443–469 s)
+- `p2-boarded-uncaptured-hulk-shot-and-destroyed.mp4` (`192600`,
+  588–610 s)
+
 ## Pending
 
 | id | question | status |
