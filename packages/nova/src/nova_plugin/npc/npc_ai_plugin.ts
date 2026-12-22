@@ -175,10 +175,12 @@ export {
     NPC_PLUNDER_SEEK_RANGE,
     NPC_BOARD_APPROACH_SPEED, NPC_BOARD_REACH, NPC_BOARD_STOP_SPEED,
     NPC_BOARD_HOLD_REACH, npcBoardDocked, npcPlundersHulks, npcPlunderEligible,
-    npcBoardArrived,
+    npcPlunderFinishesHulk, npcBoardsNpcHulk, npcCaptureOdds,
+    npcCaptureSucceeds, npcBoardArrived,
 } from './npc_plunder.js';
 export {
     PlayerPlunderedEvent, PlayerPlunderedEventType, NpcPlunderBoardSystem,
+    NpcHulkCapturedEvent,
 } from './npc_plunder_board.js';
 export {
     FORMATION_SPACING_PER_FRAME_PX, FORMATION_MIN_SPACING,

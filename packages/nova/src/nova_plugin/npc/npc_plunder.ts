@@ -1,6 +1,7 @@
 import { MovementState } from 'nova_ecs/plugins/movement_plugin';
 import type { GovtDisposition } from '../reputation/index.js';
-import { STANDARD_COMMODITY_BASE_PRICES } from '../ship/index.js';
+import { avalanche, hashString } from '../reputation/index.js';
+import { boardCaptureOdds, STANDARD_COMMODITY_BASE_PRICES } from '../ship/index.js';
 
 // --- NPC plundering of disabled hulks (gövt Flags 0x1000) ---
 //
@@ -38,19 +39,26 @@ import { STANDARD_COMMODITY_BASE_PRICES } from '../ship/index.js';
 //    Not only an ENEMY player: the stock Association robbed a disabled
 //    player it was neutral to, and then its warships destroyed him
 //    (reference "NPC plunder of disabled ships (npcplunder)", cell pl).
-//  - NPC hulks are not boarded by an ARMED plunderer: it shoots every
-//    non-ally one until it is destroyed (npcPlunderFinishesHulk; the same
-//    reference, cells n1 / st / p1 against the control ctl).
+//  - A NATURAL (non-mission) trader-type NPC hulk of any non-ally govt is
+//    BOARDED, armed plunderer or not, and usually CAPTURED: it takes the
+//    boarder's gövt and flies on (reference "NPC boarding of natural
+//    hulks (npcboard2)"; npcCaptureOdds, npc_plunder_board.ts). A hulk
+//    whose one boarding is spent, a mission hulk and a warship-type hulk
+//    are SHOT until destroyed instead (npcPlunderFinishesHulk; reference
+//    "NPC plunder of disabled ships (npcplunder)", whose victims were all
+//    mission ships).
 //  - DISABLED FIRST: the flag says only "before destroying them", but the
 //    original's pirate fired until "Ship disabled.", stopped, and boarded
 //    (reference A9, wave 38). Boarding in NovaJS is defined against a
 //    disabled hulk (boarding_component.ts) anyway, so an NPC plunder run
 //    waits for the hulk like the player does — the player included.
-//  - From an NPC HULK the boarder takes nothing material: there is
-//    nowhere for an NPC's booty to go and no way for anyone to observe
-//    it, so the whole point of the run is the DENIAL — the hulk's one
-//    plunder is spent and the player is refused. From a PLAYER there is
-//    somewhere for it to go, so cargo and credits actually move.
+//  - From an NPC HULK it fails to capture the boarder takes nothing
+//    material (GUESS, unmeasured): there is nowhere for an NPC's booty to
+//    go and no way for anyone to observe it, so the point of a failed
+//    capture is the DENIAL — the hulk's one plunder is spent, the player
+//    is refused ("You can't board this ship.") and the plunderers shoot it
+//    (npcboard2, finding 3). From a PLAYER there is somewhere for it to
+//    go, so cargo and credits actually move.
 //
 // This module holds the RULES (pure predicates and tunables). The
 // decision system consults them when gathering candidates, the steering
@@ -273,6 +281,8 @@ export function npcPlunderEligible(boarder: {
     missionShip: boolean,
     /** Somebody is flying it (ControlledByComponent). */
     controlled: boolean,
+    /** It is a player's escort (PlayerEscortComponent). */
+    playerEscort?: boolean,
     /** How the boarder's government regards it (govtDispositionTo). */
     disposition: GovtDisposition,
 }): boolean {
@@ -294,12 +304,69 @@ export function npcPlunderEligible(boarder: {
         return NPC_PLUNDER_TAKES_FROM_PLAYERS
             && victim.disposition !== 'ally';
     }
-    // An NPC hulk is boarded only by a plunderer that cannot shoot it
-    // (an armed one finishes it instead: npcPlunderFinishesHulk), and
-    // only an enemy's (GUESS, unmeasured: the unarmed cell u1 never met
-    // its hulk).
-    return victim.disposition === 'enemy' && victim.aiType !== undefined
+    // A natural NPC hulk of any govt it does not count as an ally, if it
+    // is trader-type. MEASURED (reference "NPC boarding of natural hulks
+    // (npcboard2)"): stock Association warships (gövt 176) docked on a
+    // disabled Pegasus of the NEUTRAL Tough Trader govt and captured it,
+    // twice; Pirate warships captured Pegasus and Terrapin traders. GUESS:
+    // "trader-type" (the Bible's word) keeps a warship-type hulk off the
+    // list (no natural one was watched); it is finished instead. GUESS: an
+    // unarmed plunderer boards the same hulks (cell u1 never met its hulk).
+    return victim.disposition !== 'ally' && npcBoardsNpcHulk(victim);
+}
+
+/**
+ * Whether an NPC hulk is of the kind a plunderer BOARDS rather than shoots:
+ * an NPC brain of a trader-type AI (NPC_PLUNDER_VICTIM_AI_TYPES), nobody
+ * flying it, and its one boarding not yet spent (by the player, a rival
+ * player or another NPC: npcboard2, finding 3: such a hulk "can't be
+ * boarded" and is shot). The disposition and the mission test are the
+ * callers'.
+ */
+export function npcBoardsNpcHulk(victim: {
+    aiType: number | undefined, plunderSpent: boolean, controlled: boolean,
+    /** A player's escort (PlayerEscortComponent): finished, never
+     * captured out from under its owner (GUESS, unmeasured). */
+    playerEscort?: boolean,
+}): boolean {
+    return !victim.controlled && !victim.plunderSpent && !victim.playerEscort
+        && victim.aiType !== undefined
         && NPC_PLUNDER_VICTIM_AI_TYPES.has(victim.aiType);
+}
+
+/**
+ * ============================================================================
+ * An NPC CAPTURES the natural hulk it boards (npcboard2)
+ * ============================================================================
+ *
+ * MEASURED (reference "NPC boarding of natural hulks (npcboard2)"): in both
+ * clean Association runs the boarder docked centre on centre 5.5-6 s and
+ * the hulk was CAPTURED the moment it left: the target panel went from
+ * "Disabled / Trader" to "Shield 0% / Assoc", and the ship flew on under
+ * its own power with its shield regenerating from 0. Pirates captured
+ * Pegasus and Terrapin traders the same way.
+ *
+ * GUESS, the odds (unmeasured: two boards, two captures): the player's own
+ * (boardCaptureOdds), the boarder's crew against the hulk's, one board's
+ * draw around the table's centre, capped at 75%. A crewless boarder never
+ * captures, nor does anyone a derelict (capturable).
+ *
+ * `roll` is ONE uniform draw in [0, 1) from the seeded RandomResource,
+ * taken as the dock ends; the odds' own draw is a salted hash of it
+ * (as captureOddsDraw is for the player), so a board costs one draw.
+ */
+export function npcCaptureOdds(boarderUuid: string, hulkUuid: string,
+    boarderCrew: number, hulkCrew: number, roll: number): number {
+    const bits = Math.floor(roll * 0x100000000) >>> 0;
+    return boardCaptureOdds(boarderCrew, hulkCrew, avalanche(hashString(
+        `npc-capture:odds:${boarderUuid}:${hulkUuid}:${bits}`)));
+}
+
+/** Whether a board whose odds are `oddsPercent` captures, given the same
+ * one draw `roll` the odds were salted with. */
+export function npcCaptureSucceeds(oddsPercent: number,
+    roll: number): boolean {
+    return roll * 100 < oddsPercent;
 }
 
 /**
@@ -312,7 +379,10 @@ export function npcPlunderEligible(boarder: {
  * plundering disabled ships"). On the original, an ARMED AI 3 of a 0x1000
  * government goes after a disabled ship of any government it does not
  * count as an ally, not only its enemies, and shoots it until it is
- * destroyed. It never docks on an NPC hulk:
+ * destroyed. It never docked on these hulks, all of them MISSION ships
+ * (mission 977); a NATURAL trader hulk it boards and captures instead
+ * (reference "NPC boarding of natural hulks (npcboard2)",
+ * npcBoardsNpcHulk), and finishes only once its boarding is spent:
  *  - n1: an Association warship (gövt 176; its enemies are the pirate and
  *    Marauder classes only) arrived 12 s into the run, made strafing passes
  *    through a disabled AI 1 trader of a NEUTRAL govt and destroyed it
@@ -329,8 +399,9 @@ export function npcPlunderEligible(boarder: {
  *    gövt 360) passed the neutral hulk again and again for 150 s and never
  *    destroyed it.
  * With distarget (2026-11-30: the stock Pirate govt destroys a disabled
- * Federation trader, no stop), the NPC side of the flag's "plunder ...
- * before destroying them" is, as far as anyone can see, the destroying.
+ * Federation trader, no stop; its victims were mission-placed too), the
+ * flag's "plunder ... before destroying them" reads: board a natural
+ * trader, destroy what cannot be boarded.
  *
  * A disabled PLAYER is boarded first (npcPlunderEligible); once his one
  * plunder is spent he is a hulk like any other to every plunderer except
@@ -354,8 +425,10 @@ export function npcPlunderFinishesHulk(boarder: {
     missionShip: boolean,
     /** Somebody is flying it (ControlledByComponent). */
     controlled: boolean,
-    /** A player's one plunder is already spent (plunderSpent). */
+    /** Its one plunder is already spent (plunderSpent). */
     plunderSpent: boolean,
+    /** It is a player's escort (PlayerEscortComponent). */
+    playerEscort?: boolean,
     disposition: GovtDisposition,
 }): boolean {
     if (!boarder.armed || !npcPlundersHulks(boarder.aiType,
@@ -367,6 +440,13 @@ export function npcPlunderFinishesHulk(boarder: {
     }
     if (victim.controlled) {
         return victim.plunderSpent;
+    }
+    // A natural trader-type hulk not yet boarded is BOARDED (and usually
+    // captured) instead: npcPlunderEligible, reference npcboard2. Its
+    // boarders' wingmates hold their fire meanwhile (npcboard2 181742: a
+    // larger Association hull hovered by the dock and did not shoot).
+    if (npcBoardsNpcHulk(victim)) {
+        return false;
     }
     return victim.aiType === undefined
         || NPC_FINISH_VICTIM_AI_TYPES.has(victim.aiType);

@@ -53,7 +53,7 @@ import { scansHere } from './contraband.js';
 import { PlanetComponent, PlanetDataComponent } from '../travel/index.js';
 import { ranksSuppressAggression } from '../ncb/index.js';
 import { LegalRecordsComponent } from '../reputation/index.js';
-import { ControlledByComponent } from '../player/index.js';
+import { ControlledByComponent, PlayerEscortComponent } from '../player/index.js';
 import {
     CargoComponent, cargoUsed, OutfitsStateComponent, ShipComponent,
     ShipDataComponent, ShipPhysicsComponent,
@@ -650,10 +650,13 @@ export const NpcDecisionSystem = new System({
         // A warship of a PLUNDERING government (gövt Flags 0x1000) judges
         // hulks by its own rule (npc_plunder.ts): it boards a disabled
         // player it does not count as an ally (npcPlunderEligible) rather
-        // than shoot him, and, armed, FINISHES every other non-ally,
-        // non-mission hulk, enemy or not (npcPlunderFinishesHulk; a robbed
-        // player included, unless it robbed him itself). Unarmed, it
-        // boards an enemy NPC hulk instead. The
+        // than shoot him, boards a natural (non-mission) trader-type NPC
+        // hulk of any non-ally govt that nobody has boarded yet, and
+        // usually captures it (reference npcboard2;
+        // npc_plunder_board.ts), and, armed, FINISHES every other non-ally,
+        // non-mission hulk, enemy or not (npcPlunderFinishesHulk: a hulk
+        // whose boarding is spent, a warship-type one, a robbed player
+        // unless it robbed him itself). The
         // exploding skip below runs BEFORE the disabled branch on purpose:
         // a hulk that has begun its death sequence is a corpse, not a
         // prize (DeathEvent deletes it moments later), so it is never a
@@ -752,6 +755,8 @@ export const NpcDecisionSystem = new System({
                         // records as only players' ships do.
                         controlled: otherRecords !== undefined
                             || hulk.components.has(ControlledByComponent),
+                        playerEscort:
+                            hulk.components.has(PlayerEscortComponent),
                         disposition,
                     };
                     const boarder = {
@@ -760,16 +765,25 @@ export const NpcDecisionSystem = new System({
                             govtData?.flags.plundersBeforeDestroying,
                         armed,
                     };
-                    if (victim && distanceSquared
-                        <= NPC_PLUNDER_SEEK_RANGE * NPC_PLUNDER_SEEK_RANGE
-                        && npcPlunderEligible(boarder, victim)) {
-                        plunderable.push([otherUuid, distanceSquared] as const);
+                    // A prize it BOARDS (a disabled player, a natural
+                    // trader hulk: reference npcboard2) is never also a
+                    // hostile, in seek range or not: it holds its fire on
+                    // a hulk it, or a wingmate, is docking on.
+                    if (victim && npcPlunderEligible(boarder, victim)) {
+                        if (distanceSquared <= NPC_PLUNDER_SEEK_RANGE
+                            * NPC_PLUNDER_SEEK_RANGE) {
+                            plunderable.push(
+                                [otherUuid, distanceSquared] as const);
+                        }
+                        continue;
                     }
                     // An armed plunderer FINISHES every other non-ally
                     // hulk, its government's enemy or not (reference
                     // "NPC plunder of disabled ships (npcplunder)"): a
-                    // hostile to it whatever the on-sight rule says, and
-                    // never its aggressor or sworn foe.
+                    // mission hulk, a warship-type one, or one whose
+                    // boarding is spent (npcboard2, finding 3). A hostile
+                    // to it whatever the on-sight rule says, and never its
+                    // aggressor or sworn foe.
                     if (victim && npcPlunderFinishesHulk(boarder, victim)) {
                         hostiles.push([otherUuid, distanceSquared] as const);
                         continue;

@@ -14,13 +14,19 @@ import {
     flightFleetManifest, plunderSpent, removeFromFlightFleet,
     ShipDataComponent, ShipPhysicsComponent,
 } from '../ship/index.js';
-import { DisabledComponent } from '../ship/index.js';
+import {
+    ArmorComponent, capturable, DisabledComponent, FiringGroupComponent,
+    isBelowDisableThreshold, repairedArmor, ShieldComponent, TargetComponent,
+} from '../ship/index.js';
+import { GovtComponent, SimulationGameDataResource } from '../core/index.js';
 import { letGo } from './let_go.js';
 import { NpcComponent, NpcState } from './npc_component.js';
+import { FormationComponent } from './npc_formation.js';
 import {
-    npcBoardArrived, npcBoardDocked, npcPlunderCargoPlan, npcPlunderCredits,
-    NPC_PLUNDER_DOCK_MS,
+    npcBoardArrived, npcBoardDocked, npcCaptureOdds, npcCaptureSucceeds,
+    npcPlunderCargoPlan, npcPlunderCredits, NPC_PLUNDER_DOCK_MS,
 } from './npc_plunder.js';
+import { SystemHoldComponent } from './system_hold.js';
 import { NpcSteeringSystem } from './npc_steering.js';
 import { CreditsComponent } from '../player/index.js';
 
@@ -45,6 +51,20 @@ export const PlayerPlunderedEventType =
     t.type({ credits: t.number, tons: t.number });
 registerSimulationBridgeEvent({ event: PlayerPlunderedEvent });
 
+/**
+ * Emitted (targeted at the CAPTURED HULK) the moment an NPC boarder
+ * captures a natural NPC hulk (reference "NPC boarding of natural hulks
+ * (npcboard2)"). NpcPlunderBoardSystem has already made the hulk the
+ * captor government's ship; the encounters domain finishes the job with
+ * the sweeps the player's own capture runs (every other ship's grudges
+ * and target locks on it, and its old wing: boarding_plugin's
+ * clearHostilityToward and reassignCapturedWing), which live above this
+ * domain. A queued sim event, handled later in the same tick on every
+ * peer; it never crosses the display bridge (the original says nothing).
+ */
+export const NpcHulkCapturedEvent =
+    new EcsEvent<{ captor: string }>('NpcHulkCapturedEvent');
+
 /** A board run is over, however it ended: back to ordinary business. */
 function endBoardRun(npc: NpcState) {
     npc.mode = undefined;
@@ -67,9 +87,13 @@ function endBoardRun(npc: NpcState) {
  * whose prize the player boarded first (even mid-dock) finds it already
  * spent and gives up its approach.
  *
- * FROM AN NPC HULK the boarder takes nothing material: there is nowhere
- * for an NPC's plunder to go and no way for the player to observe it, so
- * the point of the behavior is the denial alone.
+ * FROM A NATURAL NPC HULK it tries to CAPTURE the ship (reference "NPC
+ * boarding of natural hulks (npcboard2)"): at the player's own crew-ratio
+ * odds (GUESS; npcCaptureOdds) the hulk becomes a ship of the boarder's
+ * government, back in flight with its shield at 0 (captureHulk). If the
+ * capture fails it takes nothing material (GUESS) and the hulk stays
+ * disabled and SPENT: unboardable for everyone, and a target the
+ * plunderers finish (npcboard2, finding 3).
  *
  * FROM A DISABLED PLAYER it takes cargo and credits, then lets him go —
  * the original, measured (A9, wave 38): the cargo its own free
@@ -103,8 +127,8 @@ const NpcPlunderBoardQuery = new Query(
 export const NpcPlunderBoardSystem = new System({
     name: 'NpcPlunderBoardSystem',
     args: [SingletonComponent, Entities, NpcPlunderBoardQuery, TimeResource,
-        RandomResource, Emit] as const,
-    step(_singleton, entities, npcs, time, random, emit) {
+        RandomResource, Emit, SimulationGameDataResource] as const,
+    step(_singleton, entities, npcs, time, random, emit, gameData) {
         const boarders: Array<[string, NpcState, Entity]> = [];
         for (let i = 0; i < npcs.length; i++) {
             const [npc, uuid, entity] = npcs[i];
@@ -184,11 +208,93 @@ export const NpcPlunderBoardSystem = new System({
                     id => entities.get(id));
                 continue;
             }
+            // A NATURAL NPC HULK (npcPlunderEligible keeps mission ships,
+            // warship-type hulks and spent ones out): the boarder tries to
+            // CAPTURE it (reference npcboard2: two clean Association
+            // boards, two captures). ONE seeded draw per board, capturable
+            // or not, so the draw count never depends on the outcome.
+            const roll = random.next();
+            const captorGovt = boarder.components.get(GovtComponent)?.id;
+            const odds = captorGovt !== undefined
+                && capturable(prize, id => gameData.data.Govt.getCached(id))
+                ? npcCaptureOdds(uuid, prizeUuid,
+                    boarder.components.get(ShipDataComponent)?.crew ?? 0,
+                    prize.components.get(ShipDataComponent)?.crew ?? 0, roll)
+                : 0;
+            if (captorGovt !== undefined && npcCaptureSucceeds(odds, roll)) {
+                captureHulk(prize, prizeUuid, captorGovt);
+                emit(NpcHulkCapturedEvent, { captor: uuid }, [prizeUuid]);
+            }
+            // Otherwise it takes nothing (GUESS) and leaves the hulk SPENT:
+            // nobody can board it again, the player included ("You can't
+            // board this ship."), and the plunderers shoot it
+            // (npcPlunderFinishesHulk; npcboard2, finding 3).
             endBoardRun(npc);
         }
     },
     after: [TimeSystem, NpcSteeringSystem],
 });
+
+/**
+ * Makes a captured NPC hulk a ship of the captor's government, back in
+ * flight. MEASURED (npcboard2, 181211 and 181742): the moment the boarder
+ * left, the target panel went from "Disabled / Trader" to "Shield 0% /
+ * Assoc", and the ship moved off under its own power with its shield
+ * regenerating from 0 (0 to 3% in the next 20 s).
+ *
+ *  - GOVERNMENT: the captor's. Its AI TYPE stays its own (a trader is
+ *    still a trader), so its brackets follow the ordinary IFF rule: a
+ *    trader of a govt hostile to the player is NEUTRAL (yellow), as the
+ *    pirate-captured Pegasus read (npcboard2, finding 4; Matthew's K9
+ *    ruling on trader brackets).
+ *  - CONDITION: armor back just over the disable line, as a self-repair
+ *    leaves it (repairedArmor; GUESS: the panel read shield, not armor),
+ *    shield at 0, regenerating at its own rate.
+ *  - BRAIN: a fresh one of its AI type for the new government (GUESS:
+ *    "ordinary AI"): no mode, aggressor, grudge or approach carried over,
+ *    the same departure time, re-planned on the next tick.
+ *  - PLUNDER RECORD: dropped (a new life under a new flag), as the
+ *    player's capture drops it (convertToEscort).
+ *  - ITS OLD FLEET: it leaves its formation and becomes its own firing
+ *    group. Its old wing, and every other ship's locks and grudges on it,
+ *    are handled from NpcHulkCapturedEvent.
+ *  - Its booty and outfits are left alone (GUESS: unmeasured).
+ *
+ * Pure over the hulk's synced components; no PRNG.
+ */
+function captureHulk(prize: Entity, prizeUuid: string, captorGovt: string) {
+    prize.components.set(GovtComponent, { id: captorGovt });
+    prize.components.delete(BoardedComponent);
+    const shipData = prize.components.get(ShipDataComponent);
+    const armor = prize.components.get(ArmorComponent);
+    if (armor && shipData
+        && isBelowDisableThreshold(armor, shipData.disableArmorFraction)) {
+        armor.current = repairedArmor(armor.max,
+            shipData.disableArmorFraction);
+    }
+    const shield = prize.components.get(ShieldComponent);
+    if (shield) {
+        shield.current = Math.max(shield.min, Math.min(shield.max, 0));
+    }
+    prize.components.delete(DisabledComponent);
+    const old = prize.components.get(NpcComponent);
+    if (old) {
+        const fresh: NpcState = { aiType: old.aiType, nextDecision: 0 };
+        if (old.departAt !== undefined) {
+            fresh.departAt = old.departAt;
+        }
+        prize.components.set(NpcComponent, fresh);
+    }
+    const target = prize.components.get(TargetComponent);
+    if (target) {
+        target.target = undefined;
+    }
+    prize.components.delete(FormationComponent);
+    prize.components.set(FiringGroupComponent, { group: prizeUuid });
+    // Whatever pinned it to this system (system_hold.ts) was its old
+    // government's business.
+    prize.components.delete(SystemHoldComponent);
+}
 
 /**
  * Moves the plunder's cargo from the victim's hold into the boarder's, up
