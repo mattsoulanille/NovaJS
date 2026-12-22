@@ -39,7 +39,8 @@ import { AggressionSuppressGovtsComponent } from '../ncb/index.js';
 import { NpcComponent, NpcState } from './npc_component.js';
 import { FormationComponent } from './npc_formation.js';
 import {
-    NPC_PLUNDER_SEEK_RANGE, npcPlunderEligible, npcPlundersHulks,
+    NPC_PLUNDER_SEEK_RANGE, npcPlunderEligible, npcPlunderFinishesHulk,
+    npcPlundersHulks,
 } from './npc_plunder.js';
 import { chooseNearest } from './npc_targeting.js';
 import { attacksOnSight, huntsOnSight, isArmed } from './on_sight.js';
@@ -646,10 +647,13 @@ export const NpcDecisionSystem = new System({
         // crime tolerance (reference A14, local_law.ts): crime has
         // consequences, in the system where it counts.
         //
-        // Disabled enemies are ALSO collected as plunder candidates (gövt
-        // Flags 0x1000; see npcPlunderEligible): a warship of a plundering
-        // government boards a disabled player (whom it does not hunt), or,
-        // unarmed, an NPC hulk (which an armed one shoots instead). The
+        // A warship of a PLUNDERING government (gövt Flags 0x1000) judges
+        // hulks by its own rule (npc_plunder.ts): it boards a disabled
+        // player it does not count as an ally (npcPlunderEligible) rather
+        // than shoot him, and, armed, FINISHES every other non-ally,
+        // non-mission hulk, enemy or not (npcPlunderFinishesHulk; a robbed
+        // player included, unless it robbed him itself). Unarmed, it
+        // boards an enemy NPC hulk instead. The
         // exploding skip below runs BEFORE the disabled branch on purpose:
         // a hulk that has begun its death sequence is a corpse, not a
         // prize (DeathEvent deletes it moments later), so it is never a
@@ -719,39 +723,58 @@ export const NpcDecisionSystem = new System({
                 buzzOthers.push([otherUuid, distanceSquared] as const);
             }
             if (otherDisabled) {
-                if (plunders && distanceSquared
-                    <= NPC_PLUNDER_SEEK_RANGE * NPC_PLUNDER_SEEK_RANGE
-                    && govtDispositionTo(govtData,
+                if (plunders) {
+                    const disposition = govtDispositionTo(govtData,
                         lookupGovt(gameData, otherGovt),
                         recordsSeen(otherUuid, otherRecords), law,
                         ranksSuppressAggression(otherSuppressGovts,
-                            govtData?.id), otherScanned?.hostile) === 'enemy') {
+                            govtData?.id), otherScanned?.hostile);
                     const hulk = entities.get(otherUuid);
-                    if (hulk && npcPlunderEligible({
-                        aiType: npc.aiType,
-                        plundersBeforeDestroying:
-                            govtData?.flags.plundersBeforeDestroying,
-                    }, {
+                    const victim = hulk && {
                         aiType: hulk.components.get(NpcComponent)?.aiType,
                         disabled: true,
                         plunderSpent: plunderSpent(
                             hulk.components.get(BoardedComponent)),
                         missionShip:
                             hulk.components.has(MissionShipComponent),
-                        controlled:
-                            hulk.components.has(ControlledByComponent),
-                        hostile: true,
-                    })) {
+                        // A player's ship: flown, or holding legal
+                        // records as only players' ships do.
+                        controlled: otherRecords !== undefined
+                            || hulk.components.has(ControlledByComponent),
+                        disposition,
+                    };
+                    const boarder = {
+                        aiType: npc.aiType,
+                        plundersBeforeDestroying:
+                            govtData?.flags.plundersBeforeDestroying,
+                        armed,
+                    };
+                    if (victim && distanceSquared
+                        <= NPC_PLUNDER_SEEK_RANGE * NPC_PLUNDER_SEEK_RANGE
+                        && npcPlunderEligible(boarder, victim)) {
                         plunderable.push([otherUuid, distanceSquared] as const);
+                    }
+                    // An armed plunderer FINISHES every other non-ally
+                    // hulk, its government's enemy or not (reference
+                    // "NPC plunder of disabled ships (npcplunder)"): a
+                    // hostile to it whatever the on-sight rule says, and
+                    // never its aggressor or sworn foe.
+                    if (victim && npcPlunderFinishesHulk(boarder, victim)) {
+                        hostiles.push([otherUuid, distanceSquared] as const);
+                        continue;
+                    }
+                    // Anything else it leaves to the on-sight rule below
+                    // (an enemy's live mission ship, say), except a
+                    // disabled player, whom it boards rather than shoots
+                    // (reference A9, wave 38; npcPlunderSparesVictim).
+                    if (!huntsHulks || otherRecords !== undefined) {
+                        continue;
                     }
                 }
                 // An armed warship or interceptor goes on to judge the
-                // hulk as a hostile below (huntsDisabledShips). A
-                // plunderer still boards a disabled PLAYER instead of
-                // finishing him (reference "Pirates and a disabled player
-                // (A9), wave 38"; the hit that disabled him was floored,
-                // npcPlunderSparesVictim). Everyone else drops hulks.
-                if (!huntsHulks || (plunders && otherRecords !== undefined)) {
+                // hulk as a hostile below (huntsDisabledShips); everyone
+                // else drops hulks.
+                else if (!huntsHulks) {
                     continue;
                 }
             }
