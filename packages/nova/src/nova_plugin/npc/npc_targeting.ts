@@ -55,6 +55,40 @@ export function chooseNearest(
     return best;
 }
 
+/**
+ * THE PLAYER FIRST: the candidates a warship or interceptor picks its
+ * target from (chooseNearest), cut down to the PLAYER ships among them
+ * that it would take on (`takesOn`), when there is any; else all of them.
+ *
+ * MEASURED, reference "An NPC hostile to the player while another ship
+ * fights it (npctarget)" (docs/reference_experiments.md, 2026-12-21): an
+ * anchored AI 3 of a govt at war with its anchored attacker, hostile to
+ * the player through a mïsn ShipBehav 0 or through its govt's "always
+ * attacks the player" flag, never fired at that attacker while the player
+ * was in the system, though the attacker pounded it for minutes: not with
+ * the player 1,800 px off and out of its guns' reach, not while he sat
+ * nearer than the attacker without firing, not after he fired on it, and
+ * not after he flew back out of reach; it shot only him, whenever he was
+ * in reach (two runs each). With the player CLOAKED it fought the attacker,
+ * and it dropped the attacker for good the moment he decloaked 1,800 px
+ * off. The control (the same ship neutral to the player) fought the
+ * attacker throughout. So it is no stickiness to a first target: a player
+ * it counts as an enemy outranks every NPC, its own attacker included,
+ * nearer or not.
+ *
+ * Only player SHIPS (the caller's `isPlayer`), not their escorts or
+ * fighters (GUESS: the reference had none). Pure: no PRNG draw.
+ */
+export function playerFirst(
+    candidates: ReadonlyArray<readonly [string, number]>,
+    isPlayer: (uuid: string) => boolean,
+    takesOn: (uuid: string) => boolean = () => true,
+): ReadonlyArray<readonly [string, number]> {
+    const players = candidates.filter(([uuid]) =>
+        isPlayer(uuid) && takesOn(uuid));
+    return players.length > 0 ? players : candidates;
+}
+
 // --- Aggression tracking ---
 
 /** How many SourceComponent hops responsibleShip follows from a weapon
