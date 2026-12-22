@@ -13,7 +13,8 @@ import {
     formationSlotPosition, FLEE_JUMP_BLOCK_RANGE,
     FORMATION_MIN_SPACING, FORMATION_SLOT_DEADBAND, formationSpacing,
     landingDestinations, nextFormationSlot, npcBoardArrived,
-    npcPlunderEligible, npcPlundersHulks, NPC_BOARD_REACH, NPC_BOARD_STOP_SPEED,
+    npcPlunderEligible, npcPlunderFinishesHulk, npcPlundersHulks,
+    NPC_BOARD_REACH, NPC_BOARD_STOP_SPEED,
     NPC_BOARD_HOLD_REACH, npcBoardDocked,
     NPC_PLUNDER_TAKES_FROM_PLAYERS, PlanetEntry,
     RCS_ACCEL_FRACTION, RCS_DISENGAGE_SPEED, RCS_ENGAGE_SPEED,
@@ -1063,18 +1064,27 @@ describe('npcPlunderEligible (gövt Flags 0x1000)', () => {
                 .toBeFalse();
         });
 
-    it('spares mission ships, live ships, friends, and spent hulks', () => {
+    it('spares mission ships, live ships, friends, spent hulks and '
+        + 'players\' escorts', () => {
         expect(npcPlunderEligible(warship, { ...hulk, missionShip: true }))
             .toBeFalse();
         expect(npcPlunderEligible(warship, { ...hulk, disabled: false }))
-            .toBeFalse();
-        expect(npcPlunderEligible(warship, { ...hulk, disposition: 'neutral' }))
             .toBeFalse();
         expect(npcPlunderEligible(warship, { ...hulk, disposition: 'ally' }))
             .toBeFalse();
         expect(npcPlunderEligible(warship, { ...hulk, plunderSpent: true }))
             .toBeFalse();
+        expect(npcPlunderEligible(warship, { ...hulk, playerEscort: true }))
+            .toBeFalse();
     });
+
+    it('boards a NEUTRAL natural trader hulk too (reference npcboard2)',
+        () => {
+            // The Association docked on, and captured, a Pegasus of the
+            // Tough Trader govt it is merely neutral to.
+            expect(npcPlunderEligible(warship,
+                { ...hulk, disposition: 'neutral' })).toBeTrue();
+        });
 
     it('follows NPC_PLUNDER_TAKES_FROM_PLAYERS for a flown ship', () => {
         // The corrected Bible says the flag includes the player; NovaJS
@@ -1090,6 +1100,42 @@ describe('npcPlunderEligible (gövt Flags 0x1000)', () => {
             { ...hulk, controlled: true, disposition: 'neutral' })).toBeTrue();
         expect(npcPlunderEligible(warship,
             { ...hulk, controlled: true, disposition: 'ally' })).toBeFalse();
+    });
+});
+
+describe('npcPlunderFinishesHulk (npcplunder, npcboard2)', () => {
+    const warship = { aiType: 3, plundersBeforeDestroying: true, armed: true };
+    const hulk = {
+        aiType: 1, plunderSpent: false, missionShip: false,
+        controlled: false, disposition: 'neutral' as const,
+    };
+
+    it('holds fire on a natural trader hulk nobody has boarded: it boards it',
+        () => {
+            expect(npcPlunderFinishesHulk(warship, hulk)).toBeFalse();
+            expect(npcPlunderFinishesHulk(warship,
+                { ...hulk, disposition: 'enemy' })).toBeFalse();
+        });
+
+    it('shoots one whose boarding is spent (npcboard2, finding 3)', () => {
+        expect(npcPlunderFinishesHulk(warship,
+            { ...hulk, plunderSpent: true })).toBeTrue();
+    });
+
+    it('shoots a warship-type hulk and a player\'s escort (GUESSES)', () => {
+        expect(npcPlunderFinishesHulk(warship, { ...hulk, aiType: 3 }))
+            .toBeTrue();
+        expect(npcPlunderFinishesHulk(warship,
+            { ...hulk, playerEscort: true })).toBeTrue();
+    });
+
+    it('leaves mission hulks and allies to the other rules', () => {
+        expect(npcPlunderFinishesHulk(warship,
+            { ...hulk, plunderSpent: true, missionShip: true })).toBeFalse();
+        expect(npcPlunderFinishesHulk(warship,
+            { ...hulk, plunderSpent: true, disposition: 'ally' })).toBeFalse();
+        expect(npcPlunderFinishesHulk({ ...warship, armed: false },
+            { ...hulk, plunderSpent: true })).toBeFalse();
     });
 });
 

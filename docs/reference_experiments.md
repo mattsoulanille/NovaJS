@@ -43087,6 +43087,60 @@ nearest-neighbour, are in `clips/`:
 - `p2-boarded-uncaptured-hulk-shot-and-destroyed.mp4` (`192600`,
   588–610 s)
 
+**Applied (branch `t3/fix-0x1000-warships-board-and-capture`).**
+- `N/nova_plugin/npc/npc_plunder.ts`: `npcPlunderEligible` now makes a
+  natural (non-mission), trader-type (AI 1/2) NPC hulk of any non-ally
+  govt, never boarded, a BOARDING target of an AI 3 warship of a 0x1000
+  govt, armed or not (`npcBoardsNpcHulk`). `npcPlunderFinishesHulk`
+  leaves such a hulk alone, and the target choice in
+  `N/nova_plugin/npc/npc_decision.ts` never makes a boarding prize a
+  hostile, so neither the boarder nor any other plunderer fires on it
+  while it is docked. A hulk whose boarding is spent (by an NPC, the
+  player or a rival player), a mission hulk and a warship-type hulk get
+  the attack passes as before. The disabled-player path is unchanged.
+- `N/nova_plugin/npc/npc_plunder_board.ts`: the dock is the existing one
+  (`NPC_PLUNDER_DOCK_MS`, 5 s, centre on centre). When it ends on a
+  natural hulk, one seeded draw decides the capture. On a capture
+  (`captureHulk`) the hulk takes the boarder's gövt and drops
+  `DisabledComponent` and its plunder record. Its armor goes back just
+  over the disable line and its shield to 0, regenerating. It gets a
+  fresh brain of its own AI type, leaves its old formation and becomes
+  its own firing group. `NpcHulkCapturedEvent` then runs the player
+  capture's two sweeps in `N/nova_plugin/encounters/boarding_plugin.ts`:
+  `clearHostilityToward` (every lock and grudge on the prize) and
+  `reassignCapturedWing` (its old wing keeps its gövt and elects a new
+  leader). On a failure the hulk stays disabled with the boarder's
+  spent record. The player is then refused with "You can't board this
+  ship." (the existing gate), and the plunderers shoot it.
+- IFF: the captured ship keeps its AI type, so the ordinary bracket rule
+  paints a trader under the Pirate gövt neutral (yellow), as finding 4
+  saw. No special case was needed.
+- No wire schema change (the new event is sim-internal), so the schema
+  fingerprint is unchanged.
+- GUESSES (unmeasured):
+  - The capture odds are the player's (`boardCaptureOdds`): the boarder's
+    crew against the hulk's, without marines. A crewless boarder and a
+    derelict (`capturable`) never capture.
+  - On a failed capture the NPC takes nothing.
+  - A hulk the player has already boarded (any boarding spends it) is
+    shot, not left alone.
+  - Only trader-type hulks (the Bible's "trader-type") are boarded. A
+    natural warship-type (AI 3/4) hulk is still finished.
+  - A player's disabled escort is finished, never captured from its
+    owner.
+  - The captured ship keeps its outfits, booty, cargo and departure
+    time. Its armor is restored to just over the disable line.
+  - The dock is still a fixed 5 s; the 5.5–6 s seen here is not modelled.
+  - "Disabled / Pirate" hulks that sat untouched (finding 1) are not
+    modelled.
+- Browser check: `packages/nova/scripts/assoc_plunder_browser.mjs`
+  MODE=hulk now passes when an Association ship boards a disabled
+  Federation trader and captures it. The data is stock Nova Files plus
+  only the check's own plug-in. First run (2026-12-21): the boarder set
+  out at 109.4 s, docked at 121.6 s and captured at 126.6 s. The target
+  panel went from "Disabled / Fed." to "Armor: 34% / Assoc" (the check's
+  trader hull has no shield). No page errors.
+
 ## Pending
 
 | id | question | status |

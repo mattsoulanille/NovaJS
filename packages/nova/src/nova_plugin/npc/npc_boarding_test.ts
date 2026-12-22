@@ -25,6 +25,10 @@ import {
     NPC_PLUNDER_DOCK_MS, NPC_PLUNDER_TAKES_FROM_PLAYERS,
     PlayerPlunderedEvent,
 } from './npc_ai_plugin.js';
+import { RandomResource } from 'nova_ecs/plugins/random_plugin';
+import { FiringGroupComponent, ShieldComponent } from '../ship/index.js';
+import { FormationComponent } from './npc_formation.js';
+import { npcCaptureOdds, npcCaptureSucceeds } from './npc_plunder.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { CargoComponent } from '../ship/index.js';
 import { ActiveMission, CreditsComponent, MissionsComponent } from '../player/index.js';
@@ -95,6 +99,8 @@ interface HulkOptions {
     exploding?: boolean;
     /** Its cargo hold, as a player's ship carries one. */
     cargo?: [string, number][];
+    /** Make it a player's hired escort (PlayerEscortComponent). */
+    playerEscort?: boolean;
 }
 
 /**
@@ -118,6 +124,9 @@ async function plunderWorld(options: HulkOptions & {
     pirateVelocity?: Vector;
     /** The hulk's drift as the run starts. */
     hulkVelocity?: Vector;
+    /** The warship and trader hulls' crews (shïp Crew; default 0). */
+    pirateCrew?: number;
+    hulkCrew?: number;
 } = {}) {
     const gameData = new MockGameData();
     for (const id of [WARSHIP_SHIP, TRADER_SHIP]) {
@@ -128,6 +137,8 @@ async function plunderWorld(options: HulkOptions & {
         if (id === WARSHIP_SHIP && options.piratePhysics) {
             data.physics = { ...data.physics, ...options.piratePhysics };
         }
+        data.crew = (id === WARSHIP_SHIP ? options.pirateCrew
+            : options.hulkCrew) ?? data.crew;
         gameData.data.Ship.map.set(id, data);
     }
     gameData.data.Govt.map.set(PIRATE_GOVT, govt(PIRATE_GOVT, {
@@ -195,6 +206,12 @@ async function plunderWorld(options: HulkOptions & {
             if (options.credits !== undefined) {
                 ship.components.set(CreditsComponent,
                     { credits: options.credits });
+            }
+            if (options.playerEscort) {
+                ship.components.set(PlayerEscortComponent, {
+                    player: 'someone', parent: 'someone',
+                    provenance: 'hired', deal: NO_DEAL,
+                });
             }
             if (options.cargo) {
                 ship.components.set(CargoComponent, new Map(options.cargo));
@@ -320,11 +337,13 @@ describe('NPC plunder-boarding (gövt Flags 0x1000)', () => {
             expect(runUntilBoarded(world)).toBeTrue();
         });
 
-    it('spares a neutral hulk it has no quarrel with', async () => {
+    it('boards a NEUTRAL natural hulk too (npcboard2)', async () => {
+        // Reference "NPC boarding of natural hulks (npcboard2)": the
+        // Association docked on a Pegasus of the neutral Tough Trader
+        // govt. (An ungoverned hulk is a neutral one.)
         const { world, pirate } = await plunderWorld({ governed: false });
-        expect(pirate.components.get(NpcComponent)?.mode)
-            .not.toEqual('board');
-        expect(runUntilBoarded(world, 400)).toBeFalse();
+        expect(pirate.components.get(NpcComponent)?.mode).toEqual('board');
+        expect(runUntilBoarded(world)).toBeTrue();
     });
 
     it('gives up its approach when the player boarded first', async () => {
@@ -396,6 +415,174 @@ describe('NPC plunder-boarding (gövt Flags 0x1000)', () => {
             // And the claim never changed hands afterwards.
             expect(hulk.components.get(BoardedComponent)?.boarder)
                 .toEqual(boarder);
+        });
+});
+
+/**
+ * ============================================================================
+ * An NPC CAPTURES the natural hulk it boards (npcboard2)
+ * ============================================================================
+ *
+ * Reference "NPC boarding of natural hulks (npcboard2)": an Association
+ * warship docked about 6 s on a disabled Pegasus, and the moment it left
+ * the target panel went from "Disabled / Trader" to "Shield 0% / Assoc";
+ * the ship flew off with its shield regenerating. A hulk boarded but not
+ * captured stayed disabled, unboardable ("You can't board this ship.") and
+ * was shot. The odds are the player's (GUESS).
+ */
+describe('NPC capture of a natural hulk (npcboard2)', () => {
+    /**
+     * Runs the board with the dock's one seeded draw pinned to `roll`:
+     * the PRNG is left alone until the dock has begun, then every draw
+     * reads `roll` until the board is over (the capture draw is the one
+     * that counts; nothing else draws in this two-ship world meanwhile
+     * that the specs read).
+     */
+    async function boardWith(roll: number,
+        options: Parameters<typeof plunderWorld>[0] = {}) {
+        const setup = await plunderWorld({
+            pirateCrew: 100, hulkCrew: 10, ...options,
+        });
+        const { world, pirate, hulk } = setup;
+        const random = world.resources.get(RandomResource)!;
+        for (let i = 0; i < 4000 && pirate.components
+            .get(NpcComponent)?.boardUntil === undefined; i++) {
+            world.step();
+        }
+        expect(pirate.components.get(NpcComponent)?.boardUntil)
+            .withContext('docked').toBeDefined();
+        const spy = spyOn(random, 'next').and.returnValue(roll);
+        for (let i = 0; i < 2000 && pirate.components
+            .get(NpcComponent)?.mode === 'board'; i++) {
+            world.step();
+        }
+        spy.and.callThrough();
+        expect(pirate.components.get(NpcComponent)?.mode)
+            .withContext('board over').not.toEqual('board');
+        return { ...setup, hulk };
+    }
+
+    it('uses the player\'s crew-ratio odds, from one draw (GUESS)', () => {
+        // Crew 100 v 10 is ratio 10: 75% on every board, like the
+        // player's (boardCaptureOdds).
+        for (const roll of [0, 0.3, 0.74, 0.99]) {
+            expect(npcCaptureOdds('a', 'b', 100, 10, roll)).toBe(75);
+        }
+        expect(npcCaptureSucceeds(75, 0.749)).toBeTrue();
+        expect(npcCaptureSucceeds(75, 0.75)).toBeFalse();
+        // A crewless boarder never captures.
+        expect(npcCaptureOdds('a', 'b', 0, 10, 0)).toBe(0);
+        expect(npcCaptureSucceeds(0, 0)).toBeFalse();
+    });
+
+    it('makes the hulk a ship of the captor\'s govt, flying, shield 0',
+        async () => {
+            const { world, hulk, pirate } = await boardWith(0);
+            expect(hulk.components.get(GovtComponent)?.id)
+                .toEqual(PIRATE_GOVT);
+            expect(hulk.components.has(DisabledComponent)).toBeFalse();
+            // A new life under a new flag: no plunder record.
+            expect(hulk.components.has(BoardedComponent)).toBeFalse();
+            expect(hulk.components.get(ShieldComponent)?.current)
+                .toBeLessThanOrEqual(1);
+            // Still a trader (its own AI type), with a fresh brain.
+            const npc = hulk.components.get(NpcComponent)!;
+            expect(npc.aiType).toBe(1);
+            expect(npc.aggressor).toBeUndefined();
+            expect(hulk.components.get(FiringGroupComponent)?.group)
+                .toEqual(HULK);
+            expect(pirate.components.get(NpcComponent)?.boardTarget)
+                .toBeUndefined();
+            // It stays up, and its shield regenerates.
+            for (let i = 0; i < 300; i++) {
+                world.step();
+            }
+            expect(hulk.components.has(DisabledComponent)).toBeFalse();
+            expect(hulk.components.get(ShieldComponent)!.current)
+                .toBeGreaterThan(0);
+            // Nobody boards it now.
+            expect(pirate.components.get(NpcComponent)?.mode)
+                .not.toEqual('board');
+        });
+
+    it('leaves a hulk it failed to capture disabled and SPENT', async () => {
+        const { hulk } = await boardWith(0.99);
+        expect(hulk.components.get(GovtComponent)?.id).toEqual(TRADER_GOVT);
+        expect(hulk.components.has(DisabledComponent)).toBeTrue();
+        expect(hulk.components.get(BoardedComponent)).toEqual(
+            jasmine.objectContaining({ boarder: PIRATE, plundered: true }));
+    });
+
+    it('never captures with a crewless boarder', async () => {
+        const { hulk } = await boardWith(0, { pirateCrew: 0 });
+        expect(hulk.components.has(DisabledComponent)).toBeTrue();
+        expect(plunderSpent(hulk.components.get(BoardedComponent)))
+            .toBeTrue();
+    });
+
+    it('never boards a player\'s disabled escort', async () => {
+        // GUESS (unmeasured): it is finished, not captured out from under
+        // its owner, as before npcboard2.
+        const { world, pirate } = await plunderWorld({ playerEscort: true });
+        expect(pirate.components.get(NpcComponent)?.mode)
+            .not.toEqual('board');
+        expect(runUntilBoarded(world, 300)).toBeFalse();
+    });
+
+    it('drops every lock and grudge on the prize, and leaves its wing '
+        + 'behind', async () => {
+            const setup = await plunderWorld({ pirateCrew: 100, hulkCrew: 10 });
+            const { world, hulk } = setup;
+            // A wingman in formation on the hulk, sharing its firing group.
+            const wingman = makeShip(setup.gameData.data.Ship.map
+                .get(TRADER_SHIP)!);
+            wingman.components.set(MovementStateComponent, {
+                accelerating: 0, position: new Position(900, 300),
+                rotation: new Angle(0), turnBack: false, turning: 0,
+                velocity: new Vector(0, 0),
+            });
+            wingman.components.set(NpcComponent, { aiType: 1 });
+            wingman.components.set(GovtComponent, { id: TRADER_GOVT });
+            await completeEntity(world, wingman);
+            world.entities.set('npc:wingman', wingman);
+            const wing = world.entities.get('npc:wingman')!;
+            wing.components.set(FormationComponent,
+                { leader: HULK, slot: 0 });
+            wing.components.set(FiringGroupComponent, { group: HULK });
+            // Disabled too, so it is still about when the hulk is taken
+            // (a live trader would have jumped out by then).
+            const wingMax = setup.gameData.data.Ship.map.get(TRADER_SHIP)!
+                .physics.armor;
+            wing.components.set(ArmorComponent, new Stat({
+                current: wingMax * 0.05, max: wingMax, min: 0, recharge: 0,
+            }));
+            wing.components.set(DisabledComponent, { repairAt: null });
+            wing.components.get(NpcComponent)!.aggressor = HULK;
+            hulk.components.get(NpcComponent)!.aggressor = 'npc:wingman';
+
+            const random = world.resources.get(RandomResource)!;
+            const pirate = setup.pirate;
+            for (let i = 0; i < 4000 && pirate.components
+                .get(NpcComponent)?.boardUntil === undefined; i++) {
+                world.step();
+            }
+            spyOn(random, 'next').and.returnValue(0);
+            for (let i = 0; i < 2000
+                && hulk.components.has(DisabledComponent); i++) {
+                world.step();
+            }
+            expect(hulk.components.get(GovtComponent)?.id)
+                .toEqual(PIRATE_GOVT);
+            // The wing keeps its govt and stands on its own.
+            expect(wing.components.get(GovtComponent)?.id)
+                .toEqual(TRADER_GOVT);
+            expect(wing.components.has(FormationComponent)).toBeFalse();
+            expect(wing.components.get(FiringGroupComponent)?.group)
+                .toEqual('npc:wingman');
+            expect(wing.components.get(NpcComponent)?.aggressor)
+                .toBeUndefined();
+            expect(hulk.components.get(NpcComponent)?.aggressor)
+                .toBeUndefined();
         });
 });
 

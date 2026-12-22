@@ -51,7 +51,9 @@ async function finishWorld(options: { plunders?: boolean,
     /** Make V1 a live mission's special ship. */
     missionShip?: boolean,
     /** No live enemy V2: V1 is all there is. */
-    lone?: boolean } = {}) {
+    lone?: boolean,
+    /** V1's AI type (default 1, a trader). */
+    victimAi?: number } = {}) {
     const gameData = new MockGameData();
     const base = getDefaultShipData();
     const hull = (id: string, over: Partial<ShipData>): ShipData =>
@@ -103,7 +105,8 @@ async function finishWorld(options: { plunders?: boolean,
         if (options.player) {
             ship.components.set(LegalRecordsComponent, new Map());
         } else {
-            ship.components.set(NpcComponent, { aiType: 1 });
+            ship.components.set(NpcComponent,
+                { aiType: options.victimAi ?? 1 });
         }
     });
     // V2, a live, unkillable warship 900 px the other way.
@@ -157,7 +160,11 @@ describe('a warship hunts its disabled enemies', () => {
     for (const [plunders, hunterAi] of [[false, 3], [true, 3], [true, 4]] as const) {
         it(`keeps shooting the NPC trader it disabled, before a farther live enemy (AI ${hunterAi}${plunders ? ', 0x1000 govt' : ''})`,
             async () => {
-                const world = await finishWorld({ plunders, hunterAi });
+                // A 0x1000 warship (AI 3) BOARDS a natural TRADER hulk
+                // (npcboard2) and finishes the rest, so its victim here is
+                // a warship-type hull.
+                const world = await finishWorld({ plunders, hunterAi,
+                    victimAi: plunders && hunterAi === 3 ? 3 : 1 });
                 run(world, 2000);
                 expect(hunter(world).target).toBe('v1');
                 expect(hunter(world).npc.mode).toBe('attack');
@@ -205,10 +212,12 @@ describe('a warship hunts its disabled enemies', () => {
  * (0x1000, at war with the pirate classes only) destroyed a disabled
  * trader of a NEUTRAL govt (n1, st) as it did an enemy's (p1), while the
  * same warship in a govt without the flag left the neutral hulk alone
- * (ctl). It never docked on an NPC hulk.
+ * (ctl). Those victims were all mission ships: a NATURAL trader hulk it
+ * boards (and usually captures) instead, and shoots once its boarding is
+ * spent (reference "NPC boarding of natural hulks (npcboard2)").
  */
 describe('a plundering warship finishes any non-ally hulk (npcplunder)', () => {
-    it('shoots a disabled NEUTRAL trader it never quarrelled with',
+    it('BOARDS a natural NEUTRAL trader hulk, holding its fire (npcboard2)',
         async () => {
             const world = await finishWorld({ plunders: true,
                 victim: 'neutral', lone: true });
@@ -216,10 +225,42 @@ describe('a plundering warship finishes any non-ally hulk (npcplunder)', () => {
             // Alive, the neutral trader is nobody's target.
             expect(hunter(world).target).not.toBe('v1');
             disable(world);
+            run(world, 1000);
+            expect(hunter(world).npc.mode).toBe('board');
+            expect(hunter(world).npc.boardTarget).toBe('v1');
+            // Never shot meanwhile, through the dock (npcboard2 181742: a
+            // second warship hovered by the dock and held its fire).
+            const time = () => world.resources.get(TimeResource)!.time;
+            const until = time() + 8000;
+            while (time() < until && world.entities.get('v1')?.components
+                .get(BoardedComponent) === undefined) {
+                expect(hunter(world).target).not.toBe('v1');
+                world.step();
+            }
+        });
+
+    it('shoots a natural hulk whose boarding is SPENT (npcboard2, finding 3)',
+        async () => {
+            // Boarded and not captured (by an NPC or the player): "You
+            // can't board this ship.", and the beams destroyed it.
+            const world = await finishWorld({ plunders: true,
+                victim: 'neutral', lone: true });
+            disable(world);
+            world.entities.get('v1')!.components.set(BoardedComponent,
+                { boarder: 'somebody', plundered: true });
             run(world, 4000);
             expect(hunter(world).npc.mode).toBe('attack');
             expect(hunter(world).target).toBe('v1');
-            expect(hunter(world).npc.mode).not.toBe('board');
+        });
+
+    it('shoots a natural WARSHIP-type hulk rather than board it (GUESS)',
+        async () => {
+            const world = await finishWorld({ plunders: true,
+                victim: 'neutral', lone: true, victimAi: 3 });
+            disable(world);
+            run(world, 4000);
+            expect(hunter(world).npc.mode).toBe('attack');
+            expect(hunter(world).target).toBe('v1');
         });
 
     it('leaves the neutral hulk alone without the flag (the control)',
@@ -249,7 +290,7 @@ describe('a plundering warship finishes any non-ally hulk (npcplunder)', () => {
     it('is for ARMED warships (AI 3) only', async () => {
         for (const options of [{ unarmed: true }, { hunterAi: 4 }]) {
             const world = await finishWorld({ plunders: true,
-                victim: 'neutral', lone: true, ...options });
+                victim: 'neutral', lone: true, victimAi: 3, ...options });
             disable(world);
             run(world, 4000);
             expect(hunter(world).target)

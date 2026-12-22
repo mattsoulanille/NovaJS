@@ -1,15 +1,19 @@
 /**
  * Headless-browser check of the Association's plunder behaviour
- * (reference "NPC plunder of disabled ships (npcplunder)"; npc/npc_plunder.ts
- * npcPlunderEligible / npcPlunderFinishesHulk). On the original the stock
- * Association of Free Traders (gövt 176: 0x1000, at war with the pirate
- * classes only):
- *  - FINISHES a disabled ship of a govt it is merely neutral to (strafing
- *    passes until it is destroyed; it never docks on an NPC hulk), and
+ * (reference "NPC plunder of disabled ships (npcplunder)" and "NPC boarding
+ * of natural hulks (npcboard2)"; npc/npc_plunder.ts npcPlunderEligible /
+ * npcPlunderFinishesHulk, npc/npc_plunder_board.ts). On the original the
+ * stock Association of Free Traders (gövt 176: 0x1000, at war with the
+ * pirate classes only):
+ *  - BOARDS a natural (non-mission) disabled trader of a govt it is merely
+ *    neutral to, docks about 6 s, and usually CAPTURES it: the hulk turns
+ *    Association and flies on, shield from 0 (npcboard2); one it fails to
+ *    capture is shot until destroyed, and
  *  - ROBS a disabled player it is neutral to (sits on him, "<N> tons of
  *    cargo and <M> credits stolen!"), after which its warships destroy him.
  *
- * Needs a data folder whose Plug-ins hold the check's plug-in. Build it with
+ * Needs a data folder of the stock Nova Files whose Plug-ins hold ONLY the
+ * check's plug-in (no dev plug-ins: see the stock-data recipe). Build it with
  * novaref's plugin-make from the spec printed by
  * `node scripts/assoc_plunder_browser.mjs --spec`: stock sÿst 128 (Kania)
  * flies the stock Association düde 228 (AI 3, gövt 176, its own stock hulls),
@@ -25,14 +29,18 @@
  *   node ../../scripts/novaref/novaref.mjs plugin-make ap.json "<dir>/Plug-ins/AP Browser"
  *   NOVA_DATA_PATH=<dir> PORT=<own port> node dist/server.js
  *
- * The player enters Kania in a Shuttle and never touches the controls. Every
- * 250 ms the check samples every Association ship (mode, target, board
- * target), every Federation trader (disabled, gone) and the player (credits,
- * disabled), off the display world. Screenshots go to OUT.
+ * The player enters Kania in a Shuttle and never flies. Every 250 ms the
+ * check samples every Association ship (mode, target, board target, docked),
+ * every ship that was ever a Federation trader (govt, disabled, gone) and
+ * the player (credits, disabled), off the display world. When an
+ * Association ship docks on a trader the check Tabs the player's target onto
+ * that trader, so the screenshots' target panel reads "Disabled" during the
+ * dock and the new govt after a capture. Screenshots go to OUT.
  *
- * Exits 0 when (MODE=hulk) an Association ship attacked a disabled
- * Federation trader and the trader was destroyed while it was the target,
- * or (MODE=player) an Association ship boarded the disabled player and his
+ * Exits 0 when (MODE=hulk) an Association ship boarded a disabled Federation
+ * trader and the trader came back to life as an Association ship (a failed
+ * capture is logged, with whether the hulk was then destroyed), or
+ * (MODE=player) an Association ship boarded the disabled player and his
  * credits dropped; and the page logged no errors.
  *
  *   MODE=<hulk|player> PORT=<own server port> CHROME_PATH=<chrome> node scripts/assoc_plunder_browser.mjs
@@ -103,17 +111,22 @@ const sample = () => {
         if (!npc) {
             continue;
         }
-        if (govt === 'nova:176') {
+        if (govt === 'nova:176' && npc.aiType === 3) {
             assoc.push({ uuid, mode: npc.mode, boardTarget: npc.boardTarget,
                 docked: npc.boardUntil !== undefined,
                 target: (c.get('TargetComponent') ?? c.get('Target'))?.target });
         }
-        if (govt === 'nova:128' && npc.aiType === 1
-            && !c.has('ShipExplodingComponent')) {
-            traders[uuid] = { disabled: c.has('DisabledComponent') || c.has('Disabled') };
+        // Every AI 1 ship: a trader keeps its AI type when it is captured,
+        // so the check follows it by uuid across the change of govt.
+        if (npc.aiType === 1 && !c.has('ShipExplodingComponent')) {
+            traders[uuid] = { govt,
+                disabled: c.has('DisabledComponent') || c.has('Disabled'),
+                boarded: (c.get('Boarded') ?? c.get('BoardedComponent'))?.plundered === true };
         }
     }
-    return { assoc, traders, player };
+    const playerTarget = player && all.find(([u]) => u === player.uuid)?.[1]
+        .get('TargetComponent')?.target;
+    return { assoc, traders, player, playerTarget };
 };
 
 const browser = await puppeteer.launch({
@@ -147,6 +160,23 @@ const elapsed = () => ((Date.now() - start) / 1000).toFixed(1);
 // assoc|trader -> { gone }
 const finishes = new Map();
 let finishShots = 0;
+// trader uuid -> { by, docked, captured, spent, gone } for every board of a
+// disabled Federation trader.
+const boards = new Map();
+const fedTraders = new Set();
+let captureShots = 0;
+// Tabs the player's target onto `uuid` (at most 40 presses).
+async function targetShip(uuid) {
+    for (let i = 0; i < 40; i++) {
+        const t = await page.evaluate(sample);
+        if (t.playerTarget === uuid) {
+            return true;
+        }
+        await page.keyboard.press('Tab');
+        await wait(120);
+    }
+    return false;
+}
 let playerDisabledAt;
 let boardedBy;
 let robbed;
@@ -154,8 +184,56 @@ let playerGoneAt;
 let last;
 while (Date.now() - start < SECONDS * 1000) {
     const s = await page.evaluate(sample);
+    for (const [uuid, t] of Object.entries(s.traders)) {
+        if (t.govt === 'nova:128') {
+            fedTraders.add(uuid);
+        }
+    }
     for (const a of s.assoc) {
-        const t = a.target && s.traders[a.target];
+        const t = a.boardTarget && fedTraders.has(a.boardTarget)
+            && s.traders[a.boardTarget];
+        if (a.mode === 'board' && t?.disabled) {
+            let rec = boards.get(a.boardTarget);
+            if (!rec) {
+                rec = { by: a.uuid };
+                boards.set(a.boardTarget, rec);
+                console.log(`${elapsed()} s: Association ${a.uuid.slice(0, 20)} sets out to board `
+                    + `the disabled Federation trader ${a.boardTarget.slice(0, 20)}`);
+            }
+            if (a.docked && !rec.docked) {
+                rec.docked = elapsed();
+                console.log(`${rec.docked} s: docked on ${a.boardTarget.slice(0, 20)}`);
+                if (captureShots < 2) {
+                    await targetShip(a.boardTarget);
+                    await shot(`dock_${captureShots}`);
+                }
+            }
+        }
+    }
+    for (const [uuid, rec] of boards) {
+        const t = s.traders[uuid];
+        if (!rec.captured && !rec.spent && t && !t.disabled
+            && t.govt === 'nova:176') {
+            rec.captured = elapsed();
+            console.log(`${rec.captured} s: CAPTURED: ${uuid.slice(0, 20)} is an Association ship now, flying`);
+            if (captureShots < 2) {
+                await targetShip(uuid);
+                await shot(`captured_${captureShots}`);
+                await wait(4000);
+                await shot(`captured_${captureShots++}_later`);
+            }
+        }
+        if (!rec.captured && !rec.spent && t?.disabled && t.boarded) {
+            rec.spent = elapsed();
+            console.log(`${rec.spent} s: boarded, NOT captured: ${uuid.slice(0, 20)} stays disabled (${t.govt})`);
+        }
+        if (!rec.gone && !t) {
+            rec.gone = elapsed();
+            console.log(`${rec.gone} s: ${uuid.slice(0, 20)} is gone (destroyed or left)`);
+        }
+    }
+    for (const a of s.assoc) {
+        const t = a.target && fedTraders.has(a.target) && s.traders[a.target];
         if (t?.disabled && a.mode === 'attack') {
             const key = `${a.uuid}|${a.target}`;
             if (!finishes.has(key)) {
@@ -207,14 +285,19 @@ while (Date.now() - start < SECONDS * 1000) {
             + `player ${JSON.stringify(s.player)}`);
     }
     last = s;
-    const finished = [...finishes.values()].some(r => r.gone);
-    if (MODE === 'hulk' ? finished : robbed && playerGoneAt !== undefined) {
+    const captured = [...boards.values()].some(r => r.captured);
+    if (MODE === 'hulk' ? captured : robbed && playerGoneAt !== undefined) {
         break;
     }
     await wait(250);
 }
 await shot('end');
 const rows = [...finishes.values()];
+const boardRows = [...boards.values()];
+console.log(`Association boards of disabled Federation traders: ${boardRows.length}; `
+    + `docked: ${boardRows.filter(r => r.docked).length}; captured: `
+    + `${boardRows.filter(r => r.captured).length}; boarded, not captured: `
+    + `${boardRows.filter(r => r.spent).length}`);
 console.log(`Association attacks on disabled Federation traders: ${rows.length}; `
     + `ended with the trader destroyed: ${rows.filter(r => r.gone).length}`);
 console.log(`player: disabled at ${playerDisabledAt ?? 'never'} s; boarded by Association: `
@@ -222,5 +305,5 @@ console.log(`player: disabled at ${playerDisabledAt ?? 'never'} s; boarded by As
     + `destroyed after: ${playerGoneAt ?? 'not within the run'}`);
 console.log(`errors: ${errors.length ? errors.join('\n  ') : 'none'}`);
 await browser.close();
-process.exit((MODE === 'hulk' ? rows.some(r => r.gone) : boardedBy && robbed)
+process.exit((MODE === 'hulk' ? boardRows.some(r => r.captured) : boardedBy && robbed)
     && errors.length === 0 ? 0 : 1);

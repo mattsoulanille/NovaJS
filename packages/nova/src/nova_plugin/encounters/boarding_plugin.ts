@@ -69,7 +69,7 @@ import { FuelComponent } from '../ship/index.js';
 import { CloakActiveComponent, cloakBlocksPilot } from '../ship/index.js';
 import {
     endContrabandHostility, formationsIn, FormationComponent, nextFormationSlot,
-    NpcComponent, PlayerPlunderedEvent,
+    NpcComponent, NpcHulkCapturedEvent, PlayerPlunderedEvent,
 } from '../npc/index.js';
 import {
     ammoStockOf, EscortLandingComponent, NO_DEAL, PlayerEscortComponent,
@@ -2312,14 +2312,36 @@ export const BoardingPlugin: Plugin = {
         world.addSystem(BoardingActionSystem);
         world.addSystem(BoardingLandingResetSystem);
         world.addSystem(MissionPlayerPlunderedSystem);
+        world.addSystem(NpcHulkCapturedSystem);
     },
     remove(world) {
         world.removeSystem(BoardingGateSystem);
         world.removeSystem(BoardingActionSystem);
         world.removeSystem(BoardingLandingResetSystem);
         world.removeSystem(MissionPlayerPlunderedSystem);
+        world.removeSystem(NpcHulkCapturedSystem);
     },
 };
+
+/**
+ * The rest of an NPC's capture of a natural hulk (reference "NPC boarding
+ * of natural hulks (npcboard2)"; npc_plunder_board.ts's captureHulk made it
+ * the captor government's ship): the two sweeps the player's capture runs
+ * too. Every other ship's grudge and lock on the prize goes
+ * (clearHostilityToward: the plunderers that held fire during the dock,
+ * the ships that disabled it), and its old WING keeps its government and
+ * elects a new leader (reassignCapturedWing, Matthew's ruling for the
+ * player's capture; GUESS for an NPC's). uuid-sorted sweeps, no PRNG.
+ */
+const NpcHulkCapturedSystem = new System({
+    name: 'NpcHulkCapturedSystem',
+    events: [NpcHulkCapturedEvent],
+    args: [NpcHulkCapturedEvent, UUID, Entities] as const,
+    step(_captured, prizeUuid, entities) {
+        clearHostilityToward(prizeUuid, entities);
+        reassignCapturedWing(prizeUuid, entities);
+    },
+});
 
 /**
  * mïsn Flags 0x8000, "Mission will fail if player is boarded by pirates"
