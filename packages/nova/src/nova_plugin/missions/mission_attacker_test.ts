@@ -1,5 +1,5 @@
 import 'jasmine';
-import { DisabledComponent } from '../ship/index.js';
+import { CloakActiveComponent, DisabledComponent } from '../ship/index.js';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
@@ -276,21 +276,24 @@ describe('a ShipBehav 0 ("always attack the player") special ship', () => {
             expect(attacksDuring(world, PLAYER)).toBeTrue();
         });
 
-    it('goes back to the player once the ship that pulled it into another '
-        + 'fight is gone (Pirate Raid III)', async () => {
-            // The rival is nearer than the player, so it is fought first.
+    it('keeps the player over a nearer ship that pulled it into another '
+        + 'fight, and fights that ship while the player is cloaked',
+        async () => {
+            // Reference npctarget: a ShipBehav 0 ship under fire from
+            // another ship kept on the visible player at any distance,
+            // and fought its attacker only while the player was cloaked.
             const world = await scenario({
                 behavior: 0, specialAt: [0, 1200], rivalAt: [0, 1500],
             });
             pullOntoRival(world);
+            const player = world.entities.get(PLAYER)!;
+            player.components.set(CloakActiveComponent, { active: true });
             run(world, 90);
-            expect(attacking(world)).withContext('fights the rival first')
+            expect(attacking(world)).withContext('cloaked: fights the rival')
                 .toBe(RIVAL);
-            world.entities.delete(RIVAL);
-            // Before the fix: the aggressor forgotten, it patrolled.
-            expect(attacksDuring(world, PLAYER)).toBeTrue();
-            expect(world.entities.get(SPECIAL)!.components
-                .get(NpcComponent)!.aggressor).toBeUndefined();
+            player.components.delete(CloakActiveComponent);
+            expect(attacksDuring(world, PLAYER, 90))
+                .withContext('decloaked: back on the player').toBeTrue();
         });
 
     it('takes on the player when the player is nearer than the ship it '
@@ -328,6 +331,9 @@ describe('a ShipBehav 0 ("always attack the player") special ship', () => {
                 behavior: 0, specialAt: [0, 1200], rivalAt: [0, 1500],
             });
             pullOntoRival(world);
+            // Cloaked, the player is not a choice, so it fights the rival.
+            world.entities.get(PLAYER)!.components.set(CloakActiveComponent,
+                { active: true });
             run(world, 90);
             expect(attacking(world)).toBe(RIVAL);
             expect(await brackets(world)).toBe('hostile');

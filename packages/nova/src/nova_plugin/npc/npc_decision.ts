@@ -41,7 +41,7 @@ import { FormationComponent } from './npc_formation.js';
 import {
     NPC_PLUNDER_SEEK_RANGE, npcPlunderEligible, npcPlundersHulks,
 } from './npc_plunder.js';
-import { chooseNearest } from './npc_targeting.js';
+import { chooseNearest, playerFirst } from './npc_targeting.js';
 import { attacksOnSight, huntsOnSight, isArmed } from './on_sight.js';
 import { warshipRetreat } from './npc_retreat.js';
 import { ShootAllWeaponsAI } from './npc_plugin.js';
@@ -662,6 +662,14 @@ export const NpcDecisionSystem = new System({
             entity.components.get(OutfitsStateComponent));
         const hostiles: Array<readonly [string, number]> = [];
         const plunderable: Array<readonly [string, number]> = [];
+        // The PLAYER ships in sight (they carry legal records): the
+        // warship and interceptor cases take one that is their ENEMY (a
+        // hostile on sight, or a ShipBehav 0 ship's owner) first among
+        // their candidates (npc_targeting.ts's playerFirst; isPlayerFoe
+        // below). A player who is only its aggressor is not: reference
+        // "IFF", wave 12: a neutral AI 3 busy with its enemy kept firing
+        // at it while the player shot it (6 s of 1-damage hits).
+        const playerShips = new Set<string>();
         // PLAYER ships an interceptor might scan for contraband (case 4,
         // contraband_scan.ts): every live, visible one that is not on this
         // ship's own side and not its briber. Gathered only by an AI 4 of
@@ -711,6 +719,9 @@ export const NpcDecisionSystem = new System({
             }
             const distanceSquared = otherMovement.position
                 .subtract(position).lengthSquared;
+            if (otherRecords !== undefined) {
+                playerShips.add(otherUuid);
+            }
             if (scans && otherRecords === undefined
                 && govtDisposition(govtData, lookupGovt(gameData, otherGovt))
                 !== 'ally') {
@@ -870,6 +881,9 @@ export const NpcDecisionSystem = new System({
             retaliation.push([swornEntry[0], swornEntry[1]]);
         }
         const provoker = aggressorEntry ?? swornEntry;
+        const isPlayerFoe = (other: string) => playerShips.has(other)
+            && (other === swornEntry?.[0]
+                || hostiles.some(([u]) => u === other));
 
         switch (npc.aiType) {
             case 2: // Brave trader: fight back while the odds hold.
@@ -1105,7 +1119,6 @@ export const NpcDecisionSystem = new System({
                 const engageable = hostiles.filter(([, d2]) =>
                     d2 <= WARSHIP_ENGAGE_RANGE * WARSHIP_ENGAGE_RANGE);
                 engageable.push(...retaliation);
-                let chosen = chooseNearest(engageable);
                 // MaxOdds: an unprovoked hunt starts only while the fight
                 // looks favorable (per-pair simplification of the Bible's
                 // friends-vs-enemies strength sums; reference wave 32/33:
@@ -1118,6 +1131,20 @@ export const NpcDecisionSystem = new System({
                     return oddsFavorable(govtData?.maxOdds ?? 100,
                         myStrength, strength);
                 };
+                const isRetaliation = (other: string | undefined) =>
+                    retaliation.some(([u]) => u === other);
+                // THE PLAYER FIRST (playerFirst; reference npctarget): a
+                // player it would take on (its aggressor or sworn foe, or
+                // a hunt the odds allow) outranks every NPC candidate,
+                // nearer ones and its own attacker included, at any range
+                // it hunts in. Re-judged every think, like the nearest
+                // rule it narrows: a player who cloaks or leaves hands the
+                // ship back to its NPC fights (the reference's cloaked
+                // player). GUESS: a player the odds forbid it to hunt
+                // leaves it to its NPC enemies.
+                let chosen = chooseNearest(playerFirst(engageable,
+                    isPlayerFoe,
+                    other => isRetaliation(other) || favorableAgainst(other)));
                 let favorable = chosen !== undefined
                     && favorableAgainst(chosen);
                 // ...but a warship FIGHTS BACK whatever the odds: its
@@ -1133,11 +1160,10 @@ export const NpcDecisionSystem = new System({
                 // reads a too-strong attacker as losing. A ShipBehav 0
                 // ship's owner (`retaliation`) is fought the same way: it
                 // "will always attack the player".
-                const isRetaliation = (other: string | undefined) =>
-                    retaliation.some(([u]) => u === other);
                 if (!favorable && retaliation.length > 0
                     && !isRetaliation(chosen)) {
-                    chosen = chooseNearest(retaliation);
+                    chosen = chooseNearest(
+                        playerFirst(retaliation, isPlayerFoe));
                     favorable = chosen !== undefined
                         && favorableAgainst(chosen);
                 }
@@ -1284,7 +1310,10 @@ export const NpcDecisionSystem = new System({
                         <= INTERCEPTOR_ENGAGE_RANGE * INTERCEPTOR_ENGAGE_RANGE;
                 });
                 engageable.push(...retaliation);
-                const chosen = chooseNearest(engageable);
+                // The player first, as a warship (playerFirst; GUESS for
+                // an interceptor: the reference measured AI 3 only).
+                const chosen = chooseNearest(
+                    playerFirst(engageable, isPlayerFoe));
                 if (chosen) {
                     delete npc.scanTarget;
                     delete npc.scanSatOn;
