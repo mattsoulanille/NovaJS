@@ -42691,6 +42691,80 @@ differ is not known); medium-low for 6.
 `track.jsonl`, `brackets.jsonl`; `scen/`, `plugins/`, `pilots/ah.json`;
 `tools/` gen.mjs, queue.sh, track.mjs, rad.py, visits.py, summ.py).
 
+### NPC plunder of disabled ships (npcplunder, 2026-12-21)
+
+**Status:** answered for the Association (gövt 176, flag 0x1000) against
+disabled NPCs and a disabled player. Confidence is high for "it destroys
+NPC hulks and never boards them" (seven cells, every one alike) and medium
+for the player cell (one run). `NOVAREF_OWNER=npcplunder`.
+
+**Question.** Matthew's playtest: "assoc ships are not plundering disabled
+ships. I think they usually opportunistically do that in the original."
+What does a 0x1000 ("Warships will plunder non-mission, trader-type
+enemies (including the player) before destroying them") warship do to a
+disabled ship it meets, and to a disabled player?
+
+**Method.** The run-only kit `scripts/novaref/kits/xp_npcplunder.mjs`.
+Kit sÿst 2100 gets a traffic düde (632, AI 3, the gövt under test, a
+Speed 250 hull with one Kit Raider Gun; avgShips 2) and a link to 2101 so
+traffic can jump in. Mission 977 (ShipStart -2, ShipGoal 5, flags 0x0001)
+puts one immobile, unarmed victim (shïp 724, shield 0, armor 1,500) of the
+victim's gövt and AI type beside Kit Market already disabled. Pilot `np`
+(stellar 2100, 50,000 cr, 20 t food) takes off, accepts and waits 150 s
+without firing. Cell `pl` has no victim: pilot `npl` flies Kit Self
+Disable and disables himself with the Kit Big Blast outfit, then waits
+240 s. Recorded at 15 fps and read by disc colour (discs.py: blue = the
+traffic disc, yellow = the victim).
+
+| cell | victim (AI / gövt) | traffic | what happened |
+|---|---|---|---|
+| `n1` | AI 1 / 363 (neutral to 176) | düde 632, gövt 176 | an Association disc arrived at about 12 s, made strafing passes through the hulk and destroyed it at about 22 s; no dock, no stop; it then left |
+| `st` | AI 1 / 363 | stock düde 228 (stock Association hulls) | the hulk was already under missile and bolt fire at take-off and blew up about 2 s later |
+| `p1` | AI 1 / 137 Pirate (enemy of 176) | düde 632, gövt 176 | destroyed within 3.5 s of the disc's arrival |
+| `n3` | AI 3 / 363 (a warship-type hulk) | düde 632, gövt 176 | destroyed about 4.5 s after the disc's first pass |
+| `f1` | AI 1 / 128 Federation | düde 632, gövt 176 | two discs closed on it; destroyed about 3 s into the clip; no dock |
+| `pir` | AI 1 / 363 | düde 632, gövt 137 Pirate | the pirate disc made passes from the start and the hulk exploded at about 12.5 s; no dock (the pirate then went for the player, as a xenophobe does) |
+| `ctl` | AI 1 / 363 | düde 632, gövt 360 (no 0x1000) | passed the hulk again and again for 150 s and never shot it |
+| `u1` | AI 1 / 363 | düde 632 with the gun removed | the unarmed disc never came in 150 s (inconclusive) |
+| `pl` | none: the player disables himself | düde 632, gövt 176 | two discs arrived in 0-4 s; one sat on the player from about 4 to 8.5 s while the other hovered about 40 px off; at about 9 s the status line read "20 tons of cargo and 7,650 credits stolen!"; both then made passes and "Ship destroyed." came at about 26 s |
+
+**Findings.**
+1. **A 0x1000 warship never boards a disabled NPC. It destroys it**, and
+   does so to any hulk that is not its ally: neutral (`n1`, `st`, `n3`,
+   `f1`) or enemy (`p1`; the xenophobic Pirate gövt in `pir` did the
+   same), trader-type AI 1 or warship-type AI 3. It makes
+   ordinary attack passes; there is no stop on the hulk.
+2. **Without 0x1000 it leaves a neutral hulk alone** (`ctl`, 150 s of
+   passes). So the flag is what makes it finish neutral hulks, and the
+   "hunt down disabled enemies" behaviour of distarget is a separate rule.
+3. **It robs a disabled player it is merely neutral to, then kills him**
+   (`pl`). The dock is centre on centre for about 4.5 s, the take is cargo
+   plus credits, and afterwards the robbers (probably both discs; which one
+   fired is not known) destroyed the ship. distarget's A9 wave 38 pirate
+   let the player go instead; there the pirate gövt was hostile to him.
+   Why one kills and the other lets go is not measured.
+4. Side finding: 7,650 credits is 51 steps of 0.3% of 50,000, outside the
+   17-35 steps A9 measured. One reading; the take formula is not changed.
+
+**NovaJS (main ba9f5b4e): mismatches, fixed on `t3/association-npc-plundering`.**
+- `N/nova_plugin/npc/npc_decision.ts` skipped every disabled ship unless
+  the AI hunts hulks (armed AI 3/4 against an ENEMY, distarget); a neutral
+  hulk was ignored, so the Association flew past Federation and civilian
+  hulks (Matthew's report).
+- `npcPlunderEligible` only robbed a player who was HOSTILE; a neutral
+  disabled player was ignored.
+- Now (`N/nova_plugin/npc/npc_plunder.ts` `npcPlunderFinishesHulk`): an
+  armed AI 3 0x1000 warship treats any non-ally, non-mission disabled NPC
+  as a target (attack passes, no dock); it robs a non-ally disabled player
+  (neutral as well as hostile), and once his one plunder is spent every
+  OTHER plunderer treats him as a target (cell `pl`). The robber itself
+  still lets him go (A9); `pl` cannot tell which disc fired, so that part
+  is a GUESS.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261221-npcplunder/`
+(`runs/<ts>-np_<cell>/`: `recording.mp4`, `recording.events.json`, shots;
+`plugins/`, `pilots/`, `tools/` gen.mjs, queue.sh).
+
 ## Pending
 
 | id | question | status |
