@@ -43237,7 +43237,11 @@ destination and is not offered (finding 2). The star map's Ports line and
 the hail gate keep `isPort` as is. Specs: `mission_logic_test.ts`
 ("gatedest: a gate is never a random destination"),
 `mission_universe_test.ts` (a mock universe, and real stock data: nova:278
-from Earth never names HG-V0b or any gate).
+from Earth never names HG-V0b or any gate). Browser check (stock Nova
+Files plus a two-mïsn check plug-in, four fresh landings on Earth): the
+Ferry job nova:200 pointed at gövt 183 (Hypergate: gates only) was never
+offered, the control nova:201 was offered every time, no BBS offer drew a
+gate, no page errors (`~/.local/share/novaref/evidence/20261221-gatedest/browser.log`).
 
 ## Pending
 
