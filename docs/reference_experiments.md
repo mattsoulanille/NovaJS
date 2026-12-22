@@ -42738,6 +42738,70 @@ differ is not known); medium-low for 6.
 `track.jsonl`, `brackets.jsonl`; `scen/`, `plugins/`, `pilots/ah.json`;
 `tools/` gen.mjs, queue.sh, track.mjs, rad.py, visits.py, summ.py).
 
+### A point-defense turret against a ship out of its reach (pdrange), NOVAREF_OWNER=pdrange: an always-hostile AI 3's PD turret fires at the player's PD-vulnerable hull a little BEYOND its own reach (1.11 and 1.33 x: 360 px at 400, 150 at 200, 600 at 800), every bolt dying short of the hull, and never 1.67 or 2.67 x out (150 at 250 and at 400) (2026-12-21)
+
+**Question** (the hub; Matthew's playtest, 2026-12-21, "Abomination is
+sitting out of chaingun range just wasting his ammo"): the stock
+Abomination Dechanik (shïp 239) carries two Storm Chainguns (wëap 161,
+Guidance 9 point defense, 360 px/s for 0.5 s: 180 px). pdships showed a
+hostile AI 3's PD shoots a Flags2 0x0008 player, but only well inside a
+900 px reach. Does a PD turret fire at such a ship beyond its reach, and
+out to how far relative to it?
+
+**Rig** (`scripts/novaref/kits/yc_pdrange.mjs`, run-only overrides, no new
+kit ids; pilot `novaref-pdrange` = ammohold's: the Kit Lancer Heavy, 763,
+Flags2 0x00C8, shield cut to 1,000 without recharge, sitting on Kit Port
+and never moving). mïsn 979 puts düde 632, the yellow AI Subject Disc of the
+always-hostile gövt 362 (AI 3), IMMOBILE, on Kit Market moved to (x, 0);
+its one weapon is kit wëap 367 made a PD turret (Guidance 9, Speed 1500 =
+15 px a frame, inaccuracy 0) with Duration d frames: reach 15 x d px.
+Tab targets the disc. 90 s recorded at 15 fps per run; bolts found by a
+warm-pixel scan of every 5th frame along the disc-player line, and by eye.
+
+| run | distance | reach | ratio | bolts at the player | hits |
+|---|---|---|---|---|---|
+| `in400` (control) | 400 | 600 | 0.67 | a steady stream, 90 s | the shield gone, armor falling |
+| `edge400` | 400 | 360 | 1.11 | a steady stream (590 of 619 frames), each dying 20-40 px short of the player's centre | none (shield 100% at the end) |
+| `mid200` | 200 | 150 | 1.33 | a steady stream, dying about 40 px short | none |
+| `far800` | 800 | 600 | 1.33 | a steady stream, dying about 200 px short | none |
+| `out250` | 250 | 150 | 1.67 | **none** (0 of 618 frames; the disc on screen, red corners, targeted) | none |
+| `out400` | 400 | 150 | 2.67 | **none** (0 of 618 frames) | none |
+
+**Findings.**
+1. A PD turret DOES fire at a PD-vulnerable hostile SHIP somewhat beyond
+   its own reach, every round wasted: at 1.11 x and 1.33 x (three runs, two
+   reaches), never at 1.67 x or 2.67 x.
+2. The cut-off is a RATIO of the reach, not a fixed margin: +200 px fired
+   (far800) where +100 px did not (out250). Between 1.33 and 1.67 x: not
+   narrowed further.
+3. Not measured: missiles (a PD turret against an incoming missile beyond
+   its reach), PD beams (Guidance 10), the player's own PD.
+
+**NovaJS (main ba9f5b4e): mismatch, the other way.** The PD chooser
+(`N/combat/fire_weapon_plugin.ts` choosePointDefenseTarget,
+`N/combat/point_defense.ts` isPointDefenseCandidate) took prey only within
+exactly speed x lifetime of the exit point, so NovaJS never fired at a ship
+out of reach; the original does, out to 1.33-1.67 x. So an Abomination
+spraying chaingun rounds that die short of a ship 180-270 px off matches
+the original; at 1,000 px it does not happen on either (on main its PD
+fired only at incoming missiles in reach, headless). **Applied (pdrange):**
+`POINT_DEFENSE_SHIP_REACH_FACTOR` 1.5 (the middle, GUESS) for a projectile
+PD turret's SHIP prey; missiles and PD beams keep the reach.
+
+Also found (not an original measurement): since ammohold, `standoffBand`'s
+short-fixed-gun rule counted a PD turret as a fixed gun (WeaponState
+`turreted` was unset for Guidance 9 / 10), pulling the Dechanik's hold in to
+1.07 x 180 = 193 px instead of 3.7 s of its speed (583 px), and the same
+for the 60-odd stock standoff hulls whose PD is their shortest non-turret
+weapon. Fixed: PD counts as turreted.
+
+Confidence: high for findings 1 and 2 (six runs, a positive control, the
+silent runs with the disc on screen and red); one run per cell.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261221-pdrange/`
+(`runs/<ts>-pr_<variant>/`: `recording.mp4`, shots; `scen/`, `plugins/`,
+`pilots/pr.json`; `tools/` gen.mjs, queue.sh).
+
 ## Pending
 
 | id | question | status |

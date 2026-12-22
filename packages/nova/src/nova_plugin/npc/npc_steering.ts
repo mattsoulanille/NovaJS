@@ -211,7 +211,9 @@ export const STANDOFF_MIN_REACH = 525;
 /**
  * A (non-swarming) standoff hull backs off no farther than this times the
  * reach of its SHORTEST working fixed weapon (gun, rocket or missile: not
- * a turret), and flies in to it from beyond its band. MEASURED (reference
+ * a turret, nor point defense, which picks its own prey and is never
+ * aimed at the target: WeaponState.turreted), and flies in to it from
+ * beyond its band. MEASURED (reference
  * ammohold, finding 4): the stock Fed Patrol Boat (180 px/s; five 350 px
  * Medium Blasters, NovaJS 355, beside its 1,633-1,800 px Raven Rockets)
  * held still 356-395 px out in six runs, whether it backed off from beside
@@ -242,7 +244,8 @@ export const STANDOFF_SHORT_GUN_FRACTION = 1.07;
  */
 export const STANDOFF_RETREAT_MAX = 1050;
 /**
- * ...and for a TURRET (wëap Guidance 3 / 4 / 7 / 8: it needs no nose on
+ * ...and for a TURRET (wëap Guidance 3 / 4 / 7 / 8, and point defense 9 /
+ * 10, WeaponState.turreted: it needs no nose on
  * its target), this. MEASURED: the stock Krypt Pod, whose one weapon is
  * a 187 px Nanites turret, held 166 px, where a kit hull whose only weapon
  * was a 150 px turret made passes like the short fixed guns. Between 150

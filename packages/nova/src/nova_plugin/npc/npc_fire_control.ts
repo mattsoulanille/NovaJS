@@ -290,9 +290,11 @@ export const NpcFireControlSystem = new System({
         const protector = other !== undefined && missionShip !== undefined
             && flockPlayer(uuid, id => entities.get(id)) !== undefined;
         for (const [id, weapon] of weapons) {
-            // Point defence is not held by this trigger (weapon_plugin
-            // fires it on its own), so the per-weapon reach does not
-            // touch it.
+            // Point defence fires on its own whatever this flag says
+            // (WeaponsSystem), at prey it picks inside its OWN reach
+            // (fire_weapon_plugin choosePointDefenseTarget): a missile
+            // flying at its ship, or a hostile PD-vulnerable ship. The
+            // flag only names the exit point's preferred target.
             if (other === undefined
                 || !npcWeaponReaches(weapon, distanceSquared)) {
                 weapon.firing = false;

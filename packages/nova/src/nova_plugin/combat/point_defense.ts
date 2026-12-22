@@ -102,12 +102,34 @@ export interface PointDefenseFirer {
     source: string;
     /** The turret's reach, squared. */
     rangeSquared: number;
+    /**
+     * How far it engages a SHIP, squared, when that differs from
+     * `rangeSquared` (POINT_DEFENSE_SHIP_REACH_FACTOR); `rangeSquared`
+     * when absent.
+     */
+    shipRangeSquared?: number;
 }
+
+/**
+ * A projectile point-defense turret engages a PD-vulnerable hostile SHIP
+ * out to this times its own reach (speed x lifetime), its rounds dying
+ * short of the hull past 1 x. MEASURED (reference "A point-defense
+ * turret against a ship out of its reach (pdrange)"): on the original an
+ * immobile hostile AI 3's PD turret fired at the player's Flags2 0x0008
+ * hull 1.11 x (360 px reach, 400 px), 1.33 x (150 at 200, and 600 at 800)
+ * its reach out, every bolt expiring short, and never 1.67 x (150 at 250)
+ * or 2.67 x (150 at 400); an absolute margin does not fit (+200 px fired,
+ * +100 did not). 1.5 is the middle of 1.33-1.67: GUESS. Missiles are held
+ * to the reach itself (unmeasured), and so is a point-defense BEAM (its
+ * drawn length; unmeasured).
+ */
+export const POINT_DEFENSE_SHIP_REACH_FACTOR = 1.5;
 
 /**
  * THE CANDIDACY RULE.
  *
- * Common to both kinds: in range, not us, not ours, not our flock's.
+ * Common to both kinds: in range (a ship's range may be the longer,
+ * POINT_DEFENSE_SHIP_REACH_FACTOR), not us, not ours, not our flock's.
  * `owner === firer.owner` is what keeps a turret from shooting its own
  * side's shots and its own carrier's other fighters; `inFlock` extends
  * that through the follow chain (our escort's bay fighters are ours
@@ -152,7 +174,9 @@ export interface PointDefenseFirer {
  */
 export function isPointDefenseCandidate(candidate: PointDefenseCandidate,
     firer: PointDefenseFirer): boolean {
-    if (candidate.distanceSquared > firer.rangeSquared) {
+    if (candidate.distanceSquared > (candidate.kind === 'fighter'
+        ? firer.shipRangeSquared ?? firer.rangeSquared
+        : firer.rangeSquared)) {
         return false;
     }
     if (candidate.uuid === firer.source || candidate.uuid === firer.owner) {
