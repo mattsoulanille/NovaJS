@@ -29,8 +29,10 @@ export * from './reputation_plugin.js';
 export * from './iff_scrambler.js';
 // iff_plugin's `Disposition` (hostile/friendly/neutral, what the HUD
 // colours) and govt_disposition's (ally/neutral/enemy, the gövt table)
-// share a name; the IFF one is what other domains read.
+// share a name; the IFF one is what other domains read as `Disposition`,
+// the gövt table's is `GovtDisposition`.
 export type { Disposition } from './iff_plugin.js';
+export type { Disposition as GovtDisposition } from './govt_disposition.js';
 
 import { Domain, domainPlugin } from '../core/index.js';
 import { ReputationPlugin } from './reputation_plugin.js';

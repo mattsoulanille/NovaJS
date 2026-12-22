@@ -18,6 +18,8 @@ import { ArmorComponent, DisabledComponent, makeShip, TargetComponent }
 import { completeEntity } from '../spawn/index.js';
 import { huntsDisabledShips } from './npc_decision.js';
 import { NpcComponent } from './npc_component.js';
+import { MissionShipComponent } from '../player/index.js';
+import { BoardedComponent } from '../ship/index.js';
 
 /**
  * An armed warship or interceptor still HUNTS its disabled enemies:
@@ -35,13 +37,21 @@ const TRADER_HULL = 'test:trader';
 const TANK_HULL = 'test:tank';
 const HUNTER_GOVT = 'test:hunters';
 const VICTIM_GOVT = 'test:victims';
+const NEUTRAL_GOVT = 'test:neutrals';
+const ALLY_GOVT = 'test:friends';
 
 function govt(id: string, overrides: Partial<GovtData>): GovtData {
     return { ...getDefaultGovtData(), id, maxOdds: 1000, ...overrides };
 }
 
 async function finishWorld(options: { plunders?: boolean,
-    player?: boolean, hunterAi?: number, unarmed?: boolean } = {}) {
+    player?: boolean, hunterAi?: number, unarmed?: boolean,
+    /** How the hunter's govt regards V1's (default: an enemy). */
+    victim?: 'enemy' | 'neutral' | 'ally',
+    /** Make V1 a live mission's special ship. */
+    missionShip?: boolean,
+    /** No live enemy V2: V1 is all there is. */
+    lone?: boolean } = {}) {
     const gameData = new MockGameData();
     const base = getDefaultShipData();
     const hull = (id: string, over: Partial<ShipData>): ShipData =>
@@ -55,12 +65,16 @@ async function finishWorld(options: { plunders?: boolean,
         strength: 1, physics: { ...base.physics, shield: 1e7, armor: 1e7 },
     }));
     gameData.data.Govt.map.set(HUNTER_GOVT, govt(HUNTER_GOVT, {
-        classes: [5], enemies: [1],
+        classes: [5], enemies: [1], allies: [3],
         flags: { ...getDefaultGovtData().flags,
             plundersBeforeDestroying: options.plunders ?? false },
     }));
     gameData.data.Govt.map.set(VICTIM_GOVT,
         govt(VICTIM_GOVT, { classes: [1], enemies: [5] }));
+    gameData.data.Govt.map.set(NEUTRAL_GOVT,
+        govt(NEUTRAL_GOVT, { classes: [2] }));
+    gameData.data.Govt.map.set(ALLY_GOVT,
+        govt(ALLY_GOVT, { classes: [3] }));
     const world = await makeSystem('test:system', gameData, undefined,
         { npcs: false });
 
@@ -79,7 +93,13 @@ async function finishWorld(options: { plunders?: boolean,
     // V1, the trader, at 300 px: the nearer enemy, attacked first. The
     // player variant has no NPC brain and a legal record, as a player has.
     await addShip('v1', TRADER_HULL, 300, ship => {
-        ship.components.set(GovtComponent, { id: VICTIM_GOVT });
+        ship.components.set(GovtComponent, { id: {
+            enemy: VICTIM_GOVT, neutral: NEUTRAL_GOVT, ally: ALLY_GOVT,
+        }[options.victim ?? 'enemy'] });
+        if (options.missionShip) {
+            ship.components.set(MissionShipComponent,
+                { mission: 'test:mission', owner: 'some player' });
+        }
         if (options.player) {
             ship.components.set(LegalRecordsComponent, new Map());
         } else {
@@ -87,10 +107,12 @@ async function finishWorld(options: { plunders?: boolean,
         }
     });
     // V2, a live, unkillable warship 900 px the other way.
-    await addShip('v2', TANK_HULL, -900, ship => {
-        ship.components.set(GovtComponent, { id: VICTIM_GOVT });
-        ship.components.set(NpcComponent, { aiType: 3 });
-    });
+    if (!options.lone) {
+        await addShip('v2', TANK_HULL, -900, ship => {
+            ship.components.set(GovtComponent, { id: VICTIM_GOVT });
+            ship.components.set(NpcComponent, { aiType: 3 });
+        });
+    }
     await addShip('hunter', HUNTER_HULL, 0, ship => {
         ship.components.set(GovtComponent, { id: HUNTER_GOVT });
         ship.components.set(NpcComponent, { aiType: options.hunterAi ?? 3 });
@@ -174,4 +196,89 @@ describe('a warship hunts its disabled enemies', () => {
         // Off him: on to the live V2 now, his board after (npc_plunder).
         expect(hunter(world).target).not.toBe('v1');
     });
+});
+
+/**
+ * gövt Flags 0x1000: an armed plunderer FINISHES every disabled ship it
+ * does not count as an ally, not only its enemies' (reference "NPC plunder
+ * of disabled ships (npcplunder)", 2026-12-21): the stock Association
+ * (0x1000, at war with the pirate classes only) destroyed a disabled
+ * trader of a NEUTRAL govt (n1, st) as it did an enemy's (p1), while the
+ * same warship in a govt without the flag left the neutral hulk alone
+ * (ctl). It never docked on an NPC hulk.
+ */
+describe('a plundering warship finishes any non-ally hulk (npcplunder)', () => {
+    it('shoots a disabled NEUTRAL trader it never quarrelled with',
+        async () => {
+            const world = await finishWorld({ plunders: true,
+                victim: 'neutral', lone: true });
+            run(world, 2000);
+            // Alive, the neutral trader is nobody's target.
+            expect(hunter(world).target).not.toBe('v1');
+            disable(world);
+            run(world, 4000);
+            expect(hunter(world).npc.mode).toBe('attack');
+            expect(hunter(world).target).toBe('v1');
+            expect(hunter(world).npc.mode).not.toBe('board');
+        });
+
+    it('leaves the neutral hulk alone without the flag (the control)',
+        async () => {
+            const world = await finishWorld({ victim: 'neutral', lone: true });
+            disable(world);
+            run(world, 4000);
+            expect(hunter(world).target).not.toBe('v1');
+        });
+
+    it('leaves an ALLY\'s hulk alone', async () => {
+        const world = await finishWorld({ plunders: true, victim: 'ally', lone: true });
+        disable(world);
+        run(world, 4000);
+        expect(hunter(world).target).not.toBe('v1');
+    });
+
+    it('leaves a neutral live mission ship\'s hulk alone ("non-mission")',
+        async () => {
+            const world = await finishWorld({ plunders: true,
+                victim: 'neutral', lone: true, missionShip: true });
+            disable(world);
+            run(world, 4000);
+            expect(hunter(world).target).not.toBe('v1');
+        });
+
+    it('is for ARMED warships (AI 3) only', async () => {
+        for (const options of [{ unarmed: true }, { hunterAi: 4 }]) {
+            const world = await finishWorld({ plunders: true,
+                victim: 'neutral', lone: true, ...options });
+            disable(world);
+            run(world, 4000);
+            expect(hunter(world).target)
+                .withContext(JSON.stringify(options)).not.toBe('v1');
+        }
+    });
+
+    it('boards a disabled NEUTRAL player instead of shooting him (cell pl)',
+        async () => {
+            const world = await finishWorld({ plunders: true,
+                victim: 'neutral', lone: true, player: true });
+            disable(world);
+            run(world, 1000);
+            expect(hunter(world).npc.mode).toBe('board');
+            expect(hunter(world).npc.boardTarget).toBe('v1');
+            expect(hunter(world).target).not.toBe('v1');
+        });
+
+    it('finishes a disabled player once somebody else has robbed him',
+        async () => {
+            // Cell pl: after "... stolen!" the Association warships made
+            // passes through him and "Ship destroyed." came 17 s later.
+            const world = await finishWorld({ plunders: true,
+                victim: 'neutral', lone: true, player: true });
+            disable(world);
+            world.entities.get('v1')!.components.set(BoardedComponent,
+                { boarder: 'another pirate', plundered: true });
+            run(world, 2000);
+            expect(hunter(world).npc.mode).toBe('attack');
+            expect(hunter(world).target).toBe('v1');
+        });
 });

@@ -1024,7 +1024,7 @@ describe('npcPlunderEligible (gövt Flags 0x1000)', () => {
     const warship = { aiType: 3, plundersBeforeDestroying: true };
     const hulk = {
         aiType: 1, disabled: true, plunderSpent: false,
-        missionShip: false, controlled: false, hostile: true,
+        missionShip: false, controlled: false, disposition: 'enemy' as const,
     };
 
     it('lets a warship of a plundering govt board a disabled enemy trader',
@@ -1068,7 +1068,9 @@ describe('npcPlunderEligible (gövt Flags 0x1000)', () => {
             .toBeFalse();
         expect(npcPlunderEligible(warship, { ...hulk, disabled: false }))
             .toBeFalse();
-        expect(npcPlunderEligible(warship, { ...hulk, hostile: false }))
+        expect(npcPlunderEligible(warship, { ...hulk, disposition: 'neutral' }))
+            .toBeFalse();
+        expect(npcPlunderEligible(warship, { ...hulk, disposition: 'ally' }))
             .toBeFalse();
         expect(npcPlunderEligible(warship, { ...hulk, plunderSpent: true }))
             .toBeFalse();
@@ -1080,6 +1082,14 @@ describe('npcPlunderEligible (gövt Flags 0x1000)', () => {
         // off and this spec tracks it rather than the Bible.
         expect(npcPlunderEligible(warship, { ...hulk, controlled: true }))
             .toEqual(NPC_PLUNDER_TAKES_FROM_PLAYERS);
+    });
+
+    it('robs a disabled player it is merely neutral to, never an ally '
+        + '(reference npcplunder, cell pl)', () => {
+        expect(npcPlunderEligible(warship,
+            { ...hulk, controlled: true, disposition: 'neutral' })).toBeTrue();
+        expect(npcPlunderEligible(warship,
+            { ...hulk, controlled: true, disposition: 'ally' })).toBeFalse();
     });
 });
 

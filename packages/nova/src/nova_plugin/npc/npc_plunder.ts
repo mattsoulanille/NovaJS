@@ -1,4 +1,5 @@
 import { MovementState } from 'nova_ecs/plugins/movement_plugin';
+import type { GovtDisposition } from '../reputation/index.js';
 import { STANDARD_COMMODITY_BASE_PRICES } from '../ship/index.js';
 
 // --- NPC plundering of disabled hulks (gövt Flags 0x1000) ---
@@ -34,6 +35,12 @@ import { STANDARD_COMMODITY_BASE_PRICES } from '../ship/index.js';
 //    see below). The player's HULL type does not matter (a warship-type
 //    player hull was plundered the same way), and the Bible's "before
 //    destroying them" did not happen: the pirate left him disabled.
+//    Not only an ENEMY player: the stock Association robbed a disabled
+//    player it was neutral to, and then its warships destroyed him
+//    (reference "NPC plunder of disabled ships (npcplunder)", cell pl).
+//  - NPC hulks are not boarded by an ARMED plunderer: it shoots every
+//    non-ally one until it is destroyed (npcPlunderFinishesHulk; the same
+//    reference, cells n1 / st / p1 against the control ctl).
 //  - DISABLED FIRST: the flag says only "before destroying them", but the
 //    original's pirate fired until "Ship disabled.", stopped, and boarded
 //    (reference A9, wave 38). Boarding in NovaJS is defined against a
@@ -60,6 +67,14 @@ export const NPC_PLUNDER_BOARDER_AI_TYPES: ReadonlySet<number> = new Set([3]);
  * "trader-type" victims.
  */
 export const NPC_PLUNDER_VICTIM_AI_TYPES: ReadonlySet<number> = new Set([1, 2]);
+/**
+ * Which disabled NPCs an armed plunderer finishes (npcPlunderFinishesHulk):
+ * every AI type, not only the boarding rule's "trader-type". MEASURED for
+ * AI 1 (npcplunder n1, p1, st, f1) and AI 3 (n3: a disabled warship-type hulk
+ * of a neutral govt, destroyed about 4.5 s after the first pass);
+ * AI 2 and 4 are a GUESS by the same rule.
+ */
+export const NPC_FINISH_VICTIM_AI_TYPES: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 /**
  * Whether NPCs plunder ships somebody is FLYING. The corrected Bible text
  * says gövt Flags 0x1000 includes the player, and Matthew's ruling agrees:
@@ -258,22 +273,103 @@ export function npcPlunderEligible(boarder: {
     missionShip: boolean,
     /** Somebody is flying it (ControlledByComponent). */
     controlled: boolean,
-    /** The boarder's government calls it an enemy. */
-    hostile: boolean,
+    /** How the boarder's government regards it (govtDispositionTo). */
+    disposition: GovtDisposition,
 }): boolean {
     if (!npcPlundersHulks(boarder.aiType,
         boarder.plundersBeforeDestroying)) {
         return false;
     }
-    if (!victim.disabled || victim.plunderSpent || victim.missionShip
-        || !victim.hostile) {
+    if (!victim.disabled || victim.plunderSpent || victim.missionShip) {
         return false;
     }
     if (victim.controlled) {
-        return NPC_PLUNDER_TAKES_FROM_PLAYERS;
+        // ANY disabled player it does not count as an ally, not only an
+        // enemy: MEASURED (reference "NPC plunder of disabled ships
+        // (npcplunder)", cell pl): two warships of the stock Association
+        // (gövt 176: 0x1000, not xenophobic, the player a clean neutral
+        // they never fired on) came to a player who had disabled HIMSELF,
+        // one sat on him and "20 tons of cargo and 7,650 credits
+        // stolen!". GUESS: an ally is left alone.
+        return NPC_PLUNDER_TAKES_FROM_PLAYERS
+            && victim.disposition !== 'ally';
     }
-    return victim.aiType !== undefined
+    // An NPC hulk is boarded only by a plunderer that cannot shoot it
+    // (an armed one finishes it instead: npcPlunderFinishesHulk), and
+    // only an enemy's (GUESS, unmeasured: the unarmed cell u1 never met
+    // its hulk).
+    return victim.disposition === 'enemy' && victim.aiType !== undefined
         && NPC_PLUNDER_VICTIM_AI_TYPES.has(victim.aiType);
+}
+
+/**
+ * ============================================================================
+ * A plunderer FINISHES every other disabled ship it comes across
+ * ============================================================================
+ *
+ * MEASURED (docs/reference_experiments.md, "NPC plunder of disabled ships
+ * (npcplunder)", 2026-12-21; Matthew's playtest: "assoc ships are not
+ * plundering disabled ships"). On the original, an ARMED AI 3 of a 0x1000
+ * government goes after a disabled ship of any government it does not
+ * count as an ally, not only its enemies, and shoots it until it is
+ * destroyed. It never docks on an NPC hulk:
+ *  - n1: an Association warship (gövt 176; its enemies are the pirate and
+ *    Marauder classes only) arrived 12 s into the run, made strafing passes
+ *    through a disabled AI 1 trader of a NEUTRAL govt and destroyed it
+ *    10 s later, then flew off;
+ *  - st: the stock Association traffic (düde 228's own hulls) had the same
+ *    hulk under fire at the take-off and destroyed it within 2 s;
+ *  - p1: a disabled trader of the stock Pirate govt (an Association enemy):
+ *    destroyed within 4 s;
+ *  - n3: a disabled AI 3 (warship-type) hulk of the neutral govt:
+ *    destroyed about 4.5 s after the first pass;
+ *  - f1: a disabled Federation (gövt 128) trader: two Association
+ *    warships closed on it and destroyed it within about 3 s, no dock;
+ *  - ctl, the control: the same warship in a govt WITHOUT 0x1000 (kit
+ *    gövt 360) passed the neutral hulk again and again for 150 s and never
+ *    destroyed it.
+ * With distarget (2026-11-30: the stock Pirate govt destroys a disabled
+ * Federation trader, no stop), the NPC side of the flag's "plunder ...
+ * before destroying them" is, as far as anyone can see, the destroying.
+ *
+ * A disabled PLAYER is boarded first (npcPlunderEligible); once his one
+ * plunder is spent he is a hulk like any other to every plunderer except
+ * the one that robbed him, which lets him go (npc/let_go.ts; reference A9,
+ * wave 38: a lone pirate never shot him again). MEASURED (pl): with two
+ * Association warships about, after the take both made passes through
+ * him and "Ship destroyed." came 17 s later. GUESS: which of the two
+ * fired is not told apart (two identical discs).
+ *
+ * Scope: the finisher is AI 3 (NPC_PLUNDER_BOARDER_AI_TYPES; every stock
+ * Association düde is AI 3), armed (an unarmed one hunts nobody), and not a mission
+ * special ship of a live mission (the flag's "non-mission"; GUESS for the
+ * finishing). NPC_FINISH_VICTIM_AI_TYPES says which hulks.
+ */
+export function npcPlunderFinishesHulk(boarder: {
+    aiType: number, plundersBeforeDestroying: boolean | undefined,
+    armed: boolean,
+}, victim: {
+    /** The hulk's NpcComponent aiType; undefined for a player's ship. */
+    aiType: number | undefined,
+    missionShip: boolean,
+    /** Somebody is flying it (ControlledByComponent). */
+    controlled: boolean,
+    /** A player's one plunder is already spent (plunderSpent). */
+    plunderSpent: boolean,
+    disposition: GovtDisposition,
+}): boolean {
+    if (!boarder.armed || !npcPlundersHulks(boarder.aiType,
+        boarder.plundersBeforeDestroying)) {
+        return false;
+    }
+    if (victim.missionShip || victim.disposition === 'ally') {
+        return false;
+    }
+    if (victim.controlled) {
+        return victim.plunderSpent;
+    }
+    return victim.aiType === undefined
+        || NPC_FINISH_VICTIM_AI_TYPES.has(victim.aiType);
 }
 
 /**
@@ -352,7 +448,7 @@ export function npcPlunderSparesVictim(firer: {
     controlled: boolean,
 }): boolean {
     return victim.controlled && npcPlunderEligible(firer,
-        { ...victim, disabled: true, hostile: true });
+        { ...victim, disabled: true, disposition: 'enemy' });
 }
 
 /**
