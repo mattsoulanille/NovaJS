@@ -43369,6 +43369,122 @@ held from 11 s: 0 through the tint and 11 s past it, then 1 a frame),
 frame as the charge drains). `d206` failed on a scenario bug (a negative
 wait) and was not rerun (k206 covers the Argosy).
 
+### Landing on an uninhabited planet (uninhab), NOVAREF_OWNER=uninhab: no traffic control at all: the first `l` inside the window LANDS (no "Cleared to land" first), the press that selects one from far out says only "You're too far away to land on this planet." (never "... traffic control reads you. Begin initial approach."); the spaceport has no Mission BBS and no Recharge whatever its flags (a 0x20 planet with bar / outfitter / shipyard / commodity flags shows those buttons); missions still offer, drop off, pick up and complete there (2026-12-22)
+
+**Question** (Matthew's playtest with a plug-in; both planets spöb Flags
+0x0020 "uninhabited"): NovaJS showed a Mission BBS button on landing, and
+`l` printed "<name> traffic control reads you. Begin initial approach.".
+What does the original do? Already known: hailing an uninhabited landable
+stellar gives "No response." and no comm (Remeasure, "RR Empty Rock");
+Spica (spöb 172, Flags 0x21) is a radar ring and its map entry reads
+"Ports: None" (wave 24). Nothing measured the landing itself.
+
+**Rig.** STOCK data plus a run-only plug-in of missions only
+(`scripts/novaref/kits/zu_uninhab.mjs`: mïsn 960-964 above the stock
+maximum 918, dësc 5500-5511, bits 9400-9404; no test kit loaded). The stock
+Horizon system (sÿst 161): Greenwich (spöb 185, inhabited: bar,
+outfitter, commodities) at (0, 0) and its moons Chronos (186, Flags 0x21,
+at 20,150) and Hourglass (187, 0x21, at -150,20); next door Spica (sÿst
+144: Spica 172, 0x21, at 0,0, and a wormhole 9,800 px out). Missions: 960
+"UNH Drop Hourglass" (Greenwich BBS; 1 t Food loaded at accept, dropped
+and completed at Hourglass: TravelStel 187, ReturnStel -1), 961 "UNH
+Pickup Chronos" (Greenwich BBS; cargo picked up at Chronos, PickupMode 1,
+returned to Greenwich), 962 (AvailStel 187, AvailLoc 3: a landing offer),
+963 (AvailStel 187, BBS), 964 (AvailStel 187, bar). Pilots from the
+2026-12-16 base: a Shuttle at Greenwich; after accepting 960 / 961 there,
+the pulled pilot re-pointed (pilot-make `stellar`) at Hourglass (`p3`,
+fuel full) or Chronos (`p3c`, fuel 100 of 300); Enter Ship puts the ship
+on its stellar. Variant `kits/zu_uninhab_svc.mjs` overrides Hourglass to
+Flags 0x1000006F (land, commodities with a food tier, outfitter,
+shipyard, UNINHABITED, bar), pilot `p4` (Hourglass, fuel 100). Driven by
+hand through `loops/interactive.mjs`; the status lines read off the
+recordings (`sheet_a/b/c.png`).
+
+| where | press / screen | original |
+|---|---|---|
+| Greenwich (inhabited control), on it after Enter Ship | 1st `l` | "Cleared to land, uninhab. Welcome to Greenwich."; the 2nd `l` lands |
+| Hourglass, on it after Enter Ship | 1st `l` | **lands at once**: the landing screen 0.3 s after the press, no status line before it |
+| Hourglass, just after a Leave (nav "No Destination") | 1st `l` | lands at once again |
+| Chronos, just after a Leave | 1st `l` | lands at once (landing screen 0.2-0.3 s after) |
+| Spica, from the jump arrival (nav off before) | the `l` that selects Spica | **"You're too far away to land on this planet."** |
+| Spica, three more presses while coasting past | `l` x3 | "You're too far away to land on this planet." each |
+| Horizon, from the jump arrival (selects Chronos, the nearest) | `l` | "You're too far away to land on this planet." |
+| Hourglass, selected by a CLICK from Greenwich (150 px), then `l` | `l` | "You're too far away to land on this planet." (the click selects silently) |
+| take-offs | | "Departing Hourglass on July 1st, 1177 NC.", "Launching from Hourglass ...", "Blasting off from Chronos ..." (the usual drawn leads) |
+
+| spaceport | buttons | other |
+|---|---|---|
+| Greenwich (land, commodities, outfitter, bar) | Bar, Mission BBS, Trade Center, Outfitter, Leave | |
+| Hourglass (0x21), fuel full | **Leave only**; the picture, the name bar, the description | `b`, `t`, `s`, `o`, `r` and a click on the BBS's empty slot: pixel-identical shots (nothing opens); `m` opens the star map (Spica grey, "Uninhabited System", "Ports: None"; Horizon "Ports: Greenwich") |
+| Chronos (0x21), fuel 100 of 300 | **Leave only: no Recharge** | `r` did nothing; after the Leave the fuel gauge and the credits (100,000) were unchanged |
+| Hourglass at 0x1000006F, fuel 100 of 300 | **Bar, Trade Center, Shipyard, Outfitter, Leave: no Mission BBS, no Recharge** | the bar opened (Hire Escort, Gamble, Holovid) and made the bar offer 964 |
+
+Missions at an uninhabited planet (Hourglass / Chronos, 0x21): 960's
+drop-off text ("UNH 960 DROP-OFF at Hourglass.", the cargo gone) and its
+completion ("UNH 960 COMPLETE at Hourglass.", credits 100,000 -> 101,000)
+came up on landing, then 962's landing offer (No / Yes; Yes gave its
+brief); 961's load text ("UNH 961 LOAD at Chronos.") came up at Chronos
+and the cargo was loaded. With the services variant the same sequence
+ran, and the bar's mission was offered.
+
+**Findings.**
+1. **An uninhabited planet has no traffic control.** `l` never prints a
+   request line ("<name> traffic control reads you" / "Landing request
+   received ... Begin initial approach.") or a clearance ("Cleared to
+   land ..."). The press that selects it is answered at once like any
+   later press: inside the landing window it lands (the first press, where
+   an inhabited port's first press only clears), outside it "You're too
+   far away to land on this planet." (and "too fast" when moving, as
+   NovaJS's browser run on Spica showed with the same coast). The same as
+   a wormhole's first `l` (wave 25).
+2. **No Mission BBS and no Recharge at an uninhabited planet, whatever its
+   other flags**; Bar, Trade Center, Shipyard and Outfitter follow their
+   own flags as anywhere. `r` buys nothing there (the tank stays short).
+   The BBS's empty slot does nothing when clicked.
+3. **Missions work there**: drop-off, pickup and completion texts, the
+   pay, and landing (AvailLoc 3) and bar (AvailLoc 1) offers. (Stock data
+   has no TravelStel -3 mission; -3 freezes to a specific uninhabited
+   planet at the offer, so these explicit TravelStel rigs cover it.)
+
+**NovaJS (main 2c5689f4):** `stellarUsesClearance`
+(`N/nova_plugin/travel/planet_plugin.ts`) gave every non-wormhole stellar
+the clearance step, so an uninhabited planet requested / cleared like a
+port; `spaceport.ts` built the Mission BBS on every landing and offered
+Recharge wherever fuel was missing.
+
+**Applied** (branch `t3/uninhabited-planets-bbs-and-traffic`):
+- `stellarUsesClearance` is false for an uninhabited NON-GATE stellar, and
+  AttemptLandingSystem answers its selecting press at once (the wormhole
+  path): too far / too fast / lands; no LandingRequestEvent, no
+  LandingClearedEvent; the landing autopilot aims at the window alone
+  (`stellarApproachRange`) and its first press lands. Hypergates keep the
+  gate rules whatever their flags (GUESS: the stock working gates are
+  inhabited 0x11 stations; the synthetic data's 0x21 gates are unmeasured).
+- `spaceport.ts`: `stellarHasMissionBBS` (false when uninhabited) hides the
+  Mission BBS and stands its key down; `sellsFuel` hides Recharge and
+  makes `r` (and an auto-refueller, GUESS) buy nothing there.
+- Specs: `planet_plugin_test.ts` "an uninhabited planet has no traffic
+  control (uninhab)" (6), `spaceport_facilities_test.ts` "an uninhabited
+  stellar (uninhab)" (4); the Kestrel request-line specs now make Kestrel
+  Rock (synthetic, 0x21) an inhabited port, which is what they test.
+- Browser check `packages/nova/scripts/uninhabited_landing_browser.mjs`
+  (stock data, NOVA_DATA_PATH): Hourglass shows only Leave and `n` / `b` /
+  `r` open nothing; the first `l` after the Leave lands with no line;
+  arriving in Spica, the selecting `l` and the next say "You're too far
+  away to land on this planet."; Spica with fuel 200 / 300 shows only
+  Leave and `r` buys nothing; Greenwich keeps Mission BBS and Recharge; no
+  page errors.
+
+**Evidence:** `~/.local/share/novaref/evidence/20261222-uninhab/`:
+`runs/20261222-003111-uninhab_i` (Greenwich first `l`, the click
+selection, the BBS), `-003614-` / `-004004-` (accepting 960),
+`-004232-uninhab_i` (Hourglass: landing, dialogs, Leave-only port, keys,
+map, re-landing, Spica and Horizon arrivals; `recording.mp4`),
+`-004747-uninhab_i` (Chronos: load text, no Recharge at fuel 100),
+`-005129-uninhab_svc` (the 0x1000006F variant); `sheet_a/b/c.png` (status
+lines off the recordings); `browser/` (NovaJS screenshots); `pilots/`,
+`scen/`, `tools/` (`ask.mjs`, `br.py`).
+
 ## Pending
 
 | id | question | status |
