@@ -622,12 +622,40 @@ function getOrBuildEntitySnapCache(
     return cache;
 }
 
+/**
+ * The component values an entity's snapshots are taken from, looked up once:
+ * replacing one ends the cache's life (`_structVersion`), and so this. Kept
+ * by the entity (`_snapLive`), never by a snapshot.
+ */
+interface LiveComponents {
+    readonly cache: EntitySnapCache;
+    readonly movement: MovementState | undefined;
+    /** Laid out like the cache's `mutableSpecs`. */
+    readonly mutable: readonly unknown[];
+}
+
+/** For an entity whose cache is up to date. */
+function liveComponents(entity: Entity, cache: EntitySnapCache): LiveComponents {
+    const existing = entity._snapLive as LiveComponents | undefined;
+    if (existing?.cache === cache) {
+        return existing;
+    }
+    const comps = entity.components;
+    const live: LiveComponents = {
+        cache,
+        movement: cache.hasPackedMovement
+            ? comps.get(MovementStateComponent) : undefined,
+        mutable: cache.mutableSpecs.map(({ component }) => comps.get(component)),
+    };
+    entity._snapLive = live;
+    return live;
+}
+
 function captureOneMutable(
     serializer: Serializer | undefined,
-    comps: Entity['components'],
+    data: unknown,
     spec: MutableSpec,
 ): unknown {
-    const data = comps.get(spec.component);
     if (spec.kind !== SPEC_CODEC) {
         return spec.save!(data);
     }
@@ -1200,26 +1228,27 @@ export function snapshotWorld(world: World): WorldSnapshot {
         orders[idx] = entity.insertionOrder;
         names[idx] = entity.name;
         caches[idx] = cache;
-        const comps = entity.components;
+        const live = liveComponents(entity, cache);
         if (cache.hasPackedMovement) {
             if (movData === undefined) {
                 movData = new Float64Array(expectedCount * MOV_STRIDE);
             }
             movExtras = packMovementState(
-                comps.get(MovementStateComponent)!, movData, idx * MOV_STRIDE, idx, movExtras);
+                live.movement!, movData, idx * MOV_STRIDE, idx, movExtras);
         }
         const specs = cache.mutableSpecs;
         const len = specs.length;
         if (len > 0) {
-            m0[idx] = captureOneMutable(serializer, comps, specs[0]!);
+            const mutable = live.mutable;
+            m0[idx] = captureOneMutable(serializer, mutable[0], specs[0]!);
             if (len > 1) {
-                m1[idx] = captureOneMutable(serializer, comps, specs[1]!);
+                m1[idx] = captureOneMutable(serializer, mutable[1], specs[1]!);
                 if (len > 2) {
-                    m2[idx] = captureOneMutable(serializer, comps, specs[2]!);
+                    m2[idx] = captureOneMutable(serializer, mutable[2], specs[2]!);
                     if (len > 3) {
                         const rest = new Array<unknown>(len - 3);
                         for (let i = 3; i < len; i++) {
-                            rest[i - 3] = captureOneMutable(serializer, comps, specs[i]!);
+                            rest[i - 3] = captureOneMutable(serializer, mutable[i], specs[i]!);
                         }
                         if (mRest === undefined) {
                             mRest = new Map<number, unknown[]>();
