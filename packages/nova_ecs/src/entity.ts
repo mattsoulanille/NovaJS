@@ -116,6 +116,8 @@ export class Entity {
     _structVersion = 0;
     /** @internal Per-entity snapshot classification cache managed by snapshot_plugin.ts. */
     _snapCache?: unknown;
+    /** @internal The live values its snapshots are taken from, managed by snapshot_plugin.ts. */
+    _snapLive?: unknown;
     /** @internal What the derived components were derived from, managed by snapshot_plugin.ts. */
     _derivedFrom?: unknown;
     /** @internal Per-entity hash metadata cache managed by world_hash.ts. */

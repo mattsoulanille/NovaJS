@@ -130,6 +130,9 @@ export class EntityMapWithEvents extends EventMap<string, Entity>
 
     private put(uuid: string, entity: Entity, current: Entity | undefined,
         order: number, silent: boolean) {
+        // (Under another uuid without having been deleted first.)
+        const renumbered = entity._owner === this
+            && entity.insertionOrder !== order;
         // This is the only place where the entity's uuid should be set.
         // 'uuid' is marked as readonly to avoid accidentally setting it elsewhere.
         (entity as { uuid: string }).uuid = uuid;
@@ -144,6 +147,9 @@ export class EntityMapWithEvents extends EventMap<string, Entity>
 
         for (const listener of this.fastListeners) {
             listener.onEntitySet?.(uuid, entity, current, silent);
+            if (renumbered) {
+                listener.onEntitiesRenumbered?.();
+            }
         }
 
         const ev = this.entityEvents;
