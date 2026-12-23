@@ -105,6 +105,29 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
     private resources: Map<UnknownResource, unknown>;
     private wrappedResult: ArgsToData<Args>[] = [];
     private resultValid = false;
+    /**
+     * Whether results are kept by row: `wrappedResult[i]` is the result of
+     * `rowEntities[i]`, whose insertionOrder is `rowOrders[i]` (ascending).
+     * A change marks its row, found by its order, and the next getResult
+     * mends what is marked, instead of visiting every member. Only for a
+     * query whose every member has a result and whose arguments resolve
+     * without running anyone's code (which could change the rows meanwhile);
+     * the others keep every result in `entityResults`.
+     */
+    private readonly byRow: boolean;
+    /** The rows are those of the last refill, but for what is marked since. */
+    private rowsLive = false;
+    /** Undefined: the entity left. */
+    private readonly rowEntities: (Entity | undefined)[] = [];
+    private readonly rowOrders: number[] = [];
+    /** Rows whose result is out of date. */
+    private readonly rowStale: boolean[] = [];
+    private staleRows = 0;
+    private leftRows = 0;
+    /** The first row that is stale or left. */
+    private firstMarked = Infinity;
+    /** Who joined since, in any order; some may have left again. */
+    private joined: Entity[] = [];
     private readonly readsStep: boolean;
     /** @internal Current designated component bucket in QueryCache (if any). */
     designatedComponent: UnknownComponent | undefined;
@@ -193,6 +216,11 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
             this.slotKinds = kinds;
             this.slotTargets = targets;
         }
+        this.byRow = this.slotKinds !== undefined
+            && !this.slotKinds.includes(SLOT_FALLBACK)
+            && !this.slotKinds.includes(SLOT_ECS_EVENT)
+            && query.queries.every(nested =>
+                (queryCache.get(nested) as CachedQueryCacheEntry).byRow);
 
         // Entity and component events are dispatched by the QueryCache,
         // which routes each component event only to the entries whose
@@ -213,8 +241,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
                 }
                 this.resources.set(resource, val);
                 // Resources are global, so delete all cached results for entities.
-                this.entityResults.clear();
-                this.resultValid = false;
+                this.dropResults();
             });
         // Only an optionally-read resource (`Optional(R)`) can be deleted
         // under a live system (World.removeResource refuses a required
@@ -228,8 +255,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
                     }
                 }
                 if (changed) {
-                    this.entityResults.clear();
-                    this.resultValid = false;
+                    this.dropResults();
                 }
             });
 
@@ -253,6 +279,9 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
      */
     private addMember(uuid: string, entity: Entity) {
         if (!this.entities.has(uuid)) {
+            if (this.rowsLive) {
+                this.joined.push(entity);
+            }
             const order = entity.insertionOrder;
             if (order < this.maxOrder) {
                 this.orderDirty = true;
@@ -283,6 +312,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
     onEntitiesRenumbered() {
         this.orderDirty = true;
         this.resultValid = false;
+        this.dropRows();
         // (Until the re-sort, which finds the highest.)
         this.maxOrder = Infinity;
     }
@@ -291,6 +321,77 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
     dropResults() {
         this.entityResults.clear();
         this.resultValid = false;
+        this.dropRows();
+    }
+
+    private dropRows() {
+        if (this.rowsLive) {
+            this.rowsLive = false;
+            this.rowEntities.length = 0;
+            this.rowOrders.length = 0;
+            this.rowStale.length = 0;
+            this.staleRows = 0;
+            this.leftRows = 0;
+            this.firstMarked = Infinity;
+            this.joined = [];
+        }
+    }
+
+    /** The row of an entity, or -1 if it has none (it may have joined since). */
+    private rowOf(entity: Entity): number {
+        const order = entity.insertionOrder;
+        const orders = this.rowOrders;
+        let low = 0;
+        let high = orders.length - 1;
+        while (low <= high) {
+            const middle = (low + high) >> 1;
+            const other = orders[middle]!;
+            if (other === order) {
+                return this.rowEntities[middle] === entity ? middle : -1;
+            }
+            if (other < order) {
+                low = middle + 1;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return -1;
+    }
+
+    /** Forgets what was cached for an entity, which is still a member. */
+    private markStale(entity: Entity) {
+        if (this.entityResults.size > 0) {
+            this.entityResults.delete(entity);
+        }
+        this.resultValid = false;
+        if (this.rowsLive) {
+            const row = this.rowOf(entity);
+            if (row >= 0 && !this.rowStale[row]) {
+                this.rowStale[row] = true;
+                this.staleRows++;
+                this.firstMarked = Math.min(this.firstMarked, row);
+            }
+        }
+    }
+
+    /** Forgets what was cached for an entity, which is no longer a member. */
+    private markLeft(entity: Entity) {
+        if (this.entityResults.size > 0) {
+            this.entityResults.delete(entity);
+        }
+        this.resultValid = false;
+        if (this.rowsLive) {
+            const row = this.rowOf(entity);
+            if (row >= 0) {
+                if (this.rowStale[row]) {
+                    this.rowStale[row] = false;
+                    this.staleRows--;
+                }
+                this.rowEntities[row] = undefined;
+                this.leftRows++;
+                this.firstMarked = Math.min(this.firstMarked, row);
+            }
+        }
     }
 
     onEntitySet(uuid: string, entity: Entity) {
@@ -298,6 +399,10 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         if (this.supported(entity)) {
             if (prev === entity) {
                 return;
+            }
+            if (prev !== undefined) {
+                // (A new entity in the old one's place, in its order too.)
+                this.dropRows();
             }
             this.addMember(uuid, entity);
         } else if (prev === undefined) {
@@ -307,7 +412,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
             this.entities.delete(uuid);
         }
         if (prev !== undefined) {
-            this.entityResults.delete(prev);
+            this.markLeft(prev);
         }
         this.entityResults.delete(entity);
         this.resultValid = false;
@@ -318,20 +423,19 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         // beats re-testing supportsEntity: only a deleted MEMBER
         // invalidates the cached result list.
         if (this.entities.delete(uuid)) {
-            this.resultValid = false;
+            this.markLeft(entity);
+        } else {
+            this.entityResults.delete(entity);
         }
-        this.entityResults.delete(entity);
     }
 
     onComponentAdded(uuid: string, entity: Entity) {
         if (this.supported(entity)) {
             this.addMember(uuid, entity);
-            this.entityResults.delete(entity); // for `Optional` etc.
-            this.resultValid = false;
+            this.markStale(entity); // for `Optional` etc.
         } else if (this.entities.delete(uuid)) {
             // Excluded component added to an existing member.
-            this.entityResults.delete(entity);
-            this.resultValid = false;
+            this.markLeft(entity);
         }
     }
 
@@ -339,27 +443,23 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         if (this.entities.get(entity.uuid) !== entity) {
             return;
         }
-        this.entityResults.delete(entity);
-        this.resultValid = false;
+        this.markStale(entity);
     }
 
     onComponentDeleted(uuid: string, entity: Entity,
         component: UnknownComponent) {
         if (this.query.components.has(component)) {
             if (this.entities.delete(uuid)) {
-                this.entityResults.delete(entity);
-                this.resultValid = false;
+                this.markLeft(entity);
             }
         } else if (this.query.excludedBinSet !== undefined
             && this.query.excludedComponents.has(component)) {
             if (this.supported(entity)) {
                 this.addMember(uuid, entity);
-                this.entityResults.delete(entity);
-                this.resultValid = false;
+                this.markStale(entity);
             }
         } else if (this.entities.get(uuid) === entity) {
-            this.entityResults.delete(entity);
-            this.resultValid = false;
+            this.markStale(entity);
         }
     }
 
@@ -374,7 +474,14 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         refreshNestedQueries: boolean,
         event?: readonly [EcsEvent<unknown>, unknown]): ArgsToData<Args> | undefined {
         if (cacheable) {
-            const cached = this.entityResults.get(entity);
+            let cached = this.entityResults.size > 0
+                ? this.entityResults.get(entity) : undefined;
+            if (cached === undefined && this.rowsLive) {
+                const row = this.rowOf(entity);
+                if (row >= 0 && !this.rowStale[row]) {
+                    cached = this.wrappedResult[row];
+                }
+            }
             if (cached !== undefined) {
                 if (refreshNestedQueries) {
                     const nested = this.query.queries;
@@ -385,6 +492,16 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
                 return cached;
             }
         }
+        const result = this.resolveTuple(entity, event);
+        if (cacheable && result !== undefined) {
+            this.entityResults.set(entity, result);
+        }
+        return result;
+    }
+
+    /** An entity's arguments, or undefined if one is missing. */
+    private resolveTuple(entity: Entity,
+        event?: readonly [EcsEvent<unknown>, unknown]): ArgsToData<Args> | undefined {
         try {
             const kinds = this.slotKinds;
             const len = this.query.args.length;
@@ -475,11 +592,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
                     rightResults[i] = res.right;
                 }
             }
-            const result = rightResults as unknown as ArgsToData<Args>;
-            if (cacheable) {
-                this.entityResults.set(entity, result);
-            }
-            return result;
+            return rightResults as unknown as ArgsToData<Args>;
         } catch (e) {
             if (!(e instanceof Error)) {
                 throw e;
@@ -544,8 +657,8 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
             return this.wrappedResult;
         }
 
-        const members = this.members();
         if (!cacheable) {
+            const members = this.members();
             const queryResults: QueryResults<Query<Args>> = [];
             for (const entity of members) {
                 const tuple = this.getTupleForEntity(entity, false, false, event);
@@ -560,8 +673,30 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         // otherwise, we'd have to update the references of all queries
         // that depend on this query.
         const out = this.wrappedResult;
+        if (this.byRow) {
+            if (refreshNested && this.entities.size > 0) {
+                const nested = this.query.queries;
+                for (let i = 0; i < nested.length; i++) {
+                    this.queryCache.get(nested[i]!).getResult();
+                }
+            }
+            try {
+                if (this.rowsLive) {
+                    this.mendRows();
+                } else {
+                    this.fillRows();
+                }
+            } catch (e) {
+                // Whatever is half done is done over.
+                this.rowsLive = true;
+                this.dropRows();
+                throw e;
+            }
+            this.resultValid = true;
+            return out;
+        }
         out.length = 0;
-        for (const entity of members) {
+        for (const entity of this.members()) {
             const tuple = this.getTupleForEntity(entity, true, refreshNested, event);
             if (tuple !== undefined) {
                 out.push(tuple);
@@ -570,6 +705,129 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
 
         this.resultValid = true;
         return out;
+    }
+
+    /** What an entity's row holds: every member of a `byRow` query has a result. */
+    private rowResult(entity: Entity): ArgsToData<Args> {
+        const kept = this.entityResults.size > 0
+            ? this.entityResults.get(entity) : undefined;
+        const tuple = kept ?? this.resolveTuple(entity);
+        if (tuple === undefined) {
+            throw new Error(`${entity.uuid} has no result in query ${this.query.name}`);
+        }
+        return tuple;
+    }
+
+    /** Resolves every member's row. */
+    private fillRows() {
+        const out = this.wrappedResult;
+        let count = 0;
+        for (const entity of this.members()) {
+            out[count] = this.rowResult(entity);
+            this.rowEntities[count] = entity;
+            this.rowOrders[count] = entity.insertionOrder;
+            this.rowStale[count] = false;
+            count++;
+        }
+        out.length = count;
+        this.entityResults.clear();
+        this.rowsLive = true;
+    }
+
+    /** Brings the rows up to date with what was marked and who joined. */
+    private mendRows() {
+        const out = this.wrappedResult;
+        const entities = this.rowEntities;
+        const orders = this.rowOrders;
+        const stale = this.rowStale;
+        if (this.leftRows === 0) {
+            for (let i = this.firstMarked; this.staleRows > 0; i++) {
+                if (stale[i]) {
+                    out[i] = this.rowResult(entities[i]!);
+                    stale[i] = false;
+                    this.staleRows--;
+                }
+            }
+        } else {
+            let to = this.firstMarked;
+            for (let i = to; i < entities.length; i++) {
+                const entity = entities[i];
+                if (entity === undefined) {
+                    continue;
+                }
+                out[to] = stale[i] ? this.rowResult(entity) : out[i]!;
+                entities[to] = entity;
+                orders[to] = orders[i]!;
+                stale[to] = false;
+                to++;
+            }
+            this.cutRows(to);
+            this.staleRows = 0;
+            this.leftRows = 0;
+        }
+        this.firstMarked = Infinity;
+        if (this.joined.length > 0) {
+            this.joinRows();
+        }
+        if (this.entityResults.size > 0) {
+            this.entityResults.clear();
+        }
+    }
+
+    private cutRows(length: number) {
+        this.wrappedResult.length = length;
+        this.rowEntities.length = length;
+        this.rowOrders.length = length;
+        this.rowStale.length = length;
+    }
+
+    private joinRows() {
+        const joined = this.joined;
+        this.joined = [];
+        // Nearly always already in order, and after every row.
+        let ordered = true;
+        for (let i = 1; i < joined.length && ordered; i++) {
+            ordered = joined[i - 1]!.insertionOrder < joined[i]!.insertionOrder;
+        }
+        if (!ordered) {
+            joined.sort((a, b) => a.insertionOrder - b.insertionOrder);
+        }
+        const out = this.wrappedResult;
+        const entities = this.rowEntities;
+        const orders = this.rowOrders;
+        // The rows after the first who joined are put back behind them.
+        let from = entities.length;
+        while (from > 0 && orders[from - 1]! > joined[0]!.insertionOrder) {
+            from--;
+        }
+        const laterResults = out.slice(from);
+        const laterEntities = entities.slice(from);
+        const laterOrders = orders.slice(from);
+        this.cutRows(from);
+        let later = 0;
+        const append = (entity: Entity, order: number, result: ArgsToData<Args>) => {
+            out.push(result);
+            entities.push(entity);
+            orders.push(order);
+            this.rowStale.push(false);
+        };
+        for (let i = 0; i < joined.length; i++) {
+            const entity = joined[i]!;
+            const order = entity.insertionOrder;
+            if (this.entities.get(entity.uuid) !== entity
+                || (i > 0 && joined[i - 1] === entity)) {
+                // It left again, or joined twice.
+                continue;
+            }
+            while (later < laterOrders.length && laterOrders[later]! < order) {
+                append(laterEntities[later]!, laterOrders[later]!, laterResults[later]!);
+                later++;
+            }
+            append(entity, order, this.rowResult(entity));
+        }
+        for (; later < laterOrders.length; later++) {
+            append(laterEntities[later]!, laterOrders[later]!, laterResults[later]!);
+        }
     }
 
     get valid() {
