@@ -836,10 +836,11 @@ function restoreOneMutable(
     spec: MutableSpec,
     saved: unknown,
     isExisting: boolean,
+    /** What an existing entity has now. */
+    existing: unknown = isExisting ? comps.get(spec.component) : undefined,
 ) {
     if (spec.kind !== SPEC_CODEC) {
         if (isExisting) {
-            const existing = comps.get(spec.component);
             if (existing !== undefined) {
                 if (spec.restoreInPlace !== undefined) {
                     spec.restoreInPlace(existing, saved);
@@ -884,8 +885,10 @@ function restoreEntityFromSnapAt(
     if (isExisting
         && entity._snapCache === cache
         && entity._structVersion === cache.structVersion) {
+        // (Their references: the restore writes into what they refer to, and
+        // replaces each at most once, in its turn.)
+        const { movement: existingMs, mutable } = liveComponents(entity, cache);
         if (cache.hasPackedMovement) {
-            const existingMs = comps.get(MovementStateComponent);
             if (existingMs !== undefined) {
                 restoreMovementStateInPlaceFromPacked(
                     existingMs, snapshot.movData!, idx * MOV_STRIDE, idx, snapshot.movExtras);
@@ -897,19 +900,23 @@ function restoreEntityFromSnapAt(
         if (mLen === 0) {
             return;
         }
-        restoreOneMutable(serializer, comps, mutableSpecs[0]!, snapshot.m0[idx], true);
+        restoreOneMutable(serializer, comps, mutableSpecs[0]!, snapshot.m0[idx], true,
+            mutable[0]);
         if (mLen === 1) {
             return;
         }
-        restoreOneMutable(serializer, comps, mutableSpecs[1]!, snapshot.m1[idx], true);
+        restoreOneMutable(serializer, comps, mutableSpecs[1]!, snapshot.m1[idx], true,
+            mutable[1]);
         if (mLen === 2) {
             return;
         }
-        restoreOneMutable(serializer, comps, mutableSpecs[2]!, snapshot.m2[idx], true);
+        restoreOneMutable(serializer, comps, mutableSpecs[2]!, snapshot.m2[idx], true,
+            mutable[2]);
         if (mLen > 3) {
             const rest = snapshot.mRest!.get(idx)!;
             for (let i = 3; i < mLen; i++) {
-                restoreOneMutable(serializer, comps, mutableSpecs[i]!, rest[i - 3], true);
+                restoreOneMutable(serializer, comps, mutableSpecs[i]!, rest[i - 3], true,
+                    mutable[i]);
             }
         }
         return;

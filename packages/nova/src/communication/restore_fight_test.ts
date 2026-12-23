@@ -6,6 +6,7 @@ import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { Random } from 'nova_ecs/plugins/random_plugin';
 import { RollbackSimulation } from 'nova_ecs/plugins/rollback_plugin';
+import { restoreWorld, wireSnapshotOfSnapshot, WorldSnapshot } from 'nova_ecs/plugins/snapshot_plugin';
 import { World } from 'nova_ecs/world';
 import { WeaponEntries } from '../nova_plugin/combat/index.js';
 import {
@@ -178,5 +179,53 @@ describe('rollbacks in a fight', () => {
         // The corrections did change the fight.
         expect(came).toBeGreaterThan(10);
         expect(went).toBeGreaterThan(10);
+    }, 120_000);
+
+    it('never write to a snapshot somebody kept', async () => {
+        const world = await makeFight();
+        const inputs = await makeInputs(world, 11);
+        const rollback = new RollbackSimulation<FightInput>(world, {
+            applyInputs: applyInput,
+            complete: deriveEntityComponents,
+            capacity: 20,
+        });
+        const kept: { snapshot: WorldSnapshot, wire: string, world: string }[] = [];
+        const wireOf = (snapshot: WorldSnapshot) =>
+            JSON.stringify(wireSnapshotOfSnapshot(world, snapshot));
+        const random = new Random(5);
+        for (let tick = 1; tick <= 160; tick++) {
+            rollback.setInputs(tick, inputs[tick]!);
+            rollback.step();
+            if (tick % 20 === 0) {
+                // As the bridge pins its checkpoints.
+                const snapshot = rollback.snapshotAt(tick)!;
+                kept.push({
+                    snapshot, wire: wireOf(snapshot), world: describeWorld(world),
+                });
+            }
+            if (random.next() < 0.2) {
+                const to = Math.max(rollback.earliestTick, tick - random.below(18));
+                for (let at = to + 1; at <= tick; at++) {
+                    rollback.setInputs(at, { volley: random.below(1 << 30) });
+                }
+                rollback.rollbackTo(to);
+            }
+        }
+        expect(kept.length).toBe(8);
+        for (const { snapshot, wire } of kept) {
+            expect(wireOf(snapshot) === wire).toBeTrue();
+        }
+        // Nor does going back to one, twice over, and playing on from it.
+        for (const { snapshot, wire, world: was } of kept) {
+            for (let again = 0; again < 2; again++) {
+                restoreWorld(world, snapshot, deriveEntityComponents);
+                expect(describeWorld(world) === was).toBeTrue();
+                for (let i = 1; i <= 5; i++) {
+                    applyInput(world, inputs[i]!);
+                    world.step();
+                }
+            }
+            expect(wireOf(snapshot) === wire).toBeTrue();
+        }
     }, 120_000);
 });
