@@ -104,9 +104,9 @@ const PICT_WRAP_WIDTH = 412;
  * decision with consequences (a mission taken or turned down), and a key
  * that means "get me out of here" must not silently pick one of them.
  */
-export function popupDepartChoice(hasRefuse: boolean):
-    'accept' | undefined {
-    return hasRefuse ? undefined : 'accept';
+export function popupDepartChoice(hasRefuse: boolean,
+    departAccepts = false): 'accept' | undefined {
+    return hasRefuse && !departAccepts ? undefined : 'accept';
 }
 
 /**
@@ -167,6 +167,13 @@ export interface PopupOptions {
     /** A data set's own layout for a text without a picture (its DITL
      * 3003); the stock geometry without one. */
     description?: DescriptionLayout;
+    /**
+     * Escape / 'd' presses the accept button even though there is a
+     * Refuse: for a two-button box whose accept is a Cancel that changes
+     * nothing (the title's missing-content notice, Matthew 2026-12-22),
+     * so the key that means "get me out of here" is safe to honour.
+     */
+    departAccepts?: boolean;
 }
 
 /**
@@ -225,6 +232,8 @@ export class OfferPopup {
     /** Whether the popup now showing offers a Refuse button (see the
      * controls doc: only a one-button NOTICE is Escape-dismissable). */
     private hasRefuse = false;
+    /** The showing popup's PopupOptions.departAccepts. */
+    private departAccepts = false;
     /**
      * A modal shield under the frame: a full-screen, effectively invisible
      * interactive rectangle that swallows every pointer event outside the
@@ -331,7 +340,8 @@ export class OfferPopup {
      * button gives. A popup that also offers Refuse is left alone.
      */
     private depart() {
-        const choice = popupDepartChoice(this.hasRefuse);
+        const choice = popupDepartChoice(this.hasRefuse,
+            this.departAccepts);
         if (choice) {
             this.choice.next(choice);
         }
@@ -391,6 +401,7 @@ export class OfferPopup {
         this.endHold();
         this.scroll = undefined;
         this.hasRefuse = Boolean(buttons.refuse);
+        this.departAccepts = Boolean(options.departAccepts);
 
         // Modal for the pointer as well as the keyboard (see `shield`).
         this.container.addChild(this.shield);

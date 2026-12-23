@@ -406,7 +406,9 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
      */
     const showNotice = async (text: string, refuse?: string,
         accept = 'Okay') =>
-        await showInAboutFrame(text, { accept, refuse }, {});
+        await showInAboutFrame(text, { accept, refuse },
+            // A Cancel changes nothing, so Escape may press it.
+            { departAccepts: accept === 'Cancel' });
 
     // ── Pilot history / rollback ───────────────────────────────────────
     // The rollback view (title/rollback_screen.ts) is a PIXI panel over
@@ -672,8 +674,8 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         }
         if (notice !== undefined) {
             const text = notice;
-            // Cancel keeps the quarantine (the default, and what Return or
-            // Enter picks; Escape leaves a two-button box up); Load
+            // Cancel keeps the quarantine (the default, and what Return,
+            // Enter and Escape pick, Matthew 2026-12-22); Load
             // Anyway enters again, flying the save without the missing
             // content, and records that in the pilot's history
             // (Matthew's ruling on #131).

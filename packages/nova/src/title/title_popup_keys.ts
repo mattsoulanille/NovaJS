@@ -16,7 +16,9 @@ import { MenuControls } from '../spaceport/menu_controls.js';
  *   findings that had leaned on the original's code", rr_title2), and
  *   the title's other dialogs treat Return and Enter alike.
  * - Escape is 'depart', which closes a one-button box as its Okay would
- *   and leaves a two-button one up (OfferPopup popupDepartChoice).
+ *   and leaves a two-button one up (OfferPopup popupDepartChoice),
+ *   unless its accept is a Cancel (PopupOptions.departAccepts: the
+ *   missing-content notice, Matthew 2026-12-22), which it presses.
  *   MEASURED for About: the same section's second About trial found the
  *   first About still up, and its Escape closed it. The acknowledgements
  *   box is the same frame and dialog (GUESS: Escape there not measured).

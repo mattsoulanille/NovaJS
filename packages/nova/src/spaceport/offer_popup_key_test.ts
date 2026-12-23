@@ -22,4 +22,8 @@ describe('popupDepartChoice', () => {
         // offer (No / Yes) left it up, unchanged 2s later.
         expect(popupDepartChoice(true)).toBeUndefined();
     });
+
+    it('presses accept on a two-button box whose accept is a Cancel', () => {
+        expect(popupDepartChoice(true, true)).toBe('accept');
+    });
 });

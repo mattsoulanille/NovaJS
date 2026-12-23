@@ -40,7 +40,7 @@ describe('title About box keys', () => {
 
     /** The title's wiring: one popup, its controls fed by the listener. */
     function raise(buttons: { accept: string, refuse?: string },
-        pict: string | null = 'nova:5005') {
+        pict: string | null = 'nova:5005', departAccepts = false) {
         const controls = new Subject<ControlEvent>();
         const popup = new OfferPopup(displayAssets(), controls,
             { pageKeys: false });
@@ -48,7 +48,7 @@ describe('title About box keys', () => {
         const onKey = titlePopupKeyListener(controls);
         let answer: PopupChoice | undefined;
         const shown = popup.show('ATMOS would like to thank ...', buttons,
-            { pict }).then(choice => { answer = choice; });
+            { pict, departAccepts }).then(choice => { answer = choice; });
         const press = (key: string,
             extra: { altKey?: boolean, repeat?: boolean } = {}) => {
             let prevented = false;
@@ -115,6 +115,15 @@ describe('title About box keys', () => {
             await settle();
             expect(answer()).toBeUndefined();
             press('Enter');
+            await shown;
+            expect(answer()).toBe('accept');
+        });
+
+    it('presses Cancel on Escape when the notice says Escape may',
+        async () => {
+            const { shown, answer, press } = raise(
+                { accept: 'Cancel', refuse: 'Load Anyway' }, null, true);
+            press('Escape');
             await shown;
             expect(answer()).toBe('accept');
         });
