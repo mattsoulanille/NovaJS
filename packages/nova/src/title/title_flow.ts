@@ -401,10 +401,12 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
     /**
      * A message the title raises itself (a pilot quarantined by a failed
      * entry), in the same game-drawn frame as About. With `refuse`, a
-     * second button; resolves to which was pressed.
+     * second button, and the first is labelled `accept` (Okay unless
+     * given); resolves to which was pressed.
      */
-    const showNotice = async (text: string, refuse?: string) =>
-        await showInAboutFrame(text, { accept: 'Okay', refuse }, {});
+    const showNotice = async (text: string, refuse?: string,
+        accept = 'Okay') =>
+        await showInAboutFrame(text, { accept, refuse }, {});
 
     // ── Pilot history / rollback ───────────────────────────────────────
     // The rollback view (title/rollback_screen.ts) is a PIXI panel over
@@ -670,13 +672,14 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         }
         if (notice !== undefined) {
             const text = notice;
-            // Okay keeps the quarantine (the default, and what Return or
+            // Cancel keeps the quarantine (the default, and what Return or
             // Enter picks; Escape leaves a two-button box up); Load
             // Anyway enters again, flying the save without the missing
             // content, and records that in the pilot's history
             // (Matthew's ruling on #131).
             await withDialog('notice', async () =>
-                await showNotice(text, LOAD_ANYWAY_BUTTON) === 'refuse',
+                await showNotice(text, LOAD_ANYWAY_BUTTON, 'Cancel')
+                    === 'refuse',
             { loadAnyway: true });
         }
     };
