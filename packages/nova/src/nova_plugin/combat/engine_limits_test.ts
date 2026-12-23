@@ -300,13 +300,13 @@ describe('engine limits', () => {
                 expect(liveShots(world)).toEqual(MAX_SHOTS - 1);
                 // One slot left: the first gun shot fits, the second does
                 // not. A ship's shot has no priority over submunitions.
-                expect(fire(GUN)).toBeDefined();
+                expect(fire(GUN)).toBeTruthy();
                 expect(fire(GUN)).toBeNull();
                 expect(liveShots(world)).toEqual(MAX_SHOTS);
                 // Everything expires (2 s): the table empties and shots fly.
                 await stepWorld(world, 150);
                 expect(liveShots(world)).toEqual(0);
-                expect(fire(GUN)).toBeDefined();
+                expect(fire(GUN)).toBeTruthy();
             });
 
         it('lets a self-replicating weapon fill the whole table (no family '
@@ -325,14 +325,14 @@ describe('engine limits', () => {
             const { world, fire } = await makeTestWorld([beam(BEAM)],
                 'original');
             for (let i = 0; i < ORIGINAL.beams.hard; i++) {
-                expect(fire(BEAM)).withContext(`beam ${i}`).toBeDefined();
+                expect(fire(BEAM)).withContext(`beam ${i}`).toBeTruthy();
             }
             expect(fire(BEAM)).toBeNull();
             expect(liveBeams(world)).toEqual(ORIGINAL.beams.hard);
             // The beams end after 2 s; the next one fires.
             await stepWorld(world, 150);
             expect(liveBeams(world)).toEqual(0);
-            expect(fire(BEAM)).toBeDefined();
+            expect(fire(BEAM)).toBeTruthy();
         });
     });
 
@@ -347,7 +347,7 @@ describe('engine limits', () => {
                     weapon(GUN, [], LONG_LIFE_MS),
                 ], 'novajs');
                 for (let i = 0; i < parents; i++) {
-                    expect(fire(PARENT)).toBeDefined();
+                    expect(fire(PARENT)).toBeTruthy();
                 }
                 const { peak, count } = await census(world, 20);
                 // As under the original's one cap, the expiring parent
@@ -358,7 +358,7 @@ describe('engine limits', () => {
                 // the hard cap.
                 const room = NOVAJS.shots.hard - liveShots(world);
                 for (let i = 0; i < room; i++) {
-                    expect(fire(GUN)).withContext(`shot ${i}`).toBeDefined();
+                    expect(fire(GUN)).withContext(`shot ${i}`).toBeTruthy();
                 }
                 expect(fire(GUN)).toBeNull();
                 expect(liveShots(world)).toEqual(NOVAJS.shots.hard);
@@ -426,7 +426,7 @@ describe('engine limits', () => {
                 expect(liveBeams(world)).toEqual(subs);
                 const room = NOVAJS.beams.hard - liveBeams(world);
                 for (let i = 0; i < room; i++) {
-                    expect(fire(BEAM)).withContext(`beam ${i}`).toBeDefined();
+                    expect(fire(BEAM)).withContext(`beam ${i}`).toBeTruthy();
                 }
                 expect(fire(BEAM)).toBeNull();
                 expect(liveBeams(world)).toEqual(NOVAJS.beams.hard);
@@ -455,7 +455,7 @@ describe('engine limits', () => {
                     async () => {
                         const { world, fire } = await makeTestWorld(trap(),
                             rule);
-                        expect(fire(TRAP)).toBeDefined();
+                        expect(fire(TRAP)).toBeTruthy();
                         const walls = new Set<string>();
                         let peak = 0;
                         for (let step = 1; step <= 400; step++) {

@@ -178,7 +178,7 @@ describe('fleet escorts defend their leader (reference P1 wave 13)', () => {
         const weapon = world.resources.get(WeaponEntries)!.getCached(BLASTER);
         world.entities.get('player')!.components.set(TargetComponent,
             { target: 'lead' });
-        expect(weapon!.fireFromEntity('player', false)).toBeDefined();
+        expect(weapon!.fireFromEntity('player', false)).toBeTruthy();
         step(40);
     }
 

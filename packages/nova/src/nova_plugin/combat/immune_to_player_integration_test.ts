@@ -90,7 +90,7 @@ describe('düde Flags 0x0100: ships immune to the player', () => {
         world.entities.get(from)!.components.set(TargetComponent, { target });
         const weapon = world.resources.get(WeaponEntries)!.getCached(weaponId);
         const shot = weapon!.fireFromEntity(from, false);
-        expect(shot).withContext(`${from} fired ${weaponId}`).toBeDefined();
+        expect(shot).withContext(`${from} fired ${weaponId}`).toBeTruthy();
         return shot!;
     }
 

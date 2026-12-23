@@ -235,7 +235,7 @@ describe('beam fire cadence and damage on the original frame clock', () => {
                 .getCached(WIDE_LANCE);
             damaged = [];
             const beam = lance!.fireFromEntity('shooter', false)!;
-            expect(beam).toBeDefined();
+            expect(beam).toBeTruthy();
 
             // Count 15 with Decay 0, so no shrinking corona tail: 15
             // units of 1/56 s (reference "Beam Count's unit (E10, ...),
@@ -330,7 +330,7 @@ describe('beam fire cadence and damage on the original frame clock', () => {
             world.entities.set('incoming', incoming);
 
             const beam = pd.fireFromEntity('shooter', true)!;
-            expect(beam).toBeDefined();
+            expect(beam).toBeTruthy();
             expect(beam.components.get(BeamStateComponent)!.aimOffset).toEqual(0);
             const exact = zeroOrderGuidance(
                 beam.components.get(MovementStateComponent)!.position,
@@ -379,7 +379,7 @@ describe('beam fire cadence and damage on the original frame clock', () => {
             const entry = await count30(world, gameData, guidance);
             damaged = [];
             const beam = entry.fireFromEntity('shooter', false)!;
-            expect(beam).toBeDefined();
+            expect(beam).toBeTruthy();
             const rate = beam.components.get(BeamStateComponent)!.countRate;
             const beams = run(world, 90);
             expect(beams.size).toEqual(1);
@@ -477,7 +477,7 @@ describe('a beam with a positive Decay outlives its damage (real data)', () => {
             const laser = world.resources.get(WeaponEntries)!
                 .getCached(PULSE_LASER);
             damaged.length = 0;
-            expect(laser!.fireFromEntity('shooter', false)).toBeDefined();
+            expect(laser!.fireFromEntity('shooter', false)).toBeTruthy();
 
             // Count 15 + 16 - CoronaFalloff 0 = 31 units of 1/56 s =
             // 554 ms = 33 ticks alive, then gone (E10 wave 41).

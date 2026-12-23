@@ -181,7 +181,7 @@ function fireAtTarget(world: World, id = PARENT, distance = 150) {
     const entry = world.resources.get(WeaponEntries)!.getCached(id)!;
     const shot = entry.fire(new Position(0, distance), new Angle(0),
         'shooter', TARGET, 'shooter');
-    expect(shot).toBeDefined();
+    expect(shot).toBeTruthy();
     return shot!;
 }
 
@@ -428,7 +428,7 @@ describe('when a shot fires its submunitions (reference: Submunitions wave 10)',
             const entry = world.resources.get(WeaponEntries)!.getCached(BEAM)!;
             const shot = entry.fire(new Position(0, 150), angle, 'shooter',
                 undefined, undefined);
-            expect(shot).toBeDefined();
+            expect(shot).toBeTruthy();
         }
 
         function beamAlive(world: World) {

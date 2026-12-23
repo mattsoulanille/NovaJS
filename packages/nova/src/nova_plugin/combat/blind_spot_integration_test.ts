@@ -366,7 +366,7 @@ describe('turret blind spots', () => {
                     ...weapon.data, shotDuration: 500, onScreenDuration: 500,
                 } as typeof weapon.data;
                 const beam = weapon.fireFromEntity('shooter', false)!;
-                expect(beam).toBeDefined();
+                expect(beam).toBeTruthy();
                 world.step();
 
                 pin(world.entities.get('victim')!, BEARINGS.astern);
@@ -403,7 +403,7 @@ describe('turret blind spots', () => {
 
             // Same tick, target moved forward: the turret opens up.
             pin(world.entities.get('victim')!, BEARINGS.ahead);
-            expect(weapon!.fireFromEntity('shooter', false)).toBeDefined();
+            expect(weapon!.fireFromEntity('shooter', false)).toBeTruthy();
         });
     });
 

@@ -114,7 +114,7 @@ function fireAndRun(world: World, data: ProjectileWeaponData, seconds: number,
     const entry = world.resources.get(WeaponEntries)!.getCached(data.id)!;
     const shot = entry.fire(new Position(0, 0), new Angle(0), 'shooter',
         undefined, 'shooter', sourceVelocity);
-    expect(shot).toBeDefined();
+    expect(shot).toBeTruthy();
     const time = () => world.resources.get(TimeResource)!.time;
     const start = time();
     let ticks = 0;

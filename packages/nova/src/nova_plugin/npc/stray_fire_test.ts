@@ -230,7 +230,7 @@ describe('stray fire in the sim: the reference rig (a ship sitting on the '
      * shot lands within the first few ticks: it starts inside B). */
     function fire(gapMs: number, firer = 'player') {
         const weapon = world.resources.get(WeaponEntries)!.getCached(BLASTER)!;
-        expect(weapon.fireFromEntity(firer, false)).toBeDefined();
+        expect(weapon.fireFromEntity(firer, false)).toBeTruthy();
         advance(gapMs);
     }
 

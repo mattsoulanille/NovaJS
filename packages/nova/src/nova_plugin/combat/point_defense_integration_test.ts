@@ -263,7 +263,7 @@ describe('point defense against fighters', () => {
             const { world, hostileUuid } = await setUp();
             const pd = getWeapon(world, FLAK_POINT_DEFENSE);
             const shot = pd.fireFromEntity('shooter', false);
-            expect(shot).withContext('the turret fires').toBeDefined();
+            expect(shot).withContext('the turret fires').toBeTruthy();
             expect(pdTargetOf(shot)).toBe(hostileUuid);
         }, 120_000);
 
@@ -363,7 +363,7 @@ describe('point defense against fighters', () => {
             pin(hostile, 1030, 1000);
 
             const pd = getWeapon(world, FLAK_POINT_DEFENSE);
-            expect(pd.fireFromEntity('shooter', false)).toBeDefined();
+            expect(pd.fireFromEntity('shooter', false)).toBeTruthy();
             settle(world, 30);
 
             expect(damaged).withContext('the fighter takes the burst')
@@ -389,7 +389,7 @@ describe('point defense against fighters', () => {
                 pin(hostile, 1030, 1000);
 
                 const pd = getWeapon(world, FLAK_POINT_DEFENSE);
-                expect(pd.fireFromEntity('shooter', false)).toBeDefined();
+                expect(pd.fireFromEntity('shooter', false)).toBeTruthy();
                 settle(world, 30);
 
                 expect(damaged).toContain(hostileUuid);
@@ -408,7 +408,7 @@ describe('point defense against fighters', () => {
             pin(hostile, 1100, 1000);
 
             const pd = getWeapon(world, FLAK_POINT_DEFENSE);
-            expect(pd.fireFromEntity('shooter', false)).toBeDefined();
+            expect(pd.fireFromEntity('shooter', false)).toBeTruthy();
             settle(world, 30);
 
             expect(damaged).withContext('PD shots pass through it')
@@ -622,7 +622,7 @@ describe('point defense against fighters', () => {
                 const { world } = await npcSetUp(PD_FIGHTER);
                 const pd = getWeapon(world, FLAK_POINT_DEFENSE);
                 const shot = pd.fireFromEntity('raider', false);
-                expect(shot).withContext('the turret fires').toBeDefined();
+                expect(shot).withContext('the turret fires').toBeTruthy();
                 expect(pdTargetOf(shot)).toBe('player');
             }, 120_000);
 
@@ -709,7 +709,7 @@ describe('point defense against fighters', () => {
                 step(_event, uuid) { damaged.push(uuid); },
             }));
             const pd = getWeapon(world, FLAK_POINT_DEFENSE);
-            expect(pd.fireFromEntity('raider', false)).toBeDefined();
+            expect(pd.fireFromEntity('raider', false)).toBeTruthy();
             settle(world, 30);
             expect(damaged)
                 .withContext('the collision gate agrees with the aim')

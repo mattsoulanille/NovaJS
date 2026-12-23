@@ -178,7 +178,7 @@ describe('beam turret with a dead target', () => {
             const { world } = await setUp();
             const arcTurret = await getWeapon(world, ARC_TURRET);
 
-            expect(fire(arcTurret)).withContext('the shot spawns').toBeDefined();
+            expect(fire(arcTurret)).withContext('the shot spawns').toBeTruthy();
             world.step();
             expect(beamCount(world))
                 .withContext('the beam outlives the tick it was fired on')

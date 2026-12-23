@@ -115,7 +115,7 @@ describe('a trader shot by the player\'s escort (reference wave 12)', () => {
         const weapon = world.resources.get(WeaponEntries)!.getCached(BLASTER);
         world.entities.get('escort')!.components.set(TargetComponent,
             { target: 'trader' });
-        expect(weapon!.fireFromEntity('escort', false)).toBeDefined();
+        expect(weapon!.fireFromEntity('escort', false)).toBeTruthy();
         step(40);
     }
 

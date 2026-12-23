@@ -159,7 +159,7 @@ describe('NPC friendly fire between same-govt / allied ships '
         const weapon = world.resources.get(WeaponEntries)!.getCached(weaponId);
         expect(weapon).withContext(`${weaponId} staged`).toBeDefined();
         const shot = weapon!.fireFromEntity(from, false);
-        expect(shot).withContext(`${from} fired ${weaponId}`).toBeDefined();
+        expect(shot).withContext(`${from} fired ${weaponId}`).toBeTruthy();
         return shot!;
     }
 

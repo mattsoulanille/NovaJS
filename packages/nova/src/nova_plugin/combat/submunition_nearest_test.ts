@@ -114,7 +114,7 @@ function fireNorth(world: World, target: string) {
     const entry = world.resources.get(WeaponEntries)!.getCached(PARENT)!;
     const shot = entry.fire(new Position(300, 0), new Angle(0), 'shooter',
         target, 'shooter');
-    expect(shot).toBeDefined();
+    expect(shot).toBeTruthy();
 }
 
 /** Steps until the first sub exists; returns it. */
