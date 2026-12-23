@@ -498,6 +498,17 @@ export const ShipPointDefenseVulnerabilitySystem = new System({
     },
 });
 
+/**
+ * What came of firing a weapon: the shot, `null` when the room's engine
+ * limits refused it (a full shot or beam table, core/engine_limits.ts), or
+ * `undefined` when there was nothing to fire (no target, a blind sector).
+ * The firing loop (weapon_plugin.ts) needs the difference: a refusal may
+ * cost a reload (refusalReloads). It is returned, never kept on the
+ * WeaponEntry: every ship mounting the weapon shares that object, and no
+ * snapshot covers it (#479).
+ */
+export type FireResult = Entity | null | undefined;
+
 export abstract class WeaponEntry {
     protected entities: EntityMap;
     protected emit: EmitFunction;
@@ -528,14 +539,6 @@ export abstract class WeaponEntry {
     protected systemId: string | undefined;
     protected world: World;
     protected abstract pointDefenseRangeSquared: number;
-    /**
-     * Whether the last fireFromEntity was refused by the room's engine
-     * limits (a full shot or beam table, core/engine_limits.ts), as
-     * opposed to having nothing to fire at. Read by the firing loop
-     * (weapon_plugin.ts) straight after the call, to decide whether the
-     * refusal costs a reload (refusalReloads).
-     */
-    capRefused = false;
 
     /** Whether a cap refusal of this weapon's shot costs a reload. */
     refusalReloads(): boolean {
@@ -593,12 +596,12 @@ export abstract class WeaponEntry {
      * `submunition` says the shot is a child of another shot (fireSubs)
      * rather than fired directly from a ship (fireFromEntity): under the
      * NovaJS engine limits a submunition is refused at the lower, soft
-     * cap (engine_limits.ts). Returns undefined for a refused shot.
+     * cap (engine_limits.ts). Returns null for a refused shot.
      */
     abstract fire(position: Position, angle: Angle, owner?: string,
         target?: string, source?: string, sourceVelocity?: Vector,
         exitPointData?: ExitPointData, silent?: boolean,
-        aimOffset?: number, submunition?: boolean): Entity | undefined;
+        aimOffset?: number, submunition?: boolean): FireResult;
 
     /**
      * Stamps a spawned weapon entity (projectile, beam, bay fighter,
@@ -734,8 +737,7 @@ export abstract class WeaponEntry {
      * ship's lock, which is what they selected.
      */
     fireFromEntity(source: string, inaccuracy = true,
-        weaponTarget?: string): Entity | undefined {
-        this.capRefused = false;
+        weaponTarget?: string): FireResult {
         // A per-entity runQuery is answered from nova_ecs's query cache
         // (QueryCacheEntry.getResultForEntity), so this is cheap per shot.
         const results = this.runQuery(FireFromEntityQuery, source);

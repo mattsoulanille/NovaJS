@@ -27,7 +27,7 @@ import { plunderArmorFloor } from './plunder_spare.js';
 import { CreateTime, CreateTimeArgProvider } from '../core/index.js';
 import { DamagedEvent } from '../ship/index.js';
 import { applyExitPoint, ExitPointData } from './exit_point.js';
-import { FireSubs, liveTargetMovement, WeaponConstructors, WeaponEntry } from './fire_weapon_plugin.js';
+import { FireResult, FireSubs, liveTargetMovement, WeaponConstructors, WeaponEntry } from './fire_weapon_plugin.js';
 import { ShotEnd } from './submunition_rule.js';
 import { engineLimitsOf, liveComponentCount, roomRulesOf, spawnAllowed } from '../core/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
@@ -207,13 +207,12 @@ class BeamWeaponEntry extends WeaponEntry {
     fire(position: Position, angle: Angle, owner?: string, target?: string,
         source?: string, _sourceVelocity?: Vector,
         exitPointData?: ExitPointData, silent = false,
-        aimOffset = 0, submunition = false): Entity | undefined {
+        aimOffset = 0, submunition = false): FireResult {
         // The beam table is full for this kind of spawn: the new beam is
         // refused (engine_limits.ts).
         if (!spawnAllowed(liveComponentCount(this.entities, BeamDataComponent),
             engineLimitsOf(this.entities).beams, submunition)) {
-            this.capRefused = true;
-            return undefined;
+            return null;
         }
 
         const beam = new Entity()
@@ -264,7 +263,7 @@ class BeamWeaponEntry extends WeaponEntry {
      * the same. Only a clock other than BEAM_COUNT_RATE is written.
      */
     override fireFromEntity(source: string, inaccuracy = true,
-        weaponTarget?: string): Entity | undefined {
+        weaponTarget?: string): FireResult {
         const beam = super.fireFromEntity(source, inaccuracy, weaponTarget);
         const state = beam?.components.get(BeamStateComponent);
         if (state) {

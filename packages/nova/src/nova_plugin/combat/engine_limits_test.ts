@@ -16,8 +16,8 @@ import { World } from 'nova_ecs/world';
 import {
     completeEntity, loadWeaponsGameData,
 } from '../spawn/index.js';
-import { WeaponEntries } from './fire_weapon_plugin.js';
-import { makeShip, WeaponsStateComponent } from '../ship/index.js';
+import { WeaponEntries, WeaponsComponent } from './fire_weapon_plugin.js';
+import { FuelComponent, makeShip, WeaponsStateComponent } from '../ship/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { makeSystem } from '../make_system.js';
 import {
@@ -110,29 +110,35 @@ async function makeTestWorld(weapons: WeaponData[], rule: LimitsRule) {
         ...getDefaultShipData(),
         id: SHIP_ID,
         outfits: { 'test:launcher': 1 },
-        physics: { ...getDefaultShipPhysics() },
+        // No fuel but what a spec puts in the tank.
+        physics: {
+            ...getDefaultShipPhysics(), energyRecharge: 0, autoRefuel: false,
+        },
     };
     gameData.data.Ship.map.set(SHIP_ID, shipData);
 
     const world = await makeSystem('test:system', gameData);
     applyRoomRules(world, { ...DEFAULT_ROOM_RULES, limits: rule });
-    const ship = makeShip(shipData);
-    await completeEntity(world, ship);
-    ship.components.set(MovementStateComponent, {
-        position: new Position(0, 0),
-        velocity: new Vector(0, 0),
-        rotation: new Angle(0),
-        accelerating: 0,
-        turning: 0,
-        turnBack: false,
-    });
-    world.entities.set(SHIP_UUID, ship);
+    const addShip = async (uuid: string, position = new Position(0, 0)) => {
+        const ship = makeShip(shipData);
+        await completeEntity(world, ship);
+        ship.components.set(MovementStateComponent, {
+            position,
+            velocity: new Vector(0, 0),
+            rotation: new Angle(0),
+            accelerating: 0,
+            turning: 0,
+            turnBack: false,
+        });
+        world.entities.set(uuid, ship);
+    };
+    await addShip(SHIP_UUID);
     await stepWorld(world, 2);
     await loadWeaponsGameData(world, weapons.map(data => data.id));
     const entries = world.resources.get(WeaponEntries)!;
     const fire = (id: string) =>
         entries.getCached(id)!.fireFromEntity(SHIP_UUID, false);
-    return { world, entries, fire };
+    return { world, entries, fire, addShip };
 }
 
 async function stepWorld(world: World, steps: number) {
@@ -295,7 +301,7 @@ describe('engine limits', () => {
                 // One slot left: the first gun shot fits, the second does
                 // not. A ship's shot has no priority over submunitions.
                 expect(fire(GUN)).toBeDefined();
-                expect(fire(GUN)).toBeUndefined();
+                expect(fire(GUN)).toBeNull();
                 expect(liveShots(world)).toEqual(MAX_SHOTS);
                 // Everything expires (2 s): the table empties and shots fly.
                 await stepWorld(world, 150);
@@ -321,7 +327,7 @@ describe('engine limits', () => {
             for (let i = 0; i < ORIGINAL.beams.hard; i++) {
                 expect(fire(BEAM)).withContext(`beam ${i}`).toBeDefined();
             }
-            expect(fire(BEAM)).toBeUndefined();
+            expect(fire(BEAM)).toBeNull();
             expect(liveBeams(world)).toEqual(ORIGINAL.beams.hard);
             // The beams end after 2 s; the next one fires.
             await stepWorld(world, 150);
@@ -354,7 +360,7 @@ describe('engine limits', () => {
                 for (let i = 0; i < room; i++) {
                     expect(fire(GUN)).withContext(`shot ${i}`).toBeDefined();
                 }
-                expect(fire(GUN)).toBeUndefined();
+                expect(fire(GUN)).toBeNull();
                 expect(liveShots(world)).toEqual(NOVAJS.shots.hard);
             });
 
@@ -422,7 +428,7 @@ describe('engine limits', () => {
                 for (let i = 0; i < room; i++) {
                     expect(fire(BEAM)).withContext(`beam ${i}`).toBeDefined();
                 }
-                expect(fire(BEAM)).toBeUndefined();
+                expect(fire(BEAM)).toBeNull();
                 expect(liveBeams(world)).toEqual(NOVAJS.beams.hard);
             });
     });
@@ -531,6 +537,99 @@ describe('engine limits', () => {
                 expect(delay).toBeGreaterThan(RELOAD_MS - 100);
                 expect(delay).toBeLessThan(RELOAD_MS + 100);
             });
+    });
+
+    // #479: whether a shot was refused was a flag on the weapon entry every
+    // ship shares, outside the snapshot. A volley that breaks for want of
+    // ammo makes no fire call, so it read what the last ship to fire left.
+    describe('a dry volley beside another ship\'s refused one', () => {
+        const HELD = 'test:held volley';
+        const DRY = SHIP_UUID;
+        const REFUSED = 'refused ship';
+        const RELOAD_MS = 1000;
+        const volley = {
+            reload: RELOAD_MS, fireSimultaneously: true,
+            ammoType: ['energy', 10] as ['energy', number],
+        };
+        const kinds = [
+            { kind: 'projectile', filler: weapon(PARENT, [], LONG_LIFE_MS),
+                held: { ...weapon(HELD), ...volley }, cap: ORIGINAL.shots.hard,
+                live: liveShots, component: ProjectileComponent },
+            { kind: 'beam', filler: beam(BEAM),
+                held: { ...beam(HELD), ...volley }, cap: ORIGINAL.beams.hard,
+                live: liveBeams, component: BeamDataComponent },
+        ];
+
+        /** The dry ship and a fuelled one (stepped in that order), both
+         * holding HELD's trigger, reloaded, under a full table. */
+        async function setUp({ filler, held, cap, live }: typeof kinds[number]) {
+            const { world, fire, addShip } = await makeTestWorld(
+                [filler, held], 'original');
+            await addShip(REFUSED, new Position(1000, 0));
+            const now = () => world.resources.get(TimeResource)!.time;
+            while (now() < RELOAD_MS + 100) {
+                await stepWorld(world, 1);
+            }
+            for (let i = 0; i < cap; i++) {
+                fire(filler.id);
+            }
+            expect(live(world)).toEqual(cap);
+            const get = (uuid: string) => world.entities.get(uuid)!.components;
+            const lastFired = (uuid: string) =>
+                get(uuid).get(WeaponsComponent)!.get(HELD).lastFired;
+            for (const [uuid, fuel] of [[DRY, 0], [REFUSED, 100]] as const) {
+                get(uuid).get(FuelComponent)!.current = fuel;
+                get(uuid).get(WeaponsStateComponent)!.get(HELD)!.firing = true;
+            }
+            return { world, get, now, lastFired };
+        }
+
+        for (const kind of kinds) {
+            it(`costs the refused ship its reload and the dry one nothing `
+                + `(${kind.kind})`, async () => {
+                    const { world, get, now, lastFired } = await setUp(kind);
+                    await stepWorld(world, 1);
+                    const refusedAt = now();
+                    await stepWorld(world, 2);
+                    expect(lastFired(REFUSED)).toEqual(refusedAt);
+                    expect(get(REFUSED).get(FuelComponent)!.current)
+                        .toEqual(100);
+                    expect(lastFired(DRY)).toEqual(0);
+
+                    // Fuelled with the table free, the dry ship fires at
+                    // once; the refused one is still serving its reload.
+                    for (const [uuid, entity] of [...world.entities]) {
+                        if (entity.components.has(kind.component)) {
+                            world.entities.delete(uuid);
+                        }
+                    }
+                    get(DRY).get(FuelComponent)!.current = 100;
+                    await stepWorld(world, 1);
+                    expect(lastFired(DRY)).toEqual(now());
+                    expect(lastFired(REFUSED)).toEqual(refusedAt);
+                    expect(kind.live(world)).toEqual(1);
+                });
+
+            it(`resimulates identically after a rollback past the refusal `
+                + `(${kind.kind})`, async () => {
+                    const { world, lastFired } = await setUp(kind);
+                    const checkpoint = snapshotWorld(world);
+                    // The reload clocks are compared too: the hash does
+                    // not cover them.
+                    const run = async () => {
+                        const ticks: unknown[] = [];
+                        for (let i = 0; i < 5; i++) {
+                            await stepWorld(world, 1);
+                            ticks.push([hashWorld(world).hash,
+                                lastFired(DRY), lastFired(REFUSED)]);
+                        }
+                        return ticks;
+                    };
+                    const first = await run();
+                    restoreWorld(world, checkpoint, deriveEntityComponents);
+                    expect(await run()).toEqual(first);
+                });
+        }
     });
 
     describe('determinism', () => {
