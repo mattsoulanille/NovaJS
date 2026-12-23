@@ -319,22 +319,16 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
 
     /** Resolves every member's arguments anew at the next use. */
     dropResults() {
-        this.entityResults.clear();
+        if (this.entityResults.size > 0) {
+            this.entityResults.clear();
+        }
         this.resultValid = false;
         this.dropRows();
     }
 
+    /** (A restore drops every query's, so what they hold is left to fillRows.) */
     private dropRows() {
-        if (this.rowsLive) {
-            this.rowsLive = false;
-            this.rowEntities.length = 0;
-            this.rowOrders.length = 0;
-            this.rowStale.length = 0;
-            this.staleRows = 0;
-            this.leftRows = 0;
-            this.firstMarked = Infinity;
-            this.joined = [];
-        }
+        this.rowsLive = false;
     }
 
     /** The row of an entity, or -1 if it has none (it may have joined since). */
@@ -688,7 +682,6 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
                 }
             } catch (e) {
                 // Whatever is half done is done over.
-                this.rowsLive = true;
                 this.dropRows();
                 throw e;
             }
@@ -729,8 +722,14 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
             this.rowStale[count] = false;
             count++;
         }
-        out.length = count;
-        this.entityResults.clear();
+        this.cutRows(count);
+        this.staleRows = 0;
+        this.leftRows = 0;
+        this.firstMarked = Infinity;
+        this.joined.length = 0;
+        if (this.entityResults.size > 0) {
+            this.entityResults.clear();
+        }
         this.rowsLive = true;
     }
 
