@@ -199,7 +199,7 @@ describe('point defense against fighters', () => {
     }
 
     /** What the shot the PD turret just fired is aimed at. */
-    function pdTargetOf(shot: Entity | undefined) {
+    function pdTargetOf(shot: Entity | null | undefined) {
         return shot?.components.get(TargetComponent)?.target;
     }
 

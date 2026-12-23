@@ -32,7 +32,7 @@ import { CreateTime } from '../core/index.js';
 import { DamagedEvent, ZeroArmorEvent } from '../ship/index.js';
 import { ExitPointData } from './exit_point.js';
 import { spatialBroadphase, ToroidalGrid } from '../core/index.js';
-import { FireSubs, FireSubsFunction, invalidatePointDefenseIndex, ShipPointDefenseVulnerabilitySystem, SubCounts, WeaponConstructors, WeaponEntry } from './fire_weapon_plugin.js';
+import { FireResult, FireSubs, FireSubsFunction, invalidatePointDefenseIndex, ShipPointDefenseVulnerabilitySystem, SubCounts, WeaponConstructors, WeaponEntry } from './fire_weapon_plugin.js';
 import { ShotEnd } from './submunition_rule.js';
 import { rocketVelocityStep } from '../core/index.js';
 import { engineLimitsOf, liveComponentCount, roomRulesOf, ShotFamilyBudget, spawnAllowed } from '../core/index.js';
@@ -224,13 +224,12 @@ class ProjectileWeaponEntry extends WeaponEntry {
     fire(position: Position, angle: Angle, owner?: string, target?: string,
         source?: string, sourceVelocity?: Vector,
         _exitPointData?: ExitPointData, silent = false, _aimOffset = 0,
-        submunition = false): Entity | undefined {
+        submunition = false): FireResult {
         // The projectile table is full for this kind of spawn: the new
         // shot is refused (engine_limits.ts).
         if (!spawnAllowed(liveComponentCount(this.entities, ProjectileComponent),
             engineLimitsOf(this.entities).shots, submunition)) {
-            this.capRefused = true;
-            return undefined;
+            return null;
         }
 
         let velocity = new Vector(0, 0);

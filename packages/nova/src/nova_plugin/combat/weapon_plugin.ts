@@ -23,7 +23,7 @@ import { TargetComponent } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { FoldStateComponent, foldBlocksFiring } from '../ship/index.js';
 import { BurstReloadingResource } from '../npc/index.js';
-import { WeaponEntries, WeaponLocalState, WeaponsComponent } from './fire_weapon_plugin.js';
+import { FireResult, WeaponEntries, WeaponLocalState, WeaponsComponent } from './fire_weapon_plugin.js';
 import { SimulationGameDataResource } from '../core/index.js';
 import { ArmorComponent, FuelComponent } from '../ship/index.js';
 import { OutfitsState, OutfitsStateComponent, OutfitWeaponProvider } from '../ship/index.js';
@@ -517,7 +517,10 @@ export const WeaponsSystem = new System({
             const weaponTarget = isAi && state.firing
                 ? state.target : undefined;
 
-            let fired: Entity | undefined = undefined;
+            let fired: FireResult = undefined;
+            // Whether this ship's last fire call, if it made one, was
+            // refused by the room's engine limits.
+            let refused = false;
             if (weapon.data.fireSimultaneously) {
                 for (let i = 0; i < state.count; i++) {
                     if (usesAmmo && !hasAmmo(ammoType, outfits, fuel, gameData)) {
@@ -525,6 +528,7 @@ export const WeaponsSystem = new System({
                     }
                     const shot = weapon.fireFromEntity(uuid, true,
                         weaponTarget);
+                    refused = shot === null;
                     // No early break on a refused or targetless shot:
                     // every fireFromEntity call advances the weapon's
                     // exit-point cursor (synced WeaponState.exitIndex)
@@ -550,6 +554,7 @@ export const WeaponsSystem = new System({
                 }
                 fired = weapon.fireFromEntity(uuid, true,
                     weaponTarget);
+                refused = fired === null;
                 if (fired && usesAmmo) {
                     const spent = consumeAmmo(ammoType, outfits, fuel,
                         gameData);
@@ -594,7 +599,7 @@ export const WeaponsSystem = new System({
                     destroyFiringShip(emit, uuid, time, armor);
                     return;
                 }
-            } else if (weapon.capRefused && weapon.refusalReloads()) {
+            } else if (refused && weapon.refusalReloads()) {
                 // The room's engine limits refused the shot (a full
                 // table), and under this rule a refused shot still costs
                 // the weapon its reload, though no ammo
