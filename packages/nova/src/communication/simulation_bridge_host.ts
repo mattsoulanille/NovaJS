@@ -766,6 +766,24 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
     }
 
+    /**
+     * Death events carry the world's TimeResource object, which the next
+     * tick advances in place, and a frame of several ticks sends its events
+     * after the last. So at the end of a tick each event it queued gets
+     * that tick's time to keep (#483). Not a copy at the emitters: a
+     * control-triggered one (self-destruct, a plunder trap) emits before
+     * TimeSystem runs, while the simulation handles the event after, and
+     * dates the death by it (ShipZeroArmorSystem).
+     */
+    private fixEventTimes() {
+        const time = this.world.resources.get(TimeResource);
+        for (const event of this.queuedEvents) {
+            if (event.data === time) {
+                event.data = { ...time };
+            }
+        }
+    }
+
     private makeRollback(): RollbackSimulation<InputRecord[]> {
         return new RollbackSimulation<InputRecord[]>(this.world, {
             applyInputs: applyInputRecords,
@@ -782,6 +800,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // pending checkpoint recomputes its hash from the
             // corrected state.
             onStep: tick => {
+                this.fixEventTimes();
                 if (tick > 0 && tick % STATE_HASH_INTERVAL === 0) {
                     // The SIMULATION digest (entities + time, RNG and
                     // id counter), so a resource divergence is caught

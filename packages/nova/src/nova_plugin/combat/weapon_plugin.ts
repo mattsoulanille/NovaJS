@@ -684,8 +684,9 @@ export const ControlPlayerWeapons = new System({
             // Targeted at this ship: every peer simulates every
             // ship's weapon selection, and an untargeted event would
             // redraw every player's status bar with this ship's
-            // choice.
-            emit(ChangeSecondaryEvent, activeSecondary, [uuid]);
+            // choice. A copy: the component changes with the next press,
+            // perhaps before this event reaches the display (#483).
+            emit(ChangeSecondaryEvent, { ...activeSecondary }, [uuid]);
         }
 
         // The weapon selected NOW: with none selected nothing secondary
