@@ -309,10 +309,14 @@ export const JumpDisableCancelSystem = new System({
         // system twice along a single route (Matthew's playtest,
         // 2026-08-17). Nothing is lost by keeping it off: the hop is
         // reached, and the rest of the route is untouched.
+        // A multi-jump took all its hops, so all of them come back: its
+        // destination alone is no link of this system, and
+        // JumpRouteReconcileSystem would drop it.
+        const hops = [...jump.via ?? [], jump.to];
         if (jump.follows === undefined && !jump.vanish
             && jump.stage !== 'arriving' && jumpRoute
-            && jumpRoute.route[0] !== jump.to) {
-            jumpRoute.route.unshift(jump.to);
+            && !hops.every((hop, i) => jumpRoute.route[i] === hop)) {
+            jumpRoute.route.unshift(...hops);
         }
         // Clip the warp-up. It starts on the jump clock (a few frames
         // after a press from rest) and runs to the departure that now

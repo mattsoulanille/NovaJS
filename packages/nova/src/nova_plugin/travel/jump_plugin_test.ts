@@ -1792,6 +1792,33 @@ describe('a multi-jump (ModType 32) is one jump', () => {
             b.position[1] - a.position[1]).angle.angle;
     }
 
+    it('gives every hop back to the route when a disable cancels it',
+        async () => {
+            // The last case goes back the way it came: what is left of the
+            // route then starts with the first hop too.
+            for (const route of [[KESTREL, VAEL],
+                [KESTREL, VAEL, KESTREL, THESSALY],
+                [KESTREL, THESSALY, KESTREL]]) {
+                const { world, ship } = await multiJumper(THESSALY, route, 2);
+                pressHyperjump(world);
+                expect(ship.components.get(JumpComponent)?.via)
+                    .toEqual([KESTREL]);
+                expect(ship.components.get(JumpRouteComponent)!.route)
+                    .toEqual(route.slice(2));
+
+                const armor = ship.components.get(ArmorComponent)!;
+                armor.current = armor.max * 0.01;
+                armor.recharge = 0;
+                ship.components.set(DisabledComponent, { repairAt: null });
+                for (let i = 0; i < 3; i++) {
+                    world.step();
+                }
+                expect(ship.components.has(JumpComponent)).toBeFalse();
+                expect(ship.components.get(JumpRouteComponent)!.route)
+                    .toEqual(route);
+            }
+        });
+
     it('flies its extra hops as ONE jump: one fuel charge, one departure, '
         + 'one arrival in the last system', async () => {
             const { gameData, world, ship } =
