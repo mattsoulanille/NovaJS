@@ -28,7 +28,7 @@ import { BlastDamageComponent, BlastIgnoreComponent } from './blast_plugin.js';
 import { plunderArmorFloor } from './plunder_spare.js';
 import { CollisionSystem, CompositeHull, HitboxHullComponent, HitboxHullProvider, hullFromAnimation, hullRadius, HurtboxHullComponent, poseHullFromMovement, registerConditionalDeriver, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
 import { CollisionEvent, CollisionHitterComponent, CollisionVulnerabilityComponent } from '../core/index.js';
-import { CreateTime } from '../core/index.js';
+import { CreateTime, EarlyRefusalsResource } from '../core/index.js';
 import { DamagedEvent, ZeroArmorEvent } from '../ship/index.js';
 import { ExitPointData } from './exit_point.js';
 import { spatialBroadphase, ToroidalGrid } from '../core/index.js';
@@ -49,7 +49,8 @@ import { pointDefenseFlockFacts, provokeGuidedLock } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
 import { isPointDefenseEnemy } from './hostility.js';
-import { firedByStellar } from './stellar_shot.js';
+import { makeEarlyRefusals, proxSafetyActive, strikesTargetOnly }
+    from './early_refusal.js';
 import { ShipComponent } from '../ship/index.js';
 import { pointDefenseMayDamage } from './point_defense.js';
 import { GovtComponent } from '../core/index.js';
@@ -493,7 +494,7 @@ const ProjectileHurtboxProvider = ProvideFromCache({
  * Everything a projectile strike needs to know about the shot, for
  * projectileMayStrike and strike below.
  */
-interface ShotContext {
+export interface ShotContext {
     uuid: string,
     projectileData: ProjectileWeaponData,
     owner: { owner: string } | undefined,
@@ -510,9 +511,10 @@ interface ShotContext {
  * Whether the shot may strike `other` at all, by a direct hit or its
  * proximity fuse: the rules every projectile hit passes, in one place so
  * the body (ProjectileCollisionSystem) and the fuse
- * (ProjectileProximityFuseSystem) never disagree.
+ * (ProjectileProximityFuseSystem) never disagree. CollisionSystem applies the
+ * cheap ones first (early_refusal.ts), which must stay a subset of these.
  */
-function projectileMayStrike(shot: ShotContext, otherUuid: string,
+export function projectileMayStrike(shot: ShotContext, otherUuid: string,
     other: Entity): boolean {
     const { uuid, projectileData, owner, firingGroup, target, source,
         createTime, time, entities, world } = shot;
@@ -547,7 +549,7 @@ function projectileMayStrike(shot: ShotContext, otherUuid: string,
         return false;
     }
 
-    if (projectileData.proxSafety * 1000 + createTime > time.time) {
+    if (proxSafetyActive(projectileData, createTime, time.time)) {
         // Prox safety is still active: the shot passes through
         // everything, body included, until it runs out (measured on the
         // original: a prox 60 / ProxSafety 30 shot flew through its
@@ -570,10 +572,8 @@ function projectileMayStrike(shot: ShotContext, otherUuid: string,
     // (stellar_shot.ts: measured for the ships it is not hostile to, a
     // GUESS for an enemy it is not firing at). Its point defense keeps
     // the PD rule below.
-    const targetOnly = !projectileData.proxHitAll
-        || (projectileData.guidance !== 'pointDefense'
-            && firedByStellar(owner?.owner, entities));
-    if (targetOnly && otherUuid !== target?.target) {
+    if (strikesTargetOnly(projectileData, owner?.owner, entities)
+        && otherUuid !== target?.target) {
         // Asteroids are still fair game for guided weapons unless
         // the Seeker 0x0001 'passes over asteroids' flag is set.
         if (!other.components.has(AsteroidComponent)
@@ -931,7 +931,7 @@ export const ProjectileProximityFuseSystem = new System({
             if (!(proxRadius > 0)) {
                 continue;
             }
-            if (projectileData.proxSafety * 1000 + createTime > now) {
+            if (proxSafetyActive(projectileData, createTime, now)) {
                 continue; // Cheap early out; projectileMayStrike says the same.
             }
             const x = movement.position.x;
@@ -1254,6 +1254,8 @@ export const ProjectilePlugin: Plugin = {
         world.resources.get(SerializerResource)?.addEvent(ProjectileCollisionEvent, ProjectileCollisionEventType);
         world.resources.get(SerializerResource)?.addEvent(ProjectileExplodeEvent, ProjectileExplodeEventType);
         weaponConstructors.set('ProjectileWeaponData', ProjectileWeaponEntry);
+        world.resources.set(EarlyRefusalsResource,
+            makeEarlyRefusals(world.entities));
 
         registerConditionalDeriver(world, {
             name: 'ProjectileComponentDeriver',
