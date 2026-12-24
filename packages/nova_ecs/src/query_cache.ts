@@ -60,7 +60,13 @@ interface QueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes[]
         entities?: Iterable<Entity>,
         event?: readonly [EcsEvent<unknown>, unknown],
     }): QueryResults<Query<Args>>;
+    /** getResult for one entity during an event, for reading only. */
+    getResultOfOne(entity: Entity,
+        event: readonly [EcsEvent<unknown>, unknown]): readonly ArgsToData<Args>[];
 }
+
+/** (Most systems that hear an event want another kind of entity.) */
+const NO_RESULTS: readonly never[] = Object.freeze([]);
 
 // A modifier may read the current event through GetArg. Nested Query
 // arguments, in contrast, always resolve without the enclosing event.
@@ -624,6 +630,18 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         return tuple === undefined ? left(undefined) : right(tuple);
     }
 
+    getResultOfOne(entity: Entity, event: readonly [EcsEvent<unknown>, unknown]):
+        readonly ArgsToData<Args>[] {
+        // As getResult has it, for one entity.
+        if (!this.entities.has(entity.uuid) && !this.query.supportsEntity(entity)) {
+            return NO_RESULTS;
+        }
+        const tuple = this.getTupleForEntity(entity,
+            event[0] === StepEvent && !this.readsStep,
+            this.query.queries.length > 0, event);
+        return tuple === undefined ? NO_RESULTS : [tuple];
+    }
+
     getResult({ entities, event }: {
         entities?: Iterable<Entity>,
         event?: readonly [EcsEvent<unknown>, unknown],
@@ -922,6 +940,10 @@ class CachelessQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTy
             .map(rightResults => rightResults[1].right);
 
         return queryResults;
+    }
+
+    getResultOfOne(entity: Entity, event: readonly [EcsEvent<unknown>, unknown]) {
+        return this.getResult({ entities: [entity], event });
     }
 }
 

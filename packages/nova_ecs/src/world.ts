@@ -827,10 +827,17 @@ export class World {
         // Default to all entities if none are specified. When defaulting to all,
         // this includes entities added in the same step.
         let entities: Entity[] | undefined;
+        /** The only one, as for most events (a hit, a component added). */
+        let single: Entity | undefined;
         if (eventWithEntities.entities) {
             const raw = eventWithEntities.entities;
-            entities = [];
-            for (let i = 0; i < raw.length; i++) {
+            if (raw.length === 1) {
+                const entry = raw[0]!;
+                single = typeof entry === 'string'
+                    ? this.state.entities.get(entry) : entry;
+            }
+            entities = single ? [single] : [];
+            for (let i = single ? 1 : 0; i < raw.length; i++) {
                 const entry = raw[i]!;
                 const resolved = typeof entry === 'string'
                     ? this.state.entities.get(entry) : entry;
@@ -852,7 +859,9 @@ export class World {
             const argList = (isDeleteEvent && entities !== undefined
                 && !this.queries.has(activeQuery))
                 ? this.queries.runOnEntities(activeQuery, entities, event)
-                : this.queries.get(activeQuery).getResult({ entities, event });
+                : single !== undefined
+                    ? this.queries.get(activeQuery).getResultOfOne(single, event)
+                    : this.queries.get(activeQuery).getResult({ entities, event });
             callStepBatch(system.step, argList, activeQuery.args.length);
             if (useStepQuery && system instanceof AsyncSystem) {
                 const asyncData = this.state.resources.get(AsyncSystemResource);
