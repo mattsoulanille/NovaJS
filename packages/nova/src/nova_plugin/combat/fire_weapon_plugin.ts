@@ -43,7 +43,7 @@ import { ExplodingComponent, ExplodingFinishedSystem } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { applyExitPoint, closestExitPointIndex, ExitPointData, getExitPointData } from './exit_point.js';
 import { FiringGroup, FiringGroupComponent } from '../ship/index.js';
-import { isInFlock, pointDefenseInFlock, pointDefenseTargetCovered } from './flock.js';
+import { isInFlock, pointDefenseCovers, pointDefenseInFlock, pointDefenseTargetCovered } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { GovtComponent } from '../core/index.js';
 import { firstOrderLead, firstOrderWithFallback } from './guidance.js';
@@ -281,6 +281,8 @@ interface PointDefenseIndex {
     dirty: boolean;
     rows: PointDefenseRow[];
     seen: Set<string>;
+    /** Every row still holds its entity's live TargetComponent. */
+    targetsCurrent: boolean;
     grid: ToroidalGrid;
     near: number[];
 }
@@ -310,6 +312,7 @@ function getPointDefenseIndex(
             dirty: true,
             rows: [],
             seen: new Set<string>(),
+            targetsCurrent: true,
             grid: new ToroidalGrid(250),
             near: [],
         };
@@ -342,12 +345,19 @@ function getPointDefenseIndex(
                 ]);
                 tracked.grid.insert(movement.position.x, movement.position.y);
             };
+            const onTargetReplaced = (uuid: string) => {
+                if (tracked.seen.has(uuid)) {
+                    tracked.targetsCurrent = false;
+                }
+            };
             entities.events.setAlways.subscribe(([uuid, entity]) => {
                 onCandidateAdded(uuid, entity);
             });
             entities.events.addComponent.subscribe(([uuid, entity, comp]) => {
                 if (comp === VulnerableToPD || comp === MovementStateComponent) {
                     onCandidateAdded(uuid, entity);
+                } else if (comp === TargetComponent) {
+                    onTargetReplaced(uuid);
                 }
             });
             entities.events.changeComponentAlways.subscribe(([uuid, entity, comp]) => {
@@ -359,6 +369,8 @@ function getPointDefenseIndex(
                 } else if (comp === MovementStateComponent
                     && entity.components.has(VulnerableToPD)) {
                     tracked.dirty = true;
+                } else if (comp === TargetComponent) {
+                    onTargetReplaced(uuid);
                 }
             });
             entities.events.deleteComponent.subscribe(([uuid, , comp]) => {
@@ -366,6 +378,8 @@ function getPointDefenseIndex(
                     && (comp === VulnerableToPD || comp === MovementStateComponent)
                     && tracked.seen.has(uuid)) {
                     tracked.dirty = true;
+                } else if (comp === TargetComponent) {
+                    onTargetReplaced(uuid);
                 }
             });
         }
@@ -383,6 +397,7 @@ function getPointDefenseIndex(
         }
         index.serial = world.stepSerial;
         index.dirty = false;
+        index.targetsCurrent = true;
     }
     return index;
 }
@@ -666,10 +681,12 @@ export abstract class WeaponEntry {
         const range = Math.sqrt(gatherSquared);
         let rows: readonly PointDefenseRow[];
         let near: readonly number[] | undefined;
+        let targetsCurrent = false;
         if (spatialBroadphase.enabled) {
             const index = getPointDefenseIndex(
                 this.world, entities, this.runQuery);
             rows = index.rows;
+            targetsCurrent = index.targetsCurrent;
             // (selectPointDefenseTarget's answer does not depend on order.)
             near = index.grid.near(
                 exitPoint.x, exitPoint.y, range, index.near, false);
@@ -695,9 +712,30 @@ export abstract class WeaponEntry {
             now: this.time.time,
             systemId: this.systemId,
         };
+        // Most missiles in reach of a brawl are flying at somebody this
+        // turret does not cover, which is no prey (isPointDefenseCandidate):
+        // that is asked first, and once for each ship they fly at.
+        const covered = new Map<string, boolean>();
         const prey: PointDefensePrey[] = [];
         for (let k = 0; k < count; k++) {
             const row = rows[near ? near[k] : k];
+            if (targetsCurrent && !row[4].components.has(ShipComponent)) {
+                const target = row[3]?.target;
+                if (target === undefined) {
+                    continue;
+                }
+                if (target !== viewerUuid && target !== source) {
+                    let covers = covered.get(target);
+                    if (covers === undefined) {
+                        covers = pointDefenseCovers(target, source,
+                            viewer.coverRule, viewer.getEntity);
+                        covered.set(target, covers);
+                    }
+                    if (!covers) {
+                        continue;
+                    }
+                }
+            }
             // Far candidates are rejected without building the offset;
             // the exact test below decides the rest.
             const position = row[0].position;

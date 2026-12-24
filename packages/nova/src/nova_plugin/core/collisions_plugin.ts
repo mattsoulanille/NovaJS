@@ -19,6 +19,7 @@ import { getFrameAndAngle } from "../../util/get_frame_and_angle.js";
 import { AnimationComponent } from "./animation_plugin.js";
 import { AsteroidComponent } from "./asteroid_components.js";
 import { CollisionEvent, CollisionHitter, CollisionHitterComponent, CollisionVulnerability, CollisionVulnerabilityComponent } from "./collision_interaction.js";
+import { EarlyRefusals, EarlyRefusalsResource, EarlyShot, EarlyVictim } from "./early_refusal.js";
 import { registerConditionalDeriver } from "./entity_factory.js";
 import { SimulationGameDataResource } from "./game_data_resource.js";
 import { BOX_GAP, boxDecides, polygonsTouch, recalcEdges, Shape, shapeBoxes, turnShapes } from "./hull_narrowphase.js";
@@ -1038,6 +1039,9 @@ export type HurtboxCollider =
  * and thus their blasts' allocated ids — ordered differently on the two
  * worlds, a lockstep divergence the wire-snapshot test caught.
  *
+ * With `refusals`, a pair the weapon's own hit rules turn down (`now`, the
+ * tick's time) is left out before its shapes are compared: see EarlyRefusals.
+ *
  * An entity never collides with itself. The old sweep could pair an
  * entity's own hurtbox with its own hitbox (a returning nested-bay
  * fighter: its hurtbox aliases its hitbox, and its 'return_escorts'
@@ -1323,6 +1327,8 @@ let hbCapacity = 256;
 let hbHull: Hull[] = [];
 let hbUuid: string[] = [];
 let hbVuln: CollisionVulnerability[] = [];
+/** Per hitbox, once a shot asked: what the early refusals say of it. */
+let hbVictim: (EarlyVictim | undefined | null)[] = [];
 let hbMinX = new Float64Array(hbCapacity);
 let hbMinY = new Float64Array(hbCapacity);
 let hbMaxX = new Float64Array(hbCapacity);
@@ -1369,6 +1375,7 @@ function insertHitboxIntoScratch(
     hbHull[i] = hull;
     hbUuid[i] = uuid;
     hbVuln[i] = vulnerability;
+    hbVictim[i] = undefined;
     const mask = collisionTypeMask(vulnerability.vulnerableTo);
     hbMask[i] = mask;
     if (mask === 0) {
@@ -1423,6 +1430,57 @@ function insertHitboxIntoScratch(
     }
 }
 
+/** A beam-like hurtbox's axes: x, y, and its least and greatest extent along
+ * each, in world coordinates. See setBeamAxes. */
+const beamAxes = new Float64Array(8);
+
+/**
+ * Whether `hull` is one four-cornered polygon (a beam, a ship explosion's
+ * square), and then its two sides' normals and extents, in beamAxes.
+ *
+ * A long beam's upright box is mostly empty: across a fleet it holds many
+ * ships the beam goes nowhere near. Those are clear of it along one of these
+ * two axes by their bounding circles alone, and SAT, which tries the polygon's
+ * edge normals too, would find the same gap: the circle holds every shape of
+ * the hull. The caller pads the circle far past the rounding of either.
+ */
+function setBeamAxes(hull: CompositeHull): boolean {
+    const shape = hull.turnedShapes[0];
+    if (hull.turnedShapes.length !== 1 || !(shape instanceof SAT.Polygon)
+        || shape.calcPoints.length !== 4) {
+        return false;
+    }
+    const { normals, calcPoints } = hull.polygon(0);
+    const { x, y } = hull.pos;
+    for (let axis = 0; axis < 2; axis++) {
+        const nx = normals[axis].x;
+        const ny = normals[axis].y;
+        let min = Infinity;
+        let max = -Infinity;
+        for (let i = 0; i < 4; i++) {
+            const p = (calcPoints[i].x + x) * nx + (calcPoints[i].y + y) * ny;
+            if (p < min) min = p;
+            if (p > max) max = p;
+        }
+        beamAxes[4 * axis] = nx;
+        beamAxes[4 * axis + 1] = ny;
+        beamAxes[4 * axis + 2] = min;
+        beamAxes[4 * axis + 3] = max;
+    }
+    return true;
+}
+
+/** Whether a circle about (x, y) is clear of beamAxes' extents. */
+function clearOfBeam(x: number, y: number, radius: number): boolean {
+    const a = beamAxes;
+    const p = x * a[0] + y * a[1];
+    if (p - radius > a[3] || p + radius < a[2]) {
+        return true;
+    }
+    const q = x * a[4] + y * a[5];
+    return q - radius > a[7] || q + radius < a[6];
+}
+
 function queryHurtboxAgainstHitboxes(
     hurtHull: Hull,
     initiator: string,
@@ -1432,6 +1490,8 @@ function queryHurtboxAgainstHitboxes(
     sweepX: number,
     sweepY: number,
     chosen: Map<string, ChosenPair>,
+    refusals: EarlyRefusals | undefined,
+    now: number,
 ) {
     const hitsNonPd = (hitterMask & ~MASK_PD) !== 0;
     const hitsPd = (hitterMask & MASK_PD) !== 0;
@@ -1501,6 +1561,9 @@ function queryHurtboxAgainstHitboxes(
     if (candCount === 0) {
         return;
     }
+    const isBeam = !isSwept && !hurtHull.useRadiusBroadphase
+        && setBeamAxes(hurtHull.active());
+    let shot: EarlyShot | undefined;
     for (let j = 0; j < candCount; j++) {
         const idx = candidateScratch[j];
         // 1. Cheap bitmask compatibility filter BEFORE AABB/pair-key/SAT.
@@ -1514,6 +1577,10 @@ function queryHurtboxAgainstHitboxes(
             || qMinY > hbMaxY[idx] || qMaxY < hbMinY[idx]) {
             continue;
         }
+        if (isBeam && clearOfBeam(hbPosX[idx], hbPosY[idx],
+            hbRadius[idx] * (1 + 1e-9) + 1e-6)) {
+            continue;
+        }
         const receiver = hbUuid[idx];
         if (receiver === initiator) {
             continue;
@@ -1521,6 +1588,20 @@ function queryHurtboxAgainstHitboxes(
         if ((common & MASK_OTHER) !== 0 && (common & KNOWN_MASK) === 0
             && !aHitsB(hitter, hbVuln[idx])) {
             continue;
+        }
+
+        // The weapon's own rules, before any exact shape test.
+        if (refusals) {
+            shot ??= refusals.shot(initiator, now);
+            if (shot) {
+                const victim = hbVictim[idx]
+                    ??= refusals.victim(receiver) ?? null;
+                if (victim && refusals.refuses(shot, victim)) {
+                    continue;
+                }
+            } else {
+                refusals = undefined; // Not a shot: ask no more.
+            }
         }
 
         // 3. Bounding-circle pre-check BEFORE lazy posing / SAT / Cyrus-Beck.
@@ -1604,7 +1685,8 @@ function finalizeChosenPairs(chosen: Map<string, ChosenPair>): CollisionPair[] {
 
 export function findCollisions(
     hitboxColliders: readonly HitboxCollider[],
-    hurtboxColliders: readonly HurtboxCollider[]): CollisionPair[] {
+    hurtboxColliders: readonly HurtboxCollider[],
+    refusals?: EarlyRefusals, now = 0): CollisionPair[] {
     if (hitboxColliders.length === 0 || hurtboxColliders.length === 0) {
         return [];
     }
@@ -1644,12 +1726,13 @@ export function findCollisions(
             sweep !== undefined,
             sweep ? sweep.x : 0,
             sweep ? sweep.y : 0,
-            chosen,
+            chosen, refusals, now,
         );
     }
     hbHull.length = 0;
     hbUuid.length = 0;
     hbVuln.length = 0;
+    hbVictim.length = 0;
     return finalizeChosenPairs(chosen);
 }
 
@@ -1673,8 +1756,9 @@ export const CollisionSystem = new System({
     // stale hurtboxes (deterministic, but wrong).
     after: [UpdateHitboxHullSystem, UpdateHurtboxHullSystem],
     args: [HitboxColliders, HurtboxColliders,
-        ReadOnly(TimeResource), EmitNow, SingletonComponent] as const,
-    step(hitboxRows, hurtboxRows, time, emit) {
+        ReadOnly(TimeResource), EmitNow, SingletonComponent,
+        ReadOnly(Optional(EarlyRefusalsResource))] as const,
+    step(hitboxRows, hurtboxRows, time, emit, _singleton, refusals) {
         const numHitboxes = hitboxRows.length;
         const numHurtboxes = hurtboxRows.length;
         if (numHitboxes === 0 || numHurtboxes === 0) {
@@ -1734,12 +1818,13 @@ export const CollisionSystem = new System({
             }
             queryHurtboxAgainstHitboxes(
                 hurtHull, initiator, hitter, hitterMask,
-                isSwept, sweepX, sweepY, chosen,
+                isSwept, sweepX, sweepY, chosen, refusals, time.time,
             );
         }
         hbHull.length = 0;
         hbUuid.length = 0;
         hbVuln.length = 0;
+        hbVictim.length = 0;
 
         const collisions = finalizeChosenPairs(chosen);
         for (const { initiator, receiver, impact } of collisions) {

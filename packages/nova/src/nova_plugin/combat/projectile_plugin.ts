@@ -1,6 +1,6 @@
 import * as t from 'io-ts';
 import { ProjectileWeaponData, WeaponData, WeaponDamage } from 'novadatainterface/weapon_data';
-import { ArgsToData, Emit, EmitFunction, EmitNow, Entities, GetEntity, GetWorld, RunQuery, RunQueryFunction, UUID } from 'nova_ecs/arg_types';
+import { Emit, EmitFunction, EmitNow, Entities, GetEntity, GetWorld, RunQuery, RunQueryFunction, UUID } from 'nova_ecs/arg_types';
 import { Component } from 'nova_ecs/component';
 import { EntityMap } from 'nova_ecs/entity_map';
 import { Angle } from 'nova_ecs/datatypes/angle';
@@ -12,7 +12,7 @@ import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
 import { Query } from 'nova_ecs/query';
 import { ReadOnly } from 'nova_ecs/read_only';
-import { MovementPhysicsComponent, MovementStateComponent, MovementSystem, MovementType } from 'nova_ecs/plugins/movement_plugin';
+import { MovementPhysicsComponent, MovementState, MovementStateComponent, MovementSystem, MovementType } from 'nova_ecs/plugins/movement_plugin';
 import { passthroughType, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { System } from 'nova_ecs/system';
@@ -26,9 +26,9 @@ import { IdFactoryResource } from '../core/index.js';
 import { ProvideFromCache } from '../core/index.js';
 import { BlastDamageComponent, BlastIgnoreComponent } from './blast_plugin.js';
 import { plunderArmorFloor } from './plunder_spare.js';
-import { CollisionSystem, CompositeHull, HitboxHullComponent, HitboxHullProvider, hullFromAnimation, hullRadius, HurtboxHullComponent, poseHullFromMovement, registerConditionalDeriver, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
-import { CollisionEvent, CollisionHitterComponent, CollisionVulnerabilityComponent } from '../core/index.js';
-import { CreateTime } from '../core/index.js';
+import { CollisionSystem, CompositeHull, HitboxHullComponent, HitboxHullProvider, Hull, hullFromAnimation, hullRadius, HurtboxHullComponent, poseHullFromMovement, registerConditionalDeriver, UpdateHitboxHullSystem, UpdateHurtboxHullSystem } from '../core/index.js';
+import { CollisionEvent, CollisionHitterComponent, CollisionVulnerability, CollisionVulnerabilityComponent } from '../core/index.js';
+import { CreateTime, EarlyRefusalsResource } from '../core/index.js';
 import { DamagedEvent, ZeroArmorEvent } from '../ship/index.js';
 import { ExitPointData } from './exit_point.js';
 import { spatialBroadphase, ToroidalGrid } from '../core/index.js';
@@ -49,7 +49,8 @@ import { pointDefenseFlockFacts, provokeGuidedLock } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { gameDataRefType } from '../core/index.js';
 import { isPointDefenseEnemy } from './hostility.js';
-import { firedByStellar } from './stellar_shot.js';
+import { makeEarlyRefusals, proxSafetyActive, strikesTargetOnly }
+    from './early_refusal.js';
 import { ShipComponent } from '../ship/index.js';
 import { pointDefenseMayDamage } from './point_defense.js';
 import { GovtComponent } from '../core/index.js';
@@ -493,7 +494,7 @@ const ProjectileHurtboxProvider = ProvideFromCache({
  * Everything a projectile strike needs to know about the shot, for
  * projectileMayStrike and strike below.
  */
-interface ShotContext {
+export interface ShotContext {
     uuid: string,
     projectileData: ProjectileWeaponData,
     owner: { owner: string } | undefined,
@@ -510,9 +511,10 @@ interface ShotContext {
  * Whether the shot may strike `other` at all, by a direct hit or its
  * proximity fuse: the rules every projectile hit passes, in one place so
  * the body (ProjectileCollisionSystem) and the fuse
- * (ProjectileProximityFuseSystem) never disagree.
+ * (ProjectileProximityFuseSystem) never disagree. CollisionSystem applies the
+ * cheap ones first (early_refusal.ts), which must stay a subset of these.
  */
-function projectileMayStrike(shot: ShotContext, otherUuid: string,
+export function projectileMayStrike(shot: ShotContext, otherUuid: string,
     other: Entity): boolean {
     const { uuid, projectileData, owner, firingGroup, target, source,
         createTime, time, entities, world } = shot;
@@ -547,7 +549,7 @@ function projectileMayStrike(shot: ShotContext, otherUuid: string,
         return false;
     }
 
-    if (projectileData.proxSafety * 1000 + createTime > time.time) {
+    if (proxSafetyActive(projectileData, createTime, time.time)) {
         // Prox safety is still active: the shot passes through
         // everything, body included, until it runs out (measured on the
         // original: a prox 60 / ProxSafety 30 shot flew through its
@@ -570,10 +572,8 @@ function projectileMayStrike(shot: ShotContext, otherUuid: string,
     // (stellar_shot.ts: measured for the ships it is not hostile to, a
     // GUESS for an enemy it is not firing at). Its point defense keeps
     // the PD rule below.
-    const targetOnly = !projectileData.proxHitAll
-        || (projectileData.guidance !== 'pointDefense'
-            && firedByStellar(owner?.owner, entities));
-    if (targetOnly && otherUuid !== target?.target) {
+    if (strikesTargetOnly(projectileData, owner?.owner, entities)
+        && otherUuid !== target?.target) {
         // Asteroids are still fair game for guided weapons unless
         // the Seeker 0x0001 'passes over asteroids' flag is set.
         if (!other.components.has(AsteroidComponent)
@@ -753,57 +753,87 @@ const ProximityFuseCandidates = new Query([UUID, MovementStateComponent,
     HitboxHullComponent, CollisionVulnerabilityComponent] as const,
     'ProximityFuseCandidates');
 
+const ProximityFuseAsteroids = new Query([UUID, MovementStateComponent,
+    HitboxHullComponent, CollisionVulnerabilityComponent,
+    AsteroidComponent] as const, 'ProximityFuseAsteroids');
+
 const ProxFusedShots = new Query([ProxFuseComponent, ProjectileDataComponent,
     MovementStateComponent, CollisionHitterComponent, CreateTime, UUID,
     Optional(OwnerComponent), Optional(FiringGroupComponent),
     Optional(TargetComponent), Optional(SourceComponent)] as const,
     'ProxFusedShots');
 
-type ProximityFuseCandidateRow =
-    ArgsToData<[typeof ProximityFuseCandidates]>[0][number];
+type ProximityFuseCandidateRow = readonly [string, MovementState, Hull,
+    CollisionVulnerability, ...unknown[]];
 
+/** Things a fuse may meet, by place. */
+class ProximityIndex {
+    readonly rows: ProximityFuseCandidateRow[] = [];
+    x = new Float64Array(256);
+    y = new Float64Array(256);
+    radius = new Float64Array(256);
+    readonly grid = new ToroidalGrid(100);
+    maxRadius = 0;
+
+    clear() {
+        this.rows.length = 0;
+        this.grid.clear();
+        this.maxRadius = 0;
+    }
+
+    add(row: ProximityFuseCandidateRow) {
+        const at = this.rows.length;
+        if (at >= this.x.length) {
+            for (const list of ['x', 'y', 'radius'] as const) {
+                const grown = new Float64Array(2 * at);
+                grown.set(this[list]);
+                this[list] = grown;
+            }
+        }
+        const { position } = row[1];
+        const radius = hullRadius(row[2]);
+        this.rows.push(row);
+        this.x[at] = position.x;
+        this.y[at] = position.y;
+        this.radius[at] = radius;
+        this.grid.insert(position.x, position.y);
+        if (radius > this.maxRadius) {
+            this.maxRadius = radius;
+        }
+    }
+}
+
+/**
+ * Scratch for one run of the fuse system, each part built when a shot first
+ * asks for it: what point defense alone hits (missiles, by the hundred), what
+ * other shots hit, and the asteroids by themselves.
+ */
 interface SplitProximityIndex {
-    solidCandidates: ProximityFuseCandidateRow[];
-    solidX: Float64Array;
-    solidY: Float64Array;
-    solidR: Float64Array;
-    solidGrid: ToroidalGrid;
-    solidMaxHullRadius: number;
-    pdOnlyCandidates: ProximityFuseCandidateRow[];
-    pdOnlyX: Float64Array;
-    pdOnlyY: Float64Array;
-    pdOnlyR: Float64Array;
-    pdOnlyGrid: ToroidalGrid;
-    pdOnlyMaxHullRadius: number;
+    readonly solid: ProximityIndex;
+    solidBuilt: boolean;
+    readonly pdOnly: ProximityIndex;
     pdOnlyBuilt: boolean;
-    near: number[];
-    removed: Set<string>;
+    readonly asteroids: ProximityIndex;
+    asteroidsBuilt: boolean;
+    readonly near: number[];
 }
 
 const proximityFuseIndices = new WeakMap<World, SplitProximityIndex>();
 
-function getSplitProximityIndex(world: World): SplitProximityIndex {
+function startSplitProximityIndex(world: World): SplitProximityIndex {
     let index = proximityFuseIndices.get(world);
     if (!index) {
         index = {
-            solidCandidates: [],
-            solidX: new Float64Array(256),
-            solidY: new Float64Array(256),
-            solidR: new Float64Array(256),
-            solidGrid: new ToroidalGrid(100),
-            solidMaxHullRadius: 0,
-            pdOnlyCandidates: [],
-            pdOnlyX: new Float64Array(256),
-            pdOnlyY: new Float64Array(256),
-            pdOnlyR: new Float64Array(256),
-            pdOnlyGrid: new ToroidalGrid(100),
-            pdOnlyMaxHullRadius: 0,
-            pdOnlyBuilt: false,
+            solid: new ProximityIndex(), solidBuilt: false,
+            pdOnly: new ProximityIndex(), pdOnlyBuilt: false,
+            asteroids: new ProximityIndex(), asteroidsBuilt: false,
             near: [],
-            removed: new Set<string>(),
         };
         proximityFuseIndices.set(world, index);
     }
+    index.solidBuilt = false;
+    index.pdOnlyBuilt = false;
+    index.asteroidsBuilt = false;
     return index;
 }
 
@@ -811,69 +841,16 @@ function isPdOnlyVulnerability(vulnerableTo: ReadonlySet<unknown>): boolean {
     return vulnerableTo.size === 1 && vulnerableTo.has('pointDefense');
 }
 
-function populateProximitySolid(
-    index: SplitProximityIndex,
-    candidates: readonly ProximityFuseCandidateRow[]) {
-    index.solidCandidates.length = 0;
-    index.solidGrid.clear();
-    let solidMax = 0;
-    let solidCount = 0;
-    for (let i = 0; i < candidates.length; i++) {
-        const row = candidates[i];
-        const [, otherMovement, hull, vulnerability] = row;
-        if (isPdOnlyVulnerability(vulnerability.vulnerableTo)) {
-            continue;
+function populateProximity(index: ProximityIndex,
+    rows: readonly ProximityFuseCandidateRow[],
+    which: 'solid' | 'pdOnly' | 'all') {
+    index.clear();
+    for (let i = 0; i < rows.length; i++) {
+        if (which === 'all' || isPdOnlyVulnerability(rows[i][3].vulnerableTo)
+            === (which === 'pdOnly')) {
+            index.add(rows[i]);
         }
-        const r = hullRadius(hull);
-        const pos = otherMovement.position;
-        if (solidCount >= index.solidX.length) {
-            const cap = index.solidX.length * 2;
-            const nx = new Float64Array(cap); nx.set(index.solidX); index.solidX = nx;
-            const ny = new Float64Array(cap); ny.set(index.solidY); index.solidY = ny;
-            const nr = new Float64Array(cap); nr.set(index.solidR); index.solidR = nr;
-        }
-        index.solidCandidates.push(row);
-        index.solidX[solidCount] = pos.x;
-        index.solidY[solidCount] = pos.y;
-        index.solidR[solidCount] = r;
-        solidCount++;
-        index.solidGrid.insert(pos.x, pos.y);
-        if (r > solidMax) solidMax = r;
     }
-    index.solidMaxHullRadius = solidMax;
-}
-
-function populateProximityPdOnly(
-    index: SplitProximityIndex,
-    candidates: readonly ProximityFuseCandidateRow[]) {
-    index.pdOnlyCandidates.length = 0;
-    index.pdOnlyGrid.clear();
-    let pdMax = 0;
-    let pdCount = 0;
-    for (let i = 0; i < candidates.length; i++) {
-        const row = candidates[i];
-        const [, otherMovement, hull, vulnerability] = row;
-        if (!isPdOnlyVulnerability(vulnerability.vulnerableTo)) {
-            continue;
-        }
-        const r = hullRadius(hull);
-        const pos = otherMovement.position;
-        if (pdCount >= index.pdOnlyX.length) {
-            const cap = index.pdOnlyX.length * 2;
-            const nx = new Float64Array(cap); nx.set(index.pdOnlyX); index.pdOnlyX = nx;
-            const ny = new Float64Array(cap); ny.set(index.pdOnlyY); index.pdOnlyY = ny;
-            const nr = new Float64Array(cap); nr.set(index.pdOnlyR); index.pdOnlyR = nr;
-        }
-        index.pdOnlyCandidates.push(row);
-        index.pdOnlyX[pdCount] = pos.x;
-        index.pdOnlyY[pdCount] = pos.y;
-        index.pdOnlyR[pdCount] = r;
-        pdCount++;
-        index.pdOnlyGrid.insert(pos.x, pos.y);
-        if (r > pdMax) pdMax = r;
-    }
-    index.pdOnlyMaxHullRadius = pdMax;
-    index.pdOnlyBuilt = true;
 }
 
 function hitterMatchesVulnerability(
@@ -890,6 +867,62 @@ function hitterMatchesVulnerability(
         }
     }
     return false;
+}
+
+/** The shot fuseConsiders judges for (one at a time; filled in per shot). */
+const fuseShot = {} as { -readonly [K in keyof ShotContext]: ShotContext[K] };
+/** The one deepest inside its reach so far, by fuseConsiders. */
+const fuseBest: { uuid: string | undefined, margin: number } =
+    { uuid: undefined, margin: Infinity };
+
+/**
+ * Makes `otherUuid`, at (otherX, otherY), the fuse's choice if it is in reach
+ * of the shot at (x, y), may be struck, and beats the choice so far.
+ */
+function fuseConsiders(otherUuid: string, vulnerableTo: ReadonlySet<unknown>,
+    otherX: number, otherY: number, radius: number,
+    x: number, y: number, hitTypes: ReadonlySet<unknown>) {
+    if (otherUuid === fuseShot.uuid
+        || !hitterMatchesVulnerability(hitTypes, vulnerableTo)) {
+        return;
+    }
+    const dx = wrapNearestDelta(otherX - x);
+    const dy = wrapNearestDelta(otherY - y);
+    const distanceSquared = dx * dx + dy * dy;
+    const reach = proximityFuseReach(fuseShot.projectileData.proxRadius, radius);
+    if (distanceSquared > reach * reach) {
+        return;
+    }
+    const margin = Math.sqrt(distanceSquared) - reach;
+    if (fuseBest.uuid !== undefined && (margin > fuseBest.margin
+        || (margin === fuseBest.margin && otherUuid > fuseBest.uuid))) {
+        return;
+    }
+    // (Gone since the index was built: an earlier shot of this tick's.)
+    const other = fuseShot.entities.get(otherUuid);
+    if (!other || !projectileMayStrike(fuseShot, otherUuid, other)) {
+        return;
+    }
+    fuseBest.uuid = otherUuid;
+    fuseBest.margin = margin;
+}
+
+/** fuseConsiders everything in `index` that may be in reach but `except`. */
+function fuseConsidersNear(index: ProximityIndex, x: number, y: number,
+    hitTypes: ReadonlySet<unknown>, near: number[], except?: string) {
+    if (index.rows.length === 0) {
+        return;
+    }
+    index.grid.near(x, y, proximityFuseReach(
+        fuseShot.projectileData.proxRadius, index.maxRadius), near);
+    for (let k = 0; k < near.length; k++) {
+        const at = near[k];
+        const [otherUuid, , , vulnerability] = index.rows[at];
+        if (otherUuid !== except) {
+            fuseConsiders(otherUuid, vulnerability.vulnerableTo, index.x[at],
+                index.y[at], index.radius[at], x, y, hitTypes);
+        }
+    }
 }
 
 /**
@@ -921,7 +954,6 @@ export const ProjectileProximityFuseSystem = new System({
         const shotCount = shots.length;
         const now = time.time;
         let index: SplitProximityIndex | undefined;
-        let allCandidates: readonly ProximityFuseCandidateRow[] | undefined;
         let bruteCandidates: readonly ProximityFuseCandidateRow[] | undefined;
 
         for (let s = 0; s < shotCount; s++) {
@@ -931,152 +963,83 @@ export const ProjectileProximityFuseSystem = new System({
             if (!(proxRadius > 0)) {
                 continue;
             }
-            if (projectileData.proxSafety * 1000 + createTime > now) {
+            if (proxSafetyActive(projectileData, createTime, now)) {
                 continue; // Cheap early out; projectileMayStrike says the same.
             }
             const x = movement.position.x;
             const y = movement.position.y;
-            let bestUuid: string | undefined;
-            let bestMargin = Infinity;
-            let shotCtx: ShotContext | undefined;
-
-            const testFlat = (
-                rows: readonly ProximityFuseCandidateRow[],
-                xs: Float64Array,
-                ys: Float64Array,
-                rs: Float64Array,
-                indices: readonly number[],
-                removed: ReadonlySet<string>,
-            ) => {
-                const hitTypes = hitter.hitTypes;
-                for (let k = 0; k < indices.length; k++) {
-                    const idx = indices[k];
-                    const row = rows[idx];
-                    const otherUuid = row[0];
-                    if (otherUuid === uuid || removed.has(otherUuid)) {
-                        continue;
-                    }
-                    if (!hitterMatchesVulnerability(hitTypes, row[3].vulnerableTo)) {
-                        continue;
-                    }
-                    const dx = wrapNearestDelta(xs[idx] - x);
-                    const dy = wrapNearestDelta(ys[idx] - y);
-                    const distanceSquared = dx * dx + dy * dy;
-                    const reach = proximityFuseReach(proxRadius, rs[idx]);
-                    if (distanceSquared > reach * reach) {
-                        continue;
-                    }
-                    const margin = Math.sqrt(distanceSquared) - reach;
-                    if (bestUuid !== undefined && (margin > bestMargin
-                        || (margin === bestMargin && otherUuid > bestUuid))) {
-                        continue;
-                    }
-                    const other = entities.get(otherUuid);
-                    if (!other) {
-                        continue;
-                    }
-                    if (!shotCtx) {
-                        shotCtx = {
-                            uuid, projectileData, owner, firingGroup, target, source,
-                            createTime, time, entities, world,
-                        };
-                    }
-                    if (!projectileMayStrike(shotCtx, otherUuid, other)) {
-                        continue;
-                    }
-                    bestUuid = otherUuid;
-                    bestMargin = margin;
-                }
-            };
+            // The best so far: see fuseConsiders.
+            const shot = fuseShot;
+            shot.uuid = uuid;
+            shot.projectileData = projectileData;
+            shot.owner = owner;
+            shot.firingGroup = firingGroup;
+            shot.target = target;
+            shot.source = source;
+            shot.createTime = createTime;
+            shot.time = time;
+            shot.entities = entities;
+            shot.world = world;
+            fuseBest.uuid = undefined;
+            fuseBest.margin = Infinity;
+            const { hitTypes } = hitter;
 
             if (spatialBroadphase.enabled) {
-                if (!index) {
-                    index = getSplitProximityIndex(world);
-                    index.removed.clear();
-                    index.pdOnlyBuilt = false;
-                    allCandidates = runQuery(ProximityFuseCandidates);
-                    populateProximitySolid(index, allCandidates);
-                }
-                const hitsPd = hitter.hitTypes.has('pointDefense');
-                const hitsNonPd = !hitsPd || hitter.hitTypes.size > 1;
-                if (hitsNonPd && index.solidCandidates.length > 0) {
-                    const near = index.solidGrid.near(x, y,
-                        proximityFuseReach(proxRadius, index.solidMaxHullRadius),
-                        index.near);
-                    if (near.length > 0) {
-                        testFlat(index.solidCandidates, index.solidX, index.solidY,
-                            index.solidR, near, index.removed);
+                index ??= startSplitProximityIndex(world);
+                if (strikesTargetOnly(projectileData, owner?.owner, entities)) {
+                    // Nothing else can trip it, so nothing else is asked.
+                    const targetUuid = target?.target;
+                    const components = targetUuid === undefined ? undefined
+                        : entities.get(targetUuid)?.components;
+                    const position = components
+                        ?.get(MovementStateComponent)?.position;
+                    const hull = components?.get(HitboxHullComponent);
+                    const vulnerability = components
+                        ?.get(CollisionVulnerabilityComponent);
+                    if (position && hull && vulnerability) {
+                        fuseConsiders(targetUuid!, vulnerability.vulnerableTo,
+                            position.x, position.y, hullRadius(hull),
+                            x, y, hitTypes);
                     }
-                }
-                if (hitsPd) {
-                    if (!index.pdOnlyBuilt) {
-                        if (!allCandidates) {
-                            allCandidates = runQuery(ProximityFuseCandidates);
+                    if (!projectileData.seeker.passOverAsteroids) {
+                        if (!index.asteroidsBuilt) {
+                            populateProximity(index.asteroids,
+                                runQuery(ProximityFuseAsteroids), 'all');
+                            index.asteroidsBuilt = true;
                         }
-                        populateProximityPdOnly(index, allCandidates);
+                        fuseConsidersNear(index.asteroids, x, y, hitTypes,
+                            index.near, targetUuid);
                     }
-                    if (index.pdOnlyCandidates.length > 0) {
-                        const near = index.pdOnlyGrid.near(x, y,
-                            proximityFuseReach(proxRadius, index.pdOnlyMaxHullRadius),
+                } else {
+                    const hitsPd = hitTypes.has('pointDefense');
+                    if (!index.solidBuilt) {
+                        populateProximity(index.solid,
+                            runQuery(ProximityFuseCandidates), 'solid');
+                        index.solidBuilt = true;
+                    }
+                    fuseConsidersNear(index.solid, x, y, hitTypes, index.near);
+                    if (hitsPd) {
+                        if (!index.pdOnlyBuilt) {
+                            populateProximity(index.pdOnly,
+                                runQuery(ProximityFuseCandidates), 'pdOnly');
+                            index.pdOnlyBuilt = true;
+                        }
+                        fuseConsidersNear(index.pdOnly, x, y, hitTypes,
                             index.near);
-                        if (near.length > 0) {
-                            testFlat(index.pdOnlyCandidates, index.pdOnlyX, index.pdOnlyY,
-                                index.pdOnlyR, near, index.removed);
-                        }
-                    }
-                    if (!hitsNonPd && index.solidCandidates.length > 0) {
-                        const near = index.solidGrid.near(x, y,
-                            proximityFuseReach(proxRadius, index.solidMaxHullRadius),
-                            index.near);
-                        if (near.length > 0) {
-                            testFlat(index.solidCandidates, index.solidX, index.solidY,
-                                index.solidR, near, index.removed);
-                        }
                     }
                 }
             } else {
-                if (!bruteCandidates) {
-                    bruteCandidates = runQuery(ProximityFuseCandidates);
-                }
-                const hitTypes = hitter.hitTypes;
+                bruteCandidates ??= runQuery(ProximityFuseCandidates);
                 for (let k = 0; k < bruteCandidates.length; k++) {
-                    const [otherUuid, otherMovement, hull, vulnerability] = bruteCandidates[k];
-                    if (otherUuid === uuid) {
-                        continue;
-                    }
-                    if (!hitterMatchesVulnerability(hitTypes, vulnerability.vulnerableTo)) {
-                        continue;
-                    }
-                    const dx = wrapNearestDelta(otherMovement.position.x - x);
-                    const dy = wrapNearestDelta(otherMovement.position.y - y);
-                    const distanceSquared = dx * dx + dy * dy;
-                    const reach = proximityFuseReach(proxRadius, hullRadius(hull));
-                    if (distanceSquared > reach * reach) {
-                        continue;
-                    }
-                    const margin = Math.sqrt(distanceSquared) - reach;
-                    if (bestUuid !== undefined && (margin > bestMargin
-                        || (margin === bestMargin && otherUuid > bestUuid))) {
-                        continue;
-                    }
-                    const other = entities.get(otherUuid);
-                    if (!other) {
-                        continue;
-                    }
-                    if (!shotCtx) {
-                        shotCtx = {
-                            uuid, projectileData, owner, firingGroup, target, source,
-                            createTime, time, entities, world,
-                        };
-                    }
-                    if (!projectileMayStrike(shotCtx, otherUuid, other)) {
-                        continue;
-                    }
-                    bestUuid = otherUuid;
-                    bestMargin = margin;
+                    const [otherUuid, otherMovement, hull, vulnerability] =
+                        bruteCandidates[k];
+                    fuseConsiders(otherUuid, vulnerability.vulnerableTo,
+                        otherMovement.position.x, otherMovement.position.y,
+                        hullRadius(hull), x, y, hitTypes);
                 }
             }
 
+            const bestUuid = fuseBest.uuid;
             if (bestUuid === undefined) {
                 continue;
             }
@@ -1086,22 +1049,15 @@ export const ProjectileProximityFuseSystem = new System({
             }
             const targetEntity = entities.get(bestUuid);
             const targetWasAsteroid = targetEntity?.components.has(AsteroidComponent) === true;
-            strikeDamage(shotCtx!, bestUuid, emitNow);
-            detonate(shotCtx!, self, bestUuid, 'proximity', fireSubs, emitNow);
-            if (index) {
-                index.removed.add(uuid);
-                if (!entities.has(bestUuid)) {
-                    index.removed.add(bestUuid);
-                    // Only asteroid breakup spawns new HitboxHull entities
-                    // mid-tick; refresh the tiny solid grid in that rare case
-                    // without rebuilding the large pdOnlyGrid.
-                    if (targetWasAsteroid) {
-                        allCandidates = runQuery(ProximityFuseCandidates);
-                        populateProximitySolid(index, allCandidates);
-                    }
-                }
-            } else {
-                bruteCandidates = undefined;
+            strikeDamage(shot, bestUuid, emitNow);
+            detonate(shot, self, bestUuid, 'proximity', fireSubs, emitNow);
+            bruteCandidates = undefined;
+            if (index && targetWasAsteroid && !entities.has(bestUuid)) {
+                // Only asteroid breakup spawns new HitboxHull entities
+                // mid-tick: look again at these two small indices, but not
+                // at the large one of point defense's prey.
+                index.solidBuilt = false;
+                index.asteroidsBuilt = false;
             }
         }
     },
@@ -1254,6 +1210,8 @@ export const ProjectilePlugin: Plugin = {
         world.resources.get(SerializerResource)?.addEvent(ProjectileCollisionEvent, ProjectileCollisionEventType);
         world.resources.get(SerializerResource)?.addEvent(ProjectileExplodeEvent, ProjectileExplodeEventType);
         weaponConstructors.set('ProjectileWeaponData', ProjectileWeaponEntry);
+        world.resources.set(EarlyRefusalsResource,
+            makeEarlyRefusals(world.entities));
 
         registerConditionalDeriver(world, {
             name: 'ProjectileComponentDeriver',
