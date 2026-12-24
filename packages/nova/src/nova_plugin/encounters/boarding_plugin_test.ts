@@ -1384,6 +1384,8 @@ describe('boarding in a live world', () => {
                 boarder.components.set(ControlledByComponent,
                     { peerId: 'test peer' });
                 const fighter = new Entity('wing:fighter');
+                fighter.components.set(ShipDataComponent,
+                    getDefaultShipData());
                 fighter.components.set(BayFighterComponent,
                     { bayWeaponId: 'nova:200' });
                 fighter.components.set(SourceComponent, TARGET);
@@ -1412,6 +1414,41 @@ describe('boarding in a live world', () => {
                     .toBeFalse();
                 expect(flockOf(world, 'wing:fighter')).toBeFalse();
             });
+
+        it('leaves the prize\'s shots in flight alone', async () => {
+            // A shot names the ship that fired it as a fighter names its
+            // carrier (Source, Owner, firing group), but it is neither
+            // ordnance to retire nor a ship to elect.
+            const { world, boarder } = await wingWorld();
+            const missile = new Entity('a missile');
+            missile.components.set(SourceComponent, TARGET);
+            missile.components.set(OwnerComponent, { owner: TARGET });
+            missile.components.set(FiringGroupComponent, { group: TARGET });
+            world.entities.set('a missile', missile);
+            // One whose firer is another shot, as a submunition's is.
+            const child = new Entity('a submunition');
+            child.components.set(SourceComponent, 'a missile');
+            child.components.set(OwnerComponent, { owner: TARGET });
+            child.components.set(FiringGroupComponent, { group: TARGET });
+            world.entities.set('a submunition', child);
+            world.step();
+
+            captureAsEscort(world, boarder);
+
+            for (const [shot, source] of [
+                [missile, TARGET], [child, 'a missile']] as const) {
+                expect(shot.components.get(SourceComponent)).toEqual(source);
+                expect(shot.components.get(OwnerComponent))
+                    .toEqual({ owner: TARGET });
+                expect(shot.components.get(FiringGroupComponent)?.group)
+                    .toEqual(TARGET);
+                expect(shot.components.has(NpcComponent)).toBeFalse();
+                expect(shot.components.has(FormationComponent)).toBeFalse();
+            }
+            // The wing itself still regroups.
+            expect(world.entities.get('wing:a')!.components
+                .get(FormationComponent)?.leader).toEqual('wing:b');
+        });
 
         it('leaves the captor\'s own escorts alone', async () => {
             // A ship already marked as the player's is genuinely theirs,

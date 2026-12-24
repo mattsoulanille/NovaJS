@@ -1238,6 +1238,9 @@ export function clearHostilityToward(prizeUuid: string,
  * mislabelled that way in the meantime, because this sweep runs inside
  * the capture itself, before MarkPlayerEscortsSystem's next pass.
  *
+ * THE PRIZE'S SHOTS IN FLIGHT name it as its fighters do (Source, Owner,
+ * firing group). They are not ships, and keep all of it.
+ *
  * DETERMINISM: one uuid-sorted sweep, no PRNG, and every decision is a
  * function of synced components alone.
  */
@@ -1251,6 +1254,10 @@ export function reassignCapturedWing(prizeUuid: string,
         }
         const other = entities.get(uuid);
         if (!other || other.components.has(PlayerEscortComponent)) {
+            continue;
+        }
+        if (!other.components.has(ShipDataComponent)) {
+            // Not a ship: the prize's shots in flight name it too.
             continue;
         }
         const follows =
