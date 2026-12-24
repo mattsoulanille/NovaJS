@@ -31,7 +31,7 @@ import { CollisionEvent, CollisionHitterComponent, CollisionVulnerability, Colli
 import { CreateTime, EarlyRefusalsResource } from '../core/index.js';
 import { DamagedEvent, ZeroArmorEvent } from '../ship/index.js';
 import { ExitPointData } from './exit_point.js';
-import { spatialBroadphase, ToroidalGrid } from '../core/index.js';
+import { IndexList, spatialBroadphase, ToroidalGrid } from '../core/index.js';
 import { FireResult, FireSubs, FireSubsFunction, invalidatePointDefenseIndex, ShipPointDefenseVulnerabilitySystem, SubCounts, WeaponConstructors, WeaponEntry } from './fire_weapon_plugin.js';
 import { ShotEnd } from './submunition_rule.js';
 import { rocketVelocityStep } from '../core/index.js';
@@ -815,7 +815,7 @@ interface SplitProximityIndex {
     pdOnlyBuilt: boolean;
     readonly asteroids: ProximityIndex;
     asteroidsBuilt: boolean;
-    readonly near: number[];
+    readonly near: IndexList;
 }
 
 const proximityFuseIndices = new WeakMap<World, SplitProximityIndex>();
@@ -827,7 +827,7 @@ function startSplitProximityIndex(world: World): SplitProximityIndex {
             solid: new ProximityIndex(), solidBuilt: false,
             pdOnly: new ProximityIndex(), pdOnlyBuilt: false,
             asteroids: new ProximityIndex(), asteroidsBuilt: false,
-            near: [],
+            near: new IndexList(),
         };
         proximityFuseIndices.set(world, index);
     }
@@ -909,14 +909,14 @@ function fuseConsiders(otherUuid: string, vulnerableTo: ReadonlySet<unknown>,
 
 /** fuseConsiders everything in `index` that may be in reach but `except`. */
 function fuseConsidersNear(index: ProximityIndex, x: number, y: number,
-    hitTypes: ReadonlySet<unknown>, near: number[], except?: string) {
+    hitTypes: ReadonlySet<unknown>, near: IndexList, except?: string) {
     if (index.rows.length === 0) {
         return;
     }
     index.grid.near(x, y, proximityFuseReach(
         fuseShot.projectileData.proxRadius, index.maxRadius), near);
     for (let k = 0; k < near.length; k++) {
-        const at = near[k];
+        const at = near.items[k];
         const [otherUuid, , , vulnerability] = index.rows[at];
         if (otherUuid !== except) {
             fuseConsiders(otherUuid, vulnerability.vulnerableTo, index.x[at],

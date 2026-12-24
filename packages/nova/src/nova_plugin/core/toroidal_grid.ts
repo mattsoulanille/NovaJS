@@ -1,5 +1,6 @@
 import { BOUNDARY, WORLD_SIZE } from 'nova_ecs/datatypes/position';
 import { mod } from 'nova_ecs/datatypes/mod';
+import { IndexList } from './index_list.js';
 
 /**
  * TEST HOOK, never cleared in production: with `enabled` false the hot
@@ -114,9 +115,9 @@ export class ToroidalGrid {
      * whose choice does not depend on it (with a non-finite item, whose
      * distance ranks against nothing, they are in order all the same).
      */
-    near(x: number, y: number, radius: number, out: number[],
-        ordered = true): number[] {
-        out.length = 0;
+    near(x: number, y: number, radius: number, out: IndexList,
+        ordered = true): IndexList {
+        out.clear();
         const n = this.cellsPerAxis;
         // The cells spanned by [x - r, x + r] x [y - r, y + r], r padded
         // far past any floating-point rounding in the callers' distance
@@ -163,37 +164,15 @@ export class ToroidalGrid {
         // Each bucket is ascending already (indices are handed out in
         // order); several buckets need merging.
         if (sources > 1 && (ordered || this.unplaced.length)) {
-            sortAscending(out);
+            out.sort();
         }
         return out;
     }
 }
 
-function ascending(a: number, b: number) {
-    return a - b;
-}
-
 /** mod(cell, n), without dividing for a cell that needs no wrapping. */
 function wrapCell(cell: number, n: number) {
     return cell >= 0 && cell < n ? cell : mod(cell, n);
-}
-
-/** Sorts distinct integers: by insertion while there are few. */
-function sortAscending(items: number[]) {
-    const count = items.length;
-    if (count > 32) {
-        items.sort(ascending);
-        return;
-    }
-    for (let i = 1; i < count; i++) {
-        const item = items[i];
-        let j = i - 1;
-        while (j >= 0 && items[j] > item) {
-            items[j + 1] = items[j];
-            j--;
-        }
-        items[j + 1] = item;
-    }
 }
 
 /**

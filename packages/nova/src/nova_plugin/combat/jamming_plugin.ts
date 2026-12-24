@@ -33,7 +33,7 @@ import { ProvideFromCache } from '../core/index.js';
 import { OwnerComponent, SourceComponent } from '../ship/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { DisableCreditSystem } from '../reputation/index.js';
-import { certainlyBeyond, spatialBroadphase, ToroidalGrid } from '../core/index.js';
+import { certainlyBeyond, IndexList, spatialBroadphase, ToroidalGrid } from '../core/index.js';
 
 /**
  * ============================================================================
@@ -714,10 +714,10 @@ const GuidedMissilesQuery = new Query([
 
 // Reusable per-step broadphase scratch for MissileJammingSystem (cleared every step).
 const decoyGrid = new ToroidalGrid(100);
-const decoyNearScratch: number[] = [];
+const decoyNearScratch = new IndexList();
 /** Up to this many rocks, asking each is cheaper than the grid's cells. */
 const FEW_DECOYS = 32;
-const fewDecoys: number[] = [];
+const fewDecoys = new IndexList();
 let decoyCap = 256;
 let decoyX = new Float64Array(decoyCap);
 let decoyY = new Float64Array(decoyCap);
@@ -763,7 +763,7 @@ export const MissileJammingSystem = new System({
                 gridBuilt = true;
                 decoyGrid.clear();
                 ensureDecoyCapacity(decoyCount);
-                fewDecoys.length = 0;
+                fewDecoys.clear();
                 for (let i = 0; i < decoyCount; i++) {
                     const pos = decoys[i][2].position;
                     decoyX[i] = pos.x;
@@ -792,7 +792,7 @@ export const MissileJammingSystem = new System({
             let bestWeight = -Infinity;
             let bestDistSq = Infinity;
             for (let k = 0; k < nearCount; k++) {
-                const idx = near[k];
+                const idx = near.items[k];
                 const dx = wrapNearestDelta(decoyX[idx] - fx);
                 const dy = wrapNearestDelta(decoyY[idx] - fy);
                 if (dx * dx + dy * dy > padRangeSq) {

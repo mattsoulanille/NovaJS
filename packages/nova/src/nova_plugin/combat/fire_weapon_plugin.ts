@@ -10,7 +10,7 @@ import { Random, RandomResource } from 'nova_ecs/plugins/random_plugin';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
-import { IdFactory, IdFactoryResource, spatialBroadphase, StagedWeaponIds, ToroidalGrid } from '../core/index.js';
+import { IdFactory, IdFactoryResource, IndexList, spatialBroadphase, StagedWeaponIds, ToroidalGrid } from '../core/index.js';
 import { EntityMap, EntityMapWithEvents } from 'nova_ecs/entity_map';
 import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
@@ -288,7 +288,7 @@ interface PointDefenseIndex {
     /** The rows by place, but for those from `placed` on (placeRows). */
     grid: ToroidalGrid;
     placed: number;
-    near: number[];
+    near: IndexList;
     readonly prey: PreyByTarget;
 }
 
@@ -410,7 +410,7 @@ function getPointDefenseIndex(
             targetsCurrent: true,
             grid: new ToroidalGrid(250),
             placed: 0,
-            near: [],
+            near: new IndexList(),
             prey: {
                 run: 0, count: 0, missiles: new Map(), flocks: new Map(),
                 links: new Set(), ships: [], shipGrid: new ToroidalGrid(250),
@@ -860,13 +860,13 @@ export abstract class WeaponEntry {
                 byTarget.shipGrid.near(
                     exitPoint.x, exitPoint.y, range, near, false);
                 for (let k = 0; k < near.length; k++) {
-                    gather(byTarget.ships[near[k]], true);
+                    gather(byTarget.ships[near.items[k]], true);
                 }
             } else {
                 placeRows(index);
                 index.grid.near(exitPoint.x, exitPoint.y, range, near, false);
                 for (let k = 0; k < near.length; k++) {
-                    gather(rows[near[k]], true);
+                    gather(rows[near.items[k]], true);
                 }
             }
         } else {
