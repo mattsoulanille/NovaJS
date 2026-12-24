@@ -60,8 +60,8 @@ import { ShootAllWeaponsComponent } from './npc_plugin.js';
  *
  * The walk is over synced, serializer-registered components only, so
  * every peer (and the display world) computes the same answer.
- * MAX_FLOCK_DEPTH plus a visited set guards against pathological
- * leader cycles (a following b following a).
+ * MAX_FLOCK_DEPTH ends pathological leader cycles (a following b
+ * following a): going round one again finds nothing it had not found.
  */
 export const MAX_FLOCK_DEPTH = 8;
 
@@ -88,13 +88,8 @@ export function isInFlock(uuid: string, rootUuid: string,
     if (uuid === rootUuid) {
         return false;
     }
-    const visited = new Set<string>();
     let current = uuid;
     for (let depth = 0; depth < MAX_FLOCK_DEPTH; depth++) {
-        if (visited.has(current)) {
-            return false; // Leader cycle: nobody's flock.
-        }
-        visited.add(current);
         const entity = getEntity(current);
         if (!entity) {
             return false;
@@ -122,13 +117,8 @@ export function isInFlock(uuid: string, rootUuid: string,
  */
 export function flockRoot(uuid: string,
     getEntity: (uuid: string) => Entity | undefined): string | undefined {
-    const visited = new Set<string>();
     let current = uuid;
     for (let depth = 0; depth < MAX_FLOCK_DEPTH; depth++) {
-        if (visited.has(current)) {
-            return undefined; // Leader cycle: nobody's flock.
-        }
-        visited.add(current);
         const entity = getEntity(current);
         if (!entity) {
             return current;
@@ -235,13 +225,8 @@ export function isAttackingPlayer(targetUuid: string, targetEntity: Entity,
  */
 export function flockPlayer(uuid: string,
     getEntity: (uuid: string) => Entity | undefined): string | undefined {
-    const visited = new Set<string>();
     let current = uuid;
     for (let depth = 0; depth < MAX_FLOCK_DEPTH; depth++) {
-        if (visited.has(current)) {
-            return undefined; // Leader cycle: nobody's flock.
-        }
-        visited.add(current);
         const entity = getEntity(current);
         if (!entity) {
             return undefined;

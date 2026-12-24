@@ -5,6 +5,7 @@ import { Entity } from './entity.js';
 import { Optional } from './optional.js';
 import { Random } from './plugins/random_plugin.js';
 import { Query } from './query.js';
+import { resultRevision } from './query_cache.js';
 import { Resource } from './resource.js';
 import { System } from './system.js';
 import { Without } from './without.js';
@@ -206,5 +207,35 @@ describe('query results kept by row', () => {
         world.step();
         expect(ran.slice(0, 2)).toEqual(['e0:0', 'e1:1']);
         expect(ran).toEqual(['e0:0', 'e1:1', 'e2:2', 'e4:40', 'e5:5', 'e6:6']);
+    });
+
+    it('says when the list a query keeps was written to again', () => {
+        const world = new World('rows');
+        const all = queries.one as Query<readonly [typeof UUID, typeof A]>;
+        const runQuery = world.resources.get(RunQuery)!;
+        const entity = new Entity().addComponent(A, 1);
+        world.entities.set('e', entity);
+        const list = runQuery(all);
+        let revision = resultRevision(list);
+        expect(revision).toBeDefined();
+        const changes = () => {
+            expect(runQuery(all)).toBe(list);
+            const before = revision;
+            revision = resultRevision(list);
+            return revision !== before;
+        };
+        expect(changes()).toBeFalse();
+        entity.components.set(B, 1);
+        expect(changes()).withContext('not its component').toBeFalse();
+        entity.components.set(A, 2);
+        expect(changes()).withContext('replaced').toBeTrue();
+        expect(changes()).toBeFalse();
+        world.entities.set('f', new Entity().addComponent(A, 3));
+        expect(changes()).withContext('joined').toBeTrue();
+        world.entities.delete('f');
+        expect(changes()).withContext('left').toBeTrue();
+        entity.components.delete(A);
+        expect(changes()).withContext('component gone').toBeTrue();
+        expect(resultRevision([])).toBeUndefined();
     });
 });

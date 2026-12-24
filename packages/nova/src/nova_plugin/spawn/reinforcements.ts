@@ -2,7 +2,7 @@ import * as t from 'io-ts';
 import { GovtData } from 'novadatainterface/govt_data';
 import { OutfitData } from 'novadatainterface/outfit_data';
 import { SystemData } from 'novadatainterface/system_data';
-import { Emit, Entities, GetWorld, UUID } from 'nova_ecs/arg_types';
+import { Emit, Entities, GetWorld, UUID, QueryResults } from 'nova_ecs/arg_types';
 import { Component } from 'nova_ecs/component';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position, wrapNearestDelta } from 'nova_ecs/datatypes/position';
@@ -26,7 +26,7 @@ import {
 } from '../core/index.js';
 import {
     flockPlayer, isPlayerSideShip, NpcAggressionSystem, NpcAttackStartEvent,
-    NpcComponent, responsibleShip, SystemHoldComponent,
+    NpcComponent, npcSides, NpcSidesQuery, PlayerSidesQuery, responsibleShip, SystemHoldComponent,
 } from '../npc/index.js';
 import {
     ControlledByComponent, dayNumber, GameDateComponent,
@@ -653,6 +653,8 @@ interface CallContext {
     systemId: string;
     ships: readonly OddsShip[];
     players: readonly CallPlayer[];
+    npcs: QueryResults<typeof NpcSidesQuery>;
+    playerSides: QueryResults<typeof PlayerSidesQuery>;
 }
 
 /**
@@ -819,21 +821,13 @@ function considerNpcCall(side: string, attacker: string,
         ? getGovt(attackerGovt) : undefined;
     const sideHostile = attackerGovtData !== undefined
         && govtDisposition(attackerGovtData, fleetGovt) === 'enemy';
-    let enemies = 0;
-    let friends = 0;
-    for (const [ship, shipData, , shipDisabled, shipGovt, shipNpc]
-        of byUuid(context.ships)) {
-        if (shipDisabled || !shipNpc
-            || flockPlayer(ship, getEntity) !== undefined) {
-            continue;
-        }
-        if (ship === attacker
-            || (sideHostile && shipGovt?.id === attackerGovt)) {
-            enemies += shipData.strength;
-        } else if (onFleetSide(shipGovt?.id, fleetGovt, getGovt)) {
-            friends += shipData.strength;
-        }
-    }
+    const sides = npcSides(context.npcs, context.playerSides, getEntity);
+    const enemies = sideHostile
+        ? sides.strength(`of ${attackerGovt}`, govt => govt === attackerGovt,
+            getEntity)
+        : attackerEntity.components.get(ShipDataComponent)!.strength;
+    const friends = sides.strength(`with ${fleetGovt.id}`,
+        govt => onFleetSide(govt, fleetGovt, getGovt), getEntity);
     if (!reinforcementNpcOddsCall(fleetGovt.maxOdds, enemies, friends)) {
         return;
     }
@@ -853,9 +847,10 @@ export const ReinforcementCallSystem = new System({
     events: [DamagedEvent],
     args: [DamagedEvent, NpcComponent, UUID, Entities, TimeResource,
         SimulationGameDataResource, Optional(ReinforcementFleetResource),
-        Optional(SystemIdResource), OddsShipsQuery, PlayersQuery] as const,
+        Optional(SystemIdResource), OddsShipsQuery, PlayersQuery,
+        NpcSidesQuery, PlayerSidesQuery] as const,
     step({ damager }, npc, uuid, entities, time, gameData, reinforcements,
-        systemId, ships, players) {
+        systemId, ships, players, npcs, playerSides) {
         if (!reinforcements || systemId === undefined) {
             return;
         }
@@ -877,7 +872,7 @@ export const ReinforcementCallSystem = new System({
         }
         considerCall(uuid, source, 'hit', {
             getEntity, now: time.time, gameData, reinforcements, systemId,
-            ships, players,
+            ships, players, npcs, playerSides,
         });
     },
     // After the hit is applied (the odds read the victim's shield after
@@ -902,9 +897,10 @@ export const ReinforcementAttackCallSystem = new System({
     events: [NpcAttackStartEvent],
     args: [NpcAttackStartEvent, NpcComponent, UUID, Entities, TimeResource,
         SimulationGameDataResource, Optional(ReinforcementFleetResource),
-        Optional(SystemIdResource), OddsShipsQuery, PlayersQuery] as const,
+        Optional(SystemIdResource), OddsShipsQuery, PlayersQuery,
+        NpcSidesQuery, PlayerSidesQuery] as const,
     step({ attacker, target }, _npc, uuid, entities, time, gameData,
-        reinforcements, systemId, ships, players) {
+        reinforcements, systemId, ships, players, npcs, playerSides) {
         if (!reinforcements || systemId === undefined || attacker !== uuid
             || target === uuid) {
             return;
@@ -912,6 +908,7 @@ export const ReinforcementAttackCallSystem = new System({
         const context: CallContext = {
             getEntity: id => entities.get(id), now: time.time, gameData,
             reinforcements, systemId, ships, players,
+            npcs, playerSides,
         };
         // The attacker of a player, on the fleet's side; else the NPC it
         // attacks, on the fleet's side. At most one of the two can pass

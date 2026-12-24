@@ -33,6 +33,23 @@ const SLOT_OPTIONAL_EVENT = 10;
 const SLOT_OPTIONAL_RESOURCE = 11;
 const SLOT_FALLBACK = 12;
 
+/** How many times each live result list was made anew or mended. */
+const revisions = new WeakMap<object, { count: number }>();
+
+/**
+ * A number that changes whenever the list a nested Query argument (or RunQuery)
+ * gives is written to again: that list is one array for the world's life, so
+ * its identity says nothing. While it stays, the list holds the same entities
+ * with the same component OBJECTS; what is inside those can have changed.
+ * Undefined for a list that is not kept (an event's, a test's own).
+ *
+ * For caches of what is worked out from a list. It is NOT simulation state: two
+ * worlds in lockstep disagree on it, so never let it reach state.
+ */
+export function resultRevision(results: readonly unknown[]): number | undefined {
+    return revisions.get(results)?.count;
+}
+
 interface QueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes[]> {
     readonly valid: boolean;
     unsubscribe: () => void;
@@ -103,7 +120,9 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
     private orderDirty = false;
     private entityResults = new Map<Entity, ArgsToData<Args>>();
     private resources: Map<UnknownResource, unknown>;
-    private wrappedResult: ArgsToData<Args>[] = [];
+    private readonly wrappedResult: ArgsToData<Args>[] = [];
+    /** See resultRevision. */
+    private readonly revision = { count: 0 };
     private resultValid = false;
     /**
      * Whether results are kept by row: `wrappedResult[i]` is the result of
@@ -141,6 +160,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         entities: EntityMapWithEvents,
         resources: ResourceMapWrapped,
         private readonly fastCtx?: FastArgContext) {
+        revisions.set(this.wrappedResult, this.revision);
         this.readsStep = query.args.some(readsStep);
         // The world map is already in insertionOrder.
         this.entities = new Map();
@@ -643,6 +663,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
             if (!cacheable || entities) {
                 return queryResults;
             }
+            this.revision.count++;
             this.wrappedResult.length = 0;
             for (let i = 0; i < queryResults.length; i++) {
                 this.wrappedResult[i] = queryResults[i];
@@ -667,6 +688,7 @@ class CachedQueryCacheEntry<Args extends readonly ArgTypes[] = readonly ArgTypes
         // otherwise, we'd have to update the references of all queries
         // that depend on this query.
         const out = this.wrappedResult;
+        this.revision.count++;
         if (this.byRow) {
             if (refreshNested && this.entities.size > 0) {
                 const nested = this.query.queries;

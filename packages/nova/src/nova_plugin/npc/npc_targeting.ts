@@ -1,10 +1,8 @@
 import { Emit, Entities, UUID } from 'nova_ecs/arg_types';
 import { Entity } from 'nova_ecs/entity';
 import { Optional } from 'nova_ecs/optional';
-import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { RandomResource } from 'nova_ecs/plugins/random_plugin';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
-import { Query } from 'nova_ecs/query';
 import { System } from 'nova_ecs/system';
 import {
     DamagedEvent, DisabledComponent, FiringGroupComponent, OwnerComponent,
@@ -13,12 +11,14 @@ import {
 } from '../ship/index.js';
 import { GovtComponent, SimulationGameDataResource } from '../core/index.js';
 import {
-    ControlledByComponent, EscortCommandComponent, MissionShipComponent,
+    ControlledByComponent, MissionShipComponent,
 } from '../player/index.js';
 import { govtDisposition } from '../reputation/index.js';
 import { NpcComponent, NpcState } from './npc_component.js';
 import { flockPlayer, sameFlock } from './allegiance.js';
-import { FormationComponent } from './npc_formation.js';
+import {
+    NpcSide, npcSides, NpcSidesQuery, PlayerSidesQuery,
+} from './npc_sides.js';
 import { addDamageLoad } from './npc_retreat.js';
 import { piracyWitnesses } from './piracy_police.js';
 import { clearStrayTally, strayHitDamage, strayProvokes } from './stray_fire.js';
@@ -294,19 +294,6 @@ function provoke(npc: NpcState, source: string,
     }
 }
 
-/** Every NPC holding a formation slot: the candidates for a leader's
- * fleet escorts (provokeFleet). */
-export const FleetFollowersQuery = new Query([FormationComponent,
-    NpcComponent, UUID, Optional(EscortCommandComponent)] as const);
-
-/** Every NPC, with what piracy_police.ts's piracyWitnesses and
- * allied_defenders.ts's alliedDefenders read: the candidates for AI 4
- * witnesses of a player's attack on somebody else, and for the warships
- * that defend an NPC's victim of their own or an allied govt. */
-export const PiracyPoliceQuery = new Query([NpcComponent, UUID,
-    MovementStateComponent, Optional(GovtComponent),
-    Optional(EscortCommandComponent), Optional(DisabledComponent)] as const);
-
 /**
  * Records who last damaged an NPC. The damager of a DamagedEvent is
  * the projectile/beam/blast entity; the ship recorded is the one
@@ -335,7 +322,7 @@ export const PiracyPoliceQuery = new Query([NpcComponent, UUID,
  * strays made two same-govt warships fight each other over one bolt.
  *
  * FLEET ESCORTS DEFEND THEIR LEADER: an attack recorded on a ship is
- * recorded on its fleet escorts too (provokeFleet, above), so they turn on
+ * recorded on its fleet escorts too (NpcSides.followersOf), so they turn on
  * the attacker though nobody has hit them. Reference "P1 wave 13 ... fleet
  * escorts defending their leader" (docs/reference_experiments.md): two
  * guards of a convoy whose govt is neutral to the player turned back and
@@ -392,10 +379,10 @@ export const NpcAggressionSystem = new System({
     events: [DamagedEvent],
     args: [DamagedEvent, NpcComponent, UUID, Entities,
         Optional(GovtComponent), Optional(ShieldComponent), TimeResource,
-        SimulationGameDataResource, FleetFollowersQuery, PiracyPoliceQuery,
+        SimulationGameDataResource, NpcSidesQuery, PlayerSidesQuery,
         Optional(ShipDataComponent), RandomResource, Emit] as const,
     step({ damager, damage, scale = 1 }, npc, uuid, entities,
-        govt, shield, time, gameData, followers, police, shipData, random,
+        govt, shield, time, gameData, npcs, players, shipData, random,
         emit) {
         const getEntity = (id: string) => entities.get(id);
         const weapon = entities.get(damager);
@@ -433,59 +420,29 @@ export const NpcAggressionSystem = new System({
             }
             const now = time.time;
             provoke(npc, source, getEntity, now);
-            // Index fleet followers by leader once per hit (only when
-            // needed) so provokeFleet + provokeAll is O(S) instead of O(S^2).
-            let followersByLeader: Map<string, Array<readonly [NpcState, string]>> | undefined;
+            const sides = npcSides(npcs, players, getEntity);
             const provokeLeaderFleet = (leader: string) => {
-                if (followers.length === 0) {
-                    return;
-                }
-                if (!followersByLeader) {
-                    followersByLeader = new Map();
-                    for (let i = 0; i < followers.length; i++) {
-                        const [formation, followerNpc, followerUuid, command] = followers[i];
-                        if (command !== undefined) {
-                            continue;
-                        }
-                        let list = followersByLeader.get(formation.leader);
-                        if (!list) {
-                            list = [];
-                            followersByLeader.set(formation.leader, list);
-                        }
-                        list.push([followerNpc, followerUuid]);
-                    }
-                }
-                const list = followersByLeader.get(leader);
-                if (!list) {
-                    return;
-                }
-                for (let i = 0; i < list.length; i++) {
-                    const [followerNpc, followerUuid] = list[i];
-                    if (followerUuid !== source) {
-                        provoke(followerNpc, source, getEntity, now);
+                for (const follower of sides.followersOf(leader)) {
+                    if (follower.uuid !== source) {
+                        provoke(follower.npc, source, getEntity, now);
                     }
                 }
             };
             provokeLeaderFleet(uuid);
             const getGovt = (id: string) => gameData.data.Govt.getCached(id);
-            const provokeAll = (ships: readonly string[]) => {
-                for (let i = 0; i < ships.length; i++) {
-                    const ship = ships[i];
-                    const shipNpc = entities.get(ship)
-                        ?.components.get(NpcComponent);
-                    if (shipNpc) {
-                        provoke(shipNpc, source, getEntity, now);
-                        provokeLeaderFleet(ship);
-                    }
+            const provokeAll = (ships: readonly NpcSide[]) => {
+                for (const ship of ships) {
+                    provoke(ship.npc, source, getEntity, now);
+                    provokeLeaderFleet(ship.uuid);
                 }
             };
             const victim = entities.get(uuid);
             if (isPlayerSideShip(source, getEntity)) {
-                provokeAll(piracyWitnesses(uuid, source, getEntity, police,
+                provokeAll(piracyWitnesses(uuid, source, getEntity, sides,
                     getGovt, govtData));
             } else {
                 provokeAll(alliedDefenders(uuid, source, govtData,
-                    now - (npc.aggressorSince ?? now), getEntity, police,
+                    now - (npc.aggressorSince ?? now), getEntity, sides,
                     getGovt));
                 if (sendsDistressCalls(npc.aiType, govtData,
                     shipData?.inheritedNoGreetings,
