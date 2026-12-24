@@ -123,7 +123,8 @@ export function alliedDefenders(victim: string, attacker: string,
                 && attackedFor < alliedDefenceDelay(side.npc.aiType))
             || (attackerRoot !== undefined
                 && side.flockRootOf(getEntity) === attackerRoot)
-            || side.flockPlayerOf(getEntity) !== undefined) {
+            || side.flockPlayerOf(getEntity) !== undefined
+            || !side.isHere(getEntity)) {
             continue;
         }
         defenders.push(side);

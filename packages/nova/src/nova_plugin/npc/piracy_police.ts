@@ -139,7 +139,8 @@ export function piracyWitnesses(victim: string, attacker: string,
     const attackerGovtId = attackerEntity.components.get(GovtComponent)?.id;
     return policing(victimGovt, attackerGovtId, sides, getGovt).filter(side =>
         side.uuid !== victim && side.uuid !== attacker
-        && side.flockPlayerOf(getEntity) === undefined);
+        && side.flockPlayerOf(getEntity) === undefined
+        && side.isHere(getEntity));
 }
 
 /** The interceptors whose government polices an attack of `attackerGovtId`'s

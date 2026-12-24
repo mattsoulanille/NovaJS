@@ -4,6 +4,10 @@ import { getDefaultShipData } from 'novadatainterface/ship_data';
 import { RunQuery } from 'nova_ecs/arg_types';
 import { Component, UnknownComponent } from 'nova_ecs/component';
 import { Entity } from 'nova_ecs/entity';
+import { Angle } from 'nova_ecs/datatypes/angle';
+import { Position } from 'nova_ecs/datatypes/position';
+import { Vector } from 'nova_ecs/datatypes/vector';
+import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { Random } from 'nova_ecs/plugins/random_plugin';
 import {
     restoreWorld, SnapshotPolicies, SnapshotPoliciesResource, snapshotWorld,
@@ -73,7 +77,7 @@ function askEveryone(world: World, victim: string, attacker: string,
             strengths.push([uuid, shipData.strength]);
         }
         if (uuid === victim || uuid === attacker || commanded || disabled
-            || inPlayerFlock) {
+            || inPlayerFlock || !components.has(MovementStateComponent)) {
             continue;
         }
         const data = govt ? getGovt(govt) : undefined;
@@ -117,6 +121,11 @@ function askSides(world: World, victim: string, attacker: string,
 
 const SHIPS = 14;
 
+const movement = () => ({
+    position: new Position(0, 0), velocity: new Vector(0, 0),
+    rotation: new Angle(0), accelerating: 0, turning: 0, turnBack: false,
+});
+
 /** Something happens to a ship. */
 function change(world: World, random: Random) {
     const uuid = `s${random.below(SHIPS)}`;
@@ -139,10 +148,14 @@ function change(world: World, random: Random) {
         const data = getDefaultShipData();
         made.addComponent(ShipDataComponent,
             { ...data, strength: random.next() * 100 });
+        if (random.next() < 0.8) { // Else still in hyperspace.
+            made.addComponent(MovementStateComponent, movement());
+        }
         world.entities.set(uuid, made);
         return;
     }
-    switch (random.below(10)) {
+    switch (random.below(11)) {
+        case 10: flip(MovementStateComponent, movement); break;
         case 0: world.entities.delete(uuid); break;
         case 1: flip(DisabledComponent, () => ({ repairAt: null })); break;
         case 2: flip(EscortCommandComponent, () =>
@@ -202,7 +215,8 @@ describe('NpcSides', () => {
         for (const component of [NpcComponent, GovtComponent, ShipDataComponent,
             DisabledComponent, EscortCommandComponent, FormationComponent,
             OwnerComponent, FiringGroupComponent, PlayerEscortComponent,
-            ControlledByComponent] as UnknownComponent[]) {
+            ControlledByComponent, MovementStateComponent,
+        ] as UnknownComponent[]) {
             policies.set(component, { policy: 'share' });
         }
         world.resources.set(SnapshotPoliciesResource, policies);

@@ -1,5 +1,6 @@
 import { Entity } from 'nova_ecs/entity';
 import { Optional } from 'nova_ecs/optional';
+import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { Query } from 'nova_ecs/query';
 import { resultRevision } from 'nova_ecs/query_cache';
 import { QueryResults, UUID } from 'nova_ecs/arg_types';
@@ -94,6 +95,17 @@ export class NpcSide {
             }
             current = parent;
         }
+    }
+
+    /**
+     * Whether it is in the system at all: a mission ship still in hyperspace
+     * (PendingMissionJump) has no MovementState yet, and sees no fight and
+     * joins none. Asked anew each time, as MovementState is no part of
+     * NpcSidesQuery (it would be worked out again whenever a ship moves).
+     */
+    isHere(getEntity: GetEntity): boolean {
+        return getEntity(this.uuid)?.components
+            .has(MovementStateComponent) ?? false;
     }
 
     /** Whether flockPlayerOf's answer lasts. */
