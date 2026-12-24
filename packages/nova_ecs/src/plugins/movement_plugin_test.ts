@@ -10,6 +10,14 @@ import { approachVec, MovementPhysicsComponent, MovementPlugin, MovementPredicto
 import { DeltaResource } from './delta_plugin.js';
 import { TimePlugin } from './time_plugin.js';
 
+/** Vector's arithmetic, step by step: MovementSystem takes a subclass through
+ * the vector operations and a plain Vector through the same in numbers. */
+class StepwiseVector extends Vector {
+    protected override factory(x: number, y: number): this {
+        return new StepwiseVector(x, y) as this;
+    }
+}
+
 describe('Movement Plugin', () => {
     let world: World;
     let clock: jasmine.Clock;
@@ -25,6 +33,62 @@ describe('Movement Plugin', () => {
 
     afterEach(() => {
         clock.uninstall();
+    });
+
+    it('moves INERTIALESS bodies as the vector operations do, to the bit', () => {
+        let seed = 7;
+        const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+        const pick = <T>(...of: T[]) => of[Math.floor(random() * of.length)]!;
+        const add = (velocity: Vector, angle: number, speed: number | undefined,
+            physics: object, turning: number, accelerating: number) => {
+            const state = {
+                position: new Position(0, 0), rotation: new Angle(angle),
+                turnBack: false, turning, accelerating, velocity,
+                targetSpeed: speed,
+            };
+            world.entities.set(v4(), new Entity()
+                .addComponent(MovementStateComponent, state)
+                .addComponent(MovementPhysicsComponent, {
+                    acceleration: 0, maxVelocity: 0, turnRate: 0,
+                    movementType: MovementType.INERTIALESS, ...physics,
+                }));
+            return state;
+        };
+        const pairs = [];
+        for (let i = 0; i < 300; i++) {
+            const angle = pick(0, Math.PI / 2, random() * 6);
+            const speed = pick(0, random() * 900);
+            const heading = new Angle(angle).getUnitVector().scale(speed);
+            // Along its heading, pushed, nudged, or anywhere.
+            const { x, y } = pick(heading, heading.scale(1 + random()),
+                heading.add(new Vector(random() * 0.1, 0)), new Vector(0, 0),
+                new Vector(random() * 900 - 450, random() * 900 - 450));
+            const args = [angle, pick(undefined, speed), {
+                acceleration: pick(0, 45, 600, 1e5),
+                maxVelocity: pick(speed, 300, 2000), turnRate: random() * 3,
+            }, pick(0, 0, 1, -1), pick(0, 1)] as const;
+            pairs.push([add(new Vector(x, y), ...args),
+                add(new StepwiseVector(x, y), ...args)]);
+        }
+        for (let tick = 0; tick < 40; tick++) {
+            for (const [, stepwise] of pairs) {
+                const { x, y } = stepwise!.velocity;
+                stepwise!.velocity = new StepwiseVector(x, y);
+            }
+            clock.tick(tick % 3 ? 16 : 33);
+            world.step();
+            for (const [plain, stepwise] of pairs) {
+                for (const key of ['position', 'velocity'] as const) {
+                    if (!Object.is(plain![key].x, stepwise![key].x)
+                        || !Object.is(plain![key].y, stepwise![key].y)) {
+                        fail(`tick ${tick}: ${key} ${JSON.stringify(plain)} `
+                            + `for ${JSON.stringify(stepwise)}`);
+                        return;
+                    }
+                }
+            }
+        }
+        expect(pairs.some(([plain]) => plain!.position.x !== 0)).toBeTrue();
     });
 
     it('updates position', () => {

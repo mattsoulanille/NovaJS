@@ -253,7 +253,55 @@ function inertialessControls(state: MovementState, physics: MovementPhysics,
     state.targetSpeed = Math.min(state.targetSpeed, physics.maxVelocity);
     state.targetSpeed = Math.max(state.targetSpeed, 0);
 
-    const targetVelocity = state.rotation.getUnitVector().scale(state.targetSpeed);
+    const velocity = state.velocity;
+    if (velocity.constructor !== Vector) {
+        // A subclass's own arithmetic (a Position rounds and wraps).
+        realign(state, physics, time);
+        updatePosition(state, time);
+        return;
+    }
+    // realign in plain numbers, operation for operation so that every bit is
+    // the same (movement_plugin_test.ts): every shot in flight comes this way.
+    const { angle } = state.rotation;
+    let x = Math.sin(angle) * state.targetSpeed;
+    let y = -Math.cos(angle) * state.targetSpeed;
+    if (velocity.x !== x || velocity.y !== y) {
+        const maxDelta = physics.acceleration * time.delta_s
+            * INERTIALESS_REALIGN_PER_ACCELERATION;
+        const dx = x - velocity.x;
+        const dy = y - velocity.y;
+        const distanceSquared = dx ** 2 + dy ** 2;
+        if (!(distanceSquared < pow12(maxDelta))) {
+            const ratio = 1 / Math.sqrt(distanceSquared);
+            x = velocity.x + dx * ratio * maxDelta;
+            y = velocity.y + dy * ratio * maxDelta;
+        }
+    }
+    const length = Math.sqrt(x ** 2 + y ** 2);
+    if (length - state.targetSpeed > 0) {
+        const shed = Math.max(state.targetSpeed, length
+            - physics.acceleration * time.delta_s
+            * (INERTIALESS_SHED_PER_ACCELERATION
+                - INERTIALESS_REALIGN_PER_ACCELERATION));
+        if (length > shed) {
+            const ratio = shed / length;
+            x *= ratio;
+            y *= ratio;
+        }
+    }
+    if (!Object.is(x, velocity.x) || !Object.is(y, velocity.y)) {
+        state.velocity = new Vector(x, y);
+    }
+    updatePosition(state, time);
+}
+
+/**
+ * Turns an INERTIALESS hull's velocity towards its heading x targetSpeed, and
+ * sheds what is above that speed.
+ */
+function realign(state: MovementState, physics: MovementPhysics, time: Time) {
+    const targetSpeed = state.targetSpeed!;
+    const targetVelocity = state.rotation.getUnitVector().scale(targetSpeed);
     state.velocity = approachVec(targetVelocity, state.velocity,
         physics.acceleration * time.delta_s
         * INERTIALESS_REALIGN_PER_ACCELERATION);
@@ -261,15 +309,14 @@ function inertialessControls(state: MovementState, physics: MovementPhysics,
     // INERTIALESS_SHED_PER_ACCELERATION in all, the realign's share
     // included.
     const velLen = state.velocity.length;
-    const excess = velLen - state.targetSpeed;
+    const excess = velLen - targetSpeed;
     if (excess > 0) {
         state.velocity = state.velocity.shortenToLength(Math.max(
-            state.targetSpeed, velLen
+            targetSpeed, velLen
             - physics.acceleration * time.delta_s
             * (INERTIALESS_SHED_PER_ACCELERATION
                 - INERTIALESS_REALIGN_PER_ACCELERATION)));
     }
-    updatePosition(state, time);
 }
 
 /**
