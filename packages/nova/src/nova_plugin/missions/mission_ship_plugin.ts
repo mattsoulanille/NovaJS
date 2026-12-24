@@ -1,4 +1,4 @@
-import { Entities, GetEntity, UUID } from 'nova_ecs/arg_types';
+import { Entities, GetEntity, GetWorld, UUID } from 'nova_ecs/arg_types';
 import { Entity } from 'nova_ecs/entity';
 import { EntityMap } from 'nova_ecs/entity_map';
 import { Optional } from 'nova_ecs/optional';
@@ -9,6 +9,7 @@ import {
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { System } from 'nova_ecs/system';
+import { deriveEntityComponents } from '../core/index.js';
 import { BoardedComponent } from '../ship/index.js';
 import { CloakActiveComponent, CloakComponent, isTargetable } from '../ship/index.js';
 import { DeathEvent, ExplodingComponent } from '../ship/index.js';
@@ -298,9 +299,10 @@ const MissionShipTrackSystem = new System({
         Optional(DisabledComponent), Optional(CloakComponent),
         Optional(CloakActiveComponent), Optional(BoardedComponent),
         Optional(ExplodingComponent), GetEntity, Entities,
-        Optional(PendingMissionJumpComponent), TimeResource] as const,
+        Optional(PendingMissionJumpComponent), TimeResource,
+        GetWorld] as const,
     step(missionShip, uuid, movement, disabled, cloak, cloakActive, boarded,
-        exploding, shipEntity, entities, jump, time) {
+        exploding, shipEntity, entities, jump, time, world) {
         const objective = objectiveOf(missionShip, entities);
         // Reserve the roster slot immediately, but don't credit observation
         // or other goals while the ship is still in hyperspace.
@@ -314,6 +316,10 @@ const MissionShipTrackSystem = new System({
                 shipEntity.components.delete(PendingMissionJumpComponent);
                 shipEntity.components.set(MovementStateComponent,
                     { ...jump.movement });
+                // Its hull, which waited for a position (#484): now, as for
+                // any ship inserted fully formed, since a restore of this
+                // tick derives it at once.
+                deriveEntityComponents(world, shipEntity);
                 // The arrival brake's starting cap, now: this system is
                 // not ordered against EffectiveMovementPhysicsSystem, and
                 // a MovementSystem step on the hull's own cap would clip
