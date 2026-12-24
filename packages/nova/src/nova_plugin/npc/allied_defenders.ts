@@ -2,8 +2,8 @@ import { Entity } from 'nova_ecs/entity';
 import { GovtData } from 'novadatainterface/govt_data';
 import { GovtComponent } from '../core/index.js';
 import { alliedEitherWay } from '../reputation/index.js';
-import { flockPlayer, sameFlock } from './allegiance.js';
-import { PoliceCandidate } from './piracy_police.js';
+import { flockRoot } from './allegiance.js';
+import { NpcSide, NpcSides } from './npc_sides.js';
 
 /**
  * ============================================================================
@@ -95,7 +95,7 @@ export function alliedDefenceDelay(aiType: number): number {
 }
 
 /**
- * The uuids of the warships that take `attacker` as their aggressor for
+ * The warships that take `attacker` as their aggressor for
  * its attack on `victim` (see the module comment). `attacker` is the ship
  * the victim recorded (npc_targeting.ts's responsibleShip) and must NOT be
  * on a player's side; the caller checks that. `attackedFor` is how long
@@ -108,35 +108,50 @@ export function alliedDefenceDelay(aiType: number): number {
  */
 export function alliedDefenders(victim: string, attacker: string,
     victimGovt: GovtData | undefined, attackedFor: number,
-    getEntity: (uuid: string) => Entity | undefined,
-    candidates: Iterable<PoliceCandidate>,
-    getGovt: (id: string) => GovtData | undefined): string[] {
+    getEntity: (uuid: string) => Entity | undefined, sides: NpcSides,
+    getGovt: (id: string) => GovtData | undefined): NpcSide[] {
     if (!victimGovt) {
         return [];
     }
     const attackerGovtId = getEntity(attacker)?.components
         .get(GovtComponent)?.id;
-    const attackerGovt = attackerGovtId ? getGovt(attackerGovtId) : undefined;
-    const defenders: string[] = [];
-    for (const [npc, uuid, , govt, escortCommand, disabled] of candidates) {
-        if (!DEFENDER_AI_TYPES.includes(npc.aiType)
-            || uuid === victim || uuid === attacker
-            || escortCommand !== undefined || disabled !== undefined
-            || govt === undefined) {
+    const attackerRoot = flockRoot(attacker, getEntity);
+    const defenders: NpcSide[] = [];
+    for (const side of sidingWith(victimGovt, attackerGovtId, sides, getGovt)) {
+        if (side.uuid === victim || side.uuid === attacker
+            || (side.govt !== victimGovt.id
+                && attackedFor < alliedDefenceDelay(side.npc.aiType))
+            || (attackerRoot !== undefined
+                && side.flockRootOf(getEntity) === attackerRoot)
+            || side.flockPlayerOf(getEntity) !== undefined) {
             continue;
         }
-        const own = govt.id === victimGovt.id;
-        if (!own && attackedFor < alliedDefenceDelay(npc.aiType)) {
-            continue;
-        }
-        const defenderGovt = getGovt(govt.id);
-        if (!defenderGovt || !alliedEitherWay(defenderGovt, victimGovt)
-            || (attackerGovt && alliedEitherWay(defenderGovt, attackerGovt))
-            || sameFlock(uuid, attacker, getEntity)
-            || flockPlayer(uuid, getEntity) !== undefined) {
-            continue;
-        }
-        defenders.push(uuid);
+        defenders.push(side);
     }
     return defenders;
+}
+
+/** Those who defend a ship of `victimGovt` against `attackerGovtId`'s as far
+ * as their type, government and state go. */
+function sidingWith(victimGovt: GovtData, attackerGovtId: string | undefined,
+    sides: NpcSides, getGovt: (id: string) => GovtData | undefined)
+    : readonly NpcSide[] {
+    return sides.keep(`defend ${victimGovt.id} ${attackerGovtId}`, () => {
+        const attackerGovt = attackerGovtId
+            ? getGovt(attackerGovtId) : undefined;
+        // (Data that is still to come would change the answer.)
+        let lasts = !attackerGovtId || attackerGovt !== undefined;
+        const value = sides.all.filter(side => {
+            if (!DEFENDER_AI_TYPES.includes(side.npc.aiType)
+                || side.commanded || side.disabled
+                || side.govt === undefined) {
+                return false;
+            }
+            const govt = getGovt(side.govt);
+            lasts &&= govt !== undefined;
+            return govt !== undefined && alliedEitherWay(govt, victimGovt)
+                && !(attackerGovt && alliedEitherWay(govt, attackerGovt));
+        });
+        return { value, lasts };
+    });
 }

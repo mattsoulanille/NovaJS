@@ -1,10 +1,8 @@
 import { Entity } from 'nova_ecs/entity';
-import { Position } from 'nova_ecs/datatypes/position';
 import { GovtData } from 'novadatainterface/govt_data';
 import { GovtComponent } from '../core/index.js';
 import { alliedEitherWay, govtDisposition } from '../reputation/index.js';
-import { flockPlayer } from './allegiance.js';
-import { NpcState } from './npc_component.js';
+import { NpcSide, NpcSides } from './npc_sides.js';
 
 /**
  * ============================================================================
@@ -113,16 +111,8 @@ export function policeDefendVictim(police: GovtData | undefined,
     return govtDisposition(police, victim) !== 'enemy';
 }
 
-/** One possible witness: an NPC's synced state as PiracyPoliceQuery reads
- * it (npc_targeting.ts). */
-export type PoliceCandidate = readonly [
-    npc: NpcState, uuid: string, movement: { readonly position: Position },
-    govt: { id: string } | undefined, escortCommand: unknown,
-    disabled: unknown,
-];
-
 /**
- * The uuids of the AI 4 witnesses that take `attacker` as their aggressor
+ * The AI 4 witnesses that take `attacker` as their aggressor
  * for its attack on `victim` (see the module comment). `attacker` is the
  * ship the victim recorded (npc_targeting.ts's responsibleShip) and must be
  * on a player's side; the caller checks that.
@@ -139,27 +129,37 @@ export type PoliceCandidate = readonly [
  * nothing.
  */
 export function piracyWitnesses(victim: string, attacker: string,
-    getEntity: (uuid: string) => Entity | undefined,
-    candidates: Iterable<PoliceCandidate>,
+    getEntity: (uuid: string) => Entity | undefined, sides: NpcSides,
     getGovt: (id: string) => GovtData | undefined,
-    victimGovt: GovtData | undefined): string[] {
+    victimGovt: GovtData | undefined): NpcSide[] {
     const attackerEntity = getEntity(attacker);
     if (!attackerEntity) {
         return [];
     }
     const attackerGovtId = attackerEntity.components.get(GovtComponent)?.id;
-    const attackerGovt = attackerGovtId ? getGovt(attackerGovtId) : undefined;
-    const witnesses: string[] = [];
-    for (const [npc, uuid, , govt, escortCommand, disabled] of candidates) {
-        if (npc.aiType !== 4 || uuid === victim || uuid === attacker
-            || escortCommand !== undefined || disabled !== undefined
-            || flockPlayer(uuid, getEntity) !== undefined) {
-            continue;
-        }
-        if (policeDefendVictim(govt ? getGovt(govt.id) : undefined,
-            victimGovt, attackerGovt)) {
-            witnesses.push(uuid);
-        }
-    }
-    return witnesses;
+    return policing(victimGovt, attackerGovtId, sides, getGovt).filter(side =>
+        side.uuid !== victim && side.uuid !== attacker
+        && side.flockPlayerOf(getEntity) === undefined);
+}
+
+/** The interceptors whose government polices an attack of `attackerGovtId`'s
+ * on `victimGovt`'s and whose state lets them. */
+function policing(victimGovt: GovtData | undefined,
+    attackerGovtId: string | undefined, sides: NpcSides,
+    getGovt: (id: string) => GovtData | undefined): readonly NpcSide[] {
+    return sides.keep(`police ${victimGovt?.id} ${attackerGovtId}`, () => {
+        const attackerGovt = attackerGovtId
+            ? getGovt(attackerGovtId) : undefined;
+        // (Data that is still to come would change the answer.)
+        let lasts = !attackerGovtId || attackerGovt !== undefined;
+        const value = sides.all.filter(side => {
+            if (side.npc.aiType !== 4 || side.commanded || side.disabled) {
+                return false;
+            }
+            const govt = side.govt ? getGovt(side.govt) : undefined;
+            lasts &&= !side.govt || govt !== undefined;
+            return policeDefendVictim(govt, victimGovt, attackerGovt);
+        });
+        return { value, lasts };
+    });
 }

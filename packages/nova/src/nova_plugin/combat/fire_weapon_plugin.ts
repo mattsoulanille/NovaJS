@@ -4,13 +4,13 @@ import { Gettable } from 'novadatainterface/gettable';
 import { isNovaIDNotFoundError } from 'novadatainterface/nova_id_not_found_error';
 import { WeaponData } from 'novadatainterface/weapon_data';
 import { ArgsToData, Emit, EmitFunction, Entities, GetEntity, GetWorld, RunQuery, RunQueryFunction, UUID } from 'nova_ecs/arg_types';
-import { Component } from 'nova_ecs/component';
+import { Component, UnknownComponent } from 'nova_ecs/component';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Random, RandomResource } from 'nova_ecs/plugins/random_plugin';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
-import { IdFactory, IdFactoryResource, spatialBroadphase, StagedWeaponIds, ToroidalGrid } from '../core/index.js';
+import { IdFactory, IdFactoryResource, IndexList, spatialBroadphase, StagedWeaponIds, ToroidalGrid } from '../core/index.js';
 import { EntityMap, EntityMapWithEvents } from 'nova_ecs/entity_map';
 import { Optional } from 'nova_ecs/optional';
 import { Plugin } from 'nova_ecs/plugin';
@@ -43,6 +43,8 @@ import { ExplodingComponent, ExplodingFinishedSystem } from '../ship/index.js';
 import { DisabledComponent } from '../ship/index.js';
 import { applyExitPoint, closestExitPointIndex, ExitPointData, getExitPointData } from './exit_point.js';
 import { FiringGroup, FiringGroupComponent } from '../ship/index.js';
+import { flockRoot, FormationComponent } from '../npc/index.js';
+import { PlayerEscortComponent } from '../player/index.js';
 import { isInFlock, pointDefenseCovers, pointDefenseInFlock, pointDefenseTargetCovered } from './flock.js';
 import { SimulationGameDataResource, SystemIdResource } from '../core/index.js';
 import { GovtComponent } from '../core/index.js';
@@ -283,8 +285,101 @@ interface PointDefenseIndex {
     seen: Set<string>;
     /** Every row still holds its entity's live TargetComponent. */
     targetsCurrent: boolean;
+    /** The rows by place, but for those from `placed` on (placeRows). */
     grid: ToroidalGrid;
-    near: number[];
+    placed: number;
+    near: IndexList;
+    readonly prey: PreyByTarget;
+}
+
+/**
+ * The index's rows as one system's run finds them (World.systemRun): the
+ * missiles by whom they fly at, those ships by flock, and the ships by place.
+ * A turret in a brawl has hundreds of missiles in reach and may shoot only the
+ * few flying at a ship it covers.
+ *
+ * Both targets and flock links can change in place or by replacement when
+ * another system has its turn, hence one run. Within the run (WeaponsSystem's)
+ * new shots are added as they come, and a change to one of the flock chains
+ * starts it over (onLinksChanged).
+ */
+interface PreyByTarget {
+    run: number;
+    /** How many of the index's rows are in here. */
+    count: number;
+    readonly missiles: Map<string, PointDefenseRow[]>;
+    /** flockRoot -> its ships that are flown at. */
+    readonly flocks: Map<string, string[]>;
+    /** Whoever those flock chains lead through, in the world or not. */
+    readonly links: Set<string>;
+    readonly ships: PointDefenseRow[];
+    readonly shipGrid: ToroidalGrid;
+}
+
+/** Puts the rows that are not yet in the index's grid there. */
+function placeRows(index: PointDefenseIndex) {
+    for (; index.placed < index.rows.length; index.placed++) {
+        const { x, y } = index.rows[index.placed][0].position;
+        index.grid.insert(x, y);
+    }
+}
+
+/** The index's rows by target, or undefined where that cannot be kept. */
+function preyByTarget(index: PointDefenseIndex, world: World,
+    getEntity: (uuid: string) => Entity | undefined)
+    : PreyByTarget | undefined {
+    const run = world.systemRun;
+    if (run === 0 || !index.targetsCurrent) {
+        return undefined;
+    }
+    const { prey, rows } = index;
+    if (prey.run !== run) {
+        prey.run = run;
+        prey.count = 0;
+        prey.missiles.clear();
+        prey.flocks.clear();
+        prey.links.clear();
+        prey.ships.length = 0;
+        prey.shipGrid.clear();
+    }
+    for (; prey.count < rows.length; prey.count++) {
+        const row = rows[prey.count];
+        if (row[4].components.has(ShipComponent)) {
+            prey.ships.push(row);
+            prey.shipGrid.insert(row[0].position.x, row[0].position.y);
+            continue;
+        }
+        const target = row[3]?.target;
+        if (target === undefined) {
+            continue; // Flying at nobody: no prey (isPointDefenseCandidate).
+        }
+        const missiles = prey.missiles.get(target);
+        if (missiles) {
+            missiles.push(row);
+            continue;
+        }
+        prey.missiles.set(target, [row]);
+        const root = flockRoot(target, uuid => {
+            prey.links.add(uuid);
+            return getEntity(uuid);
+        });
+        if (root !== undefined) {
+            const flock = prey.flocks.get(root);
+            if (flock) {
+                flock.push(target);
+            } else {
+                prey.flocks.set(root, [target]);
+            }
+        }
+    }
+    return prey;
+}
+
+/** The components flockParent (npc/allegiance.ts) follows. */
+function isFlockLink(component: UnknownComponent) {
+    return component === FormationComponent || component === OwnerComponent
+        || component === FiringGroupComponent
+        || component === PlayerEscortComponent;
 }
 
 const pointDefenseIndices = new WeakMap<World, PointDefenseIndex>();
@@ -314,7 +409,12 @@ function getPointDefenseIndex(
             seen: new Set<string>(),
             targetsCurrent: true,
             grid: new ToroidalGrid(250),
-            near: [],
+            placed: 0,
+            near: new IndexList(),
+            prey: {
+                run: 0, count: 0, missiles: new Map(), flocks: new Map(),
+                links: new Set(), ships: [], shipGrid: new ToroidalGrid(250),
+            },
         };
         pointDefenseIndices.set(world, index);
         const tracked = index;
@@ -343,14 +443,24 @@ function getPointDefenseIndex(
                     entity,
                     undefined,
                 ]);
-                tracked.grid.insert(movement.position.x, movement.position.y);
+            };
+            const onLinksChanged = (uuid: string) => {
+                if (tracked.prey.links.has(uuid)) {
+                    tracked.prey.run = 0;
+                }
             };
             const onTargetReplaced = (uuid: string) => {
                 if (tracked.seen.has(uuid)) {
                     tracked.targetsCurrent = false;
                 }
             };
+            entities.events.delete.subscribe(deleted => {
+                for (const [uuid] of deleted) {
+                    onLinksChanged(uuid);
+                }
+            });
             entities.events.setAlways.subscribe(([uuid, entity]) => {
+                onLinksChanged(uuid);
                 onCandidateAdded(uuid, entity);
             });
             entities.events.addComponent.subscribe(([uuid, entity, comp]) => {
@@ -361,6 +471,9 @@ function getPointDefenseIndex(
                 }
             });
             entities.events.changeComponentAlways.subscribe(([uuid, entity, comp]) => {
+                if (isFlockLink(comp)) {
+                    onLinksChanged(uuid);
+                }
                 if (tracked.serial !== world.stepSerial || tracked.dirty) {
                     return;
                 }
@@ -374,6 +487,9 @@ function getPointDefenseIndex(
                 }
             });
             entities.events.deleteComponent.subscribe(([uuid, , comp]) => {
+                if (isFlockLink(comp)) {
+                    onLinksChanged(uuid);
+                }
                 if (tracked.serial === world.stepSerial && !tracked.dirty
                     && (comp === VulnerableToPD || comp === MovementStateComponent)
                     && tracked.seen.has(uuid)) {
@@ -389,11 +505,12 @@ function getPointDefenseIndex(
         index.rows.length = 0;
         index.seen.clear();
         index.grid.clear();
+        index.placed = 0;
+        index.prey.run = 0;
         for (let i = 0; i < queried.length; i++) {
             const row = queried[i];
             index.rows.push(row);
             index.seen.add(row[2]);
-            index.grid.insert(row[0].position.x, row[0].position.y);
         }
         index.serial = world.stepSerial;
         index.dirty = false;
@@ -679,76 +796,83 @@ export abstract class WeaponEntry {
             : rangeSquared;
         const gatherSquared = Math.max(rangeSquared, shipRangeSquared);
         const range = Math.sqrt(gatherSquared);
-        let rows: readonly PointDefenseRow[];
-        let near: readonly number[] | undefined;
-        let targetsCurrent = false;
-        if (spatialBroadphase.enabled) {
-            const index = getPointDefenseIndex(
-                this.world, entities, this.runQuery);
-            rows = index.rows;
-            targetsCurrent = index.targetsCurrent;
-            // (selectPointDefenseTarget's answer does not depend on order.)
-            near = index.grid.near(
-                exitPoint.x, exitPoint.y, range, index.near, false);
-        } else {
-            rows = this.runQuery(PointDefenseQuery);
-        }
-        const count = near ? near.length : rows.length;
-        if (count === 0) {
-            return undefined;
-        }
-
+        const getEntity = (uuid: string) => entities.get(uuid);
+        // Whom this turret covers besides its own ship (room rule).
+        const coverRule = roomRulesOf(entities).pointDefense;
         // Nothing below writes anything, so what is in reach can be gathered
         // first and its facts worked out only as the choice asks for them.
-        const viewer: PointDefenseViewer = {
-            viewerUuid,
-            viewerEntity: entities.get(viewerUuid) ?? firer,
-            source,
-            entities,
-            getEntity: uuid => entities.get(uuid),
-            // Whom this turret covers besides its own ship (room rule).
-            coverRule: roomRulesOf(entities).pointDefense,
-            gameData: this.gameData,
-            now: this.time.time,
-            systemId: this.systemId,
-        };
-        // Most missiles in reach of a brawl are flying at somebody this
-        // turret does not cover, which is no prey (isPointDefenseCandidate):
-        // that is asked first, and once for each ship they fly at.
-        const covered = new Map<string, boolean>();
         const prey: PointDefensePrey[] = [];
-        for (let k = 0; k < count; k++) {
-            const row = rows[near ? near[k] : k];
-            if (targetsCurrent && !row[4].components.has(ShipComponent)) {
-                const target = row[3]?.target;
-                if (target === undefined) {
-                    continue;
-                }
-                if (target !== viewerUuid && target !== source) {
-                    let covers = covered.get(target);
-                    if (covers === undefined) {
-                        covers = pointDefenseCovers(target, source,
-                            viewer.coverRule, viewer.getEntity);
-                        covered.set(target, covers);
-                    }
-                    if (!covers) {
-                        continue;
-                    }
-                }
-            }
+        let viewer: PointDefenseViewer | undefined;
+        const gather = (row: PointDefenseRow, indexed: boolean) => {
             // Far candidates are rejected without building the offset;
             // the exact test below decides the rest.
             const position = row[0].position;
             if (certainlyBeyond(position.x, exitPoint.x, range)
                 || certainlyBeyond(position.y, exitPoint.y, range)) {
-                continue;
+                return;
             }
             const distanceSquared = position.subtract(exitPoint).lengthSquared;
             if (distanceSquared > gatherSquared
-                || (near && !entities.has(row[2]))) {
-                continue;
+                || (indexed && !entities.has(row[2]))) {
+                return;
             }
+            viewer ??= {
+                viewerUuid,
+                viewerEntity: entities.get(viewerUuid) ?? firer,
+                source, entities, getEntity, coverRule,
+                gameData: this.gameData,
+                now: this.time.time,
+                systemId: this.systemId,
+            };
             prey.push(new PointDefensePrey(row, distanceSquared, viewer));
+        };
+        // (selectPointDefenseTarget's answer does not depend on order.)
+        if (spatialBroadphase.enabled) {
+            const index = getPointDefenseIndex(
+                this.world, entities, this.runQuery);
+            const { rows, near } = index;
+            if (rows.length === 0) {
+                return undefined;
+            }
+            const byTarget = preyByTarget(index, this.world, getEntity);
+            if (byTarget) {
+                // Missiles flying at the turret's owner, its own ship and the
+                // ships it covers (isPointDefenseCandidate wants no others).
+                // Whom it covers is of its flock, under either rule.
+                const gatherAt = (target: string) => {
+                    for (const row of byTarget.missiles.get(target) ?? []) {
+                        gather(row, true);
+                    }
+                };
+                gatherAt(viewerUuid);
+                if (source !== viewerUuid) {
+                    gatherAt(source);
+                }
+                const root = flockRoot(source, getEntity);
+                for (const target of root === undefined ? []
+                    : byTarget.flocks.get(root) ?? []) {
+                    if (target !== viewerUuid && target !== source
+                        && pointDefenseCovers(target, source, coverRule,
+                            getEntity)) {
+                        gatherAt(target);
+                    }
+                }
+                byTarget.shipGrid.near(
+                    exitPoint.x, exitPoint.y, range, near, false);
+                for (let k = 0; k < near.length; k++) {
+                    gather(byTarget.ships[near.items[k]], true);
+                }
+            } else {
+                placeRows(index);
+                index.grid.near(exitPoint.x, exitPoint.y, range, near, false);
+                for (let k = 0; k < near.length; k++) {
+                    gather(rows[near.items[k]], true);
+                }
+            }
+        } else {
+            for (const row of this.runQuery(PointDefenseQuery)) {
+                gather(row, false);
+            }
         }
         if (prey.length === 0) {
             return undefined;

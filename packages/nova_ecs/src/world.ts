@@ -171,6 +171,19 @@ export class World {
     get stepSerial(): number {
         return this.stepSerialCount;
     }
+    private systemRunCount = 0;
+    private runDepth = 0;
+    /**
+     * Which stretch of which system's run is under way: a number that no other
+     * system's code shares, nor this one's from before and after a nested
+     * event (EmitNow); 0 when no event is running. For caches a system fills
+     * for itself from state that others change in place: while the number
+     * stays, nobody else has had a turn. Not simulation state, like
+     * `stepSerial`.
+     */
+    get systemRun(): number {
+        return this.runDepth > 0 ? this.systemRunCount : 0;
+    }
     /**
      * Systems that respond to each event, in `systems` order. Cleared
      * whenever `systems` changes; a system's event set is fixed at
@@ -800,14 +813,31 @@ export class World {
         if (systems.length === 0) {
             return;
         }
+        this.runDepth++;
+        try {
+            this.runSystems(systems, eventWithEntities);
+        } finally {
+            this.runDepth--;
+            this.systemRunCount++;
+        }
+    }
 
+    private runSystems(systems: readonly System[],
+        eventWithEntities: EcsEventWithEntities<unknown>) {
         // Default to all entities if none are specified. When defaulting to all,
         // this includes entities added in the same step.
         let entities: Entity[] | undefined;
+        /** The only one, as for most events (a hit, a component added). */
+        let single: Entity | undefined;
         if (eventWithEntities.entities) {
             const raw = eventWithEntities.entities;
-            entities = [];
-            for (let i = 0; i < raw.length; i++) {
+            if (raw.length === 1) {
+                const entry = raw[0]!;
+                single = typeof entry === 'string'
+                    ? this.state.entities.get(entry) : entry;
+            }
+            entities = single ? [single] : [];
+            for (let i = single ? 1 : 0; i < raw.length; i++) {
                 const entry = raw[i]!;
                 const resolved = typeof entry === 'string'
                     ? this.state.entities.get(entry) : entry;
@@ -822,13 +852,16 @@ export class World {
         const event = [eventWithEntities.event, eventWithEntities.data] as const;
         for (let s = 0; s < systems.length; s++) {
             const system = systems[s]!;
+            this.systemRunCount++;
             const useStepQuery = isStepEvent && entities === undefined
                 && system.stepQuery !== undefined;
             const activeQuery = useStepQuery ? system.stepQuery! : system.query;
             const argList = (isDeleteEvent && entities !== undefined
                 && !this.queries.has(activeQuery))
                 ? this.queries.runOnEntities(activeQuery, entities, event)
-                : this.queries.get(activeQuery).getResult({ entities, event });
+                : single !== undefined
+                    ? this.queries.get(activeQuery).getResultOfOne(single, event)
+                    : this.queries.get(activeQuery).getResult({ entities, event });
             callStepBatch(system.step, argList, activeQuery.args.length);
             if (useStepQuery && system instanceof AsyncSystem) {
                 const asyncData = this.state.resources.get(AsyncSystemResource);

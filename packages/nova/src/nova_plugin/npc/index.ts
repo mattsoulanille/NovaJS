@@ -15,6 +15,7 @@ export * from './npc_formation.js';
 export * from './inertialess_steering.js';
 export * from './npc_plunder.js';
 export * from './let_go.js';
+export * from './npc_sides.js';
 export * from './npc_targeting.js';
 export * from './on_sight.js';
 export * from './system_hold.js';

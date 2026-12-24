@@ -3,8 +3,11 @@ import { Angle } from 'nova_ecs/datatypes/angle';
 import { BOUNDARY, Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
+import { EcsEvent } from 'nova_ecs/events';
 import { MovementState, MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
+import { System } from 'nova_ecs/system';
+import { SingletonComponent } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { getSyntheticGameData } from '../../communication/simulation_test_fixture.js';
 import { applyRoomRules, DEFAULT_ROOM_RULES, GovtComponent,
@@ -35,6 +38,15 @@ function movementAt(x: number, y: number): MovementState {
         turnBack: false,
     };
 }
+
+/** Runs its data inside a system, as WeaponsSystem runs a turret's choice. */
+const InASystem = new EcsEvent<() => void>('InASystem');
+const RunInASystem = new System({
+    name: 'RunInASystem',
+    events: [InASystem],
+    args: [InASystem, SingletonComponent] as const,
+    step: run => run(),
+});
 
 /**
  * A turret asks first whom each missile is flying at, out of an index kept for
@@ -102,6 +114,19 @@ describe('the point defense choice', () => {
                 world.entities.set(uuid, missile);
             };
 
+            world.addSystem(RunInASystem);
+            const inASystem = (run: () => void) =>
+                world.emitNow(InASystem, run, ['singleton']);
+            /** The quick choices, checked against a look at everything. */
+            const check = (context: string) => {
+                spatialBroadphase.enabled = true;
+                const quick = choices();
+                spatialBroadphase.enabled = false;
+                expect(quick).withContext(context).toEqual(choices());
+                spatialBroadphase.enabled = true;
+                return quick;
+            };
+
             const chosen: (string | undefined)[] = [];
             for (let n = 0; n < 200; n++) {
                 for (let i = 0; i < 12; i++) {
@@ -110,12 +135,41 @@ describe('the point defense choice', () => {
                         : undefined);
                 }
                 invalidatePointDefenseIndex(world);
-                spatialBroadphase.enabled = true;
-                const quick = choices();
-                spatialBroadphase.enabled = false;
-                expect(quick).withContext(`scene ${n}`).toEqual(choices());
-                chosen.push(...quick);
-                for (let i = 0; i < 12; i++) {
+                chosen.push(...check(`scene ${n}`));
+                // In a system's run the rows are kept by target: with what is
+                // fired, taken away and led elsewhere meanwhile, and with what
+                // another system does to a target in its turn.
+                inASystem(() => {
+                    chosen.push(...check(`scene ${n}, in a system`));
+                    for (let i = 12; i < 16; i++) {
+                        addMissile(`m${i}`, place(), pick(ships),
+                            { target: pick(ships) });
+                    }
+                    world.entities.delete(`m${n % 12}`);
+                    check(`scene ${n}, more missiles`);
+                    const led = world.entities.get(pick(ships))!;
+                    const formation = led.components.get(FormationComponent);
+                    led.components.set(FormationComponent,
+                        { leader: pick(ships), slot: 0 });
+                    check(`scene ${n}, another leader`);
+                    if (formation) {
+                        led.components.set(FormationComponent, formation);
+                    } else {
+                        led.components.delete(FormationComponent);
+                    }
+                    check(`scene ${n}, the old leader`);
+                    inASystem(() => {
+                        for (let i = 0; i < 16; i += 3) {
+                            const lock = world.entities.get(`m${i}`)
+                                ?.components.get(TargetComponent);
+                            if (lock) {
+                                lock.target = pick(ships);
+                            }
+                        }
+                    });
+                    check(`scene ${n}, other targets`);
+                });
+                for (let i = 0; i < 16; i++) {
                     world.entities.delete(`m${i}`);
                 }
             }

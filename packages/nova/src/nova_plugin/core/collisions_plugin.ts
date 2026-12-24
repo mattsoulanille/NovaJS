@@ -22,6 +22,7 @@ import { CollisionEvent, CollisionHitter, CollisionHitterComponent, CollisionVul
 import { EarlyRefusals, EarlyRefusalsResource, EarlyShot, EarlyVictim } from "./early_refusal.js";
 import { registerConditionalDeriver } from "./entity_factory.js";
 import { SimulationGameDataResource } from "./game_data_resource.js";
+import { IndexList } from "./index_list.js";
 import { BOX_GAP, boxDecides, polygonsTouch, recalcEdges, Shape, shapeBoxes, turnShapes } from "./hull_narrowphase.js";
 import { ProjectileComponent } from "./projectile_data.js";
 
@@ -1110,7 +1111,7 @@ class CollisionSpatialGrid {
     private nodeItem = new Int32Array(1024);
     private nodeNext = new Int32Array(1024);
     private nodeCount = 0;
-    readonly oversized: number[] = [];
+    readonly oversized = new IndexList();
     count = 0;
 
     clear() {
@@ -1121,7 +1122,7 @@ class CollisionSpatialGrid {
         }
         this.touchedCount = 0;
         this.nodeCount = 0;
-        this.oversized.length = 0;
+        this.oversized.clear();
         this.count = 0;
     }
 
@@ -1169,7 +1170,7 @@ class CollisionSpatialGrid {
     }
 
     forEachCell(bucket: number, stamp: Int32Array, queryStamp: number,
-        out: number[]) {
+        out: IndexList) {
         let node = this.head[bucket];
         const items = this.nodeItem;
         const next = this.nodeNext;
@@ -1190,12 +1191,12 @@ class CollisionSpatialGrid {
      */
     query(minX: number, minY: number, maxX: number, maxY: number,
         hull: Hull, isSwept: boolean,
-        stamp: Int32Array, queryStamp: number, out: number[]) {
+        stamp: Int32Array, queryStamp: number, out: IndexList) {
         if (this.count === 0) {
             return;
         }
         for (let i = 0; i < this.oversized.length; i++) {
-            const idx = this.oversized[i];
+            const idx = this.oversized.items[i];
             if (stamp[idx] !== queryStamp) {
                 stamp[idx] = queryStamp;
                 out.push(idx);
@@ -1325,17 +1326,18 @@ class CollisionSpatialGrid {
     }
 }
 
-// Reusable per-call scratch buffers for findCollisions (cleared every call).
+// Reusable per-call scratch buffers for findCollisions (cleared every call;
+// the lists of objects keep their length, so as not to grow anew each time).
 const solidGrid = new CollisionSpatialGrid();
 const pdOnlyGrid = new CollisionSpatialGrid();
-const pdShipIndices: number[] = [];
-const candidateScratch: number[] = [];
+const pdShipIndices = new IndexList();
+const candidateScratch = new IndexList();
 let hbCapacity = 256;
-let hbHull: Hull[] = [];
-let hbUuid: string[] = [];
-let hbVuln: CollisionVulnerability[] = [];
+const hbHull: (Hull | undefined)[] = [];
+const hbUuid: string[] = [];
+const hbVuln: (CollisionVulnerability | undefined)[] = [];
 /** Per hitbox, once a shot asked: what the early refusals say of it. */
-let hbVictim: (EarlyVictim | undefined | null)[] = [];
+const hbVictim: (EarlyVictim | undefined | null)[] = [];
 let hbMinX = new Float64Array(hbCapacity);
 let hbMinY = new Float64Array(hbCapacity);
 let hbMaxX = new Float64Array(hbCapacity);
@@ -1368,6 +1370,14 @@ function ensureHitboxCapacity(n: number) {
     hbMask = new Int32Array(hbCapacity);
     hbStamp = new Int32Array(hbCapacity);
     hbQueryStamp = 0;
+}
+
+/** Lets go of the first `count` hitboxes' objects. */
+function releaseHitboxes(count: number) {
+    hbHull.fill(undefined, 0, count);
+    hbUuid.fill('', 0, count);
+    hbVuln.fill(undefined, 0, count);
+    hbVictim.fill(undefined, 0, count);
 }
 
 function insertHitboxIntoScratch(
@@ -1544,7 +1554,7 @@ function queryHurtboxAgainstHitboxes(
         hbQueryStamp = 1;
     }
     const stamp = hbQueryStamp;
-    candidateScratch.length = 0;
+    candidateScratch.clear();
 
     if (hitsNonPd) {
         solidGrid.query(qMinX, qMinY, qMaxX, qMaxY, hurtHull, isSwept,
@@ -1555,7 +1565,7 @@ function queryHurtboxAgainstHitboxes(
             hbStamp, stamp, candidateScratch);
         if (!hitsNonPd) {
             for (let k = 0; k < pdShipIndices.length; k++) {
-                const idx = pdShipIndices[k];
+                const idx = pdShipIndices.items[k];
                 if (hbStamp[idx] !== stamp) {
                     hbStamp[idx] = stamp;
                     candidateScratch.push(idx);
@@ -1564,7 +1574,7 @@ function queryHurtboxAgainstHitboxes(
         }
     }
 
-    const candCount = candidateScratch.length;
+    const { items: candidates, length: candCount } = candidateScratch;
     if (candCount === 0) {
         return;
     }
@@ -1572,7 +1582,7 @@ function queryHurtboxAgainstHitboxes(
         && setBeamAxes(hurtHull.active());
     let shot: EarlyShot | undefined;
     for (let j = 0; j < candCount; j++) {
-        const idx = candidateScratch[j];
+        const idx = candidates[j];
         // 1. Cheap bitmask compatibility filter BEFORE AABB/pair-key/SAT.
         const otherMask = hbMask[idx];
         const common = hitterMask & otherMask;
@@ -1593,7 +1603,7 @@ function queryHurtboxAgainstHitboxes(
             continue;
         }
         if ((common & MASK_OTHER) !== 0 && (common & KNOWN_MASK) === 0
-            && !aHitsB(hitter, hbVuln[idx])) {
+            && !aHitsB(hitter, hbVuln[idx]!)) {
             continue;
         }
 
@@ -1618,7 +1628,7 @@ function queryHurtboxAgainstHitboxes(
         const cx = hx - hbPosX[idx];
         const cy = hy - hbPosY[idx];
 
-        const otherHull = hbHull[idx];
+        const otherHull = hbHull[idx]!;
         // End positions first; the sweep only when they miss.
         const endCouldTouch = !(cx * cx + cy * cy > rPadSq);
         if (endCouldTouch && hurtHull.collides(otherHull)) {
@@ -1701,7 +1711,7 @@ export function findCollisions(
     ensureHitboxCapacity(numHitboxes);
     solidGrid.clear();
     pdOnlyGrid.clear();
-    pdShipIndices.length = 0;
+    pdShipIndices.clear();
 
     let needPdGrid = false;
     for (let i = 0; i < hurtboxColliders.length; i++) {
@@ -1736,10 +1746,7 @@ export function findCollisions(
             chosen, refusals, now,
         );
     }
-    hbHull.length = 0;
-    hbUuid.length = 0;
-    hbVuln.length = 0;
-    hbVictim.length = 0;
+    releaseHitboxes(numHitboxes);
     return finalizeChosenPairs(chosen);
 }
 
@@ -1775,7 +1782,7 @@ export const CollisionSystem = new System({
         ensureHitboxCapacity(numHitboxes);
         solidGrid.clear();
         pdOnlyGrid.clear();
-        pdShipIndices.length = 0;
+        pdShipIndices.clear();
 
         let needPdGrid = false;
         for (let i = 0; i < numHurtboxes; i++) {
@@ -1828,10 +1835,7 @@ export const CollisionSystem = new System({
                 isSwept, sweepX, sweepY, chosen, refusals, time.time,
             );
         }
-        hbHull.length = 0;
-        hbUuid.length = 0;
-        hbVuln.length = 0;
-        hbVictim.length = 0;
+        releaseHitboxes(numHitboxes);
 
         const collisions = finalizeChosenPairs(chosen);
         for (const { initiator, receiver, impact } of collisions) {

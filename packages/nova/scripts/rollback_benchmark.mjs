@@ -8,6 +8,13 @@
  * each `--depths`. Each rollback restores K ticks back on the one timeline,
  * as the live game's do: a restore costs more the more has changed since.
  *
+ * With `--ai` the ships are warships with the traffic's own brain (NpcComponent:
+ * they take aggressors, defend their allies, steer and hold their fire)
+ * rather than the old ones that only shoot at whoever they last chose.
+ * `--wings` also makes every third pair of ships leaders, with the others in
+ * formation on them, and every second leader an interceptor (AI 4);
+ * `--player` marks the first ship as a player's.
+ *
  * With `--trace FILE` it times nothing, and writes the simulation hash (and
  * the entities' order) of every tick stepped, resimulated ones included,
  * with inputs that differ on the resimulation, for `--seed`. Two builds that
@@ -15,7 +22,7 @@
  *
  * Usage (from packages/nova of a built tree):
  *   node --expose-gc scripts/rollback_benchmark.mjs [--data synthetic|real]
- *       [--ships 50] [--no-traffic] [--warmup 400] [--samples 12] [--depths 8,60] [--json]
+ *       [--ships 50] [--no-traffic] [--ai [--wings] [--player]] [--warmup 400] [--samples 12] [--depths 8,60] [--json]
  *   node scripts/rollback_benchmark.mjs --trace FILE [--seed 1] [--ticks 600]
  * To compare two builds, `rollback_compare.mjs`.
  */
@@ -37,10 +44,11 @@ import { ROLLBACK_HISTORY_CAPACITY } from '../dist/src/communication/simulation_
 import { WeaponEntries } from '../dist/src/nova_plugin/combat/index.js';
 import { deriveEntityComponents, GovtComponent } from '../dist/src/nova_plugin/core/index.js';
 import { makeSystem } from '../dist/src/nova_plugin/make_system.js';
-import { makeNpc } from '../dist/src/nova_plugin/npc/index.js';
-import { ArmorComponent, ShieldComponent, ShipComponent } from '../dist/src/nova_plugin/ship/index.js';
+import { FormationComponent, makeNpc } from '../dist/src/nova_plugin/npc/index.js';
+import { ControlledByComponent } from '../dist/src/nova_plugin/player/index.js';
+import { ArmorComponent, FiringGroupComponent, ShieldComponent, ShipComponent } from '../dist/src/nova_plugin/ship/index.js';
 import { hashSimulationState } from '../dist/src/nova_plugin/simulation_digest.js';
-import { completeEntity } from '../dist/src/nova_plugin/spawn/index.js';
+import { completeEntity, makeNpcShip } from '../dist/src/nova_plugin/spawn/index.js';
 
 const args = process.argv.slice(2);
 function argValue(name, fallback) {
@@ -66,6 +74,8 @@ const DEPTHS = argValue('--depths', '8,60').split(',').map(Number);
 const SEED = Number(argValue('--seed', '1'));
 const TICKS = Number(argValue('--ticks', '600'));
 const TRACE = argValue('--trace');
+const WINGS = args.includes('--wings');
+const AI = WINGS || args.includes('--ai');
 
 function makeGameData() {
     const root = DATA === 'real' ? path.resolve('Nova_Data')
@@ -86,14 +96,35 @@ const world = await makeSystem(preset.system, gameData, 'worker',
     { npcs: !args.includes('--no-traffic') });
 const fleet = [];
 for (let i = 0; i < SHIPS; i++) {
-    const npc = makeNpc(await gameData.data.Ship.get(
-        preset.ships[(i >> 1) % preset.ships.length]));
+    const shipData = await gameData.data.Ship.get(
+        preset.ships[(i >> 1) % preset.ships.length]);
+    const position = new Position((i % 10) * 180 - 900,
+        Math.floor(i / 10) * 180 - 900);
+    // The leader's index, with wings: the first of three ships of a side.
+    const leader = i - (i % 6 & ~1);
+    let npc;
+    if (AI) {
+        npc = makeNpcShip(shipData, WINGS && leader % 12 >= 6 ? 4 : 3,
+            preset.govts[i % 2], position, new Angle(0), new Vector(0, 0));
+        if (WINGS) {
+            npc.components.set(FiringGroupComponent, { group: `fleet-${leader}` });
+            if (leader !== i) {
+                npc.components.set(FormationComponent, {
+                    leader: `fleet-${leader}`, slot: ((i - leader) >> 1) - 1,
+                });
+            }
+        }
+    } else {
+        npc = makeNpc(shipData);
+        npc.components.set(GovtComponent, { id: preset.govts[i % 2] });
+    }
     npc.components.set(MultiplayerData, { owner: 'server' });
-    npc.components.set(GovtComponent, { id: preset.govts[i % 2] });
+    if (i === 0 && args.includes('--player')) {
+        npc.components.set(ControlledByComponent, { peerId: 'pilot' });
+    }
     await completeEntity(world, npc);
     npc.components.set(MovementStateComponent, {
-        position: new Position((i % 10) * 180 - 900, Math.floor(i / 10) * 180 - 900),
-        velocity: new Vector(0, 0), rotation: new Angle(0),
+        position, velocity: new Vector(0, 0), rotation: new Angle(0),
         accelerating: 0, turning: 0, turnBack: false,
     });
     world.entities.set(`fleet-${i}`, npc);

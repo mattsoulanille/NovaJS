@@ -14,7 +14,7 @@ import { captureCone, DecoyCandidate, DecoyCone, inCone, nearestDecoy }
 import { makeSystem } from '../make_system.js';
 import { makeNpc } from '../npc/index.js';
 import { completeEntity } from '../spawn/index.js';
-import { certainlyBeyond, GovtComponent, ProjectileDataComponent, spatialBroadphase, ToroidalGrid }
+import { certainlyBeyond, GovtComponent, IndexList, ProjectileDataComponent, spatialBroadphase, ToroidalGrid }
     from '../core/index.js';
 
 /**
@@ -78,11 +78,12 @@ describe('ToroidalGrid', () => {
                 points.push(new Position(x, y));
                 expect(grid.insert(points[i].x, points[i].y)).toBe(i);
             }
-            const out: number[] = [];
+            const out = new IndexList();
             for (let q = 0; q < 150; q++) {
                 const from = new Position(coordinate(random), coordinate(random));
                 const radius = RADII[q % RADII.length];
-                const near = grid.near(from.x, from.y, radius, out);
+                grid.near(from.x, from.y, radius, out);
+                const near = [...out.items.subarray(0, out.length)];
                 for (let k = 1; k < near.length; k++) {
                     expect(near[k]).toBeGreaterThan(near[k - 1]);
                 }
