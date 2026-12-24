@@ -1,5 +1,8 @@
 import 'jasmine';
-import { CloakActiveComponent, DisabledComponent } from '../ship/index.js';
+import {
+    ArmorComponent, CloakActiveComponent, DisabledComponent, ShieldComponent,
+    WeaponsStateComponent,
+} from '../ship/index.js';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
@@ -20,7 +23,10 @@ import {
 } from '../../communication/simulation_test_fixture.js';
 import { MissionUniverse } from '../../spaceport/mission_universe.js';
 import { applySetTarget, styleForTarget } from '../combat/index.js';
-import { deriveEntityComponents, SystemIdResource } from '../core/index.js';
+import {
+    CollisionEvent, deriveEntityComponents, HitboxHullComponent,
+    ProjectileComponent, SystemIdResource,
+} from '../core/index.js';
 import { ControlBitsComponent } from '../ncb/index.js';
 import { NpcComponent } from '../npc/index.js';
 import {
@@ -526,4 +532,111 @@ describe('a ShipStart 1 special ship in hyperspace', () => {
         expect(special(joiner).has(ArrivalBrakeComponent)).toBeFalse();
         expect(hashWorld(joiner).hash).toBe(hashWorld(world).hash);
     });
+
+    /**
+     * #484: the special still in hyperspace, and the rival's guns firing
+     * from beside the middle of the system through it. (The player is moved
+     * out of the way.)
+     */
+    async function crossfire(): Promise<World> {
+        const world = await scenario(
+            { behavior: 0, specialAt: 'jump', rivalAt: [-150, 0] });
+        world.entities.get(PLAYER)!.components.set(MovementStateComponent,
+            at(0, 3000));
+        run(world, 1); // The weapons, shield and armor derive.
+        aim(world, new Position(-150, 0), new Vector(1, 0));
+        return world;
+    }
+    function aim(world: World, position: Position, facing: Vector) {
+        const rival = world.entities.get(RIVAL)!.components;
+        rival.set(MovementStateComponent, {
+            ...at(position.x, position.y), rotation: facing.angle,
+        });
+        for (const [, weapon] of rival.get(WeaponsStateComponent)!) {
+            weapon.firing = weapon.fireGroup === 'primary';
+        }
+    }
+    const shieldAndArmor = (world: World) => [ShieldComponent, ArmorComponent]
+        .map(component => special(world).get(component)!.current);
+    /** Steps, and says whether a shot crossed the middle of the system. */
+    function crossed(world: World, steps: number): boolean {
+        let past = false;
+        for (let i = 0; i < steps; i++) {
+            world.step();
+            for (const [, { components }] of world.entities) {
+                past ||= components.has(ProjectileComponent)
+                    && components.get(MovementStateComponent)!.position.x > 50;
+            }
+        }
+        return past;
+    }
+
+    it('is not hit by shots through the middle of the system (#484)',
+        async () => {
+            const world = await crossfire();
+            const hits: string[] = [];
+            world.events.get(CollisionEvent).subscribe(
+                ({ data, entities }) => {
+                    hits.push(data.other, ...(entities ?? []).map(entity =>
+                        typeof entity === 'string' ? entity : entity.uuid));
+                });
+            const whole = shieldAndArmor(world);
+            expect(special(world).has(HitboxHullComponent)).toBeFalse();
+            expect(crossed(world, jumpInTicks(world) - 1)).toBeTrue();
+            expect(hits).not.toContain(SPECIAL);
+            expect(shieldAndArmor(world)).toEqual(whole);
+            expect(special(world).get(NpcComponent)!.aggressor)
+                .not.toBe(RIVAL);
+            expect(special(world).has(HitboxHullComponent)).toBeFalse();
+
+            // There to be hit from the tick it arrives on.
+            run(world, 1);
+            expect(special(world).has(HitboxHullComponent)).toBeTrue();
+            run(world, BRAKE_TICKS);
+            for (let i = 0; i < 60 && !hits.includes(SPECIAL); i++) {
+                const { position } = special(world)
+                    .get(MovementStateComponent)!;
+                aim(world, position.add(new Vector(-60, 0)) as Position,
+                    new Vector(1, 0));
+                run(world, 1);
+            }
+            expect(hits).toContain(SPECIAL);
+        });
+
+    it('is not hit after a rollback or for a late joiner either (#484)',
+        async () => {
+            const world = await crossfire();
+            const ticks = jumpInTicks(world);
+            const half = Math.floor(ticks / 2);
+            const whole = shieldAndArmor(world);
+            run(world, half);
+            const halfway = snapshotWorld(world);
+            const onTheWire = JSON.parse(JSON.stringify(
+                wireSnapshotWorld(world))) as WireWorldSnapshot;
+            /** On to just before the arrival, then well past it. */
+            const finish = (from: World) => {
+                expect(crossed(from, ticks - half - 1)).toBeTrue();
+                expect(special(from).has(HitboxHullComponent)).toBeFalse();
+                expect(shieldAndArmor(from)).toEqual(whole);
+                const hashes = [hashWorld(from).hash];
+                for (let i = 0; i < 2 * BRAKE_TICKS; i++) {
+                    run(from, 1);
+                    expect(special(from).has(HitboxHullComponent))
+                        .toBeTrue();
+                    hashes.push(hashWorld(from).hash);
+                }
+                return hashes;
+            };
+            const first = finish(world);
+
+            restoreWorld(world, halfway, deriveEntityComponents);
+            expect(special(world).has(HitboxHullComponent)).toBeFalse();
+            expect(finish(world)).toEqual(first);
+
+            const joiner = await crossfire();
+            restoreWireWorldSnapshot(joiner, onTheWire,
+                deriveEntityComponents);
+            expect(special(joiner).has(HitboxHullComponent)).toBeFalse();
+            expect(finish(joiner)).toEqual(first);
+        });
 });

@@ -659,22 +659,8 @@ export const ControlPlayerWeapons = new System({
                 state.fireGroup === 'secondary').map(([id]) => id)
         ];
 
-        let secondary: WeaponState | undefined;
         let secondaryIndex = 0;
         if (activeSecondary.secondary) {
-            // has-guarded: WeaponsState WAS a DefaultMap on a live
-            // world, and a bare get() for a STALE active secondary (a
-            // saved selection for a weapon this loadout no longer owns)
-            // CREATED a phantom hashed entry. Worlds that later
-            // restore hold the codec's plain Map, but a world that
-            // never restores (the server's archive) kept it forever —
-            // the archive-vs-everyone desync class, finally caught by
-            // the archive_state instrumentation. The deriver now
-            // returns a plain Map (outfit_plugin.ts, after the same
-            // class recurred through the plunder ammo lookup); the
-            // guard stays as documentation of intent.
-            secondary = weaponsState.has(activeSecondary.secondary)
-                ? weaponsState.get(activeSecondary.secondary) : undefined;
             secondaryIndex = secondaryWeapons.indexOf(activeSecondary.secondary);
         }
 
@@ -698,18 +684,27 @@ export const ControlPlayerWeapons = new System({
             // Targeted at this ship: every peer simulates every
             // ship's weapon selection, and an untargeted event would
             // redraw every player's status bar with this ship's
-            // choice.
-            emit(ChangeSecondaryEvent, activeSecondary, [uuid]);
+            // choice. A copy: the component changes with the next press,
+            // perhaps before this event reaches the display (#483).
+            emit(ChangeSecondaryEvent, { ...activeSecondary }, [uuid]);
         }
 
-        if (activeSecondary.secondary) {
-            // Same has-guard as above: never create entries here.
-            secondary = weaponsState.has(activeSecondary.secondary)
-                ? weaponsState.get(activeSecondary.secondary) : undefined;
-        }
-
-        if (secondary) {
-            secondary.firing = Boolean(controlState.get('fireSecondary'));
+        // The weapon selected NOW: with none selected nothing secondary
+        // fires, though the trigger is held (#482).
+        // has-guarded: WeaponsState WAS a DefaultMap on a live world, and a
+        // bare get() for a STALE active secondary (a saved selection for a
+        // weapon this loadout no longer owns) CREATED a phantom hashed
+        // entry. Worlds that later restore hold the codec's plain Map, but
+        // a world that never restores (the server's archive) kept it
+        // forever: the archive-vs-everyone desync class, finally caught by
+        // the archive_state instrumentation. The deriver now returns a
+        // plain Map (outfit_plugin.ts, after the same class recurred
+        // through the plunder ammo lookup); the guard stays as
+        // documentation of intent.
+        const selected = activeSecondary.secondary;
+        if (selected && weaponsState.has(selected)) {
+            weaponsState.get(selected)!.firing =
+                Boolean(controlState.get('fireSecondary'));
         }
 
         const firing = Boolean(controlState.get('firePrimary'));

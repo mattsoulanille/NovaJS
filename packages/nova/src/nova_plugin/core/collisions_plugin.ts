@@ -684,10 +684,17 @@ export function hullFromAnimation(animation: Animation, gameData: SimulationGame
     return MultiFrameHull.fromTemplate(getSpriteSheetHullTemplate(spriteSheet));
 }
 
+/**
+ * Only for an entity with a position: a hull stands at the origin until
+ * MovementState poses it, so a mission ship still in hyperspace
+ * (PendingMissionJump: no MovementState yet) was hit at the centre of the
+ * system (#484). HitboxHullSpriteDeriver has the same rule.
+ */
 export const HitboxHullProvider = ProvideFromCache({
     name: "HitboxProvider",
     provided: HitboxHullComponent,
-    args: [AnimationComponent, SimulationGameDataResource, CollisionVulnerabilityComponent] as const,
+    args: [AnimationComponent, SimulationGameDataResource, CollisionVulnerabilityComponent,
+        ReadOnly(MovementStateComponent)] as const,
     factory: hullFromAnimation,
 });
 
@@ -1866,7 +1873,8 @@ export const CollisionsPlugin: Plugin = {
                     return false;
                 }
                 const animation = entity.components.get(AnimationComponent);
-                if (!animation
+                const movement = entity.components.get(MovementStateComponent);
+                if (!animation || !movement
                     || !entity.components.has(CollisionVulnerabilityComponent)) {
                     return false;
                 }
@@ -1874,10 +1882,7 @@ export const CollisionsPlugin: Plugin = {
                 if (!hull) {
                     return false;
                 }
-                const movement = entity.components.get(MovementStateComponent);
-                if (movement) {
-                    poseHullFromMovement(hull, movement, animation);
-                }
+                poseHullFromMovement(hull, movement, animation);
                 entity.components.set(HitboxHullComponent, hull);
                 return true;
             },
