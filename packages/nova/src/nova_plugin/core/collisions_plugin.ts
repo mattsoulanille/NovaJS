@@ -1430,6 +1430,57 @@ function insertHitboxIntoScratch(
     }
 }
 
+/** A beam-like hurtbox's axes: x, y, and its least and greatest extent along
+ * each, in world coordinates. See setBeamAxes. */
+const beamAxes = new Float64Array(8);
+
+/**
+ * Whether `hull` is one four-cornered polygon (a beam, a ship explosion's
+ * square), and then its two sides' normals and extents, in beamAxes.
+ *
+ * A long beam's upright box is mostly empty: across a fleet it holds many
+ * ships the beam goes nowhere near. Those are clear of it along one of these
+ * two axes by their bounding circles alone, and SAT, which tries the polygon's
+ * edge normals too, would find the same gap: the circle holds every shape of
+ * the hull. The caller pads the circle far past the rounding of either.
+ */
+function setBeamAxes(hull: CompositeHull): boolean {
+    const shape = hull.turnedShapes[0];
+    if (hull.turnedShapes.length !== 1 || !(shape instanceof SAT.Polygon)
+        || shape.calcPoints.length !== 4) {
+        return false;
+    }
+    const { normals, calcPoints } = hull.polygon(0);
+    const { x, y } = hull.pos;
+    for (let axis = 0; axis < 2; axis++) {
+        const nx = normals[axis].x;
+        const ny = normals[axis].y;
+        let min = Infinity;
+        let max = -Infinity;
+        for (let i = 0; i < 4; i++) {
+            const p = (calcPoints[i].x + x) * nx + (calcPoints[i].y + y) * ny;
+            if (p < min) min = p;
+            if (p > max) max = p;
+        }
+        beamAxes[4 * axis] = nx;
+        beamAxes[4 * axis + 1] = ny;
+        beamAxes[4 * axis + 2] = min;
+        beamAxes[4 * axis + 3] = max;
+    }
+    return true;
+}
+
+/** Whether a circle about (x, y) is clear of beamAxes' extents. */
+function clearOfBeam(x: number, y: number, radius: number): boolean {
+    const a = beamAxes;
+    const p = x * a[0] + y * a[1];
+    if (p - radius > a[3] || p + radius < a[2]) {
+        return true;
+    }
+    const q = x * a[4] + y * a[5];
+    return q - radius > a[7] || q + radius < a[6];
+}
+
 function queryHurtboxAgainstHitboxes(
     hurtHull: Hull,
     initiator: string,
@@ -1510,6 +1561,8 @@ function queryHurtboxAgainstHitboxes(
     if (candCount === 0) {
         return;
     }
+    const isBeam = !isSwept && !hurtHull.useRadiusBroadphase
+        && setBeamAxes(hurtHull.active());
     let shot: EarlyShot | undefined;
     for (let j = 0; j < candCount; j++) {
         const idx = candidateScratch[j];
@@ -1522,6 +1575,10 @@ function queryHurtboxAgainstHitboxes(
         // 2. Swept-AABB test using flat arrays.
         if (qMinX > hbMaxX[idx] || qMaxX < hbMinX[idx]
             || qMinY > hbMaxY[idx] || qMaxY < hbMinY[idx]) {
+            continue;
+        }
+        if (isBeam && clearOfBeam(hbPosX[idx], hbPosY[idx],
+            hbRadius[idx] * (1 + 1e-9) + 1e-6)) {
             continue;
         }
         const receiver = hbUuid[idx];
