@@ -171,6 +171,19 @@ export class World {
     get stepSerial(): number {
         return this.stepSerialCount;
     }
+    private systemRunCount = 0;
+    private runDepth = 0;
+    /**
+     * Which stretch of which system's run is under way: a number that no other
+     * system's code shares, nor this one's from before and after a nested
+     * event (EmitNow); 0 when no event is running. For caches a system fills
+     * for itself from state that others change in place: while the number
+     * stays, nobody else has had a turn. Not simulation state, like
+     * `stepSerial`.
+     */
+    get systemRun(): number {
+        return this.runDepth > 0 ? this.systemRunCount : 0;
+    }
     /**
      * Systems that respond to each event, in `systems` order. Cleared
      * whenever `systems` changes; a system's event set is fixed at
@@ -800,7 +813,17 @@ export class World {
         if (systems.length === 0) {
             return;
         }
+        this.runDepth++;
+        try {
+            this.runSystems(systems, eventWithEntities);
+        } finally {
+            this.runDepth--;
+            this.systemRunCount++;
+        }
+    }
 
+    private runSystems(systems: readonly System[],
+        eventWithEntities: EcsEventWithEntities<unknown>) {
         // Default to all entities if none are specified. When defaulting to all,
         // this includes entities added in the same step.
         let entities: Entity[] | undefined;
@@ -822,6 +845,7 @@ export class World {
         const event = [eventWithEntities.event, eventWithEntities.data] as const;
         for (let s = 0; s < systems.length; s++) {
             const system = systems[s]!;
+            this.systemRunCount++;
             const useStepQuery = isStepEvent && entities === undefined
                 && system.stepQuery !== undefined;
             const activeQuery = useStepQuery ? system.stepQuery! : system.query;
