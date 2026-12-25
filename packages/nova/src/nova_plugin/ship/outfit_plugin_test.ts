@@ -157,6 +157,17 @@ describe('applyOutfitPhysics', () => {
         expect(speed([engine, 1], [heavyPlate, 2])).toBe(30);
     });
 
+    it('limits acceleration and turn rate at 0 too', () => {
+        const ballast = outfit('a', {
+            physics: { acceleration: -60, turnRate: -2 } as OutfitData['physics'],
+        });
+        const hull = { ...base, acceleration: 100, turnRate: 3 };
+        const one = applyOutfitPhysics(hull, [[ballast, 1]]);
+        expect([one.acceleration, one.turnRate]).toEqual([40, 1]);
+        const two = applyOutfitPhysics(hull, [[ballast, 2]]);
+        expect([two.acceleration, two.turnRate]).toEqual([0, 0]);
+    });
+
     it('leaves a ship slowed below 0 able to fly: at rest or moving, it stops',
         () => {
             const heavyPlate = outfit('a', {

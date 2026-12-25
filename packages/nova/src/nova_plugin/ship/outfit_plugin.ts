@@ -110,10 +110,14 @@ export function applyOutfitPhysics(basePhysics: ShipPhysics,
                 }
             }
         }
-        // Outfits that slow a ship stop it at worst. Below 0 the movement's
-        // speed limit would turn a moving ship around every tick, and throw
-        // for one at rest, which ends the room.
-        basePhysics.speed = Math.max(0, basePhysics.speed);
+        // Outfits that make a ship slower or duller stop it at worst. Below
+        // 0 a top speed turns a moving ship around every tick, an
+        // acceleration makes one over its top speed gain speed without end,
+        // and either throws in the step (a ship at rest; an escort holding
+        // its place), which ends the room. A turn rate turns it the wrong way.
+        for (const key of ['speed', 'acceleration', 'turnRate'] as const) {
+            basePhysics[key] = Math.max(0, basePhysics[key]);
+        }
     });
 }
 
