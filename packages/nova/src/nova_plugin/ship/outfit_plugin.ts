@@ -110,6 +110,10 @@ export function applyOutfitPhysics(basePhysics: ShipPhysics,
                 }
             }
         }
+        // Outfits that slow a ship stop it at worst. Below 0 the movement's
+        // speed limit would turn a moving ship around every tick, and throw
+        // for one at rest, which ends the room.
+        basePhysics.speed = Math.max(0, basePhysics.speed);
     });
 }
 

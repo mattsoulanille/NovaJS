@@ -1,10 +1,20 @@
 import 'jasmine';
 import { getDefaultOutfitData, OutfitData } from 'novadatainterface/outfit_data';
 import { getDefaultShipData, getDefaultShipPhysics } from 'novadatainterface/ship_data';
+import { Angle } from 'nova_ecs/datatypes/angle';
+import { Position } from 'nova_ecs/datatypes/position';
+import { Vector } from 'nova_ecs/datatypes/vector';
+import { Entity } from 'nova_ecs/entity';
+import {
+    MovementPhysicsComponent, MovementPlugin, MovementStateComponent,
+} from 'nova_ecs/plugins/movement_plugin';
+import { TimePlugin } from 'nova_ecs/plugins/time_plugin';
+import { World } from 'nova_ecs/world';
 import { getIntegrationGameData } from '../../communication/simulation_test_fixture.js';
 import {
     applyOutfitPhysics, installedOutfitMass, OutfitsState, sumOutfitField,
 } from './outfit_plugin.js';
+import { getShipMovementPhysics } from './ship_plugin.js';
 
 /** A gameData stub exposing only Outfit.getCached. */
 function mockGameData(outfits: { [id: string]: OutfitData | undefined }) {
@@ -129,6 +139,51 @@ describe('applyOutfitPhysics', () => {
         expect(physics.speed).toBe(base.speed);
         expect(physics).toEqual(base);
     });
+
+    it('slows a ship to a stop at worst, never below', () => {
+        const heavyPlate = outfit('a', {
+            physics: { speed: -60 } as OutfitData['physics'],
+        });
+        const engine = outfit('b', {
+            physics: { speed: 50 } as OutfitData['physics'],
+        });
+        const hull = { ...base, speed: 100 };
+        const speed = (...outfits: [OutfitData, number][]) =>
+            applyOutfitPhysics(hull, outfits).speed;
+        expect(speed([heavyPlate, 1])).toBe(40);
+        expect(speed([heavyPlate, 2])).toBe(0);
+        // The sum is limited, not each outfit: the order makes no difference.
+        expect(speed([heavyPlate, 2], [engine, 1])).toBe(30);
+        expect(speed([engine, 1], [heavyPlate, 2])).toBe(30);
+    });
+
+    it('leaves a ship slowed below 0 able to fly: at rest or moving, it stops',
+        () => {
+            const heavyPlate = outfit('a', {
+                physics: { speed: -60 } as OutfitData['physics'],
+            });
+            const physics = getShipMovementPhysics(
+                applyOutfitPhysics({ ...base, speed: 100, inertialess: false },
+                    [[heavyPlate, 2]]));
+            const world = new World();
+            world.addPlugin(TimePlugin);
+            world.addPlugin(MovementPlugin);
+            for (const velocity of [new Vector(0, 0), new Vector(30, 40)]) {
+                world.entities.set(`${velocity.x}`, new Entity()
+                    .addComponent(MovementPhysicsComponent, physics)
+                    .addComponent(MovementStateComponent, {
+                        position: new Position(0, 0), rotation: new Angle(0),
+                        turnBack: false, turning: 0, accelerating: 0, velocity,
+                    }));
+            }
+            expect(() => { world.step(); world.step(); }).not.toThrow();
+            for (const [, { components }] of world.entities) {
+                const state = components.get(MovementStateComponent);
+                if (state) {
+                    expect(state.velocity.length).toBe(0);
+                }
+            }
+        });
 });
 
 // These assertions run against the real Nova game data (Nova_Data): oütf
