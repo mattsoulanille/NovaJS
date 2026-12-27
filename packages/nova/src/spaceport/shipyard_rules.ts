@@ -484,10 +484,9 @@ export const CARRIED_COMPONENTS: readonly Component<any>[] = [
  * correctly.
  *
  * `deployedCounts` is the provider the spaceport hands every venue
- * (spaceport/deployed_outfits.ts). It is resolved against the ids this
- * entity owns, because a flying fighter names only its bay weapon and has
- * to be attributed back to one of the player's ammo outfits -- the same
- * resolution the Outfitter's makeContext does.
+ * (spaceport/deployed_outfits.ts). It gets the ids this entity owns, for
+ * the fighters that do not name their ammo outfit themselves -- the same
+ * as the Outfitter's makeContext does.
  */
 export function purchaseContextFrom(entity: Entity, currentShip: ShipData,
     getOutfit: (id: string) => OutfitData | undefined,
