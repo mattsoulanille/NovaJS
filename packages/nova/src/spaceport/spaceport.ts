@@ -1,3 +1,4 @@
+import { forgetOutfitDerived } from '../nova_plugin/combat/index.js';
 import { PlanetData } from 'novadatainterface/planet_data';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
@@ -18,7 +19,7 @@ import {
 } from '../nova_plugin/economy/index.js';
 import {
     CargoComponent, FUEL_PER_JUMP, FuelComponent,
-    ShipComponent, ShipPhysicsComponent, WeaponsStateComponent, OutfitsStateComponent,
+    ShipComponent, OutfitsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import {
     LOCATION_MAIN_SPACEPORT, LOCATION_MISSION_COMPUTER, LOCATION_OUTFIT, LOCATION_SHIPYARD,
@@ -396,8 +397,7 @@ export class Spaceport extends Menu<Entity> {
             // than read the component — see player_info.ts's
             // dialogShipPhysics. (Tracker issue: Provide re-derivation on
             // in-place mutation would make this delete unnecessary.)
-            this.input.components.delete(WeaponsStateComponent);
-            this.input.components.delete(ShipPhysicsComponent);
+            forgetOutfitDerived(this.input);
             // Outfits can change fuel capacity (fuel tanks), which
             // affects the Refuel button.
             this.refreshRefuelButton();

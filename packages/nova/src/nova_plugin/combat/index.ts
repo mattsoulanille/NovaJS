@@ -23,6 +23,7 @@ export * from './exit_point.js';
 export * from './weapon_plugin.js';
 export * from './beam_plugin.js';
 export * from './jamming_plugin.js';
+export * from './docked_refit.js';
 export * from './asteroid_plugin.js';
 export * from './blast_plugin.js';
 export * from './fold_plugin.js';

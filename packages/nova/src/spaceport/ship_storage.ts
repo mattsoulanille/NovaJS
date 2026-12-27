@@ -1,3 +1,4 @@
+import { forgetOutfitDerived } from '../nova_plugin/combat/index.js';
 import { OutfitData } from 'novadatainterface/outfit_data';
 import { ShipData } from 'novadatainterface/ship_data';
 import { Angle } from 'nova_ecs/datatypes/angle';
@@ -16,8 +17,8 @@ import {
 } from '../nova_plugin/player/index.js';
 import {
     applyOutfitPhysics, Cargo, CargoComponent, cargoUsed, exchangeHolds,
-    FuelComponent, OutfitsStateComponent, ShipComponent, ShipPhysicsComponent,
-    SourceComponent, WeaponsStateComponent,
+    FuelComponent, OutfitsStateComponent, ShipComponent,
+    SourceComponent,
 } from '../nova_plugin/ship/index.js';
 import { makeNpcShip } from '../nova_plugin/spawn/index.js';
 import {
@@ -669,8 +670,7 @@ export function hullAfterSale(hull: Entity, sale: ShipSale,
     if (sale.kept.size > 0) {
         next.components.set(OutfitsStateComponent,
             outfitsAfterSale(hull, sale.kept));
-        next.components.delete(WeaponsStateComponent);
-        next.components.delete(ShipPhysicsComponent);
+        forgetOutfitDerived(next);
     }
     next.components.set(CargoComponent, new Map(sale.hold));
     if (storedShips) {

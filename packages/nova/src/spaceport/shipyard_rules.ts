@@ -19,14 +19,14 @@
  * shipyard's counterpart to outfitter_rules.ts. See the JUDGMENT CALLS
  * block below for the points the measurements leave open.
  */
+import { forgetOutfitDerived } from '../nova_plugin/combat/index.js';
 import { OutfitData } from 'novadatainterface/outfit_data';
 import { ShipData } from 'novadatainterface/ship_data';
 import { Component } from 'nova_ecs/component';
 import { Entity } from 'nova_ecs/entity';
 import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import {
-    Cargo, CargoComponent, cargoUsed, makeShip, OutfitsStateComponent, ShipPhysicsComponent,
-    WeaponsStateComponent,
+    Cargo, CargoComponent, cargoUsed, makeShip, OutfitsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import {
     ActiveRanksComponent, ControlBitsComponent,
@@ -801,8 +801,7 @@ export function runShipTradeSetStrings(entity: Entity,
         entity.components.set(OutfitsStateComponent,
             new Map(live.map(([id, count]) => [id, { count }])));
         // Re-derived from the new outfits (see spaceport.ts).
-        entity.components.delete(WeaponsStateComponent);
-        entity.components.delete(ShipPhysicsComponent);
+        forgetOutfitDerived(entity);
     }
 }
 

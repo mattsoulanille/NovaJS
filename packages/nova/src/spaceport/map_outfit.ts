@@ -1,9 +1,10 @@
+import { forgetOutfitDerived } from '../nova_plugin/combat/index.js';
 import { OutfitData } from 'novadatainterface/outfit_data';
 import { Entity } from 'nova_ecs/entity';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 import {
-    OutfitsStateComponent, ShipPhysicsComponent, WeaponsStateComponent,
+    OutfitsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import {
     DISCOVERY_LANDED, MapOutfitSystem, mapOutfitSystems, SystemAdjacency, defaultDiscoveryStore,
@@ -177,7 +178,6 @@ export async function settleCarriedMapOutfits(entity: Entity, systemId: string,
         [...current].filter(([id]) => !maps.has(id))));
     // Re-derived from the new outfits, as after a crön's grant
     // (mission_session.ts commitCronOutfits).
-    entity.components.delete(WeaponsStateComponent);
-    entity.components.delete(ShipPhysicsComponent);
+    forgetOutfitDerived(entity);
     return revealed;
 }

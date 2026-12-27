@@ -7,8 +7,8 @@ import { EscortCommandComponent, MissionShipComponent } from '../player/index.js
 import { escortParent } from './escort_command_plugin.js';
 import { escortLeavesFleetCargo } from '../ship/index.js';
 import { FiringGroupComponent } from '../ship/index.js';
-import { flockParent } from '../combat/index.js';
-import { GovtComponent } from '../core/index.js';
+import { flockParent, forgetOutfitDerived } from '../combat/index.js';
+import { AnimationComponent, GovtComponent } from '../core/index.js';
 import {
     ArmorComponent, FuelComponent, IonizationComponent, ShieldComponent,
 } from '../ship/index.js';
@@ -23,12 +23,10 @@ import {
 import { ControlledByComponent, findControlledEntity } from '../player/index.js';
 import {
     deriveShipOutfits, ShipComponent, ShipDataComponent,
-    ShipPhysicsComponent,
 } from '../ship/index.js';
 import { SystemHoldComponent } from '../npc/index.js';
 import { TargetComponent } from '../ship/index.js';
 import { SourceComponent } from '../ship/index.js';
-import { WeaponsStateComponent } from '../ship/index.js';
 import { CargoComponent, cargoUsed } from '../ship/index.js';
 
 /**
@@ -332,7 +330,10 @@ export function releaseEscort(escortUuid: string,
  * The rest is DELETED so it is rebuilt from the new class:
  *  - physics and weapon state are pure derivations of class + outfits (the
  *    outfitter already deletes ShipPhysicsComponent for exactly this reason
- *    — see ship_plugin's note on off-world re-derivation);
+ *    — see ship_plugin's note on off-world re-derivation), and so are the
+ *    jamming and the picture. The lift-off sends all of these with the
+ *    escort, so one left behind would fly on: the old class's sprite, and
+ *    the outline cut from it that shots collide with;
  *  - the STATS go so the hull comes back at full shields, armor, fuel and
  *    no ionization: this is a new ship, not a repair. shipStatSystem
  *    re-attaches each of them from the new physics with its full initial
@@ -351,8 +352,9 @@ export function replaceEscortShipClass(escort: Entity, shipId: string,
     escort.components.set(ShipDataComponent, shipData);
     escort.components.set(ShipComponent, { id: shipId });
     escort.components.set(OutfitsStateComponent, deriveShipOutfits(shipData));
-    escort.components.delete(ShipPhysicsComponent);
-    escort.components.delete(WeaponsStateComponent);
+    escort.name = shipData.name;
+    forgetOutfitDerived(escort);
+    escort.components.delete(AnimationComponent);
     escort.components.delete(ShieldComponent);
     escort.components.delete(ArmorComponent);
     escort.components.delete(FuelComponent);

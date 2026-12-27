@@ -1,3 +1,4 @@
+import { forgetOutfitDerived } from '../nova_plugin/combat/index.js';
 import { Entity } from 'nova_ecs/entity';
 import { getDefaultGameDate } from 'novadatainterface/player_start_data';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
@@ -7,8 +8,7 @@ import {
     DominatedComponent, EscortPayrollComponent, PendingMissionNotice,
 } from '../nova_plugin/player/index.js';
 import {
-    CargoComponent, FuelComponent, OutfitsStateComponent, ShipComponent, ShipPhysicsComponent,
-    WeaponsStateComponent,
+    CargoComponent, FuelComponent, OutfitsStateComponent, ShipComponent,
 } from '../nova_plugin/ship/index.js';
 import {
     abortMission, CronDisplayOperators, failExpiredMissions, failMission, MissionContext, MissionEvent,
@@ -455,8 +455,7 @@ export class MissionSession {
                 committedOutfits(this.outfits, previousOutfits)
                     .map(([id, count]) => [id, { count }])));
             // Re-derived from the new outfits (see spaceport.ts).
-            entity.components.delete(WeaponsStateComponent);
-            entity.components.delete(ShipPhysicsComponent);
+            forgetOutfitDerived(entity);
         }
 
         // DatePostInc effects. Zero it after applying so a second commit()
@@ -1025,8 +1024,7 @@ function commitCronOutfits(entity: Entity,
     entity.components.set(OutfitsStateComponent,
         new Map(live.map(([id, count]) => [id, { count }])));
     // Re-derived from the new outfits (see spaceport.ts).
-    entity.components.delete(WeaponsStateComponent);
-    entity.components.delete(ShipPhysicsComponent);
+    forgetOutfitDerived(entity);
 }
 
 /**
