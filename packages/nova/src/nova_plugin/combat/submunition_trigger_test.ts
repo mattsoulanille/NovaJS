@@ -13,13 +13,17 @@ import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import {
+    restoreWireWorldSnapshot, wireSnapshotWorld, WireWorldSnapshot,
+} from 'nova_ecs/plugins/snapshot_plugin';
+import { diffWorldHashes, hashWorld } from 'nova_ecs/plugins/world_hash';
 import { System } from 'nova_ecs/system';
 import { World } from 'nova_ecs/world';
 import SAT from 'sat';
-import { CompositeHull, hullRadius, MultiFrameHull, ProjectileComponent } from '../core/index.js';
+import { deriveEntityComponents, CompositeHull, hullRadius, MultiFrameHull, ProjectileComponent } from '../core/index.js';
 import { makeSystem } from '../make_system.js';
 import { DamagedEvent, makeShip, TargetComponent } from '../ship/index.js';
-import { completeEntity, loadWeaponsGameData } from '../spawn/index.js';
+import { completeEntity, loadWeaponsGameData, loadWireSnapshotGameData } from '../spawn/index.js';
 import { BeamDataComponent } from './beam_plugin.js';
 import { WeaponEntries } from './fire_weapon_plugin.js';
 import {
@@ -109,7 +113,7 @@ function subWeapon(): ProjectileWeaponData {
     };
 }
 
-async function makeWorld(weapons: WeaponData[], targetRadius = 12) {
+function makeGameData(weapons: WeaponData[], targetRadius = 12) {
     const gameData = new MockGameData();
     for (const data of [subWeapon(), ...weapons]) {
         gameData.data.Weapon.map.set(data.id, data);
@@ -131,7 +135,11 @@ async function makeWorld(weapons: WeaponData[], targetRadius = 12) {
         },
     };
     gameData.data.Ship.map.set(TARGET_SHIP, shipData);
+    return { gameData, shipData };
+}
 
+async function makeWorld(weapons: WeaponData[], targetRadius = 12) {
+    const { gameData, shipData } = makeGameData(weapons, targetRadius);
     const world = await makeSystem('test:system', gameData);
     const target = makeShip(shipData);
     await completeEntity(world, target);
@@ -468,5 +476,75 @@ describe('when a shot fires its submunitions (reference: Submunitions wave 10)',
                     expect(subsAfterBeam(world)).toBe(0);
                 }
             });
+    });
+});
+
+/**
+ * #496: a pilot who joins with a shot in flight stages the shot's own
+ * weapon closure. Nobody in these rooms carries the weapon (its shooter
+ * is gone), so the shot is all that names it.
+ */
+describe('a joiner with a shot in flight (#496)', () => {
+    /** A world with data of its own, restored from `source`'s baseline. */
+    async function join(source: World, weapons: WeaponData[]) {
+        const baseline = JSON.parse(JSON.stringify(
+            wireSnapshotWorld(source))) as WireWorldSnapshot;
+        const joiner = await makeSystem('test:system',
+            makeGameData(weapons).gameData);
+        await loadWireSnapshotGameData(joiner, baseline);
+        restoreWireWorldSnapshot(joiner, baseline, deriveEntityComponents);
+        return joiner;
+    }
+
+    /** Steps both, in step throughout; the ids of every shot seen. */
+    function stepTogether(source: World, joiner: World, ticks: number) {
+        const seen = new Set<string>();
+        for (let i = 0; i < ticks; i++) {
+            expect(diffWorldHashes(hashWorld(source), hashWorld(joiner)))
+                .withContext(`tick ${i}`).toEqual([]);
+            step(source, 1);
+            step(joiner, 1);
+            for (const entity of joiner.entities.values()) {
+                const id = entity.components.get(ProjectileComponent)?.id;
+                if (id) {
+                    seen.add(id);
+                }
+            }
+        }
+        return seen;
+    }
+
+    it('spawns the shot\'s submunitions, and theirs, with the room', async () => {
+        const LAST = 'test:last';
+        const middle = { ...subWeapon(), id: SUB, shotDuration: 300,
+            submunitions: [{ ...star(), id: LAST, count: 2 }] };
+        const weapons = [middle, { ...subWeapon(), id: LAST },
+            parent({ shotDuration: 500 })];
+        const { world } = await makeWorld(weapons);
+        // Away from the target: it ends by expiry.
+        world.resources.get(WeaponEntries)!.getCached(PARENT)!.fire(
+            new Position(0, 500), new Angle(Math.PI), 'gone', undefined, 'gone');
+        step(world, 5);
+        const joiner = await join(world, weapons);
+        expect([...stepTogether(world, joiner, 60)].sort())
+            .toEqual([LAST, PARENT, SUB].sort());
+    });
+
+    it('spawns a beam\'s submunitions with the room', async () => {
+        const base = getDefaultBeamWeaponData();
+        const weapons: WeaponData[] = [{
+            ...base, id: BEAM, guidance: 'beam', reload: 1000,
+            shotDuration: 300, onScreenDuration: 300, exitType: 'center',
+            beamAnimation: { ...base.beamAnimation, length: 300, width: 2 },
+            submunitions: [star()],
+        }];
+        const { world } = await makeWorld(weapons);
+        world.resources.get(WeaponEntries)!.getCached(BEAM)!.fire(
+            new Position(0, 500), new Angle(Math.PI), 'gone', undefined, undefined);
+        step(world, 3);
+        expect([...world.entities.values()]
+            .some(e => e.components.has(BeamDataComponent))).toBeTrue();
+        const joiner = await join(world, weapons);
+        expect([...stepTogether(world, joiner, 40)]).toEqual([SUB]);
     });
 });
