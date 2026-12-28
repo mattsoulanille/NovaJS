@@ -20,7 +20,10 @@ import { diffWorldHashes, hashWorld } from 'nova_ecs/plugins/world_hash';
 import { System } from 'nova_ecs/system';
 import { World } from 'nova_ecs/world';
 import SAT from 'sat';
-import { deriveEntityComponents, CompositeHull, hullRadius, MultiFrameHull, ProjectileComponent } from '../core/index.js';
+import {
+    CompositeHull, deriveEntityComponents, hullRadius, MultiFrameHull,
+    ProjectileComponent,
+} from '../core/index.js';
 import { makeSystem } from '../make_system.js';
 import { DamagedEvent, makeShip, TargetComponent } from '../ship/index.js';
 import { completeEntity, loadWeaponsGameData, loadWireSnapshotGameData } from '../spawn/index.js';
@@ -546,5 +549,19 @@ describe('a joiner with a shot in flight (#496)', () => {
             .some(e => e.components.has(BeamDataComponent))).toBeTrue();
         const joiner = await join(world, weapons);
         expect([...stepTogether(world, joiner, 40)]).toEqual([SUB]);
+    });
+
+    it('has the shot\'s own sprite sheet, which its hull is made of', async () => {
+        const weapons = [parent({ submunitions: [] })];
+        const { world } = await makeWorld(weapons);
+        fireAtTarget(world);
+        step(world, 5);
+        const { gameData } = makeGameData(weapons);
+        const joiner = await makeSystem('test:system', gameData);
+        expect(gameData.data.SpriteSheet.gotten[SHOT_SPRITE]).toBeUndefined();
+        await loadWireSnapshotGameData(joiner, JSON.parse(JSON.stringify(
+            wireSnapshotWorld(world))) as WireWorldSnapshot);
+        // Without it the shot flies through all it meets, for them alone.
+        expect(gameData.data.SpriteSheet.gotten[SHOT_SPRITE]).toBeDefined();
     });
 });
