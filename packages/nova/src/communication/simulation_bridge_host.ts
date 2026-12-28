@@ -34,6 +34,7 @@ import { InputRefusedNotice, relayServer, requestCatchUp, subscribeRollbackMessa
 import { encodedEntityStamps, entityStamps, restampEncodedEntity } from "./peer_identity.js";
 import { classifyPeerDeparture } from "./peer_departure.js";
 import { roomCouldMint, withFreshIds } from "./reentry_ids.js";
+import { leaveRestartedRoom } from "../nova_plugin/pilot/index.js";
 import { DeathEvent } from "../nova_plugin/ship/index.js";
 import { systemOrderHash } from "./system_order.js";
 import { hashSimulationState } from "../nova_plugin/simulation_digest.js";
@@ -242,6 +243,8 @@ const IDENTITY_GRACE_MS = 5_000;
 interface CapturedEntity {
     entity: EncodedEntity;
     fleet: boolean;
+    /** This world's time as it was captured. */
+    leftAt?: number;
 }
 /** A captured entity waiting to be put back (scheduleReinsertions). */
 interface Reinsertion extends CapturedEntity {
@@ -251,9 +254,10 @@ interface Reinsertion extends CapturedEntity {
     heldSince?: number;
     attempts: number;
 }
-/** What goes in together: each under `uuid`, captured under `captured`. */
-type ReinsertionBatch =
-    { captured: string, uuid: string, entity: EncodedEntity }[];
+/** What goes in together: each under `uuid`, captured under `captured`;
+ * `restarted` when the room is not the one it was captured in. */
+type ReinsertionBatch = { captured: string, uuid: string,
+    entity: EncodedEntity, restarted?: { leftAt?: number } }[];
 /** How many rollback-machinery events the black-box ring retains. */
 const ROLLBACK_LOG_CAPACITY = 64;
 /**
@@ -614,6 +618,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * identity change mid-resync re-inserts (the world being rebuilt
      * holds nothing worth capturing). */
     private preResyncFleet?: Map<string, CapturedEntity>;
+    /** This world's time as the last resync abandoned it. */
+    private preResyncTime?: number;
     /** Re-entries a refusal notice has caused (handleRefusal). */
     private refusalReentries = 0;
     /** A refusal named an identity this host has not (yet) learned. */
@@ -1481,7 +1487,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // against the new position.
         this.roomClock.resetDrift();
         this.lastJoinSucceeded = true;
+        const restarted = this.roomTimeline !== undefined
+            && this.roomTimeline !== catchUp.timeline;
         this.roomTimeline = catchUp.timeline;
+        if (restarted) {
+            this.enterNewRoom();
+        }
         this.logRollbackEvent('join', {
             catchUpTick: catchUp.tick,
             baselineTick: catchUp.baseline?.tick ?? 'none',
@@ -2293,6 +2304,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // What this peer owns on the timeline being abandoned, should its
         // identity change before the rebuild lands (reenter).
         this.preResyncFleet = this.captureOwnFleet();
+        this.preResyncTime = this.world.resources.get(TimeResource)?.time;
         this.resyncing = true;
         this.logRollbackEvent('resync');
         try {
@@ -2407,7 +2419,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return !queued;
         });
         this.queuedReinsertions.clear();
-        for (const [uuid, { entity, fleet: inFleet }] of fleet) {
+        for (const [uuid, { entity, fleet: inFleet, leftAt }] of fleet) {
             // Only what is stamped with a STALE own id: whatever already
             // carries the current one is the room's business, and its log
             // has the truth about it (re-inserting it could resurrect a
@@ -2416,8 +2428,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 .some(id => this.isStaleOwnId(id, current));
             if (stale && !this.reinsertions.has(uuid)) {
                 this.reinsertions.set(uuid, {
-                    entity, fleet: inFleet, timeline: this.roomTimeline,
-                    attempts: 0,
+                    entity, fleet: inFleet, leftAt,
+                    timeline: this.roomTimeline, attempts: 0,
                 });
             }
         }
@@ -2474,6 +2486,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                         ([name]) => !PEER_LOCAL_COMPONENTS.has(name)),
                 },
                 fleet: fleetUuids.has(uuid),
+                leftAt: this.world.resources.get(TimeResource)?.time,
             });
         }
         return fleet;
@@ -2600,6 +2613,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     id => this.freshIdOf(id),
                     id => this.reinsertions.has(id)
                         || this.world.entities.has(this.freshIdOf(id) ?? id)),
+                ...sameTimeline ? {}
+                    : { restarted: { leftAt: pending.leftAt } },
             });
         }
         if (batch.length === 0) {
@@ -2624,6 +2639,36 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.freshIds.set(uuid, fresh);
         }
         return fresh;
+    }
+
+    /** `entity`, whose game data is staged, as it goes into a room on
+     * another timeline than the one it left at `leftAt` (#501). */
+    private offOldClock(entity: EncodedEntity, leftAt: number | undefined):
+        EncodedEntity {
+        const decoded = this.serializer.decode(structuredClone(entity));
+        if (isLeft(decoded)) {
+            return entity;
+        }
+        leaveRestartedRoom(decoded.right, leftAt);
+        return this.serializer.encode(decoded.right);
+    }
+
+    /**
+     * What the client put in for the room this host was in before `join`
+     * (a lift-off while the server restarted) and no tick has taken yet:
+     * off the old room's names and clock, like the fleet that was in it.
+     */
+    private enterNewRoom() {
+        this.pendingInputs = this.pendingInputs.map(input =>
+            input.kind === 'addEntity' ? {
+                ...input, entity: this.fromOldRoom(input.entity),
+            } : input);
+    }
+
+    private fromOldRoom(entity: EncodedEntity): EncodedEntity {
+        return this.offOldClock(withFreshIds(entity,
+            id => this.freshIdOf(id), id => this.reinsertions.has(id)),
+            this.preResyncTime);
     }
 
     /**
@@ -2670,7 +2715,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         this.queuedReinsertions.clear();
-        for (const { captured, uuid, entity } of batch) {
+        for (const { captured, uuid, entity, restarted } of batch) {
             // Still wanted (a later re-entry may have re-queued it, and the
             // world may have changed while staging awaited)?
             const pending = this.reinsertions.get(captured);
@@ -2680,7 +2725,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.reinsertions.delete(captured);
             this.refusedInsertions.delete(captured);
             this.queuedReinsertions.set(uuid, { captured, pending });
-            this.schedule({ kind: 'addEntity', uuid, entity });
+            this.schedule({ kind: 'addEntity', uuid, entity: restarted
+                ? this.offOldClock(entity, restarted.leftAt) : entity });
         }
         this.logRollbackEvent('reinserted', { entities: batch.length });
     }
@@ -3123,6 +3169,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             events,
             pacing: this.roomClock.pacing(this.rollback.tick),
             ...(roomSpeed ? { roomSpeed } : {}),
+            ...(this.roomTimeline !== undefined
+                ? { timeline: this.roomTimeline } : {}),
         };
     }
 
@@ -3141,6 +3189,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // "the local player" on every other peer. Solo play (no room)
         // keeps them: they are the no-peer fallback.
         const communicator = this.world.resources.get(CommunicatorResource);
+        const timeline = this.roomTimeline;
         if (communicator?.uuid) {
             entity = {
                 ...entity,
@@ -3162,6 +3211,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // recorded, so applying (and replaying) the input is
         // synchronous.
         await loadEntityGameData(this.world, decoded.right);
+        if (timeline !== undefined && this.roomTimeline !== timeline) {
+            // Another room was joined while it loaded (enterNewRoom).
+            entity = this.fromOldRoom(entity);
+        }
         this.schedule({ kind: 'addEntity', uuid, entity });
     }
 

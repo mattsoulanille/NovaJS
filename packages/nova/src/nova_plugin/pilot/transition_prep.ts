@@ -3,7 +3,9 @@ import { Component } from 'nova_ecs/component';
 import { Entity } from 'nova_ecs/entity';
 import { Plugin } from 'nova_ecs/plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
-import { clearCarriedAggressionForTransition } from '../combat/index.js';
+import {
+    clearCarriedAggression, clearCarriedAggressionForTransition,
+} from '../combat/index.js';
 import { clearPlunderRecord, CloakActiveComponent, DisabledComponent } from '../ship/index.js';
 import {
     ChooseRandomTargetComponent, clearContrabandScan,
@@ -218,7 +220,8 @@ export function forgetShotTimesForTransition(entity: Entity): void {
  * "since" stamps lie CARRIED_CLOCK_LAPSED_MS in the past.
  *
  * A landing is NOT a crossing: the player lifts off back into the same
- * world, whose clock kept running, and nothing is stamped. A catch-up
+ * world, whose clock kept running, and nothing is stamped (unless the room
+ * was replaced meanwhile: leaveRestartedRoom). A catch-up
  * baseline into another room is that room's own world, on its own clock.
  *
  * THE FIELDS (every serializer-registered sim-time stamp that can ride a
@@ -381,6 +384,22 @@ export function rebaseCarriedClock(entity: Entity, now: number): void {
     for (const fields of CARRIED_CLOCK_FIELDS) {
         fields(entity, retime);
     }
+}
+
+/**
+ * What a ship may not take along when its room is replaced by another of
+ * the SAME system: the server restarted, or the room emptied and opened
+ * again, while the ship was out of it (#501). No crossing (the visit, its
+ * haggles and the scan stand), but a new clock and new ships: the grudges,
+ * shot times and paid planet bribes go, as THE GATE below drops them (all
+ * are times on the old clock), and the other timers are stamped to go on.
+ */
+export function leaveRestartedRoom(entity: Entity,
+    leftAt: number | undefined): void {
+    clearCarriedAggression(entity);
+    forgetShotTimesForTransition(entity);
+    endPlanetBribes(entity);
+    stampCarriedClock(entity, leftAt);
 }
 
 /**

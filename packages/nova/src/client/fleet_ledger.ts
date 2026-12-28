@@ -35,7 +35,7 @@ import { v4 } from 'uuid';
 import type {
     AsyncSimulationBridgeClient,
 } from '../communication/async_simulation_bridge_client.js';
-import { SourceComponent } from '../nova_plugin/combat/index.js';
+import { OwnerComponent, SourceComponent } from '../nova_plugin/combat/index.js';
 import {
     BayFighterComponent, countsTowardEscortCap, FighterRefund,
 } from '../nova_plugin/escorts/index.js';
@@ -475,12 +475,38 @@ export class FleetLedger {
                             row.carrier = uuid;
                         }
                     }
+                    this.renameCarrier(before, uuid);
                 }
             }
         }
         const fighter = this.lostFighters.findIndex(row => row.uuid === uuid);
         if (fighter >= 0) {
             this.lostFighters.splice(fighter, 1);
+        }
+    }
+
+    /**
+     * A fighter held while its carrier flies on (it landed, the carrier did
+     * not) names the carrier by uuid, and finds its bay by that name after
+     * the lift-off: in a room that started over the old one can be another
+     * ship's (#501).
+     */
+    private renameCarrier(before: string, now: string): void {
+        if (before === now) {
+            return;
+        }
+        for (const { entity: { components } } of this.rosters.flat()) {
+            if (components.get(SourceComponent) === before) {
+                components.set(SourceComponent, now);
+            }
+            if (components.get(OwnerComponent)?.owner === before) {
+                components.set(OwnerComponent, { owner: now });
+            }
+            const marker = components.get(PlayerEscortComponent);
+            if (marker?.parent === before) {
+                components.set(PlayerEscortComponent,
+                    { ...marker, parent: now });
+            }
         }
     }
 

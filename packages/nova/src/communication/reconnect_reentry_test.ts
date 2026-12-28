@@ -19,13 +19,17 @@ import {
 } from '../client/client_state.js';
 import { insertPlayerAndFleet } from '../client/fleet_insertion.js';
 import { FleetLedger } from '../client/fleet_ledger.js';
+import { HeldFleetRoom } from '../client/held_fleet_room.js';
 import { restampHeldFleet } from '../client/identity.js';
 import { freezeOnResyncFailure } from '../client/resync_failure.js';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { connectUrlWithVersion } from '../common/version_handshake.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
 import { ControlEvent, GovtComponent } from '../nova_plugin/core/index.js';
-import { prepareCarriedEntitiesForFreshWorld } from '../nova_plugin/pilot/index.js';
+import { StellarBribesComponent } from '../nova_plugin/travel/index.js';
+import {
+    CarriedClockComponent, prepareCarriedEntitiesForFreshWorld,
+} from '../nova_plugin/pilot/index.js';
 import type { CarriedEscort } from '../spaceport/landed_escorts.js';
 import {
     AggressionComponent, DeathAIComponent, FormationComponent, NpcComponent,
@@ -36,8 +40,8 @@ import {
     PlayerEscortComponent,
 } from '../nova_plugin/player/index.js';
 import {
-    BayFighterComponent, BoardingComponent, DeathEvent, DisabledComponent, FiringGroupComponent, makeShip,
-    SourceComponent, TargetComponent,
+    ArmorComponent, BayFighterComponent, BoardingComponent, DeathEvent, DisabledComponent, FiringGroupComponent, makeShip,
+    SourceComponent, TargetComponent, WeaponsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { applySimulationFrame } from './apply_simulation_frame.js';
@@ -590,8 +594,9 @@ describe('a socket reconnect mid-game (#354)', () => {
     /** The client's display world and fleet ledger, fed by the peer's
      * frames exactly as client/frame_pump.ts feeds them (game_session.ts
      * notes deaths and dockings from the frame's events first). */
-    function mirror(peer: Peer) {
+    function mirror(peer: Peer, state?: () => ClientState) {
         const display = new World('display');
+        const held = new HeldFleetRoom();
         const serializer = peer.world.resources.get(SerializerResource)!;
         const fleet = new FleetLedger();
         pumps.push(() => {
@@ -603,10 +608,14 @@ describe('a socket reconnect mid-game (#354)', () => {
                     }
                 }
             }
+            held.beforeFrame(display);
             applySimulationFrame(frame, serializer, display, {
                 onRemove: (uuid, entity) => fleet.noteRemoved(uuid, entity,
                     peer.shipUuid, serializer, display.entities),
             });
+            if (state) {
+                held.afterFrame(display, frame.timeline, state(), fleet);
+            }
             for (const [uuid] of frame.added) {
                 fleet.escortReturned(uuid, display.entities.get(uuid));
             }
@@ -1816,6 +1825,210 @@ describe('a socket reconnect mid-game (#354)', () => {
             expectInLockstep(back, 0);
             expectInLockstep(late, 0);
         }, SPEC_MS);
+    });
+
+    /**
+     * What a ship brings from a room into the one that replaced it, beside
+     * its id: times on the old room's clock (the new one starts at zero) and,
+     * docked, the names of the old room's ships.
+     */
+    describe('timers and docked ships across a restart (#501)', () => {
+        const FOE = `${SYSTEM}:npc:3`;
+        const copyOf = (world: World, uuid: string): Entity => {
+            const serializer = world.resources.get(SerializerResource)!;
+            const decoded = serializer.decode(structuredClone(
+                serializer.encode(world.entities.get(uuid)!)));
+            if (isLeft(decoded)) {
+                throw new Error(`Failed to copy ${uuid}`);
+            }
+            return decoded.right;
+        };
+        const now = (peer: Peer) => peer.world.resources.get(TimeResource)!.time;
+
+        /** Leaves stamps of `at` on a ship, and names of the old room's. */
+        function stampShip(ship: Entity, at: number) {
+            ship.components.set(DisabledComponent, { repairAt: at + 1500 });
+            ship.components.get(ArmorComponent)!.current = 1;
+            ship.components.set(AggressionComponent, new Map([
+                [FOE, { at, damage: 1, hostile: true }]]));
+            const weapons = ship.components.get(WeaponsStateComponent)!;
+            ship.components.set(WeaponsStateComponent, new Map(
+                [...weapons].map(([id, state]) =>
+                    [id, { ...state, lastFired: at }])));
+        }
+
+        async function restart(peer: Peer) {
+            await stopServer();
+            desyncs = [];
+            reports = [];
+            await startServer(port);
+            return await reconnect(peer);
+        }
+
+        /** What `ship` still has of the old room's clock and ships. */
+        function leftovers(ship: Entity | undefined) {
+            const { components } = ship ?? new Entity();
+            return {
+                disabled: components.has(DisabledComponent),
+                aggression: components.has(AggressionComponent),
+                fired: [...components.get(WeaponsStateComponent) ?? []]
+                    .some(([, state]) => state.lastFired !== undefined),
+                bribes: components.has(StellarBribesComponent),
+                aggressor: components.get(NpcComponent)?.aggressor,
+            };
+        }
+        const NOTHING = { disabled: false, aggression: false, fired: false,
+            bribes: false, aggressor: undefined };
+
+        it('runs the timers of a fleet in flight on, from where they were',
+            async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                await step(900);
+                await stopServer();
+                stampShip(a.world.entities.get('escort a')!, now(a));
+                const player = a.world.entities.get(a.shipUuid)!;
+                player.components.set(AggressionComponent, new Map([
+                    [FOE, { at: now(a), damage: 1, hostile: true }]]));
+                player.components.set(StellarBribesComponent, new Map([
+                    [SYNTHETIC.planets.port, now(a) + 30_000]]));
+                desyncs = [];
+                reports = [];
+                await startServer(port);
+                await reconnect(a);
+                await step(400);
+                await archive.update();
+
+                const room = archive.archiveWorld!;
+                expect(room.resources.get(TimeResource)!.time)
+                    .withContext('a young room').toBeLessThan(12_000);
+                expect(leftovers(room.entities.get('escort a')))
+                    .toEqual(NOTHING);
+                expect(leftovers(room.entities.get(a.shipUuid)))
+                    .toEqual(NOTHING);
+                expectInLockstep(a, 0);
+            }, SPEC_MS);
+
+        it('leaves the timers of a fleet the same room takes back as they are',
+            async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                await makePeer('b', -100);
+                await step(300);
+                const repairAt = now(a) + 1e6;
+                serverInputs([{ kind: 'addEntity', uuid: 'escort a',
+                    entity: a.world.resources.get(SerializerResource)!.encode(
+                        (() => {
+                            const ship = copyOf(a.world, 'escort a');
+                            stampShip(ship, repairAt - 1500);
+                            return ship;
+                        })()) }]);
+                await step(30);
+                await reconnect(a);
+                await step(600);
+                await archive.update();
+                expect(archive.archiveWorld!.entities.get('escort a')!
+                    .components.get(DisabledComponent)?.repairAt).toBe(repairAt);
+                expectInLockstep(a, 0);
+            }, SPEC_MS);
+
+        /** Lands the peer's ship and escort: both leave the simulation and
+         * the client holds them, stamped and with names of the old room's. */
+        async function dock(peer: Peer) {
+            const hull = copyOf(peer.world, peer.shipUuid);
+            const escort = copyOf(peer.world, 'escort a');
+            stampShip(escort, now(peer));
+            escort.components.set(NpcComponent, {
+                aiType: 0, aggressor: FOE,
+            });
+            hull.components.set(AggressionComponent, new Map([
+                [FOE, { at: now(peer), damage: 1, hostile: true }]]));
+            const landed = {
+                kind: 'landed', system: {} as LiveSystem,
+                ship: { uuid: peer.shipUuid, entity: hull,
+                    planetId: SYNTHETIC.planets.port },
+            } as ClientState;
+            const { fleet, display } = mirror(peer, () => landed);
+            await step(1);
+            peer.client.removeEntity(peer.shipUuid);
+            peer.client.removeEntity('escort a');
+            fleet.landed.push({ player: peer.shipUuid, uuid: 'escort a',
+                entity: escort });
+            await step(30);
+            fleet.lost.length = 0;
+            return { hull, landed, fleet, display };
+        }
+
+        async function liftOff(peer: Peer, hull: Entity, fleet: FleetLedger) {
+            const gameData = await getSyntheticGameData();
+            await insertPlayerAndFleet({
+                bridge: { addEntity: async (uuid, entity) =>
+                    peer.client.addEntity(uuid, entity) },
+                playerUuid: peer.shipUuid, player: hull,
+                escorts: fleet.landed.splice(0),
+                ownerUuid: peer.communicator.uuid, baseSlot: 0, mintUuid: v4,
+                getShip: id => gameData.data.Ship.get(id),
+            });
+        }
+
+        async function expectClean(peer: Peer) {
+            await step(400);
+            await archive.update();
+            const room = archive.archiveWorld!;
+            expect(leftovers(room.entities.get(peer.shipUuid))).toEqual(NOTHING);
+            const flown = [...room.entities.values()].filter(entity =>
+                entity.components.has(PlayerEscortComponent));
+            expect(flown.length).toBe(1);
+            // (The host cannot drop a name from an encoded ship; it makes it
+            // one that no ship has, reentry_ids.ts.)
+            const left = leftovers(flown[0]);
+            expect({ ...left, aggressor: left.aggressor === FOE
+                || room.entities.has(left.aggressor ?? '')
+                ? left.aggressor : undefined }).toEqual(NOTHING);
+            expectInLockstep(peer, 0);
+        }
+
+        it('lifts a docked fleet off into the new room without the old one\'s '
+            + 'times and names', async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                await step(900);
+                const { hull, landed, fleet } = await dock(a);
+                const { before, after } = await restart(a);
+                restampHeldFleet(landed, fleet, before, after);
+                await step(120);
+                await liftOff(a, hull, fleet);
+                await expectClean(a);
+            }, SPEC_MS);
+
+        it('so too when it lifts off before the new room has let it in',
+            async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                await step(900);
+                const { hull, landed, fleet } = await dock(a);
+                const { before, after } = await restart(a);
+                restampHeldFleet(landed, fleet, before, after);
+                await liftOff(a, hull, fleet);
+                await expectClean(a);
+            }, SPEC_MS);
+
+        it('leaves a docked fleet alone when the room is the same one',
+            async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                await makePeer('b', -100);
+                await step(300);
+                const { landed, fleet } = await dock(a);
+                const { before, after } = await reconnect(a);
+                restampHeldFleet(landed, fleet, before, after);
+                await step(300);
+                expect(leftovers(fleet.landed[0].entity)).toEqual({
+                    disabled: true, aggression: true, fired: true,
+                    bribes: false, aggressor: FOE });
+                expect(fleet.landed[0].entity.components
+                    .has(CarriedClockComponent)).toBeFalse();
+            }, SPEC_MS);
     });
 
     describe('the reconnect token', () => {

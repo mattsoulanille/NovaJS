@@ -1135,10 +1135,10 @@ export const EscortReattachSystem = new System({
  * twice, and every copy but one is deleted.
  *
  * Which copy stays: the ORIGINAL if it is one of them (isOriginalOf: the
- * copy still under the uuid it was stamped under, never re-inserted), else the lowest uuid. A pure
- * function of the synced escort set, so every peer and the archive drop
- * the same copy on the same tick whatever the entity map's iteration
- * order. The drop is a plain deletion with no event: the client's fleet
+ * copy still under the uuid it was stamped under, never re-inserted), else
+ * the lowest uuid. A pure function of the synced escort set, so every peer
+ * and the archive drop the same copy on the same tick whatever the entity
+ * map's iteration order. The drop is a plain deletion with no event: the client's fleet
  * ledger sees the identity still live in its display world and does not
  * book the dropped copy as LOST (FleetLedger.noteRemoved), which would
  * only respawn it at the next system entry to be dropped again.

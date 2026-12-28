@@ -12,7 +12,7 @@ import { World } from 'nova_ecs/world';
 import * as PIXI from 'pixi.js';
 import { applySimulationFrame } from '../communication/apply_simulation_frame.js';
 import { SimulationFrame } from '../communication/simulation_frame.js';
-import { SourceComponent } from '../nova_plugin/combat/index.js';
+import { OwnerComponent, SourceComponent } from '../nova_plugin/combat/index.js';
 import { BayFighterComponent, FighterRefund } from '../nova_plugin/escorts/index.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
 import {
@@ -300,6 +300,31 @@ describe('the fleet ledger\'s lost roster (ruling #148)', () => {
                     owned('kept', 'their peer'));
                 fleet.escortReturned('theirs', theirs);
                 expect(fleet.lost.map(row => row.uuid)).toEqual(['kept']);
+            });
+
+        it('has a landed fighter follow its carrier, still in space, to the '
+            + 'uuid it comes back under (#501)', async () => {
+                const { fleet, escort, remove } = await bench();
+                spyOn(console, 'warn');
+                await escort('prize', PLAYER, identified('prize'));
+                const fighter = await escort('fighter', PLAYER, ship => {
+                    identified('fighter')(ship);
+                    ship.components.set(SourceComponent, 'prize');
+                    ship.components.set(OwnerComponent, { owner: 'prize' });
+                    ship.components.set(PlayerEscortComponent, {
+                        player: PLAYER, parent: 'prize',
+                        provenance: 'hired', deal: NO_DEAL });
+                });
+                fleet.pushCarried(fleet.landed,
+                    { player: PLAYER, uuid: 'fighter', entity: fighter });
+                remove('prize');
+                fleet.escortReturned('prize now', await escort('prize now',
+                    PLAYER, identified('prize')));
+                const { components } = fleet.landed[0].entity;
+                expect([components.get(SourceComponent),
+                    components.get(OwnerComponent)?.owner,
+                    components.get(PlayerEscortComponent)?.parent])
+                    .toEqual(['prize now', 'prize now', 'prize now']);
             });
 
         it('does not retry a lost escort whose identity is live beside the '
