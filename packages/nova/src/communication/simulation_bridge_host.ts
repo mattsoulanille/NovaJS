@@ -14,6 +14,7 @@ import {
 } from "../nova_plugin/spawn/index.js";
 import {
     deriveEntityComponents, ControlEvent, stageEncodedComponentsGameData,
+    SystemIdResource,
 } from '../nova_plugin/core/index.js';
 import {
     applyInputRecords, InputRecord, inputNeedsStaging, loadInputRecordsGameData,
@@ -32,6 +33,7 @@ import { canonicalDesyncHash, DesyncDump, RollbackLogEntry, SpeedVote, STATE_HAS
 import { InputRefusedNotice, relayServer, requestCatchUp, subscribeRollbackMessages } from "./rollback_messages.js";
 import { encodedEntityStamps, entityStamps, restampEncodedEntity } from "./peer_identity.js";
 import { classifyPeerDeparture } from "./peer_departure.js";
+import { roomCouldMint, withFreshIds } from "./reentry_ids.js";
 import { DeathEvent } from "../nova_plugin/ship/index.js";
 import { systemOrderHash } from "./system_order.js";
 import { hashSimulationState } from "../nova_plugin/simulation_digest.js";
@@ -241,6 +243,17 @@ interface CapturedEntity {
     entity: EncodedEntity;
     fleet: boolean;
 }
+/** A captured entity waiting to be put back (scheduleReinsertions). */
+interface Reinsertion extends CapturedEntity {
+    /** The room timeline this host was on when it captured the entity
+     * (rollback_relay.ts `timeline`). */
+    timeline?: string;
+    heldSince?: number;
+    attempts: number;
+}
+/** What goes in together: each under `uuid`, captured under `captured`. */
+type ReinsertionBatch =
+    { captured: string, uuid: string, entity: EncodedEntity }[];
 /** How many rollback-machinery events the black-box ring retains. */
 const ROLLBACK_LOG_CAPACITY = 64;
 /**
@@ -554,13 +567,16 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private actingPeerId?: string;
     /** Own entities waiting to be re-inserted after a re-entry's
      * rejoin, by uuid, in insertion order (player ships first). */
-    private reinsertions = new Map<string, {
-        entity: EncodedEntity, fleet: boolean,
-        /** The room timeline this host was on when it captured the
-         * entity (rollback_relay.ts `timeline`). */
-        timeline?: string,
-        heldSince?: number, attempts: number,
-    }>();
+    private reinsertions = new Map<string, Reinsertion>();
+    /** The last batch put in the input queue, by the uuid each goes in
+     * under: what a re-entry takes back if it is still there (reenter). */
+    private queuedReinsertions = new Map<string,
+        { captured: string, pending: Reinsertion }>();
+    /** The fresh id of each id of the old room's that the fleet waiting in
+     * `reinsertions` holds, when the room started over (reentry_ids.ts).
+     * Kept until the whole fleet is in, so a retry, or a member that goes
+     * in later, uses the same ones. */
+    private freshIds = new Map<string, string>();
     /** The timeline (rollback_relay.ts) of the room last joined. */
     private roomTimeline?: string;
     /** Uuids of insertions the room told this peer it refused
@@ -2379,6 +2395,18 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.disconnectFleet = undefined;
         this.diedSinceDisconnect.clear();
+        // A batch of the last re-entry that no tick has taken yet is in no
+        // world, and was made for the room of that re-entry: it waits again,
+        // as it was captured.
+        this.pendingInputs = this.pendingInputs.filter(input => {
+            const queued = input.kind === 'addEntity'
+                ? this.queuedReinsertions.get(input.uuid) : undefined;
+            if (queued) {
+                this.reinsertions.set(queued.captured, queued.pending);
+            }
+            return !queued;
+        });
+        this.queuedReinsertions.clear();
         for (const [uuid, { entity, fleet: inFleet }] of fleet) {
             // Only what is stamped with a STALE own id: whatever already
             // carries the current one is the room's business, and its log
@@ -2495,9 +2523,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * (destroyed, departed: not resurrected). Only a room on a DIFFERENT
      * timeline (a restarted server, a room that emptied and started over)
      * never knew it, and gets it back like the fleet.
+     *
+     * Such a room also makes the old one's ids again, for ships of its own
+     * (#499, reentry_ids.ts): there, whatever has the id of a ship the old
+     * simulation made (a prize) is another ship, and the fleet goes in under
+     * fresh ids. The player's ship never needs one (a v4, client/
+     * game_session.ts), and the client follows it by its uuid.
      */
     private scheduleReinsertions() {
-        if (this.reinsertions.size === 0 || this.reinsertionInFlight
+        if (this.reinsertions.size === 0) {
+            this.freshIds.clear();
+            return;
+        }
+        if (this.reinsertionInFlight
             || this.lastJoinSucceeded !== true) {
             return;
         }
@@ -2505,14 +2543,20 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         if (current === undefined) {
             return;
         }
-        const batch: [string, EncodedEntity][] = [];
+        const batch: ReinsertionBatch = [];
         for (const [uuid, pending] of [...this.reinsertions]) {
             const existing = this.world.entities.get(uuid);
-            const roomRemembers = !pending.fleet
-                && pending.timeline !== undefined
-                && pending.timeline === this.roomTimeline
+            // Unknown on either side counts as another timeline: a fresh id
+            // is never wrong, and a kept one can lose the ship.
+            const sameTimeline = pending.timeline !== undefined
+                && pending.timeline === this.roomTimeline;
+            const roomRemembers = !pending.fleet && sameTimeline
                 && !this.refusedInsertions.has(uuid);
-            if (existing) {
+            const fresh = sameTimeline ? undefined : this.freshIdOf(uuid);
+            // (With a fresh id to go in under, only this peer's own copy is
+            // in its way: the timeline was unknown, and is the same.)
+            if (existing && (fresh === undefined || entityStamps(existing)
+                .some(id => this.ownPeerIds.has(id)))) {
                 const stamps = entityStamps(existing);
                 if (stamps.length > 0 && stamps.every(id => id === current)) {
                     this.reinsertions.delete(uuid);
@@ -2548,8 +2592,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 this.reinsertions.delete(uuid);
                 continue;
             }
-            batch.push([uuid, restampEncodedEntity(pending.entity,
-                id => this.isStaleOwnId(id, current), current)]);
+            const entity = restampEncodedEntity(pending.entity,
+                id => this.isStaleOwnId(id, current), current);
+            batch.push({
+                captured: uuid, uuid: fresh ?? uuid,
+                entity: sameTimeline ? entity : withFreshIds(entity,
+                    id => this.freshIdOf(id),
+                    id => this.reinsertions.has(id)
+                        || this.world.entities.has(this.freshIdOf(id) ?? id)),
+            });
         }
         if (batch.length === 0) {
             return;
@@ -2560,44 +2611,75 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         });
     }
 
-    private async reinsertBatch(batch: [string, EncodedEntity][]) {
+    /** The id that replaces `uuid` in a room that started over; undefined
+     * for one that no room makes, which is kept. */
+    private freshIdOf(uuid: string): string | undefined {
+        const systemId = this.world.resources.get(SystemIdResource);
+        if (systemId === undefined || !roomCouldMint(systemId, uuid)) {
+            return undefined;
+        }
+        let fresh = this.freshIds.get(uuid);
+        if (fresh === undefined) {
+            fresh = v4();
+            this.freshIds.set(uuid, fresh);
+        }
+        return fresh;
+    }
+
+    /**
+     * Stages a batch's game data in this world, before it is scheduled
+     * synchronously as one record: a resync's genesis restore keeps the
+     * caches, but a capture replayed onto a rebuilt world must not assume
+     * it. Overridable for failure-path tests, as stageRecords is.
+     */
+    protected async stageReinsertions(batch: EncodedEntity[]): Promise<void> {
+        await stageEncodedComponentsGameData(this.simulationGameData,
+            batch.map(entity => entity.components));
+        const entities = batch.map(entity => {
+            const decoded = this.serializer.decode(entity);
+            if (isLeft(decoded)) {
+                throw new Error('Failed to decode a re-inserted entity: '
+                    + this.serializer.describeDecodeFailure(
+                        entity, decoded.left));
+            }
+            return decoded.right;
+        });
+        // Their closures load together (#368).
+        await Promise.all(entities.map(
+            entity => loadEntityGameData(this.world, entity)));
+    }
+
+    private async reinsertBatch(batch: ReinsertionBatch) {
+        const timeline = this.roomTimeline;
         try {
-            // Stage every entity's game data in this world first (a
-            // resync's genesis restore keeps the caches, but a capture
-            // replayed onto a rebuilt world must not assume it), then
-            // schedule the whole batch synchronously: one record.
-            await stageEncodedComponentsGameData(this.simulationGameData,
-                batch.map(([, entity]) => entity.components));
-            const entities = batch.map(([, entity]) => {
-                const decoded = this.serializer.decode(entity);
-                if (isLeft(decoded)) {
-                    throw new Error('Failed to decode a re-inserted entity: '
-                        + this.serializer.describeDecodeFailure(
-                            entity, decoded.left));
-                }
-                return decoded.right;
-            });
-            // Their closures load together (#368).
-            await Promise.all(entities.map(
-                entity => loadEntityGameData(this.world, entity)));
+            await this.stageReinsertions(batch.map(({ entity }) => entity));
         } catch (error) {
-            for (const [uuid] of batch) {
-                const pending = this.reinsertions.get(uuid);
+            for (const { captured } of batch) {
+                const pending = this.reinsertions.get(captured);
                 if (pending && ++pending.attempts >= REINSERTION_MAX_ATTEMPTS) {
-                    this.reinsertions.delete(uuid);
+                    this.reinsertions.delete(captured);
                 }
             }
             console.error('Failed to stage a re-entry\'s fleet:', error);
             return;
         }
-        for (const [uuid, entity] of batch) {
+        if (this.resyncing || this.roomTimeline !== timeline) {
+            // The world is being rebuilt, or was, perhaps from another
+            // room: the batch was made for the one before it. Everything
+            // still waits, and is looked at again after the rejoin.
+            return;
+        }
+        this.queuedReinsertions.clear();
+        for (const { captured, uuid, entity } of batch) {
             // Still wanted (a later re-entry may have re-queued it, and the
             // world may have changed while staging awaited)?
-            if (!this.reinsertions.has(uuid) || this.world.entities.has(uuid)) {
+            const pending = this.reinsertions.get(captured);
+            if (!pending || this.world.entities.has(uuid)) {
                 continue;
             }
-            this.reinsertions.delete(uuid);
-            this.refusedInsertions.delete(uuid);
+            this.reinsertions.delete(captured);
+            this.refusedInsertions.delete(captured);
+            this.queuedReinsertions.set(uuid, { captured, pending });
             this.schedule({ kind: 'addEntity', uuid, entity });
         }
         this.logRollbackEvent('reinserted', { entities: batch.length });

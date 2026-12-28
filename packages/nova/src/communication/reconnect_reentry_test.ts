@@ -5,7 +5,7 @@ import { AddressInfo } from 'net';
 import { v4 } from 'uuid';
 import { Entity } from 'nova_ecs/entity';
 import { Communicator, CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
-import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
+import { EncodedEntity, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Angle } from 'nova_ecs/datatypes/angle';
@@ -24,12 +24,19 @@ import { freezeOnResyncFailure } from '../client/resync_failure.js';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { connectUrlWithVersion } from '../common/version_handshake.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
-import { DeathAIComponent, FormationComponent } from '../nova_plugin/npc/index.js';
+import { GovtComponent } from '../nova_plugin/core/index.js';
 import {
-    ControlledByComponent, EscortIdentityComponent, MissionShipComponent, NO_DEAL,
+    AggressionComponent, DeathAIComponent, FormationComponent, NpcComponent,
+} from '../nova_plugin/npc/index.js';
+import {
+    ControlledByComponent, EscortCommandComponent, EscortIdentityComponent,
+    MissionShipComponent, NO_DEAL,
     PlayerEscortComponent,
 } from '../nova_plugin/player/index.js';
-import { DeathEvent, makeShip } from '../nova_plugin/ship/index.js';
+import {
+    BayFighterComponent, DeathEvent, FiringGroupComponent, makeShip,
+    SourceComponent, TargetComponent,
+} from '../nova_plugin/ship/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { applySimulationFrame } from './apply_simulation_frame.js';
 import { CommunicatorMessage, MessageType } from './communicator_message.js';
@@ -278,6 +285,9 @@ describe('a socket reconnect mid-game (#354)', () => {
     let serverRoom: Communicator;
     /** Display mirrors pumped on every step (mirror below). */
     let pumps: (() => void)[];
+    /** Whether the rooms have NPC traffic (off unless a spec wants ships
+     * the simulation made). */
+    let npcs: boolean;
 
     async function startServer(listenPort = 0) {
         httpServer = http.createServer();
@@ -315,7 +325,7 @@ describe('a socket reconnect mid-game (#354)', () => {
         });
         const gameData = await getSyntheticGameData();
         archive = new RoomArchive(relay,
-            () => makeSystem(SYSTEM, gameData, 'node', { npcs: false }),
+            () => makeSystem(SYSTEM, gameData, 'node', { npcs }),
             { autoUpdate: false, intervalTicks: 600 });
     }
 
@@ -336,6 +346,7 @@ describe('a socket reconnect mid-game (#354)', () => {
         sockets = [];
         peers = [];
         pumps = [];
+        npcs = false;
         await startServer();
     }, HOOK_MS);
 
@@ -406,7 +417,7 @@ describe('a socket reconnect mid-game (#354)', () => {
             && room.peers.current.value.has('server')
             && room.peers.current.value.has(communicator.uuid),
             `${name} in the room`);
-        const world = await makeSystem(SYSTEM, gameData, 'worker', { npcs: false });
+        const world = await makeSystem(SYSTEM, gameData, 'worker', { npcs });
         const worker = workerView(room, forwardIdentity);
         world.resources.set(CommunicatorResource, worker);
         const host = new SimulationBridgeHost(world, gameData, hostOptions);
@@ -1222,6 +1233,409 @@ describe('a socket reconnect mid-game (#354)', () => {
                 console.info(`escort double ${dropped.length > 0
                     ? 'REPRODUCED and dropped' : 'not reached'} this run`);
             }, SPEC_MS);
+    });
+
+    /**
+     * The simulation names what it makes `<system>:<kind>:<n>` from a count
+     * that starts at 0 in every room (core/id_factory.ts), and a captured
+     * ship keeps the id it had as an NPC. A room that started over makes the
+     * same names again, for other ships.
+     */
+    describe('a prize under an id the simulation made (#499)', () => {
+        /** The NPCs of `world` by the simulation's own ids. */
+        const npcIds = (world: World) => [...world.entities.keys()]
+            .filter(uuid => uuid.startsWith(`${SYSTEM}:npc:`));
+
+        const entityOf = (world: World, uuid: string): Entity => {
+            const serializer = world.resources.get(SerializerResource)!;
+            const decoded = serializer.decode(structuredClone(
+                serializer.encode(world.entities.get(uuid)!)));
+            if (isLeft(decoded)) {
+                throw new Error(`Failed to copy ${uuid}`);
+            }
+            return decoded.right;
+        };
+
+        /** The server replaces `uuid` with an edited copy of itself: what a
+         * peer may not do to a world ship, and the simulation does. */
+        async function edit(peer: Peer, uuid: string,
+            change: (entity: Entity) => void) {
+            const entity = entityOf(peer.world, uuid);
+            change(entity);
+            serverInputs([{
+                kind: 'addEntity', uuid, entity: peer.world.resources
+                    .get(SerializerResource)!.encode(entity),
+            }]);
+            await step(20);
+        }
+
+        /** Captures the NPC `uuid` for the peer: the markers boarding's
+         * convertToEscort sets, under the id the ship already has. */
+        async function capture(peer: Peer, uuid: string, slot = 0) {
+            await edit(peer, uuid, prize => {
+                prize.components.delete(GovtComponent);
+                prize.components.set(FormationComponent,
+                    { leader: peer.shipUuid, slot });
+                prize.components.set(EscortCommandComponent,
+                    { command: 'formation' });
+                prize.components.set(FiringGroupComponent,
+                    { group: peer.shipUuid });
+                prize.components.set(PlayerEscortComponent, {
+                    player: peer.shipUuid, parent: peer.shipUuid,
+                    provenance: 'captured', deal: NO_DEAL,
+                });
+                prize.components.set(MultiplayerData,
+                    { owner: peer.communicator.uuid! });
+            });
+            expect(prizes(peer.world, uuid))
+                .withContext('captured').toEqual([uuid]);
+        }
+
+        /** The live copies of the escort first seen as `id`. */
+        const prizes = (world: World, id: string) => [...world.entities]
+            .filter(([, entity]) => entity.components
+                .get(EscortIdentityComponent)?.id === id)
+            .map(([uuid]) => uuid);
+
+        /** Removes every NPC but the fleets', so the spawner makes more. */
+        function clearTraffic(world: World) {
+            serverInputs(npcIds(world).filter(uuid => !world.entities.get(uuid)!
+                .components.has(PlayerEscortComponent))
+                .map(uuid => ({ kind: 'removeEntity', uuid })));
+        }
+
+        async function stepUntil(condition: () => boolean, what: string) {
+            for (let i = 0; i < 1500 && !condition(); i++) {
+                await step(1);
+            }
+            expect(condition()).withContext(what).toBeTrue();
+        }
+
+        /** The peer's host, for its staging seam. */
+        const staging = (peer: Peer) => peer.host as unknown as {
+            stageReinsertions(batch: EncodedEntity[]): Promise<void> };
+
+        async function restartServer() {
+            await stopServer();
+            desyncs = [];
+            reports = [];
+            await startServer(port);
+        }
+
+        beforeEach(async () => {
+            await stopServer();
+            npcs = true;
+            await startServer();
+        }, HOOK_MS);
+
+        it('keeps the prize when the new room has a ship of its own under '
+            + 'that id', async () => {
+            const a = await makePeer('a', 5000);
+            await step(30);
+            const id = npcIds(a.world)[0];
+            await capture(a, id);
+
+            await restartServer();
+            await reconnect(a);
+            await step(400);
+            await archive.update();
+
+            const room = archive.archiveWorld!;
+            expect(prizes(room, id).length).withContext('the prize').toBe(1);
+            expect(prizes(a.world, id)).toEqual(prizes(room, id));
+            // The new room's own ship of that id is still its own.
+            expect(room.entities.get(id)?.components.has(PlayerEscortComponent))
+                .toBeFalse();
+            expectInLockstep(a, 0);
+        }, SPEC_MS);
+
+        it('keeps the prize when the new room\'s count comes round to its id',
+            async () => {
+                const a = await makePeer('a', 5000);
+                await step(30);
+                const genesis = new Set(npcIds(a.world));
+                clearTraffic(a.world);
+                const later = () => npcIds(a.world)
+                    .find(uuid => !genesis.has(uuid));
+                await stepUntil(() => later() !== undefined, 'more traffic');
+                const id = later()!;
+                // (The peer runs ahead of the room: let the room make it.)
+                await step(30);
+                await capture(a, id);
+
+                await restartServer();
+                await reconnect(a);
+                await step(120);
+                await archive.update();
+                const room = archive.archiveWorld!;
+                expect(prizes(room, id).length).withContext('back').toBe(1);
+
+                clearTraffic(room);
+                // The room makes its own ship of that id.
+                await stepUntil(() => a.world.entities.has(id)
+                    && !a.world.entities.get(id)!.components
+                        .has(PlayerEscortComponent), 'the id made again');
+                await step(300);
+                await archive.update();
+                expect(prizes(room, id).length).withContext('kept').toBe(1);
+                expect(prizes(a.world, id)).toEqual(prizes(room, id));
+                expectInLockstep(a, 0);
+            }, SPEC_MS);
+
+        /** The entities the room's log inserts, by uuid. */
+        function insertions(): Map<string, EncodedEntity> {
+            return new Map((relay as unknown as { log: InputRecord[] }).log
+                .flatMap(record => record.inputs)
+                .flatMap(input => input.kind === 'addEntity'
+                    ? [[input.uuid, input.entity] as const] : []));
+        }
+
+        const dataOf = (entity: EncodedEntity | undefined, name: string) =>
+            entity?.components.find(([component]) => component === name)?.[1] as
+            Record<string, unknown> | undefined;
+
+        it('takes the references inside the fleet along, and leaves none to '
+            + 'the old room\'s ships', async () => {
+            const a = await makePeer('a', 5000);
+            await addEscort(a, 'hired', 5050, 5);
+            await step(30);
+            const [carrier, wing, foe, other] = npcIds(a.world);
+            await capture(a, carrier, 0);
+            await capture(a, wing, 1);
+            const owner = a.communicator.uuid!;
+
+            // No step runs between here and the re-entry's capture.
+            await stopServer();
+            const ship = (uuid: string) => a.world.entities.get(uuid)!.components;
+            ship(a.shipUuid).set(TargetComponent, { target: foe });
+            ship('hired').set(TargetComponent, { target: carrier });
+            ship('hired').set(PlayerEscortComponent, {
+                ...ship('hired').get(PlayerEscortComponent)!, parent: carrier });
+            ship('hired').set(FormationComponent, { leader: carrier, slot: 0 });
+            ship('hired').set(SourceComponent, carrier);
+            ship(wing).set(TargetComponent, { target: other });
+            ship(wing).set(NpcComponent, { ...ship(wing).get(NpcComponent)!,
+                aggressor: carrier, pacifiedFrom: foe, scanLast: other });
+            ship(wing).set(AggressionComponent, new Map([
+                [carrier, { at: 0, damage: 1, hostile: false }],
+                [foe, { at: 0, damage: 1, hostile: true }]]));
+            const fighter = `${SYSTEM}:bay:${owner}:900`;
+            const launched = entityOf(a.world, 'hired');
+            launched.components.delete(EscortIdentityComponent);
+            await completeEntity(a.world, launched);
+            a.world.entities.set(fighter, launched);
+            desyncs = [];
+            reports = [];
+            await startServer(port);
+            await reconnect(a);
+            await step(120);
+
+            const inserted = insertions();
+            const under = (id: string) => [...inserted].find(([, entity]) =>
+                dataOf(entity, EscortIdentityComponent.name)?.id === id)?.[0];
+            const [newCarrier, newWing] = [under(carrier)!, under(wing)!];
+            expect([...inserted.keys()].sort()).toEqual(
+                [a.shipUuid, 'hired', newCarrier, newWing, fighter].sort());
+            expect(newCarrier).toMatch(/^[0-9a-f-]{36}$/);
+            for (const [uuid, entity] of inserted) {
+                const held = JSON.stringify(entity.components.filter(([name]) =>
+                    name !== EscortIdentityComponent.name));
+                expect(held).withContext(uuid).not.toContain(`${SYSTEM}:npc:`);
+            }
+            const hired = inserted.get('hired');
+            expect(dataOf(hired, TargetComponent.name)?.target).toBe(newCarrier);
+            expect(dataOf(hired, PlayerEscortComponent.name)?.parent)
+                .toBe(newCarrier);
+            expect(dataOf(hired, FormationComponent.name)?.leader)
+                .toBe(newCarrier);
+            expect(dataOf(hired, SourceComponent.name) as unknown)
+                .toBe(newCarrier);
+            const wingNow = inserted.get(newWing);
+            expect(dataOf(wingNow, NpcComponent.name)?.aggressor)
+                .toBe(newCarrier);
+            expect(dataOf(wingNow, TargetComponent.name)?.target)
+                .toBeUndefined();
+            expect(dataOf(inserted.get(a.shipUuid), TargetComponent.name)
+                ?.target).toBeUndefined();
+        }, SPEC_MS);
+
+        it('on the same timeline puts the prize back under its own id, its '
+            + 'references as they were', async () => {
+            const a = await makePeer('a', 5000);
+            await step(30);
+            const [id, foe] = npcIds(a.world);
+            await capture(a, id);
+            await makePeer('b', -5000); // Keeps the room open.
+            await step(30);
+            a.socket.disconnect();
+            await step(30);
+            const npc = a.world.entities.get(id)!.components;
+            npc.set(NpcComponent, { ...npc.get(NpcComponent)!, scanLast: foe });
+            await reconnect(a);
+            const rejoinedAt = relay.tick;
+            await step(400);
+            await archive.update();
+
+            expect(prizes(archive.archiveWorld!, id)).toEqual([id]);
+            expect(prizes(a.world, id)).toEqual([id]);
+            const back = insertions().get(id);
+            expect(dataOf(back, NpcComponent.name)?.scanLast).toBe(foe);
+            expectInLockstep(a, rejoinedAt);
+        }, SPEC_MS);
+
+        it('shows the client one copy, and books nothing lost', async () => {
+            const a = await makePeer('a', 5000);
+            const { display, fleet } = mirror(a);
+            await step(30);
+            // An id the new room has not come to, so that it has no ship
+            // there for the display to go on showing.
+            const id = `${SYSTEM}:npc:500`;
+            a.world.entities.set(id, entityOf(a.world, npcIds(a.world)[0]));
+            await capture(a, id);
+            const fighter = `${SYSTEM}:bay:${a.communicator.uuid}:900`;
+            const launched = entityOf(a.world, id);
+            launched.components.delete(EscortIdentityComponent);
+            launched.components.set(BayFighterComponent,
+                { bayWeaponId: 'synthetic:bay' });
+            launched.components.set(SourceComponent, id);
+            a.client.addEntity(fighter, launched);
+            await step(20);
+            expect(display.entities.has(fighter)).toBeTrue();
+            const booked = spyOn(fleet, 'noteRemoved').and.callThrough();
+
+            await restartServer();
+            await reconnect(a);
+            await step(400);
+
+            // (The rebuilt world did drop both before they came back.)
+            expect(booked.calls.allArgs().map(([uuid]) => uuid))
+                .toEqual(jasmine.arrayContaining([id, fighter]));
+            expect(prizes(display, id).length).toBe(1);
+            expect(display.entities.has(fighter)).toBeTrue();
+            expect(fleet.lost.map(row => row.uuid)).toEqual([]);
+            expect(fleet.lostFighters).toEqual([]);
+        }, SPEC_MS);
+
+        it('brings the prize back once when staging fails and is retried',
+            async () => {
+                const a = await makePeer('a', 5000);
+                await step(30);
+                const id = npcIds(a.world)[0];
+                await capture(a, id);
+                await restartServer();
+                const errors = spyOn(console, 'error');
+                const stage = spyOn(staging(a), 'stageReinsertions')
+                    .and.rejectWith(new Error('a flaky link'));
+                await reconnect(a);
+                await stepUntil(() => errors.calls.allArgs().some(([message]) =>
+                    String(message).includes('stage a re-entry')), 'a failure');
+                stage.and.callThrough();
+                await step(400);
+                await archive.update();
+                expect(prizes(archive.archiveWorld!, id).length).toBe(1);
+                expect(prizes(a.world, id).length).toBe(1);
+                expectInLockstep(a, 0);
+            }, SPEC_MS);
+
+        for (const when of ['its fleet is being staged',
+            'its fleet waits in the input queue']) {
+            it(`survives a second restart while ${when}`, async () => {
+                const a = await makePeer('a', 5000);
+                await step(30);
+                // An id the new room has not come to: free there.
+                const id = `${SYSTEM}:npc:500`;
+                a.world.entities.set(id, entityOf(a.world, npcIds(a.world)[0]));
+                await capture(a, id);
+                const b = await makePeer('b', -5000); // Keeps the room open.
+                await step(30);
+                // The first reconnect is to the SAME room: the fleet is on
+                // its way back under its own ids...
+                await reconnect(a);
+                let release = () => { };
+                const gate = new Promise<void>(resolve => { release = resolve; });
+                const stage = spyOn(staging(a), 'stageReinsertions')
+                    .and.returnValue(gate);
+                const reentered = () => stage.calls.count() > 0;
+                for (let i = 0; i < 1500 && !reentered(); i++) {
+                    await step(1);
+                }
+                expect(reentered()).toBeTrue();
+                stage.and.callThrough();
+                const queued = () => (a.host as unknown as {
+                    pendingInputs: SimulationInput[] }).pendingInputs.some(input =>
+                    input.kind === 'addEntity' && input.uuid === id);
+                const inQueue = when.includes('queue');
+                if (inQueue) {
+                    release();
+                    await sleep(5);
+                    expect(queued()).toBeTrue();
+                }
+                // ...when the server restarts, and the room starts over.
+                await restartServer();
+                await reconnect(a);
+                await reconnect(b);
+                if (!inQueue) {
+                    // The world is being rebuilt when the staging ends.
+                    a.host.step();
+                    release();
+                    await sleep(0);
+                }
+                await step(500);
+                await archive.update();
+                const room = archive.archiveWorld!;
+                expect(prizes(room, id).length).toBe(1);
+                expect(prizes(a.world, id)).toEqual(prizes(room, id));
+                expect(prizes(room, id)).not.toEqual([id]);
+                expect(room.entities.has(a.shipUuid)).toBeTrue();
+                expectInLockstep(a, 0);
+                expectInLockstep(b, 0);
+            }, SPEC_MS);
+        }
+
+        describe('with a relay that names no timeline', () => {
+            const unnamed = () => {
+                (relay as unknown as { timeline?: string }).timeline = undefined;
+            };
+
+            it('takes the room for another one', async () => {
+                unnamed();
+                const a = await makePeer('a', 5000);
+                await step(30);
+                const id = npcIds(a.world)[0];
+                await capture(a, id);
+                await restartServer();
+                unnamed();
+                await reconnect(a);
+                await step(400);
+                await archive.update();
+                expect(prizes(archive.archiveWorld!, id).length).toBe(1);
+                expectInLockstep(a, 0);
+            }, SPEC_MS);
+
+            it('but still waits for its own old copy to leave', async () => {
+                unnamed();
+                const a = await makePeer('a', 5000);
+                await step(30);
+                const id = npcIds(a.world)[0];
+                await capture(a, id);
+                await makePeer('b', -5000);
+                await step(30);
+                const close = halfOpen(a);
+                // (Without its token, which would retire the old one.)
+                (a.communicator as unknown as { reconnectToken?: string })
+                    .reconnectToken = undefined;
+                await reconnect(a);
+                for (let i = 0; i < 120; i++) {
+                    await step(1);
+                    expect(prizes(a.world, id).length).toBeLessThan(2);
+                }
+                close();
+                await step(400);
+                await archive.update();
+                expect(prizes(archive.archiveWorld!, id).length).toBe(1);
+                expect(prizes(a.world, id).length).toBe(1);
+            }, SPEC_MS);
+        });
     });
 
     describe('the reconnect token', () => {

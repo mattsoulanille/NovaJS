@@ -6,6 +6,7 @@ import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { Entity } from 'nova_ecs/entity';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { World } from 'nova_ecs/world';
 import * as PIXI from 'pixi.js';
@@ -272,6 +273,33 @@ describe('the fleet ledger\'s lost roster (ruling #148)', () => {
                 fleet.escortReturned('reinserted', back);
                 expect(fleet.lost).toEqual([]);
                 expect(fleet.landed.map(row => row.uuid)).toEqual(['other']);
+            });
+
+        it('takes the row off, and keeps the round owed to it, when it comes '
+            + 'back under another uuid AND another connection (#499)', async () => {
+                const { fleet, escort, remove } = await bench();
+                spyOn(console, 'warn');
+                const owned = (id: string, owner: string) => (ship: Entity) => {
+                    identified(id)(ship);
+                    ship.components.set(MultiplayerData, { owner });
+                };
+                await escort('prize', PLAYER, owned('prize', 'old peer'));
+                await escort('kept', PLAYER, owned('kept', 'old peer'));
+                fleet.lostFighters.push({ player: PLAYER, uuid: 'fighter',
+                    carrier: 'prize', bayWeaponId: 'bay' });
+                remove('prize', 'kept');
+                expect(fleet.lost.map(row => row.uuid)).toEqual(['prize', 'kept']);
+                const back = await escort('prize now', PLAYER,
+                    owned('prize', 'new peer'));
+                fleet.escortReturned('prize now', back);
+                expect(fleet.lost.map(row => row.uuid)).toEqual(['kept']);
+                expect(fleet.lostFighters.map(row => row.carrier))
+                    .toEqual(['prize now']);
+                // Another player's ship of the same identity is not it.
+                const theirs = await escort('theirs', 'someone else',
+                    owned('kept', 'their peer'));
+                fleet.escortReturned('theirs', theirs);
+                expect(fleet.lost.map(row => row.uuid)).toEqual(['kept']);
             });
 
         it('does not retry a lost escort whose identity is live beside the '
