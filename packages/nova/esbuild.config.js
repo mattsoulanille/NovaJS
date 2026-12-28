@@ -51,6 +51,18 @@ builds.push(esbuild.build({
     format: 'esm',
 }));
 
+// The 3D model renderer (three.js), imported by the game bundle only once
+// a display pack has a model to draw (display/models/model_library.ts).
+builds.push(esbuild.build({
+    entryPoints: [path.join(__dirname, 'src/display/models/model_renderer.ts')],
+    outfile: path.join(__dirname, 'dist/src/display/model_renderer_bundle.js'),
+    bundle: true,
+    minify: true,
+    sourcemap: true,
+    platform: 'browser',
+    format: 'esm',
+}));
+
 // Nova Parse Worker bundle
 builds.push(esbuild.build({
     entryPoints: [path.join(__dirname, 'src/server/parsing/nova_parse_worker.ts')],

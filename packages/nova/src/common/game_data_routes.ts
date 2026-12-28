@@ -186,6 +186,7 @@ export function binaryContentType(extension: string): string {
     switch (extension) {
         case '.png': return 'image/png';
         case '.wav': return 'audio/wav';
+        case '.glb': return 'model/gltf-binary';
         default: return 'application/octet-stream';
     }
 }
@@ -270,7 +271,7 @@ export async function handleGameDataRequest(ctx: GameDataRouteContext,
             const name = decodeURIComponent(rest[0]);
             let item = decodeURIComponent(rest[1]);
             let extension = '';
-            for (const candidate of ['.png', '.json', '.wav']) {
+            for (const candidate of ['.png', '.json', '.wav', '.glb']) {
                 if (item.endsWith(candidate)) {
                     extension = candidate;
                     item = item.slice(0, -candidate.length);

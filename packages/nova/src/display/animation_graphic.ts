@@ -6,6 +6,8 @@ import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data
 import { SpriteSheetSprite } from "./sprite_sheet_sprite.js";
 import { ShipMotionDisplayState } from "./ship_motion_display.js";
 import { SmoothRotationLink } from "./smooth_rotation_link.js";
+import { ModelLibrary, ModelSource } from "./models/model_library.js";
+import { ModelView } from "./models/model_view.js";
 import { graphicOfContainer } from "./ship_glow_order.js";
 
 /**
@@ -362,6 +364,26 @@ export class AnimationGraphic {
             sprite.smoothLink = ship ? this.smoothLink : undefined;
         }
         this.rotation = this.wrappedRotation;
+    }
+
+    private model?: ModelSource;
+
+    /**
+     * Draws the hull (the base layer) from a 3D model instead of its
+     * sheet, or from its sheet again if `source` is undefined. The other
+     * layers, engine glow and lights among them, stay sprites drawn over
+     * it. Set whenever the graphic is handed to an entity, once built.
+     */
+    setModel(library: ModelLibrary | undefined, source: ModelSource | undefined) {
+        const base = this.sprites.get('baseImage');
+        if (!base || source === this.model) {
+            return;
+        }
+        this.model = source;
+        base.modelView = library && source
+            ? new ModelView(library, source, () => base.drawSheet())
+            : undefined;
+        base.drawSheet();
     }
 
     get rotation() {

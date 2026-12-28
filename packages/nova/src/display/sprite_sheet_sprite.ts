@@ -7,6 +7,8 @@ import { texturesFromFrames } from "./textures_from_frames.js";
 import { mod } from "../util/mod.js";
 import { getFrameAndAngle } from "../util/get_frame_and_angle.js";
 import { enhancementEnabled } from "../enhancements.js";
+import { poseOfFrameSet } from "./models/model_pose.js";
+import type { ModelView } from "./models/model_view.js";
 import type { SmoothRotationLink } from "./smooth_rotation_link.js";
 
 
@@ -60,6 +62,10 @@ export class SpriteSheetSprite {
      * AnimationGraphic). */
     fixedFrame = false;
     smoothLink?: SmoothRotationLink;
+    /** The 3D model drawn instead of this sheet's headings, if there is
+     * one (display/models). */
+    modelView?: ModelView;
+    private drawsModel = false;
 
     constructor({ displayAssets, image }: { displayAssets: DisplayAssetDataInterface, image: AnimationImage }) {
         this.displayAssets = displayAssets;
@@ -190,6 +196,9 @@ export class SpriteSheetSprite {
         }
         // Divide rotation equally among the available rotation textures
         angle = mod(angle, TWO_PI);
+        if (this.applyModel(angle)) {
+            return;
+        }
         const style = this.rotationStyle === 'residual' ? 'residual'
             : enhancementEnabled('enhSmoothShipRotation') ? 'smooth' : 'snap';
         if (this.wrappedRotation === angle
@@ -229,6 +238,40 @@ export class SpriteSheetSprite {
         this.lastPixiRotation = this.pixiSprite.rotation;
         this.lastTexture = this.pixiSprite.texture;
         this.lastApplied = applied;
+    }
+
+    /** Draws `angle` from the 3D model; false if the sheet must draw it. */
+    private applyModel(angle: number): boolean {
+        if (!this.modelView) {
+            return false;
+        }
+        const { bank, phase } = poseOfFrameSet(
+            this.image, this.textureSet, this.frames);
+        if (this.modelView.apply(this.pixiSprite, angle, bank, phase)) {
+            this.drawsModel = true;
+            this.wrappedRotation = angle;
+            // The nearest sheet frame, for anything that reads `frame`.
+            this.wrappedFrame = this.textureSet.start
+                + getFrameAndAngle(angle, this.textureSet.length).frame;
+            return true;
+        }
+        if (this.drawsModel) {
+            this.drawSheet();
+        }
+        return false;
+    }
+
+    /** Puts the sheet's own frame back in place of the model's picture. */
+    drawSheet() {
+        this.drawsModel = false;
+        if (this.pixiSprite.destroyed) {
+            return; // A graphic torn down while it still held a picture.
+        }
+        this.pixiSprite.blendMode = this.image.blendMode;
+        const frame = this.wrappedFrame;
+        this.frame = frame;
+        this.pixiSprite.rotation = this.wrappedRotation
+            - (frame - this.textureSet.start) * TWO_PI / this.textureSet.length;
     }
 
     /**

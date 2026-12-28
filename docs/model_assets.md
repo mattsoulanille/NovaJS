@@ -1,6 +1,7 @@
 # 3D model assets: specification
 
-Status: **agreed 2026-12-27. Nothing here is built yet.** It
+Status: **agreed 2026-12-27.** The tool checks, previews and finishes files
+(1.13, 2.1). The game does not read them yet, and cannot bake new art. It
 replaces the experimental Display Packs (`docs/display_packs.md`).
 
 A NovaJS plug-in is an ordinary Nova plug-in. It may also hold 3D models. A
@@ -269,8 +270,9 @@ HDR output, so emission much above 1 only turns white.
 
 **Match the sprites' brightness with the materials, not the light.** The tool
 prints a model's brightness as a fraction of its sprites'. Aim for 0.85 to
-1.15. Across 60 ships the middle value is 0.98, but single ships run from about
-half to twice their sprites', and no change of the common light narrows that.
+1.15. Across the 65 ships there are models of, the middle value is 0.90, but
+single ships run from 0.47 to 3.09 and only 22 are in that range. No change of
+the common light narrows that.
 
 **Go easy on metal.** A metallic surface shows only what it reflects, and in
 space there is little to reflect, so it goes dark. The project's own viewer has
@@ -279,12 +281,12 @@ seven times as much ambient light and hides this. Setting the metallic value to
 
 | Ship | Brightness now | With no metal |
 |---|---|---|
-| IDA Frigate | 0.69 | 0.98 |
-| Starbridge | 0.65 | 0.83 |
+| IDA Frigate | 0.62 | 0.87 |
+| Starbridge | 0.59 | 0.75 |
 
 So use a metallic value near 0 for painted hulls and keep high values for small
 bare-metal parts, then adjust the base colours. Judge the result with the
-tool's preview (2.1), which draws with the game's own renderer.
+tool's preview (1.13), which draws with the game's own renderer.
 
 ## 1.10 Size
 
@@ -333,7 +335,7 @@ project's files on 2026-12-27.
 | Argosy | `fold` on a jump | clip `Wing fold` renamed `fold`, checked to run from open to folded; its engine glow tagged `thrust` (no material is called `Drive`) |
 | Asteroid Miner | `fold` before firing | clip `Scene` renamed `fold`, checked to run from open to folded; glows tagged. The Dark Kestrel plug-in replaces this ship's sprites, so test without it |
 | Aurora Thunderforge | hull and drum in one model, `loop`, `weapon` | the three drum sections in one clip `loop`, one repeat long; engine and weapon glow tagged |
-| Hypergate | `gate` | clip `Gate cycle` split into `open` and `loop`; the closing dropped |
+| Hypergate | `gate` | clip `Gate cycle` split into `open` and `loop`; the closing dropped; turned to match the sprites, which it now faces a quarter turn away from |
 | Wormhole | `loop` without headings | a new model |
 | Architeuthis | baking, mounts, no stock sprites | see below |
 
@@ -348,14 +350,40 @@ now; tags and plumes on every other ship (the engine material is `Drive`, `Drive
 core`, `Drive halo`, `Drive liner` or `Engine glow` depending on the model); and
 in-flight railgun shots.
 
+## 1.13 Checking a file
+
+From `packages/nova` of a built NovaJS checkout that has the Nova files, with
+Chrome or Chromium installed:
+
+```
+node scripts/model_tool.mjs check   --ship 133 Starbridge.glb
+node scripts/model_tool.mjs preview --ship 133 --out previews Starbridge.glb
+```
+
+`--ship`, `--weapon` or `--stellar` gives the stock `shïp`, `wëap` or `spöb` the
+model is for (a stock hypergate is `--stellar 1400`). Leave it out for something
+new. `check` takes a few seconds and lists mistakes and warnings. `preview` takes
+about half a minute and also writes a picture: the model above its sprites, with
+each glow, both banks and the clip. It prints:
+
+- the brightness, to be between 0.85 and 1.15;
+- how much light each glow gives and how far it is from the sprites' glow;
+- a warning if a `loop` does not end where it starts or holds several repeats,
+  or if a `fold` looks backwards.
+
+A mistake has to be mended before the file can be used. A warning may be right
+to ignore. The start of `scripts/model_tool.mjs` has the other options and how
+to do many models at once.
+
 ---
 
 # Part 2: the tool and the game
 
 ## 2.1 The tool
 
-`packages/nova/scripts/import_models.mjs` grows into it. Input: `.glb` files
-from part 1 and a list saying which sheet each one is for. For every model it:
+`packages/nova/scripts/model_tool.mjs`. (`import_models.mjs` still makes the old
+Display Packs, and goes when they do.) Input: `.glb` files from part 1, and
+which ship, weapon or stellar each one is for. For every model it:
 
 1. **Checks** the file against part 1 and stops on an error, naming the object.
    A glow sheet with nothing tagged for it is an error, unless the list says to
@@ -378,9 +406,9 @@ from part 1 and a list saying which sheet each one is for. For every model it:
 
 It must give the same output for the same input, so a plug-in can be rebuilt.
 
-**Preview.** `--preview` writes a picture of the model above its sprites at
-eight headings, both banks and each layer lit, drawn by the game's renderer, and
-prints the brightness: the mean linear luminance of the model over that of the
+**Preview.** `preview` writes a picture of the model above its sprites at
+eight headings, both banks, each layer lit and the clip, drawn by the game's
+renderer, and prints the brightness: the mean linear luminance of the model over that of the
 sprites, where both are opaque. The modeller runs it, so it must work from a
 NovaJS checkout and a `.glb` alone, without a game server.
 
@@ -488,8 +516,10 @@ drawn. It never stops the data from loading.
 
 ## 2.8 Order of work
 
-1. The checker, the tags and the preview in the importer; layers, fixed parts
-   and smooth clips in the renderer.
+1. The checker, the tags and the preview in the tool; layers, fixed parts and
+   exact clip positions in the renderer. **Done.** The display does not ask the
+   renderer for the layers and the in-between positions yet: that comes with
+   step 3.
 2. Settle the light. Starbridge and IDA Frigate with less metal beside the ships
    that already match; the maintainer judges by eye, and the numbers in 1.9 are
    frozen. This comes before the modeller corrects the rest.

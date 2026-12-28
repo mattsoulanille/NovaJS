@@ -11,6 +11,7 @@ import { GovtData } from "./govt_data.js";
 import { InterfaceColorsData } from "./interface_colors_data.js";
 import { JunkData } from "./junk_data.js";
 import { MissionData } from "./mission_data.js";
+import { ModelData, ModelFileData } from "./model_data.js";
 import { NebulaData } from "./nebula_data.js";
 import { DialogData } from "./dialog_data.js";
 import { OopsData } from "./oops_data.js";
@@ -68,6 +69,8 @@ enum NovaDataType {
     Nebula = "Nebula",
     Dialog = "Dialog",
     TitleScreen = "TitleScreen",
+    Model = "Model",
+    ModelFile = "ModelFile",
 };
 
 // index: NovaDataType
@@ -106,6 +109,8 @@ type NovaDataInterface = {
     Nebula: Gettable<NebulaData>,
     Dialog: Gettable<DialogData>,
     TitleScreen: Gettable<TitleScreenData>,
+    Model: Gettable<ModelData>,
+    ModelFile: Gettable<ModelFileData>,
 }
 
 // Re-exported from its own module so that gettable.ts (which this file

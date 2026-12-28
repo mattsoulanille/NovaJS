@@ -24,6 +24,7 @@ import { getDefaultSoundFile } from "./sound_file.js";
 import { getDefaultSpriteSheetData, getDefaultSpriteSheetFrames } from "./sprite_sheet_data.js";
 import { getDefaultStatusBarData } from "./status_bar_data.js";
 import { getDefaultInterfaceColorsData } from "./interface_colors_data.js";
+import { getDefaultModelData } from "./model_data.js";
 import { getDefaultNebulaData } from "./nebula_data.js";
 import { getDefaultDialogData } from "./dialog_data.js";
 import { getDefaultTitleScreenData } from "./title_screen_data.js";
@@ -68,4 +69,6 @@ export const Defaults = {
     get Nebula() { return getDefaultNebulaData() },
     get Dialog() { return getDefaultDialogData() },
     get TitleScreen() { return getDefaultTitleScreenData() },
+    get Model() { return getDefaultModelData() },
+    get ModelFile() { return new ArrayBuffer(0) },
 }

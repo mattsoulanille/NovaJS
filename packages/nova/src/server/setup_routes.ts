@@ -144,6 +144,7 @@ class GameDataServer {
         this.app.get(path.join(dataPath, ":name/:item.png"), this.requestFulfiller.bind(this));
         this.app.get(path.join(dataPath, ":name/:item.json"), this.requestFulfiller.bind(this));
         this.app.get(path.join(dataPath, ":name/:item.wav"), this.requestFulfiller.bind(this));
+        this.app.get(path.join(dataPath, ":name/:item.glb"), this.requestFulfiller.bind(this));
         this.app.get(path.join(dataPath, ":name/:item"), this.requestFulfiller.bind(this));
         this.app.get(idsPath + ".json", this.idRequestFulfiller.bind(this));
         this.app.get(path.join(systemResourcesPath, ":system.json"),
@@ -387,7 +388,8 @@ class GameDataServer {
                 } else {
                     const contentType = req.path.endsWith('.png') || IMAGE_DATA_TYPES.has(name)
                         ? 'image/png'
-                        : 'application/octet-stream';
+                        : name === NovaDataType.ModelFile ? 'model/gltf-binary'
+                            : 'application/octet-stream';
                     // Uncompressed, but with an ETag (as express's
                     // res.send gave it) so a no-cache revalidation of an
                     // unchanged image is a bodiless 304.

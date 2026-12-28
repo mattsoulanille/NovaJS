@@ -32,6 +32,7 @@ import { WorldScreenSize } from "./screen_size_plugin.js";
 import {
     addLayerForZIndex, CameraFocus, layerForZIndex, Space, SpaceLayersResource,
 } from "./space_resource.js";
+import { sharedModelLibrary } from "./models/model_library.js";
 import { shipGlowOrderFor } from "./ship_glow_order.js";
 import { ZIndex } from "./z_index.js";
 import {
@@ -79,6 +80,15 @@ function prepareGraphic(graphic: AnimationGraphic, entity: Entity) {
     // A ship's headings follow Smooth ship rotation (smooth_rotation.ts);
     // shots, rocks and the rest keep the residual rotation.
     graphic.shipRotation = entity.components.has(ShipComponent);
+    const models = sharedModelLibrary();
+    const animation = graphic.builtAnimation;
+    if (models && animation) {
+        // A shot's animation has its wëap's id (weapon_parse.ts).
+        graphic.setModel(models, entity.components.has(ShipComponent)
+            ? models.forShip(animation)
+            : entity.components.has(ProjectileComponent)
+                ? models.forWeapon(animation.id, animation) : undefined);
+    }
     const movement = entity.components.get(MovementStateComponent);
     if (movement) {
         graphic.container.position.x = movement.position.x;

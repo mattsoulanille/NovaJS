@@ -12,6 +12,7 @@ import { StatusBarData } from 'novadatainterface/status_bar_data';
 import { StringTableData } from 'novadatainterface/string_table_data';
 import { DescriptionData } from 'novadatainterface/description_data';
 import { InterfaceColorsData } from 'novadatainterface/interface_colors_data';
+import { ModelData, ModelFileData } from 'novadatainterface/model_data';
 import { NebulaData } from 'novadatainterface/nebula_data';
 import { DialogData } from 'novadatainterface/dialog_data';
 import { TitleScreenData } from 'novadatainterface/title_screen_data';
@@ -52,7 +53,7 @@ export type DisplayAssetDataResources = Pick<NovaDataInterface,
     'TargetCorners' | 'SpriteSheetImage' | 'SpriteSheetFrames' |
     'StatusBar' | 'Explosion' | 'SoundFile' |
     'StringTable' | 'Description' | 'InterfaceColors' | 'Nebula' | 'Dialog' |
-    'TitleScreen'
+    'TitleScreen' | 'Model' | 'ModelFile'
 > & {
     Sound: Gettable<sound.Sound>,
 };
@@ -61,7 +62,7 @@ export type DisplayAssetDataResources = Pick<NovaDataInterface,
  * for an id (status_quote.ts existingAssetIds). */
 export type DisplayAssetIds =
     Pick<NovaIDs, NovaDataType.StringTable | NovaDataType.SoundFile>
-    & Partial<Pick<NovaIDs, NovaDataType.PictImage>>;
+    & Partial<Pick<NovaIDs, NovaDataType.PictImage | NovaDataType.Model>>;
 
 export interface DisplayAssetDataInterface {
     readonly data: DisplayAssetDataResources;
@@ -106,6 +107,8 @@ export class DisplayAssetData implements DisplayAssetDataInterface {
             Nebula: this.addStructuredGettable<NebulaData>(NovaDataType.Nebula),
             Dialog: this.addStructuredGettable<DialogData>(NovaDataType.Dialog),
             TitleScreen: this.addStructuredGettable<TitleScreenData>(NovaDataType.TitleScreen),
+            Model: this.addStructuredGettable<ModelData>(NovaDataType.Model),
+            ModelFile: this.addModelFileGettable(),
             Sound: this.addSoundGettable(),
         };
     }
@@ -242,6 +245,22 @@ export class DisplayAssetData implements DisplayAssetDataInterface {
         return new Gettable<T>(async (id: string, priority: number): Promise<T> => {
             return ((await this.getAsset(urlJoin(dataPrefix, id) + extension, dataType, id,
                 priority)) as { buffer: ArrayBuffer }).buffer as T;
+        });
+    }
+
+    /** Not through PIXI's loader, which has no use for a glTF. */
+    private addModelFileGettable(): Gettable<ModelFileData> {
+        const dataPrefix = this.getDataPrefix(NovaDataType.ModelFile);
+        return new Gettable(async (id: string) => {
+            const response = await fetch(
+                urlJoin(dataPrefix, encodeURIComponent(id)) + '.glb');
+            if (response.status === 404) {
+                throw new MissingAssetError(NovaDataType.ModelFile, id);
+            }
+            if (!response.ok) {
+                throw new Error(`ModelFile ${id}: HTTP ${response.status}`);
+            }
+            return response.arrayBuffer();
         });
     }
 

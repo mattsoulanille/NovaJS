@@ -425,6 +425,9 @@ export class NovaParse implements GameDataInterface {
             Dialog: this.buildIDsForResource(idSpace.DITL),
             // The main menu, keyed by the cölr it is laid out from.
             TitleScreen: this.buildIDsForResource(idSpace.cölr),
+            // Nova has no models; display packs do (docs/display_packs.md).
+            Model: [],
+            ModelFile: [],
         }
     }
 
@@ -472,9 +475,18 @@ export class NovaParse implements GameDataInterface {
             Nebula: this.makeGettable<NebuResource, NebulaData>(NovaResourceType.nëbu, NebulaParse),
             Dialog: this.makeGettable<BaseResource, DialogData>(NovaResourceType.DITL, DialogParse),
             TitleScreen: this.makeGettable<ColrResource, TitleScreenData>(NovaResourceType.cölr, TitleScreenParse),
+            Model: this.noSuchResource("Model"),
+            ModelFile: this.noSuchResource("ModelFile"),
         }
 
         return data;
+    }
+
+    /** A data type the Nova file formats have no resource for. */
+    private noSuchResource<O>(dataType: string): Gettable<O> {
+        return new Gettable<O>(async id => {
+            throw new NovaIDNotFoundError(`Nova files hold no ${dataType} ${id}.`);
+        });
     }
 
     private makeGettable<T extends BaseResource, O>(resourceType: NovaResourceType, parseFunction: ParseFunction<T, O>): Gettable<O> {

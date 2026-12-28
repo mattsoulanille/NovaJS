@@ -34,6 +34,7 @@ import type { DataFingerprintJson } from "./src/common/game_data_routes.js";
 import { parseRoomRules } from "./src/nova_plugin/core/index.js";
 import { NovaRepl } from "./src/server/nova_repl.js";
 import { FilesystemData } from "./src/server/parsing/filesystem_data.js";
+import { loadDisplayPacks } from "./src/server/parsing/display_packs.js";
 import { GameDataAggregator } from "./src/server/parsing/game_data_aggregator.js";
 import { startDataParse } from "./src/server/early_data_parse.js";
 import { setupRoutes } from "./src/server/setup_routes.js";
@@ -189,6 +190,10 @@ const workerBundleFileCache = new CompressedFileCache();
 for (const [file, contentType] of [
     ["smooth_rotation_worker_bundle.js", "application/javascript; charset=utf-8"],
     ["smooth_rotation_worker_bundle.js.map", "application/json; charset=utf-8"],
+    // The 3D model renderer, loaded once a ship has a model to draw
+    // (src/display/models/model_library.ts).
+    ["model_renderer_bundle.js", "application/javascript; charset=utf-8"],
+    ["model_renderer_bundle.js.map", "application/json; charset=utf-8"],
 ] as const) {
     const filePath = path.join(__dirname, "src/display", file);
     app.get("/" + file, (req, res) => {
@@ -253,7 +258,9 @@ async function startGame() {
         if (!novaFileData) {
             throw new Error("Expected novaparse worker to be defined");
         }
-        gameData = new GameDataAggregator([filesystemData, novaFileData]);
+        gameData = new GameDataAggregator([
+            ...await loadDisplayPacks(novaDataPath), filesystemData, novaFileData,
+        ]);
         // The fingerprint of the files the server loaded (docs/
         // byo_data.md): what a client playing on them declares, and what
         // every archived room is pinned to.
