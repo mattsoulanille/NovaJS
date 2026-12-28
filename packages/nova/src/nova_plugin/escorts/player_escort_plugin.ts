@@ -16,6 +16,7 @@ import {
 import {
     EncodedEntity, Serializer, SerializerResource,
 } from 'nova_ecs/plugins/serializer_plugin';
+import { RandomResource } from 'nova_ecs/plugins/random_plugin';
 import { TimeResource, TimeSystem } from 'nova_ecs/plugins/time_plugin';
 import { Query } from 'nova_ecs/query';
 import { System } from 'nova_ecs/system';
@@ -49,7 +50,8 @@ import {
     carriedEscortFields, escortCopyKey, EscortIdentityComponent,
     escortIdentityOf, EscortIdentityType,
     EscortLanding, EscortLandingComponent,
-    EscortPayrollComponent, escortProvenance, PlayerEscort,
+    EscortPayrollComponent, escortProvenance, isOriginalOf,
+    newEscortIdentity, PlayerEscort,
     PlayerEscortComponent,
 } from '../player/index.js';
 
@@ -1124,15 +1126,16 @@ export const EscortReattachSystem = new System({
  * One escort, one live copy (player_escort.ts, ESCORT IDENTITY)
  * ============================================================================
  *
- * Stamps every player escort that has no EscortIdentity yet with the uuid
- * it has now (the first tick it is seen as a player escort), and enforces
+ * Stamps every player escort that has no EscortIdentity yet with one made
+ * from the uuid it has now (newEscortIdentity: the first tick it is seen as
+ * a player escort), and enforces
  * the invariant the identity exists for: two LIVE entities carrying the
  * same identity under the same owning peer (escortCopyKey: a departed
  * connection's lingering copy is not one of them) are the same escort
  * twice, and every copy but one is deleted.
  *
- * Which copy stays: the ORIGINAL if it is one of them (the copy whose uuid
- * is the identity, never re-inserted), else the lowest uuid. A pure
+ * Which copy stays: the ORIGINAL if it is one of them (isOriginalOf: the
+ * copy still under the uuid it was stamped under, never re-inserted), else the lowest uuid. A pure
  * function of the synced escort set, so every peer and the archive drop
  * the same copy on the same tick whatever the entity map's iteration
  * order. The drop is a plain deletion with no event: the client's fleet
@@ -1148,15 +1151,19 @@ export const EscortReattachSystem = new System({
  */
 export const EscortIdentitySystem = new System({
     name: 'EscortIdentity',
-    args: [PlayerEscortsQuery, Entities, SingletonComponent] as const,
-    step(escorts, entities) {
+    args: [PlayerEscortsQuery, Entities, TimeResource, RandomResource,
+        SingletonComponent] as const,
+    step(escorts, entities, time, random) {
         const copies = new Map<string, string[]>();
         for (const [uuid, entity] of escorts) {
             if (entity.components.has(ControlledByComponent)) {
                 continue;
             }
             if (!entity.components.has(EscortIdentityComponent)) {
-                entity.components.set(EscortIdentityComponent, { id: uuid });
+                entity.components.set(EscortIdentityComponent, {
+                    id: newEscortIdentity(uuid, time.frame,
+                        random.getState()),
+                });
             }
             const key = escortCopyKey(entity)!;
             const live = copies.get(key);
@@ -1171,8 +1178,8 @@ export const EscortIdentitySystem = new System({
                 continue;
             }
             const id = escortIdentityOf(entities.get(uuids[0])!)!;
-            const keep = uuids.includes(id) ? id
-                : uuids.reduce((a, b) => a < b ? a : b);
+            const keep = uuids.find(uuid => isOriginalOf(id, uuid))
+                ?? uuids.reduce((a, b) => a < b ? a : b);
             for (const uuid of uuids) {
                 if (uuid === keep) {
                     continue;

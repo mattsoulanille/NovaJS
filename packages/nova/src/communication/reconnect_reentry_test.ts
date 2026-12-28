@@ -24,17 +24,19 @@ import { freezeOnResyncFailure } from '../client/resync_failure.js';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { connectUrlWithVersion } from '../common/version_handshake.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
-import { GovtComponent } from '../nova_plugin/core/index.js';
+import { ControlEvent, GovtComponent } from '../nova_plugin/core/index.js';
+import { prepareCarriedEntitiesForFreshWorld } from '../nova_plugin/pilot/index.js';
+import type { CarriedEscort } from '../spaceport/landed_escorts.js';
 import {
     AggressionComponent, DeathAIComponent, FormationComponent, NpcComponent,
 } from '../nova_plugin/npc/index.js';
 import {
-    ControlledByComponent, EscortCommandComponent, EscortIdentityComponent,
-    MissionShipComponent, NO_DEAL,
+    CreditsComponent, ControlledByComponent, EscortCommandComponent, EscortIdentityComponent,
+    escortIdentityOf, isOriginalOf, MissionShipComponent, NO_DEAL,
     PlayerEscortComponent,
 } from '../nova_plugin/player/index.js';
 import {
-    BayFighterComponent, DeathEvent, FiringGroupComponent, makeShip,
+    BayFighterComponent, BoardingComponent, DeathEvent, DisabledComponent, FiringGroupComponent, makeShip,
     SourceComponent, TargetComponent,
 } from '../nova_plugin/ship/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
@@ -288,6 +290,8 @@ describe('a socket reconnect mid-game (#354)', () => {
     /** Whether the rooms have NPC traffic (off unless a spec wants ships
      * the simulation made). */
     let npcs: boolean;
+    /** The seed the next room opens with (none: an unseeded room). */
+    let roomSeed: number | undefined;
 
     async function startServer(listenPort = 0) {
         httpServer = http.createServer();
@@ -317,7 +321,7 @@ describe('a socket reconnect mid-game (#354)', () => {
             }
         });
         relay = new RollbackRelay(serverRoom, {
-            autoClock: false, settleWindowMs: 0,
+            autoClock: false, settleWindowMs: 0, roomSeed,
             baseline: () => archive?.latest,
             freshBaseline: () => archive?.captureState(),
             referenceHash: tick => archive?.hashAt(tick),
@@ -347,6 +351,7 @@ describe('a socket reconnect mid-game (#354)', () => {
         peers = [];
         pumps = [];
         npcs = false;
+        roomSeed = undefined;
         await startServer();
     }, HOOK_MS);
 
@@ -372,9 +377,10 @@ describe('a socket reconnect mid-game (#354)', () => {
         shipUuid: string;
     }
 
-    async function makePlayerShip(world: World, owner: string, x: number) {
+    async function makePlayerShip(world: World, owner: string, x: number,
+        shipId: string = SYNTHETIC.ships.skiff) {
         const gameData = await getSyntheticGameData();
-        const shipData = await gameData.data.Ship.get(SYNTHETIC.ships.skiff);
+        const shipData = await gameData.data.Ship.get(shipId);
         const ship = makeShip(shipData!);
         // Stamped the way the client stamps the player (player_start.ts,
         // fleet_insertion.ts): owned and controlled by this socket's uuid.
@@ -389,13 +395,15 @@ describe('a socket reconnect mid-game (#354)', () => {
     }
 
     async function makePeer(name: string, x: number,
-        { forwardIdentity = true, hostOptions = {}, via, onSocket }: {
+        { forwardIdentity = true, hostOptions = {}, via, onSocket, ship = SYNTHETIC.ships.skiff }: {
             forwardIdentity?: boolean | IdentityGate,
             hostOptions?: ConstructorParameters<typeof SimulationBridgeHost>[2],
             /** Connect through this proxy instead of straight to the server. */
             via?: HalfOpenProxy,
             /** Sees every WebSocket the client creates, as it is created. */
             onSocket?: (webSocket: WebSocket) => void,
+            /** The hull the player ship goes in with at once; null: none. */
+            ship?: string | null,
         } = {}): Promise<Peer> {
         const gameData = await getSyntheticGameData();
         const socket = new SocketChannelClient({
@@ -425,8 +433,12 @@ describe('a socket reconnect mid-game (#354)', () => {
         const client = new SimulationBridgeClient(host, serializer);
         expect(await host.joinRoom()).toBeTrue();
         const shipUuid = `ship ${name}`;
-        await client.addEntity(shipUuid,
-            await makePlayerShip(world, communicator.uuid!, x));
+        if (ship !== null) {
+            const player = await makePlayerShip(world, communicator.uuid!, x,
+                ship);
+            player.components.set(CreditsComponent, { credits: 0 });
+            await client.addEntity(shipUuid, player);
+        }
         const peer = {
             name, socket, communicator, room, worker, world, host, client, shipUuid,
         };
@@ -1293,8 +1305,8 @@ describe('a socket reconnect mid-game (#354)', () => {
 
         /** The live copies of the escort first seen as `id`. */
         const prizes = (world: World, id: string) => [...world.entities]
-            .filter(([, entity]) => entity.components
-                .get(EscortIdentityComponent)?.id === id)
+            .filter(([, entity]) => isOriginalOf(entity.components
+                .get(EscortIdentityComponent)?.id ?? '', id))
             .map(([uuid]) => uuid);
 
         /** Removes every NPC but the fleets', so the spawner makes more. */
@@ -1432,7 +1444,8 @@ describe('a socket reconnect mid-game (#354)', () => {
 
             const inserted = insertions();
             const under = (id: string) => [...inserted].find(([, entity]) =>
-                dataOf(entity, EscortIdentityComponent.name)?.id === id)?.[0];
+                isOriginalOf(String(dataOf(entity,
+                    EscortIdentityComponent.name)?.id), id))?.[0];
             const [newCarrier, newWing] = [under(carrier)!, under(wing)!];
             expect([...inserted.keys()].sort()).toEqual(
                 [a.shipUuid, 'hired', newCarrier, newWing, fighter].sort());
@@ -1636,6 +1649,173 @@ describe('a socket reconnect mid-game (#354)', () => {
                 expect(prizes(a.world, id).length).toBe(1);
             }, SPEC_MS);
         });
+    });
+
+    /**
+     * A prize keeps the identity it was first stamped with through jumps and
+     * saves, and every room of a system names its ships alike: no reconnect
+     * is needed to capture two ships of one name.
+     */
+    describe('prizes of two visits to one system (#500)', () => {
+        const copyOf = (world: World, uuid: string): Entity => {
+            const serializer = world.resources.get(SerializerResource)!;
+            const decoded = serializer.decode(structuredClone(
+                serializer.encode(world.entities.get(uuid)!)));
+            if (isLeft(decoded)) {
+                throw new Error(`Failed to copy ${uuid}`);
+            }
+            return decoded.right;
+        };
+        const escorts = (world: World) => [...world.entities]
+            .filter(([, entity]) => entity.components.has(PlayerEscortComponent))
+            .map(([uuid]) => uuid).sort();
+        const npcIds = (world: World) => [...world.entities]
+            .filter(([uuid, entity]) => uuid.startsWith(`${SYSTEM}:npc:`)
+                && !entity.components.has(PlayerEscortComponent))
+            .map(([uuid]) => uuid);
+        const clearTraffic = (world: World) => serverInputs(npcIds(world)
+            .map(uuid => ({ kind: 'removeEntity', uuid })));
+        const press = async (peer: Peer, action: ControlEvent['action']) => {
+            peer.client.controlEvents([{ action, state: 'start' }]);
+            await step(3);
+            peer.client.controlEvents([{ action, state: false }]);
+            await step(3);
+        };
+        /** A hull with crew enough for the best odds. */
+        const CREWED = SYNTHETIC.ships.hulk;
+
+        /**
+         * The pilot boards and captures `id` with the keys and the prompt's
+         * record. The server only sets the scene, as a fight would leave it
+         * (the hulk disabled, alongside), and sets it again when the seeded
+         * roll goes against the boarders.
+         */
+        async function boardAndCapture(peer: Peer, id: string) {
+            const npc = copyOf(peer.world, id);
+            for (let attempt = 0; attempt < 40; attempt++) {
+                const player = peer.world.entities.get(peer.shipUuid)!
+                    .components.get(MovementStateComponent)!;
+                const hulk = structuredClone(peer.world.resources
+                    .get(SerializerResource)!.encode(npc));
+                const scene = peer.world.resources.get(SerializerResource)!
+                    .decode(hulk);
+                if (isLeft(scene)) {
+                    throw new Error('Failed to copy the hulk');
+                }
+                scene.right.components.set(DisabledComponent,
+                    { repairAt: null, hulk: true });
+                scene.right.components.set(MovementStateComponent, {
+                    ...scene.right.components.get(MovementStateComponent)!,
+                    position: player.position, rotation: player.rotation,
+                    velocity: new Vector(0, 0),
+                });
+                serverInputs([{
+                    kind: 'addEntity', uuid: id, entity: peer.world.resources
+                        .get(SerializerResource)!.encode(scene.right),
+                }]);
+                await step(20);
+                peer.client.setTarget(id);
+                await step(5);
+                await press(peer, 'board');
+                await press(peer, 'plunderCapture');
+                const session = peer.world.entities.get(peer.shipUuid)!
+                    .components.get(BoardingComponent);
+                if (session?.capture === 'succeeded') {
+                    await peer.client.captureShip({ name: '', escort: true });
+                    await step(30);
+                    expect(peer.world.entities.get(id)?.components
+                        .get(PlayerEscortComponent)?.provenance)
+                        .withContext(`${id} captured`).toBe('captured');
+                    return;
+                }
+                if (session) {
+                    await press(peer, 'plunderDone');
+                }
+                await step(10);
+            }
+            throw new Error(`${id} was never captured`);
+        }
+
+        /** The pilot leaves the system with the fleet (the room closes behind
+         * the last one out) and comes back: a new room, a new connection. */
+        async function leaveAndReturn(peer: Peer, seed?: number) {
+            const player = copyOf(peer.world, peer.shipUuid);
+            const batch: CarriedEscort[] = escorts(peer.world).map(uuid => ({
+                player: peer.shipUuid, uuid, entity: copyOf(peer.world, uuid) }));
+            const leftAt = peer.world.resources.get(TimeResource)!.time;
+            peers.splice(peers.indexOf(peer), 1);
+            peer.socket.disconnect();
+            await stopServer();
+            desyncs = [];
+            reports = [];
+            roomSeed = seed;
+            await startServer();
+            const next = await makePeer('back', 0, { ship: null });
+            next.shipUuid = peer.shipUuid;
+            prepareCarriedEntitiesForFreshWorld(player, peer.shipUuid, batch,
+                leftAt);
+            const gameData = await getSyntheticGameData();
+            await insertPlayerAndFleet({
+                bridge: { addEntity: async (uuid, entity) =>
+                    next.client.addEntity(uuid, entity) },
+                playerUuid: peer.shipUuid, player, escorts: batch,
+                ownerUuid: next.communicator.uuid, baseSlot: 0, mintUuid: v4,
+                getShip: id => gameData.data.Ship.get(id),
+            });
+            await step(60);
+            return next;
+        }
+
+        async function open(seed?: number) {
+            await stopServer();
+            npcs = true;
+            roomSeed = seed;
+            await startServer();
+        }
+
+        it('keeps the prize of the first visit when the ship of the same name '
+            + 'is captured on the second', async () => {
+            await open(1234);
+            const a = await makePeer('a', 0, { ship: CREWED });
+            await step(60);
+            const id = npcIds(a.world)[0];
+            await boardAndCapture(a, id);
+
+            const back = await leaveAndReturn(a, 5678);
+            const [old] = escorts(back.world);
+            expect(npcIds(back.world)).withContext('the name again').toContain(id);
+            await boardAndCapture(back, id);
+            clearTraffic(back.world);
+            await step(10);
+            const identities = (world: World) => escorts(world).map(uuid =>
+                [uuid, escortIdentityOf(world.entities.get(uuid)!)]);
+            const stamped = identities(back.world);
+            expect(stamped.map(([uuid]) => uuid)).toEqual([old, id].sort());
+            expect(stamped.every(([, identity]) => isOriginalOf(identity!, id)))
+                .toBeTrue();
+
+            // A rollback through the stamp gives it again, the archive never
+            // predicted it, and a late joiner has it from the room.
+            const { rollback } = back.host as unknown as { rollback: {
+                tick: number, rollbackTo(tick: number): unknown } };
+            const from = rollback.tick - 60;
+            expect(Number(/@(\d+)\./.exec(escortIdentityOf(
+                back.world.entities.get(id)!)!)![1])).toBeGreaterThan(from);
+            rollback.rollbackTo(from);
+            expect(identities(back.world)).withContext('rolled back')
+                .toEqual(stamped);
+            await step(30);
+            const late = await makePeer('late', 4000);
+            clearTraffic(back.world);
+            await step(400);
+            await archive.update();
+            for (const world of [back.world, archive.archiveWorld!, late.world]) {
+                expect(identities(world).filter(([uuid]) =>
+                    stamped.some(([mine]) => mine === uuid))).toEqual(stamped);
+            }
+            expectInLockstep(back, 0);
+            expectInLockstep(late, 0);
+        }, SPEC_MS);
     });
 
     describe('the reconnect token', () => {

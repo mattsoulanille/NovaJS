@@ -230,10 +230,10 @@ export const PlayerEscortComponent =
  * keyed by uuid can see it: the playtest double of 2026-11-27 (an escort
  * appeared twice; no repro).
  *
- * This is the key that can. `id` is the uuid the escort had the first
- * tick the simulation saw it as a player escort, stamped by
- * EscortIdentitySystem (escorts/player_escort_plugin.ts) and never
- * rewritten after: the component is serializer-registered, so it rides
+ * This is the key that can. `id` is made from the uuid the escort had the
+ * first tick the simulation saw it as a player escort (newEscortIdentity),
+ * stamped by EscortIdentitySystem (escorts/player_escort_plugin.ts) and
+ * never rewritten after: the component is serializer-registered, so it rides
  * the entity through every carry event, roster, re-insertion record and
  * save exactly as the marker does, and the copy that comes back under a
  * fresh uuid still carries it. The same system enforces the invariant: a
@@ -255,6 +255,43 @@ export const EscortIdentityComponent =
 /** The escort identity `entity` carries, if it has been stamped. */
 export function escortIdentityOf(entity: Entity): string | undefined {
     return entity.components.get(EscortIdentityComponent)?.id;
+}
+
+/**
+ * The identity an escort first seen as `uuid` gets, at simulation frame
+ * `frame` with the room's generator in state `random`.
+ *
+ * A v4 uuid is its own identity. An id the simulation minted
+ * (core/id_factory.ts; it has a ':', which no v4 has) is not: every room of
+ * a system counts from 0, so a prize of an earlier visit was once called
+ * what this room calls another ship, and the two were taken for copies of
+ * one (#500). Such an id gets the frame and the generator's whole state
+ * behind it: `<uuid>@<frame, decimal>.<a><b><c><d>`, the four 32-bit words
+ * of the state in 8 lowercase hex digits each. Both are state every peer,
+ * the archive and a late joiner's baseline hold alike, and rollback
+ * restores. The state comes from the room's seed, applied on tick 1, before
+ * any player's ship is in. It is READ, never drawn from: a draw here would
+ * move every later one.
+ *
+ * Rooms WITHOUT a seed of their own (NOVA_ROOM_SEED off or fixed, a world
+ * with no relay) start from one state: there two visits agree only if the
+ * same-numbered ship is captured on the same frame after the same draws.
+ *
+ * An identity stamped before this rule is the bare minted id: it is kept,
+ * and no new one can equal it.
+ */
+export function newEscortIdentity(uuid: string, frame: number,
+    random: readonly number[]): string {
+    return uuid.includes(':')
+        ? `${uuid}@${frame}.${random.map(word =>
+            (word >>> 0).toString(16).padStart(8, '0')).join('')}`
+        : uuid;
+}
+
+/** Whether `uuid` is the one the escort of `identity` was first stamped
+ * under (newEscortIdentity, or a bare minted id from before it). */
+export function isOriginalOf(identity: string, uuid: string): boolean {
+    return identity === uuid || identity.startsWith(`${uuid}@`);
 }
 
 /**
