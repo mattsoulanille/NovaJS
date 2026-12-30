@@ -439,6 +439,11 @@ its own, so the look is the author's choice. Two styles are known to look good:
 Neither is required, and another style is allowed. Use one style for all the
 ships of a plug-in. The tool does not make these pictures yet.
 
+A plug-in can also offer both and let the player choose: put each style's target
+pictures in a file of their own, with the same numbers, and have the player
+install one of the two. In NovaJS that file goes in the plug-in's own folder,
+because a new ship's pictures are looked up under its plug-in's name.
+
 ---
 
 # Part 2: the tool and the game
