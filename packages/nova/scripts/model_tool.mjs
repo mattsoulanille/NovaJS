@@ -5,6 +5,7 @@
  *   node scripts/model_tool.mjs check   [options] <model.glb>
  *   node scripts/model_tool.mjs preview [options] <model.glb>
  *   node scripts/model_tool.mjs build   [options] <model.glb>
+ *   node scripts/model_tool.mjs refit   [options] <finished.glb>
  *   (from packages/nova, after `npm run build`)
  *
  *   check    says what is wrong with the file, and stops.
@@ -15,12 +16,16 @@
  *            mistakes is shown as far as it can be.
  *   build    writes the finished `models/<number> <name>.glb`, or nothing if
  *            the file has a mistake.
+ *   refit    does the same for a file that is finished already, and changes
+ *            nothing in it but how it is held and lit.
  *
  *   --ship N, --weapon N, --stellar N   the stock ship, weapon or stellar
  *            whose sprites the model replaces. None: it is something new.
  *   --out DIR     where to write (default: the current directory)
  *   --keep LAYER  keeps the sprites' thrust, lights or weapon glow, for a
  *            model that has none of its own. May be repeated.
+ *   --exposure N  the light on the hull (docs/model_assets.md 1.9), instead of
+ *            what makes it as bright as its sprites
  *
  * Instead of one model, a list and perhaps some ids from it:
  *
@@ -40,20 +45,21 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { checkModel, glbJson, MODEL_LAYERS } from 'novadatainterface/model_tags';
+import { checkModel, glbJson, MODEL_EXPOSURE, MODEL_LAYERS } from 'novadatainterface/model_tags';
 import {
     atClipEnd, atClipStart, DEG, fitModel, geometryOf, overlap, readModel,
-    sceneOf, shrink, turnedTo, writeModel,
+    shrink, turnedTo, withSceneTags, writeModel,
 } from './lib/model_files.mjs';
 import { openPreviews } from './lib/model_preview.mjs';
 import { readStock, stockData } from './lib/model_sprites.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOVA_DATA = process.env.NOVA_DATA_PATH ?? path.join(here, '../Nova_Data');
-const COMMANDS = ['check', 'preview', 'build'];
+const COMMANDS = ['check', 'preview', 'build', 'refit'];
 
-/** A model this much darker or brighter than its sprites looks wrong. */
-const BRIGHTNESS = [0.85, 1.15];
+/** A hull that needs less or more light than this to be as bright as its
+ * sprites has the wrong paint. */
+const GOOD_EXPOSURE = [0.5, 2];
 /** A fit worse than this is usually the wrong file, ship or nose. A shot is
  * a few pixels long, and never fits so well. */
 const GOOD_OVERLAP = { ship: 0.6, stellar: 0.6, weapon: 0.4 };
@@ -67,8 +73,8 @@ const round = (value, digits) => Number(value.toFixed(digits));
 function readArguments() {
     const usage = message => {
         console.error(`${message}\nusage: node scripts/model_tool.mjs `
-            + 'check|preview|build [--ship N | --weapon N | --stellar N] [--out DIR] '
-            + '[--keep LAYER] <model.glb>\n       ... <list.json> [id ...]');
+            + 'check|preview|build|refit [--ship N | --weapon N | --stellar N] [--out DIR] '
+            + '[--keep LAYER] [--exposure N] <model.glb>\n       ... <list.json> [id ...]');
         process.exit(2);
     };
     let parsed;
@@ -78,6 +84,7 @@ function readArguments() {
                 ship: { type: 'string' }, weapon: { type: 'string' },
                 stellar: { type: 'string' }, out: { type: 'string', default: '.' },
                 keep: { type: 'string', multiple: true, default: [] },
+                exposure: { type: 'string' },
             },
         });
     } catch (e) {
@@ -91,10 +98,15 @@ function readArguments() {
     if (kinds.length > 1 || kinds.some(k => !/^\d+$/.test(values[k]))) {
         usage('give one ship, weapon or stellar, by its number');
     }
-    return { command, file, ids, out: values.out, keep: values.keep, kinds, values, usage };
+    const exposure = values.exposure && Number(values.exposure);
+    if (exposure !== undefined && !(exposure >= MODEL_EXPOSURE[0]
+        && exposure <= MODEL_EXPOSURE[1])) {
+        usage(`the exposure is from ${MODEL_EXPOSURE.join(' to ')}`);
+    }
+    return { command, file, ids, exposure, out: values.out, keep: values.keep, kinds, values, usage };
 }
 
-const { command, file, ids, out, keep, kinds, values, usage } = readArguments();
+const { command, file, ids, exposure: givenExposure, out, keep, kinds, values, usage } = readArguments();
 
 async function readEntries() {
     if (!file.toLowerCase().endsWith('.json')) {
@@ -133,17 +145,28 @@ function overlapWith(document, stock, fit, set) {
     return sum / count;
 }
 
-/** Fits, shrinks and labels a model: the file as the game gets it. */
-async function finish(entry, document, tags, stock, notes) {
+/** Fits, shrinks and labels a model: the file as the game gets it. A `finished`
+ * one, given as its bytes, only gets new labels. */
+async function finish(entry, document, tags, stock, notes, finished) {
+    // First, for the fit to have fewer triangles to lay over the sprites.
+    const size = finished ? undefined : await shrink(document, entry);
+    // The angle a finished file has was found for it, unless one picture was all
+    // there was to go by.
+    const elevation = finished && stock?.headings > 1 ? undefined : tags.elevation;
     const extras = {};
     if (stock) {
         const geometry = atClipStart(document, () => geometryOf(document));
         const fit = fitModel(geometry, {
             normal: stock.frames === 'headings' ? stock.masks(0) : [stock.mask(0, 0)],
             left: stock.banks ? stock.masks(1) : undefined,
-        }, { elevation: tags.elevation });
+        }, {
+            elevation,
+            poses: tags.clips.size
+                ? [atClipEnd(document, () => geometryOf(document))] : [],
+        });
         notes.push(`fit: ${(fit.overlap * 100).toFixed(0)}% overlap, camera at `
-            + `${round(fit.elevation / DEG, 1)} degrees`
+            + `${round(fit.elevation / DEG, 1)} degrees, `
+            + `${round(fit.distance / fit.reach, 1)} times the hull's reach away`
             + (stock.banks ? `, banks ${fit.bank} degrees`
                 + ` (${(fit.bankOverlap * 100).toFixed(0)}%)` : ''));
         if (fit.overlap < GOOD_OVERLAP[stock.kind]) {
@@ -168,15 +191,34 @@ async function finish(entry, document, tags, stock, notes) {
         Object.assign(extras, {
             nova_scale: round(fit.scale, 4),
             nova_elevation: round(fit.elevation / DEG, 1),
+            nova_distance: round(fit.distance, 4),
             nova_center: fit.center.map(v => round(v, 4)),
             nova_bank: Math.max(0, fit.bank),
             nova_headings: stock.headings, nova_sheet_hash: stock.hash,
         });
     }
-    const size = await shrink(document, entry);
-    const scene = sceneOf(document);
-    scene.setExtras({ ...scene.getExtras(), ...extras });
-    const glb = await writeModel(document);
+    let glb = withSceneTags(finished ?? await writeModel(document), extras);
+    if (stock) {
+        const { tags } = checkModel(glbJson(glb));
+        let exposure = givenExposure;
+        if (exposure === undefined) {
+            previews ??= await openPreviews();
+            exposure = await previews.exposure(
+                { glb, tags, stock, limits: MODEL_EXPOSURE });
+        }
+        if (exposure !== undefined) {
+            glb = withSceneTags(glb, { nova_exposure: round(exposure, 3) });
+            notes.push(`exposure: ${exposure.toFixed(2)}`);
+            if (exposure < GOOD_EXPOSURE[0] || exposure > GOOD_EXPOSURE[1]) {
+                notes.warn(`its paint is too ${exposure > 1 ? 'dark' : 'bright'}: `
+                    + `it needs ${exposure.toFixed(2)} times the light to match its `
+                    + 'sprites');
+            }
+        }
+    }
+    if (!size) {
+        return { glb };
+    }
     notes.push(`size: ${size.before.toLocaleString('en')} -> `
         + `${size.after.toLocaleString('en')} triangles, ${size.draws} draws, `
         + `${Math.ceil(glb.length / 1024)} KB`);
@@ -234,10 +276,10 @@ async function handle(entry) {
         notes.forEach(message => console.log(`     ${message}`));
         return errors.length === 0;
     };
-    if (command === 'check' || (command === 'build' && errors.length)) {
+    if (command === 'check' || (command !== 'preview' && errors.length)) {
         return report();
     }
-    if (command === 'build' && !stock) {
+    if (command !== 'preview' && !stock) {
         errors.push('drawing sprites for something new is not built yet '
             + '(docs/model_assets.md 2.8): only a preview can be made');
         return report();
@@ -245,7 +287,8 @@ async function handle(entry) {
 
     let finished;
     try {
-        finished = await finish(entry, await readModel(entry.path), check.tags, stock, notes);
+        finished = await finish(entry, await readModel(entry.path), check.tags, stock, notes,
+            command === 'refit' ? source : undefined);
     } catch (e) {
         errors.push(`it cannot be made ready: ${e.message}`);
         return report();
@@ -263,10 +306,6 @@ async function handle(entry) {
         const seen = await previews.preview({ glb, tags: final.tags, stock });
         if (seen.brightness !== undefined) {
             notes.push(`brightness: ${seen.brightness.toFixed(2)} of its sprites'`);
-            if (seen.brightness < BRIGHTNESS[0] || seen.brightness > BRIGHTNESS[1]) {
-                warnings.push(`it is too ${seen.brightness < 1 ? 'dark' : 'bright'}: `
-                    + `aim for ${BRIGHTNESS.join(' to ')}`);
-            }
         }
         for (const [layer, { brightness, apart }] of Object.entries(seen.glows)) {
             notes.push(`${layer} glow: `

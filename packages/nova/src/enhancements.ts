@@ -329,12 +329,12 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'stepping 10 or 5.6 degrees at a time.',
     },
     {
-        // display/models, docs/display_packs.md. Changes nothing without a
-        // display pack.
+        // display/models, docs/model_assets.md. Changes nothing without a
+        // plug-in that has models.
         key: 'enh3dModels',
         label: '3D models',
-        novajs: 'Ships and shots that an installed display pack has a 3D '
-            + 'model for are drawn from it.',
+        novajs: 'Ships, shots, planets and stations that an installed plug-in '
+            + 'has a 3D model for are drawn from it.',
         original: 'Everything is drawn from its sprites.',
     },
     {

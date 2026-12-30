@@ -149,9 +149,7 @@ export class ModelLayers {
     }> = [];
     readonly present = new Set<ModelLayer>();
 
-    /** @param engineMaterials names, for files without tags. */
-    constructor(root: Object3D, engineMaterials: readonly string[]) {
-        const engines = new Set(engineMaterials);
+    constructor(root: Object3D) {
         const seen = new Map<Material, Map<ModelLayer | undefined, Material>>();
         const visit = (object: Object3D, inLayer: ModelLayer | undefined) => {
             const own = object.userData.nova_layer as ModelLayer | undefined;
@@ -162,8 +160,8 @@ export class ModelLayers {
             const layer = inLayer ?? own;
             if (object instanceof Mesh) {
                 const split = (material: Material) => {
-                    const tag = layer ?? material.userData.nova_layer as ModelLayer
-                        | undefined ?? (engines.has(material.name) ? 'thrust' : undefined);
+                    const tag = layer
+                        ?? material.userData.nova_layer as ModelLayer | undefined;
                     let uses = seen.get(material);
                     if (!uses) {
                         seen.set(material, uses = new Map());
@@ -212,16 +210,18 @@ export class ModelLayers {
     }
 
     /**
-     * Shows the hull with its glows out, or (with the lights off, which is
-     * the caller's part) one glow alone, with the hull black in front of
-     * and behind it.
+     * Shows the hull with its glows out but for those in `lit`, or (with the
+     * lights off, which is the caller's part) one glow alone, with the hull
+     * black in front of and behind it.
      */
-    show(layer: ModelLayer | undefined) {
+    show(layer: ModelLayer | undefined, lit?: ReadonlySet<ModelLayer>) {
+        const shown = (own: ModelLayer | undefined) => own === layer
+            || layer === undefined && own !== undefined && lit?.has(own) === true;
         for (const glow of this.objects) {
-            glow.object.visible = glow.layer === layer;
+            glow.object.visible = shown(glow.layer);
         }
         for (const material of this.materials) {
-            material.set(material.layer === layer);
+            material.set(shown(material.layer));
         }
     }
 }

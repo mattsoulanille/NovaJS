@@ -174,7 +174,7 @@ if (!installMaxBlend(app.renderer)) {
     console.warn('No MAX blend equation: nebulae draw over Show Borders.');
 }
 
-// 3D models from the display packs, where there are any (display/models).
+// 3D models from the plug-ins, where there are any (display/models).
 installModelLibrary(app.renderer, displayAssetData).catch(e =>
     console.warn('No 3D models:', e));
 

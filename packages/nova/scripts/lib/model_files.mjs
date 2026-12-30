@@ -1,6 +1,6 @@
 /**
- * Reading, fitting and shrinking 3D models, for the import tools
- * (model_tool.mjs, import_models.mjs). See docs/model_assets.md.
+ * Reading, fitting and shrinking 3D models, for model_tool.mjs. See
+ * docs/model_assets.md.
  */
 import { Logger, NodeIO, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -25,6 +25,23 @@ export async function readModel(file) {
 
 export function writeModel(document) {
     return io.writeBinary(document);
+}
+
+/** The bytes of a finished file with more tags on its scene, and all else as
+ * it was. */
+export function withSceneTags(glb, tags) {
+    const from = Buffer.from(glb.buffer, glb.byteOffset, glb.byteLength);
+    const length = from.readUInt32LE(12);
+    const json = JSON.parse(from.toString('utf8', 20, 20 + length));
+    const scene = json.scenes[json.scene ?? 0];
+    scene.extras = { ...scene.extras, ...tags };
+    const text = Buffer.from(JSON.stringify(json));
+    const chunk = Buffer.concat([text, Buffer.alloc(-text.length & 3, ' ')]);
+    const head = Buffer.from(from.subarray(0, 20));
+    head.writeUInt32LE(chunk.length, 12);
+    const out = Buffer.concat([head, chunk, from.subarray(20 + length)]);
+    out.writeUInt32LE(out.length, 8);
+    return out;
 }
 
 export function sceneOf(document) {
@@ -147,14 +164,15 @@ export function countTriangles(document) {
 }
 
 /**
- * The rows that take a model point to the screen (x right, y down), the way
- * model_renderer.ts holds it: yaw, then bank about the nose, then heading,
- * under a camera `elevation` above the plane.
+ * The rows that take a model point to the screen (x right, y down, and how far
+ * towards the camera), the way model_renderer.ts holds it: yaw, then bank about
+ * the nose, then heading, under a camera `elevation` above the plane.
  */
 function projection({ heading, elevation, yaw, bank }) {
     const [x, y, z] = rotation({ heading, yaw, bank });
     const [ce, se] = [Math.cos(elevation), Math.sin(elevation)];
-    return [...x, ...[0, 1, 2].map(i => z[i] * se - y[i] * ce)];
+    return [...x, ...[0, 1, 2].map(i => z[i] * se - y[i] * ce),
+        ...[0, 1, 2].map(i => y[i] * se + z[i] * ce)];
 }
 
 /** The rows of the turn from the model's space to the plane of flight's. */
@@ -199,11 +217,15 @@ function hullPoints(triangles) {
         [triangles[at], triangles[at + 1], triangles[at + 2]]));
 }
 
-function extentOf(points, m) {
+/** The extent of points in pixels about the sprite's centre, as `fit` has
+ * them under projection `m`. */
+function extentOf(points, m, { scale, center, distance }) {
     let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
     for (let i = 0; i < points.length; i += 3) {
-        const x = m[0] * points[i] + m[1] * points[i + 1] + m[2] * points[i + 2];
-        const y = m[3] * points[i] + m[4] * points[i + 1] + m[5] * points[i + 2];
+        const [a, b, c] = [0, 1, 2].map(k => points[i + k] - center[k]);
+        const near = scale / (1 - (m[6] * a + m[7] * b + m[8] * c) / distance);
+        const x = near * (m[0] * a + m[1] * b + m[2] * c);
+        const y = near * (m[3] * a + m[4] * b + m[5] * c);
         x0 = Math.min(x0, x); x1 = Math.max(x1, x);
         y0 = Math.min(y0, y); y1 = Math.max(y1, y);
     }
@@ -246,28 +268,28 @@ function solve3(a, b) {
     return m.map((row, i) => row[3] / row[i]);
 }
 
-/** The scale and centre that best match the extents at one camera angle.
- * `views` holds the outline as it is at each heading. */
-function fitAt(views, elevation, yaw) {
-    const bank = 0;
-    views = views.map(({ heading, extent, points }) => {
-        const m = projection({ heading, elevation, yaw, bank });
-        return { m, model: extentOf(points, m), sprite: extent };
-    });
+/** `fit` with the scale and centre that best match the sprites' extents:
+ * exact for a camera endlessly far away, else a step nearer. `views` holds the
+ * outline as it is at each heading. */
+function fitExtents(fit, views) {
+    views = views.map(({ heading, extent, points }) =>
+        ({ m: projection({ ...fit, heading, bank: 0 }), sprite: extent, points }));
     // Scale from the widths and heights alone.
     let [mm, ms] = [0, 0];
-    for (const { model, sprite } of views) {
+    for (const { m, sprite, points } of views) {
+        const model = extentOf(points, m, fit);
         for (const [lo, hi] of [[0, 1], [2, 3]]) {
             const [a, b] = [model[hi] - model[lo], sprite[hi] - sprite[lo]];
             mm += a * a; ms += a * b;
         }
     }
-    const scale = ms / mm;
+    const scaled = { ...fit, scale: fit.scale * ms / mm };
     // Then the centre, from where the middles land.
     const ata = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], atb = [0, 0, 0];
-    for (const { m, model, sprite } of views) {
-        for (const [row, lo, hi] of [[m.slice(0, 3), 0, 1], [m.slice(3), 2, 3]]) {
-            const off = (model[lo] + model[hi]) / 2 - (sprite[lo] + sprite[hi]) / 2 / scale;
+    for (const { m, sprite, points } of views) {
+        const model = extentOf(points, m, scaled);
+        for (const [row, lo, hi] of [[m.slice(0, 3), 0, 1], [m.slice(3, 6), 2, 3]]) {
+            const off = (model[lo] + model[hi] - sprite[lo] - sprite[hi]) / 2 / scaled.scale;
             for (let i = 0; i < 3; i++) {
                 atb[i] += row[i] * off;
                 for (let j = 0; j < 3; j++) {
@@ -277,44 +299,48 @@ function fitAt(views, elevation, yaw) {
         }
     }
     // One heading says nothing of how far off the centre is towards the
-    // camera: then the nearest to the origin.
-    const center = solve3(ata, atb) ?? solve3(
+    // camera: then the nearest to where it was.
+    const by = solve3(ata, atb) ?? solve3(
         ata.map((row, i) => row.map((v, j) => v + (i === j ? 1e-6 * views.length : 0))),
         atb) ?? [0, 0, 0];
+    const found = { ...scaled, center: fit.center.map((v, i) => v + by[i]) };
     let error = 0;
-    for (const { m, model, sprite } of views) {
-        const cx = m[0] * center[0] + m[1] * center[1] + m[2] * center[2];
-        const cy = m[3] * center[0] + m[4] * center[1] + m[5] * center[2];
-        [cx, cx, cy, cy].forEach((c, i) => {
-            error += ((model[i] - c) * scale - sprite[i]) ** 2;
-        });
+    for (const { m, sprite, points } of views) {
+        extentOf(points, m, found).forEach((v, i) => { error += (v - sprite[i]) ** 2; });
     }
-    return { scale, center, elevation, yaw, bank, rms: Math.sqrt(error / views.length / 4) };
+    return { ...found, rms: Math.sqrt(error / views.length / 4) };
 }
 
-/** The pixels of a `w` by `h` sprite the model's triangles cover. */
+/** The pixels of a `w` by `h` sprite the model's triangles cover, seen from
+ * `fit.distance` model units away. */
 export function maskOf(triangles, { w, h }, fit, heading, bank) {
     const m = projection({ heading, elevation: fit.elevation, yaw: fit.yaw, bank });
     const drawn = new Uint8Array(w * h);
     const [cx, cy, cz] = fit.center;
-    const project = (at, row) => fit.scale * (m[row] * (triangles[at] - cx)
-        + m[row + 1] * (triangles[at + 1] - cy) + m[row + 2] * (triangles[at + 2] - cz));
-    for (let t = 0; t < triangles.length; t += 9) {
-        const x = [0, 3, 6].map(v => project(t + v, 0) + w / 2);
-        const y = [0, 3, 6].map(v => project(t + v, 3) + h / 2);
-        const area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
-        const x0 = Math.max(0, Math.floor(Math.min(...x))), x1 = Math.min(w - 1, Math.floor(Math.max(...x)));
-        const y0 = Math.max(0, Math.floor(Math.min(...y))), y1 = Math.min(h - 1, Math.floor(Math.max(...y)));
-        for (let py = y0; py <= y1; py++) {
-            for (let px = x0; px <= x1; px++) {
-                const [sx, sy] = [px + 0.5, py + 0.5];
-                const e = i => {
-                    const j = (i + 1) % 3;
-                    return (x[j] - x[i]) * (sy - y[i]) - (y[j] - y[i]) * (sx - x[i]);
-                };
-                const [a, b, c] = [e(0), e(1), e(2)];
-                if (area > 0 ? a >= 0 && b >= 0 && c >= 0 : a <= 0 && b <= 0 && c <= 0) {
-                    drawn[py * w + px] = 1;
+    const { scale, distance } = fit;
+    const at = new Float64Array(triangles.length / 3 * 2);
+    for (let i = 0, o = 0; i < triangles.length; i += 3) {
+        const x = triangles[i] - cx, y = triangles[i + 1] - cy, z = triangles[i + 2] - cz;
+        // What is nearer the camera is larger.
+        const near = scale / (1 - (m[6] * x + m[7] * y + m[8] * z) / distance);
+        at[o++] = near * (m[0] * x + m[1] * y + m[2] * z) + w / 2 - 0.5;
+        at[o++] = near * (m[3] * x + m[4] * y + m[5] * z) + h / 2 - 0.5;
+    }
+    for (let t = 0; t < at.length; t += 6) {
+        const xa = at[t], ya = at[t + 1], xb = at[t + 2], yb = at[t + 3],
+            xc = at[t + 4], yc = at[t + 5];
+        const side = (xb - xa) * (yc - ya) - (xc - xa) * (yb - ya) > 0 ? 1 : -1;
+        const x0 = Math.max(0, Math.ceil(Math.min(xa, xb, xc)));
+        const x1 = Math.min(w - 1, Math.floor(Math.max(xa, xb, xc)));
+        const y0 = Math.max(0, Math.ceil(Math.min(ya, yb, yc)));
+        const y1 = Math.min(h - 1, Math.floor(Math.max(ya, yb, yc)));
+        for (let y = y0; y <= y1; y++) {
+            for (let x = x0; x <= x1; x++) {
+                if (!drawn[y * w + x]
+                    && side * ((xb - xa) * (y - ya) - (yb - ya) * (x - xa)) >= 0
+                    && side * ((xc - xb) * (y - yb) - (yc - yb) * (x - xb)) >= 0
+                    && side * ((xa - xc) * (y - yc) - (ya - yc) * (x - xc)) >= 0) {
+                    drawn[y * w + x] = 1;
                 }
             }
         }
@@ -340,6 +366,63 @@ const extentsOf = frames => frames
     .map((frame, i) => ({ heading: headingOf(i, frames), extent: spriteExtent(frame) }))
     .filter(({ extent }) => extent);
 
+/** How far the camera stands, in lengths of the hull's reach: the usual, and
+ * what else is tried. Most of the original sprites fit 4 best. */
+const DISTANCE = 4;
+const OTHER_DISTANCES = [3, 6, 8];
+/** Another distance must overlap this much better: the outline says little
+ * about it. */
+const CLEARLY_BETTER = 0.01;
+/** Pixels a sprite reaches from its middle, below which its outline says too
+ * little to choose a distance by. */
+const SMALL_SPRITE = 16;
+/** Headings the overlap is measured at. */
+const SOME = 12;
+/** The camera's elevation is somewhere in here, in degrees. */
+const ELEVATIONS = [30, 75];
+
+/**
+ * Moves scale, centre and elevation a little at a time, for as long as the
+ * overlap gets better.
+ */
+function refine(start, score, reach, elevationKnown, oneView) {
+    let best = { ...start, overlap: score(start) };
+    // One picture does not say how far towards the camera the centre is.
+    const rows = projection({ heading: 0, bank: 0, ...start });
+    const ways = oneView ? [rows.slice(0, 3), rows.slice(3, 6)]
+        : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const moves = [
+        (fit, by) => ({ ...fit, scale: fit.scale * (1 + 0.03 * by) }),
+        ...ways.map(way => (fit, by) => ({
+            ...fit, center: fit.center.map((v, i) => v + 0.03 * by * reach * way[i]),
+        })),
+    ];
+    if (!elevationKnown) {
+        moves.push((fit, by) => ({
+            ...fit, elevation: Math.min(ELEVATIONS[1] * DEG, Math.max(
+                ELEVATIONS[0] * DEG, fit.elevation + 3 * DEG * by)),
+        }));
+    }
+    for (let step = 1; step > 0.1;) {
+        let moved = false;
+        for (const move of moves) {
+            for (const by of [step, -step]) {
+                const next = move(best, by);
+                next.overlap = score(next);
+                if (next.overlap > best.overlap) {
+                    best = next;
+                    moved = true;
+                    break;
+                }
+            }
+        }
+        if (!moved) {
+            step /= 2;
+        }
+    }
+    return best;
+}
+
 /**
  * Lays a model over its sprites.
  *
@@ -349,8 +432,12 @@ const extentsOf = frames => frames
  *     from the outline: a missile a few pixels long fits as well backwards.
  * @param elevation the camera's, in degrees, if it is known. One heading is
  *     not enough to find it from.
+ * @param poses the outline as its clips move it. The camera keeps its distance
+ *     from the farthest it reaches: a gate opens to several times its size.
+ * @returns `scale`, `center`, `elevation` (radians), `distance` (from the
+ *     camera to the centre) and the hull's `reach` (both in model units), `bank` (degrees) and `overlap`
  */
-export function fitModel(geometry, sprites, { yaw = 0, elevation } = {}) {
+export function fitModel(geometry, sprites, { yaw = 0, elevation, poses = [] } = {}) {
     const outline = {
         turning: hullPoints(geometry.turning),
         fixed: geometry.fixed.map(({ origin, triangles }) =>
@@ -362,32 +449,53 @@ export function fitModel(geometry, sprites, { yaw = 0, elevation } = {}) {
     if (views.length === 0) {
         throw new Error('its sprites are empty');
     }
-    const mean = (frames, fit, bank) => {
-        const step = Math.max(1, Math.floor(frames.length / 12));
-        const some = frames.map((f, i) => i).filter(i => i % step === 0);
-        return some.reduce((sum, i) => {
-            const heading = headingOf(i, frames);
-            return sum + overlap(turnedTo(geometry, heading, yaw, bank),
-                frames[i], fit, heading, bank);
-        }, 0) / some.length;
+    const mean = (frames, bank) => {
+        const step = Math.max(1, Math.floor(frames.length / SOME));
+        const some = frames.map((frame, i) => ({ frame, heading: headingOf(i, frames) }))
+            .filter((_, i) => i % step === 0)
+            .map(view => ({
+                ...view, triangles: turnedTo(geometry, view.heading, yaw, bank),
+            }));
+        return fit => some.reduce((sum, { frame, heading, triangles }) =>
+            sum + overlap(triangles, frame, fit, heading, bank), 0) / some.length;
     };
     if (elevation === undefined && views.length === 1) {
         elevation = 45;
     }
-    let best;
-    for (let e = elevation ?? 30; e <= (elevation ?? 75); e += 0.5) {
-        const candidate = fitAt(views, e * DEG, yaw);
-        if (!best || candidate.rms < best.rms) {
-            best = candidate;
+    let flat;
+    for (let e = elevation ?? ELEVATIONS[0]; e <= (elevation ?? ELEVATIONS[1]); e += 0.5) {
+        const candidate = fitExtents({
+            elevation: e * DEG, yaw, scale: 1, center: [0, 0, 0], distance: Infinity,
+        }, views);
+        if (!flat || candidate.rms < flat.rms) {
+            flat = candidate;
         }
     }
-    best.overlap = mean(sprites.normal, best, 0);
-    best.bank = 0;
+    const reach = Math.max(...[geometry, ...poses].map(pose => reachFrom(flat.center,
+        [pose.turning, ...pose.fixed.map(part => part.triangles)])));
+    const score = mean(sprites.normal, 0);
+    const from = distance => {
+        let start = { ...flat, distance: distance * reach };
+        for (let i = 0; i < 4; i++) {
+            start = fitExtents(start, views);
+        }
+        return refine(start, score, reach, elevation !== undefined,
+            views.length === 1);
+    };
+    let best = from(DISTANCE);
+    if (views.length > 1 && reach * flat.scale >= SMALL_SPRITE) {
+        const other = OTHER_DISTANCES.map(from)
+            .reduce((a, b) => b.overlap > a.overlap ? b : a);
+        if (other.overlap > best.overlap + CLEARLY_BETTER) {
+            best = other;
+        }
+    }
+    Object.assign(best, { bank: 0, reach });
     if (sprites.left) {
         // Left frames roll by -bank (model_renderer.ts pose).
         let bankBest = -Infinity;
         for (let bank = -30; bank <= 30; bank += 2) {
-            const score = mean(sprites.left, best, -bank * DEG);
+            const score = mean(sprites.left, -bank * DEG)(best);
             if (score > bankBest) {
                 [bankBest, best.bank] = [score, bank];
             }
@@ -395,6 +503,17 @@ export function fitModel(geometry, sprites, { yaw = 0, elevation } = {}) {
         best.bankOverlap = bankBest;
     }
     return best;
+}
+
+function reachFrom([cx, cy, cz], parts) {
+    let reach = 0;
+    for (const points of parts) {
+        for (let i = 0; i < points.length; i += 3) {
+            reach = Math.max(reach, Math.hypot(
+                points[i] - cx, points[i + 1] - cy, points[i + 2] - cz));
+        }
+    }
+    return reach;
 }
 
 /** Points as they stand in the model's own space at one heading: the parts
@@ -489,15 +608,9 @@ function multiply(a, b) {
     return out;
 }
 
-/**
- * Makes a model as small as a ship a few hundred pixels long needs.
- *
- * @param engineMaterials names of materials to keep apart, for a file
- *     without tags.
- */
-export async function shrink(document, {
-    triangles: target = 20000, textureSize = 512, engineMaterials = [],
-} = {}) {
+/** Makes a model as small as a ship a few hundred pixels long needs. */
+export async function shrink(document,
+    { triangles: target = 20000, textureSize = 512 } = {}) {
     const root = document.getRoot();
     // The modeller's own notes are not for the game.
     for (const property of [root, ...root.listScenes(), ...root.listNodes(),
@@ -530,7 +643,6 @@ export async function shrink(document, {
         // share one.
         paletteExcept(material => material.getExtras().nova_layer
             || glowing.has(material)
-            || engineMaterials.includes(material.getName())
             // The palette overlooks these two, and drops their coordinates.
             || material.getNormalTexture() || material.getOcclusionTexture()),
     );

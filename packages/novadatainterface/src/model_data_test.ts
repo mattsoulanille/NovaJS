@@ -1,34 +1,41 @@
-import { parseModelData } from "./model_data.js";
+import "jasmine";
+import { modelDataOf } from "./model_data.js";
+import { checkModel } from "./model_tags.js";
 
-describe("parseModelData", () => {
-    it("fills in what a hand-written file leaves out", () => {
-        const model = parseModelData("shuttle", {
-            file: "shuttle", scale: 2,
-            replaces: { spriteSheets: ["nova:1000"] },
+describe("modelDataOf", () => {
+    it("fills in what a file leaves out", () => {
+        const { tags } = checkModel({
+            asset: { version: "2.0" }, scene: 0,
+            scenes: [{ nodes: [], extras: { nova_scale: 2.5 } }],
         });
-        expect(model.id).toBe("shuttle");
-        expect(model.name).toBe("shuttle");
-        expect(model.elevation).toBe(45);
-        expect(model.center).toEqual([0, 0, 0]);
-        expect(model.replaces).toEqual(
-            { spriteSheets: ["nova:1000"], weapons: [] });
-        expect(model.engineMaterials).toEqual([]);
+        expect(modelDataOf("nova:1000", "Shuttle", tags)).toEqual(
+            jasmine.objectContaining({
+                id: "nova:1000", name: "Shuttle", frames: "headings",
+                scale: 2.5, elevation: 45, center: [0, 0, 0], bank: 0,
+                exposure: 1, distance: undefined, layers: [], clips: [],
+            }));
     });
 
-    it("names the field that is wrong", () => {
-        const good = { file: "a", scale: 1 };
-        const bad: Array<[object, RegExp]> = [
-            [{ scale: 1 }, /"file"/],
-            [{ file: "a" }, /"scale"/],
-            [{ ...good, scale: 0 }, /"scale"/],
-            [{ ...good, elevation: 0 }, /"elevation"/],
-            [{ ...good, bank: "10" }, /"bank"/],
-            [{ ...good, center: [0, 0] }, /"center"/],
-            [{ ...good, replaces: { weapons: [135] } }, /"replaces.weapons"/],
-        ];
-        for (const [raw, message] of bad) {
-            expect(() => parseModelData("x", raw)).toThrowError(message);
-        }
-        expect(() => parseModelData("x", null)).toThrowError(/JSON object/);
+    it("keeps the camera's distance and the exposure", () => {
+        const { tags, errors } = checkModel({
+            asset: { version: "2.0" }, scene: 0,
+            scenes: [{
+                nodes: [], extras: {
+                    nova_scale: 1, nova_distance: 40, nova_exposure: 0.79,
+                },
+            }],
+        });
+        expect(errors.filter(e => e.includes("the scene"))).toEqual([]);
+        expect(modelDataOf("nova:1000", "Shuttle", tags)).toEqual(
+            jasmine.objectContaining({ distance: 40, exposure: 0.79 }));
+    });
+
+    it("refuses an exposure out of reason", () => {
+        const { errors } = checkModel({
+            asset: { version: "2.0" }, scene: 0,
+            scenes: [{ nodes: [], extras: { nova_scale: 1, nova_exposure: 9 } }],
+        });
+        expect(errors).toContain(
+            "the scene: nova_exposure must be from 0.25 to 4, not 9");
     });
 });

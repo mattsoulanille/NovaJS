@@ -15,6 +15,7 @@
  * Works on anything shaped like a FileSystemDirectoryHandle, so specs can
  * hand it a fake tree.
  */
+import { isModelsFolder, modelNumber } from 'novaparse/plugin_models';
 import type { BlobDataEntry } from 'novaparse/data_source';
 
 export interface FileLike {
@@ -57,7 +58,8 @@ async function children(dir: DirectoryLike): Promise<(FileLike | DirectoryLike)[
 /**
  * Every file the loader may read, as blob-source entries under the
  * canonical folder names (see the header). Dot-files are left out (the
- * loader would skip them); so are folders deeper than the loader looks.
+ * loader would skip them); so are folders deeper than the loader looks. A
+ * plug-in's 3D models (docs/model_assets.md 2.3) are listed too.
  */
 export async function listFolderFiles(layout: FolderLayout): Promise<BlobDataEntry[]> {
     const entries: BlobDataEntry[] = [];
@@ -82,8 +84,15 @@ export async function listFolderFiles(layout: FolderLayout): Promise<BlobDataEnt
                 await addFile(child, `${PLUG_INS}/${child.name}`);
             } else {
                 for (const inner of await children(child)) {
+                    const path = `${PLUG_INS}/${child.name}/${inner.name}`;
                     if (inner.kind === 'file') {
-                        await addFile(inner, `${PLUG_INS}/${child.name}/${inner.name}`);
+                        await addFile(inner, path);
+                    } else if (isModelsFolder(inner.name)) {
+                        for (const model of await children(inner)) {
+                            if (model.kind === 'file' && modelNumber(model.name) !== undefined) {
+                                await addFile(model, `${path}/${model.name}`);
+                            }
+                        }
                     }
                 }
             }

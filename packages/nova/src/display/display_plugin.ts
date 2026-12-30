@@ -26,6 +26,7 @@ import { PackedProjectilePlugin } from "./packed_projectile_renderer.js";
 import { PlanetCornersPlugin } from "./planet_corners_plugin.js";
 import { ProjectileFadePlugin } from "./projectile_fade_plugin.js";
 import { ProjectileSpinPlugin } from "./projectile_spin_plugin.js";
+import { ModelDrawPlugin } from "./models/model_draw_plugin.js";
 import { MissionInfoPlugin } from "./mission_info_plugin.js";
 import { StellarSetStringPlugin } from "./stellar_set_string_plugin.js";
 import { MissionSetStringPlugin } from "./mission_set_string_plugin.js";
@@ -239,6 +240,7 @@ export const Display: Plugin = {
         // triggers emit.
         await add(UiSoundTriggersPlugin);
         await add(ShipAnimationPlugin);
+        await add(ModelDrawPlugin);
         await add(JumpFadePlugin);
         // Last, so the cursor's container sits on top of the whole view.
         await add(CursorPlugin);
@@ -256,6 +258,7 @@ export const Display: Plugin = {
         };
         await remove(CursorPlugin);
         await remove(JumpFadePlugin);
+        await remove(ModelDrawPlugin);
         await remove(ShipAnimationPlugin);
         await remove(UiSoundTriggersPlugin);
         await remove(CloakSoundPlugin);

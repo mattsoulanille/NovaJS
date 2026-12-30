@@ -52,7 +52,7 @@ builds.push(esbuild.build({
 }));
 
 // The 3D model renderer (three.js), imported by the game bundle only once
-// a display pack has a model to draw (display/models/model_library.ts).
+// a plug-in has a model to draw (display/models/model_library.ts).
 builds.push(esbuild.build({
     entryPoints: [path.join(__dirname, 'src/display/models/model_renderer.ts')],
     outfile: path.join(__dirname, 'dist/src/display/model_renderer_bundle.js'),

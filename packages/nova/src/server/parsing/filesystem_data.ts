@@ -7,7 +7,6 @@ import { MissionData } from "novadatainterface/mission_data";
 import { PlayerStartData } from "novadatainterface/player_start_data";
 import { CicnImageData } from "novadatainterface/cicn_image";
 import { PpatImageData } from "novadatainterface/ppat_image";
-import { ModelData, ModelFileData } from "novadatainterface/model_data";
 import { ExplosionData } from "novadatainterface/explosion_data";
 import { GameDataInterface } from "novadatainterface/game_data_interface";
 import { Gettable } from "novadatainterface/gettable";
@@ -81,20 +80,13 @@ const Paths = {
     Nebula: { path: "Nebula", extension: "json" } as PathInfo,
     Dialog: { path: "Dialog", extension: "json" } as PathInfo,
     TitleScreen: { path: "TitleScreen", extension: "json" } as PathInfo,
-    Model: { path: "Model", extension: "json" } as PathInfo,
-    ModelFile: { path: "ModelFile", extension: "glb" } as PathInfo,
 };
 
 class FilesystemData implements GameDataInterface {
     public ids: Promise<NovaIDs>;
     public data: NovaDataInterface;
 
-    /**
-     * @param types the only resource types served, when given: a directory
-     * whose other types must not be read (display_packs.ts).
-     */
-    constructor(private rootPath: string,
-        private readonly types?: ReadonlySet<string>) {
+    constructor(private rootPath: string) {
         this.data = {
             Asteroid: this.getFunction<AsteroidData>(Paths.Asteroid),
             Ship: this.getFunction<ShipData>(Paths.Ship),
@@ -130,8 +122,13 @@ class FilesystemData implements GameDataInterface {
             Nebula: this.getFunction<NebulaData>(Paths.Nebula),
             Dialog: this.getFunction<DialogData>(Paths.Dialog),
             TitleScreen: this.getFunction<TitleScreenData>(Paths.TitleScreen),
-            Model: this.getFunction<ModelData>(Paths.Model),
-            ModelFile: this.getFunction<ModelFileData>(Paths.ModelFile),
+            // Only plug-ins have models.
+            Model: new Gettable(async id => {
+                throw new NovaIDNotFoundError(`No Model object file for id ${id}`);
+            }),
+            ModelFile: new Gettable(async id => {
+                throw new NovaIDNotFoundError(`No ModelFile object file for id ${id}`);
+            }),
         }
         this.ids = this.buildIDs();
     }
@@ -147,11 +144,6 @@ class FilesystemData implements GameDataInterface {
                 // resource type's directory; a trailing separator on the
                 // prefix stops a sibling dir that merely shares the prefix
                 // (e.g. "Ship" vs "Ship2") from slipping through.
-                if (this.types && !this.types.has(p.path)) {
-                    reject(new NovaIDNotFoundError(
-                        `${p.path} is not served from ${this.rootPath}`));
-                    return;
-                }
                 const filePath = path.resolve(typeDir, id + "." + p.extension);
                 if (filePath !== typeDir && !filePath.startsWith(typeDir + path.sep)) {
                     reject(new Error("Invalid resource id"));
@@ -172,11 +164,8 @@ class FilesystemData implements GameDataInterface {
                             if (p.extension == "json") {
                                 fulfill(JSON.parse(contents.toString('utf8')) as T)
                             }
-                            else if (p.extension == "png" || p.extension == "glb") {
-                                // A copy: a Buffer may be a view of a
-                                // larger pool.
-                                fulfill(contents.buffer.slice(contents.byteOffset,
-                                    contents.byteOffset + contents.byteLength) as T);
+                            else if (p.extension == "png") {
+                                fulfill(contents.buffer as T);
                             }
                             else {
                                 reject("Unsupported");
@@ -223,15 +212,12 @@ class FilesystemData implements GameDataInterface {
             Nebula: await this.buildIDsForPath(Paths.Nebula),
             Dialog: await this.buildIDsForPath(Paths.Dialog),
             TitleScreen: await this.buildIDsForPath(Paths.TitleScreen),
-            Model: await this.buildIDsForPath(Paths.Model),
-            ModelFile: await this.buildIDsForPath(Paths.ModelFile),
+            Model: [],
+            ModelFile: [],
         }
     }
 
     buildIDsForPath(p: PathInfo): Promise<string[]> {
-        if (this.types && !this.types.has(p.path)) {
-            return Promise.resolve([]);
-        }
         return new Promise((fulfill, reject) => {
             fs.readdir(path.join(this.rootPath, p.path), function(error, files) {
                 if (error) {

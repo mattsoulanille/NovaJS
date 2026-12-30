@@ -11,6 +11,7 @@ import {
     buildDataContents, DataFileDigester, digestFileBytes, PlannedDataFile, planDataFiles,
     ResourceDigest, summarizeDataContents,
 } from 'novaparse/data_fingerprint';
+import { modelNumber } from 'novaparse/plugin_models';
 import type { PluginResources } from 'novaparse/data_manifest';
 import type { NovaSubPaths } from 'novaparse/id_space_handler';
 import type { DataFingerprintJson } from '../../common/game_data_routes.js';
@@ -221,7 +222,8 @@ export async function fingerprintScenario(listed: ListedScenario): Promise<Mount
         // Not game data: skipped by name (a readme, a picture...), or with
         // bytes that are no resource file, or unparseable.
         skipped: [
-            ...entries.map(e => e.path).filter(p => !plan.some(f => f.path === p)),
+            ...entries.map(e => e.path).filter(p => !plan.some(f => f.path === p)
+                && modelNumber(p.split('/').pop()!) === undefined),
             ...[...unreadable],
         ],
         timings: {

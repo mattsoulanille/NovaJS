@@ -26,32 +26,8 @@ const light = (rgba, i) => 0.2126 * LINEAR[rgba[i]] + 0.7152 * LINEAR[rgba[i + 1
  * over the other, the second added.
  */
 window.previewModel = async job => {
-    const bytes = await (await fetch(job.model)).arrayBuffer();
-    const model = await renderer.load(bytes, job.data);
-    // Sprite pixels a side: the model at any angle, or the largest sprite.
-    const cell = 2 * Math.ceil(
-        Math.max(job.room / 2, model.reach * job.data.scale) + 1);
+    const { cell, draw } = await open(job);
     const zoom = Math.max(1, Math.min(4, Math.floor(260 / cell)));
-
-    /** The model at `zoom` pixels a sprite pixel: premultiplied RGBA. */
-    const draw = (pose, layer, zoom = 1) => {
-        const size = cell * zoom;
-        const texture = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA,
-            gl.UNSIGNED_BYTE, null);
-        renderer.draw(model, job.data.scale * zoom,
-            [{ pose, layer, target: { texture, x: 0, y: 0, size } }]);
-        const framebuffer = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
-            gl.TEXTURE_2D, texture, 0);
-        const rgba = new Uint8ClampedArray(size * size * 4);
-        gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
-        gl.deleteFramebuffer(framebuffer);
-        gl.deleteTexture(texture);
-        return rgba;
-    };
 
     // ── The picture ────────────────────────────────────────────────────
     const { rows } = job;
@@ -97,19 +73,7 @@ window.previewModel = async job => {
     // ── The numbers ────────────────────────────────────────────────────
     const result = { png: picture.toDataURL('image/png').split(',')[1], glows: {} };
     if (job.hull.length) {
-        // Where both are solid: an edge the fit leaves over says nothing
-        // about the paint.
-        let ours = 0, theirs = 0;
-        for (const { pose, sprite } of job.hull) {
-            const model = straight(draw(pose)), wanted = centred(sprite, cell);
-            for (let i = 0; i < model.length; i += 4) {
-                if (model[i + 3] > 127 && wanted[i + 3] > 127) {
-                    ours += light(model, i);
-                    theirs += light(wanted, i);
-                }
-            }
-        }
-        result.brightness = theirs > 0 ? ours / theirs : undefined;
+        result.brightness = hullBrightness(job, cell, draw);
     }
     for (const [layer, views] of Object.entries(job.glows)) {
         // How much light, and how far apart the middles of it are.
@@ -144,6 +108,75 @@ window.previewModel = async job => {
     }
     return result;
 };
+
+/** How bright the model's hull is beside the sprites'. */
+function hullBrightness(job, cell, draw) {
+    // Where both are solid: an edge the fit leaves over says nothing
+    // about the paint.
+    let ours = 0, theirs = 0;
+    for (const { pose, sprite } of job.hull) {
+        const model = straight(draw(pose)), wanted = centred(sprite, cell);
+        for (let i = 0; i < model.length; i += 4) {
+            if (model[i + 3] > 127 && wanted[i + 3] > 127) {
+                ours += light(model, i);
+                theirs += light(wanted, i);
+            }
+        }
+    }
+    return theirs > 0 ? ours / theirs : undefined;
+}
+
+/** Halves the range the exposure is in until it is known to 1%. */
+window.matchExposure = async job => {
+    const { cell, draw } = await open(job);
+    const at = exposure => {
+        job.data.exposure = exposure;
+        return hullBrightness(job, cell, draw);
+    };
+    let [low, high] = [job.least, job.most];
+    if (!(at(high) > at(low) * 1.1)) {
+        return {}; // Black sprites, or it shines by itself.
+    }
+    while (high / low > 1.01) {
+        const middle = Math.sqrt(low * high);
+        if (at(middle) < 1) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    return { exposure: Math.sqrt(low * high) };
+};
+
+/** Loads the job's model.
+ * @returns `cell`, sprite pixels a side: the model at any angle, or the largest
+ *     sprite; and `draw` */
+async function open(job) {
+    const bytes = await (await fetch(job.model)).arrayBuffer();
+    const model = await renderer.load(bytes, job.data);
+    const cell = 2 * Math.ceil(
+        Math.max(job.room / 2, model.reach * job.data.scale) + 1);
+    /** The model at `zoom` pixels a sprite pixel: premultiplied RGBA. */
+    const draw = (pose, layer, zoom = 1) => {
+        const size = cell * zoom;
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA,
+            gl.UNSIGNED_BYTE, null);
+        renderer.draw(model, job.data.scale * zoom,
+            [{ pose, layer, target: { texture, x: 0, y: 0, size } }]);
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+            gl.TEXTURE_2D, texture, 0);
+        const rgba = new Uint8ClampedArray(size * size * 4);
+        gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+        gl.deleteFramebuffer(framebuffer);
+        gl.deleteTexture(texture);
+        return rgba;
+    };
+    return { cell, draw };
+}
 
 function decode(base64) {
     return Uint8ClampedArray.from(atob(base64), c => c.charCodeAt(0));

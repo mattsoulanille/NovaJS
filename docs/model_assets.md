@@ -1,8 +1,8 @@
 # 3D model assets: specification
 
 Status: **agreed 2026-12-27.** The tool checks, previews and finishes files
-(1.13, 2.1). The game does not read them yet, and cannot bake new art. It
-replaces the experimental Display Packs (`docs/display_packs.md`).
+(1.13, 2.1), and the game reads and draws them (2.3 to 2.6). Nothing bakes new
+art yet, and the maintainer has still to judge the light by eye (1.9).
 
 A NovaJS plug-in is an ordinary Nova plug-in. It may also hold 3D models. A
 model is a better picture of a sprite sheet (`rlëD`) that the data already
@@ -70,6 +70,7 @@ Custom Properties* (`export_extras=True`). Every tag starts with `nova_`.
 | `nova_order` | empty | 1 to 4 | 1.7 |
 | `nova_scale`, `nova_bank`, `nova_headings` | scene | numbers | 1.3 |
 | `nova_elevation` | scene | degrees | 1.8 |
+| `nova_distance`, `nova_exposure` | scene | numbers, set by the tool | 1.9, 2.1 |
 | `nova_frames` | scene | `headings`, `loop`, `gate`, `static` | 1.8 |
 
 An unknown `nova_` tag or value is an error, so a typing mistake is caught.
@@ -141,7 +142,7 @@ and ignores the clip's length in seconds.
 | Clip | Starts at | Ends at | The game plays it |
 |---|---|---|---|
 | `loop` | any pose | the first pose that looks the same as the start | round and round |
-| `fold` | open, as it flies and fires | folded | see below |
+| `fold` | open | folded | see below |
 | `open` | closed | open | gates only (1.8) |
 
 Any other clip is an error. A ship has `loop` or `fold`, not both: Nova allows
@@ -162,7 +163,7 @@ Manticore, Cargo Drone, Hyperioid, Aurora Cruiser, Aurora Thunderforge.
 
 | Ship | Folded | Open |
 |---|---|---|
-| Argosy, Pirate Argosy | while jumping, landing and taking off | the rest of the time |
+| Argosy, Pirate Argosy | the rest of the time | while jumping |
 | Asteroid Miner | at rest | before it fires. Its guns wait until it is fully open |
 
 **Smoothness.** The original steps through three or six sprites a loop. A model
@@ -257,74 +258,47 @@ not turn with the ship. Directions point from the ship to the light: right on
 the screen, up out of the plane of flight, down the screen. (These are glTF's
 axes for a ship whose nose points right.)
 
-There are two sets of numbers. The first is what the game and the tool's preview
-draw with **now**. The second is the **recommended baseline** for comparing a
-model with its sprites. It is an experimental target that neither draws yet.
-
-*In use now:*
-
 | Light | Direction | Colour (sRGB) | Strength |
 |---|---|---|---|
-| Key | (-0.57, 0.6, -0.55): upper left, 37 degrees above the plane | `#fff4e8` | 4.2 |
-| Fill | (1, 0.6, 0.8) | `#9fb8e0` | 0.35 |
-| Surroundings | three.js `RoomEnvironment` | | 0.1 |
-
-Both are parallel lights in three.js units, the same as a Blender sun's
-strength. No shadows are cast. The result is multiplied by 0.6, goes through an
-ACES film curve (Narkowicz's fit) and becomes ordinary 8-bit sRGB. There is no
-HDR output, so emission much above 1 only turns white.
-
-*Recommended baseline (experimental, not in the game or the tool):*
-
-| Light | Direction | Colour (sRGB) | Strength |
-|---|---|---|---|
-| Key | (-0.57, 0.6, -0.55), as now | `#fffcf9` | 4.55 |
-| Fill | (1, 0.6, 0.8), as now | `#e6eeff` | 0.22 |
+| Key | (-0.57, 0.6, -0.55): upper left, 37 degrees above the plane | `#fffcf9` | 4.55 |
+| Fill | (1, 0.6, 0.8) | `#e6eeff` | 0.22 |
 | Surroundings | three.js `RoomEnvironment` | | 0.108 |
 
-- **Shadows:** the hull casts the key light's shadow on itself. The tests used a
-  2048 x 2048 map with soft (PCF) edges.
-- **Camera:** perspective, 45 degrees above the plane, four times the model's
-  reach away. The nose is still +X. (Reach is the renderer's radius for the
-  model, measured from its centre.)
-- **Exposure:** the 0.6 and film curve above, times one number for each hull
-  that is the same at every heading and zoom. The format has no tag for it yet.
-- **Contrast, hull only:** after the film curve and the change to sRGB, multiply
-  red, green and blue by `0.73 + 0.52 * smoothstep(0.37, 0.76, Y)` and clamp to
-  1. `Y` is `0.2126 R + 0.7152 G + 0.0722 B` of the sRGB values, from 0 to 1.
-- **Glows** stay separate layers (1.4): no key, fill, surroundings or contrast
-  curve.
-- **No sharpening.**
+Both are parallel lights in three.js units, the same as a Blender sun's
+strength.
 
-These are practical settings for drawing at high resolution. They are not the
-settings Nova's artists used, which are not known. The evidence is in 2.1. Do
-not change the common light, or give one ship its own, because of a highlight:
-look at the shadows and at opposite headings first.
+- **Shadows:** the hull casts the key light's shadow on itself. Blended
+  materials cast none.
+- **Camera:** perspective, so the near end of a ship is drawn larger than the
+  far one. The tool finds how far away it stands and how high. Most ships fit
+  best at four times the hull's reach (its radius, measured from the centre)
+  and about 45 degrees.
+- **Exposure:** the three lights are multiplied by `nova_exposure`, one number for
+  each hull that is the same at every heading. The tool finds it. What glows by
+  itself does not change with it.
+- **Film curve:** the result times 0.6, then ACES (Narkowicz's fit), then ordinary 8-bit sRGB. There is no
+  HDR output, so emission much above 1 only turns white.
+- **Contrast:** then red, green and blue are multiplied by
+  `0.73 + 0.52 * smoothstep(0.37, 0.76, Y)` and clamped to 1. `Y` is
+  `0.2126 R + 0.7152 G + 0.0722 B` of the sRGB values, from 0 to 1.
+- **Glows** (1.4) are separate pictures: no key, fill, surroundings, exposure or
+  contrast.
 
-The numbers printed by the tool, and those below, are for the light in use now.
+The light is a fit to the sprites (2.1), not the settings Nova's artists used,
+which are not known. Do not change it, or give one ship its own, because of a
+highlight: look at the shadows and at opposite headings first.
 
-**Match the sprites' brightness with the materials, not the light.** The tool
-prints a model's brightness as a fraction of its sprites'. Aim for 0.85 to
-1.15. Across the 65 ships there are models of, the middle value is 0.90, but
-single ships run from 0.47 to 3.09 and only 22 are in that range. No change of
-the common light narrows that.
+**Brightness.** The tool sets a hull's exposure, from 0.25 to 4, so that it is as
+bright as its sprites. An exposure near 1 means the paint is about right. Below
+0.5 or above 2 the tool warns that it is not: change the materials.
 
 **Go easy on metal.** A metallic surface shows only what it reflects, and in
-space there is little to reflect, so it goes dark. The project's own viewer has
-seven times as much ambient light and hides this. Setting the metallic value to
-0, with nothing else changed:
-
-| Ship | Brightness now | With no metal |
-|---|---|---|
-| IDA Frigate | 0.62 | 0.87 |
-| Starbridge | 0.59 | 0.75 |
-
-Do not answer this by lowering the metal of every material. Decide for each one
-what it is: paint has a metallic value near 0, and bare metal keeps its high
-value. Then adjust the base colours. The recommended baseline has about as
-little to reflect as the light in use now, so this holds for both. The tool's
-preview (1.13) draws with the game's own renderer, and so shows the light in use
-now.
+space there is little to reflect, so it goes dark. The modelling project's own
+viewer has seven times as much ambient light and hides this. Do not answer it by
+lowering the metal of every material. Decide for each one what it is: paint has a
+metallic value near 0, and bare metal keeps its high value. Then adjust the base
+colours. The tool's preview (1.13) draws with the game's own renderer, camera and
+light.
 
 ## 1.10 Size
 
@@ -354,7 +328,7 @@ list (`triangles`).
       windows are not.
 - [ ] Clips named `loop`, `fold` or `open`; `loop` is one repeat; `fold` starts
       open and `open` starts closed.
-- [ ] Brightness between 0.85 and 1.15 in the tool's preview.
+- [ ] No warning from the tool that it is too dark or too bright.
 - [ ] Fixed parts tagged.
 - [ ] No lights, cameras, skins, morph targets or external files.
 - [ ] Checked at game size on black, at eight headings, beside the sprites.
@@ -405,7 +379,7 @@ new. `check` takes a few seconds and lists mistakes and warnings. `preview` take
 about half a minute and also writes a picture: the model above its sprites, with
 each glow, both banks and the clip. It prints:
 
-- the brightness, to be between 0.85 and 1.15;
+- the exposure it chose and the brightness that gives, which should be 1 (1.9);
 - how much light each glow gives and how far it is from the sprites' glow;
 - a warning if a `loop` does not end where it starts or holds several repeats,
   or if a `fold` looks backwards.
@@ -450,8 +424,7 @@ because a new ship's pictures are looked up under its plug-in's name.
 
 ## 2.1 The tool
 
-`packages/nova/scripts/model_tool.mjs`. (`import_models.mjs` still makes the old
-Display Packs, and goes when they do.) Input: `.glb` files from part 1, and
+`packages/nova/scripts/model_tool.mjs`. Input: `.glb` files from part 1, and
 which ship, weapon or stellar each one is for. For every model it:
 
 1. **Checks** the file against part 1 and stops on an error, naming the object.
@@ -460,8 +433,12 @@ which ship, weapon or stellar each one is for. For every model it:
 2. **Shrinks** it. Tagged objects and materials, clip targets, fixed parts and
    mounts are never merged with anything untagged.
 3. **Fits or bakes:**
-   - *Replacement:* finds the scale, elevation, centre and roll that lay the
-     model over the existing sheet, and prints the overlap. Only the hull's
+   - *Replacement:* finds the scale, elevation, distance, centre and roll that
+     lay the model over the existing sheet, and prints the overlap. The camera
+     is four hull reaches away unless 3, 6 or 8 overlap at least one point
+     better, and always for a small sprite or a single picture, whose outline
+     says too little. Then it finds the exposure, with the game's renderer, so
+     it needs Chrome. Only the hull's
      outline is measured: tagged objects are left out, and the glow sheets are
      never fitted.
    - *New art:* renders the sheets (2.2).
@@ -470,8 +447,13 @@ which ship, weapon or stellar each one is for. For every model it:
 
 | Tag | Meaning |
 |---|---|
-| `nova_scale`, `nova_elevation`, `nova_center`, `nova_bank` | How the model is held. `nova_center` is the point, in glTF axes, drawn at the sprite's centre. |
+| `nova_scale`, `nova_elevation`, `nova_center`, `nova_bank` | How the model is held. `nova_center` is the point, in glTF axes, drawn at the sprite's centre, where the scale holds. |
+| `nova_distance` | From the camera to `nova_center`, in model units. Without it the game uses four times the hull's reach. |
+| `nova_exposure` | What the light on the hull is multiplied by, from 0.25 to 4. Without it, 1. |
 | `nova_sheet_hash` | The first 16 hex digits of the SHA-256 of the `rlëD` resource's data: the digest the data fingerprint already uses. |
+
+`refit` does steps 3 and 4 alone, for a finished file whose source is not at
+hand. Everything in the file but those tags stays byte for byte the same.
 
 It must give the same output for the same input, so a plug-in can be rebuilt.
 
@@ -481,35 +463,28 @@ renderer, and prints the brightness: the mean linear luminance of the model over
 sprites, where both are opaque. The modeller runs it, so it must work from a
 NovaJS checkout and a `.glb` alone, without a game server.
 
-### Starbridge preview study (ship 133, experimental)
+### Evidence for the camera
 
-The tool fitted 47° with an orthographic camera. At that elevation, mild
-perspective (camera distance four times the renderer's model reach) narrowed
-the nose-down hull from 93 to 86 preview pixels. The sprite is 78 pixels
-wide. The wings reached 98% of their span about 63% of the way back from the
-nose, matching the sprite. Closer cameras distorted other headings.
+63 stock ships were fitted at eight headings from each distance, with scale,
+centre and elevation solved again every time. The distance is in hull reaches,
+and the overlap is the mean over all the ships:
 
-With that perspective, lowering the camera to 39° mostly hid the far wing.
-Measured from the midpoint of the blue exhaust trails, the side silhouette
-extended 16 pixels above and 46 below, versus 16 and 50 in the sprite.
-The nose-down hull shortened to 96 pixels against the sprite's 105.
-Of seven elevations from 30° to 47°, 47° gave the highest mean silhouette
-overlap across eight headings with scale and centre held fixed. Check wing
-droop and engine height before changing the default camera. A perspective
-fit would need to solve for scale and centre again.
+| Distance | Overlap | Best for |
+|---|---|---|
+| no perspective | 81.3% | 2 ships |
+| 8 | 85.0% | 1 |
+| 6 | 85.9% | 6 |
+| **4** | **87.3%** | **30** |
+| 3 | 86.7% | 24 |
+| 2.2 | 83.3% | 0 |
 
-For the less metallic Starbridge, a steeper hull tone curve came closer to
-the sprite than increasing the key light and reducing fill. The 10th, 50th
-and 90th grayscale percentiles across eight idle views were 26/104/234
-with the curve, 30/137/208 with stronger lighting and 24/107/231 in the
-sprites. The curve multiplied sRGB by
-`0.73 + 0.52 * smoothstep(0.37, 0.76, y)`, where `y` is normalized sRGB
-luma, before premultiplication. Glow layers were unchanged. These are
-preview diagnostics for one ship. Keep the linear brightness check in 1.9.
+The fitted elevation settles at 45 to 46 degrees as the camera comes nearer. So
+the original sprites were very probably rendered in perspective, from about four
+reaches away.
 
-### Evidence for the recommended light (experimental)
+### Evidence for the light
 
-The recommended baseline in 1.9 rests on two studies of the stock sprites.
+The light in 1.9 rests on two studies of the stock sprites.
 
 **Where the sprites are bright.** In 61 of the 65 distinct stock hull sheets,
 measured over 2,604 level headings, the broad shading averages out above and to
@@ -535,18 +510,17 @@ grayscale percentiles, on a scale of 0 to 255. Lower is closer.
 | Auroran Carrier | 19.3 | 34.9 | 17.1 | 19.8 |
 | **Mean** | **18.4** | **22.0** | **24.4** | **26.3** |
 
-"Balanced" is the recommended baseline. "Frontal" moves the key to
+"Balanced" is the light in 1.9. "Frontal" moves the key to
 (-0.80, 0.63, 0.21). "Broad" spreads the key over five directions.
 
-The comparison favours the baseline: each ship's exposure was fitted under it
+The comparison favours it: each ship's exposure was fitted under it
 and then kept for the other three. Even so, broad balanced was closer on the
 Patrol Boat and frontal on the Auroran Carrier. The score says nothing about
 where highlights fall, and four ships are a small sample.
 
-**Before the game can draw it** the renderer needs self-shadows, the perspective
-camera (with the fit solved again for it), the contrast curve, and a place to
-keep each hull's exposure. The cost of the shadow map has to be measured. The
-brightness figures in 1.9 then have to be taken again.
+**The contrast curve** came from the Starbridge: it brought the 10th, 50th and
+90th grayscale percentiles to 26/104/234, against 24/107/231 in the sprites and
+30/137/208 with a stronger key and less fill.
 
 ## 2.2 Baking new sheets
 
@@ -626,7 +600,7 @@ game, as it does today. A tag for that can come later.)
   the hull's depth and added with the brightness the sprite layers use now.
 - `loop` is drawn from time instead of steps, at the `shän`'s speed: one clip
   per pass over the base sets, or over the alt sheet's sets for a ship that
-  spins that way. (The experimental build steps through the sprites' few poses.)
+  spins that way.
 - `fold` follows the fold's progress, which is already continuous. Whether the
   ship may fire stays with the simulation.
 - `gate` and `loop` on stellars: the position comes from the sprite frame the
@@ -634,8 +608,12 @@ game, as it does today. A tag for that can come later.)
   or first-frame-between orders (`spöb` Flags2) are not smoothed.
 - A model replaces the hull sheet and the alt sheet (the Aurora Thunderforge's
   drum), so it must include both.
-- Models with a clip are drawn each frame, not cached: every heading
-  at every step does not fit in memory. Others keep the cache.
+- Models with a clip or a fixed part are drawn for each ship at its exact pose,
+  whenever that changes, not cached: every heading at every step does not fit in
+  memory. A small model that loops without turning, such as an asteroid, and
+  every model without a clip keep the cache.
+- A glow the model lacks stays the sprite's. A shot has no glow sprites, so its
+  model's layers are always lit.
 - `shän` flags 0x0001 and 0x0002 together light the engines while a ship turns.
   The parser reads that but the display ignores it today. The Architeuthis uses
   it, so it has to be added, for sprites too.
@@ -653,14 +631,13 @@ drawn. It never stops the data from loading.
 ## 2.8 Order of work
 
 1. The checker, the tags and the preview in the tool; layers, fixed parts and
-   exact clip positions in the renderer. **Done.** The display does not ask the
-   renderer for the layers and the in-between positions yet: that comes with
-   step 3.
-2. Settle the light. The recommended baseline in 1.9 is the candidate, and is
-   not in the renderer yet (2.1 lists what it needs). Starbridge and IDA Frigate
-   beside the ships that already match; the maintainer judges by eye, and the
-   numbers in 1.9 are frozen. This comes before the modeller corrects the rest.
-3. Models read from plug-ins, the hash rule, and Display Packs removed.
+   exact clip positions in the renderer. **Done.**
+2. Settle the light and the camera. Both are in the renderer and the tool. The
+   maintainer judges them by eye in the game, and the numbers in 1.9 are then
+   frozen. This comes before the modeller corrects the rest.
+3. Models read from plug-ins, the hash rule, the glows and smooth clips in the
+   game, and Display Packs removed. **Done**, but for engines lit by turning
+   (2.6), which come with the Architeuthis.
 4. The stock ships of 1.12 as `.glb`-only plug-ins. Adjust the limits in 1.10 by
    what they show: the Thunderforge was the largest of the 74 experimental
    models (440,000 triangles, 7 MB) and the Asteroid Miner had 83 draws.

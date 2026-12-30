@@ -28,6 +28,9 @@ export const MODEL_LIMITS = {
     bytes: 8 * 1024 * 1024,
 };
 
+/** The least and the most a hull's light may be multiplied by. */
+export const MODEL_EXPOSURE = [0.25, 4] as const;
+
 /** Shots each kind of mount has (a shän's exit points). */
 const MOUNTS_PER_KIND = 4;
 
@@ -100,6 +103,10 @@ export interface ModelTags {
     scale?: number;
     /** Degrees above the plane of flight the camera looks from. */
     elevation?: number;
+    /** From the camera to the centre, in model units. */
+    distance?: number;
+    /** What the light on the hull is multiplied by. */
+    exposure: number;
     /** Degrees of roll in the banked pose; 0: it has none. */
     bank: number;
     headings: number;
@@ -176,7 +183,7 @@ export function checkModel(json: GltfJson,
     const error = (message: string) => { errors.push(message); };
     const warn = (message: string) => { warnings.push(message); };
     const tags: ModelTags = {
-        frames: "headings", bank: 0, headings: 36, layers: new Set(),
+        frames: "headings", exposure: 1, bank: 0, headings: 36, layers: new Set(),
         clips: new Set(), mounts: [], triangles: 0, materials: 0,
     };
     const nodes = json.nodes ?? [];
@@ -260,6 +267,10 @@ export function checkModel(json: GltfJson,
     tags.scale = number("nova_scale", "above 0", v => v > 0);
     tags.elevation = number("nova_elevation", "above 0 and at most 90",
         v => v > 0 && v <= 90);
+    tags.distance = number("nova_distance", "above 0", v => v > 0);
+    tags.exposure = number("nova_exposure",
+        `from ${MODEL_EXPOSURE.join(" to ")}`,
+        v => v >= MODEL_EXPOSURE[0] && v <= MODEL_EXPOSURE[1]) ?? 1;
     tags.bank = number("nova_bank", "from 0 to 90 degrees",
         v => v >= 0 && v < 90) ?? 0;
     tags.headings = number("nova_headings", "a whole number above 0",
@@ -498,7 +509,8 @@ const NODE_TAGS: readonly string[] =
     ["nova_layer", "nova_turn", "nova_mount", "nova_order"];
 const SCENE_TAGS: readonly string[] = [
     "nova_scale", "nova_bank", "nova_headings", "nova_frames",
-    "nova_elevation", "nova_center", "nova_sheet_hash",
+    "nova_elevation", "nova_distance", "nova_center", "nova_exposure",
+    "nova_sheet_hash",
 ];
 
 const FRAMES_ARE: Record<ModelFrames, string> = {

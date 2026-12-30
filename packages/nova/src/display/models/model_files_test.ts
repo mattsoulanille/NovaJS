@@ -8,7 +8,7 @@ interface Geometry {
     turning: Triangles;
     fixed: Array<{ origin: number[], triangles: Triangles }>;
 }
-interface Fit { scale: number, center: number[], elevation: number, bank: number, yaw: number, overlap: number }
+interface Fit { scale: number, center: number[], elevation: number, distance: number, bank: number, yaw: number, overlap: number }
 interface ModelFiles {
     geometryOf(document: Document): Geometry;
     fitModel(geometry: Geometry, sprites: { normal: unknown[], left?: unknown[] },
@@ -18,6 +18,7 @@ interface ModelFiles {
     turnedTo(geometry: Geometry, heading: number, yaw: number, bank: number): Triangles;
     shrink(document: Document, options?: object): Promise<{ draws: number }>;
     writeModel(document: Document): Promise<Uint8Array>;
+    withSceneTags(glb: Uint8Array, tags: object): Uint8Array;
 }
 const LIBRARY = "../../../../scripts/lib/model_files.mjs";
 const library = () => import(LIBRARY) as Promise<ModelFiles>;
@@ -111,7 +112,9 @@ describe("the model import tool", () => {
     it("finds the scale, camera and centre its sprites were drawn with", async () => {
         const { geometryOf, fitModel, maskOf, turnedTo } = await library();
         const geometry = geometryOf(ship());
-        const drawn = { scale: 9, elevation: 45 * DEG, yaw: 0, center: [0.7, 0.2, 0.1] };
+        const drawn = {
+            scale: 9, elevation: 45 * DEG, distance: 26, yaw: 0, center: [0.7, 0.2, 0.1],
+        };
         const size = { w: 140, h: 140 };
         const frame = (i: number, bank: number) => {
             const heading = i * 10 * DEG;
@@ -124,6 +127,8 @@ describe("the model import tool", () => {
         const fit = fitModel(geometry, { normal: frames(0), left: frames(-12 * DEG) });
         expect(fit.overlap).toBeGreaterThan(0.95);
         expect(fit.scale).toBeCloseTo(9, 0);
+        expect(fit.distance / 26).toBeGreaterThan(0.7);
+        expect(fit.distance / 26).toBeLessThan(1.3);
         expect(Math.abs(fit.elevation / DEG - 45)).toBeLessThan(2.1);
         expect(fit.bank).toBe(12);
         fit.center.forEach((v, i) =>
@@ -134,5 +139,21 @@ describe("the model import tool", () => {
         expect(one.elevation).toBeCloseTo(45 * DEG, 6);
         expect(one.scale).toBeCloseTo(9, 0);
         expect(one.overlap).toBeGreaterThan(0.95);
+    });
+
+    it("labels a finished file and changes nothing else in it", async () => {
+        const { writeModel, withSceneTags } = await library();
+        const before = await writeModel(ship());
+        const after = withSceneTags(before, { nova_scale: 3, nova_exposure: 1.25 });
+        const [was, is] = [glbJson(before), glbJson(after)];
+        expect(is.scenes![0]!.extras).toEqual(
+            { ...was.scenes![0]!.extras, nova_scale: 3, nova_exposure: 1.25 });
+        expect({ ...is, scenes: [] }).toEqual({ ...was, scenes: [] });
+        const rest = (glb: Uint8Array) => {
+            const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+            expect(view.getUint32(8, true)).toBe(glb.byteLength);
+            return Array.from(glb.subarray(20 + view.getUint32(12, true)));
+        };
+        expect(rest(after)).toEqual(rest(before));
     });
 });

@@ -107,8 +107,10 @@ export class DisplayAssetData implements DisplayAssetDataInterface {
             Nebula: this.addStructuredGettable<NebulaData>(NovaDataType.Nebula),
             Dialog: this.addStructuredGettable<DialogData>(NovaDataType.Dialog),
             TitleScreen: this.addStructuredGettable<TitleScreenData>(NovaDataType.TitleScreen),
-            Model: this.addStructuredGettable<ModelData>(NovaDataType.Model),
-            ModelFile: this.addModelFileGettable(),
+            Model: this.addModelGettable<ModelData>(NovaDataType.Model,
+                '.json', response => response.json()),
+            ModelFile: this.addModelGettable<ModelFileData>(NovaDataType.ModelFile,
+                '.glb', response => response.arrayBuffer()),
             Sound: this.addSoundGettable(),
         };
     }
@@ -248,19 +250,21 @@ export class DisplayAssetData implements DisplayAssetDataInterface {
         });
     }
 
-    /** Not through PIXI's loader, which has no use for a glTF. */
-    private addModelFileGettable(): Gettable<ModelFileData> {
-        const dataPrefix = this.getDataPrefix(NovaDataType.ModelFile);
+    /** Not through PIXI's loader: it takes a model's data, which has
+     * `frames`, for a sprite sheet, and has no use for a glTF. */
+    private addModelGettable<T>(dataType: NovaDataType, extension: string,
+        read: (response: Response) => Promise<unknown>): Gettable<T> {
+        const dataPrefix = this.getDataPrefix(dataType);
         return new Gettable(async (id: string) => {
             const response = await fetch(
-                urlJoin(dataPrefix, encodeURIComponent(id)) + '.glb');
+                urlJoin(dataPrefix, encodeURIComponent(id)) + extension);
             if (response.status === 404) {
-                throw new MissingAssetError(NovaDataType.ModelFile, id);
+                throw new MissingAssetError(dataType, id);
             }
             if (!response.ok) {
-                throw new Error(`ModelFile ${id}: HTTP ${response.status}`);
+                throw new Error(`${dataType} ${id}: HTTP ${response.status}`);
             }
-            return response.arrayBuffer();
+            return await read(response) as T;
         });
     }
 

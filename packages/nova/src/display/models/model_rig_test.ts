@@ -94,7 +94,7 @@ describe("ModelLayers", () => {
         // First, so that the hull is the one to be given a copy.
         const window = mesh(windows);
         const root = new Group().add(flash, window, mesh(nozzle), mesh(unlit));
-        const layers = new ModelLayers(root, []);
+        const layers = new ModelLayers(root);
         const flashMaterial = flashMesh.material as MeshStandardMaterial;
         const windowMaterial = window.material as MeshStandardMaterial;
         const seen = () => [windowMaterial.emissiveIntensity, nozzle.emissiveIntensity,
@@ -109,13 +109,8 @@ describe("ModelLayers", () => {
         expect(seen()).toEqual([0, 0, 0, 3]);
         layers.show(undefined);
         expect(seen()).toEqual([3, 0, 1, false]);
-    });
-
-    it("takes an untagged file's engines by name", () => {
-        const drive = glow("blue");
-        drive.name = "Drive";
-        const layers = new ModelLayers(new Group().add(mesh(drive)), ["Drive"]);
-        layers.show(undefined);
-        expect(drive.emissiveIntensity).toBe(0);
+        // Glows with no sprite of their own stay on in the hull.
+        layers.show(undefined, new Set(["weapon"]));
+        expect(seen()).toEqual([3, 0, 1, 3]);
     });
 });

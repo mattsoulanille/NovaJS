@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
-import { phaseOfSet } from '../../dist/src/display/models/model_pose.js';
+import { modelDataOf } from 'novadatainterface/model_data';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BUNDLE = path.join(here, '../../dist/src/display/model_renderer_bundle.js');
@@ -20,6 +20,11 @@ const STEPS = 8;
 /** Frames at the end of a gate's sheet that loop while it stands open
  * (gate_animation_plugin.ts). */
 const GATE_WORKING_FRAMES = 5;
+
+/** How far through `clip` the sprites' frame set `set` of `sets` is: the end
+ * of a loop is its start, and is not drawn twice. */
+const phaseOfSet = (clip, set, sets) => clip === 'loop' ? set / sets
+    : sets > 1 ? set / (sets - 1) : 0;
 
 function findChrome() {
     const cache = path.join(os.homedir(), '.cache/ms-playwright');
@@ -74,19 +79,33 @@ export async function openPreviews() {
         throw new Error(problems.join('\n') || e.message);
     }
     let models = 0;
+    /** Runs one of the page's functions on what is wanted of a model. */
+    const run = async (name, glb, tags, stock, more) => {
+        const url = `/model/${models++}.glb`;
+        files.set(url, ['model/gltf-binary', glb]);
+        problems.length = 0;
+        try {
+            return {
+                ...await page.evaluate((name, job) => window[name](job), name,
+                    { ...jobFor(url, tags, stock), ...more }),
+                problems: [...problems],
+            };
+        } finally {
+            files.delete(url);
+        }
+    };
     return {
         /** @returns the picture and the numbers (model_preview_page.js). */
         async preview({ glb, tags, stock }) {
-            const url = `/model/${models++}.glb`;
-            files.set(url, ['model/gltf-binary', glb]);
-            problems.length = 0;
-            try {
-                const result = await page.evaluate(job => window.previewModel(job),
-                    jobFor(url, tags, stock));
-                return { ...result, png: Buffer.from(result.png, 'base64'), problems: [...problems] };
-            } finally {
-                files.delete(url);
-            }
+            const result = await run('previewModel', glb, tags, stock);
+            return { ...result, png: Buffer.from(result.png, 'base64') };
+        },
+        /** The exposure, from `least` to `most`, at which a model is as bright
+         * as its sprites; undefined if the light makes no difference. */
+        async exposure({ glb, tags, stock, limits: [least, most] }) {
+            const { exposure } = await run('matchExposure', glb, tags, stock,
+                { least, most });
+            return exposure ?? undefined;
         },
         async close() {
             await browser.close();
@@ -115,11 +134,7 @@ function reachOf(w, h, rgba) {
 
 /** What to draw of a model with these tags. */
 function jobFor(model, tags, stock) {
-    const data = {
-        id: 'preview', scale: tags.scale, elevation: tags.elevation ?? 45,
-        center: tags.center ?? [0, 0, 0], yaw: 0, bank: tags.bank, exposure: 1,
-        engineMaterials: [],
-    };
+    const data = modelDataOf('preview', 'preview', tags);
     const { frames } = tags;
     const clip = ['fold', 'open', 'loop'].find(name => tags.clips.has(name));
     const turns = frames === 'headings';

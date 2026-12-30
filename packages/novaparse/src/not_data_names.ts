@@ -14,6 +14,7 @@ import { extnamePath } from "./posix_path.js";
 export const NOT_DATA_EXTENSIONS: ReadonlySet<string> = new Set([
     ".mp3", ".mov", ".mp4", ".m4v", ".avi", ".wav", ".aif", ".aiff", ".mid", ".m4a",
     ".ttf", ".otf", ".ttc", ".dfont",
+    ".glb", ".gltf", ".blend",
     ".gif", ".png", ".jpg", ".jpeg", ".pict", ".pct", ".bmp", ".tif", ".tiff", ".icns", ".ico",
     ".txt", ".rtf", ".rtfd", ".pdf", ".doc", ".docx", ".html", ".htm", ".md", ".log", ".csv",
     ".zip", ".sit", ".sitx", ".hqx", ".bin", ".7z", ".dmg", ".gz", ".tgz", ".tar", ".rar",

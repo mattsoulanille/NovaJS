@@ -7,8 +7,6 @@ import { texturesFromFrames } from "./textures_from_frames.js";
 import { mod } from "../util/mod.js";
 import { getFrameAndAngle } from "../util/get_frame_and_angle.js";
 import { enhancementEnabled } from "../enhancements.js";
-import { poseOfFrameSet } from "./models/model_pose.js";
-import type { ModelView } from "./models/model_view.js";
 import type { SmoothRotationLink } from "./smooth_rotation_link.js";
 
 
@@ -62,10 +60,8 @@ export class SpriteSheetSprite {
      * AnimationGraphic). */
     fixedFrame = false;
     smoothLink?: SmoothRotationLink;
-    /** The 3D model drawn instead of this sheet's headings, if there is
-     * one (display/models). */
-    modelView?: ModelView;
-    private drawsModel = false;
+    /** Shows a 3D model's picture instead of the sheet ({@link cover}). */
+    private covered = false;
 
     constructor({ displayAssets, image }: { displayAssets: DisplayAssetDataInterface, image: AnimationImage }) {
         this.displayAssets = displayAssets;
@@ -176,6 +172,10 @@ export class SpriteSheetSprite {
             console.warn('frame must be an integer');
             return;
         }
+        if (this.covered) {
+            this.wrappedFrame = frame;
+            return;
+        }
         const texture = this.textures[frame];
         if (this.wrappedFrame === frame && this.pixiSprite.texture === texture) {
             return;
@@ -196,7 +196,10 @@ export class SpriteSheetSprite {
         }
         // Divide rotation equally among the available rotation textures
         angle = mod(angle, TWO_PI);
-        if (this.applyModel(angle)) {
+        if (this.covered) {
+            this.wrappedRotation = angle;
+            this.wrappedFrame = this.textureSet.start
+                + getFrameAndAngle(angle, this.textureSet.length).frame;
             return;
         }
         const style = this.rotationStyle === 'residual' ? 'residual'
@@ -240,30 +243,29 @@ export class SpriteSheetSprite {
         this.lastApplied = applied;
     }
 
-    /** Draws `angle` from the 3D model; false if the sheet must draw it. */
-    private applyModel(angle: number): boolean {
-        if (!this.modelView) {
-            return false;
+    /**
+     * Shows a 3D model's picture (display/models) until {@link uncover}.
+     * The frame, frame set and heading go on being set meanwhile, and are
+     * what the model is posed by.
+     */
+    cover(texture: PIXI.Texture, rotation: number) {
+        if (!this.covered) {
+            this.covered = true;
+            if (this.layerName === 'baseImage') {
+                // A shot's sheet may be an additive glow; a model is solid.
+                this.pixiSprite.blendMode = PIXI.BLEND_MODES.NORMAL;
+            }
         }
-        const { bank, phase } = poseOfFrameSet(
-            this.image, this.textureSet, this.frames);
-        if (this.modelView.apply(this.pixiSprite, angle, bank, phase)) {
-            this.drawsModel = true;
-            this.wrappedRotation = angle;
-            // The nearest sheet frame, for anything that reads `frame`.
-            this.wrappedFrame = this.textureSet.start
-                + getFrameAndAngle(angle, this.textureSet.length).frame;
-            return true;
-        }
-        if (this.drawsModel) {
-            this.drawSheet();
-        }
-        return false;
+        this.pixiSprite.texture = texture;
+        this.pixiSprite.rotation = rotation;
     }
 
-    /** Puts the sheet's own frame back in place of the model's picture. */
-    drawSheet() {
-        this.drawsModel = false;
+    /** Puts the sheet's own frame back. */
+    uncover() {
+        if (!this.covered) {
+            return;
+        }
+        this.covered = false;
         if (this.pixiSprite.destroyed) {
             return; // A graphic torn down while it still held a picture.
         }

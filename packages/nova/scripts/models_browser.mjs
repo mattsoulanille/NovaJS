@@ -1,5 +1,5 @@
 /**
- * Headless-browser check of the 3D models (docs/display_packs.md): draws a
+ * Headless-browser check of the 3D models (docs/model_assets.md): draws a
  * ship class (or a weapon's shot, `weapon-nova:134`) from its model and from its sprites, at the same headings and
  * at both banks, side by side in one picture, and checks that toggling the
  * enhancement switches between them and that the page logs no errors.
@@ -47,7 +47,7 @@ try {
         if (/KHR_parallel_shader_compile/.test(m.text())) {
             return;
         }
-        if (m.type() === 'error' || /WebGL|GL_INVALID|Model/.test(m.text())) {
+        if (m.type() === 'error' || /WebGL|GL_INVALID|model/i.test(m.text())) {
             errors.push(m.text().slice(0, 400));
         }
     });
@@ -67,8 +67,7 @@ try {
             const { animation } = weapon
                 ? await window.simulationGameData.data.Weapon.get(weapon)
                 : await window.simulationGameData.data.Ship.get(ship);
-            const source = weapon ? models.forWeapon(weapon, animation)
-                : models.forShip(animation);
+            const source = models.forSheet(animation.images.baseImage.id);
             if (!source) {
                 return { error: 'no model replaces its sprites' };
             }
@@ -86,7 +85,7 @@ try {
             });
             await graphic.buildPromise;
             graphic.shipRotation = true;
-            graphic.setModel(models, source);
+            graphic.setModel(models, source, Boolean(weapon));
             const headings = [0, 45, 90, 135, 180, 225, 270, 315];
             const sets = ['left', 'right'].filter(s => animation.images.baseImage.frames[s]);
             const poses = [...headings.map(h => [h, 'normal']), ...sets.map(s => [90, s])];
@@ -97,13 +96,14 @@ try {
             const drawRow = row => poses.forEach(([degrees, set], i) => {
                 graphic.setFramesToUse(set);
                 graphic.rotation = degrees * Math.PI / 180;
+                graphic.model.draw(graphic);
                 graphic.container.position.set(cell * (i + 0.5), cell * (row + 0.5));
                 app.renderer.render(graphic.container, { renderTexture: sheet, clear: false });
             });
             const usesModel = () => graphic.sprites.get('baseImage').pixiSprite.texture
                 instanceof PIXI.RenderTexture;
             for (let i = 0; i < 400 && !source.loaded; i++) {
-                graphic.rotation = i;
+                graphic.model.draw(graphic);
                 await new Promise(r => setTimeout(r, 50));
             }
             const t0 = performance.now();

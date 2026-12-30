@@ -598,20 +598,22 @@ export class PackedProjectileRenderer extends PIXI.Container {
         this.indexedWeaponIds = [];
     }
 
-    /** The pictures of the 3D model that draws a weapon's shots, if any. A
-     * spinning shot's frames are not headings, so it keeps its sprite. */
-    private modelFrames(weaponData: ProjectileWeaponData) {
+    /** The pictures of the 3D model that draws a weapon's shots, if any. */
+    private modelFrames(weaponData: ProjectileWeaponData, sheetFrames: number) {
         const models = sharedModelLibrary();
-        const model = weaponData.spinFrameInterval > 0 ? undefined
-            : models?.forWeapon(weaponData.id, weaponData.animation);
-        return model && models!.shotFrames(model);
+        const image = weaponData.animation.images.baseImage;
+        const model = models?.forSheet(image?.id);
+        return model && models!.shotFrames(model,
+            weaponData.spinFrameInterval > 0,
+            Math.min(sheetFrames, image!.frames.normal.length));
     }
 
     private buildWeaponEntry(
         weaponData: ProjectileWeaponData,
         framesData: SpriteSheetFramesData,
     ): WeaponVisualEntry | undefined {
-        const modelFrames = this.modelFrames(weaponData);
+        const modelFrames = this.modelFrames(weaponData,
+            Object.keys(framesData.frames).length);
         const textures = modelFrames ?? texturesFromFrames(framesData.frames);
         if (textures.length === 0) {
             return undefined;
@@ -653,7 +655,10 @@ export class PackedProjectileRenderer extends PIXI.Container {
                 && baseImage.blendMode === PIXI.BLEND_MODES.ADD ? 1 : 0,
             falloff: weaponData.falloff,
             shotDuration: weaponData.shotDuration,
-            spinFrameInterval: weaponData.spinFrameInterval,
+            // A model's clip has more steps than the sheet, in the same time.
+            spinFrameInterval: weaponData.spinFrameInterval * (modelFrames
+                ? Math.min(Object.keys(framesData.frames).length,
+                    baseImage.frames.normal.length) / modelFrames.length : 1),
             trailBurst,
             trailRate: hasTrail ? trail.count * TRAIL_EMIT_HZ : 0,
             trailMeanLifeS: trailBurst ? meanParticleLife(trailBurst) : 0,

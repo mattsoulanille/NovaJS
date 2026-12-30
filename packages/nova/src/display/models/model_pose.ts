@@ -4,6 +4,12 @@ import { mod } from "../../util/mod.js";
 
 const TWO_PI = 2 * Math.PI;
 
+/** How far through a model's clip its parts are, from 0 to 1. */
+export interface ClipPosition {
+    readonly clip: ModelClip;
+    readonly phase: number;
+}
+
 /** How a model is held for one drawn frame. */
 export interface ModelPose {
     /** Radians clockwise from screen up, as a ship's rotation. */
@@ -17,9 +23,9 @@ export interface ModelPose {
 }
 
 /**
- * Headings a turning model is drawn at. A sprite shows the nearest one
- * rotated by what is left over: at most 0.75 degrees, so its lighting does
- * not visibly turn with it.
+ * Headings a turning model is drawn at, if its pictures are kept. A sprite
+ * shows the nearest one rotated by what is left over: at most 0.75 degrees,
+ * so its lighting does not visibly turn with it.
  */
 export const MODEL_HEADINGS = 240;
 
@@ -37,30 +43,28 @@ export function signedAngle(angle: number): number {
     return mod(angle + Math.PI, TWO_PI) - Math.PI;
 }
 
-/**
- * The bank and animation phase that a sprite sheet's active frame set
- * (one whole turn of headings, picked by the ship animation systems)
- * stands for. A banking ship's sets are level, left and right; any other
- * ship's are the steps of an animation, which play the model's clip once
- * through from the first set to the last.
- */
-export function poseOfFrameSet(image: AnimationImage, set: AnimationImageIndex,
-    sheetFrames: number): Pick<ModelPose, 'bank' | 'phase'> {
+/** How a ship leans in a sprite sheet's active frame set (one whole turn of
+ * headings, picked by ObjectDrawSystem). */
+export function bankOfFrameSet(image: AnimationImage,
+    set: AnimationImageIndex): ModelPose['bank'] {
     const { left, right } = image.frames;
-    if (left || right) {
-        const bank = set.start === left?.start ? -1
-            : set.start === right?.start ? 1 : 0;
-        return { bank, phase: 0 };
-    }
-    const sets = Math.max(1, Math.floor(sheetFrames / set.length));
-    return { bank: 0, phase: Math.floor(set.start / set.length) / sets };
+    return left && set.start === left.start ? -1
+        : right && set.start === right.start ? 1 : 0;
 }
 
 /**
- * How far through `clip` a sheet's set (or a gate's frame) number `set` of
- * `sets` is. A loop's last set is one step short of the start again; a fold
- * or an opening ends on its last.
+ * Where a gate's clips are when its sheet has reached frame `at`, a fraction
+ * between two of them included. The last `working` frames are the open gate's
+ * loop, and those before it its opening.
  */
-export function phaseOfSet(clip: ModelClip, set: number, sets: number): number {
-    return clip === 'loop' ? set / sets : sets > 1 ? set / (sets - 1) : 0;
+export function gateClipPosition(at: number, frames: number,
+    working: number): ClipPosition {
+    const loopStart = Math.max(1, frames - working);
+    if (at <= loopStart - 1) {
+        return { clip: 'open', phase: Math.max(0, at) / Math.max(1, loopStart - 1) };
+    }
+    return {
+        clip: 'loop',
+        phase: Math.min(1, Math.max(0, at - loopStart) / (frames - loopStart)),
+    };
 }
