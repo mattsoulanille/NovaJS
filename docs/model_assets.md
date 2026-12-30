@@ -253,9 +253,15 @@ Do not bake light or shadow into textures, apart from soft occlusion in
 crevices.
 
 **The light.** Every model gets the same light, fixed to the screen, so it does
-not turn with the ship. These are the numbers in use now. They are provisional
-until step 2 of 2.8, then they are frozen. Directions point from the ship to
-the light: right on the screen, up out of the plane of flight, down the screen.
+not turn with the ship. Directions point from the ship to the light: right on
+the screen, up out of the plane of flight, down the screen. (These are glTF's
+axes for a ship whose nose points right.)
+
+There are two sets of numbers. The first is what the game and the tool's preview
+draw with **now**. The second is the **recommended baseline** for comparing a
+model with its sprites. It is an experimental target that neither draws yet.
+
+*In use now:*
 
 | Light | Direction | Colour (sRGB) | Strength |
 |---|---|---|---|
@@ -267,6 +273,35 @@ Both are parallel lights in three.js units, the same as a Blender sun's
 strength. No shadows are cast. The result is multiplied by 0.6, goes through an
 ACES film curve (Narkowicz's fit) and becomes ordinary 8-bit sRGB. There is no
 HDR output, so emission much above 1 only turns white.
+
+*Recommended baseline (experimental, not in the game or the tool):*
+
+| Light | Direction | Colour (sRGB) | Strength |
+|---|---|---|---|
+| Key | (-0.57, 0.6, -0.55), as now | `#fffcf9` | 4.55 |
+| Fill | (1, 0.6, 0.8), as now | `#e6eeff` | 0.22 |
+| Surroundings | three.js `RoomEnvironment` | | 0.108 |
+
+- **Shadows:** the hull casts the key light's shadow on itself. The tests used a
+  2048 x 2048 map with soft (PCF) edges.
+- **Camera:** perspective, 45 degrees above the plane, four times the model's
+  reach away. The nose is still +X. (Reach is the renderer's radius for the
+  model, measured from its centre.)
+- **Exposure:** the 0.6 and film curve above, times one number for each hull
+  that is the same at every heading and zoom. The format has no tag for it yet.
+- **Contrast, hull only:** after the film curve and the change to sRGB, multiply
+  red, green and blue by `0.73 + 0.52 * smoothstep(0.37, 0.76, Y)` and clamp to
+  1. `Y` is `0.2126 R + 0.7152 G + 0.0722 B` of the sRGB values, from 0 to 1.
+- **Glows** stay separate layers (1.4): no key, fill, surroundings or contrast
+  curve.
+- **No sharpening.**
+
+These are practical settings for drawing at high resolution. They are not the
+settings Nova's artists used, which are not known. The evidence is in 2.1. Do
+not change the common light, or give one ship its own, because of a highlight:
+look at the shadows and at opposite headings first.
+
+The numbers printed by the tool, and those below, are for the light in use now.
 
 **Match the sprites' brightness with the materials, not the light.** The tool
 prints a model's brightness as a fraction of its sprites'. Aim for 0.85 to
@@ -284,9 +319,12 @@ seven times as much ambient light and hides this. Setting the metallic value to
 | IDA Frigate | 0.62 | 0.87 |
 | Starbridge | 0.59 | 0.75 |
 
-So use a metallic value near 0 for painted hulls and keep high values for small
-bare-metal parts, then adjust the base colours. Judge the result with the
-tool's preview (1.13), which draws with the game's own renderer.
+Do not answer this by lowering the metal of every material. Decide for each one
+what it is: paint has a metallic value near 0, and bare metal keeps its high
+value. Then adjust the base colours. The recommended baseline has about as
+little to reflect as the light in use now, so this holds for both. The tool's
+preview (1.13) draws with the game's own renderer, and so shows the light in use
+now.
 
 ## 1.10 Size
 
@@ -320,7 +358,8 @@ list (`triangles`).
 - [ ] Fixed parts tagged.
 - [ ] No lights, cameras, skins, morph targets or external files.
 - [ ] Checked at game size on black, at eight headings, beside the sprites.
-- [ ] New ship: `nova_scale`, `nova_bank`, `nova_headings` and mounts.
+- [ ] New ship: `nova_scale`, `nova_bank`, `nova_headings` and mounts;
+      target and shipyard pictures, in either style (1.14).
 
 ## 1.12 First models
 
@@ -375,6 +414,31 @@ A mistake has to be mended before the file can be used. A warning may be right
 to ignore. The start of `scripts/model_tool.mjs` has the other options and how
 to do many models at once.
 
+## 1.14 Target and shipyard pictures
+
+These are ordinary PICTs in the plug-in, not part of the model. A replacement for
+a stock ship keeps the stock ones unless new ones are wanted. A new ship needs
+both.
+
+| Picture | PICT | Size |
+|---|---|---|
+| Target, shown in the status bar | 3000 + ship id - 128 | 128 x 64 |
+| Shipyard | 5000 + ship id - 128 | 200 x 200 |
+
+Ships with the same base sprites can share the first one's pictures. The game
+draws a target picture exactly as it is stored and adds no colour or lines of
+its own, so the look is the author's choice. Two styles are known to look good:
+
+- **Red scan lines**, as on the stock ships: the ship alone on black, filling
+  most of the width, in shades of pure red (no green or blue). Every other row
+  is about half as bright.
+- **Shipyard picture**, as in some plug-ins: the shipyard picture in full colour,
+  background included, scaled to 64 x 64 and centred on black. Scan lines on top
+  tie it to the stock look, but are optional.
+
+Neither is required, and another style is allowed. Use one style for all the
+ships of a plug-in. The tool does not make these pictures yet.
+
 ---
 
 # Part 2: the tool and the game
@@ -411,6 +475,73 @@ eight headings, both banks, each layer lit and the clip, drawn by the game's
 renderer, and prints the brightness: the mean linear luminance of the model over that of the
 sprites, where both are opaque. The modeller runs it, so it must work from a
 NovaJS checkout and a `.glb` alone, without a game server.
+
+### Starbridge preview study (ship 133, experimental)
+
+The tool fitted 47° with an orthographic camera. At that elevation, mild
+perspective (camera distance four times the renderer's model reach) narrowed
+the nose-down hull from 93 to 86 preview pixels. The sprite is 78 pixels
+wide. The wings reached 98% of their span about 63% of the way back from the
+nose, matching the sprite. Closer cameras distorted other headings.
+
+With that perspective, lowering the camera to 39° mostly hid the far wing.
+Measured from the midpoint of the blue exhaust trails, the side silhouette
+extended 16 pixels above and 46 below, versus 16 and 50 in the sprite.
+The nose-down hull shortened to 96 pixels against the sprite's 105.
+Of seven elevations from 30° to 47°, 47° gave the highest mean silhouette
+overlap across eight headings with scale and centre held fixed. Check wing
+droop and engine height before changing the default camera. A perspective
+fit would need to solve for scale and centre again.
+
+For the less metallic Starbridge, a steeper hull tone curve came closer to
+the sprite than increasing the key light and reducing fill. The 10th, 50th
+and 90th grayscale percentiles across eight idle views were 26/104/234
+with the curve, 30/137/208 with stronger lighting and 24/107/231 in the
+sprites. The curve multiplied sRGB by
+`0.73 + 0.52 * smoothstep(0.37, 0.76, y)`, where `y` is normalized sRGB
+luma, before premultiplication. Glow layers were unchanged. These are
+preview diagnostics for one ship. Keep the linear brightness check in 1.9.
+
+### Evidence for the recommended light (experimental)
+
+The recommended baseline in 1.9 rests on two studies of the stock sprites.
+
+**Where the sprites are bright.** In 61 of the 65 distinct stock hull sheets,
+measured over 2,604 level headings, the broad shading averages out above and to
+the left of the hull's centre. This stands in for the light's direction and does
+not reconstruct it: paint, visible side walls and shiny surfaces move it too. The
+cast shadows on the Pegasus support the upper left.
+
+Some ships look different. The Lightning and Rebel Lightning are clearly
+brighter on the right even at opposite headings, and the Cargo Drone is similar.
+The Vell-os Javelin has a low pearly streak, but a light from the left with broad
+reflections can reproduce it. None of this is enough to infer another common
+light or to write in settings for single ships.
+
+**Four lights compared.** Four ships chosen for difficult shading were drawn at
+three headings each. The score is the mean error in the 10th, 50th, 90th and 99th
+grayscale percentiles, on a scale of 0 to 255. Lower is closer.
+
+| Ship | Balanced | Balanced, broad | Frontal | Frontal, broad |
+|---|---|---|---|---|
+| Pegasus | 7.0 | 7.7 | 20.3 | 22.0 |
+| Polaris Striker | 28.4 | 32.0 | 36.5 | 38.7 |
+| Federation Patrol Boat | 18.9 | 13.5 | 23.8 | 24.9 |
+| Auroran Carrier | 19.3 | 34.9 | 17.1 | 19.8 |
+| **Mean** | **18.4** | **22.0** | **24.4** | **26.3** |
+
+"Balanced" is the recommended baseline. "Frontal" moves the key to
+(-0.80, 0.63, 0.21). "Broad" spreads the key over five directions.
+
+The comparison favours the baseline: each ship's exposure was fitted under it
+and then kept for the other three. Even so, broad balanced was closer on the
+Patrol Boat and frontal on the Auroran Carrier. The score says nothing about
+where highlights fall, and four ships are a small sample.
+
+**Before the game can draw it** the renderer needs self-shadows, the perspective
+camera (with the fit solved again for it), the contrast curve, and a place to
+keep each hull's exposure. The cost of the shadow map has to be measured. The
+brightness figures in 1.9 then have to be taken again.
 
 ## 2.2 Baking new sheets
 
@@ -505,7 +636,7 @@ game, as it does today. A tag for that can come later.)
   it, so it has to be added, for sprites too.
 - Shield sprites, and ships whose second set shows a carried outfit
   (`shän` 0x0004), keep the sprites. No stock ship uses the second.
-- Shipyard and target pictures stay PICTs.
+- Shipyard and target pictures stay PICTs, drawn as stored (1.14).
 
 ## 2.7 Bad files
 
@@ -520,9 +651,10 @@ drawn. It never stops the data from loading.
    exact clip positions in the renderer. **Done.** The display does not ask the
    renderer for the layers and the in-between positions yet: that comes with
    step 3.
-2. Settle the light. Starbridge and IDA Frigate with less metal beside the ships
-   that already match; the maintainer judges by eye, and the numbers in 1.9 are
-   frozen. This comes before the modeller corrects the rest.
+2. Settle the light. The recommended baseline in 1.9 is the candidate, and is
+   not in the renderer yet (2.1 lists what it needs). Starbridge and IDA Frigate
+   beside the ships that already match; the maintainer judges by eye, and the
+   numbers in 1.9 are frozen. This comes before the modeller corrects the rest.
 3. Models read from plug-ins, the hash rule, and Display Packs removed.
 4. The stock ships of 1.12 as `.glb`-only plug-ins. Adjust the limits in 1.10 by
    what they show: the Thunderforge was the largest of the 74 experimental
