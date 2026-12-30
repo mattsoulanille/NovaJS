@@ -27,7 +27,8 @@ a player can turn it off.
 **Every row here is deliberate.** That the original, the Bible or a
 measurement says otherwise is no reason to remove one: ask Matthew first.
 Two have been undone that way by mistake: beams with submunitions
-(d9e989c2, restored by 1a62e1c9 the same day) and weapons that release
+(d9e989c2, restored by 1a62e1c9 the same day; and in the file reader,
+9a9ce37e of 2026-09-04, restored 2026-12-30) and weapons that release
 each other as submunitions (acb9e988 of 2026-09-04, restored 2026-12-30).
 
 | Departure | Ruling / source | Client or sim | Toggle |

@@ -56,7 +56,9 @@ import { SubmunitionType, WeaponData } from 'novadatainterface/weapon_data';
  * no reason to remove them: both are Matthew's (2026-12-30), and both
  * were once undone by a change that was matching the original.
  *  1. Beams submunition, and beams are submunitions (undone and restored
- *     on 2026-11-23, d9e989c2 and 1a62e1c9).
+ *     on 2026-11-23, d9e989c2 and 1a62e1c9; and from 2026-09-04,
+ *     9a9ce37e, to 2026-12-30 the file reader dropped a beam's subs, so
+ *     no beam from a data file had any: weap_resource.ts).
  *  2. Weapons may release each other (A into B into A), bounded by each
  *     one's SubLimit: submunitionChainEnds below (the count covered
  *     every weapon from 2021, 92da5af2, until acb9e988 of 2026-09-04
